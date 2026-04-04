@@ -1,16 +1,222 @@
-// Update this page (the content is just a fallback if you fail to update the page)
+import { useState, useCallback } from "react";
+import { mockCryptoAssets, mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
+import { CryptoCard } from "@/components/CryptoCard";
+import { CoinDetailView } from "@/components/CoinDetailView";
+import { SentimentDashboard } from "@/components/SentimentDashboard";
+import { SignalBadge } from "@/components/SignalBadge";
+import { Radar, Search, Activity, Zap, TrendingUp } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 
-// IMPORTANT: Fully REPLACE this with your own code
-const PlaceholderIndex = () => {
-  // PLACEHOLDER: Replace this entire return statement with the user's app.
-  // The inline background color is intentionally not part of the design system.
+const Index = () => {
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+
+  const handleScan = useCallback(() => {
+    setIsScanning(true);
+    setSelectedAsset(null);
+    setSearchResult(null);
+    setTimeout(() => {
+      setScanResults(mockCryptoAssets);
+      setIsScanning(false);
+    }, 2000);
+  }, []);
+
+  const handleSearch = useCallback(() => {
+    if (!searchQuery.trim()) return;
+    setIsSearching(true);
+    setSelectedAsset(null);
+    setScanResults(null);
+    setTimeout(() => {
+      const found = mockCryptoAssets.find(
+        (a) =>
+          a.symbol.toLowerCase() === searchQuery.trim().toLowerCase() ||
+          a.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
+      );
+      setSearchResult(found || null);
+      setIsSearching(false);
+      if (!found) {
+        // Could show a toast here
+      }
+    }, 1500);
+  }, [searchQuery]);
+
+  // Detail view
+  if (selectedAsset) {
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="max-w-6xl mx-auto px-4 py-8">
+          <CoinDetailView asset={selectedAsset} onBack={() => setSelectedAsset(null)} />
+        </div>
+      </div>
+    );
+  }
+
+  // Search result detail
+  if (searchResult) {
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="max-w-6xl mx-auto px-4 py-8">
+          <CoinDetailView asset={searchResult} onBack={() => setSearchResult(null)} />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center" style={{ backgroundColor: '#fcfbf8' }}>
-      <img data-lovable-blank-page-placeholder="REMOVE_THIS" src="/placeholder.svg" alt="Your app will live here!" />
+    <div className="min-h-screen bg-background">
+      {/* Header */}
+      <header className="border-b border-border/50 bg-card/30 backdrop-blur-xl sticky top-0 z-50">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl gradient-bg-primary flex items-center justify-center">
+              <Zap size={20} className="text-background" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-foreground">CryptoAnalyzer</h1>
+              <p className="text-xs text-muted-foreground">Análise Técnica Avançada</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-2 rounded-full bg-success animate-pulse-glow" />
+            <span className="text-xs text-muted-foreground">Mercado Ativo</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
+        {/* Sentiment Dashboard */}
+        <section>
+          <div className="flex items-center gap-2 mb-4">
+            <Activity size={18} className="text-primary" />
+            <h2 className="text-lg font-semibold text-foreground">Sentimento de Mercado</h2>
+          </div>
+          <SentimentDashboard sentiment={mockSentiment} />
+        </section>
+
+        {/* Actions Row */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Auto Scan */}
+          <div className="glass-card p-6">
+            <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+              <Radar size={18} className="text-accent" />
+              Varredura Automática
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Varre as principais criptos e identifica oportunidades com potencial ≥2% usando análise multi-timeframe ponderada.
+            </p>
+            <Button
+              onClick={handleScan}
+              disabled={isScanning}
+              className="w-full gradient-bg-primary text-background font-semibold hover:opacity-90 transition-opacity border-0"
+              size="lg"
+            >
+              {isScanning ? (
+                <span className="flex items-center gap-2">
+                  <div className="w-4 h-4 border-2 border-background/30 border-t-background rounded-full animate-spin" />
+                  Analisando mercado...
+                </span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <Radar size={18} />
+                  Verificação Automática
+                </span>
+              )}
+            </Button>
+          </div>
+
+          {/* Manual Search */}
+          <div className="glass-card p-6">
+            <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+              <Search size={18} className="text-primary" />
+              Pesquisa Manual
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Analise uma moeda específica com indicadores técnicos detalhados, padrões gráficos e suportes/resistências.
+            </p>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Ex: BTC, ETH, SOL..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+                className="bg-secondary/50 border-border/50"
+              />
+              <Button
+                onClick={handleSearch}
+                disabled={isSearching || !searchQuery.trim()}
+                className="bg-primary text-primary-foreground hover:bg-primary/90 border-0 shrink-0"
+              >
+                {isSearching ? (
+                  <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                ) : (
+                  <Search size={18} />
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Scan Results */}
+        {scanResults && (
+          <section>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <TrendingUp size={18} className="text-success" />
+                <h2 className="text-lg font-semibold text-foreground">
+                  Oportunidades Detectadas
+                </h2>
+                <span className="text-sm text-muted-foreground">({scanResults.length} ativos)</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span>Filtro: ≥2% potencial</span>
+              </div>
+            </div>
+
+            {/* Signal summary */}
+            <div className="flex items-center gap-3 mb-4">
+              {(["Long", "Short", "Aguardar"] as const).map((signal) => {
+                const count = scanResults.filter((a) => a.signal === signal).length;
+                return (
+                  <div key={signal} className="flex items-center gap-1.5">
+                    <SignalBadge signal={signal} size="sm" />
+                    <span className="text-sm text-muted-foreground number-mono">{count}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {scanResults.map((asset) => (
+                <CryptoCard
+                  key={asset.symbol}
+                  asset={asset}
+                  onClick={() => setSelectedAsset(asset)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Empty state */}
+        {!scanResults && !searchResult && (
+          <div className="glass-card p-12 text-center">
+            <div className="w-16 h-16 rounded-2xl gradient-bg-primary mx-auto flex items-center justify-center mb-4 opacity-50">
+              <Radar size={32} className="text-background" />
+            </div>
+            <h3 className="text-lg font-semibold text-foreground mb-2">Pronto para analisar</h3>
+            <p className="text-sm text-muted-foreground max-w-md mx-auto">
+              Use a varredura automática para encontrar oportunidades ou pesquise uma moeda específica para análise técnica detalhada.
+            </p>
+          </div>
+        )}
+      </main>
     </div>
   );
 };
-
-const Index = PlaceholderIndex;
 
 export default Index;

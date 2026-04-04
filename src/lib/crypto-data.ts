@@ -43,6 +43,12 @@ export interface CryptoAsset {
     h4: Signal;
     h1: Signal;
   };
+  chartAnalysis?: string;
+  entryPrice?: number;
+  takeProfit1?: number;
+  takeProfit2?: number;
+  takeProfit3?: number;
+  stopLoss?: number;
 }
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {

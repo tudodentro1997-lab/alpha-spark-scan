@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
-import { mockCryptoAssets, mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
+import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
+import { scanMarket, searchAndAnalyze } from "@/lib/binance-api";
 import { CryptoCard } from "@/components/CryptoCard";
 import { CoinDetailView } from "@/components/CoinDetailView";
 import { SentimentDashboard } from "@/components/SentimentDashboard";
@@ -7,6 +8,7 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { Radar, Search, Activity, Zap, TrendingUp } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 const Index = () => {
   const [isScanning, setIsScanning] = useState(false);
@@ -16,33 +18,39 @@ const Index = () => {
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
 
-  const handleScan = useCallback(() => {
+  const handleScan = useCallback(async () => {
     setIsScanning(true);
     setSelectedAsset(null);
     setSearchResult(null);
-    setTimeout(() => {
-      setScanResults(mockCryptoAssets);
+    try {
+      const results = await scanMarket();
+      setScanResults(results);
+      toast.success(`${results.length} oportunidades encontradas!`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Erro ao conectar com a Binance. Tente novamente.");
+    } finally {
       setIsScanning(false);
-    }, 2000);
+    }
   }, []);
 
-  const handleSearch = useCallback(() => {
+  const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
     setIsSearching(true);
     setSelectedAsset(null);
     setScanResults(null);
-    setTimeout(() => {
-      const found = mockCryptoAssets.find(
-        (a) =>
-          a.symbol.toLowerCase() === searchQuery.trim().toLowerCase() ||
-          a.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
-      );
-      setSearchResult(found || null);
-      setIsSearching(false);
+    try {
+      const found = await searchAndAnalyze(searchQuery);
+      setSearchResult(found);
       if (!found) {
-        // Could show a toast here
+        toast.error("Moeda não encontrada. Verifique o símbolo.");
       }
-    }, 1500);
+    } catch (err) {
+      console.error(err);
+      toast.error("Erro ao analisar. Tente novamente.");
+    } finally {
+      setIsSearching(false);
+    }
   }, [searchQuery]);
 
   // Detail view

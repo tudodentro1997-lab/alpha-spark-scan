@@ -11,6 +11,8 @@ import {
   BarChart3,
   Activity,
   Info,
+  Crosshair,
+  MessageSquareText,
 } from "lucide-react";
 import {
   LineChart,
@@ -102,6 +104,49 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
           <p className="text-sm font-medium text-foreground mb-1">📊 Motivo do Sinal</p>
           <p className="text-sm text-muted-foreground leading-relaxed">{asset.signalReason}</p>
         </div>
+
+        {/* Chart Analysis Description */}
+        {asset.chartAnalysis && (
+          <div className="mt-3 p-4 rounded-lg bg-primary/5 border border-primary/20">
+            <p className="text-sm font-medium text-foreground mb-1 flex items-center gap-2">
+              <MessageSquareText size={16} className="text-primary" />
+              Leitura do Gráfico
+            </p>
+            <p className="text-sm text-muted-foreground leading-relaxed">{asset.chartAnalysis}</p>
+          </div>
+        )}
+
+        {/* Entry & Exit Points */}
+        {asset.entryPrice && (
+          <div className="mt-3 p-4 rounded-lg bg-accent/5 border border-accent/20">
+            <p className="text-sm font-medium text-foreground mb-3 flex items-center gap-2">
+              <Crosshair size={16} className="text-accent" />
+              Pontos de Entrada & Saída
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="p-2 rounded bg-primary/10 text-center">
+                <p className="text-xs text-muted-foreground mb-1">Entrada</p>
+                <p className="text-sm font-bold number-mono text-primary">{formatCurrency(asset.entryPrice)}</p>
+              </div>
+              <div className="p-2 rounded bg-success/10 text-center">
+                <p className="text-xs text-muted-foreground mb-1">TP 1</p>
+                <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.takeProfit1!)}</p>
+              </div>
+              <div className="p-2 rounded bg-success/10 text-center">
+                <p className="text-xs text-muted-foreground mb-1">TP 2</p>
+                <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.takeProfit2!)}</p>
+              </div>
+              <div className="p-2 rounded bg-success/10 text-center">
+                <p className="text-xs text-muted-foreground mb-1">TP 3</p>
+                <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.takeProfit3!)}</p>
+              </div>
+              <div className="p-2 rounded bg-destructive/10 text-center">
+                <p className="text-xs text-muted-foreground mb-1">Stop Loss</p>
+                <p className="text-sm font-bold number-mono text-destructive">{formatCurrency(asset.stopLoss!)}</p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Timeframe consensus */}
         <div className="mt-4 flex items-center gap-3 flex-wrap">

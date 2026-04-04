@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
-import { mockCryptoAssets, mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
+import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
+import { scanMarket, searchAndAnalyze } from "@/lib/binance-api";
 import { CryptoCard } from "@/components/CryptoCard";
 import { CoinDetailView } from "@/components/CoinDetailView";
 import { SentimentDashboard } from "@/components/SentimentDashboard";
@@ -7,6 +8,7 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { Radar, Search, Activity, Zap, TrendingUp } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 const Index = () => {
   const [isScanning, setIsScanning] = useState(false);

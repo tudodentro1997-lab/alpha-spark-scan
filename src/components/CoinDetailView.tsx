@@ -2,38 +2,16 @@ import { useState } from "react";
 import { type CryptoAsset, formatCurrency, getSignalColor } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { RiskIndicator } from "./RiskIndicator";
-import { Sparkline } from "./Sparkline";
 import {
-  ChevronDown,
-  ChevronUp,
-  Target,
-  Shield,
-  BarChart3,
-  Activity,
-  Info,
-  Crosshair,
-  MessageSquareText,
+  ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
+  Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
+  XCircle, Clock, ListChecks, Zap, Eye, Layers, Compass, BookOpen,
 } from "lucide-react";
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip as RechartsTooltip,
-  ResponsiveContainer,
-  Area,
-  AreaChart,
-  BarChart,
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  ReferenceLine,
+  ResponsiveContainer, Area, AreaChart, CartesianGrid, ComposedChart,
+  Bar, ReferenceLine, XAxis, YAxis, Tooltip as RechartsTooltip, Line,
 } from "recharts";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface CoinDetailViewProps {
   asset: CryptoAsset;
@@ -41,14 +19,12 @@ interface CoinDetailViewProps {
 }
 
 export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
-  const [expandedSection, setExpandedSection] = useState<string | null>("indicators");
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision"]));
 
   const chartData = asset.sparklineData.map((price, i) => ({
     time: `${i}h`,
     price,
     volume: Math.random() * 100 + 50,
-    ema14: price * (1 + (Math.random() - 0.5) * 0.01),
-    ema50: price * (1 + (Math.random() - 0.48) * 0.015),
   }));
 
   const rsiData = asset.sparklineData.map((_, i) => ({
@@ -56,32 +32,46 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
     rsi: Math.max(20, Math.min(80, asset.rsi + (Math.random() - 0.5) * 20)),
   }));
 
-  const toggleSection = (section: string) => {
-    setExpandedSection(expandedSection === section ? null : section);
+  const toggle = (s: string) => {
+    setExpandedSections(prev => {
+      const next = new Set(prev);
+      next.has(s) ? next.delete(s) : next.add(s);
+      return next;
+    });
   };
 
+  const signalEmoji = asset.signal === "Long" ? "🟢" : asset.signal === "Short" ? "🔴" : "🟡";
+  const actionEmoji = asset.decisionFilter.action === "Entrar" ? "✅" : asset.decisionFilter.action === "Esperar" ? "⏳" : "🚫";
+  const actionColor = asset.decisionFilter.action === "Entrar" ? "text-success" : asset.decisionFilter.action === "Esperar" ? "text-warning" : "text-destructive";
+
   return (
-    <div className="space-y-6">
-      {/* Back button */}
-      <button
-        onClick={onBack}
-        className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
-      >
-        ← Voltar à varredura
+    <div className="space-y-4">
+      <button onClick={onBack} className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+        ← Voltar
       </button>
 
-      {/* Header with consolidated result */}
+      {/* 2️⃣ RESULTADO PRINCIPAL */}
       <div className="glass-card p-6 glow-primary">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
-          <div>
+          <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
               <h2 className="text-3xl font-bold text-foreground">{asset.symbol}</h2>
               <span className="text-lg text-muted-foreground">{asset.name}</span>
-              <SignalBadge signal={asset.signal} size="lg" />
             </div>
-            <p className="text-4xl font-bold number-mono text-foreground mb-2">
-              {formatCurrency(asset.price)}
-            </p>
+            <p className="text-4xl font-bold number-mono text-foreground mb-3">{formatCurrency(asset.price)}</p>
+            
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-secondary/50">
+                <span className="text-2xl">{signalEmoji}</span>
+                <span className="text-xl font-bold text-foreground">{asset.signal.toUpperCase()}</span>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary/10">
+                <Zap size={16} className="text-primary" />
+                <span className="text-sm font-semibold text-foreground">Score: {asset.confidenceScore}/100</span>
+              </div>
+              <RiskIndicator level={asset.riskLevel} />
+            </div>
+
             <div className={`flex items-center gap-2 text-sm ${asset.change24h >= 0 ? "text-success" : "text-destructive"}`}>
               <span className="number-mono">{asset.change24h >= 0 ? "+" : ""}{asset.change24h.toFixed(2)}%</span>
               <span className="text-muted-foreground">24h</span>
@@ -89,116 +79,171 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
               <span className="gradient-text-primary font-semibold number-mono">↑{asset.potentialMove}% potencial</span>
             </div>
           </div>
-          <div className="md:text-right">
-            <RiskIndicator level={asset.riskLevel} />
-            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
-              <span className="text-muted-foreground">Vol. 24h</span>
-              <span className="number-mono text-foreground">{formatCurrency(asset.volume24h)}</span>
-              <span className="text-muted-foreground">Market Cap</span>
-              <span className="number-mono text-foreground">{formatCurrency(asset.marketCap)}</span>
-            </div>
+          <div className="md:text-right text-sm space-y-1">
+            <div className="flex justify-between md:justify-end gap-4"><span className="text-muted-foreground">Vol. 24h</span><span className="number-mono text-foreground">{formatCurrency(asset.volume24h)}</span></div>
           </div>
         </div>
 
         <div className="mt-4 p-4 rounded-lg bg-secondary/50">
-          <p className="text-sm font-medium text-foreground mb-1">📊 Motivo do Sinal</p>
+          <p className="text-sm font-medium text-foreground mb-1">📊 Resumo da Análise</p>
           <p className="text-sm text-muted-foreground leading-relaxed">{asset.signalReason}</p>
-        </div>
-
-        {/* Chart Analysis Description */}
-        {asset.chartAnalysis && (
-          <div className="mt-3 p-4 rounded-lg bg-primary/5 border border-primary/20">
-            <p className="text-sm font-medium text-foreground mb-1 flex items-center gap-2">
-              <MessageSquareText size={16} className="text-primary" />
-              Leitura do Gráfico
-            </p>
-            <p className="text-sm text-muted-foreground leading-relaxed">{asset.chartAnalysis}</p>
-          </div>
-        )}
-
-        {/* Entry & Exit Points */}
-        {asset.entryPrice && (
-          <div className="mt-3 p-4 rounded-lg bg-accent/5 border border-accent/20">
-            <p className="text-sm font-medium text-foreground mb-3 flex items-center gap-2">
-              <Crosshair size={16} className="text-accent" />
-              Pontos de Entrada & Saída
-            </p>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <div className="p-2 rounded bg-primary/10 text-center">
-                <p className="text-xs text-muted-foreground mb-1">Entrada</p>
-                <p className="text-sm font-bold number-mono text-primary">{formatCurrency(asset.entryPrice)}</p>
-              </div>
-              <div className="p-2 rounded bg-success/10 text-center">
-                <p className="text-xs text-muted-foreground mb-1">TP 1</p>
-                <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.takeProfit1!)}</p>
-              </div>
-              <div className="p-2 rounded bg-success/10 text-center">
-                <p className="text-xs text-muted-foreground mb-1">TP 2</p>
-                <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.takeProfit2!)}</p>
-              </div>
-              <div className="p-2 rounded bg-success/10 text-center">
-                <p className="text-xs text-muted-foreground mb-1">TP 3</p>
-                <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.takeProfit3!)}</p>
-              </div>
-              <div className="p-2 rounded bg-destructive/10 text-center">
-                <p className="text-xs text-muted-foreground mb-1">Stop Loss</p>
-                <p className="text-sm font-bold number-mono text-destructive">{formatCurrency(asset.stopLoss!)}</p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Timeframe consensus */}
-        <div className="mt-4 flex items-center gap-3 flex-wrap">
-          <span className="text-xs text-muted-foreground">Consenso:</span>
-          {[
-            { label: "Semanal", value: asset.timeframeConsensus.weekly, weight: "50%" },
-            { label: "Diário", value: asset.timeframeConsensus.daily, weight: "30%" },
-            { label: "4h", value: asset.timeframeConsensus.h4, weight: "15%" },
-            { label: "1h", value: asset.timeframeConsensus.h1, weight: "5%" },
-          ].map((tf) => (
-            <div key={tf.label} className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{tf.label} ({tf.weight}):</span>
-              <SignalBadge signal={tf.value} size="sm" />
-            </div>
-          ))}
         </div>
       </div>
 
-      {/* Chart section */}
-      <div className="glass-card p-6">
-        <h3 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-          <BarChart3 size={20} className="text-primary" />
-          Gráfico de Preço + EMAs
+      {/* 1️⃣1️⃣ FILTRO DE DECISÃO - O MAIS IMPORTANTE */}
+      <div className={`glass-card p-6 border-2 ${asset.decisionFilter.action === "Entrar" ? "border-success/30" : asset.decisionFilter.action === "Esperar" ? "border-warning/30" : "border-destructive/30"}`}>
+        <div className="flex items-center gap-3 mb-4">
+          <span className="text-3xl">{actionEmoji}</span>
+          <div>
+            <h3 className={`text-xl font-bold ${actionColor}`}>
+              {asset.decisionFilter.action === "Entrar" ? "ENTRAR" : asset.decisionFilter.action === "Esperar" ? "ESPERAR" : "EVITAR"}
+            </h3>
+            <p className="text-xs text-muted-foreground">Filtro de decisão</p>
+          </div>
+        </div>
+        <ul className="space-y-2">
+          {asset.decisionFilter.reasons.map((r, i) => (
+            <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
+              {asset.decisionFilter.action === "Entrar" ? <CheckCircle2 size={16} className="text-success shrink-0 mt-0.5" /> :
+               asset.decisionFilter.action === "Esperar" ? <Clock size={16} className="text-warning shrink-0 mt-0.5" /> :
+               <XCircle size={16} className="text-destructive shrink-0 mt-0.5" />}
+              {r}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* 1️⃣3️⃣ CONCLUSÃO FINAL */}
+      <div className="glass-card p-5 bg-primary/5 border border-primary/20">
+        <p className="text-sm font-medium text-foreground mb-1 flex items-center gap-2">
+          <Compass size={16} className="text-primary" />
+          Conclusão Final
+        </p>
+        <p className="text-sm text-muted-foreground leading-relaxed">{asset.finalConclusion}</p>
+      </div>
+
+      {/* 3️⃣ CENÁRIO DO MERCADO */}
+      <div className="glass-card p-5">
+        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+          <Eye size={18} className="text-primary" />
+          Cenário do Mercado
         </h3>
-        <ResponsiveContainer width="100%" height={300}>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="p-3 rounded-lg bg-secondary/30">
+            <p className="text-xs text-muted-foreground mb-1">Tendência Principal</p>
+            <p className="text-sm font-semibold text-foreground">{asset.marketScenario.trend === "Alta" ? "📈" : asset.marketScenario.trend === "Baixa" ? "📉" : "↔️"} {asset.marketScenario.trend}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-secondary/30">
+            <p className="text-xs text-muted-foreground mb-1">Situação Atual</p>
+            <p className="text-sm font-semibold text-foreground">{asset.marketScenario.situation}</p>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground mt-3">{asset.marketScenario.description}</p>
+      </div>
+
+      {/* 8️⃣ CONDIÇÕES DE ENTRADA */}
+      <div className="glass-card p-5">
+        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+          <Crosshair size={18} className="text-accent" />
+          Condições de Entrada
+        </h3>
+        <div className="space-y-3">
+          <div className="p-3 rounded-lg bg-success/5 border border-success/20">
+            <p className="text-xs font-medium text-success mb-1">📍 Quando entrar:</p>
+            <p className="text-sm text-muted-foreground">{asset.entryConditions.whenToEnter}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/20">
+            <p className="text-xs font-medium text-destructive mb-1">📍 Quando NÃO entrar:</p>
+            <p className="text-sm text-muted-foreground">{asset.entryConditions.whenNotToEnter}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* 9️⃣ ESTRATÉGIA DE TRADE */}
+      <div className="glass-card p-5">
+        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+          <Target size={18} className="text-primary" />
+          Estratégia de Trade
+        </h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+          <div className="p-3 rounded-lg bg-primary/10 text-center">
+            <p className="text-xs text-muted-foreground mb-1">Entrada</p>
+            <p className="text-sm font-bold number-mono text-primary">{formatCurrency(asset.entryPrice!)}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-success/10 text-center">
+            <p className="text-xs text-muted-foreground mb-1">Take Profit</p>
+            <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.tradeStrategy.takeProfit)}</p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">{asset.tradeStrategy.takeProfitReason}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-destructive/10 text-center">
+            <p className="text-xs text-muted-foreground mb-1">Stop Loss</p>
+            <p className="text-sm font-bold number-mono text-destructive">{formatCurrency(asset.tradeStrategy.stopLoss)}</p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">{asset.tradeStrategy.stopLossReason}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-secondary/50 text-center">
+            <p className="text-xs text-muted-foreground mb-1">Risco/Retorno</p>
+            <p className="text-sm font-bold number-mono text-foreground">{asset.tradeStrategy.riskReward}</p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">Risco: {asset.tradeStrategy.riskLevel}</p>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground italic">{asset.tradeStrategy.entry}</p>
+      </div>
+
+      {/* 🔟 DETECÇÃO DE ARMADILHAS */}
+      {asset.traps.length > 0 && (
+        <div className="glass-card p-5 border border-warning/30">
+          <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+            <AlertTriangle size={18} className="text-warning" />
+            Detecção de Armadilhas
+          </h3>
+          <div className="space-y-2">
+            {asset.traps.map((trap, i) => (
+              <div key={i} className="flex items-start gap-2 p-3 rounded-lg bg-warning/5">
+                <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-medium text-foreground">{trap.type}</p>
+                  <p className="text-xs text-muted-foreground">{trap.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Leitura do Gráfico */}
+      {asset.chartAnalysis && (
+        <div className="glass-card p-5">
+          <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+            <MessageSquareText size={18} className="text-primary" />
+            Leitura do Gráfico
+          </h3>
+          <p className="text-sm text-muted-foreground leading-relaxed">{asset.chartAnalysis}</p>
+        </div>
+      )}
+
+      {/* Chart */}
+      <div className="glass-card p-5">
+        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+          <BarChart3 size={18} className="text-primary" />
+          Gráfico de Preço
+        </h3>
+        <ResponsiveContainer width="100%" height={250}>
           <ComposedChart data={chartData}>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 20%, 18%)" />
-            <XAxis dataKey="time" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 11 }} />
-            <YAxis tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 11 }} domain={["auto", "auto"]} />
-            <RechartsTooltip
-              contentStyle={{
-                background: "hsl(220, 35%, 10%)",
-                border: "1px solid hsl(220, 20%, 18%)",
-                borderRadius: "8px",
-                color: "hsl(210, 40%, 96%)",
-              }}
-            />
+            <XAxis dataKey="time" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} />
+            <YAxis tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} domain={["auto", "auto"]} />
+            <RechartsTooltip contentStyle={{ background: "hsl(220, 35%, 10%)", border: "1px solid hsl(220, 20%, 18%)", borderRadius: "8px", color: "hsl(210, 40%, 96%)" }} />
             <Area type="monotone" dataKey="price" stroke="hsl(217, 91%, 60%)" fill="hsl(217, 91%, 60%)" fillOpacity={0.1} strokeWidth={2} />
-            <Line type="monotone" dataKey="ema14" stroke="hsl(142, 76%, 45%)" dot={false} strokeWidth={1} strokeDasharray="4 2" />
-            <Line type="monotone" dataKey="ema50" stroke="hsl(38, 92%, 50%)" dot={false} strokeWidth={1} strokeDasharray="4 2" />
-            <Bar dataKey="volume" fill="hsl(217, 91%, 60%)" fillOpacity={0.2} yAxisId="right" />
-            <YAxis yAxisId="right" orientation="right" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 11 }} />
+            <Bar dataKey="volume" fill="hsl(217, 91%, 60%)" fillOpacity={0.15} yAxisId="right" />
+            <YAxis yAxisId="right" orientation="right" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} />
           </ComposedChart>
         </ResponsiveContainer>
-
-        {/* RSI mini chart */}
-        <div className="mt-4">
-          <h4 className="text-sm font-medium text-muted-foreground mb-2">RSI (14)</h4>
-          <ResponsiveContainer width="100%" height={100}>
+        <div className="mt-3">
+          <p className="text-xs text-muted-foreground mb-1">RSI (14)</p>
+          <ResponsiveContainer width="100%" height={80}>
             <AreaChart data={rsiData}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 20%, 18%)" />
-              <YAxis domain={[0, 100]} tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} ticks={[30, 50, 70]} />
+              <YAxis domain={[0, 100]} tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 9 }} ticks={[30, 50, 70]} />
               <ReferenceLine y={70} stroke="hsl(0, 84%, 60%)" strokeDasharray="3 3" strokeOpacity={0.5} />
               <ReferenceLine y={30} stroke="hsl(142, 76%, 45%)" strokeDasharray="3 3" strokeOpacity={0.5} />
               <Area type="monotone" dataKey="rsi" stroke="hsl(187, 94%, 43%)" fill="hsl(187, 94%, 43%)" fillOpacity={0.1} strokeWidth={1.5} />
@@ -207,127 +252,151 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </div>
       </div>
 
-      {/* Expandable sections */}
-      {/* Indicators */}
-      <CollapsibleSection
-        title="Indicadores Técnicos"
-        icon={<Activity size={18} className="text-primary" />}
-        isOpen={expandedSection === "indicators"}
-        onToggle={() => toggleSection("indicators")}
-      >
+      {/* 7️⃣ SETUP IDENTIFICADO */}
+      <CollapsibleSection title="Setup Identificado" icon={<Zap size={18} className="text-accent" />} isOpen={expandedSections.has("setup")} onToggle={() => toggle("setup")}>
+        <div className="p-4 rounded-lg bg-secondary/30">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-medium text-foreground">{asset.setup.name}</span>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${asset.setup.status === "Confirmado" ? "bg-success/20 text-success" : asset.setup.status === "Aguardando" ? "bg-warning/20 text-warning" : "bg-destructive/20 text-destructive"}`}>
+              {asset.setup.status}
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">{asset.setup.description}</p>
+        </div>
+      </CollapsibleSection>
+
+      {/* 5️⃣ ESTRUTURA DE MERCADO */}
+      <CollapsibleSection title="Estrutura de Mercado (Price Action)" icon={<Layers size={18} className="text-primary" />} isOpen={expandedSections.has("structure")} onToggle={() => toggle("structure")}>
+        <div className="space-y-2">
+          {[
+            { label: "Topos e Fundos", value: asset.marketStructure.topsBottoms },
+            { label: "BOS (Break of Structure)", value: asset.marketStructure.bos },
+            { label: "CHOCH (Change of Character)", value: asset.marketStructure.choch },
+          ].map(item => (
+            <div key={item.label} className="p-3 rounded-lg bg-secondary/30">
+              <p className="text-xs text-muted-foreground mb-0.5">{item.label}</p>
+              <p className="text-sm text-foreground">{item.value}</p>
+            </div>
+          ))}
+        </div>
+      </CollapsibleSection>
+
+      {/* 4️⃣ INDICADORES */}
+      <CollapsibleSection title="Indicadores Técnicos" icon={<Activity size={18} className="text-primary" />} isOpen={expandedSections.has("indicators")} onToggle={() => toggle("indicators")}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {asset.indicators.map((ind) => (
-            <div key={ind.name} className="flex items-start gap-3 p-3 rounded-lg bg-secondary/30">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
+            <div key={ind.name} className="p-3 rounded-lg bg-secondary/30">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground">{ind.name}</span>
                   <Tooltip>
-                    <TooltipTrigger>
-                      <Info size={14} className="text-muted-foreground" />
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-xs">
-                      <p className="text-xs">{ind.description}</p>
-                    </TooltipContent>
+                    <TooltipTrigger><Info size={13} className="text-muted-foreground" /></TooltipTrigger>
+                    <TooltipContent className="max-w-xs"><p className="text-xs">{ind.description}</p></TooltipContent>
                   </Tooltip>
                 </div>
-                <p className="text-xs text-muted-foreground">{ind.value}</p>
+                <SignalBadge signal={ind.signal} size="sm" />
               </div>
-              <SignalBadge signal={ind.signal} size="sm" />
+              <p className="text-xs text-muted-foreground mb-1">{ind.value}</p>
+              <p className="text-xs text-primary/80 italic">{ind.interpretation}</p>
             </div>
           ))}
         </div>
       </CollapsibleSection>
 
-      {/* Patterns */}
-      <CollapsibleSection
-        title="Padrões Gráficos Detectados"
-        icon={<Target size={18} className="text-accent" />}
-        isOpen={expandedSection === "patterns"}
-        onToggle={() => toggleSection("patterns")}
-      >
-        <div className="space-y-3">
-          {asset.patterns.map((pattern) => (
-            <div key={pattern.name} className="p-4 rounded-lg bg-secondary/30">
-              <div className="flex items-center justify-between mb-2">
+      {/* Padrões Gráficos */}
+      <CollapsibleSection title="Padrões Gráficos" icon={<Target size={18} className="text-accent" />} isOpen={expandedSections.has("patterns")} onToggle={() => toggle("patterns")}>
+        <div className="space-y-2">
+          {asset.patterns.map((p) => (
+            <div key={p.name} className="p-3 rounded-lg bg-secondary/30">
+              <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-2">
-                  <span className="font-medium text-foreground">{pattern.name}</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                    {pattern.type === "reversal" ? "Reversão" : "Continuação"}
-                  </span>
+                  <span className="font-medium text-foreground text-sm">{p.name}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">{p.type === "reversal" ? "Reversão" : "Continuação"}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Confiança: {pattern.confidence}%</span>
-                  <SignalBadge signal={pattern.direction} size="sm" />
+                  <span className="text-xs text-muted-foreground">{p.confidence}%</span>
+                  <SignalBadge signal={p.direction} size="sm" />
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">{pattern.description}</p>
+              <p className="text-xs text-muted-foreground">{p.description}</p>
             </div>
           ))}
         </div>
       </CollapsibleSection>
 
-      {/* Supports & Resistances */}
-      <CollapsibleSection
-        title="Suportes & Resistências"
-        icon={<Shield size={18} className="text-warning" />}
-        isOpen={expandedSection === "sr"}
-        onToggle={() => toggleSection("sr")}
-      >
+      {/* 6️⃣ SUPORTES & RESISTÊNCIAS */}
+      <CollapsibleSection title="Suportes & Resistências" icon={<Shield size={18} className="text-warning" />} isOpen={expandedSections.has("sr")} onToggle={() => toggle("sr")}>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <h4 className="text-sm font-medium text-success mb-2">Suportes</h4>
-            <div className="space-y-2">
-              {asset.supports.map((s, i) => (
-                <div key={i} className="flex items-center justify-between p-2 rounded bg-success/10">
-                  <span className="text-xs text-muted-foreground">S{i + 1}</span>
-                  <span className="text-sm font-medium number-mono text-success">{formatCurrency(s)}</span>
-                </div>
-              ))}
-            </div>
+            <h4 className="text-xs font-medium text-success mb-2">Suportes</h4>
+            {asset.supports.map((s, i) => (
+              <div key={i} className="flex items-center justify-between p-2 rounded bg-success/10 mb-1">
+                <span className="text-xs text-muted-foreground">S{i + 1}</span>
+                <span className="text-sm font-medium number-mono text-success">{formatCurrency(s)}</span>
+              </div>
+            ))}
           </div>
           <div>
-            <h4 className="text-sm font-medium text-destructive mb-2">Resistências</h4>
-            <div className="space-y-2">
-              {asset.resistances.map((r, i) => (
-                <div key={i} className="flex items-center justify-between p-2 rounded bg-destructive/10">
-                  <span className="text-xs text-muted-foreground">R{i + 1}</span>
-                  <span className="text-sm font-medium number-mono text-destructive">{formatCurrency(r)}</span>
-                </div>
-              ))}
-            </div>
+            <h4 className="text-xs font-medium text-destructive mb-2">Resistências</h4>
+            {asset.resistances.map((r, i) => (
+              <div key={i} className="flex items-center justify-between p-2 rounded bg-destructive/10 mb-1">
+                <span className="text-xs text-muted-foreground">R{i + 1}</span>
+                <span className="text-sm font-medium number-mono text-destructive">{formatCurrency(r)}</span>
+              </div>
+            ))}
           </div>
         </div>
       </CollapsibleSection>
+
+      {/* Consenso Timeframes */}
+      <CollapsibleSection title="Consenso por Timeframe" icon={<BarChart3 size={18} className="text-primary" />} isOpen={expandedSections.has("tf")} onToggle={() => toggle("tf")}>
+        <div className="flex flex-wrap gap-3">
+          {[
+            { label: "Semanal (50%)", value: asset.timeframeConsensus.weekly },
+            { label: "Diário (30%)", value: asset.timeframeConsensus.daily },
+            { label: "4h (15%)", value: asset.timeframeConsensus.h4 },
+            { label: "1h (5%)", value: asset.timeframeConsensus.h1 },
+          ].map(tf => (
+            <div key={tf.label} className="flex items-center gap-2 p-2 rounded-lg bg-secondary/30">
+              <span className="text-xs text-muted-foreground">{tf.label}</span>
+              <SignalBadge signal={tf.value} size="sm" />
+            </div>
+          ))}
+        </div>
+      </CollapsibleSection>
+
+      {/* 1️⃣2️⃣ PASSO A PASSO */}
+      <div className="glass-card p-5">
+        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+          <ListChecks size={18} className="text-primary" />
+          Passo a Passo para o Usuário
+        </h3>
+        <div className="space-y-2">
+          {asset.stepByStep.map((step, i) => (
+            <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/20">
+              <BookOpen size={14} className="text-primary shrink-0 mt-0.5" />
+              <p className="text-sm text-muted-foreground">{step}</p>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
-function CollapsibleSection({
-  title,
-  icon,
-  isOpen,
-  onToggle,
-  children,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  isOpen: boolean;
-  onToggle: () => void;
-  children: React.ReactNode;
+function CollapsibleSection({ title, icon, isOpen, onToggle, children }: {
+  title: string; icon: React.ReactNode; isOpen: boolean; onToggle: () => void; children: React.ReactNode;
 }) {
   return (
     <div className="glass-card overflow-hidden">
-      <button
-        onClick={onToggle}
-        className="w-full flex items-center justify-between p-5 hover:bg-secondary/30 transition-colors"
-      >
+      <button onClick={onToggle} className="w-full flex items-center justify-between p-4 hover:bg-secondary/30 transition-colors">
         <div className="flex items-center gap-2">
           {icon}
-          <span className="font-semibold text-foreground">{title}</span>
+          <span className="font-semibold text-foreground text-sm">{title}</span>
         </div>
-        {isOpen ? <ChevronUp size={18} className="text-muted-foreground" /> : <ChevronDown size={18} className="text-muted-foreground" />}
+        {isOpen ? <ChevronUp size={16} className="text-muted-foreground" /> : <ChevronDown size={16} className="text-muted-foreground" />}
       </button>
-      {isOpen && <div className="px-5 pb-5">{children}</div>}
+      {isOpen && <div className="px-4 pb-4">{children}</div>}
     </div>
   );
 }

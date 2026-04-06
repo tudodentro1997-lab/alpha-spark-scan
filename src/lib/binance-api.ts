@@ -1,6 +1,5 @@
 const BINANCE_BASE = "https://api.binance.com";
 
-// Top coins to scan
 export const SCAN_SYMBOLS = [
   "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
   "ADAUSDT", "AVAXUSDT", "DOTUSDT", "MATICUSDT", "LINKUSDT",
@@ -16,6 +15,12 @@ const SYMBOL_NAMES: Record<string, string> = {
   ARBUSDT: "Arbitrum", OPUSDT: "Optimism", SUIUSDT: "Sui", DOGEUSDT: "Dogecoin",
   SHIBUSDT: "Shiba Inu",
 };
+
+// Reverse lookup: name -> symbol
+const NAME_TO_SYMBOL: Record<string, string> = {};
+for (const [sym, name] of Object.entries(SYMBOL_NAMES)) {
+  NAME_TO_SYMBOL[name.toLowerCase()] = sym;
+}
 
 export interface KlineData {
   openTime: number;
@@ -106,8 +111,7 @@ function calcRSI(closes: number[], period = 14): number {
   const avgGain = gains / period;
   const avgLoss = losses / period;
   if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  return 100 - 100 / (1 + rs);
+  return 100 - 100 / (1 + avgGain / avgLoss);
 }
 
 function calcMACD(closes: number[]): { macd: number; signal: number; histogram: number } {
@@ -116,11 +120,7 @@ function calcMACD(closes: number[]): { macd: number; signal: number; histogram: 
   const macdLine = ema12.map((v, i) => v - ema26[i]);
   const signalLine = calcEMA(macdLine, 9);
   const last = macdLine.length - 1;
-  return {
-    macd: macdLine[last],
-    signal: signalLine[last],
-    histogram: macdLine[last] - signalLine[last],
-  };
+  return { macd: macdLine[last], signal: signalLine[last], histogram: macdLine[last] - signalLine[last] };
 }
 
 function calcADX(klines: KlineData[], period = 14): number {
@@ -145,232 +145,6 @@ function calcADX(klines: KlineData[], period = 14): number {
   return Math.abs(pDI - nDI) / sum * 100;
 }
 
-function calcBollingerBands(closes: number[], period = 20): { upper: number; middle: number; lower: number; position: string } {
-  const slice = closes.slice(-period);
-  const mean = slice.reduce((a, b) => a + b, 0) / period;
-  const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / period;
-  const std = Math.sqrt(variance);
-  const upper = mean + 2 * std;
-  const lower = mean - 2 * std;
-  const current = closes[closes.length - 1];
-  let position = "Banda média";
-  if (current > upper) position = "Acima da banda superior";
-  else if (current > mean + std) position = "Banda média → superior";
-  else if (current < lower) position = "Abaixo da banda inferior";
-  else if (current < mean - std) position = "Banda média → inferior";
-  return { upper, middle: mean, lower, position };
-}
-
-function calcOBV(klines: KlineData[]): string {
-  let obv = 0;
-  const obvArr: number[] = [0];
-  for (let i = 1; i < klines.length; i++) {
-    if (klines[i].close > klines[i - 1].close) obv += klines[i].volume;
-    else if (klines[i].close < klines[i - 1].close) obv -= klines[i].volume;
-    obvArr.push(obv);
-  }
-  const recent = obvArr.slice(-10);
-  const slope = (recent[recent.length - 1] - recent[0]) / recent.length;
-  if (slope > 0) return "Crescente";
-  if (slope < 0) return "Decrescente";
-  return "Estável";
-}
-
-function findSupportsResistances(klines: KlineData[], currentPrice: number) {
-  const pivots: number[] = [];
-  for (let i = 2; i < klines.length - 2; i++) {
-    const h = klines[i].high;
-    const l = klines[i].low;
-    if (h > klines[i - 1].high && h > klines[i - 2].high && h > klines[i + 1].high && h > klines[i + 2].high) {
-      pivots.push(h);
-    }
-    if (l < klines[i - 1].low && l < klines[i - 2].low && l < klines[i + 1].low && l < klines[i + 2].low) {
-      pivots.push(l);
-    }
-  }
-  const supports = pivots.filter(p => p < currentPrice).sort((a, b) => b - a).slice(0, 3);
-  const resistances = pivots.filter(p => p > currentPrice).sort((a, b) => a - b).slice(0, 3);
-  // Fallback if none found
-  if (supports.length === 0) supports.push(currentPrice * 0.97, currentPrice * 0.94, currentPrice * 0.91);
-  if (resistances.length === 0) resistances.push(currentPrice * 1.03, currentPrice * 1.06, currentPrice * 1.09);
-  return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
-}
-
-import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset } from "./crypto-data";
-
-function consolidateSignal(indicators: { signal: Signal }[]): Signal {
-  let longScore = 0, shortScore = 0, waitScore = 0;
-  for (const ind of indicators) {
-    if (ind.signal === "Long") longScore++;
-    else if (ind.signal === "Short") shortScore++;
-    else waitScore++;
-  }
-  const total = indicators.length;
-  if (longScore / total >= 0.5) return "Long";
-  if (shortScore / total >= 0.5) return "Short";
-  return "Aguardar";
-}
-
-function detectPatterns(klines: KlineData[], rsi: number, macd: { histogram: number }): PatternDetected[] {
-  const patterns: PatternDetected[] = [];
-  const closes = klines.map(k => k.close);
-  const last = closes.length - 1;
-  
-  // Simple pattern detection
-  const recentHigh = Math.max(...closes.slice(-20));
-  const recentLow = Math.min(...closes.slice(-20));
-  const range = recentHigh - recentLow;
-  const currentPrice = closes[last];
-  
-  // Bullish flag check
-  if (closes[last] > closes[last - 5] && range / currentPrice < 0.05 && macd.histogram > 0) {
-    patterns.push({
-      name: "Bandeira de Alta",
-      type: "continuation",
-      direction: "Long",
-      confidence: Math.min(85, 60 + Math.abs(macd.histogram / currentPrice) * 10000),
-      description: "Consolidação após impulso altista com volume decrescente. Momentum positivo no MACD.",
-    });
-  }
-  
-  // Double bottom
-  const lows = klines.slice(-30).map(k => k.low);
-  const minLow = Math.min(...lows);
-  const lowCount = lows.filter(l => Math.abs(l - minLow) / minLow < 0.01).length;
-  if (lowCount >= 2 && rsi < 45) {
-    patterns.push({
-      name: "Fundo Duplo",
-      type: "reversal",
-      direction: "Long",
-      confidence: Math.min(80, 55 + lowCount * 5),
-      description: `Dois toques próximos ao suporte de ${formatPriceShort(minLow)} com RSI indicando possível reversão.`,
-    });
-  }
-  
-  // Head and shoulders (bearish)
-  if (closes[last] < closes[last - 10] && rsi > 55 && macd.histogram < 0) {
-    patterns.push({
-      name: "Possível OCO",
-      type: "reversal",
-      direction: "Short",
-      confidence: 50,
-      description: "Formação de topos descendentes com momentum negativo. Necessita confirmação de volume.",
-    });
-  }
-  
-  // Triangle
-  const highs20 = klines.slice(-20).map(k => k.high);
-  const lows20 = klines.slice(-20).map(k => k.low);
-  const highRange = Math.max(...highs20) - Math.min(...highs20);
-  const lowRange = Math.max(...lows20) - Math.min(...lows20);
-  if (highRange / currentPrice < 0.03 && lowRange / currentPrice < 0.03) {
-    patterns.push({
-      name: "Triângulo Simétrico",
-      type: "continuation",
-      direction: "Aguardar",
-      confidence: 60,
-      description: "Compressão de preço. Aguardar rompimento direcional com confirmação de volume.",
-    });
-  }
-  
-  if (patterns.length === 0) {
-    patterns.push({
-      name: "Sem padrão claro",
-      type: "continuation",
-      direction: "Aguardar",
-      confidence: 30,
-      description: "Nenhum padrão gráfico clássico identificado no período analisado.",
-    });
-  }
-  
-  return patterns;
-}
-
-function formatPriceShort(price: number): string {
-  if (price >= 1) return `$${price.toFixed(2)}`;
-  return `$${price.toFixed(6)}`;
-}
-
-function generateChartAnalysis(
-  rsi: number,
-  macd: { macd: number; signal: number; histogram: number },
-  adx: number,
-  bbPosition: string,
-  obv: string,
-  emaShortAboveLong: boolean,
-  change24h: number,
-  signal: Signal
-): string {
-  const parts: string[] = [];
-  
-  if (signal === "Long") {
-    parts.push("📈 O gráfico mostra uma tendência de alta em desenvolvimento.");
-  } else if (signal === "Short") {
-    parts.push("📉 O gráfico indica pressão vendedora predominante.");
-  } else {
-    parts.push("⏸️ O gráfico mostra indefinição direcional no momento.");
-  }
-  
-  if (emaShortAboveLong) {
-    parts.push("As médias móveis de curto prazo estão acima das de longo prazo, confirmando tendência altista.");
-  } else {
-    parts.push("As médias móveis de curto prazo estão abaixo das de longo prazo, indicando pressão de venda.");
-  }
-  
-  if (rsi > 70) parts.push(`RSI em ${rsi.toFixed(1)} está em zona de sobrecompra — possível correção.`);
-  else if (rsi < 30) parts.push(`RSI em ${rsi.toFixed(1)} está em zona de sobrevenda — possível recuperação.`);
-  else if (rsi > 55) parts.push(`RSI em ${rsi.toFixed(1)} indica momentum moderadamente altista.`);
-  else if (rsi < 45) parts.push(`RSI em ${rsi.toFixed(1)} indica momentum moderadamente baixista.`);
-  else parts.push(`RSI em ${rsi.toFixed(1)} está neutro.`);
-  
-  if (macd.histogram > 0) parts.push("MACD com histograma positivo reforça o viés de alta.");
-  else parts.push("MACD com histograma negativo reforça o viés de baixa.");
-  
-  if (adx > 25) parts.push(`ADX em ${adx.toFixed(0)} confirma tendência com força.`);
-  else parts.push(`ADX em ${adx.toFixed(0)} indica ausência de tendência forte.`);
-  
-  if (obv === "Crescente") parts.push("OBV crescente confirma que o volume sustenta o movimento.");
-  else if (obv === "Decrescente") parts.push("OBV decrescente sugere que o volume não sustenta o preço atual.");
-  
-  return parts.join(" ");
-}
-
-function calcEntryExitPoints(
-  currentPrice: number,
-  signal: Signal,
-  supports: number[],
-  resistances: number[],
-  atr: number
-): { entryPrice: number; takeProfit1: number; takeProfit2: number; takeProfit3: number; stopLoss: number } {
-  if (signal === "Long") {
-    const entry = currentPrice - atr * 0.3;
-    return {
-      entryPrice: entry,
-      takeProfit1: currentPrice + atr * 1.5,
-      takeProfit2: resistances[0] || currentPrice * 1.03,
-      takeProfit3: resistances[1] || currentPrice * 1.06,
-      stopLoss: Math.max(supports[0] || currentPrice * 0.97, currentPrice - atr * 2),
-    };
-  } else if (signal === "Short") {
-    const entry = currentPrice + atr * 0.3;
-    return {
-      entryPrice: entry,
-      takeProfit1: currentPrice - atr * 1.5,
-      takeProfit2: supports[0] || currentPrice * 0.97,
-      takeProfit3: supports[1] || currentPrice * 0.94,
-      stopLoss: Math.min(resistances[0] || currentPrice * 1.03, currentPrice + atr * 2),
-    };
-  }
-  // Aguardar
-  return {
-    entryPrice: currentPrice,
-    takeProfit1: resistances[0] || currentPrice * 1.02,
-    takeProfit2: resistances[1] || currentPrice * 1.04,
-    takeProfit3: resistances[2] || currentPrice * 1.06,
-    stopLoss: supports[0] || currentPrice * 0.98,
-  };
-}
-
 function calcATR(klines: KlineData[], period = 14): number {
   if (klines.length < period + 1) return klines[klines.length - 1].close * 0.02;
   let atr = 0;
@@ -384,8 +158,405 @@ function calcATR(klines: KlineData[], period = 14): number {
   return atr / period;
 }
 
+function calcBollingerBands(closes: number[], period = 20): { upper: number; middle: number; lower: number; position: string; bandwidth: number } {
+  const slice = closes.slice(-period);
+  const mean = slice.reduce((a, b) => a + b, 0) / period;
+  const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / period;
+  const std = Math.sqrt(variance);
+  const upper = mean + 2 * std;
+  const lower = mean - 2 * std;
+  const current = closes[closes.length - 1];
+  const bandwidth = ((upper - lower) / mean) * 100;
+  let position = "Banda média";
+  if (current > upper) position = "Acima da banda superior";
+  else if (current > mean + std) position = "Banda média → superior";
+  else if (current < lower) position = "Abaixo da banda inferior";
+  else if (current < mean - std) position = "Banda média → inferior";
+  return { upper, middle: mean, lower, position, bandwidth };
+}
+
+function calcOBV(klines: KlineData[]): { trend: string; values: number[] } {
+  let obv = 0;
+  const obvArr: number[] = [0];
+  for (let i = 1; i < klines.length; i++) {
+    if (klines[i].close > klines[i - 1].close) obv += klines[i].volume;
+    else if (klines[i].close < klines[i - 1].close) obv -= klines[i].volume;
+    obvArr.push(obv);
+  }
+  const recent = obvArr.slice(-10);
+  const slope = (recent[recent.length - 1] - recent[0]) / recent.length;
+  const trend = slope > 0 ? "Crescente" : slope < 0 ? "Decrescente" : "Estável";
+  return { trend, values: obvArr };
+}
+
+function calcVWAP(klines: KlineData[]): { value: number; position: string } {
+  let cumVolPrice = 0, cumVol = 0;
+  for (const k of klines.slice(-24)) {
+    const typical = (k.high + k.low + k.close) / 3;
+    cumVolPrice += typical * k.volume;
+    cumVol += k.volume;
+  }
+  const vwap = cumVol > 0 ? cumVolPrice / cumVol : klines[klines.length - 1].close;
+  const current = klines[klines.length - 1].close;
+  const position = current > vwap ? "Preço acima do VWAP — força compradora" : "Preço abaixo do VWAP — pressão vendedora";
+  return { value: vwap, position };
+}
+
+function calcGMMA(closes: number[]): { shortTrend: string; longTrend: string; interpretation: string } {
+  const shortPeriods = [3, 5, 8, 10, 12, 15];
+  const longPeriods = [30, 35, 40, 45, 50, 60];
+  const shortEMAs = shortPeriods.map(p => calcEMA(closes, p));
+  const longEMAs = longPeriods.map(p => calcEMA(closes, p));
+  const last = closes.length - 1;
+  const shortSpread = Math.abs(shortEMAs[0][last] - shortEMAs[5][last]) / closes[last] * 100;
+  const longSpread = Math.abs(longEMAs[0][last] - longEMAs[5][last]) / closes[last] * 100;
+  const shortAboveLong = shortEMAs[0][last] > longEMAs[0][last];
+  const shortTrend = shortAboveLong ? "Alta" : "Baixa";
+  const longTrend = longEMAs[0][last] > longEMAs[5][last] ? "Alta" : "Baixa";
+  let interpretation: string;
+  if (shortSpread > 1 && longSpread > 1) {
+    interpretation = "EMAs abertas — tendência forte " + (shortAboveLong ? "de alta" : "de baixa");
+  } else if (shortSpread < 0.3 && longSpread < 0.3) {
+    interpretation = "EMAs convergindo — lateralização, sem tendência definida";
+  } else {
+    interpretation = "EMAs em transição — possível mudança de tendência";
+  }
+  return { shortTrend, longTrend, interpretation };
+}
+
+function calcSupertrend(klines: KlineData[], period = 10, multiplier = 3): { value: number; direction: string } {
+  const atr = calcATR(klines, period);
+  const last = klines[klines.length - 1];
+  const hl2 = (last.high + last.low) / 2;
+  const upperBand = hl2 + multiplier * atr;
+  const lowerBand = hl2 - multiplier * atr;
+  if (last.close > upperBand) return { value: lowerBand, direction: "Alta — Supertrend abaixo do preço" };
+  if (last.close < lowerBand) return { value: upperBand, direction: "Baixa — Supertrend acima do preço" };
+  return { value: last.close > hl2 ? lowerBand : upperBand, direction: last.close > hl2 ? "Alta" : "Baixa" };
+}
+
+function detectMarketStructure(klines: KlineData[]): import("./crypto-data").MarketStructure {
+  const highs: number[] = [];
+  const lows: number[] = [];
+  for (let i = 2; i < klines.length - 2; i++) {
+    if (klines[i].high > klines[i - 1].high && klines[i].high > klines[i - 2].high &&
+        klines[i].high > klines[i + 1].high && klines[i].high > klines[i + 2].high) {
+      highs.push(klines[i].high);
+    }
+    if (klines[i].low < klines[i - 1].low && klines[i].low < klines[i - 2].low &&
+        klines[i].low < klines[i + 1].low && klines[i].low < klines[i + 2].low) {
+      lows.push(klines[i].low);
+    }
+  }
+  const hLen = highs.length;
+  const lLen = lows.length;
+  let topsBottoms = "Indefinido";
+  let bos = "Sem quebra de estrutura recente";
+  let choch = "Sem mudança de caráter identificada";
+
+  if (hLen >= 2 && lLen >= 2) {
+    const higherHighs = highs[hLen - 1] > highs[hLen - 2];
+    const higherLows = lows[lLen - 1] > lows[lLen - 2];
+    const lowerHighs = highs[hLen - 1] < highs[hLen - 2];
+    const lowerLows = lows[lLen - 1] < lows[lLen - 2];
+
+    if (higherHighs && higherLows) {
+      topsBottoms = "Topos e fundos ascendentes — tendência de alta";
+      bos = "BOS de alta: rompimento do topo anterior confirmado";
+    } else if (lowerHighs && lowerLows) {
+      topsBottoms = "Topos e fundos descendentes — tendência de baixa";
+      bos = "BOS de baixa: rompimento do fundo anterior confirmado";
+    } else if (higherHighs && lowerLows) {
+      topsBottoms = "Expansão de range — volatilidade crescente";
+      choch = "CHOCH possível: estrutura mista indica transição";
+    } else if (lowerHighs && higherLows) {
+      topsBottoms = "Compressão de range — consolidação";
+    }
+
+    if ((higherHighs && higherLows) && (lowerHighs || lowerLows)) {
+      choch = "CHOCH detectado: mudança recente na estrutura de mercado";
+    }
+  }
+
+  return { topsBottoms, bos, choch };
+}
+
+function findSupportsResistances(klines: KlineData[], currentPrice: number) {
+  const pivots: number[] = [];
+  for (let i = 2; i < klines.length - 2; i++) {
+    const h = klines[i].high, l = klines[i].low;
+    if (h > klines[i - 1].high && h > klines[i - 2].high && h > klines[i + 1].high && h > klines[i + 2].high) pivots.push(h);
+    if (l < klines[i - 1].low && l < klines[i - 2].low && l < klines[i + 1].low && l < klines[i + 2].low) pivots.push(l);
+  }
+  const supports = pivots.filter(p => p < currentPrice).sort((a, b) => b - a).slice(0, 3);
+  const resistances = pivots.filter(p => p > currentPrice).sort((a, b) => a - b).slice(0, 3);
+  if (supports.length === 0) supports.push(currentPrice * 0.97, currentPrice * 0.94, currentPrice * 0.91);
+  if (resistances.length === 0) resistances.push(currentPrice * 1.03, currentPrice * 1.06, currentPrice * 1.09);
+  return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
+}
+
+import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter } from "./crypto-data";
+
+function consolidateSignal(indicators: { signal: Signal }[]): Signal {
+  let longScore = 0, shortScore = 0;
+  for (const ind of indicators) {
+    if (ind.signal === "Long") longScore++;
+    else if (ind.signal === "Short") shortScore++;
+  }
+  const total = indicators.length;
+  if (longScore / total >= 0.5) return "Long";
+  if (shortScore / total >= 0.5) return "Short";
+  return "Aguardar";
+}
+
+function detectPatterns(klines: KlineData[], rsi: number, macd: { histogram: number }): PatternDetected[] {
+  const patterns: PatternDetected[] = [];
+  const closes = klines.map(k => k.close);
+  const last = closes.length - 1;
+  const recentHigh = Math.max(...closes.slice(-20));
+  const recentLow = Math.min(...closes.slice(-20));
+  const range = recentHigh - recentLow;
+  const currentPrice = closes[last];
+  const avgVolume = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const recentVolume = klines[last].volume;
+
+  if (closes[last] > closes[last - 5] && range / currentPrice < 0.05 && macd.histogram > 0) {
+    patterns.push({ name: "Bandeira de Alta", type: "continuation", direction: "Long", confidence: Math.min(85, 60 + Math.abs(macd.histogram / currentPrice) * 10000), description: "Consolidação após impulso altista com momentum positivo no MACD." });
+  }
+
+  const lows = klines.slice(-30).map(k => k.low);
+  const minLow = Math.min(...lows);
+  const lowCount = lows.filter(l => Math.abs(l - minLow) / minLow < 0.01).length;
+  if (lowCount >= 2 && rsi < 45) {
+    patterns.push({ name: "Fundo Duplo", type: "reversal", direction: "Long", confidence: Math.min(80, 55 + lowCount * 5), description: `Dois toques próximos ao suporte de ${fp(minLow)} com RSI indicando possível reversão.` });
+  }
+
+  if (closes[last] < closes[last - 10] && rsi > 55 && macd.histogram < 0) {
+    patterns.push({ name: "Possível OCO", type: "reversal", direction: "Short", confidence: 50, description: "Formação de topos descendentes com momentum negativo." });
+  }
+
+  const highs20 = klines.slice(-20).map(k => k.high);
+  const lows20 = klines.slice(-20).map(k => k.low);
+  if ((Math.max(...highs20) - Math.min(...highs20)) / currentPrice < 0.03 && (Math.max(...lows20) - Math.min(...lows20)) / currentPrice < 0.03) {
+    patterns.push({ name: "Triângulo Simétrico", type: "continuation", direction: "Aguardar", confidence: 60, description: "Compressão de preço. Aguardar rompimento com volume." });
+  }
+
+  if (recentVolume > avgVolume * 2 && Math.abs(closes[last] - closes[last - 1]) / closes[last - 1] > 0.02) {
+    patterns.push({ name: "Explosão de Volume", type: "continuation", direction: closes[last] > closes[last - 1] ? "Long" : "Short", confidence: 75, description: "Volume muito acima da média com candle de impulso forte." });
+  }
+
+  if (patterns.length === 0) {
+    patterns.push({ name: "Sem padrão claro", type: "continuation", direction: "Aguardar", confidence: 30, description: "Nenhum padrão gráfico clássico identificado." });
+  }
+  return patterns;
+}
+
+function fp(price: number): string {
+  return price >= 1 ? `$${price.toFixed(2)}` : `$${price.toFixed(6)}`;
+}
+
+function identifySetup(
+  signal: Signal, adx: number, rsi: number, obvTrend: string, 
+  bbPosition: string, atr: number, currentPrice: number, 
+  patterns: PatternDetected[], klines: KlineData[]
+): SetupIdentified {
+  const avgVolume = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const recentVol = klines[klines.length - 1].volume;
+  const volStrong = recentVol > avgVolume * 1.5;
+
+  if (patterns.some(p => p.name === "Explosão de Volume") && adx > 25) {
+    return { name: "Rompimento confirmado", status: "Confirmado", description: "Rompimento com volume forte e ADX confirmando tendência." };
+  }
+  if (signal !== "Aguardar" && adx > 20 && rsi > 40 && rsi < 60 && obvTrend === "Crescente") {
+    return { name: "Pullback na tendência", status: volStrong ? "Confirmado" : "Aguardando", description: "Retração dentro da tendência principal com possível retomada." };
+  }
+  if ((rsi < 30 || rsi > 70) && patterns.some(p => p.type === "reversal")) {
+    return { name: "Reversão", status: "Aguardando", description: "RSI em extremo com padrão de reversão. Necessita confirmação de volume." };
+  }
+  if (patterns.some(p => p.name.includes("Triângulo")) && !volStrong) {
+    return { name: "Fake breakout possível", status: "Fraco", description: "Consolidação sem volume. Risco de falso rompimento." };
+  }
+  return { name: "Sem setup claro", status: "Fraco", description: "Indicadores não convergem para um setup operacional confiável." };
+}
+
+function detectTraps(
+  signal: Signal, adx: number, rsi: number, obvTrend: string, 
+  klines: KlineData[], macdHist: number
+): TrapDetection[] {
+  const traps: TrapDetection[] = [];
+  const closes = klines.map(k => k.close);
+  const last = closes.length - 1;
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+
+  if (klines[last].volume < avgVol * 0.5 && Math.abs(closes[last] - closes[last - 1]) / closes[last - 1] > 0.015) {
+    traps.push({ detected: true, type: "Falso rompimento", description: "Movimento de preço significativo com volume muito abaixo da média — possível armadilha." });
+  }
+
+  if ((signal === "Long" && macdHist < 0) || (signal === "Short" && macdHist > 0)) {
+    traps.push({ detected: true, type: "Divergência", description: "Sinal e MACD em direções opostas — divergência que pode invalidar o movimento." });
+  }
+
+  if (rsi > 75 && signal === "Long") {
+    traps.push({ detected: true, type: "Sobrecompra extrema", description: "RSI em zona de sobrecompra extrema — alto risco de correção abrupta." });
+  }
+  if (rsi < 25 && signal === "Short") {
+    traps.push({ detected: true, type: "Sobrevenda extrema", description: "RSI em zona de sobrevenda extrema — possível bounce de alívio." });
+  }
+
+  if (adx < 15 && obvTrend === "Estável") {
+    traps.push({ detected: true, type: "Região perigosa", description: "Mercado sem tendência e sem volume — condições desfavoráveis para operar." });
+  }
+
+  return traps;
+}
+
+function buildDecisionFilter(
+  signal: Signal, adx: number, rsi: number, obvTrend: string,
+  setup: SetupIdentified, traps: TrapDetection[]
+): DecisionFilter {
+  const reasons: string[] = [];
+  const hasTraps = traps.length > 0;
+
+  if (signal !== "Aguardar" && adx > 25 && setup.status === "Confirmado" && !hasTraps) {
+    reasons.push("Tendência alinhada com ADX forte");
+    if (obvTrend === "Crescente" || obvTrend === "Decrescente") reasons.push("Volume confirma a direção");
+    reasons.push("Setup confirmado sem armadilhas detectadas");
+    return { action: "Entrar", reasons };
+  }
+
+  if (signal === "Aguardar" || setup.status === "Aguardando") {
+    reasons.push("Falta confirmação de setup ou sinal");
+    if (adx < 20) reasons.push("Mercado sem tendência definida (ADX fraco)");
+    if (rsi > 45 && rsi < 55) reasons.push("RSI neutro — indecisão");
+    return { action: "Esperar", reasons };
+  }
+
+  if (hasTraps || adx < 15 || setup.status === "Fraco") {
+    if (hasTraps) reasons.push("Armadilhas detectadas");
+    if (adx < 15) reasons.push("Tendência muito fraca");
+    if (setup.status === "Fraco") reasons.push("Setup não confiável");
+    return { action: "Evitar", reasons };
+  }
+
+  reasons.push("Condições mistas — cautela recomendada");
+  return { action: "Esperar", reasons };
+}
+
+function buildEntryConditions(signal: Signal, setup: SetupIdentified, supports: number[], resistances: number[]): EntryConditions {
+  if (signal === "Long") {
+    return {
+      whenToEnter: setup.status === "Confirmado"
+        ? `Entrar após confirmação do rompimento acima de ${fp(resistances[0])} com volume forte e fechamento de candle acima do nível.`
+        : `Aguardar pullback no suporte de ${fp(supports[0])} com candle de rejeição (pavio inferior longo) e volume crescente antes de entrar.`,
+      whenNotToEnter: "Evitar entrada em lateralização, sem volume ou com RSI em sobrecompra (>70). Não entrar contra a tendência principal.",
+    };
+  }
+  if (signal === "Short") {
+    return {
+      whenToEnter: setup.status === "Confirmado"
+        ? `Entrar após confirmação do rompimento abaixo de ${fp(supports[0])} com volume forte e fechamento de candle abaixo do nível.`
+        : `Aguardar rejeição na resistência de ${fp(resistances[0])} com candle de rejeição (pavio superior longo) e volume crescente.`,
+      whenNotToEnter: "Evitar entrada em lateralização, sem volume ou com RSI em sobrevenda (<30). Não entrar contra a tendência semanal.",
+    };
+  }
+  return {
+    whenToEnter: "Aguardar definição clara de tendência. Não operar em mercado lateral sem setup confirmado.",
+    whenNotToEnter: "Evitar qualquer entrada até que haja rompimento direcional com volume e confirmação de pelo menos 2 indicadores.",
+  };
+}
+
+function buildTradeStrategy(
+  signal: Signal, currentPrice: number, supports: number[], resistances: number[], 
+  atr: number, riskLevel: RiskLevel
+): TradeStrategy {
+  if (signal === "Long") {
+    const sl = Math.max(supports[0] || currentPrice * 0.97, currentPrice - atr * 2);
+    const tp = resistances[0] || currentPrice * 1.03;
+    const rr = ((tp - currentPrice) / (currentPrice - sl)).toFixed(1);
+    return {
+      entry: `Entrada condicional em ${fp(currentPrice - atr * 0.3)} após confirmação`,
+      stopLoss: sl,
+      stopLossReason: `Abaixo do suporte principal em ${fp(sl)}`,
+      takeProfit: tp,
+      takeProfitReason: `Próxima resistência relevante em ${fp(tp)} (mín. ≥2%)`,
+      riskLevel,
+      riskReward: `1:${rr}`,
+    };
+  }
+  if (signal === "Short") {
+    const sl = Math.min(resistances[0] || currentPrice * 1.03, currentPrice + atr * 2);
+    const tp = supports[0] || currentPrice * 0.97;
+    const rr = ((currentPrice - tp) / (sl - currentPrice)).toFixed(1);
+    return {
+      entry: `Entrada condicional em ${fp(currentPrice + atr * 0.3)} após confirmação`,
+      stopLoss: sl,
+      stopLossReason: `Acima da resistência principal em ${fp(sl)}`,
+      takeProfit: tp,
+      takeProfitReason: `Próximo suporte relevante em ${fp(tp)} (mín. ≥2%)`,
+      riskLevel,
+      riskReward: `1:${rr}`,
+    };
+  }
+  return {
+    entry: "Sem entrada recomendada — aguardar definição",
+    stopLoss: supports[0] || currentPrice * 0.97,
+    stopLossReason: "Referência: suporte mais próximo",
+    takeProfit: resistances[0] || currentPrice * 1.03,
+    takeProfitReason: "Referência: resistência mais próxima",
+    riskLevel: "Alto",
+    riskReward: "N/A",
+  };
+}
+
+function generateChartAnalysis(
+  rsi: number, macd: { macd: number; signal: number; histogram: number },
+  adx: number, bbPosition: string, obvTrend: string, emaShortAboveLong: boolean,
+  vwapPosition: string, gmmaInterpretation: string, supertrendDir: string, signal: Signal
+): string {
+  const parts: string[] = [];
+  if (signal === "Long") parts.push("📈 O gráfico mostra uma tendência de alta em desenvolvimento.");
+  else if (signal === "Short") parts.push("📉 O gráfico indica pressão vendedora predominante.");
+  else parts.push("⏸️ O gráfico mostra indefinição direcional no momento.");
+
+  parts.push(vwapPosition + ".");
+  parts.push(gmmaInterpretation + ".");
+  parts.push(`Supertrend indica ${supertrendDir}.`);
+
+  if (rsi > 70) parts.push(`RSI em ${rsi.toFixed(1)} — sobrecompra, possível correção.`);
+  else if (rsi < 30) parts.push(`RSI em ${rsi.toFixed(1)} — sobrevenda, possível recuperação.`);
+  else parts.push(`RSI em ${rsi.toFixed(1)} — ${rsi > 55 ? "momentum altista" : rsi < 45 ? "momentum baixista" : "neutro"}.`);
+
+  if (macd.histogram > 0) parts.push("MACD com histograma positivo reforça o viés de alta.");
+  else parts.push("MACD com histograma negativo reforça o viés de baixa.");
+
+  if (adx > 25) parts.push(`ADX em ${adx.toFixed(0)} confirma tendência forte.`);
+  else parts.push(`ADX em ${adx.toFixed(0)} — tendência fraca.`);
+
+  if (obvTrend === "Crescente") parts.push("OBV crescente confirma volume sustentando o movimento.");
+  else if (obvTrend === "Decrescente") parts.push("OBV decrescente — volume não sustenta o preço atual.");
+
+  return parts.join(" ");
+}
+
+function calcConfidenceScore(
+  signal: Signal, adx: number, rsi: number, obvTrend: string,
+  setup: SetupIdentified, traps: TrapDetection[], patterns: PatternDetected[]
+): number {
+  if (signal === "Aguardar") return Math.min(40, 20 + adx);
+  let score = 50;
+  if (adx > 25) score += 10;
+  if (adx > 35) score += 5;
+  if (setup.status === "Confirmado") score += 15;
+  else if (setup.status === "Aguardando") score += 5;
+  if (obvTrend === "Crescente" && signal === "Long") score += 8;
+  if (obvTrend === "Decrescente" && signal === "Short") score += 8;
+  if (patterns.some(p => p.confidence > 70)) score += 7;
+  score -= traps.length * 8;
+  if (rsi > 70 || rsi < 30) score -= 5;
+  return Math.max(10, Math.min(95, Math.round(score)));
+}
+
 export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
-  // Fetch data from multiple timeframes
   const [ticker24h, klines1h, klinesDaily] = await Promise.all([
     fetch24hTickers([symbol]).then(t => t[0]),
     fetchKlines(symbol, "1h", 100),
@@ -393,98 +564,135 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
   ]);
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol}`);
-  
+
   const closes1h = klines1h.map(k => k.close);
   const closesDaily = klinesDaily.map(k => k.close);
   const currentPrice = ticker24h.lastPrice;
-  
-  // Calculate indicators
+
+  // Core indicators
   const rsi = calcRSI(closes1h);
   const rsiDaily = calcRSI(closesDaily);
   const macd = calcMACD(closes1h);
   const macdDaily = calcMACD(closesDaily);
   const adx = calcADX(klines1h);
-  const adxDaily = calcADX(klinesDaily);
   const bb = calcBollingerBands(closes1h);
-  const obv = calcOBV(klines1h);
+  const obvResult = calcOBV(klines1h);
   const atr = calcATR(klines1h);
-  
+
+  // Advanced indicators
+  const vwap = calcVWAP(klines1h);
+  const gmma = calcGMMA(closes1h);
+  const supertrend = calcSupertrend(klines1h);
+
   const ema14 = calcEMA(closes1h, 14);
   const ema50 = calcEMA(closes1h, 50);
   const emaShortAboveLong = ema14[ema14.length - 1] > ema50[ema50.length - 1];
-  
-  // Build indicators
+
   const ema14Signal: Signal = emaShortAboveLong ? "Long" : "Short";
   const rsiSignal: Signal = rsi > 70 ? "Short" : rsi < 30 ? "Long" : rsi > 55 ? "Long" : rsi < 45 ? "Short" : "Aguardar";
   const macdSignalVal: Signal = macd.histogram > 0 ? "Long" : macd.histogram < 0 ? "Short" : "Aguardar";
   const adxSignal: Signal = adx > 25 ? (emaShortAboveLong ? "Long" : "Short") : "Aguardar";
   const bbSignal: Signal = bb.position.includes("superior") ? "Long" : bb.position.includes("inferior") ? "Short" : "Aguardar";
-  const obvSignal: Signal = obv === "Crescente" ? "Long" : obv === "Decrescente" ? "Short" : "Aguardar";
+  const obvSignal: Signal = obvResult.trend === "Crescente" ? "Long" : obvResult.trend === "Decrescente" ? "Short" : "Aguardar";
+  const vwapSignal: Signal = currentPrice > vwap.value ? "Long" : "Short";
+  const supertrendSignal: Signal = supertrend.direction.includes("Alta") ? "Long" : "Short";
 
   const indicators: Indicator[] = [
-    { name: "EMA 14/50", value: emaShortAboveLong ? "Cruzamento altista" : "Cruzamento baixista", signal: ema14Signal, description: "Compara a EMA de 14 períodos com a de 50. Cruzamento altista indica momentum de alta." },
-    { name: "RSI (14)", value: rsi.toFixed(1), signal: rsiSignal, description: "RSI mede o momentum. Acima de 70 = sobrecompra, abaixo de 30 = sobrevenda." },
-    { name: "MACD", value: macd.histogram > 0 ? "Histograma positivo" : "Histograma negativo", signal: macdSignalVal, description: "MACD mede convergência/divergência de médias móveis. Histograma positivo = momentum altista." },
-    { name: "ADX", value: adx.toFixed(0), signal: adxSignal, description: "ADX mede a força da tendência. Acima de 25 = tendência forte." },
-    { name: "Bollinger Bands", value: bb.position, signal: bbSignal, description: "Bandas de Bollinger mostram volatilidade. Preço perto da banda superior/inferior indica possível reversão." },
-    { name: "OBV", value: obv, signal: obvSignal, description: "OBV analisa o volume acumulado para confirmar tendência." },
+    { name: "VWAP", value: fp(vwap.value), signal: vwapSignal, description: "Volume Weighted Average Price — média ponderada pelo volume.", interpretation: vwap.position },
+    { name: "GMMA", value: gmma.interpretation, signal: gmma.shortTrend === "Alta" ? "Long" : "Short", description: "Guppy Multiple Moving Average — múltiplas EMAs para tendência.", interpretation: gmma.interpretation },
+    { name: "ADX", value: adx.toFixed(0), signal: adxSignal, description: "ADX mede a força da tendência. >25 = forte, <20 = fraco.", interpretation: adx > 25 ? "Tendência forte confirmada" : "Mercado sem força direcional" },
+    { name: "RSI (14)", value: rsi.toFixed(1), signal: rsiSignal, description: "RSI mede momentum. >70 = sobrecompra, <30 = sobrevenda.", interpretation: rsi > 70 ? "Sobrecompra — possível correção" : rsi < 30 ? "Sobrevenda — possível recuperação" : rsi > 55 ? "Momentum altista moderado" : rsi < 45 ? "Momentum baixista moderado" : "Lateral — indecisão" },
+    { name: "MACD", value: macd.histogram > 0 ? "Histograma positivo" : "Histograma negativo", signal: macdSignalVal, description: "MACD mede convergência/divergência de médias.", interpretation: macd.histogram > 0 ? "Cruzamento positivo — início ou continuação de alta" : "Cruzamento negativo — início ou continuação de queda" },
+    { name: "OBV", value: obvResult.trend, signal: obvSignal, description: "On-Balance Volume analisa fluxo de volume acumulado.", interpretation: obvResult.trend === "Crescente" ? "Entrada de volume — pressão compradora" : obvResult.trend === "Decrescente" ? "Saída de volume — pressão vendedora" : "Volume estável" },
+    { name: "ATR", value: fp(atr), signal: "Aguardar", description: "Average True Range mede a volatilidade média.", interpretation: (atr / currentPrice * 100) > 3 ? "ATR alto — movimento forte esperado" : "ATR baixo — mercado mais calmo" },
+    { name: "Supertrend", value: supertrend.direction, signal: supertrendSignal, description: "Indicador de tendência baseado em ATR.", interpretation: supertrend.direction },
+    { name: "EMA 14/50", value: emaShortAboveLong ? "Cruzamento altista" : "Cruzamento baixista", signal: ema14Signal, description: "Cruzamento de EMAs indica mudança de momentum.", interpretation: emaShortAboveLong ? "EMAs alinhadas para alta" : "EMAs alinhadas para baixa" },
+    { name: "Bollinger Bands", value: bb.position, signal: bbSignal, description: "Bandas de Bollinger mostram volatilidade e extremos.", interpretation: bb.bandwidth > 5 ? "Bandas expandidas — alta volatilidade" : "Bandas comprimidas — possível explosão" },
   ];
-  
+
   // Timeframe consensus
   const h1Signal = consolidateSignal(indicators);
-  // Simplified h4/daily/weekly using daily klines
   const dailyIndicators = [
     { signal: rsiDaily > 55 ? "Long" as Signal : rsiDaily < 45 ? "Short" as Signal : "Aguardar" as Signal },
     { signal: macdDaily.histogram > 0 ? "Long" as Signal : "Short" as Signal },
     { signal: calcADX(klinesDaily) > 25 ? (closesDaily[closesDaily.length - 1] > closesDaily[closesDaily.length - 10] ? "Long" as Signal : "Short" as Signal) : "Aguardar" as Signal },
   ];
   const dailySignal = consolidateSignal(dailyIndicators);
-  // Approximate weekly from longer daily trend
   const weeklyTrend = closesDaily[closesDaily.length - 1] > closesDaily[Math.max(0, closesDaily.length - 7)] ? "Long" as Signal : "Short" as Signal;
-  
-  // Weighted consensus
+
   const signalScores = { Long: 0, Short: 0, Aguardar: 0 };
   signalScores[weeklyTrend] += 50;
   signalScores[dailySignal] += 30;
   signalScores[h1Signal] += 15;
   signalScores[h1Signal] += 5;
-  
+
   let signal: Signal = "Aguardar";
   if (signalScores.Long >= 50) signal = "Long";
   else if (signalScores.Short >= 50) signal = "Short";
-  
-  // Supports & Resistances
+
   const { supports, resistances } = findSupportsResistances(klines1h, currentPrice);
-  
-  // Patterns
   const patterns = detectPatterns(klines1h, rsi, macd);
-  
-  // Potential move based on ATR
+
   const potentialMove = Math.max(2, (atr / currentPrice) * 100 * 2);
-  
-  // Risk level
   const riskLevel: RiskLevel = adx > 30 && Math.abs(rsi - 50) < 20 ? "Baixo" : adx < 20 ? "Alto" : "Médio";
-  
-  // Signal reason
+
+  // Market scenario
+  const trend = signal === "Long" ? "Alta" : signal === "Short" ? "Baixa" : "Lateral";
+  const avgVol = klines1h.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const volRatio = klines1h[klines1h.length - 1].volume / avgVol;
+  let situation: "Rompimento" | "Correção" | "Consolidação" = "Consolidação";
+  if (volRatio > 1.5 && adx > 25) situation = "Rompimento";
+  else if (adx > 20 && ((signal === "Long" && rsi < 45) || (signal === "Short" && rsi > 55))) situation = "Correção";
+
+  const marketScenario: MarketScenario = {
+    trend: trend as "Alta" | "Baixa" | "Lateral",
+    situation,
+    description: `Tendência ${trend.toLowerCase()} com mercado em ${situation.toLowerCase()}. ADX ${adx.toFixed(0)} ${adx > 25 ? "confirmando força" : "sem força definida"}.`,
+  };
+
+  const marketStructure = detectMarketStructure(klines1h);
+  const setup = identifySetup(signal, adx, rsi, obvResult.trend, bb.position, atr, currentPrice, patterns, klines1h);
+  const entryConditions = buildEntryConditions(signal, setup, supports, resistances);
+  const traps = detectTraps(signal, adx, rsi, obvResult.trend, klines1h, macd.histogram);
+  const decisionFilter = buildDecisionFilter(signal, adx, rsi, obvResult.trend, setup, traps);
+  const tradeStrategy = buildTradeStrategy(signal, currentPrice, supports, resistances, atr, riskLevel);
+  const confidenceScore = calcConfidenceScore(signal, adx, rsi, obvResult.trend, setup, traps, patterns);
+
   const reasons: string[] = [];
   if (emaShortAboveLong && signal === "Long") reasons.push("EMAs alinhadas em tendência altista");
   if (!emaShortAboveLong && signal === "Short") reasons.push("EMAs cruzando para baixo");
   if (macd.histogram > 0 && signal === "Long") reasons.push("MACD com momentum positivo");
   if (macd.histogram < 0 && signal === "Short") reasons.push("MACD com momentum negativo");
-  if (obv === "Crescente") reasons.push("volume crescente confirma movimento");
-  if (obv === "Decrescente") reasons.push("volume decrescente");
+  if (obvResult.trend === "Crescente") reasons.push("volume crescente confirma movimento");
+  if (obvResult.trend === "Decrescente") reasons.push("volume decrescente");
   if (patterns.length > 0 && patterns[0].name !== "Sem padrão claro") reasons.push(`padrão ${patterns[0].name} detectado`);
   const signalReason = reasons.length > 0 ? reasons.join(". ") + "." : "Sinais mistos entre indicadores.";
-  
-  // Chart analysis
-  const chartAnalysis = generateChartAnalysis(rsi, macd, adx, bb.position, obv, emaShortAboveLong, ticker24h.priceChangePercent, signal);
-  
-  // Entry/exit points
-  const entryExit = calcEntryExitPoints(currentPrice, signal, supports, resistances, atr);
-  
-  // Sparkline from 1h closes (last 24)
-  const sparklineData = closes1h.slice(-24);
-  
+
+  const chartAnalysis = generateChartAnalysis(rsi, macd, adx, bb.position, obvResult.trend, emaShortAboveLong, vwap.position, gmma.interpretation, supertrend.direction, signal);
+
+  const entryExit = {
+    entryPrice: signal === "Long" ? currentPrice - atr * 0.3 : signal === "Short" ? currentPrice + atr * 0.3 : currentPrice,
+    takeProfit1: signal === "Long" ? currentPrice + atr * 1.5 : signal === "Short" ? currentPrice - atr * 1.5 : resistances[0] || currentPrice * 1.02,
+    takeProfit2: signal === "Long" ? (resistances[0] || currentPrice * 1.03) : (supports[0] || currentPrice * 0.97),
+    takeProfit3: signal === "Long" ? (resistances[1] || currentPrice * 1.06) : (supports[1] || currentPrice * 0.94),
+    stopLoss: tradeStrategy.stopLoss,
+  };
+
+  const finalConclusion = decisionFilter.action === "Entrar"
+    ? `✅ Melhor ação agora: ENTRAR ${signal}. ${signalReason} Setup ${setup.name} confirmado com score de confiança ${confidenceScore}/100.`
+    : decisionFilter.action === "Esperar"
+    ? `⏳ Melhor ação agora: ESPERAR. ${decisionFilter.reasons.join(". ")}. Aguarde confirmação antes de operar.`
+    : `🚫 Melhor ação agora: EVITAR. ${decisionFilter.reasons.join(". ")}. Condições desfavoráveis para operação.`;
+
+  const stepByStep = [
+    `1. Verificar direção: ${signal === "Long" ? "🟢 LONG (compra)" : signal === "Short" ? "🔴 SHORT (venda)" : "🟡 AGUARDAR"}`,
+    `2. Confirmar tendência: ${marketScenario.trend} com ADX ${adx.toFixed(0)}`,
+    `3. Analisar volume: OBV ${obvResult.trend}, Volume ${volRatio > 1.5 ? "acima" : "abaixo"} da média`,
+    `4. Identificar setup: ${setup.name} (${setup.status})`,
+    `5. Esperar condição: ${entryConditions.whenToEnter}`,
+    `6. Executar com stop em ${fp(tradeStrategy.stopLoss)} e alvo em ${fp(tradeStrategy.takeProfit)}`,
+  ];
+
   return {
     symbol: getDisplaySymbol(symbol),
     name: getDisplayName(symbol),
@@ -492,11 +700,12 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
     change24h: ticker24h.priceChangePercent,
     potentialMove: Math.round(potentialMove * 10) / 10,
     signal,
+    confidenceScore,
     signalReason,
     riskLevel,
     volume24h: ticker24h.quoteVolume,
-    marketCap: 0, // Not available from Binance ticker
-    sparklineData,
+    marketCap: 0,
+    sparklineData: closes1h.slice(-24),
     indicators,
     patterns,
     supports,
@@ -505,53 +714,60 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
     macdSignal: macd.histogram > 0 ? "Altista" : "Baixista",
     adx,
     bollingerPosition: bb.position,
-    obv,
-    timeframeConsensus: {
-      weekly: weeklyTrend,
-      daily: dailySignal,
-      h4: h1Signal, // approximate
-      h1: h1Signal,
-    },
+    obv: obvResult.trend,
+    timeframeConsensus: { weekly: weeklyTrend, daily: dailySignal, h4: h1Signal, h1: h1Signal },
     chartAnalysis,
     entryPrice: entryExit.entryPrice,
     takeProfit1: entryExit.takeProfit1,
     takeProfit2: entryExit.takeProfit2,
     takeProfit3: entryExit.takeProfit3,
     stopLoss: entryExit.stopLoss,
+    marketScenario,
+    marketStructure,
+    setup,
+    entryConditions,
+    tradeStrategy,
+    traps,
+    decisionFilter,
+    finalConclusion,
+    stepByStep,
   };
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {
   const results: CryptoAsset[] = [];
-  // Process in batches to avoid rate limits
   const batchSize = 5;
   for (let i = 0; i < SCAN_SYMBOLS.length; i += batchSize) {
     const batch = SCAN_SYMBOLS.slice(i, i + batchSize);
     const batchResults = await Promise.all(
-      batch.map(sym => analyzeAsset(sym).catch(err => {
-        console.warn(`Failed to analyze ${sym}:`, err);
-        return null;
-      }))
+      batch.map(sym => analyzeAsset(sym).catch(err => { console.warn(`Failed to analyze ${sym}:`, err); return null; }))
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
   }
-  // Filter for >= 2% potential move
   return results.filter(r => r.potentialMove >= 2).sort((a, b) => b.potentialMove - a.potentialMove);
 }
 
 export async function searchAndAnalyze(query: string): Promise<CryptoAsset | null> {
-  const symbol = query.trim().toUpperCase().replace("USDT", "") + "USDT";
+  let q = query.trim().toLowerCase();
+  
+  // Check name lookup first
+  if (NAME_TO_SYMBOL[q]) {
+    return await analyzeAsset(NAME_TO_SYMBOL[q]);
+  }
+  
+  // Normalize: if already has USDT, use as-is; otherwise append
+  let symbol = q.toUpperCase();
+  if (!symbol.endsWith("USDT")) symbol = symbol.replace("USDT", "") + "USDT";
+  
   try {
     return await analyzeAsset(symbol);
   } catch {
-    // Try alternative symbols
-    const alternatives = SCAN_SYMBOLS.filter(s => 
-      s.toLowerCase().includes(query.toLowerCase()) ||
-      (SYMBOL_NAMES[s] || "").toLowerCase().includes(query.toLowerCase())
+    // Fuzzy search in known symbols and names
+    const alternatives = SCAN_SYMBOLS.filter(s =>
+      s.toLowerCase().includes(q) ||
+      (SYMBOL_NAMES[s] || "").toLowerCase().includes(q)
     );
-    if (alternatives.length > 0) {
-      return await analyzeAsset(alternatives[0]);
-    }
+    if (alternatives.length > 0) return await analyzeAsset(alternatives[0]);
     return null;
   }
 }

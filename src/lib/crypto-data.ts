@@ -70,7 +70,10 @@ export interface PreMovimento {
   detalhes: string[];
 }
 
+export type MarketType = "futures" | "spot";
+
 export interface CryptoAsset {
+  marketType: MarketType;
   symbol: string;
   name: string;
   price: number;

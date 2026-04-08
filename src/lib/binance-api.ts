@@ -1,4 +1,7 @@
-const BINANCE_BASE = "https://api.binance.com";
+const BINANCE_SPOT = "https://api.binance.com";
+const BINANCE_FUTURES = "https://fapi.binance.com";
+
+export type MarketType = "futures" | "spot";
 
 export const SCAN_SYMBOLS = [
   "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
@@ -20,6 +23,53 @@ const SYMBOL_NAMES: Record<string, string> = {
 const NAME_TO_SYMBOL: Record<string, string> = {};
 for (const [sym, name] of Object.entries(SYMBOL_NAMES)) {
   NAME_TO_SYMBOL[name.toLowerCase()] = sym;
+}
+
+// Cache for futures symbols availability
+let futuresSymbolsCache: Set<string> | null = null;
+let futuresCacheTime = 0;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+async function getFuturesSymbols(): Promise<Set<string>> {
+  if (futuresSymbolsCache && Date.now() - futuresCacheTime < CACHE_TTL) {
+    return futuresSymbolsCache;
+  }
+  try {
+    const res = await fetch(`${BINANCE_FUTURES}/fapi/v1/exchangeInfo`);
+    if (!res.ok) throw new Error("Futures exchangeInfo failed");
+    const data = await res.json();
+    futuresSymbolsCache = new Set(
+      data.symbols
+        .filter((s: any) => s.status === "TRADING" && s.contractType === "PERPETUAL")
+        .map((s: any) => s.symbol)
+    );
+    futuresCacheTime = Date.now();
+    return futuresSymbolsCache;
+  } catch (err) {
+    console.warn("Failed to fetch futures symbols, falling back to spot:", err);
+    return new Set();
+  }
+}
+
+async function getSpotSymbols(): Promise<Set<string>> {
+  try {
+    const res = await fetch(`${BINANCE_SPOT}/api/v3/exchangeInfo`);
+    if (!res.ok) throw new Error("Spot exchangeInfo failed");
+    const data = await res.json();
+    return new Set(
+      data.symbols
+        .filter((s: any) => s.status === "TRADING")
+        .map((s: any) => s.symbol)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export async function resolveMarketType(symbol: string): Promise<MarketType> {
+  const futuresSymbols = await getFuturesSymbols();
+  if (futuresSymbols.has(symbol)) return "futures";
+  return "spot";
 }
 
 export interface KlineData {
@@ -50,8 +100,22 @@ export function getDisplayName(symbol: string): string {
   return SYMBOL_NAMES[symbol] || getDisplaySymbol(symbol);
 }
 
-export async function fetch24hTickers(symbols: string[]): Promise<TickerData[]> {
-  const url = `${BINANCE_BASE}/api/v3/ticker/24hr`;
+function getBaseUrl(market: MarketType): string {
+  return market === "futures" ? BINANCE_FUTURES : BINANCE_SPOT;
+}
+
+function getTickerPath(market: MarketType): string {
+  return market === "futures" ? "/fapi/v1/ticker/24hr" : "/api/v3/ticker/24hr";
+}
+
+function getKlinesPath(market: MarketType): string {
+  return market === "futures" ? "/fapi/v1/klines" : "/api/v3/klines";
+}
+
+export async function fetch24hTickers(symbols: string[], market: MarketType = "spot"): Promise<TickerData[]> {
+  const base = getBaseUrl(market);
+  const path = getTickerPath(market);
+  const url = `${base}${path}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Binance API error: ${res.status}`);
   const data = await res.json();
@@ -72,9 +136,12 @@ export async function fetch24hTickers(symbols: string[]): Promise<TickerData[]> 
 export async function fetchKlines(
   symbol: string,
   interval: string = "1h",
-  limit: number = 100
+  limit: number = 100,
+  market: MarketType = "spot"
 ): Promise<KlineData[]> {
-  const url = `${BINANCE_BASE}/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`;
+  const base = getBaseUrl(market);
+  const path = getKlinesPath(market);
+  const url = `${base}${path}?symbol=${symbol}&interval=${interval}&limit=${limit}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Binance klines error: ${res.status}`);
   const data = await res.json();

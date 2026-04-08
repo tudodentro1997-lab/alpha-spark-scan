@@ -2,7 +2,7 @@ import { type CryptoAsset, formatCurrency } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { Sparkline } from "./Sparkline";
 import { RiskIndicator } from "./RiskIndicator";
-import { TrendingUp, TrendingDown } from "lucide-react";
+import { TrendingUp, TrendingDown, Zap, Rocket } from "lucide-react";
 
 interface CryptoCardProps {
   asset: CryptoAsset;
@@ -11,24 +11,45 @@ interface CryptoCardProps {
 
 export function CryptoCard({ asset, onClick }: CryptoCardProps) {
   const isPositive = asset.change24h >= 0;
+  const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
+  const isPre = asset.scanClassification === "PRE_MOVIMENTO";
+  const movementScore = isConfirmed ? asset.confirmedMovement.score : asset.preMovimento.score;
+  const movementDir = isConfirmed ? asset.confirmedMovement.direcao : asset.preMovimento.direcaoProvavel;
 
   return (
     <div
       onClick={onClick}
-      className="glass-card-hover p-5 cursor-pointer group"
+      className={`glass-card-hover p-5 cursor-pointer group relative overflow-hidden ${
+        isConfirmed ? "ring-1 ring-success/40" : isPre ? "ring-1 ring-warning/30" : ""
+      }`}
     >
+      {/* Classification badge */}
+      <div className="flex items-center gap-1.5 mb-3">
+        {isConfirmed ? (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-success/20 text-success border border-success/30">
+            <Rocket size={10} />
+            Movimento Confirmado
+          </span>
+        ) : isPre ? (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/30">
+            <Zap size={10} />
+            Pré-Movimento
+          </span>
+        ) : null}
+        <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+          asset.marketType === "futures" 
+            ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
+            : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
+        }`}>
+          {asset.marketType === "futures" ? "Futures" : "Spot"}
+        </span>
+      </div>
+
       <div className="flex items-start justify-between mb-3">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h3 className="text-lg font-bold text-foreground">{asset.symbol}</h3>
             <SignalBadge signal={asset.signal} size="sm" />
-            <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
-              asset.marketType === "futures" 
-                ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
-                : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
-            }`}>
-              {asset.marketType === "futures" ? "Futures" : "Spot"}
-            </span>
           </div>
           <p className="text-sm text-muted-foreground">{asset.name}</p>
         </div>
@@ -44,16 +65,21 @@ export function CryptoCard({ asset, onClick }: CryptoCardProps) {
       <div className="flex items-end justify-between mb-3">
         <Sparkline data={asset.sparklineData} width={140} height={36} />
         <div className="text-right">
-          <p className="text-xs text-muted-foreground mb-1">Mov. Potencial</p>
-          <p className="text-sm font-semibold gradient-text-primary number-mono">
-            ↑ {asset.potentialMove.toFixed(1)}%
+          <p className="text-xs text-muted-foreground mb-1">Score</p>
+          <p className={`text-sm font-bold number-mono ${movementScore >= 75 ? "text-success" : movementScore >= 60 ? "text-warning" : "text-muted-foreground"}`}>
+            {movementScore}/100
           </p>
         </div>
       </div>
 
       <div className="flex items-center justify-between pt-3 border-t border-border/50">
-        <RiskIndicator level={asset.riskLevel} />
-        <p className="text-xs text-muted-foreground max-w-[60%] truncate">
+        <div className="flex items-center gap-2">
+          <RiskIndicator level={asset.riskLevel} />
+          <span className={`text-xs font-semibold ${movementDir === "LONG" ? "text-success" : "text-destructive"}`}>
+            {movementDir === "LONG" ? "↑ LONG" : "↓ SHORT"}
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground max-w-[50%] truncate">
           {asset.signalReason}
         </p>
       </div>

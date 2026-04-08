@@ -70,6 +70,17 @@ export interface PreMovimento {
   detalhes: string[];
 }
 
+export interface ConfirmedMovement {
+  ativo: boolean;
+  score: number;
+  direcao: "LONG" | "SHORT";
+  forca: "FORTE" | "MÉDIO" | "FRACO";
+  status: string;
+  detalhes: string[];
+}
+
+export type ScanClassification = "MOVIMENTO_CONFIRMADO" | "PRE_MOVIMENTO" | "IGNORAR";
+
 export type MarketType = "futures" | "spot";
 
 export interface CryptoAsset {
@@ -116,6 +127,8 @@ export interface CryptoAsset {
   traps: TrapDetection[];
   decisionFilter: DecisionFilter;
   preMovimento: PreMovimento;
+  confirmedMovement: ConfirmedMovement;
+  scanClassification: ScanClassification;
   finalConclusion: string;
   stepByStep: string[];
 }

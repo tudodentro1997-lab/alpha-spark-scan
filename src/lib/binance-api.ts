@@ -362,7 +362,7 @@ function findSupportsResistances(klines: KlineData[], currentPrice: number) {
   return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
 }
 
-import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter, PreMovimento } from "./crypto-data";
+import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter, PreMovimento, ConfirmedMovement, ScanClassification } from "./crypto-data";
 
 function detectPreMovimento(
   klines: KlineData[], adx: number, bb: { bandwidth: number }, atr: number,
@@ -428,6 +428,88 @@ function detectPreMovimento(
     : "Sem sinais significativos de pré-movimento";
 
   return { ativo, score: Math.min(100, score), direcaoProvavel, intensidade, status, detalhes };
+}
+
+function detectConfirmedMovement(
+  klines: KlineData[], adx: number, obvTrend: string,
+  currentPrice: number, supports: number[], resistances: number[],
+  emaShortAboveLong: boolean
+): ConfirmedMovement {
+  let score = 0;
+  const detalhes: string[] = [];
+  const closes = klines.map(k => k.close);
+  const last = closes.length - 1;
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const recentVol = klines[last].volume;
+
+  // 1. Rompimento (+30)
+  const high20 = Math.max(...klines.slice(-20).map(k => k.high));
+  const low20 = Math.min(...klines.slice(-20).map(k => k.low));
+  const bodyRatio = Math.abs(klines[last].close - klines[last].open) / (klines[last].high - klines[last].low + 0.0001);
+
+  if (closes[last] > high20 && bodyRatio > 0.5) {
+    score += 30; detalhes.push("Rompimento de alta confirmado — candle fechou acima do range com corpo forte");
+  } else if (closes[last] < low20 && bodyRatio > 0.5) {
+    score += 30; detalhes.push("Rompimento de baixa confirmado — candle fechou abaixo do range com corpo forte");
+  } else if (closes[last] > resistances[0] * 0.998 && bodyRatio > 0.4) {
+    score += 15; detalhes.push("Preço testando rompimento da resistência principal");
+  } else if (closes[last] < supports[0] * 1.002 && bodyRatio > 0.4) {
+    score += 15; detalhes.push("Preço testando rompimento do suporte principal");
+  }
+
+  // 2. Volume (+25)
+  if (recentVol >= avgVol * 2) {
+    score += 25; detalhes.push("Volume ≥ 2x média — confirmação forte");
+  } else if (recentVol >= avgVol * 1.5) {
+    score += 15; detalhes.push("Volume ≥ 1.5x média — confirmação moderada");
+  }
+
+  // 3. ADX (+20)
+  if (adx >= 30) {
+    score += 20; detalhes.push(`ADX ${adx.toFixed(0)} — tendência muito forte`);
+  } else if (adx >= 25) {
+    score += 12; detalhes.push(`ADX ${adx.toFixed(0)} — tendência confirmada`);
+  }
+
+  // 4. Estrutura HH/HL ou LH/LL (+15)
+  if (closes.length >= 6) {
+    const r = closes.slice(-6);
+    const higherHighs = r[5] > r[3] && r[3] > r[1];
+    const higherLows = Math.min(r[4], r[5]) > Math.min(r[2], r[3]);
+    const lowerLows = r[5] < r[3] && r[3] < r[1];
+    const lowerHighs = Math.max(r[4], r[5]) < Math.max(r[2], r[3]);
+
+    if (higherHighs && higherLows) {
+      score += 15; detalhes.push("Estrutura HH/HL — tendência de alta confirmada");
+    } else if (lowerLows && lowerHighs) {
+      score += 15; detalhes.push("Estrutura LH/LL — tendência de baixa confirmada");
+    }
+  }
+
+  // 5. Continuidade — sem pavio contra (+10)
+  const lastCandle = klines[last];
+  const isUp = lastCandle.close > lastCandle.open;
+  const upperWick = lastCandle.high - Math.max(lastCandle.open, lastCandle.close);
+  const lowerWick = Math.min(lastCandle.open, lastCandle.close) - lastCandle.low;
+  const bodySize = Math.abs(lastCandle.close - lastCandle.open);
+  const counterWick = isUp ? upperWick : lowerWick;
+  if (bodySize > 0 && counterWick / bodySize < 0.3) {
+    score += 10; detalhes.push("Candle sem pavio contra o movimento — continuidade forte");
+  }
+
+  // Direção
+  const direcao: "LONG" | "SHORT" = closes[last] > closes[last - 1] && emaShortAboveLong ? "LONG" : "SHORT";
+
+  // Classificação
+  const ativo = score >= 60;
+  const forca = score >= 75 ? "FORTE" : score >= 60 ? "MÉDIO" : "FRACO";
+  const status = score >= 75
+    ? "🚀 Movimento forte em andamento — oportunidade ativa"
+    : score >= 60
+    ? "Movimento confirmado — monitorar continuidade"
+    : "Sem movimento confirmado";
+
+  return { ativo, score: Math.min(100, score), direcao, forca, status, detalhes };
 }
 
 function consolidateSignal(indicators: { signal: Signal }[]): Signal {
@@ -828,6 +910,16 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
     `6. Executar com stop em ${fp(tradeStrategy.stopLoss)} e alvo em ${fp(tradeStrategy.takeProfit)}`,
   ];
 
+  const preMovimento = detectPreMovimento(klines1h, adx, bb, atr, obvResult.trend, rsi, currentPrice, emaShortAboveLong);
+  const confirmedMovement = detectConfirmedMovement(klines1h, adx, obvResult.trend, currentPrice, supports, resistances, emaShortAboveLong);
+
+  let scanClassification: import("./crypto-data").ScanClassification = "IGNORAR";
+  if (confirmedMovement.ativo && confirmedMovement.score >= 60) {
+    scanClassification = "MOVIMENTO_CONFIRMADO";
+  } else if (preMovimento.ativo && preMovimento.score >= 50) {
+    scanClassification = "PRE_MOVIMENTO";
+  }
+
   return {
     marketType,
     symbol: getDisplaySymbol(symbol),
@@ -865,14 +957,15 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
     tradeStrategy,
     traps,
     decisionFilter,
-    preMovimento: detectPreMovimento(klines1h, adx, bb, atr, obvResult.trend, rsi, currentPrice, emaShortAboveLong),
+    preMovimento,
+    confirmedMovement,
+    scanClassification,
     finalConclusion,
     stepByStep,
   };
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {
-  // Pre-fetch futures symbols to determine market type for each
   const futuresSymbols = await getFuturesSymbols();
   
   const results: CryptoAsset[] = [];
@@ -887,7 +980,28 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
   }
-  return results.filter(r => r.potentialMove >= 2).sort((a, b) => b.potentialMove - a.potentialMove);
+
+  // FILTROS RIGOROSOS: apenas ativos com movimento real
+  const approved = results.filter(r => {
+    // Eliminar se volume abaixo da média (sem dados de referência direta, usar potentialMove)
+    if (r.potentialMove < 2) return false;
+    // Eliminar lateralização extrema sem pré-movimento
+    if (r.adx < 20 && !r.preMovimento.ativo && !r.confirmedMovement.ativo) return false;
+    // Classificação deve ser válida
+    return r.scanClassification !== "IGNORAR";
+  });
+
+  // PRIORIDADE: Movimento confirmado (maior score) → Pré-movimento (maior score)
+  return approved.sort((a, b) => {
+    const classOrder = { "MOVIMENTO_CONFIRMADO": 0, "PRE_MOVIMENTO": 1, "IGNORAR": 2 };
+    const classA = classOrder[a.scanClassification];
+    const classB = classOrder[b.scanClassification];
+    if (classA !== classB) return classA - classB;
+    // Dentro da mesma classe, ordenar por score
+    const scoreA = a.scanClassification === "MOVIMENTO_CONFIRMADO" ? a.confirmedMovement.score : a.preMovimento.score;
+    const scoreB = b.scanClassification === "MOVIMENTO_CONFIRMADO" ? b.confirmedMovement.score : b.preMovimento.score;
+    return scoreB - scoreA;
+  });
 }
 
 export async function searchAndAnalyze(query: string): Promise<CryptoAsset | null> {

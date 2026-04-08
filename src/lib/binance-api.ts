@@ -966,7 +966,6 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {
-  // Pre-fetch futures symbols to determine market type for each
   const futuresSymbols = await getFuturesSymbols();
   
   const results: CryptoAsset[] = [];
@@ -981,7 +980,28 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
   }
-  return results.filter(r => r.potentialMove >= 2).sort((a, b) => b.potentialMove - a.potentialMove);
+
+  // FILTROS RIGOROSOS: apenas ativos com movimento real
+  const approved = results.filter(r => {
+    // Eliminar se volume abaixo da média (sem dados de referência direta, usar potentialMove)
+    if (r.potentialMove < 2) return false;
+    // Eliminar lateralização extrema sem pré-movimento
+    if (r.adx < 20 && !r.preMovimento.ativo && !r.confirmedMovement.ativo) return false;
+    // Classificação deve ser válida
+    return r.scanClassification !== "IGNORAR";
+  });
+
+  // PRIORIDADE: Movimento confirmado (maior score) → Pré-movimento (maior score)
+  return approved.sort((a, b) => {
+    const classOrder = { "MOVIMENTO_CONFIRMADO": 0, "PRE_MOVIMENTO": 1, "IGNORAR": 2 };
+    const classA = classOrder[a.scanClassification];
+    const classB = classOrder[b.scanClassification];
+    if (classA !== classB) return classA - classB;
+    // Dentro da mesma classe, ordenar por score
+    const scoreA = a.scanClassification === "MOVIMENTO_CONFIRMADO" ? a.confirmedMovement.score : a.preMovimento.score;
+    const scoreB = b.scanClassification === "MOVIMENTO_CONFIRMADO" ? b.confirmedMovement.score : b.preMovimento.score;
+    return scoreB - scoreA;
+  });
 }
 
 export async function searchAndAnalyze(query: string): Promise<CryptoAsset | null> {

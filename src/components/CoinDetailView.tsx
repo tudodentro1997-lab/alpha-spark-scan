@@ -217,8 +217,46 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </div>
       )}
 
+      {/* 🚀 MOVIMENTO CONFIRMADO */}
+      {asset.confirmedMovement.ativo && (
+        <div className="glass-card p-5 border-2 border-success/40">
+          <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+            <TrendingUp size={18} className="text-success" />
+            <span className="text-success">🚀 MOVIMENTO CONFIRMADO</span>
+          </h3>
+          <div className="grid grid-cols-3 gap-3 mb-3">
+            <div className="p-3 rounded-lg bg-success/10 text-center">
+              <p className="text-xs text-muted-foreground mb-1">Força</p>
+              <p className={`text-sm font-bold ${asset.confirmedMovement.forca === "FORTE" ? "text-success" : asset.confirmedMovement.forca === "MÉDIO" ? "text-warning" : "text-muted-foreground"}`}>
+                {asset.confirmedMovement.forca}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">Score: {asset.confirmedMovement.score}/100</p>
+            </div>
+            <div className="p-3 rounded-lg bg-success/10 text-center">
+              <p className="text-xs text-muted-foreground mb-1">Direção</p>
+              <p className={`text-sm font-bold ${asset.confirmedMovement.direcao === "LONG" ? "text-success" : "text-destructive"}`}>
+                {asset.confirmedMovement.direcao === "LONG" ? "🟢" : "🔴"} {asset.confirmedMovement.direcao}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-success/10 text-center">
+              <p className="text-xs text-muted-foreground mb-1">Status</p>
+              <p className="text-xs font-medium text-foreground">Em andamento</p>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground mb-2">{asset.confirmedMovement.status}</p>
+          <div className="space-y-1">
+            {asset.confirmedMovement.detalhes.map((d, i) => (
+              <div key={i} className="flex items-start gap-2">
+                <TrendingUp size={12} className="text-success shrink-0 mt-0.5" />
+                <p className="text-xs text-muted-foreground">{d}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ⚡ PRÉ-MOVIMENTO */}
-      {asset.preMovimento.ativo && (
+      {asset.preMovimento.ativo && !asset.confirmedMovement.ativo && (
         <div className="glass-card p-5 border-2 border-primary/40 glow-primary">
           <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
             <Zap size={18} className="text-primary" />

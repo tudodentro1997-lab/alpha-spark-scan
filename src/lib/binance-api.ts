@@ -689,11 +689,13 @@ function calcConfidenceScore(
   return Math.max(10, Math.min(95, Math.round(score)));
 }
 
-export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
+export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Promise<CryptoAsset> {
+  const marketType = forceMarket || await resolveMarketType(symbol);
+  
   const [ticker24h, klines1h, klinesDaily] = await Promise.all([
-    fetch24hTickers([symbol]).then(t => t[0]),
-    fetchKlines(symbol, "1h", 100),
-    fetchKlines(symbol, "1d", 50),
+    fetch24hTickers([symbol], marketType).then(t => t[0]),
+    fetchKlines(symbol, "1h", 100, marketType),
+    fetchKlines(symbol, "1d", 50, marketType),
   ]);
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol}`);
@@ -827,6 +829,7 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
   ];
 
   return {
+    marketType,
     symbol: getDisplaySymbol(symbol),
     name: getDisplayName(symbol),
     price: currentPrice,
@@ -869,12 +872,18 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {
+  // Pre-fetch futures symbols to determine market type for each
+  const futuresSymbols = await getFuturesSymbols();
+  
   const results: CryptoAsset[] = [];
   const batchSize = 5;
   for (let i = 0; i < SCAN_SYMBOLS.length; i += batchSize) {
     const batch = SCAN_SYMBOLS.slice(i, i + batchSize);
     const batchResults = await Promise.all(
-      batch.map(sym => analyzeAsset(sym).catch(err => { console.warn(`Failed to analyze ${sym}:`, err); return null; }))
+      batch.map(sym => {
+        const market: MarketType = futuresSymbols.has(sym) ? "futures" : "spot";
+        return analyzeAsset(sym, market).catch(err => { console.warn(`Failed to analyze ${sym}:`, err); return null; });
+      })
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
   }
@@ -885,23 +894,47 @@ export async function searchAndAnalyze(query: string): Promise<CryptoAsset | nul
   let q = query.trim().toLowerCase();
   
   // Check name lookup first
+  let symbol: string | null = null;
   if (NAME_TO_SYMBOL[q]) {
-    return await analyzeAsset(NAME_TO_SYMBOL[q]);
+    symbol = NAME_TO_SYMBOL[q];
+  } else {
+    symbol = q.toUpperCase();
+    if (!symbol.endsWith("USDT")) symbol = symbol.replace("USDT", "") + "USDT";
   }
   
-  // Normalize: if already has USDT, use as-is; otherwise append
-  let symbol = q.toUpperCase();
-  if (!symbol.endsWith("USDT")) symbol = symbol.replace("USDT", "") + "USDT";
+  // Resolve market: prioritize Futures
+  const futuresSymbols = await getFuturesSymbols();
+  const market: MarketType = futuresSymbols.has(symbol) ? "futures" : "spot";
   
   try {
-    return await analyzeAsset(symbol);
+    return await analyzeAsset(symbol, market);
   } catch {
+    // If futures failed, try spot as fallback
+    if (market === "futures") {
+      try {
+        return await analyzeAsset(symbol, "spot");
+      } catch { /* fall through */ }
+    }
+    
     // Fuzzy search in known symbols and names
     const alternatives = SCAN_SYMBOLS.filter(s =>
       s.toLowerCase().includes(q) ||
       (SYMBOL_NAMES[s] || "").toLowerCase().includes(q)
     );
-    if (alternatives.length > 0) return await analyzeAsset(alternatives[0]);
+    if (alternatives.length > 0) {
+      const altMarket: MarketType = futuresSymbols.has(alternatives[0]) ? "futures" : "spot";
+      return await analyzeAsset(alternatives[0], altMarket);
+    }
+    
+    // Try searching in futures-only symbols
+    if (!futuresSymbols.has(symbol)) {
+      // Check spot
+      const spotSymbols = await getSpotSymbols();
+      if (spotSymbols.has(symbol)) {
+        try { return await analyzeAsset(symbol, "spot"); } catch { /* */ }
+      }
+    }
+    
     return null;
   }
 }

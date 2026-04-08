@@ -181,22 +181,27 @@ const Index = () => {
                 <span className="text-sm text-muted-foreground">({scanResults.length} ativos)</span>
               </div>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span>Filtro: ≥2% potencial</span>
+                <span>Apenas movimentos reais</span>
               </div>
             </div>
 
-            {/* Signal summary */}
-            <div className="flex items-center gap-3 mb-4">
-              {(["Long", "Short", "Aguardar"] as const).map((signal) => {
-                const count = scanResults.filter((a) => a.signal === signal).length;
-                return (
-                  <div key={signal} className="flex items-center gap-1.5">
-                    <SignalBadge signal={signal} size="sm" />
-                    <span className="text-sm text-muted-foreground number-mono">{count}</span>
-                  </div>
-                );
-              })}
+            {/* Classification summary */}
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-success/20 text-success border border-success/30">🚀 Confirmados</span>
+                <span className="text-sm text-muted-foreground number-mono">{scanResults.filter(a => a.scanClassification === "MOVIMENTO_CONFIRMADO").length}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/30">⚡ Pré-Movimento</span>
+                <span className="text-sm text-muted-foreground number-mono">{scanResults.filter(a => a.scanClassification === "PRE_MOVIMENTO").length}</span>
+              </div>
             </div>
+
+            {scanResults.length === 0 && (
+              <div className="glass-card p-8 text-center">
+                <p className="text-muted-foreground">Nenhuma oportunidade forte detectada no momento. Todos os ativos foram filtrados por não atenderem aos critérios rigorosos de movimento.</p>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {scanResults.map((asset) => (

@@ -910,6 +910,16 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
     `6. Executar com stop em ${fp(tradeStrategy.stopLoss)} e alvo em ${fp(tradeStrategy.takeProfit)}`,
   ];
 
+  const preMovimento = detectPreMovimento(klines1h, adx, bb, atr, obvResult.trend, rsi, currentPrice, emaShortAboveLong);
+  const confirmedMovement = detectConfirmedMovement(klines1h, adx, obvResult.trend, currentPrice, supports, resistances, emaShortAboveLong);
+
+  let scanClassification: import("./crypto-data").ScanClassification = "IGNORAR";
+  if (confirmedMovement.ativo && confirmedMovement.score >= 60) {
+    scanClassification = "MOVIMENTO_CONFIRMADO";
+  } else if (preMovimento.ativo && preMovimento.score >= 50) {
+    scanClassification = "PRE_MOVIMENTO";
+  }
+
   return {
     marketType,
     symbol: getDisplaySymbol(symbol),
@@ -947,23 +957,12 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
     tradeStrategy,
     traps,
     decisionFilter,
-    preMovimento: detectPreMovimento(klines1h, adx, bb, atr, obvResult.trend, rsi, currentPrice, emaShortAboveLong),
-    confirmedMovement: detectConfirmedMovement(klines1h, adx, obvResult.trend, currentPrice, supports, resistances, emaShortAboveLong),
-    scanClassification: "IGNORAR" as import("./crypto-data").ScanClassification, // will be set by scanMarket
+    preMovimento,
+    confirmedMovement,
+    scanClassification,
     finalConclusion,
     stepByStep,
   };
-
-  // Classify
-  if (result.confirmedMovement.ativo && result.confirmedMovement.score >= 60) {
-    result.scanClassification = "MOVIMENTO_CONFIRMADO";
-  } else if (result.preMovimento.ativo && result.preMovimento.score >= 50) {
-    result.scanClassification = "PRE_MOVIMENTO";
-  } else {
-    result.scanClassification = "IGNORAR";
-  }
-
-  return result;
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {

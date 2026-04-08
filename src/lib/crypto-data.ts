@@ -127,6 +127,8 @@ export interface CryptoAsset {
   traps: TrapDetection[];
   decisionFilter: DecisionFilter;
   preMovimento: PreMovimento;
+  confirmedMovement: ConfirmedMovement;
+  scanClassification: ScanClassification;
   finalConclusion: string;
   stepByStep: string[];
 }

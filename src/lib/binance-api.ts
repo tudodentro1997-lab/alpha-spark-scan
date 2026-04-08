@@ -362,7 +362,7 @@ function findSupportsResistances(klines: KlineData[], currentPrice: number) {
   return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
 }
 
-import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter, PreMovimento } from "./crypto-data";
+import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter, PreMovimento, ConfirmedMovement, ScanClassification } from "./crypto-data";
 
 function detectPreMovimento(
   klines: KlineData[], adx: number, bb: { bandwidth: number }, atr: number,

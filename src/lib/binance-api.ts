@@ -430,6 +430,88 @@ function detectPreMovimento(
   return { ativo, score: Math.min(100, score), direcaoProvavel, intensidade, status, detalhes };
 }
 
+function detectConfirmedMovement(
+  klines: KlineData[], adx: number, obvTrend: string,
+  currentPrice: number, supports: number[], resistances: number[],
+  emaShortAboveLong: boolean
+): ConfirmedMovement {
+  let score = 0;
+  const detalhes: string[] = [];
+  const closes = klines.map(k => k.close);
+  const last = closes.length - 1;
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const recentVol = klines[last].volume;
+
+  // 1. Rompimento (+30)
+  const high20 = Math.max(...klines.slice(-20).map(k => k.high));
+  const low20 = Math.min(...klines.slice(-20).map(k => k.low));
+  const bodyRatio = Math.abs(klines[last].close - klines[last].open) / (klines[last].high - klines[last].low + 0.0001);
+
+  if (closes[last] > high20 && bodyRatio > 0.5) {
+    score += 30; detalhes.push("Rompimento de alta confirmado — candle fechou acima do range com corpo forte");
+  } else if (closes[last] < low20 && bodyRatio > 0.5) {
+    score += 30; detalhes.push("Rompimento de baixa confirmado — candle fechou abaixo do range com corpo forte");
+  } else if (closes[last] > resistances[0] * 0.998 && bodyRatio > 0.4) {
+    score += 15; detalhes.push("Preço testando rompimento da resistência principal");
+  } else if (closes[last] < supports[0] * 1.002 && bodyRatio > 0.4) {
+    score += 15; detalhes.push("Preço testando rompimento do suporte principal");
+  }
+
+  // 2. Volume (+25)
+  if (recentVol >= avgVol * 2) {
+    score += 25; detalhes.push("Volume ≥ 2x média — confirmação forte");
+  } else if (recentVol >= avgVol * 1.5) {
+    score += 15; detalhes.push("Volume ≥ 1.5x média — confirmação moderada");
+  }
+
+  // 3. ADX (+20)
+  if (adx >= 30) {
+    score += 20; detalhes.push(`ADX ${adx.toFixed(0)} — tendência muito forte`);
+  } else if (adx >= 25) {
+    score += 12; detalhes.push(`ADX ${adx.toFixed(0)} — tendência confirmada`);
+  }
+
+  // 4. Estrutura HH/HL ou LH/LL (+15)
+  if (closes.length >= 6) {
+    const r = closes.slice(-6);
+    const higherHighs = r[5] > r[3] && r[3] > r[1];
+    const higherLows = Math.min(r[4], r[5]) > Math.min(r[2], r[3]);
+    const lowerLows = r[5] < r[3] && r[3] < r[1];
+    const lowerHighs = Math.max(r[4], r[5]) < Math.max(r[2], r[3]);
+
+    if (higherHighs && higherLows) {
+      score += 15; detalhes.push("Estrutura HH/HL — tendência de alta confirmada");
+    } else if (lowerLows && lowerHighs) {
+      score += 15; detalhes.push("Estrutura LH/LL — tendência de baixa confirmada");
+    }
+  }
+
+  // 5. Continuidade — sem pavio contra (+10)
+  const lastCandle = klines[last];
+  const isUp = lastCandle.close > lastCandle.open;
+  const upperWick = lastCandle.high - Math.max(lastCandle.open, lastCandle.close);
+  const lowerWick = Math.min(lastCandle.open, lastCandle.close) - lastCandle.low;
+  const bodySize = Math.abs(lastCandle.close - lastCandle.open);
+  const counterWick = isUp ? upperWick : lowerWick;
+  if (bodySize > 0 && counterWick / bodySize < 0.3) {
+    score += 10; detalhes.push("Candle sem pavio contra o movimento — continuidade forte");
+  }
+
+  // Direção
+  const direcao: "LONG" | "SHORT" = closes[last] > closes[last - 1] && emaShortAboveLong ? "LONG" : "SHORT";
+
+  // Classificação
+  const ativo = score >= 60;
+  const forca = score >= 75 ? "FORTE" : score >= 60 ? "MÉDIO" : "FRACO";
+  const status = score >= 75
+    ? "🚀 Movimento forte em andamento — oportunidade ativa"
+    : score >= 60
+    ? "Movimento confirmado — monitorar continuidade"
+    : "Sem movimento confirmado";
+
+  return { ativo, score: Math.min(100, score), direcao, forca, status, detalhes };
+}
+
 function consolidateSignal(indicators: { signal: Signal }[]): Signal {
   let longScore = 0, shortScore = 0;
   for (const ind of indicators) {

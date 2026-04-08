@@ -948,9 +948,22 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
     traps,
     decisionFilter,
     preMovimento: detectPreMovimento(klines1h, adx, bb, atr, obvResult.trend, rsi, currentPrice, emaShortAboveLong),
+    confirmedMovement: detectConfirmedMovement(klines1h, adx, obvResult.trend, currentPrice, supports, resistances, emaShortAboveLong),
+    scanClassification: "IGNORAR" as import("./crypto-data").ScanClassification, // will be set by scanMarket
     finalConclusion,
     stepByStep,
   };
+
+  // Classify
+  if (result.confirmedMovement.ativo && result.confirmedMovement.score >= 60) {
+    result.scanClassification = "MOVIMENTO_CONFIRMADO";
+  } else if (result.preMovimento.ativo && result.preMovimento.score >= 50) {
+    result.scanClassification = "PRE_MOVIMENTO";
+  } else {
+    result.scanClassification = "IGNORAR";
+  }
+
+  return result;
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {

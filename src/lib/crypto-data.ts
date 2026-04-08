@@ -61,6 +61,15 @@ export interface DecisionFilter {
   reasons: string[];
 }
 
+export interface PreMovimento {
+  ativo: boolean;
+  score: number;
+  direcaoProvavel: "LONG" | "SHORT";
+  intensidade: "BAIXA" | "MÉDIA" | "ALTA";
+  status: string;
+  detalhes: string[];
+}
+
 export interface CryptoAsset {
   symbol: string;
   name: string;
@@ -103,6 +112,7 @@ export interface CryptoAsset {
   tradeStrategy: TradeStrategy;
   traps: TrapDetection[];
   decisionFilter: DecisionFilter;
+  preMovimento: PreMovimento;
   finalConclusion: string;
   stepByStep: string[];
 }

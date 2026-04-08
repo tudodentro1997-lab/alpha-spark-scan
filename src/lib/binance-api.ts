@@ -295,7 +295,73 @@ function findSupportsResistances(klines: KlineData[], currentPrice: number) {
   return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
 }
 
-import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter } from "./crypto-data";
+import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter, PreMovimento } from "./crypto-data";
+
+function detectPreMovimento(
+  klines: KlineData[], adx: number, bb: { bandwidth: number }, atr: number,
+  obvTrend: string, rsi: number, currentPrice: number, emaShortAboveLong: boolean
+): PreMovimento {
+  let score = 0;
+  const detalhes: string[] = [];
+
+  // 1. Compressão (Bollinger + ATR + ADX)
+  const atrPct = (atr / currentPrice) * 100;
+  if (bb.bandwidth < 3) { score += 20; detalhes.push("Bandas de Bollinger comprimidas — volatilidade muito baixa"); }
+  else if (bb.bandwidth < 5) { score += 10; detalhes.push("Bandas de Bollinger relativamente estreitas"); }
+
+  if (atrPct < 1.5) { score += 15; detalhes.push("ATR em queda — mercado comprimido"); }
+  else if (atrPct < 2.5) { score += 7; detalhes.push("ATR moderadamente baixo"); }
+
+  if (adx < 20) { score += 15; detalhes.push("ADX < 20 — sem tendência, acumulação provável"); }
+
+  // 2. Acumulação (lateralização + múltiplos toques)
+  const closes = klines.map(k => k.close);
+  const recent20 = closes.slice(-20);
+  const high20 = Math.max(...recent20);
+  const low20 = Math.min(...recent20);
+  const rangePct = ((high20 - low20) / currentPrice) * 100;
+  if (rangePct < 3) { score += 15; detalhes.push("Range estreito nos últimos 20 candles — acumulação"); }
+  else if (rangePct < 5) { score += 8; detalhes.push("Range moderado — possível acumulação"); }
+
+  // Múltiplos toques em suporte/resistência
+  const lows20 = klines.slice(-20).map(k => k.low);
+  const minLow = Math.min(...lows20);
+  const touches = lows20.filter(l => Math.abs(l - minLow) / minLow < 0.005).length;
+  if (touches >= 3) { score += 10; detalhes.push(`${touches} toques no suporte — pressão acumulada`); }
+
+  // 3. Volume antecipado
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const recentVol3 = klines.slice(-3).reduce((s, k) => s + k.volume, 0) / 3;
+  if (recentVol3 > avgVol * 1.3 && rangePct < 5) { score += 12; detalhes.push("Volume crescente em zona de compressão"); }
+  if (obvTrend === "Crescente") { score += 8; detalhes.push("OBV crescente — acumulação de volume"); }
+  else if (obvTrend === "Decrescente") { score += 5; detalhes.push("OBV decrescente — distribuição de volume"); }
+
+  // 4. ADX começando a subir
+  // Approximate: compare current ADX to a "compressed" state
+  if (adx >= 18 && adx <= 25) { score += 10; detalhes.push("ADX subindo após compressão — início de tendência"); }
+
+  // 5. Pressão de preço (candles comprimidos perto de extremo)
+  const distToHigh = (high20 - currentPrice) / (high20 - low20);
+  if (distToHigh < 0.2 && rangePct < 5) { score += 5; detalhes.push("Preço pressionando resistência do range"); }
+  else if (distToHigh > 0.8 && rangePct < 5) { score += 5; detalhes.push("Preço pressionando suporte do range"); }
+
+  // Direção provável
+  let direcaoProvavel: "LONG" | "SHORT" = "LONG";
+  if (obvTrend === "Decrescente" && !emaShortAboveLong) direcaoProvavel = "SHORT";
+  else if (obvTrend === "Crescente" || emaShortAboveLong) direcaoProvavel = "LONG";
+  else if (distToHigh > 0.5) direcaoProvavel = "SHORT";
+
+  // Classificação
+  const ativo = score >= 50;
+  const intensidade = score >= 70 ? "ALTA" : score >= 50 ? "MÉDIA" : "BAIXA";
+  const status = score >= 70
+    ? "Breakout iminente — alta probabilidade de movimento explosivo"
+    : score >= 50
+    ? "Atenção — sinais de pré-movimento detectados, aguardando confirmação"
+    : "Sem sinais significativos de pré-movimento";
+
+  return { ativo, score: Math.min(100, score), direcaoProvavel, intensidade, status, detalhes };
+}
 
 function consolidateSignal(indicators: { signal: Signal }[]): Signal {
   let longScore = 0, shortScore = 0;
@@ -729,6 +795,7 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
     tradeStrategy,
     traps,
     decisionFilter,
+    preMovimento: detectPreMovimento(klines1h, adx, bb, atr, obvResult.trend, rsi, currentPrice, emaShortAboveLong),
     finalConclusion,
     stepByStep,
   };

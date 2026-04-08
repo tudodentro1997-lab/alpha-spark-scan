@@ -210,6 +210,47 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </div>
       )}
 
+      {/* ⚡ PRÉ-MOVIMENTO */}
+      {asset.preMovimento.ativo && (
+        <div className="glass-card p-5 border-2 border-primary/40 glow-primary">
+          <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+            <Zap size={18} className="text-primary" />
+            <span className="gradient-text-primary">⚡ PRÉ-MOVIMENTO DETECTADO</span>
+          </h3>
+          <div className="grid grid-cols-3 gap-3 mb-3">
+            <div className="p-3 rounded-lg bg-primary/10 text-center">
+              <p className="text-xs text-muted-foreground mb-1">Probabilidade</p>
+              <p className={`text-sm font-bold ${asset.preMovimento.intensidade === "ALTA" ? "text-success" : asset.preMovimento.intensidade === "MÉDIA" ? "text-warning" : "text-muted-foreground"}`}>
+                {asset.preMovimento.intensidade}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">Score: {asset.preMovimento.score}/100</p>
+            </div>
+            <div className="p-3 rounded-lg bg-primary/10 text-center">
+              <p className="text-xs text-muted-foreground mb-1">Direção Provável</p>
+              <p className={`text-sm font-bold ${asset.preMovimento.direcaoProvavel === "LONG" ? "text-success" : "text-destructive"}`}>
+                {asset.preMovimento.direcaoProvavel === "LONG" ? "🟢" : "🔴"} {asset.preMovimento.direcaoProvavel}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-primary/10 text-center">
+              <p className="text-xs text-muted-foreground mb-1">Status</p>
+              <p className="text-xs font-medium text-foreground">Aguardando rompimento</p>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground mb-2">{asset.preMovimento.status}</p>
+          <div className="space-y-1">
+            {asset.preMovimento.detalhes.map((d, i) => (
+              <div key={i} className="flex items-start gap-2">
+                <Zap size={12} className="text-primary shrink-0 mt-0.5" />
+                <p className="text-xs text-muted-foreground">{d}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 p-2 rounded bg-warning/10 border border-warning/20">
+            <p className="text-[10px] text-warning">⚠️ Este módulo é complementar e NÃO substitui a análise principal. Não gera entrada automática.</p>
+          </div>
+        </div>
+      )}
+
       {/* Leitura do Gráfico */}
       {asset.chartAnalysis && (
         <div className="glass-card p-5">

@@ -1,4 +1,7 @@
-const BINANCE_BASE = "https://api.binance.com";
+const BINANCE_SPOT = "https://api.binance.com";
+const BINANCE_FUTURES = "https://fapi.binance.com";
+
+export type MarketType = "futures" | "spot";
 
 export const SCAN_SYMBOLS = [
   "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
@@ -20,6 +23,53 @@ const SYMBOL_NAMES: Record<string, string> = {
 const NAME_TO_SYMBOL: Record<string, string> = {};
 for (const [sym, name] of Object.entries(SYMBOL_NAMES)) {
   NAME_TO_SYMBOL[name.toLowerCase()] = sym;
+}
+
+// Cache for futures symbols availability
+let futuresSymbolsCache: Set<string> | null = null;
+let futuresCacheTime = 0;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+async function getFuturesSymbols(): Promise<Set<string>> {
+  if (futuresSymbolsCache && Date.now() - futuresCacheTime < CACHE_TTL) {
+    return futuresSymbolsCache;
+  }
+  try {
+    const res = await fetch(`${BINANCE_FUTURES}/fapi/v1/exchangeInfo`);
+    if (!res.ok) throw new Error("Futures exchangeInfo failed");
+    const data = await res.json();
+    futuresSymbolsCache = new Set(
+      data.symbols
+        .filter((s: any) => s.status === "TRADING" && s.contractType === "PERPETUAL")
+        .map((s: any) => s.symbol)
+    );
+    futuresCacheTime = Date.now();
+    return futuresSymbolsCache;
+  } catch (err) {
+    console.warn("Failed to fetch futures symbols, falling back to spot:", err);
+    return new Set();
+  }
+}
+
+async function getSpotSymbols(): Promise<Set<string>> {
+  try {
+    const res = await fetch(`${BINANCE_SPOT}/api/v3/exchangeInfo`);
+    if (!res.ok) throw new Error("Spot exchangeInfo failed");
+    const data = await res.json();
+    return new Set(
+      data.symbols
+        .filter((s: any) => s.status === "TRADING")
+        .map((s: any) => s.symbol)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export async function resolveMarketType(symbol: string): Promise<MarketType> {
+  const futuresSymbols = await getFuturesSymbols();
+  if (futuresSymbols.has(symbol)) return "futures";
+  return "spot";
 }
 
 export interface KlineData {
@@ -50,8 +100,22 @@ export function getDisplayName(symbol: string): string {
   return SYMBOL_NAMES[symbol] || getDisplaySymbol(symbol);
 }
 
-export async function fetch24hTickers(symbols: string[]): Promise<TickerData[]> {
-  const url = `${BINANCE_BASE}/api/v3/ticker/24hr`;
+function getBaseUrl(market: MarketType): string {
+  return market === "futures" ? BINANCE_FUTURES : BINANCE_SPOT;
+}
+
+function getTickerPath(market: MarketType): string {
+  return market === "futures" ? "/fapi/v1/ticker/24hr" : "/api/v3/ticker/24hr";
+}
+
+function getKlinesPath(market: MarketType): string {
+  return market === "futures" ? "/fapi/v1/klines" : "/api/v3/klines";
+}
+
+export async function fetch24hTickers(symbols: string[], market: MarketType = "spot"): Promise<TickerData[]> {
+  const base = getBaseUrl(market);
+  const path = getTickerPath(market);
+  const url = `${base}${path}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Binance API error: ${res.status}`);
   const data = await res.json();
@@ -72,9 +136,12 @@ export async function fetch24hTickers(symbols: string[]): Promise<TickerData[]> 
 export async function fetchKlines(
   symbol: string,
   interval: string = "1h",
-  limit: number = 100
+  limit: number = 100,
+  market: MarketType = "spot"
 ): Promise<KlineData[]> {
-  const url = `${BINANCE_BASE}/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`;
+  const base = getBaseUrl(market);
+  const path = getKlinesPath(market);
+  const url = `${base}${path}?symbol=${symbol}&interval=${interval}&limit=${limit}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Binance klines error: ${res.status}`);
   const data = await res.json();
@@ -622,11 +689,13 @@ function calcConfidenceScore(
   return Math.max(10, Math.min(95, Math.round(score)));
 }
 
-export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
+export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Promise<CryptoAsset> {
+  const marketType = forceMarket || await resolveMarketType(symbol);
+  
   const [ticker24h, klines1h, klinesDaily] = await Promise.all([
-    fetch24hTickers([symbol]).then(t => t[0]),
-    fetchKlines(symbol, "1h", 100),
-    fetchKlines(symbol, "1d", 50),
+    fetch24hTickers([symbol], marketType).then(t => t[0]),
+    fetchKlines(symbol, "1h", 100, marketType),
+    fetchKlines(symbol, "1d", 50, marketType),
   ]);
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol}`);
@@ -760,6 +829,7 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
   ];
 
   return {
+    marketType,
     symbol: getDisplaySymbol(symbol),
     name: getDisplayName(symbol),
     price: currentPrice,
@@ -802,12 +872,18 @@ export async function analyzeAsset(symbol: string): Promise<CryptoAsset> {
 }
 
 export async function scanMarket(): Promise<CryptoAsset[]> {
+  // Pre-fetch futures symbols to determine market type for each
+  const futuresSymbols = await getFuturesSymbols();
+  
   const results: CryptoAsset[] = [];
   const batchSize = 5;
   for (let i = 0; i < SCAN_SYMBOLS.length; i += batchSize) {
     const batch = SCAN_SYMBOLS.slice(i, i + batchSize);
     const batchResults = await Promise.all(
-      batch.map(sym => analyzeAsset(sym).catch(err => { console.warn(`Failed to analyze ${sym}:`, err); return null; }))
+      batch.map(sym => {
+        const market: MarketType = futuresSymbols.has(sym) ? "futures" : "spot";
+        return analyzeAsset(sym, market).catch(err => { console.warn(`Failed to analyze ${sym}:`, err); return null; });
+      })
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
   }
@@ -818,23 +894,47 @@ export async function searchAndAnalyze(query: string): Promise<CryptoAsset | nul
   let q = query.trim().toLowerCase();
   
   // Check name lookup first
+  let symbol: string | null = null;
   if (NAME_TO_SYMBOL[q]) {
-    return await analyzeAsset(NAME_TO_SYMBOL[q]);
+    symbol = NAME_TO_SYMBOL[q];
+  } else {
+    symbol = q.toUpperCase();
+    if (!symbol.endsWith("USDT")) symbol = symbol.replace("USDT", "") + "USDT";
   }
   
-  // Normalize: if already has USDT, use as-is; otherwise append
-  let symbol = q.toUpperCase();
-  if (!symbol.endsWith("USDT")) symbol = symbol.replace("USDT", "") + "USDT";
+  // Resolve market: prioritize Futures
+  const futuresSymbols = await getFuturesSymbols();
+  const market: MarketType = futuresSymbols.has(symbol) ? "futures" : "spot";
   
   try {
-    return await analyzeAsset(symbol);
+    return await analyzeAsset(symbol, market);
   } catch {
+    // If futures failed, try spot as fallback
+    if (market === "futures") {
+      try {
+        return await analyzeAsset(symbol, "spot");
+      } catch { /* fall through */ }
+    }
+    
     // Fuzzy search in known symbols and names
     const alternatives = SCAN_SYMBOLS.filter(s =>
       s.toLowerCase().includes(q) ||
       (SYMBOL_NAMES[s] || "").toLowerCase().includes(q)
     );
-    if (alternatives.length > 0) return await analyzeAsset(alternatives[0]);
+    if (alternatives.length > 0) {
+      const altMarket: MarketType = futuresSymbols.has(alternatives[0]) ? "futures" : "spot";
+      return await analyzeAsset(alternatives[0], altMarket);
+    }
+    
+    // Try searching in futures-only symbols
+    if (!futuresSymbols.has(symbol)) {
+      // Check spot
+      const spotSymbols = await getSpotSymbols();
+      if (spotSymbols.has(symbol)) {
+        try { return await analyzeAsset(symbol, "spot"); } catch { /* */ }
+      }
+    }
+    
     return null;
   }
 }

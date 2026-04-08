@@ -22,6 +22,13 @@ export function CryptoCard({ asset, onClick }: CryptoCardProps) {
           <div className="flex items-center gap-2 mb-1">
             <h3 className="text-lg font-bold text-foreground">{asset.symbol}</h3>
             <SignalBadge signal={asset.signal} size="sm" />
+            <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+              asset.marketType === "futures" 
+                ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
+                : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
+            }`}>
+              {asset.marketType === "futures" ? "Futures" : "Spot"}
+            </span>
           </div>
           <p className="text-sm text-muted-foreground">{asset.name}</p>
         </div>

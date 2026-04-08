@@ -57,6 +57,13 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
             <div className="flex items-center gap-3 mb-2">
               <h2 className="text-3xl font-bold text-foreground">{asset.symbol}</h2>
               <span className="text-lg text-muted-foreground">{asset.name}</span>
+              <span className={`text-xs font-bold uppercase px-2 py-1 rounded ${
+                asset.marketType === "futures" 
+                  ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
+                  : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
+              }`}>
+                {asset.marketType === "futures" ? "⚡ Futures" : "💱 Spot"}
+              </span>
             </div>
             <p className="text-4xl font-bold number-mono text-foreground mb-3">{formatCurrency(asset.price)}</p>
             

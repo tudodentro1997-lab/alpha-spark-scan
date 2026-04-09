@@ -27,6 +27,63 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset): P
     }
   };
 
+  // MODO DETALHADO: Respostas Específicas a Indicadores
+
+  // Análise Guiada: VOLUME
+  if (lowerMsg.includes("volume")) {
+    const isVolumeUp = asset.obv === "Crescente";
+    const volumeState = isVolumeUp ? "Crescente e entrando no ativo" : asset.obv === "Decrescente" ? "Decrescente e havendo saída de capital" : "Estável / Na média";
+    const volumeInterpretation = isVolumeUp ? "O volume atual confirma e sustenta o movimento direcional de alta. Há injeção de liquidez clara." : asset.obv === "Decrescente" ? "Evidência clara de saída de volume ou exaustão de negociações na ponta compradora. Pressão vendedora." : "Volume sem força expressiva. Consolidação ou baixo interesse institucional no curto prazo.";
+    const priceImpact = isVolumeUp && asset.signal === "Long" ? "Reforça significativamente as compras. Pullbacks devem ser comprados." : asset.obv === "Decrescente" ? "Aumenta drasticamente o risco de falsos rompimentos de topos ou correções secundárias." : "Movimentos devem ser observados com desconfiança até que barras de alto volume confirmem a direção.";
+    
+    return `**[Análise de Volume - ${asset.symbol}]**\n\n` +
+           `• **Estado atual:** O volume financeiro recente é de $${(asset.volume24h/1000000).toFixed(1)}M (OBV ${volumeState}).\n` +
+           `• **Interpretação:** ${volumeInterpretation}\n` +
+           `• **Impacto no preço:** ${priceImpact}`;
+  }
+
+  // Análise Guiada: RSI
+  if (lowerMsg.includes("rsi") || lowerMsg.includes("sobrecomprado") || lowerMsg.includes("sobrevendido")) {
+    const rsiVal = asset.rsi;
+    let rsiState = "Neutro (Equilíbrio de forças)";
+    let rsiInterpretation = "O preço possui espaço tanto para subir quanto para cair sem pressão extremada.";
+    let priceImpact = "O momento não dita reversão. Operar a favor da principal tendência macroétrica do ativo.";
+
+    if (rsiVal >= 70) {
+      rsiState = "ZONA DE SOBRECOMPRA EXTREMA (>70)";
+      rsiInterpretation = "O ativo subiu rápido demais e o book esgotou força compradora emergencial. Divergências de baixa começam a aparecer.";
+      priceImpact = "Alto risco para novos Longs. Há perigo de correção abrupta e despejo para aliviar o indicador.";
+    } else if (rsiVal <= 30) {
+      rsiState = "ZONA DE SOBREVENDA EXTREMA (<30)";
+      rsiInterpretation = "Venda em pânico detectada. O indicador sugere que o preço foi jogado para baixo da sua precificação média por emoção.";
+      priceImpact = "Possibilidade primária de Bounce (salto) explosivo de alívio. Evitar engatilhar novos Shorts nesta região e focar em fundos.";
+    } else if (rsiVal > 55) {
+      rsiState = "Zona de aceleração e força de alta (>55)";
+      rsiInterpretation = "Os compradores assumiram total controle da disputa local.";
+      priceImpact = "Favorece continuidade de pivôs de alta até atingir sobrecompra.";
+    } else if (rsiVal < 45) {
+      rsiState = "Zona de declínio e Força de baixa (<45)";
+      rsiInterpretation = "Vendedores dominam. O momentum é inclinado para correções maiores.";
+      priceImpact = "Topos começam a ser defendidos ativamente. Favorece operações de Short e retestes baixistas.";
+    }
+
+    return `**[Mapeamento RSI - ${asset.symbol}]**\n\n` +
+           `• **Estado atual:** RSI marcando ${rsiVal.toFixed(1)} — ${rsiState}.\n` +
+           `• **Interpretação:** ${rsiInterpretation}\n` +
+           `• **Impacto no preço:** ${priceImpact}`;
+  }
+
+  // Análise Guiada: MACD
+  if (lowerMsg.includes("macd") || lowerMsg.includes("cruzamento")) {
+    const isPos = asset.macdSignal === "Altista";
+    return `**[Varredura MACD - ${asset.symbol}]**\n\n` +
+           `• **Estado atual:** O cruzamento das médias do MACD é ${isPos ? "**Positivo / Altista**" : "**Negativo / Baixista**"}.\n` +
+           `• **Interpretação:** O histograma mostra que a ${isPos ? "aceleração e volatilidade da força compradora sobrepõem as médias lentas." : "aceleração e volatilidade da força vendedora cruzaram as médicas, derrubando o preço médio."}\n` +
+           `• **Impacto no preço:** ${isPos ? "Impulso vigoroso para ondas em continuação na tendência principal alta. A probabilidade de ralis sobe muito." : "Risco iminente de perda das médias de segurança e reteste de suportes estruturais do gráfico."}`;
+  }
+
+  // MODO DECISÃO (padrão)
+  
   // 1. "Por que deu entrada?" / Motivo do trade
   if (lowerMsg.includes("por que") && (lowerMsg.includes("entrada") || lowerMsg.includes("long") || lowerMsg.includes("short"))) {
     return explainSignal();
@@ -49,13 +106,15 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset): P
   }
 
   // 4. "Onde pode reverter?" / Suporte e Resistência
-  if (lowerMsg.includes("reverter") || lowerMsg.includes("resistencia") || lowerMsg.includes("suporte")) {
+  if (lowerMsg.includes("reverter") || lowerMsg.includes("resistencia") || lowerMsg.includes("suporte") || lowerMsg.includes("estrutur")) {
     const mainSupport = asset.supports[0] ? `$${asset.supports[0].toFixed(5)}` : "indefinido";
     const mainResistance = asset.resistances[0] ? `$${asset.resistances[0].toFixed(5)}` : "indefinido";
-    return `Verificando o Price Action estrutural mapeado:\n\n` +
-           `🔻 **Apoio Primário (Onde o preço tende a segurar):** ${mainSupport}\n` +
-           `🔺 **Teto Estrutural (Onde a venda tem força / Risco de reversão de alta):** ${mainResistance}\n\n` +
-           `A estrutura atual reflete: "${asset.marketStructure.topsBottoms}". Se o preço bater e estolar em ${asset.signal === 'Long' ? mainResistance : mainSupport}, ligue o alerta para reversão.`;
+    
+    return `**[Estrutura & Suportes/Resistências - ${asset.symbol}]**\n\n` +
+           `• **Estado atual:** O gráfico formou recentemente ${asset.marketStructure.topsBottoms.toLowerCase()}. A resistência vital mais próxima repousa em ${mainResistance} e seu piso (suporte) em ${mainSupport}.\n` +
+           `• **Interpretação:** Operar no "miolo" destas duas zonas costuma ser região de armadilhas (chop zone/liquidez espremida).\n` +
+           `• **Impacto no preço:** Fique atento a reações bruscas ao testar **${asset.signal === 'Short' ? mainSupport : mainResistance}**, visto que posições em massa de stop de alavancados se encontram exatamente lá.\n\n` +
+           `*Dica*: O stop loss ideal desse par se configura logo após essas bordas.`;
   }
 
   // 5. Explicação dos Alvos e Stops dinâmicos (fallback)
@@ -69,8 +128,10 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset): P
   return `Análise ativa sobre o par gráfico **${asset.symbol}**:\n\n` +
          `O filtro computacional atual validou a diretriz para a operação como: **${asset.decisionFilter.action.toUpperCase()}**.\n` +
          `Como posso auxiliar na sua tomada de decisão? Você pode me perguntar:\n\n` +
-         `• "Por que deu entrada em ${asset.signal}?"\n` +
-         `• "Esse sinal é confiável?"\n` +
-         `• "Onde pode reverter?"\n` +
-         `• "Vale esperar um pullback?"`;
+         `• "Por que deu entrada? (Motivos Gerais)"\n` +
+         `• "O que o Volume me diz sobre a saúde dessa moeda agora?"\n` +
+         `• "Mostre uma leitura detalhada do RSI."\n` +
+         `• "Analise a força do cruzamento MACD."\n` +
+         `• "Onde estão os Suportes que seguram o preço?"`;
 }
+

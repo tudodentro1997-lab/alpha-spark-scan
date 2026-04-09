@@ -234,6 +234,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             </div>
           </div>
         </div>
+      </div>
       {/* ISENÇÃO DE RESPONSABILIDADE */}
       <div className="mt-8 p-4 rounded-lg bg-secondary/20 border border-border/40 text-center">
         <p className="text-[10px] text-muted-foreground max-w-3xl mx-auto leading-relaxed">

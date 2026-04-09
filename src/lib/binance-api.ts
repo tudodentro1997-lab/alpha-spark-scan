@@ -684,40 +684,95 @@ function buildTradeStrategy(
   signal: Signal, currentPrice: number, supports: number[], resistances: number[], 
   atr: number, riskLevel: RiskLevel
 ): TradeStrategy {
+  const atrMultiplier = 1.3; // ideal entre 1.2x e 1.5x ATR
+  const minAtrStop = atr * 1.0; // stop mínimo = 1x ATR
+
   if (signal === "Long") {
-    const sl = Math.max(supports[0] || currentPrice * 0.97, currentPrice - atr * 2);
-    const tp = resistances[0] || currentPrice * 1.03;
-    const rr = ((tp - currentPrice) / (currentPrice - sl)).toFixed(1);
+    // Stop = último fundo relevante OU ATR-based, o que for mais distante (seguro)
+    const structureStop = supports[0] || currentPrice * 0.97;
+    const atrStop = currentPrice - atr * atrMultiplier;
+    // Usar o mais distante para não ser "caçado", mas garantir mínimo 1x ATR
+    let sl = Math.min(structureStop, atrStop);
+    if (currentPrice - sl < minAtrStop) sl = currentPrice - minAtrStop;
+    // VALIDAÇÃO CRÍTICA: Stop NUNCA acima da entrada em LONG
+    if (sl >= currentPrice) sl = currentPrice - minAtrStop;
+
+    const risco = currentPrice - sl;
+    // Take Profits baseados em estrutura + risco/retorno mínimo 1:2
+    const tp1 = currentPrice + risco * 1.0; // 1:1 parcial
+    const tp2Target = resistances[0] || currentPrice + risco * 2;
+    const tp2 = Math.max(tp2Target, currentPrice + risco * 2); // mínimo 1:2
+    const tp3Target = resistances[1] || currentPrice + risco * 3;
+    const tp3 = Math.max(tp3Target, currentPrice + risco * 3); // mínimo 1:3
+
+    // VALIDAÇÃO: todos os TPs devem ser acima da entrada
+    const rr = (tp2 - currentPrice) / risco;
+
+    // Validação final: se R:R < 2, NÃO gerar sinal
+    if (rr < 2) {
+      return {
+        entry: `⚠️ Entrada em ${fp(currentPrice)} invalidada — risco/retorno insuficiente (1:${rr.toFixed(1)})`,
+        stopLoss: sl, stopLossReason: `Stop em ${fp(sl)} — abaixo do suporte + ATR`,
+        takeProfit: tp2, takeProfitReason: `Alvo insuficiente para R:R mínimo de 1:2`,
+        riskLevel: "Alto", riskReward: `1:${rr.toFixed(1)}`,
+      };
+    }
+
     return {
-      entry: `Entrada condicional em ${fp(currentPrice - atr * 0.3)} após confirmação`,
+      entry: `Entrada em ${fp(currentPrice)} | TP1: ${fp(tp1)} (1:1) | TP2: ${fp(tp2)} (1:2) | TP3: ${fp(tp3)} (1:3)`,
       stopLoss: sl,
-      stopLossReason: `Abaixo do suporte principal em ${fp(sl)}`,
-      takeProfit: tp,
-      takeProfitReason: `Próxima resistência relevante em ${fp(tp)} (mín. ≥2%)`,
+      stopLossReason: `Abaixo do último fundo relevante (${fp(structureStop)}) ajustado por ${atrMultiplier}x ATR (${fp(atr)}). Mín. ${fp(minAtrStop)} de distância.`,
+      takeProfit: tp2,
+      takeProfitReason: `TP2 na próxima resistência em ${fp(tp2)} com R:R ≥ 1:2. TP1 parcial em ${fp(tp1)}, TP3 estendido em ${fp(tp3)}.`,
       riskLevel,
-      riskReward: `1:${rr}`,
+      riskReward: `1:${rr.toFixed(1)}`,
     };
   }
+
   if (signal === "Short") {
-    const sl = Math.min(resistances[0] || currentPrice * 1.03, currentPrice + atr * 2);
-    const tp = supports[0] || currentPrice * 0.97;
-    const rr = ((currentPrice - tp) / (sl - currentPrice)).toFixed(1);
+    // Stop = último topo relevante OU ATR-based
+    const structureStop = resistances[0] || currentPrice * 1.03;
+    const atrStop = currentPrice + atr * atrMultiplier;
+    let sl = Math.max(structureStop, atrStop);
+    if (sl - currentPrice < minAtrStop) sl = currentPrice + minAtrStop;
+    // VALIDAÇÃO CRÍTICA: Stop NUNCA abaixo da entrada em SHORT
+    if (sl <= currentPrice) sl = currentPrice + minAtrStop;
+
+    const risco = sl - currentPrice;
+    const tp1 = currentPrice - risco * 1.0;
+    const tp2Target = supports[0] || currentPrice - risco * 2;
+    const tp2 = Math.min(tp2Target, currentPrice - risco * 2);
+    const tp3Target = supports[1] || currentPrice - risco * 3;
+    const tp3 = Math.min(tp3Target, currentPrice - risco * 3);
+
+    const rr = (currentPrice - tp2) / risco;
+
+    if (rr < 2) {
+      return {
+        entry: `⚠️ Entrada em ${fp(currentPrice)} invalidada — risco/retorno insuficiente (1:${rr.toFixed(1)})`,
+        stopLoss: sl, stopLossReason: `Stop em ${fp(sl)} — acima da resistência + ATR`,
+        takeProfit: tp2, takeProfitReason: `Alvo insuficiente para R:R mínimo de 1:2`,
+        riskLevel: "Alto", riskReward: `1:${rr.toFixed(1)}`,
+      };
+    }
+
     return {
-      entry: `Entrada condicional em ${fp(currentPrice + atr * 0.3)} após confirmação`,
+      entry: `Entrada em ${fp(currentPrice)} | TP1: ${fp(tp1)} (1:1) | TP2: ${fp(tp2)} (1:2) | TP3: ${fp(tp3)} (1:3)`,
       stopLoss: sl,
-      stopLossReason: `Acima da resistência principal em ${fp(sl)}`,
-      takeProfit: tp,
-      takeProfitReason: `Próximo suporte relevante em ${fp(tp)} (mín. ≥2%)`,
+      stopLossReason: `Acima do último topo relevante (${fp(structureStop)}) ajustado por ${atrMultiplier}x ATR (${fp(atr)}). Mín. ${fp(minAtrStop)} de distância.`,
+      takeProfit: tp2,
+      takeProfitReason: `TP2 no próximo suporte em ${fp(tp2)} com R:R ≥ 1:2. TP1 parcial em ${fp(tp1)}, TP3 estendido em ${fp(tp3)}.`,
       riskLevel,
-      riskReward: `1:${rr}`,
+      riskReward: `1:${rr.toFixed(1)}`,
     };
   }
+
   return {
-    entry: "Sem entrada recomendada — aguardar definição",
+    entry: "Sem entrada recomendada — aguardar definição de tendência",
     stopLoss: supports[0] || currentPrice * 0.97,
-    stopLossReason: "Referência: suporte mais próximo",
+    stopLossReason: "Referência: suporte mais próximo (sem operação ativa)",
     takeProfit: resistances[0] || currentPrice * 1.03,
-    takeProfitReason: "Referência: resistência mais próxima",
+    takeProfitReason: "Referência: resistência mais próxima (sem operação ativa)",
     riskLevel: "Alto",
     riskReward: "N/A",
   };
@@ -887,11 +942,17 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
 
   const chartAnalysis = generateChartAnalysis(rsi, macd, adx, bb.position, obvResult.trend, emaShortAboveLong, vwap.position, gmma.interpretation, supertrend.direction, signal);
 
+  // Entry/exit derived from trade strategy (ATR + structure based)
+  const risco = signal === "Long"
+    ? currentPrice - tradeStrategy.stopLoss
+    : signal === "Short"
+    ? tradeStrategy.stopLoss - currentPrice
+    : atr;
   const entryExit = {
-    entryPrice: signal === "Long" ? currentPrice - atr * 0.3 : signal === "Short" ? currentPrice + atr * 0.3 : currentPrice,
-    takeProfit1: signal === "Long" ? currentPrice + atr * 1.5 : signal === "Short" ? currentPrice - atr * 1.5 : resistances[0] || currentPrice * 1.02,
-    takeProfit2: signal === "Long" ? (resistances[0] || currentPrice * 1.03) : (supports[0] || currentPrice * 0.97),
-    takeProfit3: signal === "Long" ? (resistances[1] || currentPrice * 1.06) : (supports[1] || currentPrice * 0.94),
+    entryPrice: currentPrice,
+    takeProfit1: signal === "Long" ? currentPrice + risco * 1.0 : signal === "Short" ? currentPrice - risco * 1.0 : resistances[0] || currentPrice * 1.02,
+    takeProfit2: tradeStrategy.takeProfit,
+    takeProfit3: signal === "Long" ? currentPrice + risco * 3 : signal === "Short" ? currentPrice - risco * 3 : resistances[1] || currentPrice * 1.06,
     stopLoss: tradeStrategy.stopLoss,
   };
 

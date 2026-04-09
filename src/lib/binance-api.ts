@@ -362,10 +362,111 @@ function findSupportsResistances(klines: KlineData[], currentPrice: number) {
   const resistances = pivots.filter(p => p > currentPrice).sort((a, b) => a - b).slice(0, 3);
   if (supports.length === 0) supports.push(currentPrice * 0.97, currentPrice * 0.94, currentPrice * 0.91);
   if (resistances.length === 0) resistances.push(currentPrice * 1.03, currentPrice * 1.06, currentPrice * 1.09);
+}
   return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
 }
 
 import type { Signal, RiskLevel, Indicator, PatternDetected, CryptoAsset, MarketScenario, SetupIdentified, EntryConditions, TradeStrategy, TrapDetection, DecisionFilter, PreMovimento, ConfirmedMovement, ScanClassification } from "./crypto-data";
+
+// Módulo de Detecção de Manipulação de Mercado (Fake Breakouts, Stop Hunts, Traps)
+export function detectManipulationEngine(
+  klines: KlineData[],
+  currentSignal: Signal,
+  supports: number[],
+  resistances: number[]
+): import("./crypto-data").ManipulationDetection {
+  let score = 0;
+  let type: "Fake Breakout" | "Bull Trap" | "Bear Trap" | "Liquidez Capturada" | "Nenhuma" = "Nenhuma";
+  let justification = "Não foram detectados padrões claros de manipulação de mercado recentes.";
+  let signal = currentSignal;
+
+  if (klines.length < 20) {
+    return { manipulationDetected: false, type: "Nenhuma", signal, probability: 0, justification, score: 0 };
+  }
+
+  const last = klines.length - 1;
+  const candle = klines[last];
+  const prevCandle = klines[last - 1];
+
+  // Análise de Volume
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  const isLowVolume = candle.volume < avgVol * 0.7;
+  const isHighVolume = candle.volume > avgVol * 1.5;
+
+  // Análise da Anatomia do Candle (Corpo vs Pavios)
+  const body = Math.abs(candle.close - candle.open) || 0.0001;
+  const upperWick = candle.high - Math.max(candle.close, candle.open);
+  const lowerWick = Math.min(candle.close, candle.open) - candle.low;
+
+  const isStrongTopRejection = upperWick > body * 2;
+  const isStrongBottomRejection = lowerWick > body * 2;
+
+  // Análise de Margens (S/R)
+  const rangeHigh = resistances[0] || (candle.close * 1.05);
+  const rangeLow = supports[0] || (candle.close * 0.95);
+
+  const prevBrokeTop = prevCandle.high >= rangeHigh;
+  const prevBrokeBottom = prevCandle.low <= rangeLow;
+  const brokeTop = candle.high >= rangeHigh || prevBrokeTop;
+  const brokeBottom = candle.low <= rangeLow || prevBrokeBottom;
+
+  // 1. Fake Breakout Detection
+  if (brokeTop && candle.close <= rangeHigh && isLowVolume) {
+    score += 2;
+    type = "Fake Breakout";
+    justification = "Houve uma violação de resistência mas com volume muito baixo. Indica ausência de engajamento institucional (compra falsa).";
+  } else if (brokeBottom && candle.close >= rangeLow && isLowVolume) {
+    score += 2;
+    type = "Fake Breakout";
+    justification = "Rompeu o suporte local, mas sem pressão de volume. Proável venda a seco sem intenção direcional confirmada.";
+  }
+
+  // 2. Strong Rejection na Liquidez Extrema
+  const recentHigh = Math.max(...klines.slice(-10).map(k => k.high));
+  const recentLow = Math.min(...klines.slice(-10).map(k => k.low));
+
+  if (isStrongTopRejection && candle.high >= recentHigh * 0.998) {
+    score += 2;
+    type = "Liquidez Capturada";
+    justification = "O pavio superior excedeu 2x o tamanho do corpo exatamento no topo recente. A Defesa vendedora engoliu a compra varrendo os stops (Stop Hunt).";
+  } else if (isStrongBottomRejection && candle.low <= recentLow * 1.002) {
+    score += 2;
+    type = "Liquidez Capturada";
+    justification = "Um imenso pavio inferior de rejeição surgiu após tocar fundo recente. Fortíssima caçada de liquidez (Stop Hunt de Longs).";
+  }
+
+  // 3. Traps Validation (Broke and returned heavily directly)
+  if (brokeTop && candle.close < rangeHigh && isStrongTopRejection) {
+    score += 3;
+    type = "Bull Trap";
+    justification = "Rompimento do teto (resistência) seguido de violento recuo e pavio superior formaram uma Bull Trap clássica. Compradores estão encurralados no topo.";
+    signal = "Short"; // Invalida Long
+  }
+  if (brokeBottom && candle.close > rangeLow && isStrongBottomRejection) {
+    score += 3;
+    type = "Bear Trap";
+    justification = "Rompeu o piso (suporte), varreu stops e retraiu rápido (Candle forte ou pavio longo de defesa). Bear trap cristalina, o Smart Money recomprou mais barato.";
+    signal = "Long"; // Invalida Short
+  }
+
+  // Extra Weight for High Volume confirming the Trap defense.
+  if (isHighVolume && score > 0) {
+    score += 2;
+    justification += " Volume altíssimo no candle reforça completamente a presença de liquidez institucional e valida a manipulação.";
+  }
+
+  let probability = score >= 7 ? 85 : score >= 5 ? 65 : score > 0 ? 40 : 0;
+  if (score === 0) signal = currentSignal; // Maintain macro integrity
+
+  return {
+    manipulationDetected: score >= 4,
+    type,
+    signal,
+    probability,
+    justification,
+    score
+  };
+}
 
 function detectPreMovimento(
   klines: KlineData[], adx: number, bb: { bandwidth: number }, atr: number,
@@ -975,6 +1076,13 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
   const traps = detectTraps(signal, adx, rsi, obvResult.trend, klines1h, macd.histogram);
   const decisionFilter = buildDecisionFilter(signal, adx, rsi, obvResult.trend, setup, traps);
   const tradeStrategy = buildTradeStrategy(signal, currentPrice, supports, resistances, atr, riskLevel);
+  const manipulationDetection = detectManipulationEngine(klines1h, signal, supports, resistances);
+
+  // Overriding Macro Signal se houver Manipulação Pesada Detectada
+  if (manipulationDetection.manipulationDetected && manipulationDetection.score >= 5) {
+      signal = manipulationDetection.signal;
+  }
+  
   const confidenceScore = calcConfidenceScore(signal, adx, rsi, obvResult.trend, setup, traps, patterns, macd.histogram, currentPrice, vwap.value);
 
   const reasons: string[] = [];
@@ -1082,6 +1190,7 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
     tradeStrategy,
     traps,
     decisionFilter,
+    manipulationDetection,
     preMovimento,
     confirmedMovement,
     scanClassification,

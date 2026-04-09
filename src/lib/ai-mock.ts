@@ -82,6 +82,24 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset): P
            `• **Impacto no preço:** ${isPos ? "Impulso vigoroso para ondas em continuação na tendência principal alta. A probabilidade de ralis sobe muito." : "Risco iminente de perda das médias de segurança e reteste de suportes estruturais do gráfico."}`;
   }
 
+  // Análise Guiada: DETECÇÃO DE MANIPULAÇÃO (SMART MONEY)
+  if (lowerMsg.includes("manipula") || lowerMsg.includes("armadilha") || lowerMsg.includes("trap") || lowerMsg.includes("engana")) {
+    const md = asset.manipulationDetection;
+    if (!md || !md.manipulationDetected) {
+      return `**[Varredura Anti-Manipulação]**\n\n` +
+             `✅ O mercado atual parece natural. Não detectei fortes pavios de caça à liquidez ou falsos rompimentos recentes que sugiram que o Smart Money está preprando uma armadilha em **${asset.symbol}**.\n\n` +
+             `*Score de Manipulação Computado: ${md ? md.score : 0}/10*`;
+    }
+
+    return `🚨 **[ALERTA DE MANIPULAÇÃO DETECTADA]** 🚨\n\n` +
+           `• **Tipo de Ameaça:** ${md.type}\n` +
+           `• **Score Algorítmico:** ${md.score} pontos (Probabilidade da armadilha: ${md.probability}%)\n\n` +
+           `**Leitura do Livro de Ofertas e Gráfico:**\n` +
+           `${md.justification}\n\n` +
+           `**Ação Sugerida pelo Sistema:** O viés foi revisto para **${md.signal.toUpperCase()}** em resposta aos rastros dos grandes players.\n` +
+           `Opere com extrema cautela! O mercado tentou arrastar a "sardinhada" na direção oposta.`;
+  }
+
   // MODO DECISÃO (padrão)
   
   // 1. "Por que deu entrada?" / Motivo do trade

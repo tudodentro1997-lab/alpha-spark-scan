@@ -61,6 +61,15 @@ export interface DecisionFilter {
   reasons: string[];
 }
 
+export interface ManipulationDetection {
+  manipulationDetected: boolean;
+  type: "Fake Breakout" | "Bull Trap" | "Bear Trap" | "Liquidez Capturada" | "Nenhuma";
+  signal: Signal;
+  probability: number;
+  justification: string;
+  score: number;
+}
+
 export interface PreMovimento {
   ativo: boolean;
   score: number;
@@ -126,6 +135,7 @@ export interface CryptoAsset {
   tradeStrategy: TradeStrategy;
   traps: TrapDetection[];
   decisionFilter: DecisionFilter;
+  manipulationDetection: ManipulationDetection;
   preMovimento: PreMovimento;
   confirmedMovement: ConfirmedMovement;
   scanClassification: ScanClassification;

@@ -217,7 +217,7 @@ export function AIAssistant({ asset }: AIAssistantProps) {
            {/* Sugestões de perguntas */}
            {messages.length === 1 && (
             <div className="flex flex-wrap gap-2 mb-3">
-              {['Como está o Volume?', 'Interprete o RSI atual.', 'Existem resistências perto?'].map((q, i) => (
+              {['Tem armadilha de mercado?', 'Como está o Volume?', 'Interprete o RSI atual.'].map((q, i) => (
                 <button 
                   key={i}
                   onClick={() => { setInput(q); }}

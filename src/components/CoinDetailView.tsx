@@ -131,6 +131,26 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </ul>
       </div>
 
+      {/* 1️⃣2️⃣ DETECÇÃO DE MANIPULAÇÃO (SMART MONEY) */}
+      {asset.manipulationDetection?.manipulationDetected && (
+        <div className="glass-card p-6 border-l-4 border-l-destructive bg-destructive/10 animate-pulse-glow">
+          <div className="flex items-center gap-3 mb-3">
+            <AlertTriangle className="text-destructive w-8 h-8" />
+            <div>
+              <h3 className="font-bold text-destructive text-lg uppercase tracking-wider">Alerta de Manipulação</h3>
+              <p className="text-xs font-semibold text-destructive/80">Identificado: {asset.manipulationDetection.type}</p>
+            </div>
+            <div className="ml-auto text-right">
+              <span className="text-2xl font-black text-destructive">{asset.manipulationDetection.probability}%</span>
+              <p className="text-[10px] uppercase text-destructive/70">Probabilidade</p>
+            </div>
+          </div>
+          <p className="text-sm text-foreground/90 mt-2 p-3 bg-background/50 rounded-lg">
+            {asset.manipulationDetection.justification}
+          </p>
+        </div>
+      )}
+
       {/* 1️⃣3️⃣ CONCLUSÃO FINAL */}
       <div className="glass-card p-5 bg-primary/5 border border-primary/20">
         <p className="text-sm font-medium text-foreground mb-1 flex items-center gap-2">

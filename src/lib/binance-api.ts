@@ -942,11 +942,17 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
 
   const chartAnalysis = generateChartAnalysis(rsi, macd, adx, bb.position, obvResult.trend, emaShortAboveLong, vwap.position, gmma.interpretation, supertrend.direction, signal);
 
+  // Entry/exit derived from trade strategy (ATR + structure based)
+  const risco = signal === "Long"
+    ? currentPrice - tradeStrategy.stopLoss
+    : signal === "Short"
+    ? tradeStrategy.stopLoss - currentPrice
+    : atr;
   const entryExit = {
-    entryPrice: signal === "Long" ? currentPrice - atr * 0.3 : signal === "Short" ? currentPrice + atr * 0.3 : currentPrice,
-    takeProfit1: signal === "Long" ? currentPrice + atr * 1.5 : signal === "Short" ? currentPrice - atr * 1.5 : resistances[0] || currentPrice * 1.02,
-    takeProfit2: signal === "Long" ? (resistances[0] || currentPrice * 1.03) : (supports[0] || currentPrice * 0.97),
-    takeProfit3: signal === "Long" ? (resistances[1] || currentPrice * 1.06) : (supports[1] || currentPrice * 0.94),
+    entryPrice: currentPrice,
+    takeProfit1: signal === "Long" ? currentPrice + risco * 1.0 : signal === "Short" ? currentPrice - risco * 1.0 : resistances[0] || currentPrice * 1.02,
+    takeProfit2: tradeStrategy.takeProfit,
+    takeProfit3: signal === "Long" ? currentPrice + risco * 3 : signal === "Short" ? currentPrice - risco * 3 : resistances[1] || currentPrice * 1.06,
     stopLoss: tradeStrategy.stopLoss,
   };
 

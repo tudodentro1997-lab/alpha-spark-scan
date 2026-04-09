@@ -1,3 +1,4 @@
+import { normalizeAsset, NormalizedResult } from "./asset-normalization";
 import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./ai-learning";
 import { fetchUniversalTicker, fetchUniversalKlines, ExchangeName } from "./exchange-api";
 

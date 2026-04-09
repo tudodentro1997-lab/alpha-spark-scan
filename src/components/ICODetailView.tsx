@@ -234,6 +234,12 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             </div>
           </div>
         </div>
+      {/* ISENÇÃO DE RESPONSABILIDADE */}
+      <div className="mt-8 p-4 rounded-lg bg-secondary/20 border border-border/40 text-center">
+        <p className="text-[10px] text-muted-foreground max-w-3xl mx-auto leading-relaxed">
+          <strong className="block mb-1 text-foreground/70">Aviso de Isenção de Responsabilidade (Disclaimer):</strong>
+          As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e checagens manuais e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra/venda. O mercado de criptomoedas, em especial ICOs e pré-vendas, é extremamente volátil e apresenta riscos altíssimos de perda total de capital e golpes (scams). Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Alpha Spark Scan não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.
+        </p>
       </div>
     </div>
   );

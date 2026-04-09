@@ -204,10 +204,21 @@ export const mockICOs: ICOProject[] = [
 ];
 
 export async function scanICOs(): Promise<ICOAnalysisResult[]> {
-  // Simula um delay de requisição/avaliação
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve(mockICOs.map(analyzeICO));
-    }, 2500);
-  });
+  try {
+    const res = await fetch("http://localhost:3001/api/scan-icos");
+    if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");
+    const realData: ICOProject[] = await res.json();
+    
+    // Passa os dados recebidos pelo nosso motor rigoroso de análise no frontend
+    return realData.map(analyzeICO);
+    
+  } catch (error) {
+    console.error("⚠️ Fallback: Servidor Express não está rodando. Retornando dados simulados.", error);
+    // Simula um delay de requisição/avaliação e volta ao mock se o Node estiver offline
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        resolve(mockICOs.map(analyzeICO));
+      }, 2500);
+    });
+  }
 }

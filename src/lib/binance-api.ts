@@ -1,5 +1,6 @@
 import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./ai-learning";
 import { fetchUniversalTicker, fetchUniversalKlines, ExchangeName } from "./exchange-api";
+import { normalizeAsset, NormalizedResult } from "./asset-normalization";
 
 const BINANCE_SPOT = "https://api.binance.com";
 const BINANCE_FUTURES = "https://fapi.binance.com";
@@ -1220,7 +1221,7 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
     adx,
     bollingerPosition: bb.position,
     obv: obvResult.trend,
-    timeframeConsensus: { weekly: weeklyTrend, daily: dailySignal, h4: h1Signal, h1: h1Signal },
+    timeframeConsensus: { weekly: signal, daily: signal, h4: signal, h1: signal },
     chartAnalysis,
     entryPrice: entryExit.entryPrice,
     takeProfit1: entryExit.takeProfit1,

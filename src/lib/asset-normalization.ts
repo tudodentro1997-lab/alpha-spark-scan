@@ -120,17 +120,23 @@ export function normalizeAsset(query: string, preferredExchange: ExchangePlatfor
 
   // Fallback: If not dynamically strictly mapped, we pass it through
   // assuming a standard USDT trailing format for basic interoperability
+  // PRIORITY: Try futures first for unknown symbols (most new coins only exist in futures)
   let formatTicker = q;
   if (!formatTicker.endsWith("USDT") && preferredExchange === "binance") {
     formatTicker += "USDT";
   }
+  
+  // Check if this looks like a futures-only symbol (not in spot dictionary)
+  // For unknown symbols, default to futures since most new coins are futures-only
+  const isUnknownSymbol = !ASSET_DICTIONARY[formatTicker.replace("USDT", "").toLowerCase()];
+  const defaultMarket = isUnknownSymbol ? "futures" : "spot";
   
   return {
     internalId: formatTicker.toLowerCase(),
     name: formatTicker.replace(/-/g, '').replace('USDT', ''),
     targetTicker: formatTicker,
     primaryExchange: preferredExchange,
-    targetMarket: "spot", // Fallback conservador
+    targetMarket: defaultMarket,
     minVolumeRequired24h: 5_000_000, // 5M minimo fallback geral
     isFallback: true
   };

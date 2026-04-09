@@ -1575,27 +1575,38 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
 
 export async function searchAndAnalyze(query: string): Promise<CryptoAsset | null> {
   const normalized = normalizeAsset(query);
-  const market = normalized.targetMarket || "spot";
+  let market = normalized.targetMarket || "futures";  // Default para futures (mais moedas novas só existem lá)
+  
+  // PRIMEIRO: Tentar futures (maioria das moedas novas só existem lá)
+  try {
+    return await analyzeAsset(normalized, "futures");
+  } catch (e: any) {
+    // Se falhou em futures, tentar spot como fallback
+    console.log(`[Search] ${normalized.targetTicker} não encontrado em futures, tentando spot...`);
+  }
   
   try {
-    return await analyzeAsset(normalized, market);
-  } catch (e) {
-    // If futures failed, try spot as fallback on the target exchange
-    if (market === "futures") {
-      try {
-        return await analyzeAsset(normalized, "spot");
-      } catch { /* fall through */ }
-    }
-    
-    // Fuzzy search in known symbols
-    const alternatives = SCAN_SYMBOLS.filter(s =>
-      s.toLowerCase().includes(query.trim().toLowerCase())
-    );
-    if (alternatives.length > 0) {
-      const altNorm = normalizeAsset(alternatives[0]);
-      return await analyzeAsset(altNorm, altNorm.targetMarket || "spot").catch(() => null);
-    }
-    
-    return null;
+    return await analyzeAsset(normalized, "spot");
+  } catch (e: any) {
+    console.log(`[Search] ${normalized.targetTicker} não encontrado em spot...`);
   }
+    
+  // Fuzzy search em símbolos conhecidos (SCAN_SYMBOLS)
+  const cleanQuery = query.trim().toUpperCase().replace("USDT", "");
+  const alternatives = SCAN_SYMBOLS.filter(s =>
+    s.toLowerCase().includes(cleanQuery.toLowerCase())
+  );
+  
+  if (alternatives.length > 0) {
+    // Verificar em qual mercado existe
+    for (const sym of alternatives) {
+      try {
+        const altNorm = normalizeAsset(sym);
+        const detectedMarket = await resolveMarketType(sym);
+        return await analyzeAsset(altNorm, detectedMarket).catch(() => null);
+      } catch { continue; }
+    }
+  }
+  
+  return null;
 }

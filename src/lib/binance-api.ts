@@ -787,8 +787,8 @@ function buildTradeStrategy(
   signal: Signal, currentPrice: number, supports: number[], resistances: number[], 
   atr: number, riskLevel: RiskLevel
 ): TradeStrategy {
-  const atrMultiplier = 1.3; // ideal entre 1.2x e 1.5x ATR
-  const minAtrStop = atr * 1.0; // stop mínimo = 1x ATR
+  const atrMultiplier = 1.5; // Mais elástico (Stop menos suscetível a hunts)
+  const minAtrStop = atr * 1.5; // stop mínimo tolerável de buffer
 
   if (signal === "Long") {
     // Stop = último fundo relevante OU ATR-based, o que for mais distante (seguro)
@@ -1029,27 +1029,69 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
     { name: "Bollinger Bands", value: bb.position, signal: bbSignal, description: "Bandas de Bollinger mostram volatilidade e extremos.", interpretation: bb.bandwidth > 5 ? "Bandas expandidas — alta volatilidade" : "Bandas comprimidas — possível explosão" },
   ];
 
-  // Timeframe consensus
-  const h1Signal = consolidateSignal(indicators);
-  const dailyIndicators = [
-    { signal: rsiDaily > 55 ? "Long" as Signal : rsiDaily < 45 ? "Short" as Signal : "Aguardar" as Signal },
-    { signal: macdDaily.histogram > 0 ? "Long" as Signal : "Short" as Signal },
-    { signal: calcADX(klinesDaily) > 25 ? (closesDaily[closesDaily.length - 1] > closesDaily[closesDaily.length - 10] ? "Long" as Signal : "Short" as Signal) : "Aguardar" as Signal },
-  ];
-  const dailySignal = consolidateSignal(dailyIndicators);
-  const weeklyTrend = closesDaily[closesDaily.length - 1] > closesDaily[Math.max(0, closesDaily.length - 7)] ? "Long" as Signal : "Short" as Signal;
-
-  const signalScores = { Long: 0, Short: 0, Aguardar: 0 };
-  signalScores[weeklyTrend] += 50;
-  signalScores[dailySignal] += 30;
-  signalScores[h1Signal] += 15;
-  signalScores[h1Signal] += 5;
-
-  let signal: Signal = "Aguardar";
-  if (signalScores.Long >= 50) signal = "Long";
-  else if (signalScores.Short >= 50) signal = "Short";
+  // NOVO MOTOR CONSERVADOR DE CONFLUÊNCIA DE 4 PILARES
+  let confluenceScore = 0;
+  let signalDirection: "Long" | "Short" | "Aguardar" = "Aguardar";
+  
+  const isTrendUp = emaShortAboveLong && currentPrice > ema50[ema50.length - 1];
+  const isTrendDown = !emaShortAboveLong && currentPrice < ema50[ema50.length - 1];
+  
+  const isVolUp = obvResult.trend === "Crescente";
+  const isVolDown = obvResult.trend === "Decrescente";
+  
+  const isMacdPos = macd.histogram > 0;
+  const isMacdNeg = macd.histogram < 0;
 
   const { supports, resistances } = findSupportsResistances(klines1h, currentPrice);
+
+  // Rejeição de Margem
+  const recentRejBottom = klines1h.slice(-3).some(k => k.low <= supports[0]*1.02 && ((Math.min(k.open, k.close) - k.low) > Math.abs(k.open - k.close)*1.5));
+  const recentRejTop = klines1h.slice(-3).some(k => k.high >= resistances[0]*0.98 && ((k.high - Math.max(k.open, k.close)) > Math.abs(k.open - k.close)*1.5));
+
+  let longConfluences = 0;
+  if (isTrendUp) longConfluences++;
+  if (isVolUp) longConfluences++;
+  if (isMacdPos) longConfluences++;
+  if (recentRejBottom) longConfluences++;
+
+  let shortConfluences = 0;
+  if (isTrendDown) shortConfluences++;
+  if (isVolDown) shortConfluences++;
+  if (isMacdNeg) shortConfluences++;
+  if (recentRejTop) shortConfluences++;
+
+  // Exigência Conservadora: 3 de 4 ou 4 de 4
+  if (longConfluences >= 3) {
+      signalDirection = "Long";
+      confluenceScore = longConfluences === 4 ? 85 : 65;
+  } else if (shortConfluences >= 3) {
+      signalDirection = "Short";
+      confluenceScore = shortConfluences === 4 ? 85 : 65;
+  }
+
+  // Filtros Antiburrice (Falso Rompimento / Choppiness)
+  const lastCandle = klines1h[klines1h.length - 1];
+  const body = Math.abs(lastCandle.close - lastCandle.open) || 0.0001;
+  const upperWick = lastCandle.high - Math.max(lastCandle.close, lastCandle.open);
+  const lowerWick = Math.min(lastCandle.close, lastCandle.open) - lastCandle.low;
+  const avgVolLast10 = klines1h.slice(-10).reduce((s, k) => s + k.volume, 0) / 10;
+  
+  if (upperWick > body * 2 || lowerWick > body * 2) {
+      if ((signalDirection === "Long" && upperWick > body * 2) || (signalDirection === "Short" && lowerWick > body * 2)) {
+          signalDirection = "Aguardar"; // Pavio Oposto anulou o trade direcional!
+          confluenceScore = 0;
+      }
+  }
+
+  // RSI Filter: Extremos 80/20 ignorados sem volume
+  if ((rsi > 80 || rsi < 20) && lastCandle.volume < avgVolLast10 * 1.5) {
+      signalDirection = "Aguardar"; // Extremo sem injeção = Exaustão e não Breakout
+      confluenceScore = 0;
+  }
+
+  let signal: Signal = signalDirection;
+
+
   const patterns = detectPatterns(klines1h, rsi, macd);
 
   const potentialMove = Math.max(2, (atr / currentPrice) * 100 * 2);
@@ -1085,14 +1127,16 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
   const confidenceScore = calcConfidenceScore(signal, adx, rsi, obvResult.trend, setup, traps, patterns, macd.histogram, currentPrice, vwap.value);
 
   const reasons: string[] = [];
-  if (emaShortAboveLong && signal === "Long") reasons.push("EMAs alinhadas em tendência altista");
-  if (!emaShortAboveLong && signal === "Short") reasons.push("EMAs cruzando para baixo");
-  if (macd.histogram > 0 && signal === "Long") reasons.push("MACD com momentum positivo");
-  if (macd.histogram < 0 && signal === "Short") reasons.push("MACD com momentum negativo");
-  if (obvResult.trend === "Crescente") reasons.push("volume crescente confirma movimento");
-  if (obvResult.trend === "Decrescente") reasons.push("volume decrescente");
-  if (patterns.length > 0 && patterns[0].name !== "Sem padrão claro") reasons.push(`padrão ${patterns[0].name} detectado`);
-  const signalReason = reasons.length > 0 ? reasons.join(". ") + "." : "Sinais mistos entre indicadores.";
+  if (signal === "Long") {
+     reasons.push(`LONG: tendência de alta${isTrendUp ? " clara" : ""}, volume ${isVolUp ? "crescente" : "estável"}, MACD positivo${recentRejBottom ? " e suporte rejeitado" : ""}.`);
+  } else if (signal === "Short") {
+     reasons.push(`SHORT: tendência de baixa${isTrendDown ? " clara" : ""}, volume ${isVolDown ? "crescente" : "estável"}, MACD negativo${recentRejTop ? " e resistência rejeitada" : ""}.`);
+  }
+  
+  if (confluenceScore > 0) reasons.push(`Score Conservador: ${confluenceScore}%. Operando com alta confluência.`);
+  else reasons.push("AGUARDAR: Movimento sem confluência sistêmica ou invalidado por filtros de proteção.");
+  
+  const signalReason = reasons.length > 0 ? reasons.join(" ") : "Sinais mistos entre indicadores.";
 
   const chartAnalysis = generateChartAnalysis(rsi, macd, adx, bb.position, obvResult.trend, emaShortAboveLong, vwap.position, gmma.interpretation, supertrend.direction, signal);
 

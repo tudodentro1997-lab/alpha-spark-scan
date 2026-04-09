@@ -1275,23 +1275,60 @@ function calcConfidenceScore(
   return Math.max(10, Math.min(95, Math.round(score)));
 }
 
-export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarket?: MarketType): Promise<import("./crypto-data").CryptoAsset> {
+export async function analyzeAsset(
+  normalizedAsset: NormalizedResult, 
+  forceMarket?: MarketType
+): Promise<import("./crypto-data").CryptoAsset> {
   const symbol = normalizedAsset.targetTicker;
   const marketType = forceMarket || normalizedAsset.targetMarket || await resolveMarketType(symbol);
   const exchange = (normalizedAsset.primaryExchange || "binance") as ExchangeName;
   
-  const [ticker24h, klines1h, klinesDaily] = await Promise.all([
-    fetchUniversalTicker(exchange, symbol, marketType).catch(e => { console.warn("Ticker fetch error", e); return null; }),
-    fetchUniversalKlines(exchange, symbol, "1h", 100, marketType).catch(e => { console.warn("Klines 1h error", e); return null; }),
-    fetchUniversalKlines(exchange, symbol, "1d", 50, marketType).catch(e => { console.warn("Klines 1d error", e); return null; }),
-  ]);
+  console.log(`[analyzeAsset] Starting: ${symbol} on ${exchange} (${marketType})`);
+  
+  let ticker24h: any = null;
+  let klines1h: any = null;
+  let klinesDaily: any = null;
+  
+  // Fetch com retries
+  const fetchWithRetry = async (fn: () => Promise<any>, label: string): Promise<any> => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const result = await fn();
+        if (result) return result;
+      } catch (e: any) {
+        console.log(`[analyzeAsset] ${label} attempt ${attempt} failed: ${e.message}`);
+        if (attempt < 3) await new Promise(r => setTimeout(r, 1000 * attempt));
+      }
+    }
+    return null;
+  };
+  
+  try {
+    ticker24h = await fetchWithRetry(
+      () => fetchUniversalTicker(exchange, symbol, marketType),
+      "Ticker"
+    );
+    klines1h = await fetchWithRetry(
+      () => fetchUniversalKlines(exchange, symbol, "1h", 100, marketType),
+      "Klines 1h"
+    );
+    klinesDaily = await fetchWithRetry(
+      () => fetchUniversalKlines(exchange, symbol, "1d", 50, marketType),
+      "Klines 1d"
+    ).catch(() => null); // Daily não é crítico
+  } catch (e: any) {
+    console.error(`[analyzeAsset] Fetch error: ${e.message}`);
+  }
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol} on ${exchange}`);
   if (!klines1h || klines1h.length < 20) throw new Error(`Klines insufficient for ${symbol}`);
 
+  console.log(`[analyzeAsset] Data loaded: ${symbol} price=${ticker24h.lastPrice}, klines=${klines1h.length}`);
+
   // NORMALIZATION LAYER QUALITY FILTER - Relaxado para pesquisa manual
   // Apenas rejeita volume extremely baixo (abaixo de 500k)
   if (ticker24h.quoteVolume < 500_000) {
+    console.log(`[analyzeAsset] ${symbol} volume too low: ${ticker24h.quoteVolume}`);
     throw new Error(`Asset ${symbol} REJECTED: Low volume ($${ticker24h.quoteVolume.toLocaleString()})`);
   }
 
@@ -1580,41 +1617,46 @@ export async function searchAndAnalyze(query: string): Promise<CryptoAsset | nul
   const symbol = normalized.targetTicker;
   
   // Log para debug
-  console.log(`[Search] Searching for: ${query} -> ${symbol}, market: ${normalized.targetMarket}`);
+  console.log(`[Search] Query: "${query}" -> Symbol: ${symbol}, Market: ${normalized.targetMarket}, Fallback: ${normalized.isFallback}`);
   
   // Tentar em ambos os mercados
   const markets: MarketType[] = ["futures", "spot"];
   
   for (const market of markets) {
     try {
-      console.log(`[Search] Trying ${symbol} in ${market}...`);
       const result = await analyzeAsset(normalized, market);
-      console.log(`[Search] Success: ${symbol} found in ${market}`);
-      return result;
+      if (result) {
+        console.log(`[Search] ✓ Found ${symbol} in ${market}`);
+        return result;
+      }
     } catch (e: any) {
-      console.log(`[Search] Failed ${symbol} in ${market}: ${e.message}`);
+      console.log(`[Search] ✗ ${symbol} in ${market}: ${e.message}`);
       continue;
     }
   }
   
   // Fuzzy search em símbolos conhecidos
   const cleanQuery = query.trim().toUpperCase().replace("USDT", "");
+  console.log(`[Search] Fuzzy search for: ${cleanQuery}`);
+  
   const alternatives = SCAN_SYMBOLS.filter(s =>
     s.replace("USDT", "").toLowerCase().includes(cleanQuery.toLowerCase())
   );
+  console.log(`[Search] Alternatives found: ${alternatives.join(", ")}`);
   
   for (const sym of alternatives) {
     try {
       const altNorm = normalizeAsset(sym);
-      console.log(`[Search] Fuzzy trying: ${sym}`);
+      console.log(`[Search] Trying fuzzy match: ${sym}`);
       const detectedMarket = await resolveMarketType(sym);
-      return await analyzeAsset(altNorm, detectedMarket);
+      const result = await analyzeAsset(altNorm, detectedMarket);
+      if (result) return result;
     } catch (e: any) {
       console.log(`[Search] Fuzzy failed ${sym}: ${e.message}`);
       continue;
     }
   }
   
-  console.log(`[Search] No results for: ${query}`);
+  console.log(`[Search] Final: No results for "${query}"`);
   return null;
 }

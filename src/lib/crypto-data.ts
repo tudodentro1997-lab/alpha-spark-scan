@@ -92,6 +92,16 @@ export type ScanClassification = "MOVIMENTO_CONFIRMADO" | "PRE_MOVIMENTO" | "IGN
 
 export type MarketType = "futures" | "spot";
 
+export interface SignalJustification {
+  headline: string;          // Ex: "LONG: tendência de alta, volume crescente, MACD positivo, suporte rejeitado."
+  probability: number;       // 0-100
+  confidenceLevel: "Alta" | "Média" | "Baixa" | "Ignorado";
+  indicators: string[];      // Lista de indicadores confirmando o sinal
+  riskNote: string;          // Nota de risco específica
+  atrNote: string;           // Explicação do stop/take baseado em ATR
+  filteredReasons?: string[];// Razões por que sinal foi filtrado/ignorado
+}
+
 export interface CryptoAsset {
   marketType: MarketType;
   symbol: string;
@@ -102,6 +112,7 @@ export interface CryptoAsset {
   signal: Signal;
   confidenceScore: number;
   signalReason: string;
+  signalJustification: SignalJustification;
   riskLevel: RiskLevel;
   volume24h: number;
   marketCap: number;

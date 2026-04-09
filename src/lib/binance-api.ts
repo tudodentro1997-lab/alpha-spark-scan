@@ -1,7 +1,7 @@
 import { normalizeAsset, NormalizedResult } from "./asset-normalization";
 import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./ai-learning";
 import { fetchUniversalTicker, fetchUniversalKlines, ExchangeName } from "./exchange-api";
-import { normalizeAsset, NormalizedResult } from "./asset-normalization";
+import type { SignalJustification } from "./crypto-data";
 
 const BINANCE_SPOT = "https://api.binance.com";
 const BINANCE_FUTURES = "https://fapi.binance.com";
@@ -629,6 +629,294 @@ function consolidateSignal(indicators: { signal: Signal }[]): Signal {
   return "Aguardar";
 }
 
+// ── Controle de comportamento inteligente: sinais consecutivos conflitantes ──
+interface ConflictTracker {
+  lastSignal: Signal;
+  conflictCount: number;
+  lastUpdated: number;
+}
+const conflictTracker: Record<string, ConflictTracker> = {};
+
+function updateConflictTracker(symbol: string, newSignal: Signal): { penaltyFactor: number; conflictCount: number } {
+  const now = Date.now();
+  const tracker = conflictTracker[symbol];
+  if (!tracker) {
+    conflictTracker[symbol] = { lastSignal: newSignal, conflictCount: 0, lastUpdated: now };
+    return { penaltyFactor: 1.0, conflictCount: 0 };
+  }
+  // Reset conflict if older than 4h
+  if (now - tracker.lastUpdated > 4 * 60 * 60 * 1000) {
+    conflictTracker[symbol] = { lastSignal: newSignal, conflictCount: 0, lastUpdated: now };
+    return { penaltyFactor: 1.0, conflictCount: 0 };
+  }
+  const isConflict = tracker.lastSignal !== "Aguardar" && newSignal !== "Aguardar" && tracker.lastSignal !== newSignal;
+  if (isConflict) {
+    tracker.conflictCount = Math.min(tracker.conflictCount + 1, 3);
+  } else if (newSignal === tracker.lastSignal) {
+    tracker.conflictCount = Math.max(0, tracker.conflictCount - 1);
+  }
+  tracker.lastSignal = newSignal;
+  tracker.lastUpdated = now;
+  // Every conflicting signal reduces confidence by 15% (max 45% penalty)
+  const penaltyFactor = Math.max(0.55, 1.0 - tracker.conflictCount * 0.15);
+  return { penaltyFactor, conflictCount: tracker.conflictCount };
+}
+
+// ── Motor central de confluência com pesos ajustados ──
+function calcWeightedConfluence(
+  klines: KlineData[],
+  closes: number[],
+  rsi: number,
+  macd: { macd: number; signal: number; histogram: number },
+  adx: number,
+  atr: number,
+  currentPrice: number,
+  emaShortAboveLong: boolean,
+  ema50: number[],
+  obvTrend: string,
+  supports: number[],
+  resistances: number[],
+  vwapValue: number,
+  ema14: number[]
+): {
+  signalDirection: "Long" | "Short" | "Aguardar";
+  confluenceScore: number;
+  longConfluences: number;
+  shortConfluences: number;
+  confirmedIndicators: string[];
+  filteredReasons: string[];
+  isTrendUp: boolean;
+  isTrendDown: boolean;
+  isVolUp: boolean;
+  isVolDown: boolean;
+  isMacdPos: boolean;
+  isMacdNeg: boolean;
+  recentRejBottom: boolean;
+  recentRejTop: boolean;
+  isLateral: boolean;
+  candleQuality: boolean;
+} {
+  const filteredReasons: string[] = [];
+  const confirmedIndicators: string[] = [];
+
+  // ── 0. FILTRO DE LATERALIZAÇÃO (ESSENCIAL) ──
+  // EMAs muito próximas = lateralização
+  const ema14Last = ema14[ema14.length - 1];
+  const ema50Last = ema50[ema50.length - 1];
+  const emaSpread = Math.abs(ema14Last - ema50Last) / currentPrice * 100;
+  const isLateral = emaSpread < 0.5 && rsi >= 45 && rsi <= 55;
+  
+  if (isLateral) {
+    filteredReasons.push("Mercado em lateralização — EMAs convergindo e RSI neutro. Aguardar definição.");
+  }
+
+  // ── 1. Tendência (EMA + SMA + VWAP) — reforçado em rompimentos claros ──
+  const isTrendUp = !isLateral && emaShortAboveLong && currentPrice > ema50Last && currentPrice > vwapValue;
+  const isTrendDown = !isLateral && !emaShortAboveLong && currentPrice < ema50Last && currentPrice < vwapValue;
+  if (isTrendUp) confirmedIndicators.push("Tendência de alta clara (EMA14>EMA50, preço acima VWAP)");
+  if (isTrendDown) confirmedIndicators.push("Tendência de baixa clara (EMA14<EMA50, preço abaixo VWAP)");
+
+  // ── 2. Volume crescente (OBV + volume recente vs média 10) — MAIS RÍGIDO ──
+  const avgVol10 = klines.slice(-10).reduce((s, k) => s + k.volume, 0) / 10;
+  const lastVol = klines[klines.length - 1].volume;
+  const isVolUp = obvTrend === "Crescente" && lastVol > avgVol10;  // MUDANÇA: > média (não >= 0.9x)
+  const isVolDown = obvTrend === "Decrescente" && lastVol > avgVol10;
+  if (isVolUp) confirmedIndicators.push("Volume crescente (OBV+ e volume acima da média)");
+  if (isVolDown) confirmedIndicators.push("Volume decrescente (OBV- e pressão vendedora)");
+
+  // ── 3. MACD — somente cruzamentos consistentes com tendência ──
+  const isMacdPos = macd.histogram > 0 && macd.macd > macd.signal;
+  const isMacdNeg = macd.histogram < 0 && macd.macd < macd.signal;
+  if (isMacdPos && isTrendUp) confirmedIndicators.push("MACD positivo com cruzamento consistente na alta");
+  if (isMacdNeg && isTrendDown) confirmedIndicators.push("MACD negativo com cruzamento consistente na baixa");
+
+  // ── 4. RSI — ignorar leituras extremas 80/20 sem volume confirmado ──
+  const rsiExtremeWithoutVolume = (rsi > 80 || rsi < 20) && lastVol < avgVol10 * 1.5;
+  if (rsiExtremeWithoutVolume) {
+    filteredReasons.push(`RSI em extremo (${rsi.toFixed(1)}) sem confirmação de volume — sinal ignorado`);
+  }
+
+  // ── 5. Rejeição de suporte/resistência (confirmação de preço action) ──
+  const recentRejBottom = klines.slice(-3).some(k =>
+    k.low <= supports[0] * 1.02 &&
+    (Math.min(k.open, k.close) - k.low) > Math.abs(k.open - k.close) * 1.5
+  );
+  const recentRejTop = klines.slice(-3).some(k =>
+    k.high >= resistances[0] * 0.98 &&
+    (k.high - Math.max(k.open, k.close)) > Math.abs(k.open - k.close) * 1.5
+  );
+  if (recentRejBottom) confirmedIndicators.push("Rejeição de suporte anterior confirmada");
+  if (recentRejTop) confirmedIndicators.push("Rejeição de resistência anterior confirmada");
+
+  // ── 6. QUALIDADE DO CANDLE DE ENTRADA (NOVO) ──
+  const lastCandle = klines[klines.length - 1];
+  const body = Math.abs(lastCandle.close - lastCandle.open) || 0.0001;
+  const candleRange = lastCandle.high - lastCandle.low || 0.0001;
+  const bodyRatio = body / candleRange;
+  const candleQuality = bodyRatio >= 0.6;  // Corpo forte (>= 60% do range)
+  
+  if (!candleQuality) {
+    filteredReasons.push(`Candle de entrada fraco — corpo apenas ${(bodyRatio * 100).toFixed(0)}% do range. Aguardar confirmação.`);
+  }
+
+  // ── 7. FILTRO DE LATERALIZAÇÃO ──
+  if (isLateral) {
+    longConfluences = 0;
+    shortConfluences = 0;
+  }
+
+  // ── 8. FILTRO DE QUALIDADE DO CANDLE ──
+  if (!candleQuality && !isLateral) {
+    if (longConfluences > 0) longConfluences--;
+    if (shortConfluences > 0) shortConfluences--;
+  }
+
+  // ── Filtro de Falsos Rompimentos ──
+  const prevCandle = klines[klines.length - 2];
+  const upperWick = lastCandle.high - Math.max(lastCandle.close, lastCandle.open);
+  const lowerWick = Math.min(lastCandle.close, lastCandle.open) - lastCandle.low;
+
+  // Filtro 1: pavio > 2x corpo na direção oposta ao sinal
+  if (upperWick > body * 2) {
+    filteredReasons.push("Pavio superior > 2x o corpo — rejeição de alta, risco de reversão");
+    if (longConfluences > 0) longConfluences = Math.max(0, longConfluences - 1);
+  }
+  if (lowerWick > body * 2) {
+    filteredReasons.push("Pavio inferior > 2x o corpo — rejeição de baixa, risco de reversão");
+    if (shortConfluences > 0) shortConfluences = Math.max(0, shortConfluences - 1);
+  }
+
+  // Filtro 2: volume abaixo da média dos últimos 10 candles
+  if (lastVol < avgVol10 * 0.9) {
+    filteredReasons.push("Volume abaixo da média dos últimos 10 candles — movimento sem força real");
+    longConfluences = Math.max(0, longConfluences - 1);
+    shortConfluences = Math.max(0, shortConfluences - 1);
+  }
+
+  // Filtro 3: rompimento não confirmado em candle seguinte (prev candle contradiz)
+  const prevBodyPos = prevCandle.close > prevCandle.open;
+  const currBodyPos = lastCandle.close > lastCandle.open;
+  if (prevBodyPos !== currBodyPos && body < avgVol10 * 0.01) {
+    filteredReasons.push("Rompimento não confirmado — candle seguinte contradiz direção");
+  }
+
+  // Filtro 4: RSI extremo sem volume
+  if (rsiExtremeWithoutVolume) {
+    longConfluences = 0;
+    shortConfluences = 0;
+  }
+
+  // ── NOVA LÓGICA: Score EXIGENTE ──
+  // 4 indicadores = sinal válido
+  // 3 indicadores = apenas observar (não emite sinal)
+  // <3 = ignorado
+  let signalDirection: "Long" | "Short" | "Aguardar" = "Aguardar";
+  let confluenceScore = 0;
+
+  if (longConfluences >= 4) {
+    signalDirection = "Long";
+    confluenceScore = 90;  // 4 = alta confiança
+  } else if (shortConfluences >= 4) {
+    signalDirection = "Short";
+    confluenceScore = 90;
+  } else if (longConfluences === 3 || shortConfluences === 3) {
+    // 3 indicadores = apenas observar, não gerar sinal
+    filteredReasons.push(
+      `Confluência parcial: ${longConfluences >= 3 ? `LONG ${longConfluences}` : ""}${shortConfluences >= 3 ? `SHORT ${shortConfluences}` : ""}/4 — aguardar 4º indicador para confirmação`
+    );
+  } else {
+    if (longConfluences > 0 || shortConfluences > 0 || isLateral) {
+      filteredReasons.push(
+        `Confluência insuficiente: LONG ${longConfluences}/4, SHORT ${shortConfluences}/4 — mínimo de 4 exigido para sinal`
+      );
+    }
+  }
+
+  return { signalDirection, confluenceScore, longConfluences, shortConfluences, confirmedIndicators, filteredReasons, isTrendUp, isTrendDown, isVolUp, isVolDown, isMacdPos, isMacdNeg, recentRejBottom, recentRejTop, isLateral, candleQuality };
+}
+
+// ── Gerador de Justificativa Direta de Sinal ──
+function buildSignalJustification(
+  signal: Signal,
+  confluenceScore: number,
+  longConfluences: number,
+  shortConfluences: number,
+  confirmedIndicators: string[],
+  filteredReasons: string[],
+  atr: number,
+  currentPrice: number,
+  stopLoss: number,
+  takeProfit: number,
+  risklevel: string,
+  conflictCount: number,
+  penaltyFactor: number,
+  isLateral: boolean,
+  candleQuality: boolean
+): SignalJustification {
+  const activeCount = signal === "Long" ? longConfluences : signal === "Short" ? shortConfluences : 0;
+  const confidenceLevel: SignalJustification["confidenceLevel"] =
+    activeCount >= 4 ? "Alta" :
+    activeCount === 3 ? "Observar" :  // 3 = apenas observar
+    signal === "Aguardar" ? "Ignorado" : "Baixa";
+
+  const atrPct = ((atr / currentPrice) * 100).toFixed(2);
+  const riskDist = Math.abs(currentPrice - stopLoss);
+  const reward = Math.abs(takeProfit - currentPrice);
+  const rr = riskDist > 0 ? (reward / riskDist).toFixed(1) : "N/A";
+
+  let headline = "";
+  if (signal === "Long") {
+    const parts = [];
+    if (confirmedIndicators.some(i => i.includes("Tend"))) parts.push("tendência de alta");
+    if (confirmedIndicators.some(i => i.includes("Volume"))) parts.push("volume crescente");
+    if (confirmedIndicators.some(i => i.includes("MACD"))) parts.push("MACD positivo");
+    if (confirmedIndicators.some(i => i.includes("suporte"))) parts.push("suporte rejeitado");
+    if (!candleQuality) parts.push("⚠️ candle fraco");
+    headline = `LONG: ${parts.join(", ")}. Probabilidade ${confluenceScore}%. Stop ajustado por ATR.`;
+  } else if (signal === "Short") {
+    const parts = [];
+    if (confirmedIndicators.some(i => i.includes("Tend"))) parts.push("tendência de baixa");
+    if (confirmedIndicators.some(i => i.includes("Volume"))) parts.push("volume crescente");
+    if (confirmedIndicators.some(i => i.includes("MACD"))) parts.push("MACD negativo");
+    if (confirmedIndicators.some(i => i.includes("resistência"))) parts.push("resistência rejeitada");
+    if (!candleQuality) parts.push("⚠️ candle fraco");
+    headline = `SHORT: ${parts.join(", ")}. Probabilidade ${confluenceScore}%. Stop ajustado por ATR.`;
+  } else {
+    headline = filteredReasons.length > 0
+      ? isLateral 
+        ? `🟡 LATERALIZAÇÃO: mercado sem direção clara — ${filteredReasons[0]}`
+        : `NEUTRO: sinal ignorado — ${filteredReasons[0]}`
+      : "AGUARDAR: sem confluência sistêmica suficiente para operar.";
+  }
+
+  let riskNote = "";
+  if (signal !== "Aguardar") {
+    riskNote = confidenceLevel === "Alta"
+      ? "✅ Alta confiança — 4 indicadores alinhados. Operar com tamanho normal."
+      : confidenceLevel === "Média"
+      ? "⚠️ Média confiança — 3 indicadores alinhados. Reduzir tamanho da posição."
+      : "🚫 Baixa confiança — menos de 3 indicadores. Não operar.";
+
+    if (conflictCount >= 2) {
+      riskNote += ` ⚡ Atenção: ${conflictCount} sinais conflitantes recentes — agressividade reduzida em ${((1-penaltyFactor)*100).toFixed(0)}%.`;
+    }
+  } else {
+    riskNote = `🚫 Sinal não emitido. ${filteredReasons.length > 0 ? filteredReasons.join(" | ") : "Condições insuficientes"}. Aguardar próxima vela.`;
+  }
+
+  const atrNote = `ATR atual: ${atrPct}% do preço (${atr > 0 ? atr.toFixed(currentPrice >= 1 ? 2 : 6) : "N/A"}). Stop baseado em estrutura + ${1.5}x ATR. R:R estimado = 1:${rr}.`;
+
+  return {
+    headline,
+    probability: Math.round(confluenceScore * penaltyFactor),
+    confidenceLevel,
+    indicators: confirmedIndicators,
+    riskNote,
+    atrNote,
+    filteredReasons: filteredReasons.length > 0 ? filteredReasons : undefined,
+  };
+}
+
 function detectPatterns(klines: KlineData[], rsi: number, macd: { histogram: number }): PatternDetected[] {
   const patterns: PatternDetected[] = [];
   const closes = klines.map(k => k.close);
@@ -787,16 +1075,39 @@ function buildEntryConditions(signal: Signal, setup: SetupIdentified, supports: 
 
 function buildTradeStrategy(
   signal: Signal, currentPrice: number, supports: number[], resistances: number[], 
-  atr: number, riskLevel: RiskLevel
+  atr: number, riskLevel: RiskLevel, klines: KlineData[] = []
 ): TradeStrategy {
-  const atrMultiplier = 1.5; // Mais elástico (Stop menos suscetível a hunts)
-  const minAtrStop = atr * 1.5; // stop mínimo tolerável de buffer
+  const atrMultiplier = 1.8;  // Mais elástico para evitar stop hunts
+  const minAtrStop = atr * 2.0;  // Mínimo 2x ATR de distância
+  const liquidityBuffer = 1.005;  // 0.5% fora de zonas de liquidez
+
+  // Função auxiliar para evitar zonas de liquidez óbvias
+  function getSafeStopPrice(baseStop: number, direction: "long" | "short"): number {
+    if (klines.length < 20) return baseStop;
+    
+    const recentHighs = klines.slice(-20).map(k => k.high);
+    const recentLows = klines.slice(-20).map(k => k.low);
+    const maxHigh = Math.max(...recentHighs);
+    const minLow = Math.min(...recentLows);
+    
+    if (direction === "long") {
+      // Para LONG: garantir stop abaixo de zonas de liquidez
+      const safeZone = minLow * liquidityBuffer;
+      if (baseStop > safeZone) return safeZone;
+    } else {
+      // Para SHORT: garantir stop acima de zonas de liquidez  
+      const safeZone = maxHigh / liquidityBuffer;
+      if (baseStop < safeZone) return safeZone;
+    }
+    return baseStop;
+  }
 
   if (signal === "Long") {
     // Stop = último fundo relevante OU ATR-based, o que for mais distante (seguro)
-    const structureStop = supports[0] || currentPrice * 0.97;
+    let structureStop = supports[0] || currentPrice * 0.97;
+    structureStop = getSafeStopPrice(structureStop, "long");
+    
     const atrStop = currentPrice - atr * atrMultiplier;
-    // Usar o mais distante para não ser "caçado", mas garantir mínimo 1x ATR
     let sl = Math.min(structureStop, atrStop);
     if (currentPrice - sl < minAtrStop) sl = currentPrice - minAtrStop;
     // VALIDAÇÃO CRÍTICA: Stop NUNCA acima da entrada em LONG
@@ -836,7 +1147,9 @@ function buildTradeStrategy(
 
   if (signal === "Short") {
     // Stop = último topo relevante OU ATR-based
-    const structureStop = resistances[0] || currentPrice * 1.03;
+    let structureStop = resistances[0] || currentPrice * 1.03;
+    structureStop = getSafeStopPrice(structureStop, "short");
+    
     const atrStop = currentPrice + atr * atrMultiplier;
     let sl = Math.max(structureStop, atrStop);
     if (sl - currentPrice < minAtrStop) sl = currentPrice + minAtrStop;
@@ -1032,65 +1345,29 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
     { name: "Bollinger Bands", value: bb.position, signal: bbSignal, description: "Bandas de Bollinger mostram volatilidade e extremos.", interpretation: bb.bandwidth > 5 ? "Bandas expandidas — alta volatilidade" : "Bandas comprimidas — possível explosão" },
   ];
 
-  // NOVO MOTOR CONSERVADOR DE CONFLUÊNCIA DE 4 PILARES
-  let confluenceScore = 0;
-  let signalDirection: "Long" | "Short" | "Aguardar" = "Aguardar";
-  
-  const isTrendUp = emaShortAboveLong && currentPrice > ema50[ema50.length - 1];
-  const isTrendDown = !emaShortAboveLong && currentPrice < ema50[ema50.length - 1];
-  
-  const isVolUp = obvResult.trend === "Crescente";
-  const isVolDown = obvResult.trend === "Decrescente";
-  
-  const isMacdPos = macd.histogram > 0;
-  const isMacdNeg = macd.histogram < 0;
-
+  // ── MOTOR AVANÇADO DE CONFLUÊNCIA COM PESOS AJUSTADOS E FILTROS DE FALSO ROMPIMENTO ──
   const { supports, resistances } = findSupportsResistances(klines1h, currentPrice);
 
-  // Rejeição de Margem
-  const recentRejBottom = klines1h.slice(-3).some(k => k.low <= supports[0]*1.02 && ((Math.min(k.open, k.close) - k.low) > Math.abs(k.open - k.close)*1.5));
-  const recentRejTop = klines1h.slice(-3).some(k => k.high >= resistances[0]*0.98 && ((k.high - Math.max(k.open, k.close)) > Math.abs(k.open - k.close)*1.5));
+  const confluenceResult = calcWeightedConfluence(
+    klines1h, closes1h, rsi, macd, adx, atr,
+    currentPrice, emaShortAboveLong, ema50, obvResult.trend,
+    supports, resistances, vwap.value, ema14
+  );
 
-  let longConfluences = 0;
-  if (isTrendUp) longConfluences++;
-  if (isVolUp) longConfluences++;
-  if (isMacdPos) longConfluences++;
-  if (recentRejBottom) longConfluences++;
+  const {
+    signalDirection, confluenceScore,
+    longConfluences, shortConfluences,
+    confirmedIndicators, filteredReasons,
+    isTrendUp, isTrendDown, isVolUp, isVolDown,
+    isMacdPos, isMacdNeg, recentRejBottom, recentRejTop,
+    isLateral, candleQuality
+  } = confluenceResult;
 
-  let shortConfluences = 0;
-  if (isTrendDown) shortConfluences++;
-  if (isVolDown) shortConfluences++;
-  if (isMacdNeg) shortConfluences++;
-  if (recentRejTop) shortConfluences++;
-
-  // Exigência Conservadora: 3 de 4 ou 4 de 4
-  if (longConfluences >= 3) {
-      signalDirection = "Long";
-      confluenceScore = longConfluences === 4 ? 85 : 65;
-  } else if (shortConfluences >= 3) {
-      signalDirection = "Short";
-      confluenceScore = shortConfluences === 4 ? 85 : 65;
-  }
-
-  // Filtros Antiburrice (Falso Rompimento / Choppiness)
-  const lastCandle = klines1h[klines1h.length - 1];
-  const body = Math.abs(lastCandle.close - lastCandle.open) || 0.0001;
-  const upperWick = lastCandle.high - Math.max(lastCandle.close, lastCandle.open);
-  const lowerWick = Math.min(lastCandle.close, lastCandle.open) - lastCandle.low;
   const avgVolLast10 = klines1h.slice(-10).reduce((s, k) => s + k.volume, 0) / 10;
-  
-  if (upperWick > body * 2 || lowerWick > body * 2) {
-      if ((signalDirection === "Long" && upperWick > body * 2) || (signalDirection === "Short" && lowerWick > body * 2)) {
-          signalDirection = "Aguardar"; // Pavio Oposto anulou o trade direcional!
-          confluenceScore = 0;
-      }
-  }
+  const lastCandle = klines1h[klines1h.length - 1];
 
-  // RSI Filter: Extremos 80/20 ignorados sem volume
-  if ((rsi > 80 || rsi < 20) && lastCandle.volume < avgVolLast10 * 1.5) {
-      signalDirection = "Aguardar"; // Extremo sem injeção = Exaustão e não Breakout
-      confluenceScore = 0;
-  }
+  // ── Comportamento Inteligente: sinais consecutivos conflitantes ──
+  const { penaltyFactor, conflictCount } = updateConflictTracker(symbol, signalDirection);
 
   let signal: Signal = signalDirection;
 
@@ -1119,7 +1396,7 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
   const entryConditions = buildEntryConditions(signal, setup, supports, resistances);
   const traps = detectTraps(signal, adx, rsi, obvResult.trend, klines1h, macd.histogram);
   const decisionFilter = buildDecisionFilter(signal, adx, rsi, obvResult.trend, setup, traps);
-  const tradeStrategy = buildTradeStrategy(signal, currentPrice, supports, resistances, atr, riskLevel);
+  const tradeStrategy = buildTradeStrategy(signal, currentPrice, supports, resistances, atr, riskLevel, klines1h);
   const manipulationDetection = detectManipulationEngine(klines1h, signal, supports, resistances);
 
   // Overriding Macro Signal se houver Manipulação Pesada Detectada
@@ -1136,10 +1413,20 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
      reasons.push(`SHORT: tendência de baixa${isTrendDown ? " clara" : ""}, volume ${isVolDown ? "crescente" : "estável"}, MACD negativo${recentRejTop ? " e resistência rejeitada" : ""}.`);
   }
   
-  if (confluenceScore > 0) reasons.push(`Score Conservador: ${confluenceScore}%. Operando com alta confluência.`);
+  const adjustedConfluenceScore = Math.round(confluenceScore * penaltyFactor);
+  if (adjustedConfluenceScore > 0) reasons.push(`Score Conservador: ${adjustedConfluenceScore}%. Operando com alta confluência.`);
   else reasons.push("AGUARDAR: Movimento sem confluência sistêmica ou invalidado por filtros de proteção.");
   
   const signalReason = reasons.length > 0 ? reasons.join(" ") : "Sinais mistos entre indicadores.";
+
+  // Justificativa direta com nota de risco (implementação do item 6)
+  const signalJustification = buildSignalJustification(
+    signal, adjustedConfluenceScore, longConfluences, shortConfluences,
+    confirmedIndicators, filteredReasons,
+    atr, currentPrice,
+    tradeStrategy.stopLoss, tradeStrategy.takeProfit,
+    riskLevel, conflictCount, penaltyFactor, isLateral, candleQuality
+  );
 
   const chartAnalysis = generateChartAnalysis(rsi, macd, adx, bb.position, obvResult.trend, emaShortAboveLong, vwap.position, gmma.interpretation, supertrend.direction, signal);
 
@@ -1209,6 +1496,7 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
     signal,
     confidenceScore,
     signalReason,
+    signalJustification,
     riskLevel,
     volume24h: ticker24h.quoteVolume,
     marketCap: 0,

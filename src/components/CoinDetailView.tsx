@@ -108,6 +108,86 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </div>
       </div>
 
+      {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
+      {asset.signalJustification && (
+        <div className={`glass-card p-5 border-2 ${
+          asset.signalJustification.confidenceLevel === "Alta" ? "border-success/50 bg-success/5" :
+          asset.signalJustification.confidenceLevel === "Média" ? "border-warning/40 bg-warning/5" :
+          asset.signalJustification.confidenceLevel === "Ignorado" ? "border-muted/30 bg-muted/5" :
+          "border-destructive/30 bg-destructive/5"
+        }`}>
+          <div className="flex items-start gap-3 mb-4">
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-2">
+                <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider ${
+                  asset.signalJustification.confidenceLevel === "Alta" ? "bg-success/20 text-success border border-success/30" :
+                  asset.signalJustification.confidenceLevel === "Média" ? "bg-warning/20 text-warning border border-warning/30" :
+                  asset.signalJustification.confidenceLevel === "Ignorado" ? "bg-muted/20 text-muted-foreground border border-muted/30" :
+                  "bg-destructive/20 text-destructive border border-destructive/30"
+                }`}>
+                  {asset.signalJustification.confidenceLevel === "Alta" ? "🔥 Alta Confiança" :
+                   asset.signalJustification.confidenceLevel === "Média" ? "⚡ Média Confiança" :
+                   asset.signalJustification.confidenceLevel === "Ignorado" ? "⏸️ Sinal Ignorado" :
+                   "⚠️ Baixa Confiança"}
+                </span>
+                {asset.signalJustification.probability > 0 && (
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Probabilidade Est.: <span className={`font-bold ${
+                      asset.signalJustification.probability >= 80 ? "text-success" :
+                      asset.signalJustification.probability >= 60 ? "text-warning" : "text-muted-foreground"
+                    }`}>{asset.signalJustification.probability}%</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-semibold text-foreground leading-relaxed">
+                {asset.signalJustification.headline}
+              </p>
+            </div>
+          </div>
+
+          {/* Indicadores Confirmados */}
+          {asset.signalJustification.indicators.length > 0 && (
+            <div className="mb-3">
+              <p className="text-[10px] uppercase font-semibold text-muted-foreground mb-2 tracking-wider">Indicadores Confirmados</p>
+              <div className="space-y-1.5">
+                {asset.signalJustification.indicators.map((ind, i) => (
+                  <div key={i} className="flex items-start gap-2">
+                    <CheckCircle2 size={13} className="text-success shrink-0 mt-0.5" />
+                    <p className="text-xs text-foreground/80">{ind}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Razões de Filtro (se houver) */}
+          {asset.signalJustification.filteredReasons && asset.signalJustification.filteredReasons.length > 0 && (
+            <div className="mb-3 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
+              <p className="text-[10px] uppercase font-semibold text-destructive mb-1.5 tracking-wider">⚠️ Filtros Aplicados</p>
+              <div className="space-y-1">
+                {asset.signalJustification.filteredReasons.map((r, i) => (
+                  <div key={i} className="flex items-start gap-2">
+                    <XCircle size={12} className="text-destructive shrink-0 mt-0.5" />
+                    <p className="text-xs text-muted-foreground">{r}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Nota de Risco */}
+          <div className="p-3 rounded-lg bg-background/50 border border-border/30 mb-2">
+            <p className="text-xs text-foreground/90 leading-relaxed">{asset.signalJustification.riskNote}</p>
+          </div>
+
+          {/* Nota do ATR */}
+          <div className="flex items-start gap-1.5">
+            <Activity size={12} className="text-primary shrink-0 mt-0.5" />
+            <p className="text-[11px] text-muted-foreground leading-relaxed italic">{asset.signalJustification.atrNote}</p>
+          </div>
+        </div>
+      )}
+
       {/* 1️⃣1️⃣ FILTRO DE DECISÃO - O MAIS IMPORTANTE */}
       <div className={`glass-card p-6 border-2 ${asset.decisionFilter.action === "Entrar" ? "border-success/30" : asset.decisionFilter.action === "Esperar" ? "border-warning/30" : "border-destructive/30"}`}>
         <div className="flex items-center gap-3 mb-4">

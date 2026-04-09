@@ -73,7 +73,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                   ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
                   : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
               }`}>
-                {asset.marketType === "futures" ? "⚡ Futures" : "💱 Spot"}
+                {asset.exchangeSource ? (asset.marketType === "futures" ? "⚡ " + asset.exchangeSource : "💱 " + asset.exchangeSource) : (asset.marketType === "futures" ? "⚡ Binance Futuros" : "💱 Binance Spot")}
               </span>
             </div>
             <p className="text-4xl font-bold number-mono text-foreground mb-3">{formatCurrency(asset.price)}</p>

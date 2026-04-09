@@ -142,6 +142,7 @@ export interface CryptoAsset {
   finalConclusion: string;
   stepByStep: string[];
   normalizationNote?: string;
+  exchangeSource?: string; // e.g. "Binance - Futuros"
 }
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {

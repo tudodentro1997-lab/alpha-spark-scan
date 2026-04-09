@@ -21,8 +21,11 @@ async function delay(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// Interceptador Fetch Seguro para bypass opcional de CORS
-async function fetchSafe(url: string, useProxy: boolean = false) {
+// Interceptador Fetch Seguro para bypass opcional de CORS com Retry Automático
+async function fetchSafe(url: string, useProxy: boolean = false, retryCount: number = 0): Promise<any> {
+  const maxRetries = 3;
+  const baseDelay = 1000;
+  
   const finalUrl = useProxy ? `${CORS_PROXY}${encodeURIComponent(url)}` : url;
   try {
     const res = await fetch(finalUrl, { 
@@ -30,10 +33,21 @@ async function fetchSafe(url: string, useProxy: boolean = false) {
     });
     if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
     return await res.json();
-  } catch (err) {
+  } catch (err: any) {
+    const is429 = err?.status === 429 || err?.message?.includes("429");
+    const is5xx = err?.status >= 500 && err?.status < 600;
+    const isNetworkError = err?.message?.includes("Failed to fetch") || err?.message?.includes("NetworkError");
+    
+    if ((is429 || is5xx || isNetworkError) && retryCount < maxRetries) {
+      const delay = baseDelay * Math.pow(2, retryCount);
+      console.warn(`[Retry ${retryCount + 1}/${maxRetries}] ${url.substring(0, 40)}... after ${delay}ms`);
+      await delay(delay);
+      return fetchSafe(url, useProxy, retryCount + 1);
+    }
+    
     if (!useProxy) {
       console.warn(`[CORS/Fail] Fallback triggered via Proxy for: ${url.substring(0, 50)}...`);
-      return fetchSafe(url, true); // Fallback to proxy
+      return fetchSafe(url, true, 0);
     }
     throw err;
   }
@@ -44,17 +58,24 @@ function mapInterval(exchange: ExchangeName, interval: string): string {
   if (exchange === "okx") {
      if (interval === "1h") return "1H";
      if (interval === "1d") return "1D";
+     if (interval === "4h") return "4H";
   }
   if (exchange === "gateio") return interval; 
   if (exchange === "bybit") {
      if (interval === "1h") return "60";
      if (interval === "1d") return "D";
+     if (interval === "4h") return "240";
   }
   if (exchange === "kucoin") {
      if (interval === "1h") return "1hour";
      if (interval === "1d") return "1day";
+     if (interval === "4h") return "4hour";
   }
-  if (exchange === "mexc" && interval === "1h") return "60";
+  if (exchange === "mexc") {
+     if (interval === "1h") return "60";
+     if (interval === "1d") return "1D";
+     if (interval === "4h") return "240";
+  }
   return interval; 
 }
 
@@ -130,6 +151,33 @@ export async function fetchUniversalTicker(
         };
       }
     }
+
+    if (exchange === "gateio") {
+      const sym = symbol.replace("-","").toUpperCase();
+      const ctg = market === "futures" ? "futures" : "spot";
+      const data = await fetchSafe(`${base}/api/v4/${ctg}/tickers?currency_pair=${sym}`);
+      const t = data[0];
+      const chg = t.change ? parseFloat(t.change) * 100 : ((parseFloat(t.last) - parseFloat(t.open)) / parseFloat(t.open)) * 100;
+      return {
+        symbol: t.currency_pair || sym, lastPrice: parseFloat(t.last),
+        priceChangePercent: chg,
+        volume: parseFloat(t.volume), quoteVolume: parseFloat(t.quote_volume),
+        highPrice: parseFloat(t.high), lowPrice: parseFloat(t.low)
+      };
+    }
+
+    if (exchange === "kucoin") {
+      const sym = symbol.replace("-","").toUpperCase();
+      const type = market === "futures" ? "index" : "spot";
+      const data = await fetchSafe(`${base}/api/v1/market/stat?type=${type}&symbol=${sym}`);
+      const t = data.data;
+      return {
+        symbol: t.symbol, lastPrice: parseFloat(t.last),
+        priceChangePercent: parseFloat(t.changeRate) * 100,
+        volume: parseFloat(t.vol), quoteVolume: parseFloat(t.volValue),
+        highPrice: parseFloat(t.high), lowPrice: parseFloat(t.low)
+      };
+    }
     
     // Fallback Gateio Kucoin etc for brevity logic... (we can expand if requested, now it defaults to binance wrapper fallback logic)
     console.warn(`Ticker Universal Not Full Map: ${exchange}. Falling back to default proxy...`);
@@ -197,7 +245,13 @@ export async function fetchUniversalKlines(
     if (exchange === "mexc") {
       const sym = symbol.toUpperCase().replace("-","");
       if (market === "futures") {
-        throw new Error("MEXC Futures Matrix Map - Inline extraction currently skipped (complex JSON restructuring req).");
+        const mSym = sym.replace("USDT", "_USDT");
+        const data = await fetchSafe(`${base}/api/v1/contract/kline?symbol=${mSym}&type=${mappedInt}&limit=${limit}`);
+        const list = data.data || [];
+        return list.map((k: any[]) => ({
+          openTime: parseInt(k[0]) * 1000, open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
+          close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) * 1000 + 3600000
+        }));
       } else {
         const data = await fetchSafe(`${base}/api/v3/klines?symbol=${sym}&interval=${mappedInt}&limit=${limit}`);
         return data.map((k: any[]) => ({
@@ -205,6 +259,28 @@ export async function fetchUniversalKlines(
           close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: k[6]
         }));
       }
+    }
+
+    if (exchange === "gateio") {
+      const sym = symbol.toUpperCase().replace("-","");
+      const ctg = market === "futures" ? "futures" : "spot";
+      const data = await fetchSafe(`${base}/api/v4/${ctg}/klines?currency_pair=${sym}&interval=${mappedInt}&limit=${limit}`);
+      const list = data.reverse();
+      return list.map((k: any[]) => ({
+        openTime: parseInt(k[0]) * 1000, open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
+        close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) * 1000 + 3600000
+      }));
+    }
+
+    if (exchange === "kucoin") {
+      const sym = symbol.toUpperCase().replace("-","");
+      const type = market === "futures" ? "index" : "spot";
+      const data = await fetchSafe(`${base}/api/v1/market/candles?type=${type}&symbol=${sym}&size=${limit}&kaiInterval=${mappedInt}`);
+      const list = data.data.reverse();
+      return list.map((k: any[]) => ({
+        openTime: parseInt(k[0]) * 1000, open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]),
+        close: parseFloat(k[4]), volume: parseFloat(k[5]), closeTime: parseInt(k[0]) * 1000 + 3600000
+      }));
     }
 
   } catch (err) {

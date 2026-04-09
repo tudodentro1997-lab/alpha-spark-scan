@@ -358,11 +358,10 @@ function findSupportsResistances(klines: KlineData[], currentPrice: number) {
     if (h > klines[i - 1].high && h > klines[i - 2].high && h > klines[i + 1].high && h > klines[i + 2].high) pivots.push(h);
     if (l < klines[i - 1].low && l < klines[i - 2].low && l < klines[i + 1].low && l < klines[i + 2].low) pivots.push(l);
   }
-  const supports = pivots.filter(p => p < currentPrice).sort((a, b) => b - a).slice(0, 3);
-  const resistances = pivots.filter(p => p > currentPrice).sort((a, b) => a - b).slice(0, 3);
-  if (supports.length === 0) supports.push(currentPrice * 0.97, currentPrice * 0.94, currentPrice * 0.91);
-  if (resistances.length === 0) resistances.push(currentPrice * 1.03, currentPrice * 1.06, currentPrice * 1.09);
-}
+  let supports = pivots.filter(p => p < currentPrice).sort((a, b) => b - a).slice(0, 3);
+  let resistances = pivots.filter(p => p > currentPrice).sort((a, b) => a - b).slice(0, 3);
+  if (supports.length === 0) supports = [currentPrice * 0.97, currentPrice * 0.94, currentPrice * 0.91];
+  if (resistances.length === 0) resistances = [currentPrice * 1.03, currentPrice * 1.06, currentPrice * 1.09];
   return { supports: supports.slice(0, 3), resistances: resistances.slice(0, 3) };
 }
 

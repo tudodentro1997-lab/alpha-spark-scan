@@ -1282,19 +1282,21 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
   
   const [ticker24h, klines1h, klinesDaily] = await Promise.all([
     fetchUniversalTicker(exchange, symbol, marketType).catch(e => { console.warn("Ticker fetch error", e); return null; }),
-    fetchUniversalKlines(exchange, symbol, "1h", 100, marketType),
-    fetchUniversalKlines(exchange, symbol, "1d", 50, marketType),
+    fetchUniversalKlines(exchange, symbol, "1h", 100, marketType).catch(e => { console.warn("Klines 1h error", e); return null; }),
+    fetchUniversalKlines(exchange, symbol, "1d", 50, marketType).catch(e => { console.warn("Klines 1d error", e); return null; }),
   ]);
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol} on ${exchange}`);
+  if (!klines1h || klines1h.length < 20) throw new Error(`Klines insufficient for ${symbol}`);
 
-  // NORMALIZATION LAYER QUALITY FILTER
-  if (ticker24h.quoteVolume < normalizedAsset.minVolumeRequired24h) {
-    throw new Error(`Asset ${symbol} REJECTED: Low volume ($${ticker24h.quoteVolume.toLocaleString()}) which restricts strict analysis.`);
+  // NORMALIZATION LAYER QUALITY FILTER - Relaxado para pesquisa manual
+  // Apenas rejeita volume extremely baixo (abaixo de 500k)
+  if (ticker24h.quoteVolume < 500_000) {
+    throw new Error(`Asset ${symbol} REJECTED: Low volume ($${ticker24h.quoteVolume.toLocaleString()})`);
   }
 
   const closes1h = klines1h.map(k => k.close);
-  const closesDaily = klinesDaily.map(k => k.close);
+  const closesDaily = klinesDaily ? klinesDaily.map(k => k.close) : closes1h;
   const currentPrice = ticker24h.lastPrice;
 
   // Processa cérebro IA - Avaliador Automático
@@ -1575,38 +1577,44 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
 
 export async function searchAndAnalyze(query: string): Promise<CryptoAsset | null> {
   const normalized = normalizeAsset(query);
-  let market = normalized.targetMarket || "futures";  // Default para futures (mais moedas novas só existem lá)
+  const symbol = normalized.targetTicker;
   
-  // PRIMEIRO: Tentar futures (maioria das moedas novas só existem lá)
-  try {
-    return await analyzeAsset(normalized, "futures");
-  } catch (e: any) {
-    // Se falhou em futures, tentar spot como fallback
-    console.log(`[Search] ${normalized.targetTicker} não encontrado em futures, tentando spot...`);
-  }
+  // Log para debug
+  console.log(`[Search] Searching for: ${query} -> ${symbol}, market: ${normalized.targetMarket}`);
   
-  try {
-    return await analyzeAsset(normalized, "spot");
-  } catch (e: any) {
-    console.log(`[Search] ${normalized.targetTicker} não encontrado em spot...`);
-  }
-    
-  // Fuzzy search em símbolos conhecidos (SCAN_SYMBOLS)
-  const cleanQuery = query.trim().toUpperCase().replace("USDT", "");
-  const alternatives = SCAN_SYMBOLS.filter(s =>
-    s.toLowerCase().includes(cleanQuery.toLowerCase())
-  );
+  // Tentar em ambos os mercados
+  const markets: MarketType[] = ["futures", "spot"];
   
-  if (alternatives.length > 0) {
-    // Verificar em qual mercado existe
-    for (const sym of alternatives) {
-      try {
-        const altNorm = normalizeAsset(sym);
-        const detectedMarket = await resolveMarketType(sym);
-        return await analyzeAsset(altNorm, detectedMarket).catch(() => null);
-      } catch { continue; }
+  for (const market of markets) {
+    try {
+      console.log(`[Search] Trying ${symbol} in ${market}...`);
+      const result = await analyzeAsset(normalized, market);
+      console.log(`[Search] Success: ${symbol} found in ${market}`);
+      return result;
+    } catch (e: any) {
+      console.log(`[Search] Failed ${symbol} in ${market}: ${e.message}`);
+      continue;
     }
   }
   
+  // Fuzzy search em símbolos conhecidos
+  const cleanQuery = query.trim().toUpperCase().replace("USDT", "");
+  const alternatives = SCAN_SYMBOLS.filter(s =>
+    s.replace("USDT", "").toLowerCase().includes(cleanQuery.toLowerCase())
+  );
+  
+  for (const sym of alternatives) {
+    try {
+      const altNorm = normalizeAsset(sym);
+      console.log(`[Search] Fuzzy trying: ${sym}`);
+      const detectedMarket = await resolveMarketType(sym);
+      return await analyzeAsset(altNorm, detectedMarket);
+    } catch (e: any) {
+      console.log(`[Search] Fuzzy failed ${sym}: ${e.message}`);
+      continue;
+    }
+  }
+  
+  console.log(`[Search] No results for: ${query}`);
   return null;
 }

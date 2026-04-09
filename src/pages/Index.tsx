@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react";
 import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
 import { scanMarket, searchAndAnalyze } from "@/lib/binance-api";
+import { getAIStats } from "@/lib/ai-learning";
 import { CryptoCard } from "@/components/CryptoCard";
 import { CoinDetailView } from "@/components/CoinDetailView";
 import { SentimentDashboard } from "@/components/SentimentDashboard";
@@ -19,6 +20,12 @@ const Index = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [aiStats, setAiStats] = useState(getAIStats());
+
+  // Updates AI stats when active
+  const updateAiStats = useCallback(() => {
+    setAiStats(getAIStats());
+  }, []);
 
   const handleScan = useCallback(async () => {
     setIsScanning(true);
@@ -33,6 +40,7 @@ const Index = () => {
       toast.error("Erro ao conectar com a Binance. Tente novamente.");
     } finally {
       setIsScanning(false);
+      updateAiStats();
     }
   }, []);
 
@@ -52,6 +60,7 @@ const Index = () => {
       toast.error("Erro ao analisar. Tente novamente.");
     } finally {
       setIsSearching(false);
+      updateAiStats();
     }
   }, [searchQuery]);
 
@@ -92,8 +101,24 @@ const Index = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <div className="flex flex-col items-end mr-4">
+              <span className="text-[10px] font-bold uppercase text-primary tracking-wider">Cérebro IA Ativo</span>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                <span title="Win Rate nos trades registrados">{aiStats.winRate.toFixed(1)}% WR</span>
+                <span className="w-1 h-1 rounded-full bg-border" />
+                <span title="Média de Lucro nos Wins">+{aiStats.avgProfitPct.toFixed(1)}% R</span>
+                <span className="w-1 h-1 rounded-full bg-border" />
+                <span title="Média de Perda nos Stops">-{aiStats.avgLossPct.toFixed(1)}% R</span>
+                {aiStats.isInDrawdown && (
+                  <>
+                     <span className="w-1 h-1 rounded-full bg-border" />
+                     <span className="text-warning font-semibold">Modo Defensivo Ativo</span>
+                  </>
+                )}
+              </div>
+            </div>
             <div className="w-2 h-2 rounded-full bg-success animate-pulse-glow" />
-            <span className="text-xs text-muted-foreground">Mercado Ativo</span>
+            <span className="text-xs text-muted-foreground">Mercado Conectado</span>
           </div>
         </div>
       </header>

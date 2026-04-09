@@ -1,4 +1,5 @@
 import { normalizeAsset, NormalizedResult } from "./asset-normalization";
+import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./ai-learning";
 
 const BINANCE_SPOT = "https://api.binance.com";
 const BINANCE_FUTURES = "https://fapi.binance.com";
@@ -812,19 +813,50 @@ function generateChartAnalysis(
 
 function calcConfidenceScore(
   signal: Signal, adx: number, rsi: number, obvTrend: string,
-  setup: SetupIdentified, traps: TrapDetection[], patterns: PatternDetected[]
+  setup: SetupIdentified, traps: TrapDetection[], patterns: PatternDetected[], macdHist: number, currentPrice: number, vwap: number
 ): number {
   if (signal === "Aguardar") return Math.min(40, 20 + adx);
-  let score = 50;
-  if (adx > 25) score += 10;
-  if (adx > 35) score += 5;
+  
+  // Adaptive Brain Weights
+  const weights = getAIWeights();
+  
+  // Base inicial é mais conservadora
+  let score = 30; 
+
+  // Ponderador da Tendência (ADX + Tendência Real)
+  if (adx > 25) score += (4 * weights.tendencia);
+  if (adx > 35) score += (2 * weights.tendencia);
+  
+  // Ponderador de Volume (OBV)
+  if ((obvTrend === "Crescente" && signal === "Long") || (obvTrend === "Decrescente" && signal === "Short")) {
+    score += (3 * weights.volume);
+  }
+
+  // Ponderador de MACD
+  if ((macdHist > 0 && signal === "Long") || (macdHist < 0 && signal === "Short")) {
+    score += (3 * weights.macd);
+  }
+
+  // Ponderador de RSI
+  const isRsiGoodLong = rsi > 40 && rsi < 70;
+  const isRsiGoodShort = rsi > 30 && rsi < 60;
+  if ((signal === "Long" && isRsiGoodLong) || (signal === "Short" && isRsiGoodShort)) {
+    score += (3 * weights.rsi);
+  } else if (rsi > 70 || rsi < 30) {
+    score -= 10; // Penaliza extremos opostos agressivamente
+  }
+
+  // Ponderador de VWAP
+  if ((signal === "Long" && currentPrice > vwap) || (signal === "Short" && currentPrice < vwap)) {
+    score += (3 * weights.vwap);
+  }
+
+  // Regras estáticas inalteráveis
   if (setup.status === "Confirmado") score += 15;
   else if (setup.status === "Aguardando") score += 5;
-  if (obvTrend === "Crescente" && signal === "Long") score += 8;
-  if (obvTrend === "Decrescente" && signal === "Short") score += 8;
   if (patterns.some(p => p.confidence > 70)) score += 7;
   score -= traps.length * 8;
-  if (rsi > 70 || rsi < 30) score -= 5;
+  
   return Math.max(10, Math.min(95, Math.round(score)));
 }
 
@@ -848,6 +880,13 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
   const closes1h = klines1h.map(k => k.close);
   const closesDaily = klinesDaily.map(k => k.close);
   const currentPrice = ticker24h.lastPrice;
+
+  // Processa cérebro IA - Avaliador Automático
+  try {
+     evaluateActiveTrades(symbol, klines1h);
+  } catch (err) {
+     console.error("Erro na avaliação passiva da IA", err);
+  }
 
   // Core indicators
   const rsi = calcRSI(closes1h);
@@ -936,7 +975,7 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
   const traps = detectTraps(signal, adx, rsi, obvResult.trend, klines1h, macd.histogram);
   const decisionFilter = buildDecisionFilter(signal, adx, rsi, obvResult.trend, setup, traps);
   const tradeStrategy = buildTradeStrategy(signal, currentPrice, supports, resistances, atr, riskLevel);
-  const confidenceScore = calcConfidenceScore(signal, adx, rsi, obvResult.trend, setup, traps, patterns);
+  const confidenceScore = calcConfidenceScore(signal, adx, rsi, obvResult.trend, setup, traps, patterns, macd.histogram, currentPrice, vwap.value);
 
   const reasons: string[] = [];
   if (emaShortAboveLong && signal === "Long") reasons.push("EMAs alinhadas em tendência altista");
@@ -987,6 +1026,23 @@ export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarke
     scanClassification = "MOVIMENTO_CONFIRMADO";
   } else if (preMovimento.ativo && preMovimento.score >= 50) {
     scanClassification = "PRE_MOVIMENTO";
+  }
+
+  // Acionamento do Cérebro Adaptativo / Registro (Apenas se ação é Entrada explícita e possui Setup forte)
+  if (decisionFilter.action === "Entrar" && (signal === "Long" || signal === "Short") && confidenceScore > 65) {
+      registerTrade({
+          moeda: symbol,
+          tipo: signal as TradeType,
+          entrada: entryExit.entryPrice,
+          stop: entryExit.stopLoss,
+          take: entryExit.takeProfit2, // Mirando no objetivo conservador para treino
+          rsi: rsi,
+          macd: macd.histogram > 0 ? "positivo" : macd.histogram < 0 ? "negativo" : "neutro",
+          volume: volRatio > 1.5 ? "alto" : volRatio > 0.8 ? "médio" : "baixo",
+          tendencia: trend.toLowerCase() as "alta" | "baixa" | "lateral",
+          vwapPosition: currentPrice > vwap.value ? "acima" : "abaixo",
+          score: confidenceScore
+      });
   }
 
   return {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { type CryptoAsset, formatCurrency, getSignalColor } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { RiskIndicator } from "./RiskIndicator";
+import { AIAssistant } from "./AIAssistant";
 import {
   ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
@@ -483,6 +484,9 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
           As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra/venda. O mercado de criptomoedas é altamente volátil e envolve riscos significativos de perda de capital. Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Alpha Spark Scan não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.
         </p>
       </div>
+
+      {/* Assistente de IA */}
+      <AIAssistant asset={asset} />
     </div>
   );
 }

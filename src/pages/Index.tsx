@@ -5,10 +5,12 @@ import { CryptoCard } from "@/components/CryptoCard";
 import { CoinDetailView } from "@/components/CoinDetailView";
 import { SentimentDashboard } from "@/components/SentimentDashboard";
 import { SignalBadge } from "@/components/SignalBadge";
-import { Radar, Search, Activity, Zap, TrendingUp } from "lucide-react";
+import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
+import { ICOScanner } from "@/components/ICOScanner";
 
 const Index = () => {
   const [isScanning, setIsScanning] = useState(false);
@@ -97,6 +99,13 @@ const Index = () => {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
+        <Tabs defaultValue="market" className="space-y-8 w-full">
+          <TabsList className="bg-card border border-border/50 grid w-full grid-cols-2 max-w-[400px]">
+            <TabsTrigger value="market" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Mercado Ativo</TabsTrigger>
+            <TabsTrigger value="ico" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><ShieldCheck size={14}/> Análise de ICOs</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="market" className="space-y-8 mt-0 border-0 p-0">
         {/* Sentiment Dashboard */}
         <section>
           <div className="flex items-center gap-2 mb-4">
@@ -227,6 +236,12 @@ const Index = () => {
             </p>
           </div>
         )}
+          </TabsContent>
+
+          <TabsContent value="ico" className="mt-0 border-0 p-0">
+            <ICOScanner />
+          </TabsContent>
+        </Tabs>
       </main>
     </div>
   );

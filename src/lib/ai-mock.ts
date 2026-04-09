@@ -50,8 +50,8 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset): P
 
   // 4. "Onde pode reverter?" / Suporte e Resistência
   if (lowerMsg.includes("reverter") || lowerMsg.includes("resistencia") || lowerMsg.includes("suporte")) {
-    const mainSupport = asset.supports[0] ? \`$\${asset.supports[0].toFixed(5)}\` : "indefinido";
-    const mainResistance = asset.resistances[0] ? \`$\${asset.resistances[0].toFixed(5)}\` : "indefinido";
+    const mainSupport = asset.supports[0] ? `$${asset.supports[0].toFixed(5)}` : "indefinido";
+    const mainResistance = asset.resistances[0] ? `$${asset.resistances[0].toFixed(5)}` : "indefinido";
     return `Verificando o Price Action estrutural mapeado:\n\n` +
            `🔻 **Apoio Primário (Onde o preço tende a segurar):** ${mainSupport}\n` +
            `🔺 **Teto Estrutural (Onde a venda tem força / Risco de reversão de alta):** ${mainResistance}\n\n` +

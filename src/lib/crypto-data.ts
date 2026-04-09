@@ -131,6 +131,7 @@ export interface CryptoAsset {
   scanClassification: ScanClassification;
   finalConclusion: string;
   stepByStep: string[];
+  normalizationNote?: string;
 }
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {

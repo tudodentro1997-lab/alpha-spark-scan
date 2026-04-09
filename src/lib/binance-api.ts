@@ -1,3 +1,5 @@
+import { normalizeAsset, NormalizedResult } from "./asset-normalization";
+
 const BINANCE_SPOT = "https://api.binance.com";
 const BINANCE_FUTURES = "https://fapi.binance.com";
 
@@ -826,7 +828,8 @@ function calcConfidenceScore(
   return Math.max(10, Math.min(95, Math.round(score)));
 }
 
-export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Promise<CryptoAsset> {
+export async function analyzeAsset(normalizedAsset: NormalizedResult, forceMarket?: MarketType): Promise<CryptoAsset> {
+  const symbol = normalizedAsset.targetTicker;
   const marketType = forceMarket || await resolveMarketType(symbol);
   
   const [ticker24h, klines1h, klinesDaily] = await Promise.all([
@@ -836,6 +839,11 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
   ]);
 
   if (!ticker24h) throw new Error(`Ticker not found for ${symbol}`);
+
+  // NORMALIZATION LAYER QUALITY FILTER
+  if (ticker24h.quoteVolume < normalizedAsset.minVolumeRequired24h) {
+    throw new Error(`Asset ${symbol} REJECTED: Low volume ($${ticker24h.quoteVolume.toLocaleString()}) which restricts strict analysis.`);
+  }
 
   const closes1h = klines1h.map(k => k.close);
   const closesDaily = klinesDaily.map(k => k.close);
@@ -1023,6 +1031,7 @@ export async function analyzeAsset(symbol: string, forceMarket?: MarketType): Pr
     scanClassification,
     finalConclusion,
     stepByStep,
+    normalizationNote: normalizedAsset.normalizationNote,
   };
 }
 
@@ -1035,8 +1044,9 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
     const batch = SCAN_SYMBOLS.slice(i, i + batchSize);
     const batchResults = await Promise.all(
       batch.map(sym => {
-        const market: MarketType = futuresSymbols.has(sym) ? "futures" : "spot";
-        return analyzeAsset(sym, market).catch(err => { console.warn(`Failed to analyze ${sym}:`, err); return null; });
+        const normalized = normalizeAsset(sym);
+        const market: MarketType = futuresSymbols.has(normalized.targetTicker) ? "futures" : "spot";
+        return analyzeAsset(normalized, market).catch(err => { console.warn(`Failed to analyze ${sym}:`, err.message); return null; });
       })
     );
     results.push(...batchResults.filter((r): r is CryptoAsset => r !== null));
@@ -1066,48 +1076,31 @@ export async function scanMarket(): Promise<CryptoAsset[]> {
 }
 
 export async function searchAndAnalyze(query: string): Promise<CryptoAsset | null> {
-  let q = query.trim().toLowerCase();
-  
-  // Check name lookup first
-  let symbol: string | null = null;
-  if (NAME_TO_SYMBOL[q]) {
-    symbol = NAME_TO_SYMBOL[q];
-  } else {
-    symbol = q.toUpperCase();
-    if (!symbol.endsWith("USDT")) symbol = symbol.replace("USDT", "") + "USDT";
-  }
+  const normalized = normalizeAsset(query);
+  const symbol = normalized.targetTicker;
   
   // Resolve market: prioritize Futures
   const futuresSymbols = await getFuturesSymbols();
   const market: MarketType = futuresSymbols.has(symbol) ? "futures" : "spot";
   
   try {
-    return await analyzeAsset(symbol, market);
-  } catch {
+    return await analyzeAsset(normalized, market);
+  } catch (e) {
     // If futures failed, try spot as fallback
     if (market === "futures") {
       try {
-        return await analyzeAsset(symbol, "spot");
+        return await analyzeAsset(normalized, "spot");
       } catch { /* fall through */ }
     }
     
-    // Fuzzy search in known symbols and names
+    // Fuzzy search in known symbols and names using normalization layer
     const alternatives = SCAN_SYMBOLS.filter(s =>
-      s.toLowerCase().includes(q) ||
-      (SYMBOL_NAMES[s] || "").toLowerCase().includes(q)
+      s.toLowerCase().includes(query.trim().toLowerCase())
     );
     if (alternatives.length > 0) {
-      const altMarket: MarketType = futuresSymbols.has(alternatives[0]) ? "futures" : "spot";
-      return await analyzeAsset(alternatives[0], altMarket);
-    }
-    
-    // Try searching in futures-only symbols
-    if (!futuresSymbols.has(symbol)) {
-      // Check spot
-      const spotSymbols = await getSpotSymbols();
-      if (spotSymbols.has(symbol)) {
-        try { return await analyzeAsset(symbol, "spot"); } catch { /* */ }
-      }
+      const altNorm = normalizeAsset(alternatives[0]);
+      const altMarket: MarketType = futuresSymbols.has(altNorm.targetTicker) ? "futures" : "spot";
+      return await analyzeAsset(altNorm, altMarket).catch(() => null);
     }
     
     return null;

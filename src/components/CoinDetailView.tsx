@@ -50,6 +50,16 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         ← Voltar
       </button>
 
+      {/* AVISO DE NORMALIZAÇÃO DE ATIVO */}
+      {asset.normalizationNote && (
+        <div className="bg-sky-500/10 border-l-4 border-sky-500 p-4 rounded-r-lg flex items-start gap-3">
+          <Info size={20} className="text-sky-400 shrink-0 mt-0.5" />
+          <p className="text-sm text-sky-100/90 leading-relaxed font-medium">
+            {asset.normalizationNote}
+          </p>
+        </div>
+      )}
+
       {/* 2️⃣ RESULTADO PRINCIPAL */}
       <div className="glass-card p-6 glow-primary">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">

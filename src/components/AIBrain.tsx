@@ -341,7 +341,19 @@ export function AIBrain({ asset: assetProp }: AIBrainProps) {
         </div>
 
         {/* Tabs */}
-        <div style={{ display: "flex", borderBottom: `1px solid ${BORDER}`, background: "#161b22", flexShrink: 0 }}>
+        <div style={{
+          display: "flex",
+          borderBottom: `1px solid ${BORDER}`,
+          background: "#161b22",
+          overflowX: "auto",
+          whiteSpace: "nowrap",
+          gap: "8px",
+          padding: "8px",
+          scrollbarWidth: "none",
+        }}>
+          <style>{`
+            .tabs-wrapper::-webkit-scrollbar { display: none; }
+          `}</style>
           {([
             { id: "decisao", label: "🧠 Decisão", icon: null },
             { id: "imagem", label: "📸 Imagem", icon: null },
@@ -352,11 +364,18 @@ export function AIBrain({ asset: assetProp }: AIBrainProps) {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               style={{
-                flex: 1, padding: "10px 4px", border: "none", background: "transparent",
-                fontSize: "11px", fontWeight: 600, cursor: "pointer",
+                flex: "0 0 auto",
+                padding: "10px 16px",
+                borderRadius: "8px",
+                border: "none",
+                background: "transparent",
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer",
                 color: activeTab === tab.id ? "#4a90e2" : "#6e7681",
                 borderBottom: `2px solid ${activeTab === tab.id ? "#4a90e2" : "transparent"}`,
                 transition: "all 0.15s",
+                whiteSpace: "nowrap",
               }}
             >
               {tab.label}

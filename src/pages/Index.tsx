@@ -2,12 +2,14 @@ import { useState, useCallback } from "react";
 import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
 import { scanMarket, searchAndAnalyze } from "@/lib/binance-api";
 import { getAIStats } from "@/lib/ai-learning";
+import { useAuth } from "@/context/AuthContext";
 import { CryptoCard } from "@/components/CryptoCard";
 import { CoinDetailView } from "@/components/CoinDetailView";
 import { SentimentDashboard } from "@/components/SentimentDashboard";
 import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
-import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper } from "lucide-react";
+import { LoginWall } from "@/components/AuthModal";
+import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -17,6 +19,7 @@ import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 
 const Index = () => {
+  const { user, isAuthenticated, logout } = useAuth();
   const [isScanning, setIsScanning] = useState(false);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
@@ -126,17 +129,36 @@ const Index = () => {
             </div>
             <div className="w-2 h-2 rounded-full bg-success animate-pulse-glow" />
             <span className="text-xs text-muted-foreground">Mercado Conectado</span>
+            {/* User Auth */}
+            {isAuthenticated && user ? (
+              <div className="flex items-center gap-2 ml-4 pl-4 border-l border-border/50">
+                <div style={{ width: "30px", height: "30px", borderRadius: "50%", background: "linear-gradient(135deg, #1f6feb, #7c3aed)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <User size={14} color="white" />
+                </div>
+                <div className="hidden sm:block">
+                  <p className="text-xs font-semibold text-foreground leading-none">{user.nome.split(" ")[0]}</p>
+                  <p className="text-[10px] text-muted-foreground" style={{ color: user.plano === "premium" ? "#f7c948" : "#6e7681" }}>{user.plano === "premium" ? "⭐ Premium" : "Free"}</p>
+                </div>
+                <button
+                  onClick={logout}
+                  title="Sair"
+                  className="p-1.5 rounded-md hover:bg-secondary/50 transition-colors text-muted-foreground hover:text-foreground"
+                >
+                  <LogOut size={14} />
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
         <Tabs defaultValue="market" className="space-y-8 w-full">
-          <TabsList className="bg-card border border-border/50 grid w-full grid-cols-4 max-w-[780px]">
-            <TabsTrigger value="market" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Mercado Ativo</TabsTrigger>
-            <TabsTrigger value="fundamental" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><TrendingUp size={14}/>Análise de Mercado</TabsTrigger>
-            <TabsTrigger value="ico" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><ShieldCheck size={14}/> Análise de ICO</TabsTrigger>
-            <TabsTrigger value="news" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><Newspaper size={14}/> Notícias</TabsTrigger>
+          <TabsList className="bg-card border border-border/50 flex w-full max-w-[780px] overflow-x-auto gap-2 p-1 scrollbar-hide">
+            <TabsTrigger value="market" className="flex-0 whitespace-nowrap px-4 py-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Mercado Ativo</TabsTrigger>
+            <TabsTrigger value="fundamental" className="flex-0 whitespace-nowrap px-4 py-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-1.5"><TrendingUp size={14}/>Análise de Mercado</TabsTrigger>
+            <TabsTrigger value="ico" className="flex-0 whitespace-nowrap px-4 py-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-1.5"><ShieldCheck size={14}/> Análise de ICO</TabsTrigger>
+            <TabsTrigger value="news" className="flex-0 whitespace-nowrap px-4 py-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-1.5"><Newspaper size={14}/> Notícias</TabsTrigger>
           </TabsList>
 
           <TabsContent value="market" className="space-y-8 mt-0 border-0 p-0">
@@ -273,11 +295,15 @@ const Index = () => {
           </TabsContent>
 
           <TabsContent value="fundamental" className="mt-0 border-0 p-0">
-            <FundamentalAnalysis />
+            {isAuthenticated
+              ? <FundamentalAnalysis />
+              : <LoginWall feature="Análise de Mercado" />}
           </TabsContent>
 
           <TabsContent value="ico" className="mt-0 border-0 p-0">
-            <ICOScanner />
+            {isAuthenticated
+              ? <ICOScanner />
+              : <LoginWall feature="Análise de ICO" />}
           </TabsContent>
 
           <TabsContent value="news" className="mt-0 border-0 p-0">

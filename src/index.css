@@ -121,4 +121,43 @@
   .glow-success {
     box-shadow: 0 0 20px hsl(142 76% 45% / 0.15), 0 0 40px hsl(142 76% 45% / 0.05);
   }
+  
+  .tabs-container {
+    display: flex;
+    overflow-x: auto;
+    white-space: nowrap;
+    gap: 8px;
+    padding: 8px;
+    scrollbar-width: none;
+  }
+  
+  .tabs-container::-webkit-scrollbar {
+    display: none;
+  }
+  
+  .tab {
+    flex: 0 0 auto;
+    padding: 10px 16px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  
+  @media (max-width: 768px) {
+    .tabs-container {
+      overflow-x: auto;
+    }
+  }
+
+  [data-radix-tabs-view]::-webkit-scrollbar {
+    display: none;
+  }
+
+  .scrollbar-hide {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
 }

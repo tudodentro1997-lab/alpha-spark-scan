@@ -2,7 +2,7 @@ import { useState } from "react";
 import { type CryptoAsset, formatCurrency, getSignalColor } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { RiskIndicator } from "./RiskIndicator";
-import { AIAssistant } from "./AIAssistant";
+import { AIBrain } from "./AIBrain";
 import {
   ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
@@ -559,8 +559,8 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </p>
       </div>
 
-      {/* Assistente de IA */}
-      <AIAssistant asset={asset} />
+      {/* 🧠 Cérebro de IA Unificado */}
+      <AIBrain asset={asset} />
     </div>
   );
 }

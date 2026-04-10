@@ -8,8 +8,8 @@ import { CoinDetailView } from "@/components/CoinDetailView";
 import { SentimentDashboard } from "@/components/SentimentDashboard";
 import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
-import { LoginWall } from "@/components/AuthModal";
-import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut, User } from "lucide-react";
+import { AuthModal, LoginWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
+import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -19,7 +19,8 @@ import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 
 const Index = () => {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const [showUpgrade, setShowUpgrade] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
@@ -58,9 +59,7 @@ const Index = () => {
     try {
       const found = await searchAndAnalyze(searchQuery);
       setSearchResult(found);
-      if (found) {
-        setLastAsset(found);
-      } else {
+      if (!found) {
         toast.error("Moeda não encontrada. Verifique o símbolo.");
       }
     } catch (err) {
@@ -71,6 +70,20 @@ const Index = () => {
       updateAiStats();
     }
   }, [searchQuery]);
+
+  // ── Auth Gate: show login screen while loading or not authenticated ───────
+  if (isLoading) {
+    return (
+      <div style={{ minHeight: "100vh", background: "#0d1117", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ width: "40px", height: "40px", border: "3px solid #1f6feb", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <AuthModal defaultMode="login" />;  // No onClose — user MUST authenticate
+  }
 
   // Detail view
   if (selectedAsset) {
@@ -129,16 +142,21 @@ const Index = () => {
             </div>
             <div className="w-2 h-2 rounded-full bg-success animate-pulse-glow" />
             <span className="text-xs text-muted-foreground">Mercado Conectado</span>
-            {/* User Auth */}
+            {/* User auth section */}
             {isAuthenticated && user ? (
               <div className="flex items-center gap-2 ml-4 pl-4 border-l border-border/50">
-                <div style={{ width: "30px", height: "30px", borderRadius: "50%", background: "linear-gradient(135deg, #1f6feb, #7c3aed)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <User size={14} color="white" />
+                <PlanBadge plano={user.plano as "free" | "premium" | "admin"} />
+                <div className="hidden sm:flex flex-col">
+                  <span className="text-xs font-semibold text-foreground leading-none">{user.nome.split(" ")[0]}</span>
                 </div>
-                <div className="hidden sm:block">
-                  <p className="text-xs font-semibold text-foreground leading-none">{user.nome.split(" ")[0]}</p>
-                  <p className="text-[10px] text-muted-foreground" style={{ color: user.plano === "premium" ? "#f7c948" : "#6e7681" }}>{user.plano === "premium" ? "⭐ Premium" : "Free"}</p>
-                </div>
+                {user.plano === "free" && (
+                  <button
+                    onClick={() => setShowUpgrade(true)}
+                    style={{ padding: "4px 10px", borderRadius: "6px", background: "linear-gradient(135deg, rgba(245,158,11,0.2), rgba(249,115,22,0.2))", border: "1px solid rgba(245,158,11,0.4)", cursor: "pointer", color: "#f59e0b", fontSize: "10px", fontWeight: 700, letterSpacing: "0.3px", whiteSpace: "nowrap" }}
+                  >
+                    ↑ Upgrade
+                  </button>
+                )}
                 <button
                   onClick={logout}
                   title="Sair"
@@ -148,6 +166,7 @@ const Index = () => {
                 </button>
               </div>
             ) : null}
+            {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
           </div>
         </div>
       </header>

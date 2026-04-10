@@ -39,9 +39,9 @@ async function fetchSafe(url: string, useProxy: boolean = false, retryCount: num
     const isNetworkError = err?.message?.includes("Failed to fetch") || err?.message?.includes("NetworkError");
     
     if ((is429 || is5xx || isNetworkError) && retryCount < maxRetries) {
-      const delay = baseDelay * Math.pow(2, retryCount);
-      console.warn(`[Retry ${retryCount + 1}/${maxRetries}] ${url.substring(0, 40)}... after ${delay}ms`);
-      await delay(delay);
+      const retryDelay = baseDelay * Math.pow(2, retryCount);
+      console.warn(`[Retry ${retryCount + 1}/${maxRetries}] ${url.substring(0, 40)}... after ${retryDelay}ms`);
+      await delay(retryDelay);
       return fetchSafe(url, useProxy, retryCount + 1);
     }
     

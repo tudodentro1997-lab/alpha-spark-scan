@@ -1,26 +1,96 @@
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { register, login, validateEmail, validatePassword, validateNome } from "@/lib/auth";
 import { useAuth } from "@/context/AuthContext";
+import { IS_GOOGLE_CONFIGURED, IS_FACEBOOK_CONFIGURED, GOOGLE_CLIENT_ID, FACEBOOK_APP_ID } from "@/lib/auth-config";
+import type { PublicUser } from "@/lib/auth";
 import {
   Eye, EyeOff, Loader2, CheckCircle2, AlertCircle,
-  Zap, Mail, Chrome, Facebook, ArrowRight, Shield,
-  Star, Crown, X, LogOut, TrendingUp, Lock, Sparkles,
+  Zap, Chrome, Facebook, ArrowRight, Shield,
+  Star, Crown, X, TrendingUp, Lock, Sparkles, Settings,
 } from "lucide-react";
 
 // ─── Design Tokens ────────────────────────────────────────────────────────────
-const BG       = "#080c14";
-const SURFACE  = "#0e1420";
-const CARD     = "#141c2e";
-const BORDER   = "#1e2d47";
-const TEXT     = "#e2e8f0";
-const MUTED    = "#64748b";
-const BLUE     = "#3b82f6";
-const PURPLE   = "#8b5cf6";
-const SUCCESS  = "#10b981";
-const ERROR    = "#ef4444";
-const GOLD     = "#f59e0b";
+const BG     = "#080c14";
+const CARD   = "#141c2e";
+const BORDER = "#1e2d47";
+const TEXT   = "#e2e8f0";
+const MUTED  = "#64748b";
+const BLUE   = "#3b82f6";
+const SUCCESS = "#10b981";
+const ERROR  = "#ef4444";
+const GOLD   = "#f59e0b";
 
-// ─── Shared helpers ───────────────────────────────────────────────────────────
+// ─── Social User creation helper (no password needed) ────────────────────────
+
+function createSocialUser(profile: { id: string; name: string; email: string; picture?: string }): PublicUser {
+  const users: PublicUser[] = JSON.parse(localStorage.getItem("alpha_spark_users") ?? "[]");
+  const existing = users.find((u) => (u as { email: string }).email === profile.email);
+  if (existing) return existing;
+
+  const newUser: PublicUser = {
+    id: profile.id || crypto.randomUUID(),
+    nome: profile.name,
+    email: profile.email,
+    dataCriacao: new Date().toISOString(),
+    plano: "free",
+    analisesHoje: 0,
+    ultimaAnalise: null,
+  };
+  localStorage.setItem("alpha_spark_users", JSON.stringify([...users, newUser]));
+  // Store session
+  const token = btoa(JSON.stringify({ sub: newUser.id, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+  localStorage.setItem("alpha_spark_session", JSON.stringify({ token, userId: newUser.id, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+  return newUser;
+}
+
+// ─── Facebook SDK Loader ─────────────────────────────────────────────────────
+
+declare global {
+  interface Window {
+    FB: {
+      init: (options: { appId: string; cookie: boolean; xfbml: boolean; version: string }) => void;
+      login: (callback: (response: { authResponse: { accessToken: string } | null; status: string }) => void, options: { scope: string }) => void;
+      api: (path: string, callback: (response: { name: string; email: string; id: string; picture?: { data: { url: string } } }) => void) => void;
+    };
+    fbAsyncInit: () => void;
+    google: {
+      accounts: {
+        id: {
+          initialize: (config: { client_id: string; callback: (res: { credential: string }) => void; auto_select?: boolean; cancel_on_tap_outside?: boolean }) => void;
+          renderButton: (element: HTMLElement, config: { theme: string; size: string; width: string; text: string }) => void;
+          prompt: () => void;
+        };
+      };
+    };
+  }
+}
+
+function loadFacebookSDK(): Promise<void> {
+  return new Promise((resolve) => {
+    if (document.getElementById("facebook-jssdk")) { resolve(); return; }
+    window.fbAsyncInit = function () {
+      window.FB.init({ appId: FACEBOOK_APP_ID, cookie: true, xfbml: true, version: "v18.0" });
+      resolve();
+    };
+    const script = document.createElement("script");
+    script.id = "facebook-jssdk";
+    script.src = "https://connect.facebook.net/en_US/sdk.js";
+    document.head.appendChild(script);
+  });
+}
+
+function loadGoogleSDK(): Promise<void> {
+  return new Promise((resolve) => {
+    if (document.getElementById("google-gsi")) { resolve(); return; }
+    const script = document.createElement("script");
+    script.id = "google-gsi";
+    script.src = "https://accounts.google.com/gsi/client";
+    script.onload = () => resolve();
+    document.head.appendChild(script);
+  });
+}
+
+// ─── Shared UI ────────────────────────────────────────────────────────────────
 
 function GradientText({ children }: { children: string }) {
   return (
@@ -38,7 +108,7 @@ function InputField({
 }) {
   return (
     <div style={{ marginBottom: "14px" }}>
-      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: TEXT, marginBottom: "6px", letterSpacing: "0.3px" }}>{label}</label>
+      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: TEXT, marginBottom: "6px" }}>{label}</label>
       <div style={{ position: "relative" }}>
         <input
           type={type} value={value} onChange={(e) => onChange(e.target.value)}
@@ -81,29 +151,13 @@ function SubmitBtn({ isLoading, children }: { isLoading: boolean; children: Reac
       width: "100%", padding: "13px", borderRadius: "10px",
       background: isLoading ? "#1e2d47" : "linear-gradient(135deg, #3b82f6, #8b5cf6)",
       border: "none", cursor: isLoading ? "not-allowed" : "pointer",
-      color: "white", fontWeight: 700, fontSize: "14px", letterSpacing: "0.2px",
+      color: "white", fontWeight: 700, fontSize: "14px",
       display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
-      transition: "opacity 0.2s", boxShadow: isLoading ? "none" : "0 4px 20px rgba(59,130,246,0.35)",
-    }}
-    onMouseEnter={(e) => !isLoading && (e.currentTarget.style.opacity = "0.9")}
-    onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}>
+      boxShadow: isLoading ? "none" : "0 4px 20px rgba(59,130,246,0.35)",
+      fontFamily: "'Inter', sans-serif",
+      transition: "opacity 0.2s",
+    }}>
       {isLoading ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Aguarde...</> : children}
-    </button>
-  );
-}
-
-function SocialBtn({ icon, label, onClick, color }: { icon: React.ReactNode; label: string; onClick: () => void; color: string }) {
-  return (
-    <button type="button" onClick={onClick} style={{
-      flex: 1, padding: "11px 8px", borderRadius: "10px",
-      background: "rgba(255,255,255,0.04)", border: `1px solid ${BORDER}`,
-      cursor: "pointer", color: TEXT, fontWeight: 600, fontSize: "13px",
-      display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
-      transition: "all 0.2s",
-    }}
-    onMouseEnter={(e) => { e.currentTarget.style.borderColor = color; e.currentTarget.style.background = `${color}12`; }}
-    onMouseLeave={(e) => { e.currentTarget.style.borderColor = BORDER; e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}>
-      <span style={{ color }}>{icon}</span> {label}
     </button>
   );
 }
@@ -118,26 +172,152 @@ function Divider() {
   );
 }
 
-// ─── Social Login Toast ───────────────────────────────────────────────────────
+// ─── Setup Required Banner ───────────────────────────────────────────────────
 
-function SocialComingSoon({ provider, onClose }: { provider: string; onClose: () => void }) {
+function SetupBanner({ provider }: { provider: string }) {
   return (
-    <div style={{
-      position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center",
-      background: "rgba(0,0,0,0.7)", backdropFilter: "blur(6px)",
-    }}>
-      <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "14px", padding: "28px 32px", maxWidth: "340px", width: "90%", textAlign: "center" }}>
-        <div style={{ width: "48px", height: "48px", borderRadius: "50%", background: "linear-gradient(135deg, #f59e0b20, #f59e0b40)", border: "1px solid #f59e0b", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
-          <Sparkles size={22} color={GOLD} />
-        </div>
-        <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "16px", fontWeight: 700 }}>Login via {provider}</h3>
-        <p style={{ margin: "0 0 20px", color: MUTED, fontSize: "13px", lineHeight: 1.6 }}>
-          Login social estará disponível na próxima versão. Use email e senha por enquanto.
+    <div style={{ padding: "10px 14px", background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.2)", borderRadius: "8px", marginBottom: "12px", display: "flex", gap: "8px", alignItems: "flex-start" }}>
+      <Settings size={13} color={GOLD} style={{ flexShrink: 0, marginTop: "2px" }} />
+      <div>
+        <p style={{ margin: "0 0 2px", fontSize: "11px", fontWeight: 700, color: GOLD }}>{provider} não configurado</p>
+        <p style={{ margin: 0, fontSize: "10px", color: MUTED }}>
+          Adicione o Client ID no arquivo <code style={{ color: GOLD }}>.env.local</code> para ativar.{" "}
+          <a href={provider === "Google" ? "https://console.cloud.google.com/" : "https://developers.facebook.com/"} target="_blank" rel="noopener noreferrer" style={{ color: BLUE }}>
+            Obter ID →
+          </a>
         </p>
-        <button onClick={onClose} style={{ padding: "10px 24px", borderRadius: "8px", background: "linear-gradient(135deg, #3b82f6, #8b5cf6)", border: "none", cursor: "pointer", color: "white", fontWeight: 600 }}>
-          Entendido
-        </button>
       </div>
+    </div>
+  );
+}
+
+// ─── Google Login Button ─────────────────────────────────────────────────────
+
+function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: PublicUser) => void; onError: (msg: string) => void }) {
+  const [loading, setLoading] = useState(false);
+
+  if (!IS_GOOGLE_CONFIGURED) return <SetupBanner provider="Google" />;
+
+  const handleGoogle = async () => {
+    setLoading(true);
+    try {
+      await loadGoogleSDK();
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response) => {
+          // Decode JWT credential
+          const parts = response.credential.split(".");
+          const payload = JSON.parse(atob(parts[1]));
+          const user = createSocialUser({
+            id: payload.sub,
+            name: payload.name,
+            email: payload.email,
+            picture: payload.picture,
+          });
+          onSuccess(user);
+        },
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      window.google.accounts.id.prompt();
+    } catch {
+      onError("Erro ao carregar Google Sign-In. Verifique sua conexão.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <button type="button" onClick={handleGoogle} disabled={loading} style={{
+      flex: 1, padding: "11px 8px", borderRadius: "10px",
+      background: "rgba(255,255,255,0.04)", border: `1px solid ${BORDER}`,
+      cursor: loading ? "not-allowed" : "pointer", color: TEXT, fontWeight: 600, fontSize: "13px",
+      display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+      transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
+    }}
+    onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.borderColor = "#ea4335"; e.currentTarget.style.background = "#ea433512"; } }}
+    onMouseLeave={(e) => { e.currentTarget.style.borderColor = BORDER; e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}>
+      {loading ? <Loader2 size={15} style={{ animation: "spin 0.8s linear infinite" }} /> : <Chrome size={17} color="#ea4335" />}
+      Google
+    </button>
+  );
+}
+
+// ─── Facebook Login Button ────────────────────────────────────────────────────
+
+function FacebookLoginBtn({ onSuccess, onError }: { onSuccess: (user: PublicUser) => void; onError: (msg: string) => void }) {
+  const [loading, setLoading] = useState(false);
+  const [sdkReady, setSdkReady] = useState(false);
+
+  useEffect(() => {
+    if (!IS_FACEBOOK_CONFIGURED) return;
+    loadFacebookSDK().then(() => setSdkReady(true));
+  }, []);
+
+  if (!IS_FACEBOOK_CONFIGURED) return <SetupBanner provider="Facebook" />;
+
+  const handleFacebook = () => {
+    if (!sdkReady) { onError("SDK do Facebook ainda carregando. Tente novamente."); return; }
+    setLoading(true);
+    window.FB.login((response) => {
+      if (!response.authResponse) { onError("Login com Facebook cancelado."); setLoading(false); return; }
+      window.FB.api("/me?fields=name,email,id,picture.width(200)", (userInfo) => {
+        const user = createSocialUser({
+          id: userInfo.id,
+          name: userInfo.name,
+          email: userInfo.email || `fb_${userInfo.id}@noemail.com`,
+          picture: userInfo.picture?.data?.url,
+        });
+        setLoading(false);
+        onSuccess(user);
+      });
+    }, { scope: "public_profile,email" });
+  };
+
+  return (
+    <button type="button" onClick={handleFacebook} disabled={loading || !sdkReady} style={{
+      flex: 1, padding: "11px 8px", borderRadius: "10px",
+      background: "rgba(255,255,255,0.04)", border: `1px solid ${BORDER}`,
+      cursor: loading ? "not-allowed" : "pointer", color: TEXT, fontWeight: 600, fontSize: "13px",
+      display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+      transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
+    }}
+    onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.borderColor = "#1877f2"; e.currentTarget.style.background = "#1877f212"; } }}
+    onMouseLeave={(e) => { e.currentTarget.style.borderColor = BORDER; e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}>
+      {loading ? <Loader2 size={15} style={{ animation: "spin 0.8s linear infinite" }} /> : <Facebook size={17} color="#1877f2" />}
+      Facebook
+    </button>
+  );
+}
+
+// ─── Social Section ───────────────────────────────────────────────────────────
+
+function SocialSection({ onSuccess }: { onSuccess: (user: PublicUser) => void }) {
+  const [socialError, setSocialError] = useState("");
+  const hasSocial = IS_GOOGLE_CONFIGURED || IS_FACEBOOK_CONFIGURED;
+
+  return (
+    <div>
+      {socialError && (
+        <div style={{ padding: "9px 12px", background: `${ERROR}12`, border: `1px solid ${ERROR}30`, borderRadius: "8px", marginBottom: "10px", display: "flex", gap: "7px", alignItems: "center" }}>
+          <AlertCircle size={12} color={ERROR} />
+          <span style={{ fontSize: "11px", color: ERROR }}>{socialError}</span>
+        </div>
+      )}
+      {!hasSocial ? (
+        <div style={{ padding: "10px 14px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "12px" }}>
+          <p style={{ margin: "0 0 4px", fontSize: "11px", fontWeight: 700, color: GOLD }}>⚙ Login social não configurado</p>
+          <p style={{ margin: 0, fontSize: "10px", color: MUTED, lineHeight: 1.5 }}>
+            Para ativar Google/Facebook, crie um arquivo <code style={{ color: GOLD }}>.env.local</code> com os Client IDs.
+            Veja o arquivo <code style={{ color: GOLD }}>.env.example</code> no projeto.
+          </p>
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: "10px", marginBottom: "4px" }}>
+          <GoogleLoginBtn onSuccess={onSuccess} onError={setSocialError} />
+          <FacebookLoginBtn onSuccess={onSuccess} onError={setSocialError} />
+        </div>
+      )}
     </div>
   );
 }
@@ -153,7 +333,11 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   const [globalError, setGlobalError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
-  const [socialPopup, setSocialPopup] = useState<string | null>(null);
+
+  const handleSocialSuccess = (user: PublicUser) => {
+    setDone(true);
+    setTimeout(() => setUser(user), 800);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -166,7 +350,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
       const result = await login(email, password);
       if (!result.success) { setGlobalError(result.error!); return; }
       setDone(true);
-      setTimeout(() => { setUser(result.user!); }, 900);
+      setTimeout(() => setUser(result.user!), 900);
     } finally {
       setIsLoading(false);
     }
@@ -182,11 +366,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
 
   return (
     <>
-      {socialPopup && <SocialComingSoon provider={socialPopup} onClose={() => setSocialPopup(null)} />}
-      <div style={{ display: "flex", gap: "10px", marginBottom: "4px" }}>
-        <SocialBtn icon={<Chrome size={17} />} label="Google" onClick={() => setSocialPopup("Google")} color="#ea4335" />
-        <SocialBtn icon={<Facebook size={17} />} label="Facebook" onClick={() => setSocialPopup("Facebook")} color="#1877f2" />
-      </div>
+      <SocialSection onSuccess={handleSocialSuccess} />
       <Divider />
       <form onSubmit={handleSubmit} noValidate>
         <InputField label="Email" type="email" value={email} onChange={setEmail} error={errors.email} placeholder="seu@email.com" autoComplete="email" />
@@ -198,12 +378,8 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
             <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
           </div>
         )}
-
-        <SubmitBtn isLoading={isLoading}>
-          Entrar <ArrowRight size={15} />
-        </SubmitBtn>
+        <SubmitBtn isLoading={isLoading}><span>Entrar</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
-
       <p style={{ textAlign: "center", marginTop: "16px", fontSize: "12px", color: MUTED }}>
         Não tem conta?{" "}
         <button type="button" onClick={onSwitch} style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, fontWeight: 600, fontSize: "12px" }}>
@@ -228,7 +404,11 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   const [globalError, setGlobalError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
-  const [socialPopup, setSocialPopup] = useState<string | null>(null);
+
+  const handleSocialSuccess = (user: PublicUser) => {
+    setDone(true);
+    setTimeout(() => setUser(user), 800);
+  };
 
   const validate = () => {
     const errs: Record<string, string> = {};
@@ -249,7 +429,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
       const result = await register(nome, email, password);
       if (!result.success) { setGlobalError(result.error!); return; }
       setDone(true);
-      setTimeout(() => { setUser(result.user!); }, 1200);
+      setTimeout(() => setUser(result.user!), 1200);
     } finally {
       setIsLoading(false);
     }
@@ -265,11 +445,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
 
   return (
     <>
-      {socialPopup && <SocialComingSoon provider={socialPopup} onClose={() => setSocialPopup(null)} />}
-      <div style={{ display: "flex", gap: "10px", marginBottom: "4px" }}>
-        <SocialBtn icon={<Chrome size={17} />} label="Google" onClick={() => setSocialPopup("Google")} color="#ea4335" />
-        <SocialBtn icon={<Facebook size={17} />} label="Facebook" onClick={() => setSocialPopup("Facebook")} color="#1877f2" />
-      </div>
+      <SocialSection onSuccess={handleSocialSuccess} />
       <Divider />
       <form onSubmit={handleSubmit} noValidate>
         <InputField label="Nome" value={nome} onChange={setNome} error={errors.nome} placeholder="Seu nome" autoComplete="name" />
@@ -283,11 +459,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
             <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
           </div>
         )}
-        <SubmitBtn isLoading={isLoading}>
-          Criar conta grátis <ArrowRight size={15} />
-        </SubmitBtn>
+        <SubmitBtn isLoading={isLoading}><span>Criar conta grátis</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
-
       <p style={{ textAlign: "center", marginTop: "16px", fontSize: "12px", color: MUTED }}>
         Já tem conta?{" "}
         <button type="button" onClick={onSwitch} style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, fontWeight: 600, fontSize: "12px" }}>
@@ -298,7 +471,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   );
 }
 
-// ─── Auth Screen (full-page gate) ─────────────────────────────────────────────
+// ─── Auth Modal (Full-page gate) ──────────────────────────────────────────────
 
 interface AuthModalProps {
   defaultMode?: "login" | "register";
@@ -312,77 +485,58 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
     <div style={{
       position: "fixed", inset: 0, zIndex: 9999, fontFamily: "'Inter', sans-serif",
       background: BG,
-      backgroundImage: "radial-gradient(ellipse at 15% 50%, rgba(59,130,246,0.08) 0%, transparent 55%), radial-gradient(ellipse at 85% 20%, rgba(139,92,246,0.08) 0%, transparent 55%)",
+      backgroundImage: "radial-gradient(ellipse at 15% 50%, rgba(59,130,246,0.07) 0%, transparent 55%), radial-gradient(ellipse at 85% 20%, rgba(139,92,246,0.07) 0%, transparent 55%)",
       display: "flex", flexDirection: "row", minHeight: "100vh",
     }}>
 
-      {/* ── Left Panel: Branding ─────────────────────────────────────────── */}
-      <div style={{
-        flex: 1, display: "none", flexDirection: "column", justifyContent: "center", padding: "60px",
-        background: "linear-gradient(135deg, #0f172a 0%, #0c1220 100%)",
-        borderRight: "1px solid rgba(255,255,255,0.05)",
-      }}
-      className="auth-left-panel">
-        {/* Logo */}
+      {/* Left branding panel */}
+      <div style={{ flex: 1, display: "none", flexDirection: "column", justifyContent: "center", padding: "60px", background: "linear-gradient(135deg, #0f172a 0%, #0c1220 100%)", borderRight: "1px solid rgba(255,255,255,0.05)" }} className="auth-left">
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "60px" }}>
           <div style={{ width: "44px", height: "44px", borderRadius: "12px", background: "linear-gradient(135deg, #3b82f6, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 8px 24px rgba(59,130,246,0.3)" }}>
             <Zap size={22} color="white" />
           </div>
-          <span style={{ fontSize: "20px", fontWeight: 800, color: TEXT, letterSpacing: "-0.5px" }}>Alpha Spark Scan</span>
+          <span style={{ fontSize: "20px", fontWeight: 800, color: TEXT }}>Alpha Spark Scan</span>
         </div>
-
         <h2 style={{ margin: "0 0 16px", fontSize: "36px", fontWeight: 800, color: TEXT, lineHeight: 1.2 }}>
           Análise técnica<br />
-          <GradientText>profissional</GradientText> de<br />
-          criptomoedas
+          <GradientText>profissional</GradientText><br />
+          de criptomoedas
         </h2>
         <p style={{ margin: "0 0 48px", fontSize: "16px", color: MUTED, lineHeight: 1.7 }}>
-          Cérebro IA, indicadores avançados, análise fundamental e muito mais — tudo em uma plataforma.
+          Cérebro IA, indicadores avançados, análise fundamental e muito mais.
         </p>
-
-        {/* Features */}
         {[
           { icon: <TrendingUp size={16} />, text: "Sinais técnicos em tempo real" },
           { icon: <Shield size={16} />, text: "Score de risco fundamental" },
-          { icon: <Sparkles size={16} />, text: "Cérebro IA unificado com análise de imagem" },
+          { icon: <Sparkles size={16} />, text: "Cérebro IA com análise de imagem" },
           { icon: <Lock size={16} />, text: "Seguro e privado — dados locais" },
         ].map((f) => (
           <div key={f.text} style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "14px" }}>
-            <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(59,130,246,0.12)", border: "1px solid rgba(59,130,246,0.2)", display: "flex", alignItems: "center", justifyContent: "center", color: BLUE, flexShrink: 0 }}>
-              {f.icon}
-            </div>
+            <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(59,130,246,0.12)", border: "1px solid rgba(59,130,246,0.2)", display: "flex", alignItems: "center", justifyContent: "center", color: BLUE, flexShrink: 0 }}>{f.icon}</div>
             <span style={{ fontSize: "14px", color: "#94a3b8" }}>{f.text}</span>
           </div>
         ))}
       </div>
 
-      {/* ── Right Panel: Form ─────────────────────────────────────────────── */}
-      <div style={{
-        width: "100%", maxWidth: "480px", display: "flex", flexDirection: "column",
-        alignItems: "center", justifyContent: "center", padding: "32px 24px", margin: "0 auto",
-      }}>
-        {/* Mobile Logo */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "32px" }}>
+      {/* Right form panel */}
+      <div style={{ width: "100%", maxWidth: "480px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "32px 24px", margin: "0 auto", overflowY: "auto" }}>
+        {/* Mobile logo */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "28px" }}>
           <div style={{ width: "40px", height: "40px", borderRadius: "11px", background: "linear-gradient(135deg, #3b82f6, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 6px 20px rgba(59,130,246,0.3)" }}>
             <Zap size={20} color="white" />
           </div>
           <span style={{ fontSize: "18px", fontWeight: 800, color: TEXT }}>Alpha Spark Scan</span>
         </div>
 
-        {/* Card */}
-        <div style={{
-          width: "100%", background: CARD, border: `1px solid ${BORDER}`,
-          borderRadius: "18px", padding: "32px",
-          boxShadow: "0 24px 80px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.02)",
-        }}>
-          {/* Tabs */}
-          <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: "10px", padding: "4px", marginBottom: "24px" }}>
+        <div style={{ width: "100%", background: CARD, border: `1px solid ${BORDER}`, borderRadius: "18px", padding: "28px 28px", boxShadow: "0 24px 80px rgba(0,0,0,0.4)" }}>
+          {/* Tab switcher */}
+          <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: "10px", padding: "4px", marginBottom: "22px" }}>
             {(["login", "register"] as const).map((tab) => (
               <button key={tab} type="button" onClick={() => setMode(tab)} style={{
                 flex: 1, padding: "9px", borderRadius: "8px", border: "none",
                 background: mode === tab ? "linear-gradient(135deg, rgba(59,130,246,0.3), rgba(139,92,246,0.3))" : "transparent",
-                color: mode === tab ? TEXT : MUTED, fontSize: "13px", fontWeight: 600, cursor: "pointer",
-                transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
+                color: mode === tab ? TEXT : MUTED, fontSize: "13px", fontWeight: 600,
+                cursor: "pointer", transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
                 boxShadow: mode === tab ? "0 2px 8px rgba(0,0,0,0.3)" : "none",
               }}>
                 {tab === "login" ? "Entrar" : "Criar conta"}
@@ -390,11 +544,11 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
             ))}
           </div>
 
-          <h3 style={{ margin: "0 0 6px", fontSize: "18px", fontWeight: 700, color: TEXT }}>
+          <h3 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 700, color: TEXT }}>
             {mode === "login" ? "Bem-vindo de volta" : "Comece agora"}
           </h3>
-          <p style={{ margin: "0 0 20px", fontSize: "13px", color: MUTED }}>
-            {mode === "login" ? "Acesse sua conta para continuar" : "Crie sua conta gratuita em segundos"}
+          <p style={{ margin: "0 0 18px", fontSize: "13px", color: MUTED }}>
+            {mode === "login" ? "Acesse sua conta" : "Crie sua conta gratuita"}
           </p>
 
           {mode === "login"
@@ -402,20 +556,18 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
             : <RegisterForm onSwitch={() => setMode("login")} />}
         </div>
 
-        {/* Free plan badge */}
-        <div style={{ marginTop: "20px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", background: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.2)", borderRadius: "20px" }}>
+        <div style={{ marginTop: "18px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", background: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.2)", borderRadius: "20px" }}>
           <Star size={13} color={BLUE} />
           <span style={{ fontSize: "12px", color: BLUE }}>Plano Free incluído · Upgrade disponível</span>
         </div>
-
-        <p style={{ marginTop: "16px", fontSize: "11px", color: "#334155", textAlign: "center" }}>
-          Dados armazenados com segurança · Sem cartão necessário
+        <p style={{ marginTop: "14px", fontSize: "11px", color: "#334155", textAlign: "center" }}>
+          Sem cartão necessário · Dados protegidos localmente
         </p>
       </div>
 
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
-        @media (min-width: 900px) { .auth-left-panel { display: flex !important; } }
+        @media (min-width: 900px) { .auth-left { display: flex !important; } }
         input { font-family: 'Inter', sans-serif; }
         input::placeholder { color: #334155; }
       `}</style>
@@ -423,21 +575,21 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
   );
 }
 
-// ─── Plan Badge (for header) ──────────────────────────────────────────────────
+// ─── Plan Badge ───────────────────────────────────────────────────────────────
 
 export function PlanBadge({ plano }: { plano: "free" | "premium" | "admin" }) {
   if (plano === "admin") return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, letterSpacing: "0.5px", padding: "2px 8px", borderRadius: "20px", background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.3)" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "20px", background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.3)" }}>
       <Shield size={10} /> ADMIN
     </span>
   );
   if (plano === "premium") return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, letterSpacing: "0.5px", padding: "2px 8px", borderRadius: "20px", background: "rgba(245,158,11,0.15)", color: GOLD, border: "1px solid rgba(245,158,11,0.3)" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "20px", background: "rgba(245,158,11,0.15)", color: GOLD, border: "1px solid rgba(245,158,11,0.3)" }}>
       <Crown size={10} /> PREMIUM
     </span>
   );
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, letterSpacing: "0.5px", padding: "2px 8px", borderRadius: "20px", background: "rgba(100,116,139,0.15)", color: MUTED, border: "1px solid rgba(100,116,139,0.2)" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "20px", background: "rgba(100,116,139,0.1)", color: MUTED, border: "1px solid rgba(100,116,139,0.2)" }}>
       FREE
     </span>
   );
@@ -453,9 +605,8 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
   const handleUpgrade = () => {
     setSimulating(true);
     setTimeout(() => {
-      // Simula upgrade no localStorage
       const users = JSON.parse(localStorage.getItem("alpha_spark_users") ?? "[]");
-      const updated = users.map((u: { id: string; plano: string }) => u.id === user?.id ? { ...u, plano: "premium" } : u);
+      const updated = users.map((u: { id: string }) => u.id === user?.id ? { ...u, plano: "premium" } : u);
       localStorage.setItem("alpha_spark_users", JSON.stringify(updated));
       if (user) setUser({ ...user, plano: "premium" });
       setSimulating(false);
@@ -465,60 +616,37 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", padding: "16px", fontFamily: "'Inter', sans-serif" }}>
-      <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "20px", padding: "36px 32px", maxWidth: "420px", width: "100%", position: "relative", boxShadow: "0 32px 80px rgba(0,0,0,0.6)" }}>
-        <button onClick={onClose} style={{ position: "absolute", top: "16px", right: "16px", background: "none", border: "none", cursor: "pointer", color: MUTED }}>
-          <X size={18} />
-        </button>
-
+      <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "20px", padding: "36px 32px", maxWidth: "420px", width: "100%", position: "relative" }}>
+        <button onClick={onClose} style={{ position: "absolute", top: "16px", right: "16px", background: "none", border: "none", cursor: "pointer", color: MUTED }}><X size={18} /></button>
         {done ? (
           <div style={{ textAlign: "center", padding: "20px 0" }}>
             <Crown size={52} color={GOLD} style={{ marginBottom: "14px" }} />
             <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Upgrade realizado! 🎉</h3>
-            <p style={{ margin: "0 0 20px", color: MUTED }}>Bem-vindo ao plano Premium. Todos os limites foram removidos.</p>
-            <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700, fontSize: "14px" }}>
-              Continuar →
-            </button>
+            <p style={{ margin: "0 0 20px", color: MUTED }}>Bem-vindo ao plano Premium.</p>
+            <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700 }}>Continuar →</button>
           </div>
         ) : (
           <>
-            <div style={{ textAlign: "center", marginBottom: "28px" }}>
-              <div style={{ width: "56px", height: "56px", borderRadius: "50%", background: "rgba(245,158,11,0.15)", border: "1px solid rgba(245,158,11,0.3)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px" }}>
-                <Crown size={26} color={GOLD} />
-              </div>
-              <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Upgrade para Premium</h3>
-              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Libere análises ilimitadas e recursos avançados</p>
+            <div style={{ textAlign: "center", marginBottom: "24px" }}>
+              <Crown size={40} color={GOLD} style={{ marginBottom: "12px" }} />
+              <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Upgrade para Premium</h3>
+              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Análises ilimitadas e recursos avançados</p>
             </div>
-
-            {/* Plan comparison */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "24px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
               {[
-                { plan: "Free", color: MUTED, features: ["10 análises/dia", "Mercado Ativo", "Notícias", "Cérebro IA"] },
-                { plan: "Premium", color: GOLD, features: ["Análises ilimitadas", "Análise Fundamental", "ICO Scanner", "Suporte prioritário"] },
+                { plan: "Free", color: MUTED, features: ["10 análises/dia", "Mercado Ativo", "Notícias"] },
+                { plan: "Premium", color: GOLD, features: ["Ilimitado", "Análise Fundamental", "ICO Scanner"] },
               ].map((p) => (
-                <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "12px" }}>
-                  <p style={{ margin: "0 0 10px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
-                  {p.features.map((f) => (
-                    <div key={f} style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "5px" }}>
-                      <CheckCircle2 size={10} color={p.color} />
-                      <span style={{ fontSize: "11px", color: MUTED }}>{f}</span>
-                    </div>
-                  ))}
+                <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "10px" }}>
+                  <p style={{ margin: "0 0 8px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
+                  {p.features.map((f) => <div key={f} style={{ display: "flex", gap: "5px", alignItems: "center", marginBottom: "4px" }}><CheckCircle2 size={10} color={p.color} /><span style={{ fontSize: "11px", color: MUTED }}>{f}</span></div>)}
                 </div>
               ))}
             </div>
-
-            <div style={{ padding: "12px 16px", background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.2)", borderRadius: "10px", marginBottom: "20px", textAlign: "center" }}>
-              <span style={{ fontSize: "11px", color: GOLD }}>⚠ Modo demo — integração com Stripe/Pix em breve</span>
+            <div style={{ padding: "10px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "16px", textAlign: "center" }}>
+              <span style={{ fontSize: "10px", color: GOLD }}>⚠ Modo demo — integração com Stripe/Pix em breve</span>
             </div>
-
-            <button onClick={handleUpgrade} disabled={simulating} style={{
-              width: "100%", padding: "14px", borderRadius: "10px",
-              background: simulating ? "#1e2d47" : `linear-gradient(135deg, ${GOLD}, #f97316)`,
-              border: "none", cursor: simulating ? "not-allowed" : "pointer",
-              color: "white", fontWeight: 700, fontSize: "14px",
-              display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
-              boxShadow: simulating ? "none" : "0 4px 20px rgba(245,158,11,0.3)",
-            }}>
+            <button onClick={handleUpgrade} disabled={simulating} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: simulating ? "#1e2d47" : `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: simulating ? "not-allowed" : "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", fontFamily: "'Inter', sans-serif" }}>
               {simulating ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Processando...</> : <><Crown size={16} /> Fazer Upgrade (Demo)</>}
             </button>
           </>
@@ -529,11 +657,10 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── LoginWall (inline protected) ────────────────────────────────────────────
+// ─── Login Wall ───────────────────────────────────────────────────────────────
 
 export function LoginWall({ feature }: { feature: string }) {
   const [mode, setMode] = useState<"login" | "register">("login");
-
   return (
     <div style={{ padding: "40px 16px", fontFamily: "'Inter', sans-serif" }}>
       <div style={{ maxWidth: "420px", margin: "0 auto" }}>
@@ -543,25 +670,18 @@ export function LoginWall({ feature }: { feature: string }) {
           </div>
           <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>Acesso restrito</h3>
           <p style={{ margin: 0, fontSize: "13px", color: MUTED, lineHeight: 1.6 }}>
-            <strong style={{ color: BLUE }}>{feature}</strong> requer login. Crie sua conta grátis.
+            <strong style={{ color: BLUE }}>{feature}</strong> requer login.
           </p>
         </div>
-        <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "16px", padding: "28px" }}>
-          <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: "10px", padding: "4px", marginBottom: "20px" }}>
+        <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "16px", padding: "24px" }}>
+          <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: "10px", padding: "4px", marginBottom: "18px" }}>
             {(["login", "register"] as const).map((tab) => (
-              <button key={tab} type="button" onClick={() => setMode(tab)} style={{
-                flex: 1, padding: "8px", borderRadius: "8px", border: "none",
-                background: mode === tab ? "rgba(59,130,246,0.2)" : "transparent",
-                color: mode === tab ? TEXT : MUTED, fontSize: "12px", fontWeight: 600,
-                cursor: "pointer", transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
-              }}>
+              <button key={tab} type="button" onClick={() => setMode(tab)} style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "none", background: mode === tab ? "rgba(59,130,246,0.2)" : "transparent", color: mode === tab ? TEXT : MUTED, fontSize: "12px", fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', sans-serif" }}>
                 {tab === "login" ? "Entrar" : "Criar conta"}
               </button>
             ))}
           </div>
-          {mode === "login"
-            ? <LoginForm onSwitch={() => setMode("register")} />
-            : <RegisterForm onSwitch={() => setMode("login")} />}
+          {mode === "login" ? <LoginForm onSwitch={() => setMode("register")} /> : <RegisterForm onSwitch={() => setMode("login")} />}
         </div>
       </div>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } } input::placeholder { color: #334155; }`}</style>

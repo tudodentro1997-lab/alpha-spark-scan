@@ -6,10 +6,10 @@ import { runBrain, type BrainOutput, type BrainInput, type ImageReading, type BT
 import { formatCurrency } from "@/lib/crypto-data";
 import { Brain, Zap, TrendingUp, TrendingDown, Minus, RefreshCw,
   Camera, MessageSquareText, X, Send, Bot, User, AlertTriangle,
-  CheckCircle2, Clock, Shield, BarChart3, Newspaper, Upload, Loader2, Key,
+  CheckCircle2, Clock, Shield, BarChart3, Newspaper, Upload, Loader2,
 } from "lucide-react";
 import { simulateAIResponse } from "@/lib/ai-mock";
-import { analyzeImageWithGemini, analyzeImageByText, saveGeminiKey, loadGeminiKey } from "@/lib/image-analyzer";
+import { analyzeImageLocally, analyzeImageByText, analysisResultToImageReading } from "@/lib/image-analyzer";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -91,10 +91,9 @@ export function AIBrain({ asset }: AIBrainProps) {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageDescription, setImageDescription] = useState("");
   const [isProcessingImage, setIsProcessingImage] = useState(false);
-  const [geminiKey, setGeminiKey] = useState<string>(loadGeminiKey);
-  const [geminiKeyInput, setGeminiKeyInput] = useState("");
-  const [showKeyInput, setShowKeyInput] = useState(false);
-  const [geminiError, setGeminiError] = useState<string | null>(null);
+  const [imageProgress, setImageProgress] = useState("");
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [analysisDetail, setAnalysisDetail] = useState<any>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -155,33 +154,34 @@ export function AIBrain({ asset }: AIBrainProps) {
   const analyzeImage = async () => {
     if (!imagePreview && !imageDescription.trim()) return;
     setIsProcessingImage(true);
-    setGeminiError(null);
+    setImageError(null);
+    setImageProgress("");
     try {
       let reading: ImageReading;
 
-      if (imagePreview && geminiKey) {
-        // ★ Gemini Vision: analisa a imagem real
-        reading = await analyzeImageWithGemini(imagePreview, geminiKey);
-      } else if (imagePreview && !geminiKey) {
-        // Sem key: alerta e usa fallback de texto
-        setGeminiError("Configure sua chave Gemini abaixo para análise visual real. Usando descrição textual.");
-        reading = analyzeImageByText(imageDescription);
+      if (imagePreview) {
+        // ── Pipeline local completo (Canvas + OCR + Heurísticas) ──
+        const result = await analyzeImageLocally(imagePreview, (step) => setImageProgress(step));
+        reading = analysisResultToImageReading(result);
+        setAnalysisDetail(result); // guarda detalhes para exibição
       } else {
-        // Somente texto
+        // Somente texto (sem imagem)
         reading = analyzeImageByText(imageDescription);
+        setAnalysisDetail(null);
       }
 
       setImageAnalysis(reading);
       const fetchedNews = news.length > 0 ? news : await fetchAllNews().catch(() => [] as NewsItem[]);
-      const result = runBrain({
+      const brainResult = runBrain({
         asset, news: fetchedNews, btcContext: getBTCContext(asset), imageAnalysis: reading, timeframe: "1h",
       });
-      setBrainOutput(result);
+      setBrainOutput(brainResult);
       setActiveTab("decisao");
     } catch (err: any) {
-      setGeminiError(err?.message || "Erro ao analisar imagem. Verifique sua chave Gemini.");
+      setImageError(err?.message || "Erro na análise local. Verifique se tesseract.js foi instalado.");
     } finally {
       setIsProcessingImage(false);
+      setImageProgress("");
     }
   };
 
@@ -500,76 +500,87 @@ export function AIBrain({ asset }: AIBrainProps) {
               <div style={{ marginBottom: "12px", padding: "12px", background: geminiKey ? "#26a69a10" : "#ef535010", borderRadius: "8px", border: `1px solid ${geminiKey ? "#26a69a30" : "#ef535030"}` }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <Key size={13} color={geminiKey ? "#26a69a" : "#ef5350"} />
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: geminiKey ? "#26a69a" : "#ef5350" }}>
-                      {geminiKey ? "✓ Gemini Vision ativo" : "Gemini API Key não configurada"}
+                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#26a69a" }}>
+                      ⚡ Pipeline 100% Local — Zero API externa
                     </span>
                   </div>
-                  <button
-                    onClick={() => setShowKeyInput(!showKeyInput)}
-                    style={{ fontSize: "10px", color: "#4a90e2", background: "transparent", border: "none", cursor: "pointer", textDecoration: "underline" }}
-                  >
-                    {geminiKey ? "Alterar" : "Configurar"}
-                  </button>
                 </div>
-                {!geminiKey && (
-                  <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#8b949e" }}>
-                    Sem API key, a análise usará sua descrição textual.{" "}
-                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "#4a90e2" }}>
-                      Obter grátis →
-                    </a>
-                  </p>
-                )}
-                {showKeyInput && (
-                  <div style={{ marginTop: "10px", display: "flex", gap: "6px" }}>
-                    <input
-                      type="password"
-                      value={geminiKeyInput}
-                      onChange={(e) => setGeminiKeyInput(e.target.value)}
-                      placeholder="AIza..."
-                      style={{ flex: 1, background: "#0d1117", border: `1px solid ${BORDER}`, borderRadius: "6px", padding: "7px 10px", color: "#c9d1d9", fontSize: "11px", outline: "none" }}
-                    />
-                    <button
-                      onClick={() => {
-                        const key = geminiKeyInput.trim();
-                        if (key) { saveGeminiKey(key); setGeminiKey(key); }
-                        setShowKeyInput(false);
-                        setGeminiKeyInput("");
-                      }}
-                      style={{ padding: "7px 12px", borderRadius: "6px", background: "#1f6feb", border: "none", color: "#fff", fontSize: "11px", cursor: "pointer", fontWeight: 600 }}
-                    >
-                      Salvar
-                    </button>
-                  </div>
-                )}
+                <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#8b949e" }}>
+                  Canvas API → OCR (tesseract.js) → Heurísticas visuais → Score
+                </p>
               </div>
 
-              {/* Gemini Error */}
-              {geminiError && (
+              {/* Progress indicator */}
+              {isProcessingImage && imageProgress && (
+                <div style={{ marginBottom: "12px", padding: "10px 12px", background: "#1f6feb10", borderRadius: "8px", border: "1px solid #1f6feb30", display: "flex", gap: "8px", alignItems: "center" }}>
+                  <Loader2 size={13} color="#4a90e2" style={{ animation: "spin 0.8s linear infinite", flexShrink: 0 }} />
+                  <span style={{ fontSize: "11px", color: "#4a90e2" }}>{imageProgress}</span>
+                </div>
+              )}
+
+              {/* Error */}
+              {imageError && (
                 <div style={{ marginBottom: "12px", padding: "10px 12px", background: "#ef535010", borderRadius: "8px", border: "1px solid #ef535030", display: "flex", gap: "8px", alignItems: "flex-start" }}>
                   <AlertTriangle size={13} color="#ef5350" style={{ flexShrink: 0, marginTop: "1px" }} />
-                  <span style={{ fontSize: "11px", color: "#ef5350" }}>{geminiError}</span>
+                  <span style={{ fontSize: "11px", color: "#ef5350" }}>{imageError}</span>
                 </div>
               )}
 
               {imageAnalysis && (
-                <div style={{ marginTop: "16px", padding: "14px", background: "#161b22", borderRadius: "8px", border: `1px solid ${BORDER}` }}>
-                  <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#4a90e2" }}>
-                    RESULTADO DA ANÁLISE {imageAnalysis.source === "image" ? "(GEMINI VISION ★)" : "(TEXTUAL)"}
-                  </p>
-                  {[
-                    { label: "Tendência", value: imageAnalysis.tendencia },
-                    { label: "Força", value: imageAnalysis.forca },
-                    { label: "Rompimento", value: imageAnalysis.rompimento },
-                    { label: "Volume", value: imageAnalysis.volumeCarater },
-                    { label: "Confiança da leitura", value: `${imageAnalysis.confiancaLeitura}%` },
-                  ].map((item) => (
-                    <div key={item.label} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: `1px solid ${BORDER}` }}>
-                      <span style={{ fontSize: "11px", color: "#6e7681" }}>{item.label}</span>
-                      <span style={{ fontSize: "11px", fontWeight: 600, color: "#c9d1d9" }}>{item.value}</span>
+                <div style={{ marginTop: "16px" }}>
+                  {/* Resultado unificado */}
+                  <div style={{ padding: "14px", background: "#161b22", borderRadius: "8px", border: `1px solid ${BORDER}`, marginBottom: "8px" }}>
+                    <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#4a90e2" }}>
+                      RESULTADO — PADRÃO UNIFICADO DE ANÁLISE
+                    </p>
+                    {[
+                      { label: "Tendência", value: imageAnalysis.tendencia },
+                      { label: "Força", value: imageAnalysis.forca },
+                      { label: "Rompimento", value: imageAnalysis.rompimento },
+                      { label: "Volume", value: imageAnalysis.volumeCarater },
+                      { label: "Confiança", value: `${imageAnalysis.confiancaLeitura}%` },
+                    ].map((item) => (
+                      <div key={item.label} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: `1px solid ${BORDER}` }}>
+                        <span style={{ fontSize: "11px", color: "#6e7681" }}>{item.label}</span>
+                        <span style={{ fontSize: "11px", fontWeight: 600, color: "#c9d1d9" }}>{item.value}</span>
+                      </div>
+                    ))}
+                    <p style={{ margin: "8px 0 0", fontSize: "10px", color: "#8b949e", fontStyle: "italic" }}>{imageAnalysis.contextoGeral}</p>
+                  </div>
+
+                  {/* Detalhes do pipeline local */}
+                  {analysisDetail && (
+                    <div style={{ padding: "12px", background: "#161b22", borderRadius: "8px", border: `1px solid ${BORDER}` }}>
+                      <p style={{ margin: "0 0 8px", fontSize: "10px", fontWeight: 700, color: "#6e7681" }}>DETALHES DO PIPELINE LOCAL</p>
+                      {[
+                        { label: "Tipo detectado", value: analysisDetail.type },
+                        { label: "Sentimento (OCR)", value: analysisDetail.sentiment },
+                        { label: "Breakout visual", value: analysisDetail.breakout ? "Sim ✓" : "Não" },
+                        { label: "Volatilidade", value: analysisDetail.volatility },
+                        { label: "Score local", value: `${analysisDetail.score}/10` },
+                        { label: "Decisão local", value: analysisDetail.decision },
+                      ].map((item) => (
+                        <div key={item.label} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", borderBottom: `1px solid ${BORDER}` }}>
+                          <span style={{ fontSize: "10px", color: "#6e7681" }}>{item.label}</span>
+                          <span style={{ fontSize: "10px", fontWeight: 600, color: "#8b949e" }}>{item.value}</span>
+                        </div>
+                      ))}
+                      {analysisDetail.keywords?.length > 0 && (
+                        <div style={{ marginTop: "6px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                          {analysisDetail.keywords.slice(0, 8).map((kw: string) => (
+                            <span key={kw} style={{ fontSize: "9px", padding: "2px 6px", borderRadius: "10px", background: "#21262d", color: "#8b949e", border: `1px solid ${BORDER}` }}>{kw}</span>
+                          ))}
+                        </div>
+                      )}
+                      {analysisDetail.ocrText && (
+                        <div style={{ marginTop: "8px", padding: "6px 8px", background: "#0d1117", borderRadius: "6px" }}>
+                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681", fontFamily: "monospace", lineHeight: 1.6 }}>
+                            {analysisDetail.ocrText.substring(0, 200)}{analysisDetail.ocrText.length > 200 ? "..." : ""}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                  ))}
-                  <p style={{ margin: "8px 0 0", fontSize: "10px", color: "#8b949e", fontStyle: "italic" }}>{imageAnalysis.contextoGeral}</p>
+                  )}
                 </div>
               )}
             </div>

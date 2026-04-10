@@ -46,6 +46,10 @@ export interface ICOAnalysisResult extends ICOProject {
   verdict: ICOVerdict;
   missingLinks: string[];
   isScamSuspicion: boolean;
+  // Multi-source consensus fields (added by aggregator)
+  _sourceCount?: number;
+  _sources?: string[];
+  _consensusLevel?: 'ALTA' | 'MÉDIA' | 'BAIXA';
 }
 
 export function analyzeICO(project: ICOProject): ICOAnalysisResult {

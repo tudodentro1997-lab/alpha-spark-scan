@@ -131,6 +131,17 @@ export function ICOScanner() {
                     <p>Verificações básicas de segurança aprovadas.</p>
                   </div>
                 )}
+
+                {ico._sourceCount && ico._sourceCount > 0 && (
+                  <div className={`rounded p-2 text-xs flex items-start gap-1.5 mt-2 ${
+                    ico._consensusLevel === 'ALTA' ? 'bg-success/10 border border-success/20 text-success' :
+                    ico._consensusLevel === 'MÉDIA' ? 'bg-warning/10 border border-warning/20 text-warning' :
+                    'bg-muted/30 border border-border/50 text-muted-foreground'
+                  }`}>
+                    <ShieldCheck size={14} className="shrink-0 mt-0.5" />
+                    <p>Consenso {ico._consensusLevel} — {ico._sourceCount} fonte{ico._sourceCount > 1 ? 's' : ''}: {ico._sources?.join(', ')}</p>
+                  </div>
+                )}
               </div>
             ))}
           </div>

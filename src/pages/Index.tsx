@@ -97,7 +97,7 @@ const Index = () => {
               <Zap size={20} className="text-background" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-foreground">CryptoAnalyzer</h1>
+              <h1 className="text-xl font-bold text-foreground">Alpha Spark Scan</h1>
               <p className="text-xs text-muted-foreground">Análise Técnica Avançada</p>
             </div>
           </div>

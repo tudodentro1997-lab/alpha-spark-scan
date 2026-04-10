@@ -251,18 +251,24 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
       volChartRef.current = volChart;
     }
 
-    // ── Sync timescales ──────────────────────────────────────────────────────
+    // ── Sync timescales (com flag anti-loop) ────────────────────────────────
     const charts = [mainChart, rsiChartRef.current, macdChartRef.current, volChartRef.current].filter(Boolean) as IChartApi[];
 
+    // isSyncing flag prevents the infinite loop:
+    // When A syncs B → B fires event → B would sync A → A fires event → loop
+    let isSyncing = false;
+
     const syncCharts = (sourceChart: IChartApi) => {
+      if (isSyncing) return; // break re-entrant loop
       const range = sourceChart.timeScale().getVisibleLogicalRange();
-      if (range) {
-        charts.forEach((c) => {
-          if (c !== sourceChart) {
-            c.timeScale().setVisibleLogicalRange(range);
-          }
-        });
-      }
+      if (!range) return;
+      isSyncing = true;
+      charts.forEach((c) => {
+        if (c !== sourceChart) {
+          c.timeScale().setVisibleLogicalRange(range);
+        }
+      });
+      isSyncing = false;
     };
 
     charts.forEach((c) => {

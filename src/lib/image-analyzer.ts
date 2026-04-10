@@ -6,7 +6,7 @@
 
 import type { ImageReading } from "./trading-brain";
 
-const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent";
+const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
 
 // Prompt estruturado que força Gemini a retornar JSON no padrão unificado
 const SYSTEM_PROMPT = `Você é um analista técnico profissional de trading de criptomoedas.

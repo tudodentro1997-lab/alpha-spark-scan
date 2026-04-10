@@ -748,6 +748,18 @@ function calcWeightedConfluence(
   if (recentRejBottom) confirmedIndicators.push("Rejeição de suporte anterior confirmada");
   if (recentRejTop) confirmedIndicators.push("Rejeição de resistência anterior confirmada");
 
+  // ── Contagem de confluências ──
+  let longConfluences = 0;
+  let shortConfluences = 0;
+  if (isTrendUp) longConfluences++;
+  if (isTrendDown) shortConfluences++;
+  if (isVolUp) longConfluences++;
+  if (isVolDown) shortConfluences++;
+  if (isMacdPos && isTrendUp) longConfluences++;
+  if (isMacdNeg && isTrendDown) shortConfluences++;
+  if (recentRejBottom) longConfluences++;
+  if (recentRejTop) shortConfluences++;
+
   // ── 6. QUALIDADE DO CANDLE DE ENTRADA (NOVO) ──
   const lastCandle = klines[klines.length - 1];
   const body = Math.abs(lastCandle.close - lastCandle.open) || 0.0001;
@@ -856,7 +868,7 @@ function buildSignalJustification(
   const activeCount = signal === "Long" ? longConfluences : signal === "Short" ? shortConfluences : 0;
   const confidenceLevel: SignalJustification["confidenceLevel"] =
     activeCount >= 4 ? "Alta" :
-    activeCount === 3 ? "Observar" :  // 3 = apenas observar
+    activeCount === 3 ? "Média" :
     signal === "Aguardar" ? "Ignorado" : "Baixa";
 
   const atrPct = ((atr / currentPrice) * 100).toFixed(2);

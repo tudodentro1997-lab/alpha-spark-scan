@@ -8,10 +8,7 @@ import {
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
   XCircle, Clock, ListChecks, Zap, Eye, Layers, Compass, BookOpen,
 } from "lucide-react";
-import {
-  ResponsiveContainer, Area, AreaChart, CartesianGrid, ComposedChart,
-  Bar, ReferenceLine, XAxis, YAxis, Tooltip as RechartsTooltip, Line,
-} from "recharts";
+import { TradingChart } from "./TradingChart";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface CoinDetailViewProps {
@@ -22,16 +19,10 @@ interface CoinDetailViewProps {
 export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision"]));
 
-  const chartData = asset.sparklineData.map((price, i) => ({
-    time: `${i}h`,
-    price,
-    volume: Math.random() * 100 + 50,
-  }));
-
-  const rsiData = asset.sparklineData.map((_, i) => ({
-    time: `${i}h`,
-    rsi: Math.max(20, Math.min(80, asset.rsi + (Math.random() - 0.5) * 20)),
-  }));
+  // Derive the trading symbol (append USDT if needed)
+  const chartSymbol = asset.symbol.endsWith("USDT")
+    ? asset.symbol
+    : asset.symbol + "USDT";
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {
@@ -418,35 +409,18 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </div>
       )}
 
-      {/* Chart */}
-      <div className="glass-card p-5">
-        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+      {/* 📊 GRÁFICO PROFISSIONAL TRADINGVIEW */}
+      <div className="glass-card overflow-hidden p-0">
+        <div className="flex items-center gap-2 px-5 py-3 border-b border-border/40">
           <BarChart3 size={18} className="text-primary" />
-          Gráfico de Preço
-        </h3>
-        <ResponsiveContainer width="100%" height={250}>
-          <ComposedChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 20%, 18%)" />
-            <XAxis dataKey="time" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} />
-            <YAxis tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} domain={["auto", "auto"]} />
-            <RechartsTooltip contentStyle={{ background: "hsl(220, 35%, 10%)", border: "1px solid hsl(220, 20%, 18%)", borderRadius: "8px", color: "hsl(210, 40%, 96%)" }} />
-            <Area type="monotone" dataKey="price" stroke="hsl(217, 91%, 60%)" fill="hsl(217, 91%, 60%)" fillOpacity={0.1} strokeWidth={2} />
-            <Bar dataKey="volume" fill="hsl(217, 91%, 60%)" fillOpacity={0.15} yAxisId="right" />
-            <YAxis yAxisId="right" orientation="right" tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 10 }} />
-          </ComposedChart>
-        </ResponsiveContainer>
-        <div className="mt-3">
-          <p className="text-xs text-muted-foreground mb-1">RSI (14)</p>
-          <ResponsiveContainer width="100%" height={80}>
-            <AreaChart data={rsiData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(220, 20%, 18%)" />
-              <YAxis domain={[0, 100]} tick={{ fill: "hsl(215, 20%, 55%)", fontSize: 9 }} ticks={[30, 50, 70]} />
-              <ReferenceLine y={70} stroke="hsl(0, 84%, 60%)" strokeDasharray="3 3" strokeOpacity={0.5} />
-              <ReferenceLine y={30} stroke="hsl(142, 76%, 45%)" strokeDasharray="3 3" strokeOpacity={0.5} />
-              <Area type="monotone" dataKey="rsi" stroke="hsl(187, 94%, 43%)" fill="hsl(187, 94%, 43%)" fillOpacity={0.1} strokeWidth={1.5} />
-            </AreaChart>
-          </ResponsiveContainer>
+          <h3 className="text-base font-semibold text-foreground">Gráfico Profissional</h3>
+          <span className="text-xs text-muted-foreground ml-1">· powered by lightweight-charts</span>
         </div>
+        <TradingChart
+          symbol={chartSymbol}
+          market={asset.marketType}
+          initialPrice={asset.price}
+        />
       </div>
 
       {/* 7️⃣ SETUP IDENTIFICADO */}

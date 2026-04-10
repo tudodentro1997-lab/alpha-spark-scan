@@ -13,8 +13,49 @@ import { analyzeImageLocally, analyzeImageByText, analysisResultToImageReading }
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface AIBrainProps {
-  asset: CryptoAsset;
+  asset?: CryptoAsset; // opcional — se não passar, usa placeholder BTC
 }
+
+// Ativo placeholder usado quando nenhum ativo foi pesquisado
+const DEFAULT_ASSET: CryptoAsset = {
+  marketType: "spot",
+  symbol: "BTC",
+  name: "Bitcoin",
+  price: 0,
+  change24h: 0,
+  potentialMove: 0,
+  signal: "Aguardar",
+  confidenceScore: 50,
+  signalReason: "Aguardando análise",
+  signalJustification: { headline: "", probability: 50, confidenceLevel: "Média", indicators: [], riskNote: "", atrNote: "" },
+  riskLevel: "Médio",
+  volume24h: 0,
+  marketCap: 0,
+  sparklineData: [],
+  indicators: [],
+  patterns: [],
+  supports: [],
+  resistances: [],
+  rsi: 50,
+  macdSignal: "Neutro",
+  adx: 25,
+  bollingerPosition: "Médio",
+  obv: "Estável",
+  timeframeConsensus: { weekly: "Aguardar", daily: "Aguardar", h4: "Aguardar", h1: "Aguardar" },
+  marketScenario: { trend: "Lateral", situation: "Consolidação", description: "Aguardando dados" },
+  marketStructure: { topsBottoms: "", bos: "", choch: "" },
+  setup: { name: "Nenhum", status: "Aguardando", description: "" },
+  entryConditions: { whenToEnter: "", whenNotToEnter: "" },
+  tradeStrategy: { entry: "", stopLoss: 0, stopLossReason: "", takeProfit: 0, takeProfitReason: "", riskLevel: "Médio", riskReward: "" },
+  traps: [],
+  decisionFilter: { action: "Esperar", reasons: [] },
+  manipulationDetection: { manipulationDetected: false, type: "Nenhuma", signal: "Aguardar", probability: 0, justification: "", score: 0 },
+  preMovimento: { ativo: false, score: 0, direcaoProvavel: "LONG", intensidade: "BAIXA", status: "", detalhes: [] },
+  confirmedMovement: { ativo: false, score: 0, direcao: "LONG", forca: "FRACO", status: "", detalhes: [] },
+  scanClassification: "IGNORAR",
+  finalConclusion: "",
+  stepByStep: [],
+};
 
 type TabType = "decisao" | "imagem" | "chat" | "noticias";
 
@@ -80,9 +121,11 @@ function ScoreBar({ label, value, max, color }: { label: string; value: number; 
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function AIBrain({ asset }: AIBrainProps) {
+export function AIBrain({ asset: assetProp }: AIBrainProps) {
+  const asset = assetProp ?? DEFAULT_ASSET;
+  const isDefaultMode = !assetProp; // true quando nenhuma moeda foi pesquisada
   const [isOpen, setIsOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>("decisao");
+  const [activeTab, setActiveTab] = useState<TabType>(isDefaultMode ? "imagem" : "decisao");
   const [brainOutput, setBrainOutput] = useState<BrainOutput | null>(null);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -276,7 +319,11 @@ export function AIBrain({ asset }: AIBrainProps) {
             <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#e6edf3" }}>
               Cérebro IA <span style={{ fontSize: "10px", background: "#1f6feb20", color: "#4a90e2", padding: "1px 6px", borderRadius: "4px", marginLeft: "4px" }}>UNIFIED</span>
             </h3>
-            <p style={{ margin: 0, fontSize: "11px", color: "#6e7681" }}>Análise multi-camada · {asset.symbol}</p>
+            <p style={{ margin: 0, fontSize: "11px", color: "#6e7681" }}>
+              {isDefaultMode
+                ? "Modo Imagem · Envie um print para analisar"
+                : `Análise multi-camada · ${asset.symbol}`}
+            </p>
           </div>
           <div style={{ marginLeft: "auto", display: "flex", gap: "8px", alignItems: "center" }}>
             <button

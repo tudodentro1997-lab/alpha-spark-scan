@@ -23,8 +23,6 @@ const Index = () => {
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [aiStats, setAiStats] = useState(getAIStats());
-  // Tracks the last asset analyzed — AIBrain FAB always visible when set
-  const [lastAsset, setLastAsset] = useState<CryptoAsset | null>(null);
 
   // Updates AI stats when active
   const updateAiStats = useCallback(() => {
@@ -38,8 +36,6 @@ const Index = () => {
     try {
       const results = await scanMarket();
       setScanResults(results);
-      // Usa o primeiro resultado como contexto do AIBrain
-      if (results.length > 0) setLastAsset(results[0]);
       toast.success(`${results.length} oportunidades encontradas!`);
     } catch (err) {
       console.error(err);
@@ -79,7 +75,6 @@ const Index = () => {
         <div className="max-w-6xl mx-auto px-4 py-8">
           <CoinDetailView asset={selectedAsset} onBack={() => setSelectedAsset(null)} />
         </div>
-        {/* AIBrain sempre visível */}
         <AIBrain asset={selectedAsset} />
       </div>
     );
@@ -92,7 +87,6 @@ const Index = () => {
         <div className="max-w-6xl mx-auto px-4 py-8">
           <CoinDetailView asset={searchResult} onBack={() => setSearchResult(null)} />
         </div>
-        {/* AIBrain sempre visível */}
         <AIBrain asset={searchResult} />
       </div>
     );
@@ -285,8 +279,8 @@ const Index = () => {
           </TabsContent>
         </Tabs>
       </main>
-      {/* AIBrain FAB — sempre visível quando há um ativo analisado */}
-      {lastAsset && <AIBrain asset={lastAsset} />}
+      {/* AIBrain FAB — SEMPRE visível, mesmo sem ativo selecionado */}
+      <AIBrain asset={scanResults?.[0] ?? undefined} />
     </div>
   );
 };

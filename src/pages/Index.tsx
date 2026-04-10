@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { ICOScanner } from "@/components/ICOScanner";
 import { NewsMonitor } from "@/components/NewsMonitor";
+import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 
 const Index = () => {
   const [isScanning, setIsScanning] = useState(false);
@@ -131,9 +132,10 @@ const Index = () => {
 
       <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
         <Tabs defaultValue="market" className="space-y-8 w-full">
-            <TabsList className="bg-card border border-border/50 grid w-full grid-cols-3 max-w-[600px]">
+          <TabsList className="bg-card border border-border/50 grid w-full grid-cols-4 max-w-[780px]">
             <TabsTrigger value="market" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Mercado Ativo</TabsTrigger>
-            <TabsTrigger value="ico" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><ShieldCheck size={14}/> Análise de ICOs</TabsTrigger>
+            <TabsTrigger value="fundamental" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><TrendingUp size={14}/>Análise de Mercado</TabsTrigger>
+            <TabsTrigger value="ico" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><ShieldCheck size={14}/> Análise de ICO</TabsTrigger>
             <TabsTrigger value="news" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground flex gap-2"><Newspaper size={14}/> Notícias</TabsTrigger>
           </TabsList>
 
@@ -268,6 +270,10 @@ const Index = () => {
             </p>
           </div>
         )}
+          </TabsContent>
+
+          <TabsContent value="fundamental" className="mt-0 border-0 p-0">
+            <FundamentalAnalysis />
           </TabsContent>
 
           <TabsContent value="ico" className="mt-0 border-0 p-0">

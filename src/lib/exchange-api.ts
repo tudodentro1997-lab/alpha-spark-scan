@@ -45,7 +45,7 @@ async function fetchSafe(url: string, useProxy: boolean = false, retryCount: num
       return fetchSafe(url, useProxy, retryCount + 1);
     }
     
-    if (!useProxy) {
+    if (!useProxy && retryCount === 0) {
       console.warn(`[CORS/Fail] Fallback triggered via Proxy for: ${url.substring(0, 50)}...`);
       return fetchSafe(url, true, 0);
     }

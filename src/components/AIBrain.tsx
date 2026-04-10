@@ -499,11 +499,11 @@ export function AIBrain({ asset }: AIBrainProps) {
               <div style={{ marginBottom: "12px", padding: "12px", background: "#26a69a10", borderRadius: "8px", border: "1px solid #26a69a30" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <span style={{ fontSize: "11px", fontWeight: 600, color: "#26a69a" }}>
-                    ⚡ Pipeline 100% Local — Zero API externa
+                    ⚡ Pipeline 100% Local — Zero dependências externas
                   </span>
                 </div>
                 <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#8b949e" }}>
-                  Canvas API → OCR (tesseract.js) → Heurísticas visuais → Score
+                  Canvas API → Análise de pixels → Heurísticas visuais → Score unificado
                 </p>
               </div>
 

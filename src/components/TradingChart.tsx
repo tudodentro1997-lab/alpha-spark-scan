@@ -113,6 +113,11 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   // Fetch data from hook
   const chartData = useTradingChart(symbol, interval, market);
 
+  // Track whether we've done the initial full load (to avoid fitContent on every WS update)
+  const isFirstLoad = useRef(true);
+  // Track last candle time to differentiate full reload vs incremental update
+  const lastLoadedInterval = useRef<string>("");
+
   // ── Create charts on mount ───────────────────────────────────────────────
 
   const sharedTimeScaleOptions = {
@@ -303,7 +308,7 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   // ── Update data when chartData changes ──────────────────────────────────
 
   useEffect(() => {
-    if (!candleSeriesRef.current || chartData.isLoading) return;
+    if (!candleSeriesRef.current || chartData.isLoading || chartData.candles.length === 0) return;
 
     const toCandle = (c: OHLCBar): CandlestickData => ({
       time: c.time as any,
@@ -315,37 +320,79 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
 
     const toLine = (p: IndicatorPoint): LineData => ({ time: p.time as any, value: p.value });
 
-    // Candles
-    candleSeriesRef.current.setData(chartData.candles.map(toCandle));
+    // Detect if this is a full reload (interval changed or first load)
+    const isFullReload = isFirstLoad.current || lastLoadedInterval.current !== interval;
 
-    // EMAs
-    ema14Ref.current?.setData(chartData.ema14.map(toLine));
-    ema24Ref.current?.setData(chartData.ema24.map(toLine));
-    ema100Ref.current?.setData(chartData.ema100.map(toLine));
-    ema200Ref.current?.setData(chartData.ema200.map(toLine));
+    if (isFullReload) {
+      // ── Full reload: setData all series + fitContent ──
+      candleSeriesRef.current.setData(chartData.candles.map(toCandle));
+      ema14Ref.current?.setData(chartData.ema14.map(toLine));
+      ema24Ref.current?.setData(chartData.ema24.map(toLine));
+      ema100Ref.current?.setData(chartData.ema100.map(toLine));
+      ema200Ref.current?.setData(chartData.ema200.map(toLine));
+      volSeriesRef.current?.setData(
+        chartData.volume.map((v) => ({ time: v.time as any, value: v.value, color: v.color }))
+      );
+      rsiSeriesRef.current?.setData(chartData.rsiSeries.map(toLine));
+      macdHistRef.current?.setData(
+        chartData.macdHistogram.map((p) => ({
+          time: p.time as any,
+          value: p.value,
+          color: p.value >= 0 ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
+        }))
+      );
+      macdLineRef.current?.setData(chartData.macdLine.map(toLine));
+      macdSigRef.current?.setData(chartData.macdSignal.map(toLine));
 
-    // Volume
-    volSeriesRef.current?.setData(
-      chartData.volume.map((v) => ({ time: v.time as any, value: v.value, color: v.color }))
-    );
+      // Only fitContent on full reload — never on WS updates
+      mainChartRef.current?.timeScale().fitContent();
 
-    // RSI
-    rsiSeriesRef.current?.setData(chartData.rsiSeries.map(toLine));
+      isFirstLoad.current = false;
+      lastLoadedInterval.current = interval;
+    } else {
+      // ── Incremental WS update: only update the LAST bar on each series ──
+      // This does NOT reset the viewport/scroll position
+      const lastCandle = chartData.candles[chartData.candles.length - 1];
+      if (lastCandle) {
+        candleSeriesRef.current.update(toCandle(lastCandle));
+      }
 
-    // MACD
-    macdHistRef.current?.setData(
-      chartData.macdHistogram.map((p) => ({
-        time: p.time as any,
-        value: p.value,
-        color: p.value >= 0 ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
-      }))
-    );
-    macdLineRef.current?.setData(chartData.macdLine.map(toLine));
-    macdSigRef.current?.setData(chartData.macdSignal.map(toLine));
+      const lastVol = chartData.volume[chartData.volume.length - 1];
+      if (lastVol) {
+        volSeriesRef.current?.update({ time: lastVol.time as any, value: lastVol.value, color: lastVol.color });
+      }
 
-    // Fit on first load
-    mainChartRef.current?.timeScale().fitContent();
-  }, [chartData]);
+      const lastEma14 = chartData.ema14[chartData.ema14.length - 1];
+      if (lastEma14) ema14Ref.current?.update(toLine(lastEma14));
+
+      const lastEma24 = chartData.ema24[chartData.ema24.length - 1];
+      if (lastEma24) ema24Ref.current?.update(toLine(lastEma24));
+
+      const lastEma100 = chartData.ema100[chartData.ema100.length - 1];
+      if (lastEma100) ema100Ref.current?.update(toLine(lastEma100));
+
+      const lastEma200 = chartData.ema200[chartData.ema200.length - 1];
+      if (lastEma200) ema200Ref.current?.update(toLine(lastEma200));
+
+      const lastRsi = chartData.rsiSeries[chartData.rsiSeries.length - 1];
+      if (lastRsi) rsiSeriesRef.current?.update(toLine(lastRsi));
+
+      const lastMacdLine = chartData.macdLine[chartData.macdLine.length - 1];
+      if (lastMacdLine) macdLineRef.current?.update(toLine(lastMacdLine));
+
+      const lastMacdSig = chartData.macdSignal[chartData.macdSignal.length - 1];
+      if (lastMacdSig) macdSigRef.current?.update(toLine(lastMacdSig));
+
+      const lastHist = chartData.macdHistogram[chartData.macdHistogram.length - 1];
+      if (lastHist) {
+        macdHistRef.current?.update({
+          time: lastHist.time as any,
+          value: lastHist.value,
+          color: lastHist.value >= 0 ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
+        });
+      }
+    }
+  }, [chartData, interval]);
 
   // ── Toggle EMA visibility ────────────────────────────────────────────────
 
@@ -364,6 +411,11 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   useEffect(() => {
     ema200Ref.current?.applyOptions({ visible: showEMA200 });
   }, [showEMA200]);
+
+  // ── Reset first-load flag on interval change (triggers full reload + fitContent) ──
+  useEffect(() => {
+    isFirstLoad.current = true;
+  }, [interval]);
 
   // ── Drawing tools helpers ────────────────────────────────────────────────
 

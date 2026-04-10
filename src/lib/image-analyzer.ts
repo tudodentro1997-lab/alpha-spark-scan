@@ -115,9 +115,10 @@ function canvasToBase64(canvas: HTMLCanvasElement): string {
 async function extractTextOCR(imageBase64: string): Promise<{ rawText: string; keywords: string[] }> {
   try {
     // Importação dinâmica — compatível com tesseract.js v4 e v5
-    const tesseractModule = await import("tesseract.js");
-    // Tesseract.js pode exportar como default ou named
-    const recognize = tesseractModule.recognize ?? tesseractModule.default?.recognize;
+    const tesseractModule: any = await import("tesseract.js");
+    // Tesseract.js pode exportar como default ou named (v4 vs v5)
+    const recognize: Function | undefined =
+      tesseractModule.recognize ?? tesseractModule.default?.recognize;
 
     if (typeof recognize !== "function") {
       console.warn("tesseract.js: função recognize não encontrada");

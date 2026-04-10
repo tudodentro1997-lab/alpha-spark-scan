@@ -3,10 +3,9 @@ import type { CryptoAsset } from "@/lib/crypto-data";
 import type { NewsItem } from "@/lib/news-api";
 import { fetchAllNews } from "@/lib/news-api";
 import { runBrain, type BrainOutput, type BrainInput, type ImageReading, type BTCContext } from "@/lib/trading-brain";
-import { formatCurrency } from "@/lib/crypto-data";
-import { Brain, Zap, TrendingUp, TrendingDown, Minus, RefreshCw,
-  Camera, MessageSquareText, X, Send, Bot, User, AlertTriangle,
-  CheckCircle2, Clock, Shield, BarChart3, Newspaper, Upload, Loader2,
+import { Brain, TrendingUp, TrendingDown, RefreshCw,
+  X, Send, User, AlertTriangle,
+  CheckCircle2, Clock, Shield, Newspaper, Upload, Loader2,
 } from "lucide-react";
 import { simulateAIResponse } from "@/lib/ai-mock";
 import { analyzeImageLocally, analyzeImageByText, analysisResultToImageReading } from "@/lib/image-analyzer";
@@ -496,14 +495,12 @@ export function AIBrain({ asset }: AIBrainProps) {
                 {isProcessingImage ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Processando...</> : <><Brain size={16} /> Analisar com Cérebro IA</>}
               </button>
 
-              {/* Gemini API Key config */}
-              <div style={{ marginBottom: "12px", padding: "12px", background: geminiKey ? "#26a69a10" : "#ef535010", borderRadius: "8px", border: `1px solid ${geminiKey ? "#26a69a30" : "#ef535030"}` }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#26a69a" }}>
-                      ⚡ Pipeline 100% Local — Zero API externa
-                    </span>
-                  </div>
+              {/* Local Pipeline Info */}
+              <div style={{ marginBottom: "12px", padding: "12px", background: "#26a69a10", borderRadius: "8px", border: "1px solid #26a69a30" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#26a69a" }}>
+                    ⚡ Pipeline 100% Local — Zero API externa
+                  </span>
                 </div>
                 <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#8b949e" }}>
                   Canvas API → OCR (tesseract.js) → Heurísticas visuais → Score

@@ -10,14 +10,18 @@ import type { ImageReading } from "./trading-brain";
 
 const BEARISH_KEYWORDS = [
   "guerra", "ban", "crash", "crise", "queda", "baixa", "bearish",
-  "fear", "drop", "decline", "ban", "hack", "collapse", "liquidation",
-  "regulação", "multa", "fraude", "scam", "golpe",
+  "fear", "drop", "decline", "hack", "collapse", "liquidation",
+  "regulação", "multa", "fraude", "scam", "golpe", "short",
+  "venda", "pressão vendedora", "distribuição", "topos", "resistência forte",
+  "divergência bearish", "death cross", "downtrend", "fundo descendente",
 ];
 
 const BULLISH_KEYWORDS = [
   "etf", "aprovação", "alta", "rompimento", "bullish", "rally", "pump",
   "institutional", "adoção", "parceria", "halving", "launch", "buy",
-  "accumulate", "breakout", "ath", "record", "surge",
+  "accumulate", "breakout", "ath", "record", "surge", "long",
+  "compra", "volume crescente", "acumulação", "suporte forte", "golden cross",
+  "uptrend", "fundo ascendente", "topo ascendente", "momentum bullish",
 ];
 
 const HIGH_IMPACT_KEYWORDS = [
@@ -40,6 +44,15 @@ export interface AnalysisResult {
   ocrText: string;
   keywords: string[];
   contextoGeral: string;
+  // Campos enriquecidos extraídos do texto
+  rsi?: number;
+  macd?: string;
+  ema?: string;
+  suporte?: number | null;
+  resistencia?: number | null;
+  timeframe?: string;
+  pattern?: string;
+  symbol?: string;
 }
 
 // ─── 1. Carrega imagem de base64 ─────────────────────────────────────────────
@@ -205,7 +218,238 @@ function extractKeywords(text: string): string[] {
   return found;
 }
 
-// ─── 6. Função principal ─────────────────────────────────────────────────────
+// ─── 6. Extração rica de indicadores do texto ────────────────────────────────
+
+export interface RichTextExtraction {
+  symbol: string | null;
+  timeframe: string | null;
+  rsi: number | null;
+  macdSignal: "Altista" | "Baixista" | "Neutro";
+  trend: "Alta" | "Baixa" | "Lateral";
+  forca: "Forte" | "Moderada" | "Fraca";
+  volume: "Crescente" | "Decrescente" | "Neutro";
+  rompimento: "Alta" | "Baixa" | "Rejeição" | "Indefinido";
+  suporte: number | null;
+  resistencia: number | null;
+  pattern: string | null;
+  emaStatus: "Alinhada Alta" | "Alinhada Baixa" | "Cruzando" | "Desalinhada";
+  bollingerPos: "Topo" | "Fundo" | "Meio" | "Indefinido";
+  obv: "Crescente" | "Decrescente" | "Estável";
+  setupName: string;
+  keywords: string[];
+  confidence: number; // 0–100
+  contextoGeral: string;
+}
+
+export function extractRichFromText(description: string): RichTextExtraction {
+  const desc = description.toLowerCase();
+
+  // ── Símbolo / moeda ──────────────────────────────────────────────────────
+  const symbolMatch = description.match(/\b(BTC|ETH|SOL|BNB|XRP|ADA|AVAX|DOGE|MATIC|POL|DOT|LINK|UNI|AAVE|SUI|APT|OP|ARB|INJ|TIA|SEI|PEPE|WIF|BONK|NOT|TON|LTC|BCH|ATOM|NEAR|ALGO)\b/i);
+  const symbol = symbolMatch ? symbolMatch[1].toUpperCase() : null;
+
+  // ── Timeframe ────────────────────────────────────────────────────────────
+  const tfMatch = description.match(/\b(1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|diário|daily|semanal|weekly|mensal|monthly)\b/i);
+  const timeframe = tfMatch ? tfMatch[1] : null;
+
+  // ── RSI ──────────────────────────────────────────────────────────────────
+  let rsi: number | null = null;
+  const rsiMatch = description.match(/rsi\s*[:\s=]?\s*(\d{1,3}(?:[.,]\d{1,2})?)/i);
+  if (rsiMatch) {
+    rsi = parseFloat(rsiMatch[1].replace(",", "."));
+  } else if (desc.includes("sobrecompra") || desc.includes("overbought")) {
+    rsi = 72;
+  } else if (desc.includes("sobrevenda") || desc.includes("oversold")) {
+    rsi = 28;
+  } else if (desc.includes("rsi alto") || desc.includes("rsi forte")) {
+    rsi = 65;
+  } else if (desc.includes("rsi baixo") || desc.includes("rsi fraco")) {
+    rsi = 38;
+  } else if (desc.includes("rsi neutro") || desc.includes("rsi 50")) {
+    rsi = 50;
+  }
+
+  // ── MACD ─────────────────────────────────────────────────────────────────
+  let macdSignal: "Altista" | "Baixista" | "Neutro" = "Neutro";
+  if (desc.includes("macd altista") || desc.includes("macd bullish") || desc.includes("macd cruzando alta") || desc.includes("golden cross") || desc.includes("macd positivo") || desc.includes("macd acima")) {
+    macdSignal = "Altista";
+  } else if (desc.includes("macd baixista") || desc.includes("macd bearish") || desc.includes("macd cruzando baixa") || desc.includes("death cross") || desc.includes("macd negativo") || desc.includes("macd abaixo")) {
+    macdSignal = "Baixista";
+  } else if (desc.includes("macd")) {
+    // genérico — tenta inferir pela tendência
+    macdSignal = desc.includes("alta") || desc.includes("bullish") ? "Altista" : desc.includes("baixa") ? "Baixista" : "Neutro";
+  }
+
+  // ── Tendência ────────────────────────────────────────────────────────────
+  let trend: "Alta" | "Baixa" | "Lateral" = "Lateral";
+  const bullCount = BULLISH_KEYWORDS.filter(k => desc.includes(k)).length;
+  const bearCount = BEARISH_KEYWORDS.filter(k => desc.includes(k)).length;
+
+  if (desc.includes("tendência de alta") || desc.includes("uptrend") || desc.includes("topo ascendente") || desc.includes("fundo ascendente")) {
+    trend = "Alta";
+  } else if (desc.includes("tendência de baixa") || desc.includes("downtrend") || desc.includes("topo descendente") || desc.includes("fundo descendente")) {
+    trend = "Baixa";
+  } else if (desc.includes("lateral") || desc.includes("range") || desc.includes("consolidação") || desc.includes("acumulação lateral")) {
+    trend = "Lateral";
+  } else if (bullCount > bearCount + 1) {
+    trend = "Alta";
+  } else if (bearCount > bullCount + 1) {
+    trend = "Baixa";
+  }
+
+  // ── Força ────────────────────────────────────────────────────────────────
+  let forca: "Forte" | "Moderada" | "Fraca" = "Moderada";
+  if (desc.includes("forte") || desc.includes("explosivo") || desc.includes("alto volume") || desc.includes("grande volume") || desc.includes("impulso forte")) {
+    forca = "Forte";
+  } else if (desc.includes("fraco") || desc.includes("devagar") || desc.includes("sem força") || desc.includes("volume baixo") || desc.includes("sem volume")) {
+    forca = "Fraca";
+  }
+
+  // ── Volume ───────────────────────────────────────────────────────────────
+  let volume: "Crescente" | "Decrescente" | "Neutro" = "Neutro";
+  if (desc.includes("volume crescente") || desc.includes("volume alto") || desc.includes("volume aumentando") || desc.includes("obv crescente") || desc.includes("high volume")) {
+    volume = "Crescente";
+  } else if (desc.includes("volume baixo") || desc.includes("sem volume") || desc.includes("volume caindo") || desc.includes("volume decrescente") || desc.includes("low volume")) {
+    volume = "Decrescente";
+  }
+
+  // ── OBV ──────────────────────────────────────────────────────────────────
+  let obv: "Crescente" | "Decrescente" | "Estável" = "Estável";
+  if (desc.includes("obv crescente") || desc.includes("obv subindo") || desc.includes("volume confirmando")) {
+    obv = "Crescente";
+  } else if (desc.includes("obv decrescente") || desc.includes("obv caindo") || desc.includes("divergência de volume")) {
+    obv = "Decrescente";
+  } else {
+    obv = volume === "Crescente" ? "Crescente" : volume === "Decrescente" ? "Decrescente" : "Estável";
+  }
+
+  // ── Rompimento ───────────────────────────────────────────────────────────
+  let rompimento: "Alta" | "Baixa" | "Rejeição" | "Indefinido" = "Indefinido";
+  if (desc.includes("rompimento de alta") || desc.includes("breakout de alta") || desc.includes("rompeu resistência") || desc.includes("rompeu para cima")) {
+    rompimento = "Alta";
+  } else if (desc.includes("rompimento de baixa") || desc.includes("breakdown") || desc.includes("rompeu suporte") || desc.includes("rompeu para baixo")) {
+    rompimento = "Baixa";
+  } else if (desc.includes("rejeição") || desc.includes("pavio") || desc.includes("fakeout") || desc.includes("falso rompimento")) {
+    rompimento = "Rejeição";
+  } else if (desc.includes("rompimento") || desc.includes("breakout")) {
+    rompimento = trend === "Alta" ? "Alta" : trend === "Baixa" ? "Baixa" : "Indefinido";
+  }
+
+  // ── Suporte e Resistência ──────────────────────────────────────────────
+  let suporte: number | null = null;
+  let resistencia: number | null = null;
+
+  const supMatch = description.match(/suporte\s*(?:em|:)?\s*\$?\s*([\d,.]+)/i);
+  if (supMatch) suporte = parseFloat(supMatch[1].replace(/,/g, "").replace(".", "."));
+
+  const resMatch = description.match(/resist[eê]ncia\s*(?:em|:)?\s*\$?\s*([\d,.]+)/i);
+  if (resMatch) resistencia = parseFloat(resMatch[1].replace(/,/g, "").replace(".", "."));
+
+  // ── Padrões de candlestick / formações ──────────────────────────────────
+  let pattern: string | null = null;
+  const patterns = [
+    { key: "engolfo", name: "Engolfo" },
+    { key: "martelo", name: "Martelo / Hammer" },
+    { key: "shooting star", name: "Shooting Star" },
+    { key: "doji", name: "Doji" },
+    { key: "pin bar", name: "Pin Bar" },
+    { key: "inside bar", name: "Inside Bar" },
+    { key: "double top", name: "Double Top" },
+    { key: "double bottom", name: "Double Bottom" },
+    { key: "head and shoulder", name: "Head & Shoulders" },
+    { key: "triângulo", name: "Triângulo" },
+    { key: "cunha", name: "Cunha" },
+    { key: "bull flag", name: "Bull Flag" },
+    { key: "bear flag", name: "Bear Flag" },
+    { key: "canal de alta", name: "Canal de Alta" },
+    { key: "canal de baixa", name: "Canal de Baixa" },
+    { key: "fvg", name: "Fair Value Gap (FVG)" },
+    { key: "order block", name: "Order Block" },
+    { key: "liquidity sweep", name: "Liquidity Sweep" },
+    { key: "bos", name: "Break of Structure (BOS)" },
+    { key: "choch", name: "Change of Character (CHoCH)" },
+    { key: "fibonacci", name: "Retração Fibonacci" },
+    { key: "vwap", name: "VWAP" },
+  ];
+  for (const p of patterns) {
+    if (desc.includes(p.key)) { pattern = p.name; break; }
+  }
+
+  // ── EMAs ─────────────────────────────────────────────────────────────────
+  let emaStatus: "Alinhada Alta" | "Alinhada Baixa" | "Cruzando" | "Desalinhada" = "Desalinhada";
+  if (desc.includes("ema alinhada") || desc.includes("emas alinhadas") || (desc.includes("ema") && trend === "Alta")) {
+    emaStatus = "Alinhada Alta";
+  } else if (desc.includes("ema baixista") || (desc.includes("ema") && trend === "Baixa")) {
+    emaStatus = "Alinhada Baixa";
+  } else if (desc.includes("cruzamento de ema") || desc.includes("golden cross") || desc.includes("death cross")) {
+    emaStatus = "Cruzando";
+  }
+
+  // ── Bollinger ────────────────────────────────────────────────────────────
+  let bollingerPos: "Topo" | "Fundo" | "Meio" | "Indefinido" = "Indefinido";
+  if (desc.includes("banda superior") || desc.includes("bollinger topo") || desc.includes("topo da banda")) {
+    bollingerPos = "Topo";
+  } else if (desc.includes("banda inferior") || desc.includes("bollinger fundo") || desc.includes("fundo da banda")) {
+    bollingerPos = "Fundo";
+  } else if (desc.includes("banda do meio") || desc.includes("bollinger neutro")) {
+    bollingerPos = "Meio";
+  }
+
+  // ── Setup ────────────────────────────────────────────────────────────────
+  let setupName = "Análise por Imagem";
+  if (pattern) setupName = pattern;
+  else if (rompimento !== "Indefinido") setupName = `Rompimento de ${rompimento}`;
+  else if (trend !== "Lateral") setupName = `Tendência de ${trend}`;
+
+  // ── Keywords ──────────────────────────────────────────────────────────────
+  const keywords = extractKeywords(description);
+
+  // ── Confiança baseada na riqueza do texto ──────────────────────────────
+  let confidence = 40; // base
+  if (symbol) confidence += 10;
+  if (rsi !== null) confidence += 10;
+  if (macdSignal !== "Neutro") confidence += 8;
+  if (pattern) confidence += 7;
+  if (suporte || resistencia) confidence += 5;
+  if (volume !== "Neutro") confidence += 5;
+  if (rompimento !== "Indefinido") confidence += 5;
+  if (timeframe) confidence += 5;
+  if (keywords.length > 2) confidence += 5;
+  confidence = Math.min(90, confidence);
+
+  // ── Contexto geral ───────────────────────────────────────────────────────
+  const ctxParts: string[] = [];
+  if (symbol) ctxParts.push(`Ativo: ${symbol}`);
+  if (timeframe) ctxParts.push(`Timeframe: ${timeframe}`);
+  ctxParts.push(`Tendência: ${trend} (${forca})`);
+  if (rsi) ctxParts.push(`RSI: ${rsi}`);
+  if (macdSignal !== "Neutro") ctxParts.push(`MACD: ${macdSignal}`);
+  if (rompimento !== "Indefinido") ctxParts.push(`Rompimento: ${rompimento}`);
+  if (pattern) ctxParts.push(`Padrão: ${pattern}`);
+
+  return {
+    symbol,
+    timeframe,
+    rsi,
+    macdSignal,
+    trend,
+    forca,
+    volume,
+    rompimento,
+    suporte,
+    resistencia,
+    pattern,
+    emaStatus,
+    bollingerPos,
+    obv,
+    setupName,
+    keywords,
+    confidence,
+    contextoGeral: ctxParts.join(" | ") || description.substring(0, 120),
+  };
+}
+
+// ─── 7. Função principal ─────────────────────────────────────────────────────
 
 export async function analyzeImageLocally(
   imageBase64: string,
@@ -252,7 +496,7 @@ export async function analyzeImageLocally(
   };
 }
 
-// ─── 7. Converter AnalysisResult → ImageReading ──────────────────────────────
+// ─── 8. Converter AnalysisResult → ImageReading ──────────────────────────────
 
 export function analysisResultToImageReading(result: AnalysisResult): ImageReading {
   return {
@@ -261,8 +505,8 @@ export function analysisResultToImageReading(result: AnalysisResult): ImageReadi
       result.score >= 8 ? "Forte"
       : result.score >= 5 ? "Moderada"
       : "Fraca",
-    suporte: null,
-    resistencia: null,
+    suporte: result.suporte ?? null,
+    resistencia: result.resistencia ?? null,
     rompimento: result.breakout
       ? (result.trend === "bullish" ? "Alta" : "Baixa")
       : "Indefinido",
@@ -276,35 +520,24 @@ export function analysisResultToImageReading(result: AnalysisResult): ImageReadi
   };
 }
 
-// ─── 8. Análise somente por texto ────────────────────────────────────────────
+// ─── 9. Análise por texto → ImageReading completo ────────────────────────────
 
 export function analyzeImageByText(description: string): ImageReading {
-  const desc = description.toLowerCase();
-  const sentiment = analyzeSentimentByText(description);
-  const keywords = extractKeywords(description);
+  const rich = extractRichFromText(description);
 
   return {
-    tendencia:
-      desc.includes("alta") || desc.includes("subindo") || desc.includes("bullish") ? "Alta"
-      : desc.includes("baixa") || desc.includes("caindo") || desc.includes("bearish") ? "Baixa"
-      : "Lateral",
-    forca:
-      desc.includes("forte") || desc.includes("explosivo") || desc.includes("grande volume") ? "Forte"
-      : desc.includes("fraco") || desc.includes("devagar") ? "Fraca"
-      : "Moderada",
-    suporte: null,
-    resistencia: null,
-    rompimento:
-      desc.includes("rompimento de alta") ? "Alta"
-      : desc.includes("rompimento de baixa") ? "Baixa"
-      : desc.includes("rejeição") || desc.includes("pavio") ? "Rejeição"
-      : "Indefinido",
-    volumeCarater:
-      desc.includes("volume crescente") || desc.includes("volume alto") ? "Crescente"
-      : desc.includes("volume baixo") || desc.includes("sem volume") ? "Decrescente"
-      : "Neutro",
-    contextoGeral: description || "Descrição textual do usuário",
+    tendencia: rich.trend,
+    forca: rich.forca,
+    suporte: rich.suporte,
+    resistencia: rich.resistencia,
+    rompimento: rich.rompimento,
+    volumeCarater: rich.volume,
+    contextoGeral: rich.contextoGeral,
     source: "text",
-    confiancaLeitura: keywords.length > 2 ? 65 : 50,
+    confiancaLeitura: rich.confidence,
   };
 }
+
+// ─── 10. Extrai dados ricos para uso no Brain completo ───────────────────────
+
+export { extractRichFromText as extractRichImageData };

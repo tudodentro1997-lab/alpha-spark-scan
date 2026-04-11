@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
 import { scanMarket, searchAndAnalyze } from "@/lib/binance-api";
 import { getAIStats } from "@/lib/ai-learning";

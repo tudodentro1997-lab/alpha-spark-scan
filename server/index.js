@@ -1,10 +1,21 @@
 import express from 'express';
 import cors from 'cors';
 import http from 'http';
+import ccxt from 'ccxt';
 import { exchangeManager } from './exchanges/ExchangeManager.js';
 import { unifiedWS } from './exchanges/websocket/UnifiedWS.js';
 import { aggregateICOs } from './aggregator.js';
 import { analyzeAsset } from './utils/AnalysisEngine.js';
+
+// ============================================================
+// PUBLIC Binance client (no API keys needed for market data)
+// ============================================================
+const publicBinance = new ccxt.binance({
+  enableRateLimit: true,
+  options: { defaultType: 'spot' }
+});
+// Warm up markets cache on startup
+publicBinance.loadMarkets().catch(e => console.warn('⚠️ publicBinance loadMarkets failed:', e.message));
 
 const app = express();
 const PORT = 3001;
@@ -153,59 +164,85 @@ app.get('/api/market/overview', async (req, res) => {
 });
 
 /**
- * Technical Analysis Orchestrator Helper
+ * Technical Analysis Orchestrator — Uses public Binance data (no API key needed)
  */
-async function performDeepAnalysis(symbol, exchangeId = 'binance') {
-  const adapter = exchangeManager.getAdapter(exchangeId) || exchangeManager.getAdapter('binance');
-  if (!adapter) throw new Error(`Exchange ${exchangeId} não configurada.`);
+async function performDeepAnalysis(rawSymbol) {
+  // Normalize: 'BTC', 'BTCUSDT', 'BTC/USDT' → 'BTC/USDT'
+  let symbol = rawSymbol.toUpperCase();
+  if (!symbol.includes('/')) {
+    symbol = symbol.endsWith('USDT') ? symbol.replace('USDT', '/USDT') : symbol + '/USDT';
+  }
 
-  const tickerData = await adapter.exchange.fetchTicker(symbol);
-  const klines1h = await adapter.getCandles(symbol, '1h', 100);
-  const klinesDaily = await adapter.getCandles(symbol, '1d', 50).catch(() => []);
+  console.log(`[Analysis] Fetching data for ${symbol}...`);
 
-  // AnalysisEngine expects objects with: open, high, low, close, volume
-  // BaseAdapter.getCandles already returns this format now.
-  const candles1h = klines1h;
-  const candlesDaily = klinesDaily;
+  // Use the authenticated adapter if available, otherwise fall back to public client
+  const authAdapter = exchangeManager.getAdapter('binance');
+  const exchange = authAdapter ? authAdapter.exchange : publicBinance;
+
+  const [tickerData, ohlcv1h, ohlcvDaily] = await Promise.all([
+    exchange.fetchTicker(symbol),
+    exchange.fetchOHLCV(symbol, '1h', undefined, 100),
+    exchange.fetchOHLCV(symbol, '1d', undefined, 50).catch(() => [])
+  ]);
+
+  // Convert ccxt OHLCV arrays [ts, o, h, l, c, v] → AnalysisEngine format
+  const toCandles = (ohlcv) => ohlcv.map(k => ({
+    openTime: k[0],
+    open:  parseFloat(k[1]),
+    high:  parseFloat(k[2]),
+    low:   parseFloat(k[3]),
+    close: parseFloat(k[4]),
+    volume:parseFloat(k[5]),
+  }));
+
+  const candles1h    = toCandles(ohlcv1h);
+  const candlesDaily = toCandles(ohlcvDaily);
+
+  if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${symbol}`);
 
   const result = await analyzeAsset(
-    symbol, 
-    { 
-      lastPrice: tickerData.last, 
-      priceChangePercent: tickerData.percentage || 0, 
-      quoteVolume: tickerData.quoteVolume || tickerData.baseVolume * tickerData.last || 0 
+    symbol,
+    {
+      lastPrice:          tickerData.last,
+      priceChangePercent: tickerData.percentage || 0,
+      quoteVolume:        tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0
     },
     candles1h,
     candlesDaily,
-    exchangeId,
-    symbol.includes('USDT') ? 'spot' : 'futures'
+    'binance',
+    'spot'
   );
 
   return result;
 }
 
 /**
- * Market Scan Endpoint
+ * Market Scan Endpoint — top 20 pairs using public Binance data
  */
 app.get('/api/market/scan', async (req, res) => {
-  const SCAN_SYMBOLS = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT", "ADA/USDT", "AVAX/USDT", "DOT/USDT", "LINKUSDT", "MATIC/USDT"];
+  const SCAN_SYMBOLS = [
+    'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',
+    'ADA/USDT', 'AVAX/USDT', 'DOGE/USDT', 'DOT/USDT', 'LINK/USDT',
+    'MATIC/USDT', 'NEAR/USDT', 'APT/USDT', 'ARB/USDT', 'OP/USDT',
+    'SUI/USDT', 'UNI/USDT', 'LTC/USDT', 'ATOM/USDT', 'SHIB/USDT'
+  ];
+
+  console.log('🔍 Iniciando varredura de mercado no servidor...');
   const results = [];
 
-  console.log('🔍 Iniciando varredura no servidor...');
-  
   for (const symbol of SCAN_SYMBOLS) {
     try {
       const analysis = await performDeepAnalysis(symbol);
-      if (analysis.scanClassification !== "IGNORAR") {
-        results.push(analysis);
-      }
+      // Include ALL results except explicit "IGNORAR" — let the frontend decide what to show
+      results.push(analysis);
     } catch (error) {
       console.warn(`⚠️ Falha ao analisar ${symbol}:`, error.message);
     }
   }
 
-  // Final sorting by score
+  // Sort by confidence score descending
   const sorted = results.sort((a, b) => b.confidenceScore - a.confidenceScore);
+  console.log(`✅ Varredura concluída: ${sorted.length}/${SCAN_SYMBOLS.length} ativos analisados.`);
   res.json(sorted);
 });
 

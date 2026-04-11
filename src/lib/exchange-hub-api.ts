@@ -86,7 +86,13 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
  */
 export async function fetchMarketScan() {
   try {
-    const response = await fetch(`${API_BASE_URL}/market/scan`);
+    // The scan analyses ~20 assets sequentially — give it 90 seconds
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 90_000);
+
+    const response = await fetch(`${API_BASE_URL}/market/scan`, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
     return await response.json();
   } catch (error) {
@@ -100,9 +106,22 @@ export async function fetchMarketScan() {
  */
 export async function fetchAssetAnalysis(symbol: string) {
   try {
-    const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await fetch(`${API_BASE_URL}/market/analyze/${formatted}`);
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+    // Normalize: 'BTC' or 'BTCUSDT' both become 'BTC-USDT' for the URL param
+    let normalized = symbol.trim().toUpperCase();
+    // If it already has slash, just replace it
+    if (normalized.includes('/')) {
+      normalized = normalized.replace('/', '-');
+    } else if (normalized.endsWith('USDT')) {
+      normalized = normalized.replace('USDT', '-USDT');
+    } else {
+      normalized = normalized + '-USDT';
+    }
+
+    const response = await fetch(`${API_BASE_URL}/market/analyze/${normalized}`);
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(errData.error || `HTTP Error: ${response.status}`);
+    }
     return await response.json();
   } catch (error) {
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);

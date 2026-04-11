@@ -832,10 +832,12 @@ export async function analyzeAsset(symbol, ticker24h, klines1h, klinesDaily, exc
 
   const potentialMove = Math.max(2, (atr / currentPrice) * 100 * 2);
 
+  // Display symbol: 'BTC/USDT' -> 'BTC' | 'BTC' stays 'BTC'
+  const displaySymbol = symbol.split('/')[0].replace('USDT', '').replace('USDC', '');
   return {
     marketType,
-    symbol: symbol.replace("USDT", ""),
-    name: symbol.replace("USDT", ""),
+    symbol: displaySymbol,
+    name: displaySymbol,
     price: currentPrice,
     change24h: ticker24h.priceChangePercent,
     potentialMove: Math.round(potentialMove * 10) / 10,

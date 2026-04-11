@@ -12,7 +12,7 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
 import { AuthModal, LoginWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
 import { LanguageSelector } from "@/components/LanguageSelector";
-import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut, Eye, BarChart3, Sparkles } from "lucide-react";
+import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut, Eye, BarChart3 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -404,17 +404,6 @@ const Index = () => {
           </TabsContent>
         </Tabs>
       </main>
-
-      {/* AI Scan FAB */}
-      <button
-        onClick={() => {
-          const brain = document.querySelector('[data-ai-brain-trigger]') as HTMLButtonElement;
-          if (brain) brain.click();
-        }}
-        className="fixed bottom-4 right-4 z-50 w-12 h-12 rounded-full gradient-bg-primary flex items-center justify-center shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-all duration-200 hover:scale-105 active:scale-95"
-      >
-        <Sparkles size={20} className="text-background" />
-      </button>
 
       <AIBrain asset={scanResults?.[0] ?? undefined} />
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}

@@ -33,6 +33,7 @@ const Index = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [aiStats, setAiStats] = useState(getAIStats());
 
   const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
@@ -64,9 +65,9 @@ const Index = () => {
     setSelectedAsset(null);
     setScanResults(null);
     try {
-      const found = await fetchAssetAnalysis(searchQuery);
+      const found = await fetchAssetAnalysis(searchQuery, marketType);
       if (found === null) {
-        toast.error("Par não encontrado. Tente: BTC, ETH, SOL, DOGE...");
+        toast.error(`Par não encontrado em ${marketType === 'futures' ? 'Futuros' : 'Spot'}. Tente: BTC, ETH, SOL...`);
       } else {
         setSearchResult(found);
       }
@@ -77,7 +78,7 @@ const Index = () => {
       setIsSearching(false);
       updateAiStats();
     }
-  }, [searchQuery]);
+  }, [searchQuery, marketType]);
 
   useEffect(() => {
     const ws = new WebSocket("ws://localhost:3001");
@@ -244,9 +245,34 @@ const Index = () => {
                   <Search size={15} className="text-primary" />
                   <h3 className="text-sm font-semibold text-foreground">{t("manual_search")}</h3>
                 </div>
+
+                {/* Spot / Futuros toggle */}
+                <div className="flex gap-1 p-1 bg-secondary/40 rounded-lg mb-3 w-full">
+                  <button
+                    onClick={() => setMarketType('spot')}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${
+                      marketType === 'spot'
+                        ? 'bg-sky-500 text-white shadow'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    💧 Spot
+                  </button>
+                  <button
+                    onClick={() => setMarketType('futures')}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${
+                      marketType === 'futures'
+                        ? 'bg-amber-500 text-white shadow'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    ⚡ Futuros
+                  </button>
+                </div>
+
                 <div className="flex gap-2">
                   <Input
-                    placeholder={t("search_placeholder")}
+                    placeholder={marketType === 'futures' ? 'BTC, ETH, SOL (perpetual)' : t("search_placeholder")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleSearch()}
@@ -255,15 +281,24 @@ const Index = () => {
                   <Button
                     onClick={handleSearch}
                     disabled={isSearching || !searchQuery.trim()}
-                    className="bg-primary text-primary-foreground hover:bg-primary/90 border-0 shrink-0 h-11 w-11"
+                    className={`border-0 shrink-0 h-11 w-11 ${
+                      marketType === 'futures'
+                        ? 'bg-amber-500 hover:bg-amber-500/90 text-white'
+                        : 'bg-primary text-primary-foreground hover:bg-primary/90'
+                    }`}
                   >
                     {isSearching ? (
-                      <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                     ) : (
                       <Search size={16} />
                     )}
                   </Button>
                 </div>
+                {marketType === 'futures' && (
+                  <p className="text-[10px] text-amber-400/70 mt-2">
+                    ⚡ Modo Futuros — analisando contratos perpétuos (Binance USDT-M)
+                  </p>
+                )}
               </div>
 
               {scanResults && (

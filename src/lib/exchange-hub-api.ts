@@ -107,20 +107,12 @@ export async function fetchMarketScan() {
 /**
  * Fetch deep analysis for a single asset from HUB
  */
-export async function fetchAssetAnalysis(symbol: string) {
+export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot') {
   try {
-    // Normalize: 'BTC' or 'BTCUSDT' both become 'BTC-USDT' for the URL param
-    let normalized = symbol.trim().toUpperCase();
-    // If it already has slash, just replace it
-    if (normalized.includes('/')) {
-      normalized = normalized.replace('/', '-');
-    } else if (normalized.endsWith('USDT')) {
-      normalized = normalized.replace('USDT', '-USDT');
-    } else {
-      normalized = normalized + '-USDT';
-    }
-
-    const response = await fetch(`${API_BASE_URL}/market/analyze/${normalized}`);
+    // Normalize: 'BTC', 'BTCUSDT', 'BTC/USDT', 'BTC-USDT' all work on the backend
+    const normalized = symbol.trim().toUpperCase().replace('/', '-').replace(' ', '');
+    const url = `${API_BASE_URL}/market/analyze/${normalized}?market=${marketType}`;
+    const response = await fetch(url);
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
       throw new Error(errData.error || `HTTP Error: ${response.status}`);

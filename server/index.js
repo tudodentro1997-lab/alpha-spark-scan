@@ -9,14 +9,22 @@ import { analyzeAsset, calcIndicatorsForScore } from './utils/AnalysisEngine.js'
 import { getDerivativesData, fetchFundingRate, fetchOpenInterest, fetchLongShortRatio } from './services/DerivativesService.js';
 
 // ============================================================
-// PUBLIC Binance client (no API keys needed for market data)
+// PUBLIC Binance SPOT client (no API keys needed)
 // ============================================================
 const publicBinance = new ccxt.binance({
   enableRateLimit: true,
   options: { defaultType: 'spot' }
 });
-// Warm up markets cache on startup
 publicBinance.loadMarkets().catch(e => console.warn('⚠️ publicBinance loadMarkets failed:', e.message));
+
+// ============================================================
+// PUBLIC Binance FUTURES client (no API keys needed)
+// ============================================================
+const publicBinanceFutures = new ccxt.binance({
+  enableRateLimit: true,
+  options: { defaultType: 'future' }
+});
+publicBinanceFutures.loadMarkets().catch(e => console.warn('⚠️ publicBinanceFutures loadMarkets failed:', e.message));
 
 const app = express();
 const PORT = 3001;
@@ -361,56 +369,64 @@ app.get('/api/market/score', async (req, res) => {
 
 
 /**
- * Technical Analysis Orchestrator — Uses public Binance data (no API key needed)
+ * Technical Analysis Orchestrator
+ * @param {string} rawSymbol  — e.g. 'BTC', 'BTC/USDT', 'BTC-USDT'
+ * @param {'spot'|'futures'} marketType
  */
-async function performDeepAnalysis(rawSymbol) {
-  // Normalize: 'BTC', 'BTCUSDT', 'BTC/USDT' → 'BTC/USDT'
-  let symbol = rawSymbol.toUpperCase();
+async function performDeepAnalysis(rawSymbol, marketType = 'spot') {
+  // Normalize base: 'BTC', 'BTCUSDT', 'BTC/USDT', 'BTC-USDT' → 'BTC/USDT'
+  let symbol = rawSymbol.toUpperCase().replace('-', '/');
   if (!symbol.includes('/')) {
     symbol = symbol.endsWith('USDT') ? symbol.replace('USDT', '/USDT') : symbol + '/USDT';
   }
+  // Strip any existing settle (e.g. 'BTC/USDT:USDT' → 'BTC/USDT')
+  const baseSymbol = symbol.split(':')[0];
 
-  console.log(`[Analysis] Fetching data for ${symbol}...`);
+  // Select exchange client and symbol format
+  let exchange, fetchSymbol;
+  if (marketType === 'futures') {
+    exchange    = publicBinanceFutures;
+    fetchSymbol = baseSymbol + ':USDT';  // CCXT perpetual format
+  } else {
+    exchange    = publicBinance;
+    fetchSymbol = baseSymbol;
+  }
 
-  // Use the authenticated adapter if available, otherwise fall back to public client
-  const authAdapter = exchangeManager.getAdapter('binance');
-  const exchange = authAdapter ? authAdapter.exchange : publicBinance;
+  console.log(`[Analysis] Fetching ${marketType.toUpperCase()} data for ${fetchSymbol}...`);
 
   const [tickerData, ohlcv1h, ohlcvDaily] = await Promise.all([
-    exchange.fetchTicker(symbol),
-    exchange.fetchOHLCV(symbol, '1h', undefined, 100),
-    exchange.fetchOHLCV(symbol, '1d', undefined, 50).catch(() => [])
+    exchange.fetchTicker(fetchSymbol),
+    exchange.fetchOHLCV(fetchSymbol, '1h', undefined, 100),
+    exchange.fetchOHLCV(fetchSymbol, '1d', undefined, 50).catch(() => [])
   ]);
 
   // Convert ccxt OHLCV arrays [ts, o, h, l, c, v] → AnalysisEngine format
   const toCandles = (ohlcv) => ohlcv.map(k => ({
     openTime: k[0],
-    open: parseFloat(k[1]),
-    high: parseFloat(k[2]),
-    low: parseFloat(k[3]),
+    open:  parseFloat(k[1]),
+    high:  parseFloat(k[2]),
+    low:   parseFloat(k[3]),
     close: parseFloat(k[4]),
-    volume: parseFloat(k[5]),
+    volume:parseFloat(k[5]),
   }));
 
-  const candles1h = toCandles(ohlcv1h);
+  const candles1h    = toCandles(ohlcv1h);
   const candlesDaily = toCandles(ohlcvDaily);
 
-  if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${symbol}`);
+  if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${fetchSymbol}`);
 
-  const result = await analyzeAsset(
-    symbol,
+  return analyzeAsset(
+    baseSymbol,
     {
-      lastPrice: tickerData.last,
+      lastPrice:          tickerData.last,
       priceChangePercent: tickerData.percentage || 0,
-      quoteVolume: tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0
+      quoteVolume:        tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0,
     },
     candles1h,
     candlesDaily,
     'binance',
-    'spot'
+    marketType   // 'spot' | 'futures'
   );
-
-  return result;
 }
 
 /**
@@ -445,33 +461,23 @@ app.get('/api/market/scan', async (req, res) => {
 
 /**
  * Deep Analysis of a specific symbol
+ * Query param: ?market=futures (default: spot)
  */
 app.get('/api/market/analyze/:symbol', async (req, res) => {
-  // Support both 'BTC-USDT' and 'BTC/USDT' formats
-  const raw = req.params.symbol.toUpperCase();
-  // BTC-USDT → BTC/USDT | BTCUSDT → BTC/USDT | BTC → BTC/USDT
-  let symbol;
-  if (raw.includes('-')) {
-    symbol = raw.replace('-', '/');
-  } else if (raw.endsWith('USDT') && !raw.includes('/')) {
-    symbol = raw.slice(0, -4) + '/USDT';
-  } else if (!raw.includes('/')) {
-    symbol = raw + '/USDT';
-  } else {
-    symbol = raw;
-  }
+  const raw        = req.params.symbol.toUpperCase();
+  const marketType = req.query.market === 'futures' ? 'futures' : 'spot';
 
   // Known renames
-  const RENAMES = { 'MATIC/USDT': 'POL/USDT' };
-  if (RENAMES[symbol]) symbol = RENAMES[symbol];
+  const RENAMES = { 'MATIC/USDT': 'POL/USDT', 'MATIC': 'POL' };
+  const normalRaw = RENAMES[raw] || raw;
 
   try {
-    const analysis = await performDeepAnalysis(symbol);
+    const analysis = await performDeepAnalysis(normalRaw, marketType);
     res.json(analysis);
   } catch (error) {
     const msg = error.message || '';
-    if (msg.includes('does not have market') || msg.includes('not supported') || msg.includes('invalid symbol')) {
-      res.status(404).json({ error: `Par ${symbol} não encontrado na exchange.` });
+    if (msg.includes('does not have market') || msg.includes('not supported') || msg.includes('invalid symbol') || msg.includes('No market')) {
+      res.status(404).json({ error: `Par ${raw} não encontrado no mercado ${marketType}.` });
     } else {
       res.status(500).json({ error: msg });
     }

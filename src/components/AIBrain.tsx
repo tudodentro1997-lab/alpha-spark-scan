@@ -119,6 +119,65 @@ function ScoreBar({ label, value, max, color }: { label: string; value: number; 
   );
 }
 
+// ─── Image Analysis Helpers ───────────────────────────────────────────────────
+
+function gerarCenarios(
+  reading: ImageReading,
+  score: number
+): { continuacao: string; reversao: string } {
+  const isBull = reading.tendencia === "Alta";
+  const isBear = reading.tendencia === "Baixa";
+  const hasBreakout = reading.rompimento !== "Indefinido";
+  const volText = reading.volumeCarater.toLowerCase();
+
+  const continuacao = isBull
+    ? `Continuação de alta${
+        hasBreakout ? " com rompimento confirmado" : ""
+      }. O preço deve buscar resistências acima. Volume ${volText} sustenta o movimento — aguardar pullback para entrada mais segura.`
+    : isBear
+    ? `Continuação de baixa${
+        hasBreakout ? " com rompimento confirmado" : ""
+      }. O preço deve pressionar suportes. Volume ${volText} reforça a pressão vendedora — buscar rejeição em resistências para short.`
+    : `Mercado em consolidação lateral. Volume ${volText}. Aguardar rompimento definido do range antes de operar.`;
+
+  const reversao = isBull
+    ? `Reversão bearish se o preço perder o suporte imediato com volume crescente. Sinal de alerta: candle de rejeição forte no topo${score >= 8 ? " (menos provável — score alto indica tendência forte)" : ""}.`
+    : isBear
+    ? `Reversão bullish se o preço recuperar resistência chave com catalisador de volume. Sinal: candle de engolfo ou martelo em suporte${score >= 8 ? " (menos provável — score alto indica tendência forte)" : ""}.`
+    : `Rompimento explosivo para qualquer lado do range. Operar apenas na direção do rompimento com volume confirmando. Fakeout é o principal risco.`;
+
+  return { continuacao, reversao };
+}
+
+function calcEntradaSugerida(
+  reading: ImageReading
+): { tipo: "LONG" | "SHORT"; entry: string; stop: string; target: string } | null {
+  if (reading.tendencia === "Lateral") return null;
+  const isLong = reading.tendencia === "Alta";
+  const stopPct = reading.forca === "Forte" ? "2–3%" : "3–5%";
+  const targetPct = reading.forca === "Forte" ? "6–10%" : "4–7%";
+  const rr = reading.forca === "Forte" ? "≥ 3:1" : "≥ 2:1";
+  return {
+    tipo: isLong ? "LONG" : "SHORT",
+    entry: isLong
+      ? "Aguardar pullback para zona de suporte ou retest do rompimento"
+      : "Aguardar rejeição na resistência ou retest do rompimento de baixa",
+    stop: `Invalidação estrutural — ${stopPct} do preço atual (abaixo/acima do candle gatilho)`,
+    target: `Próxima zona de interesse — ${targetPct} potencial. RR alvo: ${rr}`,
+  };
+}
+
+function getChipColor(type: string, value: string): string {
+  const map: Record<string, Record<string, string>> = {
+    tendencia:   { Alta: "#26a69a", Baixa: "#ef5350", Lateral: "#f7c948" },
+    forca:       { Forte: "#26a69a", Moderada: "#f7c948", Fraca: "#ef5350" },
+    volume:      { Crescente: "#26a69a", Neutro: "#f7c948", Decrescente: "#ef5350" },
+    rompimento:  { Alta: "#26a69a", Baixa: "#ef5350", Rejeição: "#ff9800", Indefinido: "#6e7681" },
+    volatilidade:{ Baixa: "#26a69a", Média: "#f7c948", Alta: "#ef5350", low: "#26a69a", medium: "#f7c948", high: "#ef5350" },
+  };
+  return map[type]?.[value] ?? "#6e7681";
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function AIBrain({ asset: assetProp }: AIBrainProps) {
@@ -500,152 +559,256 @@ export function AIBrain({ asset: assetProp }: AIBrainProps) {
 
           {/* ── TAB: IMAGEM ──────────────────────────────────────────────── */}
           {activeTab === "imagem" && (
-            <div style={{ padding: "16px" }}>
-              <div style={{ padding: "12px", background: "#f7c94810", borderRadius: "8px", border: "1px solid #f7c94830", marginBottom: "16px" }}>
-                <p style={{ margin: 0, fontSize: "11px", color: "#f7c948", fontWeight: 600 }}>📸 Padrão Unificado de Análise</p>
-                <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#8b949e", lineHeight: 1.5 }}>
-                  A imagem é convertida nos mesmos parâmetros da análise técnica: tendência, força, suporte/resistência, rompimento e volume. Não é um módulo separado — é outra entrada do mesmo cérebro.
-                </p>
-              </div>
+            <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "14px" }}>
 
-              {/* Upload */}
+              {/* ── SEÇÃO 0 — Upload ─────────────────────────────────────── */}
               <div
                 onClick={() => fileInputRef.current?.click()}
                 style={{
-                  border: `2px dashed ${imagePreview ? "#1f6feb" : BORDER}`,
-                  borderRadius: "10px", padding: "24px",
+                  border: `2px dashed ${imagePreview ? "#1f6feb" : "#30363d"}`,
+                  borderRadius: "12px",
+                  padding: imagePreview ? "12px" : "28px 16px",
                   display: "flex", flexDirection: "column", alignItems: "center",
-                  cursor: "pointer", marginBottom: "12px",
-                  background: imagePreview ? "#1f6feb08" : "transparent",
+                  cursor: "pointer",
+                  background: imagePreview ? "#1f6feb08" : "#161b2280",
                   transition: "all 0.2s",
+                  position: "relative",
                 }}
               >
                 {imagePreview ? (
-                  <img src={imagePreview} alt="Preview" style={{ maxHeight: "160px", borderRadius: "6px", objectFit: "contain" }} />
+                  <>
+                    <img src={imagePreview} alt="Preview" style={{ maxHeight: "150px", borderRadius: "8px", objectFit: "contain" }} />
+                    <span style={{ marginTop: "8px", fontSize: "10px", color: "#4a90e2" }}>Clique para trocar imagem</span>
+                  </>
                 ) : (
                   <>
-                    <Upload size={28} color="#4a90e2" style={{ marginBottom: "8px" }} />
-                    <p style={{ margin: 0, fontSize: "12px", color: "#8b949e" }}>Clique para enviar screenshot</p>
-                    <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#6e7681" }}>Gráfico, notícia, print — qualquer imagem de mercado</p>
+                    <div style={{ width: "48px", height: "48px", borderRadius: "12px", background: "#1f6feb15", border: "1px solid #1f6feb30", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "10px" }}>
+                      <Upload size={22} color="#4a90e2" />
+                    </div>
+                    <p style={{ margin: 0, fontSize: "13px", color: "#c9d1d9", fontWeight: 600 }}>Enviar screenshot do gráfico</p>
+                    <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#6e7681" }}>PNG, JPG, WEBP — qualquer print de mercado</p>
+                    <div style={{ marginTop: "10px", padding: "3px 10px", borderRadius: "20px", background: "#26a69a15", border: "1px solid #26a69a30" }}>
+                      <span style={{ fontSize: "9px", color: "#26a69a", fontWeight: 700 }}>⚡ ANÁLISE 100% LOCAL · ZERO API EXTERNA</span>
+                    </div>
                   </>
                 )}
               </div>
               <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} style={{ display: "none" }} />
 
-              {/* Text description */}
-              <div style={{ marginBottom: "12px" }}>
-                <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#8b949e" }}>Descreva o que vê na imagem (ou o contexto gráfico):</p>
+              {/* Textarea descrição */}
+              <div>
+                <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#8b949e", fontWeight: 600 }}>📝 Contexto adicional (opcional)</p>
                 <textarea
                   value={imageDescription}
                   onChange={(e) => setImageDescription(e.target.value)}
-                  placeholder="Ex: gráfico em alta, rompimento de resistência com volume, RSI neutro..."
-                  rows={4}
+                  placeholder="Ex: gráfico BTC 4h, rompimento de resistência com volume, RSI em 65..."
+                  rows={3}
                   style={{
                     width: "100%", background: "#161b22", border: `1px solid ${BORDER}`,
                     borderRadius: "8px", padding: "10px", color: "#c9d1d9", fontSize: "12px",
-                    resize: "vertical", outline: "none", fontFamily: "inherit", boxSizing: "border-box",
+                    resize: "none", outline: "none", fontFamily: "inherit", boxSizing: "border-box",
+                    lineHeight: 1.5,
                   }}
                 />
               </div>
 
+              {/* Botão analisar */}
               <button
                 onClick={analyzeImage}
                 disabled={(!imagePreview && !imageDescription.trim()) || isProcessingImage}
                 style={{
-                  width: "100%", padding: "12px", borderRadius: "8px",
-                  background: isProcessingImage ? "#21262d" : "linear-gradient(135deg, #1f6feb, #7c3aed)",
+                  width: "100%", padding: "13px", borderRadius: "10px",
+                  background: isProcessingImage
+                    ? "#21262d"
+                    : (!imagePreview && !imageDescription.trim())
+                    ? "#21262d"
+                    : "linear-gradient(135deg, #1f6feb, #7c3aed)",
                   border: "none", cursor: "pointer", color: "#fff",
-                  fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+                  fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
+                  opacity: (!imagePreview && !imageDescription.trim()) ? 0.4 : 1,
+                  transition: "all 0.2s",
+                  letterSpacing: "0.3px",
                 }}
               >
-                {isProcessingImage ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Processando...</> : <><Brain size={16} /> Analisar com Cérebro IA</>}
+                {isProcessingImage
+                  ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Analisando imagem...</>
+                  : <><Brain size={16} /> Analisar com Cérebro IA</>}
               </button>
 
-              {/* Local Pipeline Info */}
-              <div style={{ marginBottom: "12px", padding: "12px", background: "#26a69a10", borderRadius: "8px", border: "1px solid #26a69a30" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#26a69a" }}>
-                    ⚡ Pipeline 100% Local — Zero dependências externas
-                  </span>
-                </div>
-                <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#8b949e" }}>
-                  Canvas API → Análise de pixels → Heurísticas visuais → Score unificado
-                </p>
-              </div>
-
-              {/* Progress indicator */}
+              {/* Progress */}
               {isProcessingImage && imageProgress && (
-                <div style={{ marginBottom: "12px", padding: "10px 12px", background: "#1f6feb10", borderRadius: "8px", border: "1px solid #1f6feb30", display: "flex", gap: "8px", alignItems: "center" }}>
+                <div style={{ padding: "10px 14px", background: "#1f6feb10", borderRadius: "8px", border: "1px solid #1f6feb25", display: "flex", gap: "8px", alignItems: "center" }}>
                   <Loader2 size={13} color="#4a90e2" style={{ animation: "spin 0.8s linear infinite", flexShrink: 0 }} />
                   <span style={{ fontSize: "11px", color: "#4a90e2" }}>{imageProgress}</span>
                 </div>
               )}
 
-              {/* Error */}
+              {/* Erro */}
               {imageError && (
-                <div style={{ marginBottom: "12px", padding: "10px 12px", background: "#ef535010", borderRadius: "8px", border: "1px solid #ef535030", display: "flex", gap: "8px", alignItems: "flex-start" }}>
-                  <AlertTriangle size={13} color="#ef5350" style={{ flexShrink: 0, marginTop: "1px" }} />
-                  <span style={{ fontSize: "11px", color: "#ef5350" }}>{imageError}</span>
+                <div style={{ padding: "10px 14px", background: "#ef535010", borderRadius: "8px", border: "1px solid #ef535030", display: "flex", gap: "8px", alignItems: "flex-start" }}>
+                  <AlertTriangle size={14} color="#ef5350" style={{ flexShrink: 0, marginTop: "1px" }} />
+                  <span style={{ fontSize: "11px", color: "#ef5350", lineHeight: 1.5 }}>{imageError}</span>
                 </div>
               )}
 
-              {imageAnalysis && (
-                <div style={{ marginTop: "16px" }}>
-                  {/* Resultado unificado */}
-                  <div style={{ padding: "14px", background: "#161b22", borderRadius: "8px", border: `1px solid ${BORDER}`, marginBottom: "8px" }}>
-                    <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#4a90e2" }}>
-                      RESULTADO — PADRÃO UNIFICADO DE ANÁLISE
-                    </p>
-                    {[
-                      { label: "Tendência", value: imageAnalysis.tendencia },
-                      { label: "Força", value: imageAnalysis.forca },
-                      { label: "Rompimento", value: imageAnalysis.rompimento },
-                      { label: "Volume", value: imageAnalysis.volumeCarater },
-                      { label: "Confiança", value: `${imageAnalysis.confiancaLeitura}%` },
-                    ].map((item) => (
-                      <div key={item.label} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: `1px solid ${BORDER}` }}>
-                        <span style={{ fontSize: "11px", color: "#6e7681" }}>{item.label}</span>
-                        <span style={{ fontSize: "11px", fontWeight: 600, color: "#c9d1d9" }}>{item.value}</span>
-                      </div>
-                    ))}
-                    <p style={{ margin: "8px 0 0", fontSize: "10px", color: "#8b949e", fontStyle: "italic" }}>{imageAnalysis.contextoGeral}</p>
-                  </div>
+              {/* ── RESULTADO ──────────────────────────────────────────────── */}
+              {imageAnalysis && (() => {
+                const score = analysisDetail?.score ?? 5;
+                const cenarios = gerarCenarios(imageAnalysis, score);
+                const entrada = score >= 6 ? calcEntradaSugerida(imageAnalysis) : null;
+                const decisaoImg = imageAnalysis.tendencia === "Alta" ? "LONG" : imageAnalysis.tendencia === "Baixa" ? "SHORT" : "AGUARDAR";
+                const decisaoColor = decisaoImg === "LONG" ? "#26a69a" : decisaoImg === "SHORT" ? "#ef5350" : "#f7c948";
 
-                  {/* Detalhes do pipeline local */}
-                  {analysisDetail && (
-                    <div style={{ padding: "12px", background: "#161b22", borderRadius: "8px", border: `1px solid ${BORDER}` }}>
-                      <p style={{ margin: "0 0 8px", fontSize: "10px", fontWeight: 700, color: "#6e7681" }}>DETALHES DO PIPELINE LOCAL</p>
-                      {[
-                        { label: "Tipo detectado", value: analysisDetail.type },
-                        { label: "Sentimento (OCR)", value: analysisDetail.sentiment },
-                        { label: "Breakout visual", value: analysisDetail.breakout ? "Sim ✓" : "Não" },
-                        { label: "Volatilidade", value: analysisDetail.volatility },
-                        { label: "Score local", value: `${analysisDetail.score}/10` },
-                        { label: "Decisão local", value: analysisDetail.decision },
-                      ].map((item) => (
-                        <div key={item.label} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", borderBottom: `1px solid ${BORDER}` }}>
-                          <span style={{ fontSize: "10px", color: "#6e7681" }}>{item.label}</span>
-                          <span style={{ fontSize: "10px", fontWeight: 600, color: "#8b949e" }}>{item.value}</span>
-                        </div>
-                      ))}
-                      {analysisDetail.keywords?.length > 0 && (
-                        <div style={{ marginTop: "6px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                          {analysisDetail.keywords.slice(0, 8).map((kw: string) => (
-                            <span key={kw} style={{ fontSize: "9px", padding: "2px 6px", borderRadius: "10px", background: "#21262d", color: "#8b949e", border: `1px solid ${BORDER}` }}>{kw}</span>
-                          ))}
-                        </div>
-                      )}
-                      {analysisDetail.ocrText && (
-                        <div style={{ marginTop: "8px", padding: "6px 8px", background: "#0d1117", borderRadius: "6px" }}>
-                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681", fontFamily: "monospace", lineHeight: 1.6 }}>
-                            {analysisDetail.ocrText.substring(0, 200)}{analysisDetail.ocrText.length > 200 ? "..." : ""}
-                          </p>
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+
+                    {/* SEÇÃO 1 — Card de Decisão */}
+                    <div style={{
+                      borderRadius: "12px",
+                      background: `linear-gradient(135deg, ${decisaoColor}18, ${decisaoColor}08)`,
+                      border: `2px solid ${decisaoColor}50`,
+                      padding: "18px 20px",
+                      display: "flex", alignItems: "center", gap: "16px",
+                    }}>
+                      <div style={{
+                        width: "52px", height: "52px", borderRadius: "14px",
+                        background: `${decisaoColor}20`, border: `1px solid ${decisaoColor}40`,
+                        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                      }}>
+                        {decisaoImg === "LONG" ? <TrendingUp size={26} color={decisaoColor} /> : decisaoImg === "SHORT" ? <TrendingDown size={26} color={decisaoColor} /> : <Clock size={26} color={decisaoColor} />}
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <p style={{ margin: "0 0 2px", fontSize: "10px", color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px", fontWeight: 600 }}>Análise por Imagem</p>
+                        <p style={{ margin: 0, fontSize: "22px", fontWeight: 900, color: decisaoColor, letterSpacing: "-0.5px" }}>{decisaoImg}</p>
+                        <p style={{ margin: "2px 0 0", fontSize: "11px", color: "#8b949e" }}>Força: {imageAnalysis.forca} · {imageAnalysis.tendencia}</p>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <p style={{ margin: 0, fontSize: "28px", fontWeight: 800, color: decisaoColor, lineHeight: 1 }}>{score.toFixed(1)}</p>
+                        <p style={{ margin: "2px 0 0", fontSize: "9px", color: "#6e7681" }}>Score / 10</p>
+                        <p style={{ margin: "4px 0 0", fontSize: "10px", color: decisaoColor, fontWeight: 700 }}>{imageAnalysis.confiancaLeitura}% confiança</p>
+                      </div>
+                    </div>
+
+                    {/* SEÇÃO 2 — Chips de Contexto */}
+                    <div style={{ background: "#161b22", borderRadius: "10px", border: `1px solid ${BORDER}`, padding: "14px" }}>
+                      <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>📊 Contexto do Gráfico</p>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "10px" }}>
+                        {[
+                          { label: "Tendência", value: imageAnalysis.tendencia, type: "tendencia" },
+                          { label: "Força", value: imageAnalysis.forca, type: "forca" },
+                          { label: "Volume", value: imageAnalysis.volumeCarater, type: "volume" },
+                          { label: "Rompimento", value: imageAnalysis.rompimento, type: "rompimento" },
+                        ].map((chip) => {
+                          const c = getChipColor(chip.type, chip.value);
+                          return (
+                            <div key={chip.label} style={{
+                              display: "flex", flexDirection: "column", padding: "7px 12px",
+                              borderRadius: "8px", background: `${c}15`, border: `1px solid ${c}35`,
+                            }}>
+                              <span style={{ fontSize: "9px", color: "#6e7681", marginBottom: "2px", fontWeight: 600 }}>{chip.label}</span>
+                              <span style={{ fontSize: "12px", fontWeight: 700, color: c }}>{chip.value}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {imageAnalysis.contextoGeral && (
+                        <div style={{ padding: "8px 12px", background: "#0d111780", borderRadius: "8px", borderLeft: `3px solid #4a90e240` }}>
+                          <p style={{ margin: 0, fontSize: "11px", color: "#8b949e", lineHeight: 1.6 }}>{imageAnalysis.contextoGeral}</p>
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
-              )}
+
+                    {/* SEÇÃO 3 — Leitura Técnica */}
+                    {analysisDetail && (
+                      <div style={{ background: "#161b22", borderRadius: "10px", border: `1px solid ${BORDER}`, padding: "14px" }}>
+                        <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>📋 Leitura Técnica</p>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0px" }}>
+                          {[
+                            { label: "Tipo de Gráfico", value: (analysisDetail.type as string).toUpperCase(), icon: "📈" },
+                            { label: "Sentimento Visual", value: (analysisDetail.sentiment as string).charAt(0).toUpperCase() + (analysisDetail.sentiment as string).slice(1), icon: "🎯" },
+                            { label: "Rompimento Detectado", value: analysisDetail.breakout ? "✅ Sim" : "❌ Não", icon: "🔓" },
+                            { label: "Volatilidade", value: analysisDetail.volatility === "high" ? "Alta 🔴" : analysisDetail.volatility === "medium" ? "Média 🟡" : "Baixa 🟢", icon: "📉" },
+                            { label: "Score de Confiança", value: `${analysisDetail.score}/10`, icon: "⚡" },
+                            { label: "Conclusão do Sistema", value: analysisDetail.decision, icon: "🧠" },
+                          ].map((item, idx, arr) => (
+                            <div key={item.label} style={{
+                              display: "flex", justifyContent: "space-between", alignItems: "center",
+                              padding: "8px 0",
+                              borderBottom: idx < arr.length - 1 ? `1px solid ${BORDER}` : "none",
+                            }}>
+                              <span style={{ fontSize: "11px", color: "#6e7681", display: "flex", alignItems: "center", gap: "6px" }}>
+                                <span>{item.icon}</span>{item.label}
+                              </span>
+                              <span style={{ fontSize: "11px", fontWeight: 700, color: "#c9d1d9" }}>{item.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                        {analysisDetail.keywords?.length > 0 && (
+                          <div style={{ marginTop: "10px" }}>
+                            <p style={{ margin: "0 0 6px", fontSize: "9px", color: "#6e7681", textTransform: "uppercase", fontWeight: 700 }}>Palavras-chave detectadas</p>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                              {(analysisDetail.keywords as string[]).slice(0, 8).map((kw) => (
+                                <span key={kw} style={{ fontSize: "10px", padding: "3px 8px", borderRadius: "12px", background: "#21262d", color: "#8b949e", border: `1px solid ${BORDER}`, fontWeight: 600 }}>{kw}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* SEÇÃO 4 — Cenários */}
+                    <div style={{ background: "#161b22", borderRadius: "10px", border: `1px solid ${BORDER}`, padding: "14px" }}>
+                      <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>🔮 Cenários Prováveis</p>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <div style={{ padding: "12px", borderRadius: "8px", background: "#26a69a10", border: "1px solid #26a69a30", borderLeft: "3px solid #26a69a" }}>
+                          <p style={{ margin: "0 0 4px", fontSize: "10px", fontWeight: 700, color: "#26a69a" }}>🟢 Cenário 1 — Continuação</p>
+                          <p style={{ margin: 0, fontSize: "11px", color: "#8b949e", lineHeight: 1.6 }}>{cenarios.continuacao}</p>
+                        </div>
+                        <div style={{ padding: "12px", borderRadius: "8px", background: "#ef535010", border: "1px solid #ef535030", borderLeft: "3px solid #ef5350" }}>
+                          <p style={{ margin: "0 0 4px", fontSize: "10px", fontWeight: 700, color: "#ef5350" }}>🔴 Cenário 2 — Reversão</p>
+                          <p style={{ margin: 0, fontSize: "11px", color: "#8b949e", lineHeight: 1.6 }}>{cenarios.reversao}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* SEÇÃO 5 — Entrada Sugerida (score ≥ 6) */}
+                    {entrada && (
+                      <div style={{ background: "#161b22", borderRadius: "10px", border: `1px solid ${decisaoColor}40`, padding: "14px" }}>
+                        <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: decisaoColor, textTransform: "uppercase", letterSpacing: "1px" }}>🎯 Entrada Sugerida — {entrada.tipo}</p>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0px" }}>
+                          {[
+                            { label: "Ponto de Entrada", value: entrada.entry, color: "#4a90e2", icon: "📍" },
+                            { label: "Stop Loss", value: entrada.stop, color: "#ef5350", icon: "🛑" },
+                            { label: "Alvo (Take Profit)", value: entrada.target, color: "#26a69a", icon: "✅" },
+                          ].map((item, idx, arr) => (
+                            <div key={item.label} style={{
+                              padding: "10px 0",
+                              borderBottom: idx < arr.length - 1 ? `1px solid ${BORDER}` : "none",
+                            }}>
+                              <p style={{ margin: "0 0 3px", fontSize: "9px", color: "#6e7681", textTransform: "uppercase", fontWeight: 700 }}>
+                                {item.icon} {item.label}
+                              </p>
+                              <p style={{ margin: 0, fontSize: "11px", color: item.color, fontWeight: 600, lineHeight: 1.5 }}>{item.value}</p>
+                            </div>
+                          ))}
+                        </div>
+                        <div style={{ marginTop: "10px", padding: "7px 10px", background: "#f7c94808", borderRadius: "6px", border: "1px solid #f7c94820" }}>
+                          <span style={{ fontSize: "9px", color: "#f7c948" }}>⚠️ Baseado apenas na análise visual da imagem. Confirme com dados de mercado ao vivo antes de operar.</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Badge score baixo */}
+                    {score < 6 && (
+                      <div style={{ padding: "10px 14px", background: "#f7c94808", borderRadius: "8px", border: "1px solid #f7c94820", display: "flex", gap: "8px", alignItems: "center" }}>
+                        <AlertTriangle size={14} color="#f7c948" style={{ flexShrink: 0 }} />
+                        <span style={{ fontSize: "11px", color: "#f7c948", lineHeight: 1.5 }}>Score baixo ({score}/10) — Entrada sugerida não disponível. Aguardar confirmação adicional.</span>
+                      </div>
+                    )}
+
+                  </div>
+                );
+              })()}
             </div>
           )}
 

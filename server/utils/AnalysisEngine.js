@@ -154,11 +154,11 @@ function detectMarketStructure(klines) {
   const lows = [];
   for (let i = 2; i < klines.length - 2; i++) {
     if (klines[i].high > klines[i - 1].high && klines[i].high > klines[i - 2].high &&
-        klines[i].high > klines[i + 1].high && klines[i].high > klines[i + 2].high) {
+      klines[i].high > klines[i + 1].high && klines[i].high > klines[i + 2].high) {
       highs.push(klines[i].high);
     }
     if (klines[i].low < klines[i - 1].low && klines[i].low < klines[i - 2].low &&
-        klines[i].low < klines[i + 1].low && klines[i].low < klines[i + 2].low) {
+      klines[i].low < klines[i + 1].low && klines[i].low < klines[i + 2].low) {
       lows.push(klines[i].low);
     }
   }
@@ -275,13 +275,13 @@ function detectManipulationEngine(klines, currentSignal, supports, resistances) 
     score += 3;
     type = "Bull Trap";
     justification = "Rompimento do teto (resistência) seguido de violento recuo e pavio superior formaram uma Bull Trap clássica. Compradores estão encurralados no topo.";
-    signal = "Short"; 
+    signal = "Short";
   }
   if (brokeBottom && candle.close > rangeLow && isStrongBottomRejection) {
     score += 3;
     type = "Bear Trap";
     justification = "Rompeu o piso (suporte), varreu stops e retraiu rápido (Candle forte ou pavio longo de defesa). Bear trap cristalina, o Smart Money recomprou mais barato.";
-    signal = "Long"; 
+    signal = "Long";
   }
 
   if (isHighVolume && score > 0) {
@@ -290,7 +290,7 @@ function detectManipulationEngine(klines, currentSignal, supports, resistances) 
   }
 
   let probability = score >= 7 ? 85 : score >= 5 ? 65 : score > 0 ? 40 : 0;
-  if (score === 0) signal = currentSignal; 
+  if (score === 0) signal = currentSignal;
 
   return {
     manipulationDetected: score >= 4,
@@ -350,8 +350,8 @@ function detectPreMovimento(klines, adx, bb, atr, obvTrend, rsi, currentPrice, e
   const status = score >= 70
     ? "Breakout iminente — alta probabilidade de movimento explosivo"
     : score >= 50
-    ? "Atenção — sinais de pré-movimento detectados, aguardando confirmação"
-    : "Sem sinais significativos de pré-movimento";
+      ? "Atenção — sinais de pré-movimento detectados, aguardando confirmação"
+      : "Sem sinais significativos de pré-movimento";
 
   return { ativo, score: Math.min(100, score), direcaoProvavel, intensidade, status, detalhes };
 }
@@ -421,8 +421,8 @@ function detectConfirmedMovement(klines, adx, obvTrend, currentPrice, supports, 
   const status = score >= 75
     ? "🚀 Movimento forte em andamento — oportunidade ativa"
     : score >= 60
-    ? "Movimento confirmado — monitorar continuidade"
-    : "Sem movimento confirmado";
+      ? "Movimento confirmado — monitorar continuidade"
+      : "Sem movimento confirmado";
 
   return { ativo, score: Math.min(100, score), direcao, forca, status, detalhes };
 }
@@ -439,7 +439,7 @@ function calcWeightedConfluence(
   const ema50Last = ema50[ema50.length - 1];
   const emaSpread = Math.abs(ema14Last - ema50Last) / currentPrice * 100;
   const isLateral = emaSpread < 0.5 && rsi >= 45 && rsi <= 55;
-  
+
   if (isLateral) filteredReasons.push("Mercado em lateralização — EMAs convergindo e RSI neutro. Aguardar definição.");
 
   const isTrendUp = !isLateral && emaShortAboveLong && currentPrice > ema50Last && currentPrice > vwapValue;
@@ -449,7 +449,7 @@ function calcWeightedConfluence(
 
   const avgVol10 = klines.slice(-10).reduce((s, k) => s + k.volume, 0) / 10;
   const lastVol = klines[klines.length - 1].volume;
-  const isVolUp = obvTrend === "Crescente" && lastVol > avgVol10;  
+  const isVolUp = obvTrend === "Crescente" && lastVol > avgVol10;
   const isVolDown = obvTrend === "Decrescente" && lastVol > avgVol10;
   if (isVolUp) confirmedIndicators.push("Volume crescente (OBV+ e volume acima da média)");
   if (isVolDown) confirmedIndicators.push("Volume decrescente (OBV- e pressão vendedora)");
@@ -488,8 +488,8 @@ function calcWeightedConfluence(
   const body = Math.abs(lastCandle.close - lastCandle.open) || 0.0001;
   const candleRange = lastCandle.high - lastCandle.low || 0.0001;
   const bodyRatio = body / candleRange;
-  const candleQuality = bodyRatio >= 0.6;  
-  
+  const candleQuality = bodyRatio >= 0.6;
+
   if (!candleQuality) filteredReasons.push(`Candle de entrada fraco — corpo apenas ${(bodyRatio * 100).toFixed(0)}% do range. Aguardar confirmação.`);
 
   if (isLateral) { longConfluences = 0; shortConfluences = 0; }
@@ -561,7 +561,7 @@ function buildSignalJustification(signal, confluenceScore, longConfluences, shor
   let riskNote = "";
   if (signal !== "Aguardar") {
     riskNote = confidenceLevel === "Alta" ? "✅ Alta confiança — 4 indicadores alinhados. Operar com tamanho normal." : confidenceLevel === "Média" ? "⚠️ Média confiança — 3 indicadores alinhados. Reduzir tamanho da posição." : "🚫 Baixa confiança — menos de 3 indicadores. Não operar.";
-    if (conflictCount >= 2) riskNote += ` ⚡ Atenção: ${conflictCount} sinais conflitantes recentes — agressividade reduzida em ${((1-penaltyFactor)*100).toFixed(0)}%.`;
+    if (conflictCount >= 2) riskNote += ` ⚡ Atenção: ${conflictCount} sinais conflitantes recentes — agressividade reduzida em ${((1 - penaltyFactor) * 100).toFixed(0)}%.`;
   } else {
     riskNote = `🚫 Sinal não emitido. ${filteredReasons.length > 0 ? filteredReasons.join(" | ") : "Condições insuficientes"}. Aguardar próxima vela.`;
   }
@@ -755,19 +755,19 @@ function generateChartAnalysis(rsi, macd, adx, bbPosition, obvTrend, emaShortAbo
 
 function calcConfidenceScore(signal, adx, rsi, obvTrend, setup, traps, patterns, macdHist, currentPrice, vwap) {
   if (signal === "Aguardar") return Math.min(40, 20 + adx);
-  
-  let score = 30; 
+
+  let score = 30;
 
   if (adx > 25) score += 20;
   if (adx > 35) score += 10;
-  
+
   if ((obvTrend === "Crescente" && signal === "Long") || (obvTrend === "Decrescente" && signal === "Short")) score += 15;
   if ((macdHist > 0 && signal === "Long") || (macdHist < 0 && signal === "Short")) score += 15;
 
   const isRsiGoodLong = rsi > 40 && rsi < 70;
   const isRsiGoodShort = rsi > 30 && rsi < 60;
   if ((signal === "Long" && isRsiGoodLong) || (signal === "Short" && isRsiGoodShort)) score += 15;
-  else if (rsi > 70 || rsi < 30) score -= 10; 
+  else if (rsi > 70 || rsi < 30) score -= 10;
 
   if ((signal === "Long" && currentPrice > vwap) || (signal === "Short" && currentPrice < vwap)) score += 15;
 
@@ -775,7 +775,7 @@ function calcConfidenceScore(signal, adx, rsi, obvTrend, setup, traps, patterns,
   else if (setup.status === "Aguardando") score += 5;
   if (patterns.some(p => p.confidence > 70)) score += 7;
   score -= traps.length * 8;
-  
+
   return Math.max(10, Math.min(95, Math.round(score)));
 }
 
@@ -814,7 +814,7 @@ export async function analyzeAsset(symbol, ticker24h, klines1h, klinesDaily, exc
   const decisionFilter = buildDecisionFilter(signalDirection, adx, rsi, obvResult.trend, setup, traps);
   const tradeStrategy = buildTradeStrategy(signalDirection, currentPrice, supports, resistances, atr, "Médio", klines1h);
   const manipulationDetection = detectManipulationEngine(klines1h, signalDirection, supports, resistances);
-  
+
   const confidenceScore = calcConfidenceScore(signalDirection, adx, rsi, obvResult.trend, setup, traps, patterns, macd.histogram, currentPrice, vwap.value);
   const signalJustification = buildSignalJustification(
     signalDirection, confidenceScore, confluence.longConfluences, confluence.shortConfluences, confluence.confirmedIndicators, confluence.filteredReasons,
@@ -889,5 +889,27 @@ export async function analyzeAsset(symbol, ticker24h, klines1h, klinesDaily, exc
       `3. Volume: ${obvResult.trend}`
     ],
     exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`
+  };
+}
+
+/**
+ * Exported helper: calculate raw indicators from OHLCV for the Market Score engine.
+ * klines must be array of { open, high, low, close, volume }
+ */
+export function calcIndicatorsForScore(klines) {
+  if (!klines || klines.length < 50) return null;
+  const closes = klines.map(k => k.close);
+  const ema14arr = calcEMA(closes, 14);
+  const ema50arr = calcEMA(closes, 50);
+  const last = closes.length - 1;
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  return {
+    price:    closes[last],
+    ema14:    ema14arr[last],
+    ema50:    ema50arr[last],
+    adx:      calcADX(klines),
+    rsi:      calcRSI(closes),
+    volume:   klines[last].volume,
+    volumeMA: avgVol,
   };
 }

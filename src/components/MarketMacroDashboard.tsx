@@ -2,6 +2,7 @@ import { useI18n } from "@/lib/i18n";
 import { formatCurrency, type MarketSentiment } from "@/lib/crypto-data";
 import { MetricsGrid } from "./MetricsGrid";
 import { SmartSummary } from "./SmartSummary";
+import { MarketScore } from "./MarketScore";
 import { TrendingUp, TrendingDown, Minus, Briefcase, BarChart4, MoveUpRight, MoveDownLeft, AlertCircle, RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
 import { fetchMarketOverview, type MarketOverview } from "@/lib/exchange-hub-api";
@@ -79,18 +80,20 @@ export function MarketMacroDashboard() {
   // Map MarketOverview to MarketSentiment for MetricsGrid and SmartSummary
   const sentimentAdapter: MarketSentiment = {
     fearGreedIndex: data?.fearGreed || 50,
-    fearGreedLabel: data?.fearGreed && data.fearGreed > 50 ? "Ganância" : "Medo",
+    fearGreedLabel: data?.fearGreed && data.fearGreed > 50 ? "Ganiçia" : "Medo",
     btcDominance: data?.btcDominance || 0,
     totalMarketCap: data?.marketCap || 0,
     total24hVolume: data?.volume24h || 0,
     topGainers: data?.topGainers.length || 0,
     topLosers: data?.topLosers.length || 0,
-    longShortRatio: 1.05 // Static for now
+    longShortRatio: data?.longShortRatio ?? 0,
   };
 
   return (
     <div className="space-y-4 animate-in fade-in duration-500">
-      {/* 1. Macro Trend Header */}
+      {/* 0. Market Score — TOPO */}
+      <MarketScore />
+
       <div className={`glass-card p-5 border-l-4 flex items-center justify-between ${
         data?.trend === 'bullish' ? 'border-l-success' : data?.trend === 'bearish' ? 'border-l-destructive' : 'border-l-warning'
       }`}>
@@ -132,7 +135,13 @@ export function MarketMacroDashboard() {
           </div>
           {loading && <RefreshCw size={12} className="text-muted-foreground animate-spin" />}
         </div>
-        <MetricsGrid sentiment={sentimentAdapter} proMode={true} />
+        <MetricsGrid 
+          sentiment={sentimentAdapter} 
+          proMode={true}
+          fundingRate={data?.fundingRate ?? null}
+          openInterest={data?.openInterest ?? null}
+          longShortRatio={data?.longShortRatio ?? null}
+        />
       </div>
 
       {/* 4. Bottom Grid: Correlation & Top Movers */}

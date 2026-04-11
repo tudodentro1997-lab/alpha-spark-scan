@@ -5,9 +5,13 @@ import { Gauge, Activity, BarChart3, DollarSign, TrendingUp, TrendingDown, Perce
 interface MetricsGridProps {
   sentiment: MarketSentiment;
   proMode: boolean;
+  fundingRate?: number | null;
+  openInterest?: number | null;
+  longShortRatio?: number | null;
+  volatilityIndex?: number | null;
 }
 
-export function MetricsGrid({ sentiment, proMode }: MetricsGridProps) {
+export function MetricsGrid({ sentiment, proMode, fundingRate, openInterest, longShortRatio, volatilityIndex }: MetricsGridProps) {
   const { t } = useI18n();
 
   const fearGreedColor =
@@ -16,12 +20,11 @@ export function MetricsGrid({ sentiment, proMode }: MetricsGridProps) {
     : sentiment.fearGreedIndex <= 55 ? "text-muted-foreground"
     : "text-success";
 
-  // Mock pro metrics
-  const fundingRate = 0.0087;
-  const openInterest = 18_500_000_000;
-  const volatilityIndex = 42;
-  const rsiGlobal = 58;
-  const macdTrend = "Bullish";
+  // Helper for nullable values
+  const fmt = (v: number | null | undefined, fn: (n: number) => string) =>
+    v != null ? fn(v) : 'Indisponível';
+
+  const lsrValue = longShortRatio ?? sentiment.longShortRatio;
 
   const baseMetrics = [
     {
@@ -55,18 +58,18 @@ export function MetricsGrid({ sentiment, proMode }: MetricsGridProps) {
     },
     {
       label: t("long_short"),
-      value: sentiment.longShortRatio.toFixed(2),
-      sub: sentiment.longShortRatio > 1 ? t("longs_dominate") : t("shorts_dominate"),
-      icon: sentiment.longShortRatio > 1 ? TrendingUp : TrendingDown,
-      color: sentiment.longShortRatio > 1 ? "text-success" : "text-destructive",
+      value: lsrValue != null ? lsrValue.toFixed(2) : 'Indisponível',
+      sub: lsrValue != null ? (lsrValue > 1 ? t("longs_dominate") : t("shorts_dominate")) : undefined,
+      icon: lsrValue != null && lsrValue > 1 ? TrendingUp : TrendingDown,
+      color: lsrValue != null ? (lsrValue > 1 ? "text-success" : "text-destructive") : "text-muted-foreground",
       priority: 3,
     },
     {
       label: t("funding_rate"),
-      value: `${(fundingRate * 100).toFixed(4)}%`,
-      sub: fundingRate > 0 ? "Longs pagam" : "Shorts pagam",
+      value: fmt(fundingRate, (v) => `${(v * 100).toFixed(4)}%`),
+      sub: fundingRate != null ? (fundingRate > 0 ? "Longs pagam" : "Shorts pagam") : undefined,
       icon: Percent,
-      color: fundingRate > 0 ? "text-success" : "text-destructive",
+      color: fundingRate != null ? (fundingRate > 0 ? "text-success" : "text-destructive") : "text-muted-foreground",
       priority: 3,
     },
   ];
@@ -74,33 +77,18 @@ export function MetricsGrid({ sentiment, proMode }: MetricsGridProps) {
   const proMetrics = [
     {
       label: t("open_interest"),
-      value: formatCurrency(openInterest),
+      value: fmt(openInterest, (v) => formatCurrency(v)),
       icon: CandlestickChart,
       color: "text-accent",
       priority: 4,
     },
     {
       label: t("volatility"),
-      value: `${volatilityIndex}`,
-      sub: volatilityIndex > 60 ? t("high") : volatilityIndex > 35 ? "Moderada" : t("low"),
+      value: volatilityIndex != null ? `${volatilityIndex}` : 'Indisponível',
+      sub: volatilityIndex != null ? (volatilityIndex > 60 ? t("high") : volatilityIndex > 35 ? "Moderada" : t("low")) : undefined,
       icon: Waves,
-      color: volatilityIndex > 60 ? "text-destructive" : volatilityIndex > 35 ? "text-warning" : "text-success",
+      color: volatilityIndex != null ? (volatilityIndex > 60 ? "text-destructive" : volatilityIndex > 35 ? "text-warning" : "text-success") : "text-muted-foreground",
       priority: 4,
-    },
-    {
-      label: t("rsi"),
-      value: rsiGlobal.toString(),
-      sub: rsiGlobal > 70 ? "Sobrecomprado" : rsiGlobal < 30 ? "Sobrevendido" : t("neutral"),
-      icon: LineChart,
-      color: rsiGlobal > 70 ? "text-destructive" : rsiGlobal < 30 ? "text-success" : "text-muted-foreground",
-      priority: 5,
-    },
-    {
-      label: t("macd"),
-      value: macdTrend,
-      icon: TrendingUp,
-      color: macdTrend === "Bullish" ? "text-success" : "text-destructive",
-      priority: 5,
     },
   ];
 

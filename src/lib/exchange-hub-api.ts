@@ -10,8 +10,11 @@ export interface MarketOverview {
   fearGreed: number;
   trend: 'bullish' | 'bearish' | 'neutral';
   btcPrice: number;
-  fundingRate: number;
-  openInterest: number;
+  fundingRate: number | null;
+  openInterest: number | null;
+  longShortRatio: number | null;
+  oiIncreasing: boolean | null;
+  derivativesFallback: boolean;
   topGainers: Array<{ symbol: string; change: number }>;
   topLosers: Array<{ symbol: string; change: number }>;
 }

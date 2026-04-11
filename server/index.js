@@ -5,7 +5,8 @@ import ccxt from 'ccxt';
 import { exchangeManager } from './exchanges/ExchangeManager.js';
 import { unifiedWS } from './exchanges/websocket/UnifiedWS.js';
 import { aggregateICOs } from './aggregator.js';
-import { analyzeAsset } from './utils/AnalysisEngine.js';
+import { analyzeAsset, calcIndicatorsForScore } from './utils/AnalysisEngine.js';
+import { getDerivativesData, fetchFundingRate, fetchOpenInterest, fetchLongShortRatio } from './services/DerivativesService.js';
 
 // ============================================================
 // PUBLIC Binance client (no API keys needed for market data)
@@ -72,11 +73,11 @@ app.get('/api/market/price/:symbol', async (req, res) => {
 app.get('/api/market/candles/:symbol', async (req, res) => {
   const symbol = req.params.symbol.replace('-', '/').toUpperCase();
   const { timeframe, limit, exchange } = req.query;
-  
+
   try {
     const adapter = exchange ? exchangeManager.getAdapter(exchange) : exchangeManager.getAdapter('binance');
     if (!adapter) throw new Error(`Exchange ${exchange || 'binance'} não disponível.`);
-    
+
     const candles = await adapter.getCandles(symbol, timeframe, parseInt(limit));
     res.json(candles);
   } catch (error) {
@@ -92,7 +93,7 @@ app.get('/api/futures/positions', async (req, res) => {
   try {
     const adapter = exchangeManager.getAdapter(exchange || 'binance');
     if (!adapter) throw new Error(`Exchange ${exchange || 'binance'} não vinculada.`);
-    
+
     const positions = await adapter.getPositions();
     res.json(positions);
   } catch (error) {
@@ -108,7 +109,7 @@ app.post('/api/trade/order', async (req, res) => {
   try {
     const adapter = exchangeManager.getAdapter(exchange);
     if (!adapter) throw new Error(`Exchange ${exchange} não disponível.`);
-    
+
     const result = await adapter.createOrder(symbol, type, side, amount, price, params);
     res.json(result);
   } catch (error) {
@@ -117,51 +118,247 @@ app.post('/api/trade/order', async (req, res) => {
 });
 
 /**
- * Global Market Overview Aggregator
+ * Global Market Overview Aggregator — All real data
  */
 app.get('/api/market/overview', async (req, res) => {
   try {
-    // 1. Fetch Fear & Greed
-    const fngRes = await fetch('https://api.alternative.me/fng/?limit=1');
-    const fngData = await fngRes.json();
-    const fearGreed = parseInt(fngData.data[0].value);
+    // Run all fetches in parallel
+    const [
+      fngData,
+      globalData,
+      derivatives,
+      topMovers,
+    ] = await Promise.all([
+      fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json()),
+      fetch('https://api.coingecko.com/api/v3/global').then(r => r.json()),
+      getDerivativesData('BTCUSDT'),
+      exchangeManager.getTopMovers(),
+    ]);
 
-    // 2. Fetch Global Market Data (CoinGecko)
-    const globalRes = await fetch('https://api.coingecko.com/api/v3/global');
-    const globalData = await globalRes.json();
-    const marketCap = globalData.data.total_market_cap.usd;
-    const volume24h = globalData.data.total_volume.usd;
-    const btcDominance = globalData.data.market_cap_percentage.btc;
-    const ethDominance = globalData.data.market_cap_percentage.eth;
+    const fearGreed    = parseInt(fngData.data[0].value);
+    const marketCap    = globalData.data.total_market_cap.usd;
+    const volume24h    = globalData.data.total_volume.usd;
+    const btcDominance = parseFloat(globalData.data.market_cap_percentage.btc.toFixed(1));
+    const ethDominance = parseFloat(globalData.data.market_cap_percentage.eth.toFixed(1));
 
-    // 3. Get BTC Price and Top Movers from Hub
-    const btcPriceData = await exchangeManager.getPrice('BTC/USDT').catch(() => ({ price: 0 }));
-    const topMovers = await exchangeManager.getTopMovers();
+    // BTC price from public client
+    let btcPrice = 0;
+    try {
+      const ticker = await publicBinance.fetchTicker('BTC/USDT');
+      btcPrice = ticker.last;
+    } catch (_) {}
+
+    // Trend logic — using EMA check on BTC
+    let trend = 'neutral';
+    try {
+      const ohlcv = await publicBinance.fetchOHLCV('BTC/USDT', '4h', undefined, 60);
+      const klines = ohlcv.map(k => ({ open: k[1], high: k[2], low: k[3], close: k[4], volume: k[5] }));
+      const ind = calcIndicatorsForScore(klines);
+      if (ind) {
+        if (ind.price > ind.ema50 && ind.ema14 > ind.ema50) trend = 'bullish';
+        else if (ind.price < ind.ema50 && ind.ema14 < ind.ema50) trend = 'bearish';
+      }
+    } catch (_) {}
 
     const overview = {
       marketCap,
       volume24h,
-      btcDominance: parseFloat(btcDominance.toFixed(1)),
-      ethDominance: parseFloat(ethDominance.toFixed(1)),
+      btcDominance,
+      ethDominance,
       fearGreed,
-      trend: btcPriceData.price > 60000 ? 'bullish' : 'neutral', // Simplified logic
-      btcPrice: btcPriceData.price,
-      fundingRate: 0.012, // Placeholder for futures data
-      openInterest: 15400000000, // Placeholder
+      trend,
+      btcPrice,
+      // Real derivatives data (null if unavailable)
+      fundingRate:     derivatives.fundingRate,
+      openInterest:    derivatives.openInterestUsd ?? derivatives.openInterest,
+      longShortRatio:  derivatives.longShortRatio,
+      oiIncreasing:    derivatives.oiIncreasing,
+      derivativesFallback: derivatives.isFallback,
       topGainers: topMovers.gainers,
-      topLosers: topMovers.losers,
-      timestamp: Date.now()
+      topLosers:  topMovers.losers,
+      timestamp:  Date.now(),
     };
 
-    // Broadcast update via WS
     unifiedWS.broadcastOverview(overview);
-
     res.json(overview);
   } catch (error) {
     console.error('❌ Erro no overview aggregation:', error.message);
     res.status(500).json({ error: 'Erro ao agregar dados de mercado.' });
   }
 });
+
+/**
+ * Derivatives endpoint — real BTC Futures data
+ */
+async function handleDerivatives(req, res) {
+  const symbol = ((req.params.symbol || 'BTCUSDT')).toUpperCase().replace('/', '');
+  try {
+    const data = await getDerivativesData(symbol);
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+}
+app.get('/api/market/derivatives', handleDerivatives);
+app.get('/api/market/derivatives/:symbol', handleDerivatives);
+
+// ─── Market Score helpers ─────────────────────────────────────────────────────
+
+function computeMarketScore({ indicators, fundingRate, oiIncreasing, fearGreed, btcDominance }) {
+  let score = 0;
+  let available = 0;
+  const breakdown = [];
+
+  // 1. Trend — 25pts
+  if (indicators) {
+    available++;
+    const { price, ema14, ema50 } = indicators;
+    if (price > ema50 && ema14 > ema50)
+      { score += 25; breakdown.push({ name: 'Tendência', pts: 25, max: 25, label: 'Alta clara (EMA14 > EMA50)', color: 'bullish' }); }
+    else if (price < ema50 && ema14 < ema50)
+      { score += 0;  breakdown.push({ name: 'Tendência', pts: 0,  max: 25, label: 'Baixa clara (EMA14 < EMA50)', color: 'bearish' }); }
+    else
+      { score += 12; breakdown.push({ name: 'Tendência', pts: 12, max: 25, label: 'Neutro / Transição', color: 'neutral' }); }
+  }
+
+  // 2. ADX — 15pts
+  if (indicators?.adx != null) {
+    available++;
+    const adx = indicators.adx;
+    if (adx > 30)      { score += 15; breakdown.push({ name: 'ADX', pts: 15, max: 15, label: `${adx.toFixed(0)} — Tendência forte`,    color: 'bullish' }); }
+    else if (adx > 20) { score += 10; breakdown.push({ name: 'ADX', pts: 10, max: 15, label: `${adx.toFixed(0)} — Tendência moderada`, color: 'neutral' }); }
+    else               { score += 5;  breakdown.push({ name: 'ADX', pts: 5,  max: 15, label: `${adx.toFixed(0)} — Tendência fraca`,    color: 'bearish' }); }
+  }
+
+  // 3. RSI — 10pts
+  if (indicators?.rsi != null) {
+    available++;
+    const rsi = indicators.rsi;
+    if (rsi >= 50 && rsi <= 65) { score += 10; breakdown.push({ name: 'RSI', pts: 10, max: 10, label: `${rsi.toFixed(0)} — Momentum ideal`,    color: 'bullish' }); }
+    else if (rsi > 65)          { score += 6;  breakdown.push({ name: 'RSI', pts: 6,  max: 10, label: `${rsi.toFixed(0)} — Sobrecomprado`,      color: 'neutral' }); }
+    else if (rsi < 40)          { score += 2;  breakdown.push({ name: 'RSI', pts: 2,  max: 10, label: `${rsi.toFixed(0)} — Momentum fraco`,     color: 'bearish' }); }
+    else                        { score += 5;  breakdown.push({ name: 'RSI', pts: 5,  max: 10, label: `${rsi.toFixed(0)} — Neutro`,            color: 'neutral' }); }
+  }
+
+  // 4. Volume — 10pts
+  if (indicators?.volume != null && indicators?.volumeMA != null) {
+    available++;
+    if (indicators.volume > indicators.volumeMA)
+      { score += 10; breakdown.push({ name: 'Volume', pts: 10, max: 10, label: 'Acima da média — força real',   color: 'bullish' }); }
+    else
+      { score += 5;  breakdown.push({ name: 'Volume', pts: 5,  max: 10, label: 'Abaixo da média — força fraca', color: 'neutral' }); }
+  }
+
+  // 5. Funding Rate — 10pts
+  if (fundingRate !== null && fundingRate !== undefined) {
+    available++;
+    const fr = fundingRate; // in %
+    if (fr > 0 && fr < 0.02) { score += 10; breakdown.push({ name: 'Funding Rate', pts: 10, max: 10, label: `${fr.toFixed(4)}% — Saudável`,                color: 'bullish' }); }
+    else if (fr >= 0.02)     { score += 5;  breakdown.push({ name: 'Funding Rate', pts: 5,  max: 10, label: `${fr.toFixed(4)}% — Longs sobrecarregados`, color: 'neutral' }); }
+    else                     { score += 3;  breakdown.push({ name: 'Funding Rate', pts: 3,  max: 10, label: `${fr.toFixed(4)}% — Negativo (shorts pagam)`, color: 'bearish' }); }
+  }
+
+  // 6. Open Interest — 10pts
+  if (oiIncreasing !== null && oiIncreasing !== undefined) {
+    available++;
+    if (oiIncreasing) { score += 10; breakdown.push({ name: 'Open Interest', pts: 10, max: 10, label: 'OI crescente — capital entrando',      color: 'bullish' }); }
+    else              { score += 5;  breakdown.push({ name: 'Open Interest', pts: 5,  max: 10, label: 'OI estável/queda — capital saíndo',   color: 'neutral' }); }
+  }
+
+  // 7. Fear & Greed — 10pts
+  if (fearGreed !== null && fearGreed !== undefined) {
+    available++;
+    if (fearGreed < 30)      { score += 10; breakdown.push({ name: 'Fear & Greed', pts: 10, max: 10, label: `${fearGreed} — Medo extremo (contrarian)`, color: 'bullish' }); }
+    else if (fearGreed < 60) { score += 7;  breakdown.push({ name: 'Fear & Greed', pts: 7,  max: 10, label: `${fearGreed} — Moderado`,               color: 'neutral' }); }
+    else                     { score += 4;  breakdown.push({ name: 'Fear & Greed', pts: 4,  max: 10, label: `${fearGreed} — Ganiçia elevada`,         color: 'neutral' }); }
+  }
+
+  // 8. BTC Dominance — 10pts
+  if (btcDominance !== null && btcDominance !== undefined) {
+    available++;
+    if (btcDominance < 50) { score += 10; breakdown.push({ name: 'BTC Dominância', pts: 10, max: 10, label: `${btcDominance.toFixed(1)}% — Alt season`,      color: 'bullish' }); }
+    else                   { score += 5;  breakdown.push({ name: 'BTC Dominância', pts: 5,  max: 10, label: `${btcDominance.toFixed(1)}% — BTC dominante`, color: 'neutral' }); }
+  }
+
+  const missing = 8 - available;
+  if (missing > 2) return { score: null, signal: 'INSUFFICIENT', breakdown, available, missing };
+
+  const signal = score >= 70 ? 'LONG' : score <= 30 ? 'SHORT' : 'NEUTRO';
+
+  // Auto-insight
+  const parts = [];
+  if (indicators) {
+    const up = indicators.price > indicators.ema50 && indicators.ema14 > indicators.ema50;
+    if (up) parts.push('tendência de alta configurada (EMA alinhadas)');
+    else parts.push('tendência de baixa ou lat');
+    if (indicators.adx > 30) parts.push(`ADX ${indicators.adx.toFixed(0)} confirma força`);
+  }
+  if (oiIncreasing)  parts.push('Open Interest crescente sinaliza entrada de capital');
+  if (fundingRate > 0.02) parts.push('Funding Rate elevado — risco de correção por excesso de longs');
+  if (fundingRate < 0)    parts.push('Funding negativo — pressão de alta por shorts pagando');
+  if (fearGreed >= 75)    parts.push('ganiçia extrema pode antecipar correção');
+  if (fearGreed < 30)     parts.push('medo extremo historicamente sinaliza oportunidade');
+
+  const prefix = signal === 'LONG' ? 'Mercado c/ ' : signal === 'SHORT' ? 'Fraqueza: ' : 'Neutro — ';
+  const insight = prefix + (parts.join('. ') || 'dados insuficientes para insight completo') + '.';
+
+  return { score, signal, breakdown, available, missing, insight };
+}
+
+/**
+ * Market Score endpoint — global 0-100 score
+ */
+app.get('/api/market/score', async (req, res) => {
+  try {
+    const [
+      ohlcvH1,
+      derivatives,
+      fngData,
+      globalData,
+    ] = await Promise.all([
+      publicBinance.fetchOHLCV('BTC/USDT', '1h', undefined, 100),
+      getDerivativesData('BTCUSDT'),
+      fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json()),
+      fetch('https://api.coingecko.com/api/v3/global').then(r => r.json()),
+    ]);
+
+    const klines = ohlcvH1.map(k => ({ openTime: k[0], open: k[1], high: k[2], low: k[3], close: k[4], volume: k[5] }));
+    const indicators  = calcIndicatorsForScore(klines);
+    const fearGreed   = parseInt(fngData.data[0].value);
+    const btcDominance = parseFloat(globalData.data.market_cap_percentage.btc);
+
+    const result = computeMarketScore({
+      indicators,
+      fundingRate:  derivatives.fundingRate,
+      oiIncreasing: derivatives.oiIncreasing,
+      fearGreed,
+      btcDominance,
+    });
+
+    res.json({
+      ...result,
+      rawData: {
+        price:         indicators?.price,
+        ema14:         indicators?.ema14,
+        ema50:         indicators?.ema50,
+        adx:           indicators?.adx,
+        rsi:           indicators?.rsi,
+        fundingRate:   derivatives.fundingRate,
+        openInterest:  derivatives.openInterestUsd,
+        oiIncreasing:  derivatives.oiIncreasing,
+        longShortRatio: derivatives.longShortRatio,
+        fearGreed,
+        btcDominance,
+        isFallbackDerivatives: derivatives.isFallback,
+      },
+      timestamp: Date.now(),
+    });
+  } catch (error) {
+    console.error('❌ Erro no Market Score:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 
 /**
  * Technical Analysis Orchestrator — Uses public Binance data (no API key needed)
@@ -188,14 +385,14 @@ async function performDeepAnalysis(rawSymbol) {
   // Convert ccxt OHLCV arrays [ts, o, h, l, c, v] → AnalysisEngine format
   const toCandles = (ohlcv) => ohlcv.map(k => ({
     openTime: k[0],
-    open:  parseFloat(k[1]),
-    high:  parseFloat(k[2]),
-    low:   parseFloat(k[3]),
+    open: parseFloat(k[1]),
+    high: parseFloat(k[2]),
+    low: parseFloat(k[3]),
     close: parseFloat(k[4]),
-    volume:parseFloat(k[5]),
+    volume: parseFloat(k[5]),
   }));
 
-  const candles1h    = toCandles(ohlcv1h);
+  const candles1h = toCandles(ohlcv1h);
   const candlesDaily = toCandles(ohlcvDaily);
 
   if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${symbol}`);
@@ -203,9 +400,9 @@ async function performDeepAnalysis(rawSymbol) {
   const result = await analyzeAsset(
     symbol,
     {
-      lastPrice:          tickerData.last,
+      lastPrice: tickerData.last,
       priceChangePercent: tickerData.percentage || 0,
-      quoteVolume:        tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0
+      quoteVolume: tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0
     },
     candles1h,
     candlesDaily,

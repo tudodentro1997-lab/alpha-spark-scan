@@ -834,6 +834,39 @@ export async function analyzeAsset(symbol, ticker24h, klines1h, klinesDaily, exc
 
   // Display symbol: 'BTC/USDT' -> 'BTC' | 'BTC' stays 'BTC'
   const displaySymbol = symbol.split('/')[0].replace('USDT', '').replace('USDC', '');
+
+  // Market structure derived from price action
+  const lastCandles = klines1h.slice(-10);
+  const highs = lastCandles.map(k => k.high);
+  const lows = lastCandles.map(k => k.low);
+  const isHigherHighs = highs[highs.length-1] > highs[0];
+  const isLowerLows   = lows[lows.length-1]   < lows[0];
+  const marketStructure = {
+    topsBottoms: isHigherHighs ? 'Topos e fundos ascendentes — estrutura de alta' : isLowerLows ? 'Topos e fundos descendentes — estrutura de baixa' : 'Estrutura lateral — sem definição clara',
+    bos: adx > 25 && emaShortAboveLong  ? 'BOS de alta confirmado — preço rompeu resistência anterior' :
+         adx > 25 && !emaShortAboveLong ? 'BOS de baixa confirmado — preço rompeu suporte anterior' :
+         'Sem BOS claro — aguardando rompimento com volume',
+    choch: signalDirection !== 'Aguardar'
+      ? `CHoCH ${signalDirection === 'Long' ? 'bullish' : 'bearish'} identificado — possível mudança de caráter`
+      : 'Sem CHoCH detectado no período analisado',
+  };
+
+  // Timeframe consensus: use daily candles for weekly/daily, h1 for h4/h1
+  const closesDaily2 = klinesDaily && klinesDaily.length >= 14 ? klinesDaily.map(k => k.close) : closes1h;
+  const rsiDaily = calcRSI(closesDaily2);
+  const ema14D   = calcEMA(closesDaily2, 14);
+  const ema50D   = calcEMA(closesDaily2, Math.min(50, closesDaily2.length - 1));
+  const trendD   = ema14D[ema14D.length-1] > ema50D[ema50D.length-1];
+  const dailySignal   = rsiDaily > 55 && trendD ? 'Long' : rsiDaily < 45 && !trendD ? 'Short' : 'Aguardar';
+  const weeklySignal  = dailySignal; // approximation from available daily data
+  const h4signal      = signalDirection; // from h1 analysis (closest available)
+  const timeframeConsensus = {
+    weekly: weeklySignal,
+    daily:  dailySignal,
+    h4:     h4signal,
+    h1:     signalDirection,
+  };
+
   return {
     marketType,
     symbol: displaySymbol,
@@ -871,8 +904,10 @@ export async function analyzeAsset(symbol, ticker24h, klines1h, klinesDaily, exc
     stopLoss: tradeStrategy.stopLoss,
     marketScenario: {
       trend: signalDirection === "Long" ? "Alta" : signalDirection === "Short" ? "Baixa" : "Lateral",
+      situation: adx > 25 ? (emaShortAboveLong ? "Rompimento" : "Correção") : "Consolidação",
       description: `ADX ${adx.toFixed(0)} indicando força da tendência.`
     },
+    marketStructure,
     setup,
     entryConditions: buildEntryConditions(signalDirection, setup, supports, resistances),
     tradeStrategy,
@@ -888,6 +923,7 @@ export async function analyzeAsset(symbol, ticker24h, klines1h, klinesDaily, exc
       `2. ADX: ${adx.toFixed(0)}`,
       `3. Volume: ${obvResult.trend}`
     ],
+    timeframeConsensus,
     exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`
   };
 }

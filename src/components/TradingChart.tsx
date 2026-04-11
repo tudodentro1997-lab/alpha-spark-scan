@@ -213,7 +213,7 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
         handleScale: true,
       });
 
-      rsiSeriesRef.current = rsiChart.addLineSeries({ color: "#4fc3f7", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true });
+      rsiSeriesRef.current = rsiChart.addLineSeries({ color: "#4fc3f7", lineWidth: 2, priceLineVisible: false, lastValueVisible: true });
 
       // RSI reference lines 70 & 30
       rsiSeriesRef.current.createPriceLine({ price: 70, color: "#ef5350", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "OB" });
@@ -235,8 +235,8 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
       });
 
       macdHistRef.current = macdChart.addHistogramSeries({ color: "#26a69a", priceLineVisible: false, lastValueVisible: false });
-      macdLineRef.current = macdChart.addLineSeries({ color: "#4fc3f7", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
-      macdSigRef.current = macdChart.addLineSeries({ color: "#f7c948", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
+      macdLineRef.current = macdChart.addLineSeries({ color: "#4fc3f7", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+      macdSigRef.current = macdChart.addLineSeries({ color: "#f7c948", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
 
       macdChartRef.current = macdChart;
     }

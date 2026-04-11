@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
-import { scanMarket, searchAndAnalyze } from "@/lib/binance-api";
+import { fetchMarketScan, fetchAssetAnalysis } from "@/lib/exchange-hub-api";
 import { getAIStats } from "@/lib/ai-learning";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
@@ -42,12 +42,16 @@ const Index = () => {
     setSelectedAsset(null);
     setSearchResult(null);
     try {
-      const results = await scanMarket();
+      const results = await fetchMarketScan();
       setScanResults(results);
-      toast.success(`${results.length} ${t("opportunities_detected").toLowerCase()}!`);
+      if (results.length > 0) {
+        toast.success(`${results.length} ${t("opportunities_detected").toLowerCase()}!`);
+      } else {
+        toast.info("Nenhuma oportunidade clara detectada no momento.");
+      }
     } catch (err) {
       console.error(err);
-      toast.error("Erro ao conectar com a Binance.");
+      toast.error("Erro ao realizar varredura no servidor.");
     } finally {
       setIsScanning(false);
       updateAiStats();
@@ -60,12 +64,12 @@ const Index = () => {
     setSelectedAsset(null);
     setScanResults(null);
     try {
-      const found = await searchAndAnalyze(searchQuery);
+      const found = await fetchAssetAnalysis(searchQuery);
       setSearchResult(found);
-      if (!found) toast.error("Moeda não encontrada.");
+      if (!found) toast.error("Moeda não encontrada ou volume insuficiente.");
     } catch (err) {
       console.error(err);
-      toast.error("Erro ao analisar.");
+      toast.error("Erro na análise profunda.");
     } finally {
       setIsSearching(false);
       updateAiStats();

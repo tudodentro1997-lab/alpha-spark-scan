@@ -4,6 +4,7 @@ import http from 'http';
 import { exchangeManager } from './exchanges/ExchangeManager.js';
 import { unifiedWS } from './exchanges/websocket/UnifiedWS.js';
 import { aggregateICOs } from './aggregator.js';
+import { analyzeAsset } from './utils/AnalysisEngine.js';
 
 const app = express();
 const PORT = 3001;
@@ -148,6 +149,76 @@ app.get('/api/market/overview', async (req, res) => {
   } catch (error) {
     console.error('❌ Erro no overview aggregation:', error.message);
     res.status(500).json({ error: 'Erro ao agregar dados de mercado.' });
+  }
+});
+
+/**
+ * Technical Analysis Orchestrator Helper
+ */
+async function performDeepAnalysis(symbol, exchangeId = 'binance') {
+  const adapter = exchangeManager.getAdapter(exchangeId) || exchangeManager.getAdapter('binance');
+  if (!adapter) throw new Error(`Exchange ${exchangeId} não configurada.`);
+
+  const tickerData = await adapter.exchange.fetchTicker(symbol);
+  const klines1h = await adapter.getCandles(symbol, '1h', 100);
+  const klinesDaily = await adapter.getCandles(symbol, '1d', 50).catch(() => []);
+
+  // AnalysisEngine expects objects with: open, high, low, close, volume
+  // BaseAdapter.getCandles already returns this format now.
+  const candles1h = klines1h;
+  const candlesDaily = klinesDaily;
+
+  const result = await analyzeAsset(
+    symbol, 
+    { 
+      lastPrice: tickerData.last, 
+      priceChangePercent: tickerData.percentage || 0, 
+      quoteVolume: tickerData.quoteVolume || tickerData.baseVolume * tickerData.last || 0 
+    },
+    candles1h,
+    candlesDaily,
+    exchangeId,
+    symbol.includes('USDT') ? 'spot' : 'futures'
+  );
+
+  return result;
+}
+
+/**
+ * Market Scan Endpoint
+ */
+app.get('/api/market/scan', async (req, res) => {
+  const SCAN_SYMBOLS = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT", "ADA/USDT", "AVAX/USDT", "DOT/USDT", "LINKUSDT", "MATIC/USDT"];
+  const results = [];
+
+  console.log('🔍 Iniciando varredura no servidor...');
+  
+  for (const symbol of SCAN_SYMBOLS) {
+    try {
+      const analysis = await performDeepAnalysis(symbol);
+      if (analysis.scanClassification !== "IGNORAR") {
+        results.push(analysis);
+      }
+    } catch (error) {
+      console.warn(`⚠️ Falha ao analisar ${symbol}:`, error.message);
+    }
+  }
+
+  // Final sorting by score
+  const sorted = results.sort((a, b) => b.confidenceScore - a.confidenceScore);
+  res.json(sorted);
+});
+
+/**
+ * Deep Analysis of a specific symbol
+ */
+app.get('/api/market/analyze/:symbol', async (req, res) => {
+  const symbol = req.params.symbol.replace('-', '/').toUpperCase();
+  try {
+    const analysis = await performDeepAnalysis(symbol);
+    res.json(analysis);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 

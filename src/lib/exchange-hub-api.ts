@@ -80,3 +80,32 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
     return [];
   }
 }
+
+/**
+ * Fetch market scanning results from HUB (Backend)
+ */
+export async function fetchMarketScan() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/market/scan`);
+    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error("⚠️ Erro ao realizar varredura no Hub:", error);
+    return [];
+  }
+}
+
+/**
+ * Fetch deep analysis for a single asset from HUB
+ */
+export async function fetchAssetAnalysis(symbol: string) {
+  try {
+    const formatted = symbol.replace('/', '-').toUpperCase();
+    const response = await fetch(`${API_BASE_URL}/market/analyze/${formatted}`);
+    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
+    return null;
+  }
+}

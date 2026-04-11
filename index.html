@@ -1,28 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- TODO: Set the document title to the name of your application -->
+
+    <!-- ═══ VIEWPORT MOBILE — obrigatório para Capacitor ═══ -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+
+    <!-- ═══ ANDROID / PWA ═══ -->
+    <meta name="theme-color" content="#0d1117" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Alpha Spark" />
+    <meta name="application-name" content="Alpha Spark Scan" />
+    <meta name="msapplication-TileColor" content="#0d1117" />
+    <meta name="format-detection" content="telephone=no" />
+
+    <!-- ═══ SEO / OG ═══ -->
     <title>Alpha Spark Scan - Análise Técnica Avançada</title>
-    <meta name="description" content="Plataforma premium de análise técnica de criptomoedas com varredura automática e indicadores avançados">
-    <meta name="author" content="Lovable" />
-
-    <!-- TODO: Update og:title to match your application name -->
-    
-    
+    <meta name="description" content="Plataforma premium de análise técnica de criptomoedas com varredura automática e indicadores avançados" />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8c62a6e8-e385-4711-a713-47ee4cfc3a4e/id-preview-0f8f3452--7c515719-ff51-406c-be5e-91d76326b888.lovable.app-1775503981410.png">
-
+    <meta property="og:title" content="Alpha Spark Scan - Análise Técnica Avançada" />
+    <meta property="og:description" content="Plataforma premium de análise técnica de criptomoedas com varredura automática e indicadores avançados" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:site" content="@Lovable" />
-    <meta name="twitter:image" content="https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8c62a6e8-e385-4711-a713-47ee4cfc3a4e/id-preview-0f8f3452--7c515719-ff51-406c-be5e-91d76326b888.lovable.app-1775503981410.png">
-    <meta property="og:title" content="Alpha Spark Scan - Análise Técnica Avançada">
-  <meta name="twitter:title" content="Alpha Spark Scan - Análise Técnica Avançada">
-  <meta property="og:description" content="Plataforma premium de análise técnica de criptomoedas com varredura automática e indicadores avançados">
-  <meta name="twitter:description" content="Plataforma premium de análise técnica de criptomoedas com varredura automática e indicadores avançados">
-  <link rel="icon" type="image/x-icon" href="/favicon.ico">
-</head>
+    <meta name="twitter:title" content="Alpha Spark Scan - Análise Técnica Avançada" />
+    <meta name="twitter:description" content="Plataforma premium de análise técnica de criptomoedas com varredura automática e indicadores avançados" />
+
+    <!-- ═══ ÍCONES / MANIFEST ═══ -->
+    <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="manifest" href="./manifest.json" />
+  </head>
 
   <body>
     <div id="root"></div>

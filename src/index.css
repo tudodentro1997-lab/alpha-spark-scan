@@ -161,3 +161,89 @@
     display: none;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════
+   MOBILE-FIRST / CAPACITOR ANDROID — Safe Areas & Touch
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  /* Safe areas para notch / punch-hole / barra de navegação Android */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+}
+
+/* Reset touch para mobile */
+* {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+html, body {
+  /* Scroll momentum nativo no iOS/Android WebView */
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: none;
+  /* Ocupa toda a tela incluindo safe areas */
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+body {
+  /* Padding superior para status bar Android */
+  padding-top: var(--safe-area-top);
+  padding-bottom: var(--safe-area-bottom);
+  padding-left: var(--safe-area-left);
+  padding-right: var(--safe-area-right);
+}
+
+/* Previne zoom automático em inputs no iOS/Android */
+input, textarea, select {
+  font-size: 16px !important;
+}
+
+/* Touch targets mínimos — guideline Android: 48dp */
+button, a, [role="button"] {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Scroll horizontal sem barra visível em mobile */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.overflow-x-auto::-webkit-scrollbar {
+  display: none;
+}
+
+/* Header fixo com safe-area */
+header.sticky {
+  top: 0;
+  /* Em Capacitor, o header já tem o safe-area via body padding */
+}
+
+/* Panel lateral (AIBrain) — full height no mobile */
+@media (max-width: 480px) {
+  /* Garante que painéis laterais ocupem 100% da largura */
+  [style*="maxWidth: 440px"] {
+    max-width: 100% !important;
+  }
+}
+
+/* Animação de carregamento otimizada para mobile */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* Seleção de texto desabilitada em elementos UI */
+.no-select {
+  -webkit-user-select: none;
+  user-select: none;
+}

@@ -21,6 +21,7 @@ import { ICOScanner } from "@/components/ICOScanner";
 import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { LiquidityMap } from "@/components/LiquidityMap";
+import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -33,7 +34,6 @@ const Index = () => {
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [aiStats, setAiStats] = useState(getAIStats());
-  const [proMode, setProMode] = useState(false);
 
   const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
 
@@ -71,6 +71,24 @@ const Index = () => {
       updateAiStats();
     }
   }, [searchQuery]);
+
+  useEffect(() => {
+    const ws = new WebSocket("ws://localhost:3001");
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "PRICE_UPDATE") {
+          const update = msg.data;
+          // Dynamically update scanResults or searchResult prices if visible
+          setScanResults(prev => prev ? prev.map(a => a.symbol === update.symbol ? { ...a, price: update.price } : a) : null);
+          setSearchResult(prev => prev && prev.symbol === update.symbol ? { ...prev, price: update.price } : prev);
+        }
+      } catch (err) {
+        console.warn("Erro no WS Index:", err);
+      }
+    };
+    return () => ws.close();
+  }, []);
 
   if (isLoading) {
     return (
@@ -183,140 +201,8 @@ const Index = () => {
           </TabsList>
 
           {/* ═══ OVERVIEW TAB ═══ */}
-          <TabsContent value="overview" className="space-y-3 mt-0 border-0 p-0">
-            {/* Smart Summary */}
-            <SmartSummary sentiment={mockSentiment} />
-
-            {/* Pro Mode Toggle */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Activity size={14} className="text-primary" />
-                <h2 className="text-sm font-semibold text-foreground">{t("market_sentiment")}</h2>
-              </div>
-              <div className="flex items-center bg-secondary/50 rounded-lg p-0.5 border border-border/30">
-                <button
-                  onClick={() => setProMode(false)}
-                  className={`px-3 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ${
-                    !proMode ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {t("simple")}
-                </button>
-                <button
-                  onClick={() => setProMode(true)}
-                  className={`px-3 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ${
-                    proMode ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {t("pro")}
-                </button>
-              </div>
-            </div>
-
-            {/* Metrics Grid */}
-            <MetricsGrid sentiment={mockSentiment} proMode={proMode} />
-
-            {/* Quick Actions */}
-            <div className="grid grid-cols-1 gap-2">
-              <div className="glass-card p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <Radar size={15} className="text-accent" />
-                  <h3 className="text-sm font-semibold text-foreground">{t("auto_scan")}</h3>
-                </div>
-                <p className="text-[11px] text-muted-foreground mb-3">{t("auto_scan_desc")}</p>
-                <Button
-                  onClick={handleScan}
-                  disabled={isScanning}
-                  className="w-full gradient-bg-primary text-background font-semibold hover:opacity-90 transition-opacity border-0 h-11"
-                >
-                  {isScanning ? (
-                    <span className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-background/30 border-t-background rounded-full animate-spin" />
-                      {t("scanning")}
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <Radar size={16} />
-                      {t("scan_button")}
-                    </span>
-                  )}
-                </Button>
-              </div>
-
-              <div className="glass-card p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <Search size={15} className="text-primary" />
-                  <h3 className="text-sm font-semibold text-foreground">{t("manual_search")}</h3>
-                </div>
-                <p className="text-[11px] text-muted-foreground mb-3">{t("manual_search_desc")}</p>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder={t("search_placeholder")}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                    className="bg-secondary/50 border-border/50 h-11 text-sm"
-                  />
-                  <Button
-                    onClick={handleSearch}
-                    disabled={isSearching || !searchQuery.trim()}
-                    className="bg-primary text-primary-foreground hover:bg-primary/90 border-0 shrink-0 h-11 w-11"
-                  >
-                    {isSearching ? (
-                      <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-                    ) : (
-                      <Search size={16} />
-                    )}
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {/* Scan Results */}
-            {scanResults && (
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp size={15} className="text-success" />
-                    <h2 className="text-sm font-semibold text-foreground">{t("opportunities_detected")}</h2>
-                    <span className="text-[11px] text-muted-foreground">({scanResults.length} {t("assets")})</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-success/20 text-success border border-success/30">🚀 {t("confirmed")}</span>
-                    <span className="text-xs text-muted-foreground number-mono">{scanResults.filter(a => a.scanClassification === "MOVIMENTO_CONFIRMADO").length}</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/30">⚡ {t("pre_movement")}</span>
-                    <span className="text-xs text-muted-foreground number-mono">{scanResults.filter(a => a.scanClassification === "PRE_MOVIMENTO").length}</span>
-                  </div>
-                </div>
-
-                {scanResults.length === 0 && (
-                  <div className="glass-card p-6 text-center">
-                    <p className="text-sm text-muted-foreground">{t("no_opportunities")}</p>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {scanResults.map((asset) => (
-                    <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {!scanResults && !searchResult && (
-              <div className="glass-card p-8 text-center">
-                <div className="w-12 h-12 rounded-xl gradient-bg-primary mx-auto flex items-center justify-center mb-3 opacity-50">
-                  <Radar size={24} className="text-background" />
-                </div>
-                <h3 className="text-sm font-semibold text-foreground mb-1">{t("ready_to_analyze")}</h3>
-                <p className="text-[12px] text-muted-foreground max-w-xs mx-auto">{t("ready_desc")}</p>
-              </div>
-            )}
+          <TabsContent value="overview" className="mt-0 border-0 p-0">
+            <MarketMacroDashboard />
           </TabsContent>
 
           {/* ═══ SIGNALS TAB ═══ */}

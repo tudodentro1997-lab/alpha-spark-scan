@@ -1,0 +1,82 @@
+import { mockSentiment } from "./crypto-data";
+
+const API_BASE_URL = "http://localhost:3001/api";
+
+export interface MarketOverview {
+  marketCap: number;
+  volume24h: number;
+  btcDominance: number;
+  ethDominance: number;
+  fearGreed: number;
+  trend: 'bullish' | 'bearish' | 'neutral';
+  btcPrice: number;
+  fundingRate: number;
+  openInterest: number;
+  topGainers: Array<{ symbol: string; change: number }>;
+  topLosers: Array<{ symbol: string; change: number }>;
+}
+
+/**
+ * Fetch global market overview with automatic fallback to mock data
+ */
+export async function fetchMarketOverview(): Promise<MarketOverview> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/market/overview`);
+    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error("⚠️ Falha ao buscar overview real, usando fallback:", error);
+    // Transform mockSentiment to the new MarketOverview format
+    return {
+      marketCap: mockSentiment.totalMarketCap,
+      volume24h: mockSentiment.total24hVolume,
+      btcDominance: mockSentiment.btcDominance,
+      ethDominance: 18.5,
+      fearGreed: mockSentiment.fearGreedIndex,
+      trend: 'neutral',
+      btcPrice: 65000,
+      fundingRate: 0.0087,
+      openInterest: 18500000000,
+      topGainers: [
+        { symbol: "SOL", change: 8.4 },
+        { symbol: "FTM", change: 12.1 },
+        { symbol: "PEPE", change: 15.6 },
+      ],
+      topLosers: [
+        { symbol: "ADA", change: -4.2 },
+        { symbol: "XRP", change: -2.8 },
+        { symbol: "LTC", change: -3.1 },
+      ]
+    };
+  }
+}
+
+/**
+ * Fetch real-time price for a specific symbol
+ */
+export async function fetchPrice(symbol: string) {
+  try {
+    const formatted = symbol.replace('/', '-').toUpperCase();
+    const response = await fetch(`${API_BASE_URL}/market/price/${formatted}`);
+    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error(`⚠️ Erro ao buscar preço de ${symbol}:`, error);
+    return { price: 0, exchange: 'none' };
+  }
+}
+
+/**
+ * Fetch history/candles
+ */
+export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100) {
+  try {
+    const formatted = symbol.replace('/', '-').toUpperCase();
+    const response = await fetch(`${API_BASE_URL}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`);
+    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error(`⚠️ Erro ao buscar candles de ${symbol}:`, error);
+    return [];
+  }
+}

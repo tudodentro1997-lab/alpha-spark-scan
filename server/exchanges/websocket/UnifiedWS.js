@@ -37,16 +37,39 @@ class UnifiedWS {
   }
 
   /**
-   * Broadcast standardized data to all interested clients
+   * Broadcast price update
    */
-  broadcast(exchange, symbol, price) {
+  broadcastPrice(exchange, symbol, price) {
     const message = JSON.stringify({
-      exchange,
-      symbol,
-      price,
-      timestamp: Date.now()
+      type: 'PRICE_UPDATE',
+      data: {
+        exchange,
+        symbol,
+        price,
+        timestamp: Date.now()
+      }
     });
 
+    this.sendToSubscribers(symbol, message);
+  }
+
+  /**
+   * Broadcast market overview update
+   */
+  broadcastOverview(data) {
+    const message = JSON.stringify({
+      type: 'MARKET_OVERVIEW_UPDATE',
+      data: data
+    });
+
+    this.clients.forEach((client) => {
+      if (client.readyState === 1) { // OPEN
+        client.send(message);
+      }
+    });
+  }
+
+  sendToSubscribers(symbol, message) {
     this.clients.forEach((client) => {
       const subs = this.subscriptions[client] || [];
       if (subs.length === 0 || subs.includes(symbol)) {

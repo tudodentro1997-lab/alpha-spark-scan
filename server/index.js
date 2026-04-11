@@ -47,7 +47,7 @@ app.get('/api/market/price/:symbol', async (req, res) => {
   try {
     const data = await exchangeManager.getPrice(symbol);
     // Push update to WS clients too
-    unifiedWS.broadcast(data.exchange, data.symbol, data.price);
+    unifiedWS.broadcastPrice(data.exchange, data.symbol, data.price);
     res.json(data);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -101,6 +101,53 @@ app.post('/api/trade/order', async (req, res) => {
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * Global Market Overview Aggregator
+ */
+app.get('/api/market/overview', async (req, res) => {
+  try {
+    // 1. Fetch Fear & Greed
+    const fngRes = await fetch('https://api.alternative.me/fng/?limit=1');
+    const fngData = await fngRes.json();
+    const fearGreed = parseInt(fngData.data[0].value);
+
+    // 2. Fetch Global Market Data (CoinGecko)
+    const globalRes = await fetch('https://api.coingecko.com/api/v3/global');
+    const globalData = await globalRes.json();
+    const marketCap = globalData.data.total_market_cap.usd;
+    const volume24h = globalData.data.total_volume.usd;
+    const btcDominance = globalData.data.market_cap_percentage.btc;
+    const ethDominance = globalData.data.market_cap_percentage.eth;
+
+    // 3. Get BTC Price and Top Movers from Hub
+    const btcPriceData = await exchangeManager.getPrice('BTC/USDT').catch(() => ({ price: 0 }));
+    const topMovers = await exchangeManager.getTopMovers();
+
+    const overview = {
+      marketCap,
+      volume24h,
+      btcDominance: parseFloat(btcDominance.toFixed(1)),
+      ethDominance: parseFloat(ethDominance.toFixed(1)),
+      fearGreed,
+      trend: btcPriceData.price > 60000 ? 'bullish' : 'neutral', // Simplified logic
+      btcPrice: btcPriceData.price,
+      fundingRate: 0.012, // Placeholder for futures data
+      openInterest: 15400000000, // Placeholder
+      topGainers: topMovers.gainers,
+      topLosers: topMovers.losers,
+      timestamp: Date.now()
+    };
+
+    // Broadcast update via WS
+    unifiedWS.broadcastOverview(overview);
+
+    res.json(overview);
+  } catch (error) {
+    console.error('❌ Erro no overview aggregation:', error.message);
+    res.status(500).json({ error: 'Erro ao agregar dados de mercado.' });
   }
 });
 

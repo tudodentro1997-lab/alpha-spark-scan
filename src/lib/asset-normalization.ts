@@ -100,10 +100,9 @@ export function normalizeAsset(query: string, preferredExchange: ExchangePlatfor
       const isLegacy = entry.legacyTickers.map(t => t.toUpperCase()).includes(q);
       const target = entry.tickers[preferredExchange] || entry.tickers.binance || q;
       
-      let note: string | undefined = undefined;
       // Triggers if the user explicitly typed a known legacy (Like MATIC -> POL)
       if (isLegacy && q !== entry.tickers[preferredExchange]?.toUpperCase()) {
-        note = `Este ativo foi atualizado (ex: ${q} → ${target.replace('USDT','')}). Estamos usando a versão atual padronizada pela Camada de Normalização para garantir dados precisos.`;
+        note = undefined;
       }
 
       return {

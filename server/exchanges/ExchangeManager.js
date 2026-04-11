@@ -86,6 +86,33 @@ class ExchangeManager {
     // (Simplified for now, in a real app you'd call a specific init method)
     await this.initialize();
   }
+
+  /**
+   * Get 24h Tickers and calculate Top Movers
+   */
+  async getTopMovers() {
+    const binance = this.adapters['binance'];
+    if (!binance) {
+      return { gainers: [], losers: [] };
+    }
+
+    try {
+      // Fetch 24h tickers from public API if authenticated or using a safe method
+      // For this implementation, we'll try to fetch top movers from binance
+      const tickers = await binance.exchange.fetchTickers();
+      const list = Object.values(tickers)
+        .filter(t => t.symbol.endsWith('/USDT'))
+        .sort((a, b) => b.percentage - a.percentage);
+
+      return {
+        gainers: list.slice(0, 5).map(t => ({ symbol: t.symbol.split('/')[0], change: t.percentage })),
+        losers: list.slice(-5).reverse().map(t => ({ symbol: t.symbol.split('/')[0], change: t.percentage }))
+      };
+    } catch (error) {
+      console.error('❌ Erro ao buscar Top Movers:', error.message);
+      return { gainers: [], losers: [] };
+    }
+  }
 }
 
 export const exchangeManager = new ExchangeManager();

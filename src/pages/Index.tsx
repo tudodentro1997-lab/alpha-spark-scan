@@ -65,11 +65,14 @@ const Index = () => {
     setScanResults(null);
     try {
       const found = await fetchAssetAnalysis(searchQuery);
-      setSearchResult(found);
-      if (!found) toast.error("Moeda não encontrada ou volume insuficiente.");
-    } catch (err) {
+      if (found === null) {
+        toast.error("Par não encontrado. Tente: BTC, ETH, SOL, DOGE...");
+      } else {
+        setSearchResult(found);
+      }
+    } catch (err: any) {
       console.error(err);
-      toast.error("Erro na análise profunda.");
+      toast.error(err?.message || "Erro na análise profunda.");
     } finally {
       setIsSearching(false);
       updateAiStats();

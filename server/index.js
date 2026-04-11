@@ -420,8 +420,8 @@ app.get('/api/market/scan', async (req, res) => {
   const SCAN_SYMBOLS = [
     'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',
     'ADA/USDT', 'AVAX/USDT', 'DOGE/USDT', 'DOT/USDT', 'LINK/USDT',
-    'MATIC/USDT', 'NEAR/USDT', 'APT/USDT', 'ARB/USDT', 'OP/USDT',
-    'SUI/USDT', 'UNI/USDT', 'LTC/USDT', 'ATOM/USDT', 'SHIB/USDT'
+    'POL/USDT', 'NEAR/USDT', 'APT/USDT', 'ARB/USDT', 'OP/USDT',
+    'SUI/USDT', 'UNI/USDT', 'LTC/USDT', 'ATOM/USDT', 'TRX/USDT'
   ];
 
   console.log('🔍 Iniciando varredura de mercado no servidor...');
@@ -447,12 +447,34 @@ app.get('/api/market/scan', async (req, res) => {
  * Deep Analysis of a specific symbol
  */
 app.get('/api/market/analyze/:symbol', async (req, res) => {
-  const symbol = req.params.symbol.replace('-', '/').toUpperCase();
+  // Support both 'BTC-USDT' and 'BTC/USDT' formats
+  const raw = req.params.symbol.toUpperCase();
+  // BTC-USDT → BTC/USDT | BTCUSDT → BTC/USDT | BTC → BTC/USDT
+  let symbol;
+  if (raw.includes('-')) {
+    symbol = raw.replace('-', '/');
+  } else if (raw.endsWith('USDT') && !raw.includes('/')) {
+    symbol = raw.slice(0, -4) + '/USDT';
+  } else if (!raw.includes('/')) {
+    symbol = raw + '/USDT';
+  } else {
+    symbol = raw;
+  }
+
+  // Known renames
+  const RENAMES = { 'MATIC/USDT': 'POL/USDT' };
+  if (RENAMES[symbol]) symbol = RENAMES[symbol];
+
   try {
     const analysis = await performDeepAnalysis(symbol);
     res.json(analysis);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const msg = error.message || '';
+    if (msg.includes('does not have market') || msg.includes('not supported') || msg.includes('invalid symbol')) {
+      res.status(404).json({ error: `Par ${symbol} não encontrado na exchange.` });
+    } else {
+      res.status(500).json({ error: msg });
+    }
   }
 });
 

@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { ICOScanner } from "@/components/ICOScanner";
 import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
+import { LiquidityMap } from "@/components/LiquidityMap";
 
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -383,8 +384,13 @@ const Index = () => {
           </TabsContent>
 
           {/* ═══ ANALYSIS TAB ═══ */}
-          <TabsContent value="analysis" className="mt-0 border-0 p-0">
-            {isAuthenticated ? <FundamentalAnalysis /> : <LoginWall feature={t("analysis")} />}
+          <TabsContent value="analysis" className="mt-0 border-0 p-0 space-y-3">
+            {isAuthenticated ? (
+              <>
+                <LiquidityMap />
+                <FundamentalAnalysis />
+              </>
+            ) : <LoginWall feature={t("analysis")} />}
           </TabsContent>
 
           {/* ═══ ICO TAB ═══ */}

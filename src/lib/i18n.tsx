@@ -63,6 +63,8 @@ const translations = {
     logout: "Sair",
     settings: "Configurações",
     language: "Idioma",
+    liquidity_map: "Mapa de Liquidez",
+    market_analysis: "Análise de Mercado",
   },
   en: {
     app_name: "Alpha Spark Scan",
@@ -126,6 +128,8 @@ const translations = {
     logout: "Logout",
     settings: "Settings",
     language: "Language",
+    liquidity_map: "Liquidity Map",
+    market_analysis: "Market Analysis",
   },
   es: {
     app_name: "Alpha Spark Scan",
@@ -189,6 +193,8 @@ const translations = {
     logout: "Salir",
     settings: "Configuración",
     language: "Idioma",
+    liquidity_map: "Mapa de Liquidez",
+    market_analysis: "Análisis de Mercado",
   },
 } as const;
 

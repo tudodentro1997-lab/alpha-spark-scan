@@ -46,6 +46,12 @@ const server = http.createServer(app);
 app.use(cors());
 app.use(express.json());
 
+// Logger global para depuração de rede
+app.use((req, res, next) => {
+  console.log(`[REQ] ${new Date().toLocaleTimeString()} - ${req.method} ${req.url} (IP: ${req.ip})`);
+  next();
+});
+
 // Auth routes
 app.use('/api/auth', authRoutes);
 

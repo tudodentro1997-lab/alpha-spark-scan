@@ -38,6 +38,9 @@ const Login = () => {
         e.preventDefault();
         if (isLoading) return;
         setIsLoading(true);
+        const apiBase = getApiBaseUrl();
+        console.log(`[DEBUG] Tentando login em: ${apiBase}`);
+
         try {
             const res = await authApi.login(email, password);
             if (res.requireOTP) {
@@ -48,12 +51,12 @@ const Login = () => {
             } else if (res.error) {
                 toast({ variant: "destructive", title: "Erro no Login", description: res.error });
             }
-        } catch (err) {
-            const apiBase = getApiBaseUrl();
+        } catch (err: any) {
+            console.error('[DEBUG] Falha de conexão:', err);
             toast({ 
                 variant: "destructive", 
                 title: "Falha na conexão", 
-                description: `O servidor em ${apiBase} não pôde ser alcançado. Verifique se o backend está online.` 
+                description: `O servidor em ${apiBase} não pôde ser alcançado. Erro: ${err.message || 'Desconhecido'}.` 
             });
         } finally {
             setIsLoading(false);
@@ -72,6 +75,7 @@ const Login = () => {
         }
 
         setIsLoading(true);
+        const apiBase = getApiBaseUrl();
         try {
             const res = await authApi.register(name, email, password);
             if (res.success) {
@@ -82,7 +86,11 @@ const Login = () => {
                 toast({ variant: "destructive", title: "Erro", description: res.error || "Falha ao registrar." });
             }
         } catch (err) {
-            toast({ variant: "destructive", title: "Erro de Conexão", description: "Não foi possível falar com o servidor." });
+            toast({ 
+                variant: "destructive", 
+                title: "Erro de Conexão", 
+                description: `Não foi possível falar com o servidor em ${apiBase}.` 
+            });
         } finally {
             setIsLoading(false);
         }
@@ -124,12 +132,16 @@ const Login = () => {
     const handleGoogleLogin = async () => {
         if (isLoading) return;
         setIsLoading(true);
+        const apiBase = getApiBaseUrl();
+        console.log(`[DEBUG] Iniciando Google Login. API alvo: ${apiBase}`);
+
         try {
             // Inicializa ou garante que o login use o fluxo correto
             const result = await FirebaseAuthentication.signInWithGoogle();
             const user = result.user;
 
             if (user && user.email) {
+                console.log(`[DEBUG] Google Auth OK: ${user.email}. Enviando para o backend...`);
                 // Envia para o seu backend para criar/verificar o usuário
                 const res = await authApi.googleLogin({
                     email: user.email,
@@ -141,14 +153,15 @@ const Login = () => {
                     setUser(res.user);
                     toast({ title: "Sucesso!", description: `Bem-vindo, ${user.displayName}` });
                     navigate('/');
+                } else {
+                    toast({ variant: "destructive", title: "Erro Backend", description: res.error || "O servidor recusou o login Google." });
                 }
             }
         } catch (error: any) {
-            console.error('Google Auth Error:', error);
-            const apiBase = getApiBaseUrl();
+            console.error('[DEBUG] Google Auth Error:', error);
             const msg = error.message?.includes('GooglePlayServicesNotAvailableException')
                 ? "Google Play Services não disponível ou desatualizado."
-                : `Falha ao autenticar/conectar (API: ${apiBase}). Tente novamente.`;
+                : `Falha (API: ${apiBase}). Detalhe: ${error.message || 'CORS ou Configuração'}`;
 
             toast({ variant: "destructive", title: "Erro no Google", description: msg });
         } finally {
@@ -336,6 +349,11 @@ const Login = () => {
                         </form>
                     )}
                 </CardContent>
+                <div className="p-4 border-t border-[#30363d] opacity-20 hover:opacity-100 transition-opacity">
+                    <p className="text-[10px] text-center text-gray-500 font-mono">
+                        DEBUG: {getApiBaseUrl()} | {(window as any).Capacitor ? 'Native' : 'Web'}
+                    </p>
+                </div>
             </Card>
         </div>
     );

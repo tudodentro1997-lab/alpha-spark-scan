@@ -3,38 +3,24 @@ import { mockSentiment } from "./crypto-data";
 export const getApiBaseUrl = () => {
   const host = window.location.hostname;
   const protocol = window.location.protocol;
-  // @ts-ignore - Capacitor may not be in types but exists globally in the app
+  // @ts-ignore
   const isNative = !!window.Capacitor;
   
-  // LOG PARA DEPURAÇÃO (Visível no console do navegador/Lovable/Android Studio)
-  console.log(`[Network Check] Hostname: "${host}", Protocolo: "${protocol}", Nativo: ${isNative}`);
+  // URL OFICIAL DA NUVEM (Render)
+  const CLOUD_URL = "https://tudodentro1997-lab-project-3.onrender.com/api";
 
   // 1. Prioridade para variável de ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  // 2. Se for NATIVO (APK/Capacitor), NUNCA use localhost. Use o Túnel ou IP do PC.
-  if (isNative) {
-    const tunnelUrl = `https://alpha-spark-hub.loca.lt/api`;
-    console.log(`[Network Check] Dispositivo Nativo detectado. Usando Túnel como prioridade: ${tunnelUrl}`);
-    return tunnelUrl;
-  }
-
-  // 3. Se estiver em modo Web (Lovable ou outros previews), usar o túnel
-  if (host.includes('lovable') || host.includes('netlify') || host.includes('vercel')) {
-    const tunnelUrl = `https://alpha-spark-hub.loca.lt/api`;
-    console.log(`[Network Check] Ambiente Web Cloud detectado. Usando Túnel: ${tunnelUrl}`);
-    return tunnelUrl;
-  }
-
-  // 4. Se estiver rodando no navegador do PC (Desenvolvimento local)
+  // 2. Se estiver rodando localmente no PC (Desenvolvimento)
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:3001/api`;
   }
 
-  // 5. FALLBACK: Outros dispositivos na mesma rede Wi-Fi
-  const DEV_PC_IP = "192.168.1.14"; 
-  console.log(`[Network Check] Fallback para IP Local: ${DEV_PC_IP}`);
-  return `http://${DEV_PC_IP}:3001/api`;
+  // 3. PARA TODOS OS OUTROS CASOS (Lovable, APK, Celular, Web)
+  // Agora usamos a nuvem oficialmente!
+  console.log(`[Network] Conectando ao Servidor Cloud: ${CLOUD_URL}`);
+  return CLOUD_URL;
 };
 
 const API_BASE_URL = getApiBaseUrl();

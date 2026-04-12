@@ -4,19 +4,57 @@ import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import Datastore from 'nedb-promises';
 import path from 'path';
+import mongoose from 'mongoose';
 
 const router = express.Router();
-const usersDb = Datastore.create({ filename: path.join(process.cwd(), '.data/users.db'), autoload: true });
 
-// Configuração do JWT (use uma string aleatória em produção)
-const JWT_SECRET = '[CREDENCIAL_REMOVIDA]';
+// === CONFIGURAÇÃO DO BANCO DE DADOS (HÍBRIDO) ===
+let db;
+const MONGODB_URI = process.env.MONGODB_URI;
 
-// Configuração do Gmail Real
+if (MONGODB_URI) {
+    console.log('🚀 Conectando ao MongoDB Atlas...');
+    mongoose.connect(MONGODB_URI);
+    
+    const userSchema = new mongoose.Schema({
+        email: { type: String, required: true, unique: true },
+        password: { type: String },
+        name: { type: String },
+        photo: { type: String },
+        isVerified: { type: Boolean, default: false },
+        otpCode: { type: String },
+        otpExpires: { type: Number },
+        googleId: { type: String },
+        createdAt: { type: Date, default: Date.now }
+    });
+    
+    const User = mongoose.model('User', userSchema);
+    
+    // Adaptador para manter o código dos endpoints igual
+    db = {
+        findOne: (query) => User.findOne(query).lean(),
+        insert: (data) => User.create(data),
+        update: (query, update) => User.updateOne(query, update)
+    };
+} else {
+    console.log('📂 Usando Banco de Dados Local (NeDB)...');
+    const usersDb = Datastore.create({ filename: path.join(process.cwd(), '.data/users.db'), autoload: true });
+    db = {
+        findOne: (query) => usersDb.findOne(query),
+        insert: (data) => usersDb.insert(data),
+        update: (query, update) => usersDb.update(query, update)
+    };
+}
+
+// === CONFIGURAÇÕES DE SEGURANÇA ===
+const JWT_SECRET = process.env.JWT_SECRET || '[CREDENCIAL_REMOVIDA]';
+
+// Configuração do Gmail (Usando variáveis de ambiente na nuvem)
 let transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
-        user: 'tudodentro1997@gmail.com',
-        pass: '[CREDENCIAL_REMOVIDA]'
+        user: process.env.GMAIL_USER || 'tudodentro1997@gmail.com',
+        pass: process.env.GMAIL_PASS || '[CREDENCIAL_REMOVIDA]'
     }
 });
 
@@ -52,14 +90,14 @@ const sendOTPEmail = async (email, code) => {
 router.post('/register', async (req, res) => {
     const { email, password, name } = req.body;
     try {
-        const existingUser = await usersDb.findOne({ email });
+        const existingUser = await db.findOne({ email });
         if (existingUser) return res.status(400).json({ error: 'E-mail já cadastrado.' });
 
         const hashedPassword = await bcrypt.hash(password, 10);
         const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
         const otpExpires = Date.now() + 5 * 60 * 1000;
 
-        const newUser = await usersDb.insert({
+        const newUser = await db.insert({
             email,
             password: hashedPassword,
             name,
@@ -85,7 +123,7 @@ router.post('/send-code', async (req, res) => {
         const otpCode = Math.floor(100000 + Math.random() * 900000).toString(); // 6 dígitos
         const otpExpires = Date.now() + 5 * 60 * 1000; // 5 minutos
 
-        await usersDb.update({ email }, { $set: { otpCode, otpExpires } });
+        await db.update({ email }, { $set: { otpCode, otpExpires } });
 
         await sendOTPEmail(email, otpCode);
         console.log(`[AUTH] Código OTP enviado para ${email}: ${otpCode}`);
@@ -102,7 +140,7 @@ router.post('/send-code', async (req, res) => {
 router.post('/verify-code', async (req, res) => {
     const { email, code } = req.body;
     try {
-        const user = await usersDb.findOne({ email });
+        const user = await db.findOne({ email });
         if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
 
         if (user.otpCode !== code || Date.now() > user.otpExpires) {
@@ -110,7 +148,7 @@ router.post('/verify-code', async (req, res) => {
         }
 
         // Limpa o código após uso e marca como verificado
-        await usersDb.update({ email }, { $set: { isVerified: true, otpCode: null, otpExpires: null } });
+        await db.update({ email }, { $set: { isVerified: true, otpCode: null, otpExpires: null } });
 
         const token = jwt.sign({ userId: user._id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
         res.json({ success: true, token, user: { email: user.email, name: user.name } });
@@ -126,7 +164,7 @@ router.post('/login', async (req, res) => {
     const { email, password } = req.body;
     console.log(`[AUTH] Tentativa de login recebida para: ${email}`);
     try {
-        const user = await usersDb.findOne({ email });
+        const user = await db.findOne({ email });
         if (!user) {
             console.warn(`[AUTH] Usuário não encontrado: ${email}`);
             return res.status(404).json({ error: 'Usuário não encontrado.' });
@@ -153,10 +191,10 @@ router.post('/google', async (req, res) => {
     const { email, name, photo } = req.body;
     console.log(`[AUTH] Recebida requisição de login Google para: ${email}`);
     try {
-        let user = await usersDb.findOne({ email });
+        let user = await db.findOne({ email });
         if (!user) {
             console.log(`[AUTH] Registrando novo usuário via Google: ${email}`);
-            user = await usersDb.insert({ email, name, photo, isVerified: true, googleId: 'google-auth', createdAt: new Date() });
+            user = await db.insert({ email, name, photo, isVerified: true, googleId: 'google-auth', createdAt: new Date() });
         }
 
         const token = jwt.sign({ userId: user._id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });

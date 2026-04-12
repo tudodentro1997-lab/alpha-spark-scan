@@ -40,10 +40,14 @@ async function initPublicExchanges() {
 initPublicExchanges();
 
 const app = express();
-const PORT = 3001;
+const PORT = process.env.PORT || 3001;
 const server = http.createServer(app);
 
-app.use(cors());
+app.use(cors({
+  origin: process.env.ALLOWED_ORIGIN || '*',
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  credentials: true
+}));
 app.use(express.json());
 
 // Logger global para depuração de rede
@@ -54,6 +58,9 @@ app.use((req, res, next) => {
 
 // Auth routes
 app.use('/api/auth', authRoutes);
+
+// Endpoint de Health Check para a nuvem (ex: Render/Railway)
+app.get('/api/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
 
 // Initialize Exchange Hub
 exchangeManager.initialize().then(() => {

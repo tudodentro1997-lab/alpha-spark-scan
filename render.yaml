@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: alpha-spark-hub
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "18.0.0"
+      - key: PORT
+        value: "3001"
+      - key: ALLOWED_ORIGIN
+        value: "*"
+      - key: JWT_SECRET
+        value: "[CREDENCIAL_REMOVIDA]"
+      - key: GMAIL_USER
+        value: "tudodentro1997@gmail.com"
+      - key: GMAIL_PASS
+        value: "[CREDENCIAL_REMOVIDA]"
+      - key: MONGODB_URI
+        value: "Pendente - Configure no painel do Render"

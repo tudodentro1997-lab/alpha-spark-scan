@@ -7,6 +7,7 @@ import { unifiedWS } from './exchanges/websocket/UnifiedWS.js';
 import { aggregateICOs } from './aggregator.js';
 import { analyzeAsset, calcIndicatorsForScore } from './utils/AnalysisEngine.js';
 import { getDerivativesData, fetchFundingRate, fetchOpenInterest, fetchLongShortRatio } from './services/DerivativesService.js';
+import authRoutes from './auth-routes.js';
 
 // ============================================================
 // PUBLIC Binance SPOT client (no API keys needed)
@@ -32,6 +33,9 @@ const server = http.createServer(app);
 
 app.use(cors());
 app.use(express.json());
+
+// Auth routes
+app.use('/api/auth', authRoutes);
 
 // Initialize Exchange Hub
 exchangeManager.initialize().then(() => {
@@ -460,6 +464,44 @@ app.get('/api/market/scan', async (req, res) => {
   console.log(`✅ Varredura concluída: ${sorted.length}/${SCAN_SYMBOLS.length} ativos analisados.`);
   res.json(sorted);
 });
+
+async function runStreamingScan() {
+  const SCAN_SYMBOLS = [
+    'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',
+    'ADA/USDT', 'AVAX/USDT', 'DOGE/USDT', 'DOT/USDT', 'LINK/USDT',
+    'POL/USDT', 'NEAR/USDT', 'APT/USDT', 'ARB/USDT', 'OP/USDT',
+    'SUI/USDT', 'UNI/USDT', 'LTC/USDT', 'ATOM/USDT', 'TRX/USDT'
+  ];
+
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  console.log('🔍 [WS] Iniciando varredura streaming...');
+  
+  for (const symbol of SCAN_SYMBOLS) {
+    try {
+      unifiedWS.broadcastScanUpdate('CONEXÃO', `Estabelecendo enlace institucional com ${symbol}...`, symbol);
+      await sleep(300);
+      
+      unifiedWS.broadcastScanUpdate('DADOS', `Buscando histórico de candles (1h/1d)...`, symbol);
+      await sleep(300);
+      
+      unifiedWS.broadcastScanUpdate('INDICADORES', `Calculando RSI, MACD e Médias Móveis...`, symbol);
+      await sleep(400);
+
+      const analysis = await performDeepAnalysis(symbol);
+      
+      unifiedWS.broadcastScanResult(analysis);
+      console.log(`[WS Scan] ✅ ${symbol} finalizado.`);
+    } catch (error) {
+      console.warn(`[WS Scan] ⚠️ Falha em ${symbol}:`, error.message);
+    }
+  }
+
+  unifiedWS.broadcastScanComplete(SCAN_SYMBOLS.length);
+}
+
+// Register WS scan trigger
+unifiedWS.onStartScan(runStreamingScan);
 
 /**
  * Deep Analysis of a specific symbol

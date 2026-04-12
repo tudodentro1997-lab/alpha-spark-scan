@@ -22,6 +22,8 @@ import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { LiquidityMap } from "@/components/LiquidityMap";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
+import { ScanProgressModal } from "@/components/ScanProgressModal";
+import { getApiBaseUrl } from "@/lib/exchange-hub-api";
 
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -36,28 +38,30 @@ const Index = () => {
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [aiStats, setAiStats] = useState(getAIStats());
 
+  // WebSocket Scan State
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [scanLogs, setScanLogs] = useState<any[]>([]);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
+  const [wsInstance, setWsInstance] = useState<WebSocket | null>(null);
+
   const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
 
   const handleScan = useCallback(async () => {
-    setIsScanning(true);
-    setSelectedAsset(null);
-    setSearchResult(null);
-    try {
-      const results = await fetchMarketScan();
-      setScanResults(results);
-      if (results.length > 0) {
-        toast.success(`${results.length} ${t("opportunities_detected").toLowerCase()}!`);
-      } else {
-        toast.info("Nenhuma oportunidade clara detectada no momento.");
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error("Erro ao realizar varredura no servidor.");
-    } finally {
-      setIsScanning(false);
-      updateAiStats();
+    if (!wsInstance || wsInstance.readyState !== WebSocket.OPEN) {
+      toast.error("WebSocket não conectado. Tentando reconectar...");
+      return;
     }
-  }, [t, updateAiStats]);
+
+    setScanResults([]); // Clear previous results
+    setScanLogs([]);
+    setScanProgress(0);
+    setCurrentScanSymbol(null);
+    setIsScanModalOpen(true);
+    setIsScanning(true);
+
+    wsInstance.send(JSON.stringify({ action: 'START_SCAN' }));
+  }, [wsInstance]);
 
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
@@ -81,22 +85,65 @@ const Index = () => {
   }, [searchQuery, marketType, updateAiStats]);
 
   useEffect(() => {
-    const ws = new WebSocket("ws://192.168.1.14:3001");
+    const apiBase = getApiBaseUrl();
+    const wsUrl = apiBase.replace('http://', 'ws://').replace('https://', 'wss://').replace('/api', '');
+    
+    console.log(`🔌 Conectando ao WebSocket: ${wsUrl}`);
+    const ws = new WebSocket(wsUrl);
+    setWsInstance(ws);
+
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.type === "PRICE_UPDATE") {
-          const update = msg.data;
-          // Dynamically update scanResults or searchResult prices if visible
-          setScanResults(prev => prev ? prev.map(a => a.symbol === update.symbol ? { ...a, price: update.price } : a) : null);
-          setSearchResult(prev => prev && prev.symbol === update.symbol ? { ...prev, price: update.price } : prev);
+        
+        switch (msg.type) {
+          case "PRICE_UPDATE":
+            const update = msg.data;
+            setScanResults(prev => prev ? prev.map(a => a.symbol === update.symbol ? { ...a, price: update.price } : a) : null);
+            setSearchResult(prev => prev && prev.symbol === update.symbol ? { ...prev, price: update.price } : prev);
+            break;
+
+          case "SCAN_UPDATE":
+            const logEntry = {
+              id: Math.random().toString(36).substr(2, 9),
+              type: msg.data.status,
+              message: msg.data.detail,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            };
+            setScanLogs(prev => [...prev, logEntry]);
+            if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
+            break;
+
+          case "SCAN_RESULT":
+            const result = msg.data;
+            setScanResults(prev => {
+              const base = prev || [];
+              if (base.find(a => a.symbol === result.symbol)) return base;
+              return [...base, result].sort((a, b) => b.confidenceScore - a.confidenceScore);
+            });
+            // Update overall progress slightly for each result
+            setScanProgress(prev => Math.min(prev + 5, 95));
+            break;
+
+          case "SCAN_COMPLETE":
+            setScanProgress(100);
+            setIsScanning(false);
+            updateAiStats();
+            toast.success("Varredura técnica concluída com sucesso.");
+            break;
         }
       } catch (err) {
         console.warn("Erro no WS Index:", err);
       }
     };
+
+    ws.onerror = (e) => {
+      console.error("Erro WS:", e);
+      toast.error("Falha na conexão em tempo real com o servidor.");
+    };
+
     return () => ws.close();
-  }, []);
+  }, [updateAiStats]);
 
   if (isLoading) {
     return (
@@ -335,6 +382,15 @@ const Index = () => {
 
       <AIBrain asset={scanResults?.[0] ?? undefined} />
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
+      
+      <ScanProgressModal 
+        isOpen={isScanModalOpen}
+        onClose={() => setIsScanModalOpen(false)}
+        logs={scanLogs}
+        progress={scanProgress}
+        currentSymbol={currentScanSymbol}
+        foundCount={scanResults?.length || 0}
+      />
     </div>
   );
 };

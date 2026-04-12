@@ -8,6 +8,7 @@ import { aggregateICOs } from './aggregator.js';
 import { analyzeAsset, calcIndicatorsForScore } from './utils/AnalysisEngine.js';
 import { getDerivativesData, fetchFundingRate, fetchOpenInterest, fetchLongShortRatio } from './services/DerivativesService.js';
 import authRoutes from './auth-routes.js';
+import path from 'path';
 
 // O ExchangeManager agora cuida de toda a lógica de dados públicos e fallback
 // Não precisamos mais de instâncias globais isoladas da Binance
@@ -31,6 +32,10 @@ app.use((req, res, next) => {
 
 // Auth routes
 app.use('/api/auth', authRoutes);
+
+// Serve static files from the React app
+const __dirname = path.resolve();
+app.use(express.static(path.join(__dirname, 'dist')));
 
 // Endpoint de Health Check para a nuvem (ex: Render/Railway)
 app.get('/api/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
@@ -546,6 +551,11 @@ app.get('/api/scan-icos', async (req, res) => {
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
+});
+
+// All other GET requests not handled before will return the React app
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
 
 server.listen(PORT, '0.0.0.0', () => {

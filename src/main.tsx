@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import "./lib/firebase";
 
 // Captura de erros global para depuração no celular
 window.onerror = function(message, source, lineno, colno, error) {

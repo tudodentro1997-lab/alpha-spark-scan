@@ -57,7 +57,7 @@ const Index = () => {
       setIsScanning(false);
       updateAiStats();
     }
-  }, [t]);
+  }, [t, updateAiStats]);
 
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
@@ -78,10 +78,10 @@ const Index = () => {
       setIsSearching(false);
       updateAiStats();
     }
-  }, [searchQuery, marketType]);
+  }, [searchQuery, marketType, updateAiStats]);
 
   useEffect(() => {
-    const ws = new WebSocket("ws://localhost:3001");
+    const ws = new WebSocket("ws://192.168.1.14:3001");
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);

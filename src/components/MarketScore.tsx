@@ -20,7 +20,7 @@ interface MarketScoreData {
   timestamp: number;
 }
 
-const API_BASE = "http://localhost:3001/api";
+const API_BASE = "http://192.168.1.14:3001/api";
 
 // ─── SVG Gauge ──────────────────────────────────────────────────────────────
 function ScoreGauge({ score, signal }: { score: number; signal: string }) {

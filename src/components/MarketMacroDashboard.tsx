@@ -31,7 +31,7 @@ export function MarketMacroDashboard() {
     loadData();
 
     // Connect WebSocket for real-time overview updates
-    const ws = new WebSocket("ws://localhost:3001");
+    const ws = new WebSocket("ws://192.168.1.14:3001");
 
     ws.onmessage = (event) => {
       try {

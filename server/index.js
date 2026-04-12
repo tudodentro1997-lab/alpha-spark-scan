@@ -278,7 +278,7 @@ function computeMarketScore({ indicators, fundingRate, oiIncreasing, fearGreed, 
     available++;
     if (fearGreed < 30)      { score += 10; breakdown.push({ name: 'Fear & Greed', pts: 10, max: 10, label: `${fearGreed} — Medo extremo (contrarian)`, color: 'bullish' }); }
     else if (fearGreed < 60) { score += 7;  breakdown.push({ name: 'Fear & Greed', pts: 7,  max: 10, label: `${fearGreed} — Moderado`,               color: 'neutral' }); }
-    else                     { score += 4;  breakdown.push({ name: 'Fear & Greed', pts: 4,  max: 10, label: `${fearGreed} — Ganiçia elevada`,         color: 'neutral' }); }
+    else                     { score += 4;  breakdown.push({ name: 'Fear & Greed', pts: 4,  max: 10, label: `${fearGreed} — Ganância elevada`,         color: 'neutral' }); }
   }
 
   // 8. BTC Dominance — 10pts
@@ -304,7 +304,7 @@ function computeMarketScore({ indicators, fundingRate, oiIncreasing, fearGreed, 
   if (oiIncreasing)  parts.push('Open Interest crescente sinaliza entrada de capital');
   if (fundingRate > 0.02) parts.push('Funding Rate elevado — risco de correção por excesso de longs');
   if (fundingRate < 0)    parts.push('Funding negativo — pressão de alta por shorts pagando');
-  if (fearGreed >= 75)    parts.push('ganiçia extrema pode antecipar correção');
+  if (fearGreed >= 75)    parts.push('ganância extrema pode antecipar correção');
   if (fearGreed < 30)     parts.push('medo extremo historicamente sinaliza oportunidade');
 
   const prefix = signal === 'LONG' ? 'Mercado c/ ' : signal === 'SHORT' ? 'Fraqueza: ' : 'Neutro — ';
@@ -494,7 +494,7 @@ app.get('/api/scan-icos', async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`🚀 Multi-Exchange Hub rodando na porta ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`🚀 Multi-Exchange Hub rodando na porta ${PORT} (Acessível em toda a rede)`);
 });
 

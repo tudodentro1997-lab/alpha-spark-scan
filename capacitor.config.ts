@@ -5,9 +5,9 @@ const config: CapacitorConfig = {
   appName: "Alpha Spark Scan",
   webDir: "dist",
   server: {
-    androidScheme: "https",
-    // Permite carregar recursos externos (Binance API, CoinGecko, etc.)
-    cleartext: false,
+    // Usar 'http' resolve problemas de CORS e bloqueio de scripts locais em alguns dispositivos Android
+    androidScheme: "http",
+    cleartext: true,
   },
   android: {
     buildOptions: {
@@ -22,18 +22,13 @@ const config: CapacitorConfig = {
       overlaysWebView: false,
     },
     SplashScreen: {
-      launchShowDuration: 2500,
+      // Reduzir o tempo do splash para o mínimo para evitar sensação de travamento
+      launchShowDuration: 500,
       launchAutoHide: true,
       backgroundColor: "#0d1117",
-      androidSplashResourceName: "splash",
-      androidScaleType: "CENTER_CROP",
       showSpinner: false,
-      splashFullScreen: true,
-      splashImmersive: true,
     },
-    App: {
-      // Back button fecha o painel do AIBrain em vez de fechar o app
-    },
+    App: {},
     Network: {},
   },
 };

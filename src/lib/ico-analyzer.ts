@@ -209,7 +209,7 @@ export const mockICOs: ICOProject[] = [
 
 export async function scanICOs(): Promise<ICOAnalysisResult[]> {
   try {
-    const res = await fetch("http://localhost:3001/api/scan-icos");
+    const res = await fetch("http://192.168.1.14:3001/api/scan-icos");
     if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");
     const realData: ICOProject[] = await res.json();
     

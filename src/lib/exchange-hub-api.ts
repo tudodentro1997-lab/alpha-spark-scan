@@ -1,23 +1,39 @@
 import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
-  // 1. Prioritize environment variable if defined
+  const host = window.location.hostname;
+  const protocol = window.location.protocol;
+  // @ts-ignore - Capacitor may not be in types but exists globally in the app
+  const isNative = !!window.Capacitor;
+  
+  // LOG PARA DEPURAÇÃO (Visível no console do navegador/Lovable/Android Studio)
+  console.log(`[Network Check] Hostname: "${host}", Protocolo: "${protocol}", Nativo: ${isNative}`);
+
+  // 1. Prioridade para variável de ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  const host = window.location.hostname;
-  
-  // 2. If running on a PC browser via localhost, use localhost
+  // 2. Se for NATIVO (APK/Capacitor), NUNCA use localhost. Use o Túnel ou IP do PC.
+  if (isNative) {
+    const tunnelUrl = `https://alpha-spark-hub.loca.lt/api`;
+    console.log(`[Network Check] Dispositivo Nativo detectado. Usando Túnel como prioridade: ${tunnelUrl}`);
+    return tunnelUrl;
+  }
+
+  // 3. Se estiver em modo Web (Lovable ou outros previews), usar o túnel
+  if (host.includes('lovable') || host.includes('netlify') || host.includes('vercel')) {
+    const tunnelUrl = `https://alpha-spark-hub.loca.lt/api`;
+    console.log(`[Network Check] Ambiente Web Cloud detectado. Usando Túnel: ${tunnelUrl}`);
+    return tunnelUrl;
+  }
+
+  // 4. Se estiver rodando no navegador do PC (Desenvolvimento local)
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:3001/api`;
   }
 
-  // 3. Special case for Lovable: Use the fixed public tunnel bridge
-  if (host.includes('lovable.app')) {
-    return `https://alpha-spark-hub.loca.lt/api`;
-  }
-
-  // 4. FALLBACK: For other network devices (Android/iOS), use the PC's fixed local IP
+  // 5. FALLBACK: Outros dispositivos na mesma rede Wi-Fi
   const DEV_PC_IP = "192.168.1.14"; 
+  console.log(`[Network Check] Fallback para IP Local: ${DEV_PC_IP}`);
   return `http://${DEV_PC_IP}:3001/api`;
 };
 

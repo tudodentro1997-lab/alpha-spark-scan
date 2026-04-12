@@ -39,14 +39,14 @@ export const authApi = {
         return response.json();
     },
 
-    async googleLogin(profile) {
+    async googleLogin(profile: { email: string; name: string; photo?: string }) {
         const response = await fetch(`${API_BASE_URL}/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 email: profile.email,
                 name: profile.name,
-                photo: profile.imageUrl
+                photo: profile.photo // Corrigido de imageUrl para photo
             })
         });
         const data = await response.json();

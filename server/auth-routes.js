@@ -14,7 +14,23 @@ const MONGODB_URI = process.env.MONGODB_URI;
 
 if (MONGODB_URI) {
     console.log('🚀 Conectando ao MongoDB Atlas...');
-    mongoose.connect(MONGODB_URI);
+    console.log('🚀 Conectando ao MongoDB Atlas...');
+    mongoose.connect(MONGODB_URI)
+        .then(() => console.log('✅ Conectado ao MongoDB com sucesso.'))
+        .catch(err => {
+            console.error('❌ ERRO CRÍTICO NA CONEXÃO MONGODB:');
+            console.error(err.message);
+            
+            if (err.message.includes('alert number 80') || err.message.includes('ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR')) {
+                console.error('\n' + '='.repeat(60));
+                console.error('⚠️ ALERTA DE SEGURANÇA: IP BLOQUEADO PELO MONGO ATLAS');
+                console.error('O MongoDB Atlas rejeitou a conexão do Render por falta de permissão de IP.');
+                console.error('AÇÃO NECESSÁRIA:');
+                console.error('1. Vá ao Atlas -> Security -> Network Access');
+                console.error('2. Adicione "0.0.0.0/0" ou os IPs do Render.');
+                console.error('='.repeat(60) + '\n');
+            }
+        });
     
     const userSchema = new mongoose.Schema({
         email: { type: String, required: true, unique: true },

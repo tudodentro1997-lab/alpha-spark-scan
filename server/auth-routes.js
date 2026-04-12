@@ -24,10 +24,12 @@ let transporter = nodemailer.createTransport({
  * Envia código OTP por e-mail real
  */
 const sendOTPEmail = async (email, code) => {
+    console.log(`[AUTH] Tentando enviar e-mail para ${email}...`);
     const mailOptions = {
         from: '"Alpha Spark Scan" <tudodentro1997@gmail.com>',
         to: email,
         subject: 'Seu Código de Acesso Alpha Spark',
+        // ... rest of email template
         html: `
             <div style="font-family: Arial, sans-serif; background-color: #0d1117; color: white; padding: 40px; border-radius: 10px; border: 1px solid #30363d;">
                 <h2 style="color: #4CAF50; text-align: center;">Alpha Spark Scan</h2>
@@ -122,16 +124,24 @@ router.post('/verify-code', async (req, res) => {
  */
 router.post('/login', async (req, res) => {
     const { email, password } = req.body;
+    console.log(`[AUTH] Tentativa de login recebida para: ${email}`);
     try {
         const user = await usersDb.findOne({ email });
-        if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+        if (!user) {
+            console.warn(`[AUTH] Usuário não encontrado: ${email}`);
+            return res.status(404).json({ error: 'Usuário não encontrado.' });
+        }
 
         const validPass = await bcrypt.compare(password, user.password);
-        if (!validPass) return res.status(401).json({ error: 'Senha incorreta.' });
+        if (!validPass) {
+            console.warn(`[AUTH] Senha incorreta para: ${email}`);
+            return res.status(401).json({ error: 'Senha incorreta.' });
+        }
 
-        // Em vez de logar direto, manda o código OTP
+        console.log(`[AUTH] Login (Fase 1) bem-sucedido para ${email}. Solicitando OTP.`);
         res.json({ success: true, requireOTP: true, message: 'Insira o código enviado ao seu e-mail.' });
     } catch (error) {
+        console.error(`[AUTH] Erro no login de ${email}:`, error.message);
         res.status(500).json({ error: error.message });
     }
 });
@@ -140,16 +150,20 @@ router.post('/login', async (req, res) => {
  * 🌐 Login via Google (Simulado - Integração Firebase no Frontend)
  */
 router.post('/google', async (req, res) => {
-    const { googleToken, email, name, photo } = req.body;
+    const { email, name, photo } = req.body;
+    console.log(`[AUTH] Recebida requisição de login Google para: ${email}`);
     try {
         let user = await usersDb.findOne({ email });
         if (!user) {
+            console.log(`[AUTH] Registrando novo usuário via Google: ${email}`);
             user = await usersDb.insert({ email, name, photo, isVerified: true, googleId: 'google-auth', createdAt: new Date() });
         }
 
         const token = jwt.sign({ userId: user._id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+        console.log(`[AUTH] Login Google bem-sucedido: ${email}`);
         res.json({ success: true, token, user: { email: user.email, name: user.name } });
     } catch (error) {
+        console.error(`[AUTH] Erro no login Google de ${email}:`, error.message);
         res.status(500).json({ error: error.message });
     }
 });

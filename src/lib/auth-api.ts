@@ -1,4 +1,6 @@
-const API_BASE_URL = 'http://192.168.1.14:3001/api/auth';
+import { getApiBaseUrl } from "./exchange-hub-api";
+
+const API_BASE_URL = `${getApiBaseUrl()}/auth`;
 
 export const authApi = {
     async register(name, email, password) {

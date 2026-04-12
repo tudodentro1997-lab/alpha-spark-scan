@@ -53,7 +53,7 @@ const Login = () => {
             toast({ 
                 variant: "destructive", 
                 title: "Falha na conexão", 
-                description: `Não foi possível alcançar: ${apiBase}. Verifique o servidor e o IP ${apiBase.includes('192.168.1.14') ? '192.168.1.14' : 'Localtunnel'}.` 
+                description: `O servidor em ${apiBase} não pôde ser alcançado. Verifique se o backend está online.` 
             });
         } finally {
             setIsLoading(false);
@@ -125,10 +125,12 @@ const Login = () => {
         if (isLoading) return;
         setIsLoading(true);
         try {
+            // Inicializa ou garante que o login use o fluxo correto
             const result = await FirebaseAuthentication.signInWithGoogle();
             const user = result.user;
 
             if (user && user.email) {
+                // Envia para o seu backend para criar/verificar o usuário
                 const res = await authApi.googleLogin({
                     email: user.email,
                     name: user.displayName || 'Google User',
@@ -278,7 +280,7 @@ const Login = () => {
                                     <button
                                         type="button"
                                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                        className="absolute right-3 top-3 text-gray-500"
+                                        className="absolute right-3 top-3 text-gray-500 hover:text-gray-300 transition-colors"
                                     >
                                         {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                                     </button>

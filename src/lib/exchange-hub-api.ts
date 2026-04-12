@@ -2,24 +2,21 @@ import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
   const host = window.location.hostname;
-  const protocol = window.location.protocol;
-  // @ts-ignore
-  const isNative = !!window.Capacitor;
   
   // URL OFICIAL DA NUVEM (Render)
   const CLOUD_URL = "https://tudodentro1997-lab-project-3.onrender.com/api";
 
-  // 1. Prioridade para variável de ambiente
+  // 1. Prioridade absoluta para variável de ambiente (Vite)
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  // 2. Se estiver rodando localmente no PC (Desenvolvimento)
+  // 2. Se estiver rodando localmente no navegador (Desenvolvimento Web)
+  // Nota: Deixa localhost usar o servidor local para facilitar testes rápidos
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:3001/api`;
   }
 
-  // 3. PARA TODOS OS OUTROS CASOS (Lovable, APK, Celular, Web)
-  // Agora usamos a nuvem oficialmente!
-  console.log(`[Network] Conectando ao Servidor Cloud: ${CLOUD_URL}`);
+  // 3. PARA TODOS OS OUTROS CASOS (APK, Celular, Web em Produção)
+  // Forçamos a nuvem para garantir que funcione em qualquer aparelho/rede
   return CLOUD_URL;
 };
 

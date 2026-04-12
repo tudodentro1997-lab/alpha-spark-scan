@@ -66,7 +66,17 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                 {asset.exchangeSource ? (asset.marketType === "futures" ? "⚡ " + asset.exchangeSource : "💱 " + asset.exchangeSource) : (asset.marketType === "futures" ? "⚡ Binance Futuros" : "💱 Binance Spot")}
               </span>
             </div>
-            <p className="text-4xl font-bold number-mono text-foreground mb-3">{formatCurrency(asset.price)}</p>
+            <p className="text-4xl font-bold number-mono text-foreground mb-1">{formatCurrency(asset.price)}</p>
+            
+            {/* BADGE DE FALLBACK (Resiliência) */}
+            {asset.fallbackActive && (
+              <div className="flex items-center gap-1.5 text-warning mb-3">
+                <AlertTriangle size={12} className="animate-pulse" />
+                <span className="text-[10px] font-bold uppercase tracking-wider">
+                  Dados via {asset.exchangeSource || 'Bybit'} (Fonte Alternativa)
+                </span>
+              </div>
+            )}
             
             <div className="flex flex-wrap items-center gap-3 mb-4">
               <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-secondary/50">

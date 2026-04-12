@@ -152,8 +152,8 @@ export interface CryptoAsset {
   scanClassification: ScanClassification;
   finalConclusion: string;
   stepByStep: string[];
-  normalizationNote?: string;
-  exchangeSource?: string; // e.g. "Binance - Futuros"
+  fallbackActive?: boolean;
+  exchangeSource?: string; // e.g. "binance"
 }
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {

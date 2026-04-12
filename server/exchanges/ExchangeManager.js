@@ -9,6 +9,7 @@ class ExchangeManager {
   constructor() {
     this.adapters = {}; // { exchangeId: adapterInstance }
     this.priorityList = ['binance', 'bybit', 'okx', 'kraken', 'coinbase'];
+    this.currentSource = 'binance'; // Controle de consistência
   }
 
   async initialize() {
@@ -51,26 +52,49 @@ class ExchangeManager {
   }
 
   /**
-   * Universal Price Fetcher with Fallback
+   * Smart Fetch with Automatic Fallback and Consistency
+   * @param {string} method - Adapter method name (e.g., 'fetchTickerNormalized')
+   * @param {string} symbol - Token symbol
+   * @param {Array} args - Additional arguments
    */
-  async getPrice(symbol) {
+  async smartFetch(method, symbol, ...args) {
     let lastError = null;
-
-    // Try in order of priority
-    for (const exchangeId of this.priorityList) {
-      const adapter = this.adapters[exchangeId];
-      if (!adapter) continue;
-
+    
+    // 1. Tentar fonte primária (Binance)
+    const primaryId = 'binance';
+    const primary = this.adapters[primaryId];
+    if (primary) {
       try {
-        console.log(`🔍 Buscando preço de ${symbol} na ${exchangeId}...`);
-        return await adapter.getPrice(symbol);
+        const data = await primary[method](symbol, ...args);
+        return { ...data, fallbackActive: false };
       } catch (error) {
         lastError = error;
-        console.warn(`⚠️ Falha na ${exchangeId}, tentando próxima...`);
+        console.warn(`⚠️ [${primaryId.toUpperCase()}] Falha técnica: ${error.message}. Acionando resiliência...`);
       }
     }
 
-    throw new Error(`Não foi possível obter o preço de ${symbol} em nenhuma corretora disponível. Ultimo erro: ${lastError?.message}`);
+    // 2. Tentar Fallback (Bybit)
+    const fallbackId = 'bybit';
+    const fallback = this.adapters[fallbackId];
+    if (fallback) {
+      try {
+        console.info(`✅ [FALLBACK] Servindo dados de ${symbol} via ${fallbackId.toUpperCase()}`);
+        const data = await fallback[method](symbol, ...args);
+        return { ...data, fallbackActive: true, source: fallbackId };
+      } catch (error) {
+        lastError = error;
+        console.error(`❌ [${fallbackId.toUpperCase()}] Fallback também falhou.`);
+      }
+    }
+
+    throw new Error(`Sistema de resiliência esgotado para ${symbol}. Erro: ${lastError?.message}`);
+  }
+
+  /**
+   * Universal Price Fetcher with Fallback
+   */
+  async getPrice(symbol) {
+    return await this.smartFetch('getPrice', symbol);
   }
 
   getAdapter(exchangeId) {
@@ -88,29 +112,34 @@ class ExchangeManager {
   }
 
   /**
-   * Get 24h Tickers and calculate Top Movers
+   * Get 24h Tickers and calculate Top Movers with Fallback
    */
   async getTopMovers() {
-    const binance = this.adapters['binance'];
-    if (!binance) {
-      return { gainers: [], losers: [] };
-    }
-
     try {
-      // Fetch 24h tickers from public API if authenticated or using a safe method
-      // For this implementation, we'll try to fetch top movers from binance
-      const tickers = await binance.exchange.fetchTickers();
+      // Usar a estrutura de fallback para buscar tickers
+      const tickers = await this.smartFetch('fetchTickersNormalized', ''); // Symbol '' in CCXT usually fetches all
+      
       const list = Object.values(tickers)
-        .filter(t => t.symbol.endsWith('/USDT'))
-        .sort((a, b) => b.percentage - a.percentage);
+        .filter(t => t.symbol && t.symbol.endsWith('/USDT'))
+        .sort((a, b) => (b.change24h || 0) - (a.change24h || 0));
 
       return {
-        gainers: list.slice(0, 5).map(t => ({ symbol: t.symbol.split('/')[0], change: t.percentage })),
-        losers: list.slice(-5).reverse().map(t => ({ symbol: t.symbol.split('/')[0], change: t.percentage }))
+        gainers: list.slice(0, 5).map(t => ({ 
+          symbol: t.symbol.split('/')[0], 
+          change: t.change24h,
+          source: t.source 
+        })),
+        losers: list.slice(-5).reverse().map(t => ({ 
+          symbol: t.symbol.split('/')[0], 
+          change: t.change24h,
+          source: t.source
+        })),
+        fallbackActive: tickers.fallbackActive,
+        source: tickers.source
       };
     } catch (error) {
-      console.error('❌ Erro ao buscar Top Movers:', error.message);
-      return { gainers: [], losers: [] };
+      console.error('❌ Erro crítico ao buscar Top Movers:', error.message);
+      return { gainers: [], losers: [], error: error.message };
     }
   }
 }

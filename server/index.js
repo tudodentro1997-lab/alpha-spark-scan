@@ -9,55 +9,8 @@ import { analyzeAsset, calcIndicatorsForScore } from './utils/AnalysisEngine.js'
 import { getDerivativesData, fetchFundingRate, fetchOpenInterest, fetchLongShortRatio } from './services/DerivativesService.js';
 import authRoutes from './auth-routes.js';
 
-// ============================================================
-// PUBLIC Binance SPOT client (no API keys needed)
-// ============================================================
-const publicBinance = new ccxt.binance({
-  enableRateLimit: true,
-  options: { 
-    defaultType: 'spot',
-    'adjustForTimeDifference': true,
-    'recvWindow': 10000
-  },
-  // Tentando usar mirrors que às vezes escapam do bloqueio geográfico
-  urls: {
-    api: {
-      public: 'https://api3.binance.com/api/v3',
-      private: 'https://api3.binance.com/api/v3',
-    }
-  }
-});
-
-// ============================================================
-// PUBLIC Binance FUTURES client (no API keys needed)
-// ============================================================
-const publicBinanceFutures = new ccxt.binance({
-  enableRateLimit: true,
-  options: { 
-    defaultType: 'future',
-    'adjustForTimeDifference': true,
-    'recvWindow': 10000
-  },
-  urls: {
-    api: {
-      fapiPublic: 'https://fapi.binance.com/fapi/v1', // Mantendo fapi padrão
-    }
-  }
-});
-
-// Pre-load markets in the background, but we'll also check inside analysis
-async function initPublicExchanges() {
-  try {
-    await Promise.all([
-      publicBinance.loadMarkets(),
-      publicBinanceFutures.loadMarkets()
-    ]);
-    console.log('✅ Mercados públicos da Binance (Spot e Futuros) carregados.');
-  } catch (e) {
-    console.error('⚠️ Falha ao carregar mercados públicos:', e.message);
-  }
-}
-initPublicExchanges();
+// O ExchangeManager agora cuida de toda a lógica de dados públicos e fallback
+// Não precisamos mais de instâncias globais isoladas da Binance
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -129,14 +82,24 @@ app.get('/api/market/price/:symbol', async (req, res) => {
  */
 app.get('/api/market/candles/:symbol', async (req, res) => {
   const symbol = req.params.symbol.replace('-', '/').toUpperCase();
-  const { timeframe, limit, exchange } = req.query;
+  const { timeframe, limit } = req.query;
 
   try {
-    const adapter = exchange ? exchangeManager.getAdapter(exchange) : exchangeManager.getAdapter('binance');
-    if (!adapter) throw new Error(`Exchange ${exchange || 'binance'} não disponível.`);
+    const data = await exchangeManager.smartFetch('getCandles', symbol, timeframe, parseInt(limit));
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
-    const candles = await adapter.getCandles(symbol, timeframe, parseInt(limit));
-    res.json(candles);
+/**
+ * Market Depth
+ */
+app.get('/api/market/depth/:symbol', async (req, res) => {
+  const symbol = req.params.symbol.replace('-', '/').toUpperCase();
+  try {
+    const data = await exchangeManager.smartFetch('getOrderBook', symbol);
+    res.json(data);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -418,29 +381,14 @@ app.get('/api/market/score', async (req, res) => {
 
 
 /**
- * Technical Analysis Orchestrator
+ * Technical Analysis Orchestrator with Resilience (Fallback Support)
  * @param {string} rawSymbol  — e.g. 'BTC', 'BTC/USDT', 'BTC-USDT'
  * @param {'spot'|'futures'} marketType
  */
 async function performDeepAnalysis(rawSymbol, marketType = 'spot') {
-  // Select exchange client and symbol format
-  let exchange;
-  if (marketType === 'futures') {
-    exchange = publicBinanceFutures;
-  } else {
-    exchange = publicBinance;
-  }
-
-  // CRITICAL: Ensure markets are loaded before any symbol resolution
-  if (!exchange.markets || Object.keys(exchange.markets).length === 0) {
-    console.log(`[Analysis] Aguardando loadMarkets para ${exchange.id}...`);
-    await exchange.loadMarkets();
-  }
-
   // Normalize base: 'BTC', 'BTCUSDT', 'BTC/USDT', 'BTC-USDT' → 'BTC/USDT'
   let symbol = rawSymbol.toUpperCase().replace('-', '/');
   if (!symbol.includes('/')) {
-    // Check if it's already a pair like BTCUSDT
     if (symbol.endsWith('USDT')) {
       symbol = symbol.replace('USDT', '/USDT');
     } else {
@@ -448,37 +396,30 @@ async function performDeepAnalysis(rawSymbol, marketType = 'spot') {
     }
   }
 
-  // CCXT symbol format correction
-  let fetchSymbol = symbol;
-  if (marketType === 'futures') {
-    // For Binance Futures, CCXT uses 'BTC/USDT:USDT' or just 'BTC/USDT' if defaultType=future
-    // To be super safe and explicit:
-    if (!fetchSymbol.includes(':')) {
-      fetchSymbol = fetchSymbol.split(':')[0] + ':USDT';
-    }
-  }
-
-  console.log(`[Analysis] Buscando dados ${marketType.toUpperCase()} para ${fetchSymbol}...`);
+  console.log(`[Analysis] Buscando dados ${marketType.toUpperCase()} para ${symbol} com resiliência...`);
 
   try {
-    const [tickerData, ohlcv1h, ohlcvDaily] = await Promise.all([
-      exchange.fetchTicker(fetchSymbol),
-      exchange.fetchOHLCV(fetchSymbol, '1h', undefined, 100),
-      exchange.fetchOHLCV(fetchSymbol, '1d', undefined, 50).catch(() => [])
+    // 1. Fetch Ticker and Candles using the Smart Resilience Layer
+    // Isso tenta Binance primeiro e pula para Bybit se houver bloqueio regional (451) ou timeout.
+    const [tickerData, candles1h, candlesDaily] = await Promise.all([
+      exchangeManager.smartFetch('fetchTickerNormalized', symbol),
+      exchangeManager.smartFetch('getCandles', symbol, '1h', 100),
+      exchangeManager.smartFetch('getCandles', symbol, '1d', 50).catch(() => [])
     ]);
 
-    // Convert ccxt OHLCV arrays [ts, o, h, l, c, v] → AnalysisEngine format
-    const toCandles = (ohlcv) => ohlcv.map(k => ({
-      openTime: k[0],
-      open:  parseFloat(k[1]),
-      high:  parseFloat(k[2]),
-      low:   parseFloat(k[3]),
-      close: parseFloat(k[4]),
-      volume:parseFloat(k[5]),
-    }));
+    // 2. Fetch Derivatives data with Fallback
+    const derivatives = await getDerivativesData(symbol);
 
-    const candles1h    = toCandles(ohlcv1h);
-    const candlesDaily = toCandles(ohlcvDaily);
+    // 3. Technical Analysis Engine
+    // Normalizamos o ticker para o formato que a engine espera
+    const tickerForEngine = { 
+      lastPrice: tickerData.price, 
+      ...tickerData,
+      source: tickerData.source,
+      fallbackActive: tickerData.fallbackActive
+    };
+    
+    const analysisResults = await analyzeAsset(symbol, tickerForEngine, candles1h, candlesDaily);
 
     if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${fetchSymbol}`);
 

@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome, UserPlus, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import { getApiBaseUrl } from "@/lib/exchange-hub-api";
 
 const Login = () => {
     const [email, setEmail] = useState('');
@@ -48,7 +49,12 @@ const Login = () => {
                 toast({ variant: "destructive", title: "Erro no Login", description: res.error });
             }
         } catch (err) {
-            toast({ variant: "destructive", title: "Falha na conexão", description: "Verifique se o servidor local está rodando e se o IP 192.168.1.14 está correto." });
+            const apiBase = getApiBaseUrl();
+            toast({ 
+                variant: "destructive", 
+                title: "Falha na conexão", 
+                description: `Não foi possível alcançar: ${apiBase}. Verifique o servidor e o IP ${apiBase.includes('192.168.1.14') ? '192.168.1.14' : 'Localtunnel'}.` 
+            });
         } finally {
             setIsLoading(false);
         }
@@ -137,9 +143,10 @@ const Login = () => {
             }
         } catch (error: any) {
             console.error('Google Auth Error:', error);
+            const apiBase = getApiBaseUrl();
             const msg = error.message?.includes('GooglePlayServicesNotAvailableException')
                 ? "Google Play Services não disponível ou desatualizado."
-                : "Falha ao autenticar com Google. Tente novamente.";
+                : `Falha ao autenticar/conectar (API: ${apiBase}). Tente novamente.`;
 
             toast({ variant: "destructive", title: "Erro no Google", description: msg });
         } finally {

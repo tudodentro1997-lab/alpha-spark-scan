@@ -12,28 +12,41 @@ import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 const Login = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
     const [name, setName] = useState('');
     const [otpCode, setOtpCode] = useState('');
     const [step, setStep] = useState<'login' | 'otp' | 'register'>('login');
     const [isLoading, setIsLoading] = useState(false);
+    const [resendTimer, setResendTimer] = useState(0);
     const { setUser } = useAuth();
     const { toast } = useToast();
     const navigate = useNavigate();
 
+    // Timer para reenvio de OTP
+    React.useEffect(() => {
+        let interval: NodeJS.Timeout;
+        if (resendTimer > 0) {
+            interval = setInterval(() => setResendTimer((prev) => prev - 1), 1000);
+        }
+        return () => clearInterval(interval);
+    }, [resendTimer]);
+
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (isLoading) return;
         setIsLoading(true);
         try {
             const res = await authApi.login(email, password);
             if (res.requireOTP) {
                 await authApi.sendOTP(email);
                 setStep('otp');
+                setResendTimer(60);
                 toast({ title: "Código Enviado!", description: "Verifique seu e-mail." });
             } else if (res.error) {
                 toast({ variant: "destructive", title: "Erro no Login", description: res.error });
             }
         } catch (err) {
-            toast({ variant: "destructive", title: "Falha na conexão", description: "Verifique seu servidor local." });
+            toast({ variant: "destructive", title: "Falha na conexão", description: "O servidor parece estar offline." });
         } finally {
             setIsLoading(false);
         }
@@ -41,11 +54,21 @@ const Login = () => {
 
     const handleRegister = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (isLoading) return;
+
+        if (password !== confirmPassword) {
+            return toast({ variant: "destructive", title: "Erro", description: "As senhas não coincidem." });
+        }
+        if (password.length < 6) {
+            return toast({ variant: "destructive", title: "Erro", description: "A senha deve ter pelo menos 6 caracteres." });
+        }
+
         setIsLoading(true);
         try {
             const res = await authApi.register(email, password, name);
             if (res.success) {
                 setStep('otp');
+                setResendTimer(60);
                 toast({ title: "Conta Criada!", description: "Insira o código enviado ao seu e-mail." });
             } else {
                 toast({ variant: "destructive", title: "Erro", description: res.error || "Falha ao registrar." });
@@ -57,28 +80,25 @@ const Login = () => {
         }
     };
 
-    const handleVerifyOTP = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleResendOTP = async () => {
+        if (resendTimer > 0 || isLoading) return;
         setIsLoading(true);
         try {
-            const res = await authApi.verifyOTP(email, otpCode);
-            if (res.success) {
-                setUser(res.user);
-                toast({ title: "Bem-vindo!", description: "Login realizado com sucesso." });
-                navigate('/');
-            } else {
-                toast({ variant: "destructive", title: "Código Inválido", description: res.error });
-            }
+            await authApi.sendOTP(email);
+            setResendTimer(60);
+            toast({ title: "Código Reenviado!", description: "Verifique sua caixa de entrada." });
         } catch (err) {
-            toast({ variant: "destructive", title: "Erro", description: "Falha ao verificar código." });
+            toast({ variant: "destructive", title: "Erro", description: "Não foi possível reenviar o código." });
         } finally {
             setIsLoading(false);
         }
     };
 
     const handleGoogleLogin = async () => {
+        if (isLoading) return;
         setIsLoading(true);
         try {
+            // No Android real, o plugin lança erro se o Play Services não estiver disponível
             const result = await FirebaseAuthentication.signInWithGoogle();
             const user = result.user;
 
@@ -91,17 +111,17 @@ const Login = () => {
 
                 if (res.success) {
                     setUser(res.user);
-                    toast({ title: "Sucesso!", description: `Logado como ${user.displayName}` });
+                    toast({ title: "Sucesso!", description: `Bem-vindo, ${user.displayName}` });
                     navigate('/');
                 }
             }
         } catch (error: any) {
             console.error('Google Auth Error:', error);
-            toast({
-                variant: "destructive",
-                title: "Erro no Google Login",
-                description: "Verifique se o Google Play Services está ativo."
-            });
+            const msg = error.message?.includes('GooglePlayServicesNotAvailableException')
+                ? "Google Play Services não disponível ou desatualizado."
+                : "Falha ao autenticar com Google. Tente novamente.";
+
+            toast({ variant: "destructive", title: "Erro no Google", description: msg });
         } finally {
             setIsLoading(false);
         }
@@ -196,10 +216,18 @@ const Login = () => {
                                 />
                                 <Input
                                     type="password"
-                                    placeholder="Crie uma senha"
+                                    placeholder="Crie uma senha (mín. 6 chars)"
                                     className="bg-[#0d1117] border-[#30363d]"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
+                                    required
+                                />
+                                <Input
+                                    type="password"
+                                    placeholder="Confirme sua senha"
+                                    className="bg-[#0d1117] border-[#30363d]"
+                                    value={confirmPassword}
+                                    onChange={(e) => setConfirmPassword(e.target.value)}
                                     required
                                 />
                             </div>
@@ -211,6 +239,7 @@ const Login = () => {
                                 variant="ghost"
                                 className="w-full text-gray-400"
                                 onClick={() => setStep('login')}
+                                disabled={isLoading}
                             >
                                 <ArrowLeft className="mr-2 w-4 h-4" /> Voltar ao Login
                             </Button>
@@ -235,9 +264,29 @@ const Login = () => {
                                 onChange={(e) => setOtpCode(e.target.value)}
                                 required
                             />
-                            <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
-                                {isLoading ? 'Validando...' : 'Confirmar Código'}
-                            </Button>
+                            <div className="space-y-2">
+                                <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
+                                    {isLoading ? 'Validando...' : 'Confirmar Código'}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="w-full text-sm text-[#4CAF50] disabled:text-gray-600"
+                                    onClick={handleResendOTP}
+                                    disabled={isLoading || resendTimer > 0}
+                                >
+                                    {resendTimer > 0 ? `Reenviar em ${resendTimer}s` : 'Reenviar Código'}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="link"
+                                    className="w-full text-gray-500 text-xs"
+                                    onClick={() => setStep('login')}
+                                    disabled={isLoading}
+                                >
+                                    Usar outro e-mail
+                                </Button>
+                            </div>
                         </form>
                     )}
                 </CardContent>

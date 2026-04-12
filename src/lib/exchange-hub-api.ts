@@ -11,8 +11,12 @@ const getApiBaseUrl = () => {
     return `http://${host}:3001/api`;
   }
 
-  // 3. FALLBACK: For mobile devices or other network devices, use the PC's fixed local IP
-  // This is crucial for Android/iOS development on a local network.
+  // 3. Special case for Lovable: Use the fixed public tunnel bridge
+  if (host.includes('lovable.app')) {
+    return `https://alpha-spark-hub.loca.lt/api`;
+  }
+
+  // 4. FALLBACK: For other network devices (Android/iOS), use the PC's fixed local IP
   const DEV_PC_IP = "192.168.1.14"; 
   return `http://${DEV_PC_IP}:3001/api`;
 };
@@ -42,7 +46,9 @@ export interface MarketOverview {
  */
 export async function fetchMarketOverview(): Promise<MarketOverview> {
   try {
-    const response = await fetch(`${API_BASE_URL}/market/overview`);
+    const response = await fetch(`${API_BASE_URL}/market/overview`, {
+      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+    });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
     return await response.json();
   } catch (error) {
@@ -78,7 +84,9 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
 export async function fetchPrice(symbol: string) {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await fetch(`${API_BASE_URL}/market/price/${formatted}`);
+    const response = await fetch(`${API_BASE_URL}/market/price/${formatted}`, {
+      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+    });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
     return await response.json();
   } catch (error) {
@@ -93,7 +101,9 @@ export async function fetchPrice(symbol: string) {
 export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100) {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await fetch(`${API_BASE_URL}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`);
+    const response = await fetch(`${API_BASE_URL}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`, {
+      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+    });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
     return await response.json();
   } catch (error) {
@@ -111,7 +121,10 @@ export async function fetchMarketScan() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
-    const response = await fetch(`${API_BASE_URL}/market/scan`, { signal: controller.signal });
+    const response = await fetch(`${API_BASE_URL}/market/scan`, { 
+      signal: controller.signal,
+      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+    });
     clearTimeout(timeoutId);
 
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
@@ -130,7 +143,9 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     // Normalize: 'BTC', 'BTCUSDT', 'BTC/USDT', 'BTC-USDT' all work on the backend
     const normalized = symbol.trim().toUpperCase().replace('/', '-').replace(' ', '');
     const url = `${API_BASE_URL}/market/analyze/${normalized}?market=${marketType}`;
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+    });
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
       throw new Error(errData.error || `HTTP Error: ${response.status}`);

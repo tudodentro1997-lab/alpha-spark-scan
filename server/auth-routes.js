@@ -13,22 +13,21 @@ let db;
 const MONGODB_URI = process.env.MONGODB_URI;
 
 if (MONGODB_URI) {
-    console.log('🚀 Conectando ao MongoDB Atlas...');
-    console.log('🚀 Conectando ao MongoDB Atlas...');
-    mongoose.connect(MONGODB_URI)
-        .then(() => console.log('✅ Conectado ao MongoDB com sucesso.'))
+    console.log('🚀 Iniciando conexão com MongoDB Atlas...');
+    mongoose.connect(MONGODB_URI, {
+        serverSelectionTimeoutMS: 5000, // 5 segundos para falhar se não conectar
+    })
+        .then(() => console.log('✅ [DATABASE] Conectado ao MongoDB Atlas com sucesso.'))
         .catch(err => {
-            console.error('❌ ERRO CRÍTICO NA CONEXÃO MONGODB:');
+            console.error('❌ [DATABASE] ERRO CRÍTICO NA CONEXÃO MONGODB:');
             console.error(err.message);
             
             if (err.message.includes('alert number 80') || err.message.includes('ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR')) {
-                console.error('\n' + '='.repeat(60));
+                console.error('\n' + '!'.repeat(60));
                 console.error('⚠️ ALERTA DE SEGURANÇA: IP BLOQUEADO PELO MONGO ATLAS');
-                console.error('O MongoDB Atlas rejeitou a conexão do Render por falta de permissão de IP.');
-                console.error('AÇÃO NECESSÁRIA:');
-                console.error('1. Vá ao Atlas -> Security -> Network Access');
-                console.error('2. Adicione "0.0.0.0/0" ou os IPs do Render.');
-                console.error('='.repeat(60) + '\n');
+                console.error('O MongoDB Atlas rejeitou a conexão. O Render pode estar usando um IP novo.');
+                console.error('AÇÃO NECESSÁRIA: No MongoDB Atlas, vá em "Network Access" e adicione "0.0.0.0/0".');
+                console.error('!'.repeat(60) + '\n');
             }
         });
     
@@ -48,17 +47,19 @@ if (MONGODB_URI) {
     
     // Adaptador para manter o código dos endpoints igual
     db = {
-        findOne: (query) => User.findOne(query).lean(),
+        findOne: (query) => User.findOne(query).lean().exec(),
         insert: (data) => User.create(data),
-        update: (query, update) => User.updateOne(query, update)
+        update: (query, update) => User.updateOne(query, update).exec(),
+        deleteOne: (query) => User.deleteOne(query).exec()
     };
 } else {
-    console.log('📂 Usando Banco de Dados Local (NeDB)...');
+    console.log('📂 [DATABASE] MONGODB_URI não encontrada. Usando Banco Local (NeDB)...');
     const usersDb = Datastore.create({ filename: path.join(process.cwd(), '.data/users.db'), autoload: true });
     db = {
         findOne: (query) => usersDb.findOne(query),
         insert: (data) => usersDb.insert(data),
-        update: (query, update) => usersDb.update(query, update)
+        update: (query, update) => usersDb.update(query, update),
+        deleteOne: (query) => usersDb.remove(query)
     };
 }
 
@@ -205,20 +206,53 @@ router.post('/login', async (req, res) => {
  */
 router.post('/google', async (req, res) => {
     const { email, name, photo } = req.body;
-    console.log(`[AUTH] Recebida requisição de login Google para: ${email}`);
+    console.log(`[AUTH-GOOGLE] Login solicitado para: ${email}`);
+    console.log(`[AUTH-GOOGLE] Payload recebido:`, { email, name, photo: photo ? 'Possui foto' : 'Sem foto' });
+    
     try {
-        let user = await db.findOne({ email });
-        if (!user) {
-            console.log(`[AUTH] Registrando novo usuário via Google: ${email}`);
-            user = await db.insert({ email, name, photo, isVerified: true, googleId: 'google-auth', createdAt: new Date() });
+        if (!email) {
+            console.warn(`[AUTH-GOOGLE] E-mail ausente no payload!`);
+            return res.status(400).json({ error: 'E-mail é obrigatório para login Google.' });
         }
 
-        const token = jwt.sign({ userId: user._id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
-        console.log(`[AUTH] Login Google bem-sucedido: ${email}`);
-        res.json({ success: true, token, user: { email: user.email, name: user.name } });
+        let user = await db.findOne({ email });
+        if (!user) {
+            console.log(`[AUTH-GOOGLE] Criando novo perfil para: ${email}`);
+            user = await db.insert({ 
+                email, 
+                name, 
+                photo, 
+                isVerified: true, 
+                googleId: 'google-auth', 
+                createdAt: new Date() 
+            });
+        } else {
+            // Atualiza a foto se ela mudou ou não existia
+            if (photo && user.photo !== photo) {
+                console.log(`[AUTH-GOOGLE] Atualizando foto de perfil para: ${email}`);
+                await db.update({ email }, { $set: { photo } });
+            }
+        }
+
+        const token = jwt.sign(
+            { userId: user._id || user.id, email: user.email }, 
+            JWT_SECRET, 
+            { expiresIn: '7d' }
+        );
+        
+        console.log(`[AUTH-GOOGLE] Login finalizado com sucesso: ${email}`);
+        res.json({ 
+            success: true, 
+            token, 
+            user: { 
+                email: user.email, 
+                name: user.name,
+                photo: photo || user.photo
+            } 
+        });
     } catch (error) {
-        console.error(`[AUTH] Erro no login Google de ${email}:`, error.message);
-        res.status(500).json({ error: error.message });
+        console.error(`[AUTH-GOOGLE] FALHA NO LOGIN:`, error.message);
+        res.status(500).json({ error: 'Erro interno ao processar login Google.' });
     }
 });
 

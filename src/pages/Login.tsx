@@ -1,0 +1,178 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { authApi } from '@/lib/auth-api';
+import { useAuth } from '@/context/AuthContext';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+
+const Login = () => {
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [otpCode, setOtpCode] = useState('');
+    const [step, setStep] = useState<'login' | 'otp'>('login');
+    const [isLoading, setIsLoading] = useState(false);
+    const { setUser } = useAuth();
+    const { toast } = useToast();
+    const navigate = useNavigate();
+
+    const handleLogin = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setIsLoading(true);
+        try {
+            const res = await authApi.login(email, password);
+            if (res.requireOTP) {
+                // Solicita envio de código após validar senha
+                await authApi.sendOTP(email);
+                setStep('otp');
+                toast({ title: "Código Enviado!", description: "Verifique seu e-mail." });
+            } else if (res.error) {
+                toast({ variant: "destructive", title: "Erro no Login", description: res.error });
+            }
+        } catch (err) {
+            toast({ variant: "destructive", title: "Falha na conexão", description: "Verifique seu servidor local." });
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleVerifyOTP = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setIsLoading(true);
+        try {
+            const res = await authApi.verifyOTP(email, otpCode);
+            if (res.success) {
+                setUser(res.user);
+                toast({ title: "Bem-vindo!", description: "Login realizado com sucesso." });
+                navigate('/');
+            } else {
+                toast({ variant: "destructive", title: "Código Inválido", description: res.error });
+            }
+        } catch (err) {
+            toast({ variant: "destructive", title: "Erro", description: "Falha ao verificar código." });
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleGoogleLogin = async () => {
+        toast({ title: "Google Login", description: "Conectando ao Firebase..." });
+        // Aqui integraria com o plugin Capacitor Google Auth
+        // Por enquanto simulamos o sucesso para teste de fluxo
+        setTimeout(async () => {
+             const res = await authApi.googleLogin({ email: 'usuario@gmail.com', name: 'Google User' });
+             if (res.success) {
+                setUser(res.user);
+                navigate('/');
+             }
+        }, 1500);
+    };
+
+    return (
+        <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4">
+            <Card className="w-full max-w-md bg-[#161b22] border-[#30363d] text-white">
+                <CardHeader className="text-center">
+                    <div className="mx-auto bg-[#4CAF50]/10 p-3 rounded-full w-fit mb-4">
+                        <ShieldCheck className="w-10 h-10 text-[#4CAF50]" />
+                    </div>
+                    <CardTitle className="text-2xl font-bold">Alpha Spark Scan</CardTitle>
+                    <CardDescription className="text-gray-400">
+                        {step === 'login' ? 'Acesse sua conta institucional' : 'Confirme sua identidade'}
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    {step === 'login' ? (
+                        <form onSubmit={handleLogin} className="space-x-0 space-y-4">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="w-full border-[#30363d] bg-white text-black hover:bg-gray-200"
+                                onClick={handleGoogleLogin}
+                            >
+                                <Chrome className="mr-2 w-5 h-5" /> Continuar com Google
+                            </Button>
+
+                            <div className="relative flex py-2 items-center">
+                                <div className="flex-grow border-t border-[#30363d]"></div>
+                                <span className="flex-shrink mx-4 text-gray-500 text-sm">ou e-mail</span>
+                                <div className="flex-grow border-t border-[#30363d]"></div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <div className="relative">
+                                    <Mail className="absolute left-3 top-3 w-5 h-5 text-gray-500" />
+                                    <Input
+                                        type="email"
+                                        placeholder="seu@email.com"
+                                        className="pl-10 bg-[#0d1117] border-[#30363d] focus:ring-[#4CAF50]"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        required
+                                    />
+                                </div>
+                                <div className="relative">
+                                    <Lock className="absolute left-3 top-3 w-5 h-5 text-gray-500" />
+                                    <Input
+                                        type="password"
+                                        placeholder="Sua senha"
+                                        className="pl-10 bg-[#0d1117] border-[#30363d] focus:ring-[#4CAF50]"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        required
+                                    />
+                                </div>
+                            </div>
+                            <Button
+                                type="submit"
+                                className="w-full bg-[#4CAF50] hover:bg-[#45a049] text-white font-bold"
+                                disabled={isLoading}
+                            >
+                                {isLoading ? 'Verificando...' : 'Entrar'} <LogIn className="ml-2 w-5 h-5" />
+                            </Button>
+                        </form>
+                    ) : (
+                        <form onSubmit={handleVerifyOTP} className="space-y-6">
+                            <div className="text-center space-y-2">
+                                <MailWarning className="mx-auto w-12 h-12 text-yellow-500 animate-pulse" />
+                                <p className="text-sm text-gray-400">
+                                    Enviamos um código de 6 dígitos para <br/>
+                                    <span className="text-white font-medium">{email}</span>
+                                </p>
+                            </div>
+                            <Input
+                                type="text"
+                                placeholder="000000"
+                                maxLength={6}
+                                className="text-center text-3xl tracking-[15px] font-bold h-16 bg-[#0d1117] border-[#30363d] focus:border-[#4CAF50]"
+                                value={otpCode}
+                                onChange={(e) => setOtpCode(e.target.value)}
+                                required
+                            />
+                            <div className="space-y-3">
+                                <Button
+                                    type="submit"
+                                    className="w-full bg-[#4CAF50] hover:bg-[#45a049] text-white font-bold h-12"
+                                    disabled={isLoading}
+                                >
+                                    {isLoading ? 'Validando...' : 'Confirmar Código'}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="w-full text-gray-400 hover:text-white"
+                                    onClick={() => authApi.sendOTP(email)}
+                                >
+                                    Reenviar código
+                                </Button>
+                            </div>
+                        </form>
+                    )}
+                </CardContent>
+            </Card>
+        </div>
+    );
+};
+
+export default Login;

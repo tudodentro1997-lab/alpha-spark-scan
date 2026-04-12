@@ -5,7 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome, UserPlus, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome, UserPlus, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 
@@ -17,6 +17,8 @@ const Login = () => {
     const [otpCode, setOtpCode] = useState('');
     const [step, setStep] = useState<'login' | 'otp' | 'register'>('login');
     const [isLoading, setIsLoading] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [resendTimer, setResendTimer] = useState(0);
     const { setUser } = useAuth();
     const { toast } = useToast();
@@ -46,7 +48,7 @@ const Login = () => {
                 toast({ variant: "destructive", title: "Erro no Login", description: res.error });
             }
         } catch (err) {
-            toast({ variant: "destructive", title: "Falha na conexão", description: "O servidor parece estar offline." });
+            toast({ variant: "destructive", title: "Falha na conexão", description: "Verifique se o servidor local está rodando e se o IP 192.168.1.14 está correto." });
         } finally {
             setIsLoading(false);
         }
@@ -65,7 +67,7 @@ const Login = () => {
 
         setIsLoading(true);
         try {
-            const res = await authApi.register(email, password, name);
+            const res = await authApi.register(name, email, password);
             if (res.success) {
                 setStep('otp');
                 setResendTimer(60);
@@ -74,7 +76,26 @@ const Login = () => {
                 toast({ variant: "destructive", title: "Erro", description: res.error || "Falha ao registrar." });
             }
         } catch (err) {
-            toast({ variant: "destructive", title: "Erro", description: "Falha na conexão com o servidor." });
+            toast({ variant: "destructive", title: "Erro de Conexão", description: "Não foi possível falar com o servidor." });
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleVerifyOTP = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setIsLoading(true);
+        try {
+            const res = await authApi.verifyOTP(email, otpCode);
+            if (res.success) {
+                setUser(res.user);
+                toast({ title: "Bem-vindo!", description: "Login realizado com sucesso." });
+                navigate('/');
+            } else {
+                toast({ variant: "destructive", title: "Código Inválido", description: res.error });
+            }
+        } catch (err) {
+            toast({ variant: "destructive", title: "Erro", description: "Falha ao verificar código." });
         } finally {
             setIsLoading(false);
         }
@@ -98,7 +119,6 @@ const Login = () => {
         if (isLoading) return;
         setIsLoading(true);
         try {
-            // No Android real, o plugin lança erro se o Play Services não estiver disponível
             const result = await FirebaseAuthentication.signInWithGoogle();
             const user = result.user;
 
@@ -128,7 +148,7 @@ const Login = () => {
     };
 
     return (
-        <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4">
+        <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4 text-white">
             <Card className="w-full max-w-md bg-[#161b22] border-[#30363d] text-white">
                 <CardHeader className="text-center">
                     <div className="mx-auto bg-[#4CAF50]/10 p-3 rounded-full w-fit mb-4">
@@ -149,7 +169,7 @@ const Login = () => {
                                 onClick={handleGoogleLogin}
                                 disabled={isLoading}
                             >
-                                <Chrome className="mr-2 w-5 h-5 text-[#4285F4]" /> Continuar com Google
+                                <Chrome className="mr-2 w-5 h-5 text-[#4285F4]" /> {isLoading ? 'Aguarde...' : 'Continuar com Google'}
                             </Button>
 
                             <div className="relative flex py-2 items-center">
@@ -159,27 +179,34 @@ const Login = () => {
                             </div>
 
                             <div className="space-y-2">
-                                <div className="relative">
+                                <div className="relative text-white">
                                     <Mail className="absolute left-3 top-3 w-5 h-5 text-gray-500" />
                                     <Input
                                         type="email"
                                         placeholder="seu@email.com"
-                                        className="pl-10 bg-[#0d1117] border-[#30363d]"
+                                        className="pl-10 bg-[#0d1117] border-[#30363d] text-white"
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
                                     />
                                 </div>
-                                <div className="relative">
+                                <div className="relative text-white">
                                     <Lock className="absolute left-3 top-3 w-5 h-5 text-gray-500" />
                                     <Input
-                                        type="password"
+                                        type={showPassword ? "text" : "password"}
                                         placeholder="Sua senha"
-                                        className="pl-10 bg-[#0d1117] border-[#30363d]"
+                                        className="pl-10 pr-10 bg-[#0d1117] border-[#30363d] text-white"
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         required
                                     />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        className="absolute right-3 top-3 text-gray-500 hover:text-gray-300"
+                                    >
+                                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                                    </button>
                                 </div>
                             </div>
                             <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
@@ -190,6 +217,7 @@ const Login = () => {
                                 variant="link"
                                 className="w-full text-[#4CAF50]"
                                 onClick={() => setStep('register')}
+                                disabled={isLoading}
                             >
                                 Não tem conta? Criar agora
                             </Button>
@@ -201,7 +229,7 @@ const Login = () => {
                             <div className="space-y-2">
                                 <Input
                                     placeholder="Nome Completo"
-                                    className="bg-[#0d1117] border-[#30363d]"
+                                    className="bg-[#0d1117] border-[#30363d] text-white"
                                     value={name}
                                     onChange={(e) => setName(e.target.value)}
                                     required
@@ -209,27 +237,45 @@ const Login = () => {
                                 <Input
                                     type="email"
                                     placeholder="seu@email.com"
-                                    className="bg-[#0d1117] border-[#30363d]"
+                                    className="bg-[#0d1117] border-[#30363d] text-white"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     required
                                 />
-                                <Input
-                                    type="password"
-                                    placeholder="Crie uma senha (mín. 6 chars)"
-                                    className="bg-[#0d1117] border-[#30363d]"
-                                    value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    required
-                                />
-                                <Input
-                                    type="password"
-                                    placeholder="Confirme sua senha"
-                                    className="bg-[#0d1117] border-[#30363d]"
-                                    value={confirmPassword}
-                                    onChange={(e) => setConfirmPassword(e.target.value)}
-                                    required
-                                />
+                                <div className="relative">
+                                    <Input
+                                        type={showPassword ? "text" : "password"}
+                                        placeholder="Crie uma senha (mín. 6 chars)"
+                                        className="bg-[#0d1117] border-[#30363d] text-white pr-10"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        required
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        className="absolute right-3 top-3 text-gray-500"
+                                    >
+                                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                                    </button>
+                                </div>
+                                <div className="relative">
+                                    <Input
+                                        type={showConfirmPassword ? "text" : "password"}
+                                        placeholder="Confirme sua senha"
+                                        className="bg-[#0d1117] border-[#30363d] text-white pr-10"
+                                        value={confirmPassword}
+                                        onChange={(e) => setConfirmPassword(e.target.value)}
+                                        required
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                                        className="absolute right-3 top-3 text-gray-500"
+                                    >
+                                        {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                                    </button>
+                                </div>
                             </div>
                             <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
                                 {isLoading ? 'Criando...' : 'Cadastrar'} <UserPlus className="ml-2 w-5 h-5" />
@@ -259,7 +305,7 @@ const Login = () => {
                                 type="text"
                                 placeholder="000000"
                                 maxLength={6}
-                                className="text-center text-3xl tracking-[15px] font-bold h-16 bg-[#0d1117] border-[#30363d]"
+                                className="text-center text-3xl tracking-[15px] font-bold h-16 bg-[#0d1117] border-[#30363d] text-white"
                                 value={otpCode}
                                 onChange={(e) => setOtpCode(e.target.value)}
                                 required
@@ -276,15 +322,6 @@ const Login = () => {
                                     disabled={isLoading || resendTimer > 0}
                                 >
                                     {resendTimer > 0 ? `Reenviar em ${resendTimer}s` : 'Reenviar Código'}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="link"
-                                    className="w-full text-gray-500 text-xs"
-                                    onClick={() => setStep('login')}
-                                    disabled={isLoading}
-                                >
-                                    Usar outro e-mail
                                 </Button>
                             </div>
                         </form>

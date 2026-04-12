@@ -8,17 +8,15 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true">
 
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
-            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:name="com.alphaspark.scan.MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
-            android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -36,23 +34,10 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
     </application>
 
-    <!-- ═══ PERMISSÕES ═══ -->
-    <!-- Internet — obrigatório para Binance API, News, etc. -->
+    <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Estado da rede — para detectar conexão offline -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Câmera — para análise de imagem/gráfico -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Arquivos — para upload de screenshots -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- Vibração — para haptic feedback -->
-    <uses-permission android:name="android.permission.VIBRATE" />
-
-    <!-- Câmera é opcional (app funciona sem ela) -->
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
 </manifest>

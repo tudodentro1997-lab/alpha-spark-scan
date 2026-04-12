@@ -445,11 +445,13 @@ app.get('/api/market/scan', async (req, res) => {
 
   for (const symbol of SCAN_SYMBOLS) {
     try {
+      console.log(`[Scan] Analyzing ${symbol}...`);
       const analysis = await performDeepAnalysis(symbol);
       // Include ALL results except explicit "IGNORAR" — let the frontend decide what to show
       results.push(analysis);
+      console.log(`[Scan] ✅ ${symbol} analyzed. Score: ${analysis.confidenceScore}`);
     } catch (error) {
-      console.warn(`⚠️ Falha ao analisar ${symbol}:`, error.message);
+      console.warn(`[Scan] ⚠️ Falha ao analisar ${symbol}:`, error.message);
     }
   }
 

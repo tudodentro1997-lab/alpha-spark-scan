@@ -1,12 +1,24 @@
 import { mockSentiment } from "./crypto-data";
 
 const getApiBaseUrl = () => {
+  // 1. Prioritize environment variable if defined
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+
   const host = window.location.hostname;
-  return `http://${host}:3001/api`;
+  
+  // 2. If running on a PC browser via localhost, use localhost
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return `http://${host}:3001/api`;
+  }
+
+  // 3. FALLBACK: For mobile devices or other network devices, use the PC's fixed local IP
+  // This is crucial for Android/iOS development on a local network.
+  const DEV_PC_IP = "192.168.1.14"; 
+  return `http://${DEV_PC_IP}:3001/api`;
 };
 
 const API_BASE_URL = getApiBaseUrl();
+console.log(`📡 API Hub connected to: ${API_BASE_URL}`);
 
 export interface MarketOverview {
   marketCap: number;

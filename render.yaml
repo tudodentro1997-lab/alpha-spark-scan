@@ -1,6 +1,7 @@
 services:
   - type: web
     name: alpha-spark-hub
+    region: frankfurt
     runtime: node
     plan: free
     buildCommand: npm install

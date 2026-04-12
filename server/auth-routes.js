@@ -11,36 +11,33 @@ const usersDb = Datastore.create({ filename: path.join(process.cwd(), '.data/use
 // Configuração do JWT (use uma string aleatória em produção)
 const JWT_SECRET = '[CREDENCIAL_REMOVIDA]';
 
-// Configuração do Nodemailer (Usando Ethereal para testes - mude para Gmail/SendGrid depois)
-// Se quiser testar com e-mail real, me peça para mudar para Gmail.
+// Configuração do Gmail Real
 let transporter = nodemailer.createTransport({
-    host: 'smtp.ethereal.email',
-    port: 587,
-    secure: false,
+    service: 'gmail',
     auth: {
-        user: 'reynold.bartell@ethereal.email', // Conta de teste gerada
-        pass: '6S6Z4CjQzT3H7X5NnB'
+        user: 'tudodentro1997@gmail.com',
+        pass: '[CREDENCIAL_REMOVIDA]'
     }
 });
 
 /**
- * Envia código OTP por e-mail
+ * Envia código OTP por e-mail real
  */
 const sendOTPEmail = async (email, code) => {
     const mailOptions = {
-        from: '"Alpha Spark Scan" <no-reply@alphaspark.com>',
+        from: '"Alpha Spark Scan" <tudodentro1997@gmail.com>',
         to: email,
         subject: 'Seu Código de Acesso Alpha Spark',
         html: `
-            <div style="font-family: Arial, sans-serif; background-color: #0d1117; color: white; padding: 20px; border-radius: 10px;">
-                <h2 style="color: #4CAF50;">Alpha Spark Scan</h2>
-                <p>Use o código abaixo para validar seu acesso:</p>
-                <div style="font-size: 32px; font-weight: bold; letter-spacing: 5px; background: #1f2937; padding: 10px; text-align: center; border-radius: 5px; margin: 20px 0;">
+            <div style="font-family: Arial, sans-serif; background-color: #0d1117; color: white; padding: 40px; border-radius: 10px; border: 1px solid #30363d;">
+                <h2 style="color: #4CAF50; text-align: center;">Alpha Spark Scan</h2>
+                <p style="text-align: center; font-size: 16px;">Olá! Use o código abaixo para validar seu acesso:</p>
+                <div style="font-size: 36px; font-weight: bold; letter-spacing: 8px; background: #1f2937; padding: 20px; text-align: center; border-radius: 8px; margin: 30px 0; color: #4CAF50; border: 1px solid #4CAF50;">
                     ${code}
                 </div>
-                <p>Este código expira em 5 minutos.</p>
-                <hr style="border: 0; border-top: 1px solid #333;">
-                <small>Se você não solicitou este código, ignore este e-mail.</small>
+                <p style="text-align: center; color: #888;">Este código expira em 5 minutos.</p>
+                <hr style="border: 0; border-top: 1px solid #30363d; margin: 30px 0;">
+                <p style="text-align: center; font-size: 12px; color: #555;">Se você não solicitou este acesso, por favor ignore este e-mail.</p>
             </div>
         `
     };
@@ -48,7 +45,7 @@ const sendOTPEmail = async (email, code) => {
 };
 
 /**
- * 📝 Registro de Usuário
+ * 📝 Registro de Usuário + Envio de OTP
  */
 router.post('/register', async (req, res) => {
     const { email, password, name } = req.body;
@@ -57,15 +54,21 @@ router.post('/register', async (req, res) => {
         if (existingUser) return res.status(400).json({ error: 'E-mail já cadastrado.' });
 
         const hashedPassword = await bcrypt.hash(password, 10);
+        const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+        const otpExpires = Date.now() + 5 * 60 * 1000;
+
         const newUser = await usersDb.insert({
             email,
             password: hashedPassword,
             name,
             isVerified: false,
+            otpCode,
+            otpExpires,
             createdAt: new Date()
         });
 
-        res.json({ success: true, message: 'Conta criada! Verifique seu e-mail.' });
+        await sendOTPEmail(email, otpCode);
+        res.json({ success: true, message: 'Código enviado! Verifique seu e-mail.' });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

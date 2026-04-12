@@ -25,7 +25,7 @@ class UnifiedWS {
           }
           
           if (data.action === 'START_SCAN' && this.onScanRequested) {
-            this.onScanRequested();
+            this.onScanRequested(data.options || {});
           }
         } catch (error) {
           console.error('❌ Erro ao processar mensagem WS:', error.message);

@@ -60,8 +60,11 @@ const Index = () => {
     setIsScanModalOpen(true);
     setIsScanning(true);
 
-    wsInstance.send(JSON.stringify({ action: 'START_SCAN' }));
-  }, [wsInstance]);
+    wsInstance.send(JSON.stringify({ 
+      action: 'START_SCAN',
+      options: { market: marketType }
+    }));
+  }, [wsInstance, marketType]);
 
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;

@@ -5,14 +5,16 @@ import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome } from 'lucide-react';
+import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome, UserPlus, ArrowLeft } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 
 const Login = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [name, setName] = useState('');
     const [otpCode, setOtpCode] = useState('');
-    const [step, setStep] = useState<'login' | 'otp'>('login');
+    const [step, setStep] = useState<'login' | 'otp' | 'register'>('login');
     const [isLoading, setIsLoading] = useState(false);
     const { setUser } = useAuth();
     const { toast } = useToast();
@@ -24,7 +26,6 @@ const Login = () => {
         try {
             const res = await authApi.login(email, password);
             if (res.requireOTP) {
-                // Solicita envio de código após validar senha
                 await authApi.sendOTP(email);
                 setStep('otp');
                 toast({ title: "Código Enviado!", description: "Verifique seu e-mail." });
@@ -33,6 +34,24 @@ const Login = () => {
             }
         } catch (err) {
             toast({ variant: "destructive", title: "Falha na conexão", description: "Verifique seu servidor local." });
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleRegister = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setIsLoading(true);
+        try {
+            const res = await authApi.register(email, password, name);
+            if (res.success) {
+                setStep('otp');
+                toast({ title: "Conta Criada!", description: "Insira o código enviado ao seu e-mail." });
+            } else {
+                toast({ variant: "destructive", title: "Erro", description: res.error || "Falha ao registrar." });
+            }
+        } catch (err) {
+            toast({ variant: "destructive", title: "Erro", description: "Falha na conexão com o servidor." });
         } finally {
             setIsLoading(false);
         }
@@ -58,16 +77,34 @@ const Login = () => {
     };
 
     const handleGoogleLogin = async () => {
-        toast({ title: "Google Login", description: "Conectando ao Firebase..." });
-        // Aqui integraria com o plugin Capacitor Google Auth
-        // Por enquanto simulamos o sucesso para teste de fluxo
-        setTimeout(async () => {
-             const res = await authApi.googleLogin({ email: 'usuario@gmail.com', name: 'Google User' });
-             if (res.success) {
-                setUser(res.user);
-                navigate('/');
-             }
-        }, 1500);
+        setIsLoading(true);
+        try {
+            const result = await FirebaseAuthentication.signInWithGoogle();
+            const user = result.user;
+
+            if (user && user.email) {
+                const res = await authApi.googleLogin({
+                    email: user.email,
+                    name: user.displayName || 'Google User',
+                    photo: user.photoUrl
+                });
+
+                if (res.success) {
+                    setUser(res.user);
+                    toast({ title: "Sucesso!", description: `Logado como ${user.displayName}` });
+                    navigate('/');
+                }
+            }
+        } catch (error: any) {
+            console.error('Google Auth Error:', error);
+            toast({
+                variant: "destructive",
+                title: "Erro no Google Login",
+                description: "Verifique se o Google Play Services está ativo."
+            });
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -79,19 +116,20 @@ const Login = () => {
                     </div>
                     <CardTitle className="text-2xl font-bold">Alpha Spark Scan</CardTitle>
                     <CardDescription className="text-gray-400">
-                        {step === 'login' ? 'Acesse sua conta institucional' : 'Confirme sua identidade'}
+                        {step === 'login' ? 'Acesse sua conta' : step === 'register' ? 'Crie sua conta gratuita' : 'Confirme sua identidade'}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {step === 'login' ? (
-                        <form onSubmit={handleLogin} className="space-x-0 space-y-4">
+                    {step === 'login' && (
+                        <form onSubmit={handleLogin} className="space-y-4">
                             <Button
                                 type="button"
                                 variant="outline"
                                 className="w-full border-[#30363d] bg-white text-black hover:bg-gray-200"
                                 onClick={handleGoogleLogin}
+                                disabled={isLoading}
                             >
-                                <Chrome className="mr-2 w-5 h-5" /> Continuar com Google
+                                <Chrome className="mr-2 w-5 h-5 text-[#4285F4]" /> Continuar com Google
                             </Button>
 
                             <div className="relative flex py-2 items-center">
@@ -106,7 +144,7 @@ const Login = () => {
                                     <Input
                                         type="email"
                                         placeholder="seu@email.com"
-                                        className="pl-10 bg-[#0d1117] border-[#30363d] focus:ring-[#4CAF50]"
+                                        className="pl-10 bg-[#0d1117] border-[#30363d]"
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
                                         required
@@ -117,27 +155,74 @@ const Login = () => {
                                     <Input
                                         type="password"
                                         placeholder="Sua senha"
-                                        className="pl-10 bg-[#0d1117] border-[#30363d] focus:ring-[#4CAF50]"
+                                        className="pl-10 bg-[#0d1117] border-[#30363d]"
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         required
                                     />
                                 </div>
                             </div>
-                            <Button
-                                type="submit"
-                                className="w-full bg-[#4CAF50] hover:bg-[#45a049] text-white font-bold"
-                                disabled={isLoading}
-                            >
+                            <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
                                 {isLoading ? 'Verificando...' : 'Entrar'} <LogIn className="ml-2 w-5 h-5" />
                             </Button>
+                            <Button
+                                type="button"
+                                variant="link"
+                                className="w-full text-[#4CAF50]"
+                                onClick={() => setStep('register')}
+                            >
+                                Não tem conta? Criar agora
+                            </Button>
                         </form>
-                    ) : (
+                    )}
+
+                    {step === 'register' && (
+                        <form onSubmit={handleRegister} className="space-y-4">
+                            <div className="space-y-2">
+                                <Input
+                                    placeholder="Nome Completo"
+                                    className="bg-[#0d1117] border-[#30363d]"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    required
+                                />
+                                <Input
+                                    type="email"
+                                    placeholder="seu@email.com"
+                                    className="bg-[#0d1117] border-[#30363d]"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    required
+                                />
+                                <Input
+                                    type="password"
+                                    placeholder="Crie uma senha"
+                                    className="bg-[#0d1117] border-[#30363d]"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    required
+                                />
+                            </div>
+                            <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
+                                {isLoading ? 'Criando...' : 'Cadastrar'} <UserPlus className="ml-2 w-5 h-5" />
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full text-gray-400"
+                                onClick={() => setStep('login')}
+                            >
+                                <ArrowLeft className="mr-2 w-4 h-4" /> Voltar ao Login
+                            </Button>
+                        </form>
+                    )}
+
+                    {step === 'otp' && (
                         <form onSubmit={handleVerifyOTP} className="space-y-6">
                             <div className="text-center space-y-2">
                                 <MailWarning className="mx-auto w-12 h-12 text-yellow-500 animate-pulse" />
                                 <p className="text-sm text-gray-400">
-                                    Enviamos um código de 6 dígitos para <br/>
+                                    Enviamos um código para <br/>
                                     <span className="text-white font-medium">{email}</span>
                                 </p>
                             </div>
@@ -145,28 +230,14 @@ const Login = () => {
                                 type="text"
                                 placeholder="000000"
                                 maxLength={6}
-                                className="text-center text-3xl tracking-[15px] font-bold h-16 bg-[#0d1117] border-[#30363d] focus:border-[#4CAF50]"
+                                className="text-center text-3xl tracking-[15px] font-bold h-16 bg-[#0d1117] border-[#30363d]"
                                 value={otpCode}
                                 onChange={(e) => setOtpCode(e.target.value)}
                                 required
                             />
-                            <div className="space-y-3">
-                                <Button
-                                    type="submit"
-                                    className="w-full bg-[#4CAF50] hover:bg-[#45a049] text-white font-bold h-12"
-                                    disabled={isLoading}
-                                >
-                                    {isLoading ? 'Validando...' : 'Confirmar Código'}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    className="w-full text-gray-400 hover:text-white"
-                                    onClick={() => authApi.sendOTP(email)}
-                                >
-                                    Reenviar código
-                                </Button>
-                            </div>
+                            <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
+                                {isLoading ? 'Validando...' : 'Confirmar Código'}
+                            </Button>
                         </form>
                     )}
                 </CardContent>

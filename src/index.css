@@ -121,6 +121,23 @@
   .glow-success {
     box-shadow: 0 0 20px hsl(142 76% 45% / 0.15), 0 0 40px hsl(142 76% 45% / 0.05);
   }
+
+  .text-glow {
+    text-shadow: 0 0 10px currentColor;
+  }
+  
+  .animate-spin-slow {
+    animation: spin 3s linear infinite;
+  }
+
+  .animate-blink {
+    animation: blink 1s step-end infinite;
+  }
+
+  @keyframes blink {
+    from, to { opacity: 1; }
+    50% { opacity: 0; }
+  }
   
   .tabs-container {
     display: flex;

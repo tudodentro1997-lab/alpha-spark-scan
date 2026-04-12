@@ -15,13 +15,17 @@ class UnifiedWS {
       console.log('🔌 Novo cliente conectado via WS.');
       this.clients.add(ws);
 
-      ws.on('message', (message) => {
+      ws.on('message', async (message) => {
         try {
           const data = JSON.parse(message);
           if (data.action === 'subscribe') {
             const symbols = data.symbols || [];
             this.subscriptions[ws] = symbols;
             console.log(`📡 Cliente inscrito em: ${symbols.join(', ')}`);
+          }
+          
+          if (data.action === 'START_SCAN' && this.onScanRequested) {
+            this.onScanRequested();
           }
         } catch (error) {
           console.error('❌ Erro ao processar mensagem WS:', error.message);
@@ -69,6 +73,39 @@ class UnifiedWS {
     });
   }
 
+  /**
+   * Broadcast real-time scan analysis steps
+   */
+  broadcastScanUpdate(status, detail, symbol = null) {
+    const message = JSON.stringify({
+      type: 'SCAN_UPDATE',
+      data: { status, detail, symbol, timestamp: Date.now() }
+    });
+    this.clients.forEach(c => c.readyState === 1 && c.send(message));
+  }
+
+  /**
+   * Broadcast a finished asset analysis result
+   */
+  broadcastScanResult(result) {
+    const message = JSON.stringify({
+      type: 'SCAN_RESULT',
+      data: result
+    });
+    this.clients.forEach(c => c.readyState === 1 && c.send(message));
+  }
+
+  /**
+   * Broadcast scan completion
+   */
+  broadcastScanComplete(count) {
+    const message = JSON.stringify({
+      type: 'SCAN_COMPLETE',
+      data: { count, timestamp: Date.now() }
+    });
+    this.clients.forEach(c => c.readyState === 1 && c.send(message));
+  }
+
   sendToSubscribers(symbol, message) {
     this.clients.forEach((client) => {
       const subs = this.subscriptions[client] || [];
@@ -78,6 +115,10 @@ class UnifiedWS {
         }
       }
     });
+  }
+
+  onStartScan(callback) {
+    this.onScanRequested = callback;
   }
 }
 

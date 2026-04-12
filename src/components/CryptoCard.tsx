@@ -2,7 +2,7 @@ import { type CryptoAsset, formatCurrency } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { Sparkline } from "./Sparkline";
 import { RiskIndicator } from "./RiskIndicator";
-import { TrendingUp, TrendingDown, Zap, Rocket } from "lucide-react";
+import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle } from "lucide-react";
 
 interface CryptoCardProps {
   asset: CryptoAsset;
@@ -36,11 +36,12 @@ export function CryptoCard({ asset, onClick }: CryptoCardProps) {
             Pré-Movimento
           </span>
         ) : null}
-        <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+        <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded flex items-center gap-1 ${
           asset.marketType === "futures" 
             ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
             : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
         }`}>
+          {asset.fallbackActive && <AlertTriangle size={10} className="text-warning animate-pulse" />}
           {asset.exchangeSource || (asset.marketType === "futures" ? "Binance - Futuros" : "Binance - Spot")}
         </span>
       </div>

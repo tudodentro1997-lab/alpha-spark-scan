@@ -41,11 +41,12 @@ export class BaseAdapter {
    */
   formatResponse(symbol, price, type = 'spot') {
     return {
-      exchange: this.exchangeId,
+      source: this.exchangeId, // Identificador único da exchange
       symbol: this.normalizeSymbol(symbol),
       price: parseFloat(price),
       timestamp: Date.now(),
-      type: type
+      type: type,
+      fallbackActive: false // Padrão é falso, será alterado pelo Gerenciador
     };
   }
 
@@ -79,12 +80,12 @@ export class BaseAdapter {
     try {
       const candles = await this.exchange.fetchOHLCV(symbol, timeframe, undefined, limit);
       return candles.map(c => ({
-        timestamp: c[0],
-        open: c[1],
-        high: c[2],
-        low: c[3],
-        close: c[4],
-        volume: c[5]
+        openTime: c[0],
+        open: parseFloat(c[1]),
+        high: parseFloat(c[2]),
+        low: parseFloat(c[3]),
+        close: parseFloat(c[4]),
+        volume: parseFloat(c[5])
       }));
     } catch (error) {
       console.warn(`⚠️ [${this.exchangeId}] Erro ao buscar candles:`, error.message);

@@ -16,7 +16,6 @@ const publicBinance = new ccxt.binance({
   enableRateLimit: true,
   options: { defaultType: 'spot' }
 });
-publicBinance.loadMarkets().catch(e => console.warn('⚠️ publicBinance loadMarkets failed:', e.message));
 
 // ============================================================
 // PUBLIC Binance FUTURES client (no API keys needed)
@@ -25,7 +24,20 @@ const publicBinanceFutures = new ccxt.binance({
   enableRateLimit: true,
   options: { defaultType: 'future' }
 });
-publicBinanceFutures.loadMarkets().catch(e => console.warn('⚠️ publicBinanceFutures loadMarkets failed:', e.message));
+
+// Pre-load markets in the background, but we'll also check inside analysis
+async function initPublicExchanges() {
+  try {
+    await Promise.all([
+      publicBinance.loadMarkets(),
+      publicBinanceFutures.loadMarkets()
+    ]);
+    console.log('✅ Mercados públicos da Binance (Spot e Futuros) carregados.');
+  } catch (e) {
+    console.error('⚠️ Falha ao carregar mercados públicos:', e.message);
+  }
+}
+initPublicExchanges();
 
 const app = express();
 const PORT = 3001;
@@ -378,59 +390,81 @@ app.get('/api/market/score', async (req, res) => {
  * @param {'spot'|'futures'} marketType
  */
 async function performDeepAnalysis(rawSymbol, marketType = 'spot') {
+  // Select exchange client and symbol format
+  let exchange;
+  if (marketType === 'futures') {
+    exchange = publicBinanceFutures;
+  } else {
+    exchange = publicBinance;
+  }
+
+  // CRITICAL: Ensure markets are loaded before any symbol resolution
+  if (!exchange.markets || Object.keys(exchange.markets).length === 0) {
+    console.log(`[Analysis] Aguardando loadMarkets para ${exchange.id}...`);
+    await exchange.loadMarkets();
+  }
+
   // Normalize base: 'BTC', 'BTCUSDT', 'BTC/USDT', 'BTC-USDT' → 'BTC/USDT'
   let symbol = rawSymbol.toUpperCase().replace('-', '/');
   if (!symbol.includes('/')) {
-    symbol = symbol.endsWith('USDT') ? symbol.replace('USDT', '/USDT') : symbol + '/USDT';
+    // Check if it's already a pair like BTCUSDT
+    if (symbol.endsWith('USDT')) {
+      symbol = symbol.replace('USDT', '/USDT');
+    } else {
+      symbol = symbol + '/USDT';
+    }
   }
-  // Strip any existing settle (e.g. 'BTC/USDT:USDT' → 'BTC/USDT')
-  const baseSymbol = symbol.split(':')[0];
 
-  // Select exchange client and symbol format
-  let exchange, fetchSymbol;
+  // CCXT symbol format correction
+  let fetchSymbol = symbol;
   if (marketType === 'futures') {
-    exchange    = publicBinanceFutures;
-    fetchSymbol = baseSymbol + ':USDT';  // CCXT perpetual format
-  } else {
-    exchange    = publicBinance;
-    fetchSymbol = baseSymbol;
+    // For Binance Futures, CCXT uses 'BTC/USDT:USDT' or just 'BTC/USDT' if defaultType=future
+    // To be super safe and explicit:
+    if (!fetchSymbol.includes(':')) {
+      fetchSymbol = fetchSymbol.split(':')[0] + ':USDT';
+    }
   }
 
-  console.log(`[Analysis] Fetching ${marketType.toUpperCase()} data for ${fetchSymbol}...`);
+  console.log(`[Analysis] Buscando dados ${marketType.toUpperCase()} para ${fetchSymbol}...`);
 
-  const [tickerData, ohlcv1h, ohlcvDaily] = await Promise.all([
-    exchange.fetchTicker(fetchSymbol),
-    exchange.fetchOHLCV(fetchSymbol, '1h', undefined, 100),
-    exchange.fetchOHLCV(fetchSymbol, '1d', undefined, 50).catch(() => [])
-  ]);
+  try {
+    const [tickerData, ohlcv1h, ohlcvDaily] = await Promise.all([
+      exchange.fetchTicker(fetchSymbol),
+      exchange.fetchOHLCV(fetchSymbol, '1h', undefined, 100),
+      exchange.fetchOHLCV(fetchSymbol, '1d', undefined, 50).catch(() => [])
+    ]);
 
-  // Convert ccxt OHLCV arrays [ts, o, h, l, c, v] → AnalysisEngine format
-  const toCandles = (ohlcv) => ohlcv.map(k => ({
-    openTime: k[0],
-    open:  parseFloat(k[1]),
-    high:  parseFloat(k[2]),
-    low:   parseFloat(k[3]),
-    close: parseFloat(k[4]),
-    volume:parseFloat(k[5]),
-  }));
+    // Convert ccxt OHLCV arrays [ts, o, h, l, c, v] → AnalysisEngine format
+    const toCandles = (ohlcv) => ohlcv.map(k => ({
+      openTime: k[0],
+      open:  parseFloat(k[1]),
+      high:  parseFloat(k[2]),
+      low:   parseFloat(k[3]),
+      close: parseFloat(k[4]),
+      volume:parseFloat(k[5]),
+    }));
 
-  const candles1h    = toCandles(ohlcv1h);
-  const candlesDaily = toCandles(ohlcvDaily);
+    const candles1h    = toCandles(ohlcv1h);
+    const candlesDaily = toCandles(ohlcvDaily);
 
-  if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${fetchSymbol}`);
+    if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${fetchSymbol}`);
 
-  return analyzeAsset(
-    baseSymbol,
-    {
-      lastPrice:          tickerData.last,
-      priceChangePercent: tickerData.percentage || 0,
-      quoteVolume:        tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0,
-    },
-    candles1h,
-    candlesDaily,
-    'binance',
-    marketType   // 'spot' | 'futures'
-  );
+    return analyzeAsset(
+      symbol.split(':')[0], // base symbol for display
+      {
+        lastPrice:          tickerData.last,
+        priceChangePercent: tickerData.percentage || 0,
+        quoteVolume:        tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0,
+      },
+      candles1h,
+      candlesDaily,
+      'binance',
+      marketType
+    );
+  } catch (err) {
+    console.error(`[Analysis] ❌ Falha crítica em ${fetchSymbol}:`, err.message);
+    throw err; // Proper error propagation
+  }
 }
 
 /**
@@ -465,7 +499,8 @@ app.get('/api/market/scan', async (req, res) => {
   res.json(sorted);
 });
 
-async function runStreamingScan() {
+async function runStreamingScan(options = {}) {
+  const marketType = options.market || 'spot';
   const SCAN_SYMBOLS = [
     'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',
     'ADA/USDT', 'AVAX/USDT', 'DOGE/USDT', 'DOT/USDT', 'LINK/USDT',
@@ -475,25 +510,26 @@ async function runStreamingScan() {
 
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-  console.log('🔍 [WS] Iniciando varredura streaming...');
+  console.log(`🔍 [WS] Iniciando varredura streaming (${marketType.toUpperCase()})...`);
   
   for (const symbol of SCAN_SYMBOLS) {
     try {
       unifiedWS.broadcastScanUpdate('CONEXÃO', `Estabelecendo enlace institucional com ${symbol}...`, symbol);
-      await sleep(300);
+      await sleep(200);
       
       unifiedWS.broadcastScanUpdate('DADOS', `Buscando histórico de candles (1h/1d)...`, symbol);
-      await sleep(300);
+      await sleep(200);
       
       unifiedWS.broadcastScanUpdate('INDICADORES', `Calculando RSI, MACD e Médias Móveis...`, symbol);
-      await sleep(400);
+      await sleep(200);
 
-      const analysis = await performDeepAnalysis(symbol);
+      const analysis = await performDeepAnalysis(symbol, marketType);
       
       unifiedWS.broadcastScanResult(analysis);
       console.log(`[WS Scan] ✅ ${symbol} finalizado.`);
     } catch (error) {
       console.warn(`[WS Scan] ⚠️ Falha em ${symbol}:`, error.message);
+      unifiedWS.broadcastScanUpdate('ERRO', `Falha ao analisar ${symbol}: ${error.message.substring(0, 40)}...`, symbol);
     }
   }
 

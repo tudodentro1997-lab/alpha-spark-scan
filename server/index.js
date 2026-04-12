@@ -14,7 +14,18 @@ import authRoutes from './auth-routes.js';
 // ============================================================
 const publicBinance = new ccxt.binance({
   enableRateLimit: true,
-  options: { defaultType: 'spot' }
+  options: { 
+    defaultType: 'spot',
+    'adjustForTimeDifference': true,
+    'recvWindow': 10000
+  },
+  // Tentando usar mirrors que às vezes escapam do bloqueio geográfico
+  urls: {
+    api: {
+      public: 'https://api3.binance.com/api/v3',
+      private: 'https://api3.binance.com/api/v3',
+    }
+  }
 });
 
 // ============================================================
@@ -22,7 +33,16 @@ const publicBinance = new ccxt.binance({
 // ============================================================
 const publicBinanceFutures = new ccxt.binance({
   enableRateLimit: true,
-  options: { defaultType: 'future' }
+  options: { 
+    defaultType: 'future',
+    'adjustForTimeDifference': true,
+    'recvWindow': 10000
+  },
+  urls: {
+    api: {
+      fapiPublic: 'https://fapi.binance.com/fapi/v1', // Mantendo fapi padrão
+    }
+  }
 });
 
 // Pre-load markets in the background, but we'll also check inside analysis

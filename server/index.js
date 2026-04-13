@@ -155,8 +155,9 @@ async function runStreamingScan(options = {}) {
 unifiedWS.onStartScan(runStreamingScan);
 
 // Debug upgrade
-server.on('upgrade', (req) => {
-  logger.info(`⚡ [WS Upgrade] Solicitado para: ${req.url} (IP: ${req.socket.remoteAddress})`);
+server.on('upgrade', (req, socket, head) => {
+  const ip = req.socket.remoteAddress;
+  logger.info(`⚡ [WS Upgrade Request] de ${ip} para ${req.url}`);
 });
 
 // ================== START ==================

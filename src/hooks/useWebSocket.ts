@@ -31,8 +31,8 @@ export function useWebSocket({
     wsRef.current = ws;
 
     ws.onopen = () => {
-      console.log('✅ WS conectado');
-      setIsLive(true);
+      console.log('✅ Portão de comunicação aberto. Aguardando Handshake institucional...');
+      // Não setamos isLive aqui ainda, esperamos o Handshake CONNECTED
       retryRef.current = 0;
 
       // parar fallback
@@ -46,14 +46,14 @@ export function useWebSocket({
       try {
         const msg: WSMessage = JSON.parse(event.data);
 
-        // 🔥 handshake
+        // 🔥 handshake institucional (confirmação do backend)
         if (msg.type === 'CONNECTED') {
-          console.log('🤝 Handshake WS OK');
+          console.log('🤝 Handshake WebSocket concluído com sucesso.');
           setIsLive(true);
           return;
         }
 
-        // 🔥 heartbeat opcional
+        // 🔥 heartbeat
         if (msg.type === 'PING') {
           ws.send(JSON.stringify({ type: 'PONG' }));
           return;
@@ -61,7 +61,7 @@ export function useWebSocket({
 
         onMessage?.(msg);
       } catch (err) {
-        console.error('❌ Erro ao parsear WS:', err);
+        console.error('❌ Falha ao processar sinal do servidor:', err);
       }
     };
 

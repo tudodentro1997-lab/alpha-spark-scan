@@ -23,7 +23,7 @@ import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { LiquidityMap } from "@/components/LiquidityMap";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
-import { getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 
 
@@ -31,6 +31,12 @@ const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useI18n();
 
+
+  const [aiStats, setAiStats] = useState(getAIStats());
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [scanLogs, setScanLogs] = useState<any[]>([]);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
 
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -40,17 +46,11 @@ const Index = () => {
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
-  const [aiStats, setAiStats] = useState(getAIStats());
-  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
-  const [scanLogs, setScanLogs] = useState<any[]>([]);
-  const [scanProgress, setScanProgress] = useState(0);
-  const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
 
   const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
 
   const { isLive, send: sendWS } = useWebSocket({
-
-    url: getApiBaseUrl().replace(/^http/, 'ws').replace('/api', '') + '/ws',
+    url: getWsUrl(),
     onMessage: (msg) => {
       switch (msg.type) {
         case "PRICE_UPDATE":
@@ -88,8 +88,11 @@ const Index = () => {
   });
 
   const handleScan = useCallback(async () => {
+    console.log(`🚀 Tentando iniciar varredura. Conexão ativa: ${isLive ? 'SIM' : 'NÃO'}`);
+
     if (!isLive) {
-      toast.error("WebSocket não conectado. Tentando reconectar...");
+      toast.error("Sem conexão técnica com o backend. Verifique se o servidor está rodando e o túnel está ligado.");
+      console.warn("❌ Falha no disparo: WebSocket não está em estado LIVE (Handshake pendente).");
       return;
     }
 

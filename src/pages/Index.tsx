@@ -92,10 +92,11 @@ const Index = () => {
   useEffect(() => {
 
     const apiBase = getApiBaseUrl().replace(/\/$/, ""); 
-    const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '');
+    const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '') + '/ws';
     
-    console.log(`🔌 Conectando ao WebSocket: ${wsUrl}`);
+    console.log(`🔌 App Principal conectando em: ${wsUrl}`);
     let ws: WebSocket | null = null;
+
     let reconnectTimer: NodeJS.Timeout | null = null;
 
     const connect = () => {

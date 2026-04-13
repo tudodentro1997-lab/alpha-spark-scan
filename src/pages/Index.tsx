@@ -156,9 +156,12 @@ const Index = () => {
     );
   }
 
+  // Bypass de autenticação ativo
+  /*
   if (!isAuthenticated) {
     return <AuthModal defaultMode="login" />;
   }
+  */
 
   if (selectedAsset) {
     return (
@@ -208,26 +211,13 @@ const Index = () => {
               {aiStats.isInDrawdown && <span className="text-warning">{t("defensive_mode")}</span>}
             </div>
             <LanguageSelector />
-            {isAuthenticated && user && (
-              <div className="flex items-center gap-1 ml-1">
-                <PlanBadge plano={user.plano as "free" | "premium" | "admin"} />
-                {user.plano === "free" && (
-                  <button
-                    onClick={() => setShowUpgrade(true)}
-                    className="px-2 py-1 rounded-md text-[10px] font-bold text-warning bg-warning/10 border border-warning/30 hover:bg-warning/20 transition-colors"
-                  >
-                    ↑ {t("upgrade")}
-                  </button>
-                )}
                 <button
-                  onClick={logout}
-                  title={t("logout")}
+                  onClick={() => window.location.reload()}
+                  title="Recarregar"
                   className="p-1.5 rounded-md hover:bg-secondary/50 transition-colors text-muted-foreground hover:text-foreground"
                 >
-                  <LogOut size={14} />
+                  <Activity size={14} />
                 </button>
-              </div>
-            )}
           </div>
         </div>
       </header>

@@ -30,7 +30,7 @@ import { useWebSocket } from "@/hooks/useWebSocket";
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useI18n();
-  const [isLive, setIsLive] = useState(false);
+
 
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [isScanning, setIsScanning] = useState(false);

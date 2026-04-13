@@ -17,9 +17,20 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const server = http.createServer(app);
 
-app.use(cors({
-  origin: process.env.ALLOWED_ORIGIN || '*',
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    // Permitir localhost e os domínios do Lovable / GPT Engineer / Lovable Project
+    if (!origin || 
+        origin.includes('localhost') || 
+        origin.includes('127.0.0.1') ||
+        origin.includes('lovable.app') || 
+        origin.includes('gptengineer.run') || 
+        origin.includes('lovable.dev') ||
+        origin.includes('lovableproject.com')) {
+      callback(null, true);
+    } else {
+
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true
 }));
 app.use(express.json());
@@ -29,6 +40,7 @@ app.use((req, res, next) => {
   console.log(`[REQ] ${new Date().toLocaleTimeString()} - ${req.method} ${req.url} (IP: ${req.ip})`);
   next();
 });
+
 
 // Auth routes
 app.use('/api/auth', authRoutes);
@@ -569,6 +581,11 @@ app.get('/api/scan-icos', async (req, res) => {
 // All other requests not handled before will return the React app
 // Using app.use as a catch-all for Express 5 compatibility
 app.use((req, res) => {
+  // If it's an API request that didn't match, return JSON 404
+  if (req.url.startsWith('/api')) {
+    return res.status(404).json({ error: `Rota da API não encontrada: ${req.url}` });
+  }
+
   const indexPath = path.join(__dirname, 'dist', 'index.html');
   res.sendFile(indexPath, (err) => {
     if (err) {
@@ -577,6 +594,7 @@ app.use((req, res) => {
     }
   });
 });
+
 
 
 

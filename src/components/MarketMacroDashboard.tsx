@@ -33,8 +33,9 @@ export function MarketMacroDashboard() {
     // Connect WebSocket for real-time overview updates
     const apiBase = fetchMarketOverview().then(() => {}).catch(() => {}); // Heat up the API choice
     import("@/lib/exchange-hub-api").then(({ getApiBaseUrl }) => {
-      const apiBase = getApiBaseUrl();
-      const wsUrl = apiBase.replace('http://', 'ws://').replace('https://', 'wss://').replace('/api', '');
+      const apiBase = getApiBaseUrl().replace(/\/$/, "");
+      const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '');
+
       
       console.log(`🔌 Dashboard connecting to: ${wsUrl}`);
       const ws = new WebSocket(wsUrl);

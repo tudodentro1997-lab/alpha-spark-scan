@@ -16,10 +16,17 @@ export const getApiBaseUrl = () => {
   // 2. Se for App Nativo (Android/iOS), usamos a ponte
   if (isNative) return CLOUD_URL;
 
-  // 3. Se for ambiente de preview do LOVABLE / GPT Engineer
-  if (host.includes('lovable.app') || host.includes('gptengineer.run') || host.includes('.lovable.project')) {
+  // 3. Se for ambiente de preview do LOVABLE / GPT Engineer / Lovable Project
+  if (
+    host.includes('lovable.app') || 
+    host.includes('gptengineer.run') || 
+    host.includes('lovable.dev') ||
+    host.includes('lovableproject.com') ||
+    host.includes('.lovable.project')
+  ) {
     return CLOUD_URL;
   }
+
 
   // 4. Se estiver rodando no navegador do PC (Desenvolvimento Local)
   if (host === 'localhost' || host === '127.0.0.1') {

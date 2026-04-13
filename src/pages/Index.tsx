@@ -24,6 +24,8 @@ import { LiquidityMap } from "@/components/LiquidityMap";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { useWebSocket } from "@/hooks/useWebSocket";
+
 
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -40,33 +42,60 @@ const Index = () => {
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [aiStats, setAiStats] = useState(getAIStats());
 
-  // WebSocket Scan State
-  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
-  const [scanLogs, setScanLogs] = useState<any[]>([]);
-  const [scanProgress, setScanProgress] = useState(0);
-  const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
-  const [wsInstance, setWsInstance] = useState<WebSocket | null>(null);
-
-  const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
+  const { isLive, send: sendWS } = useWebSocket({
+    url: getApiBaseUrl().replace(/^http/, 'ws').replace('/api', '') + '/ws',
+    onMessage: (msg) => {
+      switch (msg.type) {
+        case "PRICE_UPDATE":
+          const update = msg.data;
+          setScanResults(prev => prev ? prev.map(a => a.symbol === update.symbol ? { ...a, price: update.price } : a) : null);
+          setSearchResult(prev => prev && prev.symbol === update.symbol ? { ...prev, price: update.price } : prev);
+          break;
+        case "SCAN_UPDATE":
+          const logEntry = {
+            id: Math.random().toString(36).substr(2, 9),
+            type: msg.data.status,
+            message: msg.data.detail,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          };
+          setScanLogs(prev => [...prev, logEntry]);
+          if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
+          break;
+        case "SCAN_RESULT":
+          const result = msg.data;
+          setScanResults(prev => {
+            const base = prev || [];
+            if (base.find(a => a.symbol === result.symbol)) return base;
+            return [...base, result].sort((a, b) => b.confidenceScore - a.confidenceScore);
+          });
+          setScanProgress(prev => Math.min(prev + 5, 95));
+          break;
+        case "SCAN_COMPLETE":
+          setScanProgress(100);
+          setIsScanning(false);
+          updateAiStats();
+          toast.success("Varredura técnica concluída com sucesso.");
+          break;
+      }
+    }
+  });
 
   const handleScan = useCallback(async () => {
-    if (!wsInstance || wsInstance.readyState !== WebSocket.OPEN) {
+    if (!isLive) {
       toast.error("WebSocket não conectado. Tentando reconectar...");
       return;
     }
 
-    setScanResults([]); // Clear previous results
+    setScanResults([]);
     setScanLogs([]);
     setScanProgress(0);
     setCurrentScanSymbol(null);
     setIsScanModalOpen(true);
     setIsScanning(true);
 
-    wsInstance.send(JSON.stringify({ 
-      action: 'START_SCAN',
-      options: { market: marketType }
-    }));
-  }, [wsInstance, marketType]);
+    sendWS({ action: 'START_SCAN', options: { market: marketType } });
+  }, [isLive, marketType, sendWS]);
+
 
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
@@ -89,100 +118,6 @@ const Index = () => {
     }
   }, [searchQuery, marketType, updateAiStats]);
 
-  useEffect(() => {
-
-    const apiBase = getApiBaseUrl().replace(/\/$/, ""); 
-    const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '') + '/ws';
-    
-    console.log(`🔌 App Principal conectando em: ${wsUrl}`);
-    let ws: WebSocket | null = null;
-
-    let reconnectTimer: NodeJS.Timeout | null = null;
-
-    const connect = () => {
-      ws = new WebSocket(wsUrl);
-      setWsInstance(ws);
-
-      ws.onopen = () => {
-        console.log("✅ WebSocket conectado");
-        setIsLive(true);
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          
-          // 🔥 NOVO: Handshake & Heartbeat Fallback
-          if (msg.type === 'CONNECTED') {
-            console.log("🎊 Handshake do Servidor recebido:", msg.message);
-            setIsLive(true);
-            return;
-          }
-          if (msg.type === 'PING') {
-            console.log("💓 PING recebido do servidor. Respondendo PONG.");
-            ws?.send(JSON.stringify({ type: 'PONG' }));
-            return;
-          }
-
-          switch (msg.type) {
-
-            case "PRICE_UPDATE":
-              const update = msg.data;
-              setScanResults(prev => prev ? prev.map(a => a.symbol === update.symbol ? { ...a, price: update.price } : a) : null);
-              setSearchResult(prev => prev && prev.symbol === update.symbol ? { ...prev, price: update.price } : prev);
-              break;
-            case "SCAN_UPDATE":
-              const logEntry = {
-                id: Math.random().toString(36).substr(2, 9),
-                type: msg.data.status,
-                message: msg.data.detail,
-                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-              };
-              setScanLogs(prev => [...prev, logEntry]);
-              if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
-              break;
-            case "SCAN_RESULT":
-              const result = msg.data;
-              setScanResults(prev => {
-                const base = prev || [];
-                if (base.find(a => a.symbol === result.symbol)) return base;
-                return [...base, result].sort((a, b) => b.confidenceScore - a.confidenceScore);
-              });
-              setScanProgress(prev => Math.min(prev + 5, 95));
-              break;
-            case "SCAN_COMPLETE":
-              setScanProgress(100);
-              setIsScanning(false);
-              updateAiStats();
-              toast.success("Varredura técnica concluída com sucesso.");
-              break;
-          }
-        } catch (err) {
-          console.warn("Erro no WS Index:", err);
-        }
-      };
-
-      ws.onerror = (e) => {
-        console.error("❌ Erro catastrófico no WebSocket:", e);
-        setIsLive(false);
-      };
-
-      ws.onclose = (event) => {
-        const reason = event.reason || "Sem motivo especificado";
-        console.warn(`🔌 Link WS perdido. Código: ${event.code}. Motivo: ${reason}. Reconectando em 5s...`);
-        setIsLive(false);
-        reconnectTimer = setTimeout(connect, 5000);
-      };
-    };
-
-
-    connect();
-
-    return () => {
-      if (ws) ws.close();
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-    };
-  }, [updateAiStats]);
 
 
   if (isLoading) {

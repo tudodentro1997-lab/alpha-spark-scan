@@ -213,7 +213,9 @@ export async function scanICOs(): Promise<ICOAnalysisResult[]> {
     const res = await fetch(`${API_BASE}/scan-icos`);
 
     if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");
-    const realData: ICOProject[] = await res.json();
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || "Erro no servidor");
+    const realData: ICOProject[] = json.data;
     
     // Passa os dados recebidos pelo nosso motor rigoroso de análise no frontend
     return realData.map(analyzeICO);

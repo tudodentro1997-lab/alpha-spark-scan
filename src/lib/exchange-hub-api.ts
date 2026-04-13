@@ -5,8 +5,8 @@ export const getApiBaseUrl = () => {
   // @ts-ignore
   const isNative = !!window.Capacitor;
   
-  // URL OFICIAL DA NUVEM (Render)
-  const CLOUD_URL = "https://tudodentro1997-lab-project-3.onrender.com/api";
+  // URL OFICIAL DA NUVEM (Render) - Atualizado para Project-4 conforme debug
+  const CLOUD_URL = "https://tudodentro1997-lab-project-4.onrender.com/api";
 
   // 1. Prioridade absoluta para variável de ambiente (Vite)
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;

@@ -545,10 +545,19 @@ app.get('/api/scan-icos', async (req, res) => {
   }
 });
 
-// All other GET requests not handled before will return the React app
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+// All other requests not handled before will return the React app
+// Using app.use as a catch-all for Express 5 compatibility
+app.use((req, res) => {
+  const indexPath = path.join(__dirname, 'dist', 'index.html');
+  res.sendFile(indexPath, (err) => {
+    if (err) {
+      // If index.html is missing, we are likely in dev mode or build failed
+      res.status(404).send('Plataforma Alpha Spark Scan - Servidor Ativo. Frontend não encontrado (rode npm run build).');
+    }
+  });
 });
+
+
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Multi-Exchange Hub rodando na porta ${PORT} (Acessível em toda a rede)`);

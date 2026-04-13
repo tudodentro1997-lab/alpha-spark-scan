@@ -12,7 +12,12 @@
           "package_name": "com.alphaspark.scan"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "341373065170-74cibghkm1ftuvi9s8jcm3u7leitrgn9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDTKafN48IzL1jfyO4amL1XhdShrMnhFpo"
@@ -20,7 +25,41 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "341373065170-74cibghkm1ftuvi9s8jcm3u7leitrgn9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:341373065170:android:237c83b99e62f57b7e5a0b",
+        "android_client_info": {
+          "package_name": "io.ionic.starter"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "341373065170-74cibghkm1ftuvi9s8jcm3u7leitrgn9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDTKafN48IzL1jfyO4amL1XhdShrMnhFpo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "341373065170-74cibghkm1ftuvi9s8jcm3u7leitrgn9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

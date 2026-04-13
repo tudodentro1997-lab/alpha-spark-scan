@@ -12,8 +12,7 @@ class UnifiedWS {
       server, 
       path: '/ws'
     });
-
-    console.log('🌐 Servidor WebSocket unificado inicializado.');
+    console.log('🌐 Servidor WebSocket unificado inicializado (Path: /ws)');
 
     const heartbeatInterval = setInterval(() => {
       this.wss.clients.forEach((ws) => {
@@ -22,7 +21,12 @@ class UnifiedWS {
           return ws.terminate();
         }
         ws.isAlive = false;
+        // Native ping
         ws.ping();
+        // Manual ping fallback (for some browsers/proxies)
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'PING', timestamp: Date.now() }));
+        }
       });
     }, 30000);
 
@@ -33,6 +37,13 @@ class UnifiedWS {
       ws.isAlive = true;
       this.clients.add(ws);
 
+      // 🔥 HANDSHAKE INICIAL
+      ws.send(JSON.stringify({
+        type: 'CONNECTED',
+        timestamp: Date.now(),
+        message: 'Bem-vindo ao Alpha Spark Hub'
+      }));
+
       ws.on('pong', () => {
         ws.isAlive = true;
       });
@@ -40,7 +51,14 @@ class UnifiedWS {
       ws.on('message', async (message) => {
         try {
           const data = JSON.parse(message);
-          console.log(`📩 [WS] Mensagem recebida: ${data.action || 'unknown'}`);
+          
+          // Manual PONG handling
+          if (data.type === 'PONG') {
+            ws.isAlive = true;
+            return;
+          }
+
+          console.log(`📩 [WS] Mensagem recebida: ${data.action || data.type || 'unknown'}`);
           
           if (data.action === 'subscribe') {
             const symbols = data.symbols || [];
@@ -71,6 +89,7 @@ class UnifiedWS {
       clearInterval(heartbeatInterval);
     });
   }
+
 
 
   /**

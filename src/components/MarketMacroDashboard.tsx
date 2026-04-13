@@ -54,7 +54,20 @@ export function MarketMacroDashboard() {
         ws.onmessage = (event) => {
           try {
             const msg = JSON.parse(event.data);
+            
+            // 🔥 Handshake & Heartbeat
+            if (msg.type === 'CONNECTED') {
+              console.log("🎊 Dashboard WS Handshake:", msg.message);
+              setIsLive(true);
+              return;
+            }
+            if (msg.type === 'PING') {
+              ws?.send(JSON.stringify({ type: 'PONG' }));
+              return;
+            }
+
             if (msg.type === "MARKET_OVERVIEW_UPDATE") {
+
               setData(msg.data);
               setError(null);
               setIsLive(true);

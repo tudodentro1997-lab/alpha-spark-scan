@@ -592,7 +592,13 @@ app.use((err, req, res, next) => {
 
 
 
+// Log de upgrade para depuração de WebSocket (Handshake)
+server.on('upgrade', (req, socket, head) => {
+  console.log(`⚡ [WS Upgrade] Solicitado para: ${req.url} (IP: ${req.socket.remoteAddress})`);
+});
+
 server.listen(PORT, '0.0.0.0', () => {
+
   console.log(`🚀 Multi-Exchange Hub rodando na porta ${PORT} (Acessível em toda a rede)`);
 });
 

@@ -1,15 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { getMe, logout as authLogout, hasValidSession, type PublicUser } from "@/lib/auth";
-
-const GUEST_USER: PublicUser = {
-  id: "guest-alpha-scan",
-  nome: "Modo Offline",
-  email: "offline@alpha-spark.scan",
-  dataCriacao: new Date().toISOString(),
-  plano: "premium",
-  analisesHoje: 0,
-  ultimaAnalise: null,
-};
+import { auth } from "@/lib/firebase";
+import { 
+  onAuthStateChanged, 
+  signInWithPopup, 
+  GoogleAuthProvider, 
+  signOut, 
+  User as FirebaseUser 
+} from "firebase/auth";
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
+import { Capacitor } from "@capacitor/core";
+import { type PublicUser } from "@/lib/auth";
+import { authApi } from "@/lib/auth-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -18,47 +19,121 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   setUser: (user: PublicUser | null) => void;
-  logout: () => void;
+  loginWithGoogle: () => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 // ─── Context ──────────────────────────────────────────────────────────────────
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// ─── Mapping ──────────────────────────────────────────────────────────────────
+
+const mapFirebaseToProfile = (fbUser: FirebaseUser) => ({
+  email: fbUser.email || "",
+  name: fbUser.displayName || "Usuário",
+  photo: fbUser.photoURL || undefined
+});
+
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<PublicUser | null>(GUEST_USER);
-  const [isLoading, setIsLoading] = useState(false);
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Autenticação temporariamente desativada (Modo Bypass por erro no login)
-  /*
   useEffect(() => {
-    const restore = async () => {
-      if (!hasValidSession()) {
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const me = await getMe();
-        setUser(me);
-      } catch {
-        // Invalid session — ignore
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    restore();
-  }, []);
-  */
+    if (!auth) {
+      setIsLoading(false);
+      return;
+    }
 
-  const logout = () => {
-    authLogout();
-    setUser(null);
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        // Tenta sincronizar com o backend para obter o perfil completo e token
+        try {
+          const res = await authApi.googleLogin(mapFirebaseToProfile(fbUser));
+          if (res.success) {
+            setUser(res.user);
+          } else {
+            console.warn("Falha na sincronização do backend, usando dados do Firebase.");
+            setUser({
+              id: fbUser.uid,
+              nome: fbUser.displayName || "Usuário",
+              email: fbUser.email || "",
+              dataCriacao: new Date().toISOString(),
+              plano: "premium",
+              analisesHoje: 0,
+              ultimaAnalise: null,
+            });
+          }
+        } catch (err) {
+          console.error("Erro ao sincronizar com backend:", err);
+          // Fallback para dados locais se API estiver offline
+          setUser({
+            id: fbUser.uid,
+            nome: fbUser.displayName || "Usuário",
+            email: fbUser.email || "",
+            dataCriacao: new Date().toISOString(),
+            plano: "premium",
+            analisesHoje: 0,
+            ultimaAnalise: null,
+          });
+        }
+      } else {
+        setUser(null);
+      }
+      setIsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const loginWithGoogle = async () => {
+    setIsLoading(true);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await FirebaseAuthentication.signInWithGoogle();
+      } else {
+        const provider = new GoogleAuthProvider();
+        await signInWithPopup(auth!, provider);
+      }
+    } catch (error) {
+      console.error("Erro no login com Google:", error);
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    setIsLoading(true);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await FirebaseAuthentication.signOut();
+      }
+      if (auth) {
+        await signOut(auth);
+      }
+      authApi.logout(); // Limpa tokens locais
+      setUser(null);
+    } catch (error) {
+      console.error("Erro no logout:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const value: AuthContextValue = {
+    user,
+    isLoading,
+    isAuthenticated: !!user,
+    setUser,
+    loginWithGoogle,
+    logout
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, setUser, logout }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );
@@ -68,6 +143,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+  if (!ctx) {
+    // Garante que nunca retorne undefined, mesmo que useAuth seja chamado fora do provider
+    // Embora o erro lance abaixo, o tipo de retorno é forçado pelo contrato do contexto.
+    throw new Error("useAuth must be used inside AuthProvider");
+  }
   return ctx;
 }

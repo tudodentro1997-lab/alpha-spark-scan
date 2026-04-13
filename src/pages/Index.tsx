@@ -47,7 +47,18 @@ const Index = () => {
   const [isSearching, setIsSearching] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
 
-  const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
+  const updateAiStats = useCallback(() => {
+    if (typeof getAIStats === "function") {
+      setAiStats(getAIStats());
+    }
+  }, []);
+
+  // Proteção obrigatória contra execução prematura
+  useEffect(() => {
+    if (user && typeof updateAiStats === "function") {
+      updateAiStats();
+    }
+  }, [user, updateAiStats]);
 
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
@@ -80,7 +91,7 @@ const Index = () => {
         case "SCAN_COMPLETE":
           setScanProgress(100);
           setIsScanning(false);
-          updateAiStats();
+          if (typeof updateAiStats === "function") updateAiStats();
           toast.success("Varredura técnica concluída com sucesso.");
           break;
       }
@@ -124,26 +135,13 @@ const Index = () => {
       toast.error(err?.message || "Erro na análise profunda.");
     } finally {
       setIsSearching(false);
-      updateAiStats();
+      if (typeof updateAiStats === "function") updateAiStats();
     }
   }, [searchQuery, marketType, updateAiStats]);
 
 
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
-
-  // Bypass de autenticação ativo
-  /*
-  if (!isAuthenticated) {
-    return <AuthModal defaultMode="login" />;
-  }
-  */
+  // A proteção de autenticação e estado de loading agora é tratada pelo PrivateRoute no App.tsx
 
   if (selectedAsset) {
     return (

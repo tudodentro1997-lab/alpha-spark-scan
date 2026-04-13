@@ -21,7 +21,7 @@ const Login = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [resendTimer, setResendTimer] = useState(0);
-    const { setUser } = useAuth();
+    const { setUser, loginWithGoogle } = useAuth();
     const { toast } = useToast();
     const navigate = useNavigate();
 
@@ -39,7 +39,6 @@ const Login = () => {
         if (isLoading) return;
         setIsLoading(true);
         const apiBase = getApiBaseUrl();
-        console.log(`[DEBUG] Tentando login em: ${apiBase}`);
 
         try {
             const res = await authApi.login(email, password);
@@ -52,11 +51,10 @@ const Login = () => {
                 toast({ variant: "destructive", title: "Erro no Login", description: res.error });
             }
         } catch (err: any) {
-            console.error('[DEBUG] Falha de conexão:', err);
             toast({ 
                 variant: "destructive", 
                 title: "Falha na conexão", 
-                description: `O servidor em ${apiBase} não pôde ser alcançado. Erro: ${err.message || 'Desconhecido'}.` 
+                description: `O servidor não pôde ser alcançado. Erro: ${err.message || 'Desconhecido'}.` 
             });
         } finally {
             setIsLoading(false);
@@ -75,7 +73,6 @@ const Login = () => {
         }
 
         setIsLoading(true);
-        const apiBase = getApiBaseUrl();
         try {
             const res = await authApi.register(name, email, password);
             if (res.success) {
@@ -86,11 +83,7 @@ const Login = () => {
                 toast({ variant: "destructive", title: "Erro", description: res.error || "Falha ao registrar." });
             }
         } catch (err) {
-            toast({ 
-                variant: "destructive", 
-                title: "Erro de Conexão", 
-                description: `Não foi possível falar com o servidor em ${apiBase}.` 
-            });
+            toast({ variant: "destructive", title: "Erro de Conexão", description: "Não foi possível falar com o servidor." });
         } finally {
             setIsLoading(false);
         }
@@ -132,42 +125,22 @@ const Login = () => {
     const handleGoogleLogin = async () => {
         if (isLoading) return;
         setIsLoading(true);
-        const apiBase = getApiBaseUrl();
-        console.log(`[DEBUG] Iniciando Google Login. API alvo: ${apiBase}`);
-
         try {
-            // Inicializa ou garante que o login use o fluxo correto
-            const result = await FirebaseAuthentication.signInWithGoogle();
-            const user = result.user;
-
-            if (user && user.email) {
-                console.log(`[DEBUG] Google Auth OK: ${user.email}. Enviando para o backend...`);
-                // Envia para o seu backend para criar/verificar o usuário
-                const res = await authApi.googleLogin({
-                    email: user.email,
-                    name: user.displayName || 'Google User',
-                    photo: user.photoUrl
-                });
-
-                if (res.success) {
-                    setUser(res.user);
-                    toast({ title: "Sucesso!", description: `Bem-vindo, ${user.displayName}` });
-                    navigate('/');
-                } else {
-                    toast({ variant: "destructive", title: "Erro Backend", description: res.error || "O servidor recusou o login Google." });
-                }
-            }
+            await loginWithGoogle();
+            toast({ title: "Sucesso!", description: "Login realizado via Google." });
+            navigate('/');
         } catch (error: any) {
             console.error('[DEBUG] Google Auth Error:', error);
-            const msg = error.message?.includes('GooglePlayServicesNotAvailableException')
-                ? "Google Play Services não disponível ou desatualizado."
-                : `Falha (API: ${apiBase}). Detalhe: ${error.message || 'CORS ou Configuração'}`;
-
-            toast({ variant: "destructive", title: "Erro no Google", description: msg });
+            toast({ 
+                variant: "destructive", 
+                title: "Erro no Google", 
+                description: error.message || "Falha na autenticação via Google." 
+            });
         } finally {
             setIsLoading(false);
         }
     };
+
 
     return (
         <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4 text-white">

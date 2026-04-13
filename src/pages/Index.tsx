@@ -111,7 +111,21 @@ const Index = () => {
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          
+          // 🔥 NOVO: Handshake & Heartbeat Fallback
+          if (msg.type === 'CONNECTED') {
+            console.log("🎊 Handshake do Servidor recebido:", msg.message);
+            setIsLive(true);
+            return;
+          }
+          if (msg.type === 'PING') {
+            console.log("💓 PING recebido do servidor. Respondendo PONG.");
+            ws?.send(JSON.stringify({ type: 'PONG' }));
+            return;
+          }
+
           switch (msg.type) {
+
             case "PRICE_UPDATE":
               const update = msg.data;
               setScanResults(prev => prev ? prev.map(a => a.symbol === update.symbol ? { ...a, price: update.price } : a) : null);

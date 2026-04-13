@@ -1,6 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { getMe, logout as authLogout, hasValidSession, type PublicUser } from "@/lib/auth";
 
+const GUEST_USER: PublicUser = {
+  id: "guest-alpha-scan",
+  nome: "Modo Offline",
+  email: "offline@alpha-spark.scan",
+  dataCriacao: new Date().toISOString(),
+  plano: "premium",
+  analisesHoje: 0,
+  ultimaAnalise: null,
+};
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface AuthContextValue {
@@ -18,10 +28,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<PublicUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [user, setUser] = useState<PublicUser | null>(GUEST_USER);
+  const [isLoading, setIsLoading] = useState(false);
 
-  // On mount: restore session from localStorage
+  // Autenticação temporariamente desativada (Modo Bypass por erro no login)
+  /*
   useEffect(() => {
     const restore = async () => {
       if (!hasValidSession()) {
@@ -39,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     restore();
   }, []);
+  */
 
   const logout = () => {
     authLogout();

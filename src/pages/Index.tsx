@@ -148,16 +148,18 @@ const Index = () => {
       };
 
       ws.onerror = (e) => {
-        console.error("Erro WS:", e);
+        console.error("❌ Erro catastrófico no WebSocket:", e);
         setIsLive(false);
       };
 
-      ws.onclose = () => {
-        console.warn("🔌 Link WS perdido. Reconectando em 5s...");
+      ws.onclose = (event) => {
+        const reason = event.reason || "Sem motivo especificado";
+        console.warn(`🔌 Link WS perdido. Código: ${event.code}. Motivo: ${reason}. Reconectando em 5s...`);
         setIsLive(false);
         reconnectTimer = setTimeout(connect, 5000);
       };
     };
+
 
     connect();
 

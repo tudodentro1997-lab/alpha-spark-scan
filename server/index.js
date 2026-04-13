@@ -574,7 +574,7 @@ app.use((req, res, next) => {
 });
 
 // Serve the React app
-app.get('(.*)', (req, res) => {
+app.get('*splat', (req, res) => {
   const indexPath = path.join(__dirname, 'dist', 'index.html');
   res.sendFile(indexPath, (err) => {
     if (err) {
@@ -582,6 +582,7 @@ app.get('(.*)', (req, res) => {
     }
   });
 });
+
 
 
 // Final Error Boundary (Global Error Handler)

@@ -10,6 +10,10 @@ import { fetchMarketOverview, type MarketOverview } from "@/lib/exchange-hub-api
 export function MarketMacroDashboard() {
   const { t } = useI18n();
   const [isLive, setIsLive] = useState(false);
+  const [data, setData] = useState<MarketOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
 
   const loadData = async () => {
     try {

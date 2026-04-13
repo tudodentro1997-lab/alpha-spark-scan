@@ -10,7 +10,7 @@ const firebaseConfig = {
   projectId: "alpha-spark-scan",
   storageBucket: "alpha-spark-scan.firebasestorage.app",
   messagingSenderId: "341373065170",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "PASTE_YOUR_WEB_APP_ID_HERE"
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:341373065170:android:83bd16204b67a26c7e5a0b"
 };
 
 let app;

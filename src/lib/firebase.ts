@@ -10,9 +10,19 @@ const firebaseConfig = {
   projectId: "alpha-spark-scan",
   storageBucket: "alpha-spark-scan.firebasestorage.app",
   messagingSenderId: "341373065170",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "COLOQUE_SEU_WEB_APP_ID_AQUI"
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || "PASTE_YOUR_WEB_APP_ID_HERE"
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+let app;
+let auth;
+
+try {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+} catch (error) {
+  console.error("Firebase Initialization Error:", error);
+}
+
+export { auth };
 export default app;
+

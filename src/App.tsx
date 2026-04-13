@@ -11,8 +11,22 @@ import NotFound from "./pages/NotFound.tsx";
 
 const queryClient = new QueryClient();
 
-// Componente para proteger rotas (Temporariamente desativado - Bypass)
+// Componente para proteger rotas com loading global
 const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
+  const { isAuthenticated, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Login />;
+  }
+
   return <>{children}</>;
 };
 
@@ -35,5 +49,6 @@ const App = () => (
     </I18nProvider>
   </QueryClientProvider>
 );
+
 
 export default App;

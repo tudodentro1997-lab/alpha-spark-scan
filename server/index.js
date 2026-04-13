@@ -405,46 +405,38 @@ async function performDeepAnalysis(rawSymbol, marketType = 'spot') {
 
   try {
     // 1. Fetch Ticker and Candles using the Smart Resilience Layer
-    // Isso tenta Binance primeiro e pula para Bybit se houver bloqueio regional (451) ou timeout.
     const [tickerData, candles1h, candlesDaily] = await Promise.all([
       exchangeManager.smartFetch('fetchTickerNormalized', symbol),
       exchangeManager.smartFetch('getCandles', symbol, '1h', 100),
       exchangeManager.smartFetch('getCandles', symbol, '1d', 50).catch(() => [])
     ]);
 
-    // 2. Fetch Derivatives data with Fallback
-    const derivatives = await getDerivativesData(symbol);
+    if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${symbol}`);
 
-    // 3. Technical Analysis Engine
-    // Normalizamos o ticker para o formato que a engine espera
+    // 2. Technical Analysis Engine
+    // Normalizamos o ticker para o formato que a engine espera (lastPrice)
     const tickerForEngine = { 
       lastPrice: tickerData.price, 
-      ...tickerData,
+      priceChangePercent: tickerData.change24h || 0,
+      quoteVolume: tickerData.volume || 0,
       source: tickerData.source,
       fallbackActive: tickerData.fallbackActive
     };
     
-    const analysisResults = await analyzeAsset(symbol, tickerForEngine, candles1h, candlesDaily);
-
-    if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${fetchSymbol}`);
-
-    return analyzeAsset(
+    return await analyzeAsset(
       symbol.split(':')[0], // base symbol for display
-      {
-        lastPrice:          tickerData.last,
-        priceChangePercent: tickerData.percentage || 0,
-        quoteVolume:        tickerData.quoteVolume || (tickerData.baseVolume * tickerData.last) || 0,
-      },
+      tickerForEngine,
       candles1h,
       candlesDaily,
-      'binance',
+      tickerData.source || 'binance',
       marketType
     );
   } catch (err) {
-    console.error(`[Analysis] ❌ Falha crítica em ${fetchSymbol}:`, err.message);
-    throw err; // Proper error propagation
+    console.error(`[Analysis] ❌ Falha crítica em ${symbol}:`, err.message);
+    throw err; 
   }
 }
+
 
 /**
  * Market Scan Endpoint — top 20 pairs using public Binance data

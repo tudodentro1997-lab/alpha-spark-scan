@@ -31,27 +31,34 @@ export function MarketMacroDashboard() {
     loadData();
 
     // Connect WebSocket for real-time overview updates
-    const ws = new WebSocket("ws://192.168.1.14:3001");
+    const apiBase = fetchMarketOverview().then(() => {}).catch(() => {}); // Heat up the API choice
+    import("@/lib/exchange-hub-api").then(({ getApiBaseUrl }) => {
+      const apiBase = getApiBaseUrl();
+      const wsUrl = apiBase.replace('http://', 'ws://').replace('https://', 'wss://').replace('/api', '');
+      
+      console.log(`🔌 Dashboard connecting to: ${wsUrl}`);
+      const ws = new WebSocket(wsUrl);
 
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "MARKET_OVERVIEW_UPDATE") {
-          setData(msg.data);
-          setError(null);
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "MARKET_OVERVIEW_UPDATE") {
+            setData(msg.data);
+            setError(null);
+          }
+        } catch (err) {
+          console.warn("Erro ao processar mensagem WS:", err);
         }
-      } catch (err) {
-        console.warn("Erro ao processar mensagem WS:", err);
-      }
-    };
+      };
 
-    ws.onerror = () => {
-      // Don't show error for WS, the polling/manual refresh handles it
-      console.warn("WebSocket disconnected - Dashboard real-time updates paused.");
-    };
+      ws.onerror = () => {
+        console.warn("WebSocket disconnected - Dashboard real-time updates paused.");
+      };
 
-    return () => ws.close();
+      return () => ws.close();
+    });
   }, []);
+
 
   if (loading && !data) {
     return (

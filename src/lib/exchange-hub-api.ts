@@ -2,27 +2,31 @@ import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
   const host = window.location.hostname;
+  const origin = window.location.origin;
   // @ts-ignore
   const isNative = !!window.Capacitor;
   
-  // URL OFICIAL DA NUVEM (Render) - Atualizado para Project-4 conforme debug
-  const CLOUD_URL = "https://tudodentro1997-lab-project-4.onrender.com/api";
+  // URL PADRÃO (Caso tudo falhe)
+  const FALLBACK_CLOUD_URL = "https://tudodentro1997-lab-project-4.onrender.com/api";
 
   // 1. Prioridade absoluta para variável de ambiente (Vite)
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  // 2. Se for App Nativo (Android/iOS), FORÇAMOS a nuvem
-  // Pois 'localhost' no celular não alcança o PC do desenvolvedor.
-  if (isNative) return CLOUD_URL;
+  // 2. Se for App Nativo (Android/iOS), tentamos usar o origin se não for localhost, senão fallback
+  if (isNative) {
+    return (origin && !origin.includes('localhost')) ? `${origin}/api` : FALLBACK_CLOUD_URL;
+  }
 
-  // 3. Se estiver rodando no navegador do PC (Desenvolvimento Web)
+  // 3. Se estiver rodando no navegador do PC (Desenvolvimento Local)
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:3001/api`;
   }
 
-  // 4. PARA TODOS OS OUTROS CASOS (Lovable, Web em Produção)
-  return CLOUD_URL;
+  // 4. PRODUÇÃO WEB (Render/Railway/Vercel): 
+  // O origin do navegador é exatamente onde o backend+frontend estão hospedados juntos.
+  return `${origin}/api`;
 };
+
 
 const API_BASE_URL = getApiBaseUrl();
 console.log(`📡 API Hub connected to: ${API_BASE_URL}`);

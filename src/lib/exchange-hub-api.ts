@@ -1,46 +1,52 @@
 import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
+  if (typeof window === 'undefined') return "";
   const host = window.location.hostname;
   const origin = window.location.origin;
-  // @ts-ignore
-  const isNative = !!window.Capacitor;
   
-  // URL DA PONTE (Localtunnel) OU NUVEM (Render)
-  // Usamos o seu link de túnel para o Lovable enxergar seu PC
+  // @ts-ignore
+  const isNative = !!window.Capacitor || window.location.protocol === 'capacitor:';
+  
+  // URL DA PONTE (Localtunnel) OU NUVEM (Render/Servidor Fixo)
+  // IMPORTANTE: Mude este link se o seu túnel mudar!
   const CLOUD_URL = "https://alpha-spark-hub.loca.lt/api";
 
-  // 1. Prioridade absoluta para variável de ambiente (Vite)
+  // 1. Prioridade para variável de ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  // 2. Se for App Nativo (Android/iOS), usamos a ponte
-  if (isNative) return CLOUD_URL;
-
-  // 3. Se for ambiente de preview do LOVABLE / GPT Engineer / Lovable Project
-  if (
-    host.includes('lovable.app') || 
-    host.includes('gptengineer.run') || 
-    host.includes('lovable.dev') ||
-    host.includes('lovableproject.com') ||
-    host.includes('.lovable.project')
-  ) {
+  // 2. Se for App Nativo (APK/iOS) ou Lovable Cloud
+  if (isNative || 
+      host.includes('lovable.app') || 
+      host.includes('gptengineer.run') || 
+      host.includes('lovableproject.com')) {
     return CLOUD_URL;
   }
 
-
-  // 4. Se estiver rodando no navegador do PC (Desenvolvimento Local)
+  // 3. Desenvolvimento Local (Navegador PC)
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:3001/api`;
   }
 
-  // 5. PRODUÇÃO WEB (Render/Railway/Vercel)
   return `${origin}/api`;
 };
 
-
-
+/**
+ * Constrói a URL do WebSocket com base na URL da API
+ */
+export const getWsUrl = () => {
+  const apiBtn = getApiBaseUrl();
+  // Se a URL termina com /api, removemos para adicionar /ws
+  const baseUrl = apiBtn.replace(/\/api$/, '');
+  // Converte http -> ws e https -> wss
+  return baseUrl.replace(/^http/, 'ws') + '/ws';
+};
 
 const API_BASE_URL = getApiBaseUrl();
+const WS_URL = getWsUrl();
+
+console.log(`📡 API Hub: ${API_BASE_URL}`);
+console.log(`🌐 WS Hub: ${WS_URL}`);
 console.log(`📡 API Hub connected to: ${API_BASE_URL}`);
 
 /**

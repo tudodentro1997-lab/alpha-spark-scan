@@ -28,6 +28,8 @@ import { getApiBaseUrl } from "@/lib/exchange-hub-api";
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useI18n();
+  const [isLive, setIsLive] = useState(false);
+
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
@@ -87,9 +89,8 @@ const Index = () => {
     }
   }, [searchQuery, marketType, updateAiStats]);
 
-  const [isLive, setIsLive] = useState(false);
-
   useEffect(() => {
+
     const apiBase = getApiBaseUrl().replace(/\/$/, ""); 
     const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '');
     

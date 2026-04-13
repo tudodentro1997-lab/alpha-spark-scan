@@ -20,9 +20,8 @@ export function MarketMacroDashboard() {
       if (!isLive) setLoading(true);
       setError(null);
       const res = await fetchMarketOverview();
-      // Adjust for the new standardized API format { success, data }
-      const overview = res.success ? res.data : res; 
-      setData(overview);
+      setData(res);
+
     } catch (err) {
       setError("Erro ao carregar dados do mercado.");
       console.error(err);

@@ -69,9 +69,7 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    const result = await response.json();
-    if (result.success) return result.data;
-    return result; // Fallback for old format if any remains
+    return await response.json();
   } catch (error) {
 
     console.error("⚠️ Falha ao buscar overview real, usando fallback:", error);
@@ -110,8 +108,7 @@ export async function fetchPrice(symbol: string) {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    const result = await response.json();
-    return result.success ? result.data : result;
+    return await response.json();
   } catch (error) {
 
     console.error(`⚠️ Erro ao buscar preço de ${symbol}:`, error);
@@ -129,8 +126,7 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    const result = await response.json();
-    return result.success ? result.data : result;
+    return await response.json();
   } catch (error) {
 
     console.error(`⚠️ Erro ao buscar candles de ${symbol}:`, error);
@@ -154,8 +150,7 @@ export async function fetchMarketScan() {
     clearTimeout(timeoutId);
 
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    const result = await response.json();
-    return result.success ? result.data : result;
+    return await response.json();
   } catch (error) {
 
     console.error("⚠️ Erro ao realizar varredura no Hub:", error);
@@ -178,8 +173,7 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
       const errData = await response.json().catch(() => ({}));
       throw new Error(errData.message || errData.error || `HTTP Error: ${response.status}`);
     }
-    const result = await response.json();
-    return result.success ? result.data : result;
+    return await response.json();
   } catch (error) {
 
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);

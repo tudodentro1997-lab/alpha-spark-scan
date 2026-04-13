@@ -3,12 +3,16 @@
  */
 
 export const sendSuccess = (res, data, statusCode = 200) => {
-    res.status(statusCode).json({
-      success: true,
-      data,
-      timestamp: Date.now()
-    });
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+        return res.status(statusCode).json({
+            success: true,
+            ...data
+        });
+    }
+    res.status(statusCode).json(data);
   };
+
+
   
   export const sendError = (res, error, statusCode = 500) => {
     const message = error.message || 'Internal Server Error';

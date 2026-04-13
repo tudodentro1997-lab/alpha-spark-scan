@@ -405,37 +405,58 @@ async function performDeepAnalysis(rawSymbol, marketType = 'spot') {
 
   try {
     // 1. Fetch Ticker and Candles using the Smart Resilience Layer
-    const [tickerData, candles1h, candlesDaily] = await Promise.all([
+    const [tickerRes, candles1hRes, candlesDailyRes] = await Promise.all([
       exchangeManager.smartFetch('fetchTickerNormalized', symbol),
       exchangeManager.smartFetch('getCandles', symbol, '1h', 100),
-      exchangeManager.smartFetch('getCandles', symbol, '1d', 50).catch(() => [])
+      exchangeManager.smartFetch('getCandles', symbol, '1d', 50).catch(() => ({ data: [] }))
     ]);
+
+    const tickerData = tickerRes.data;
+    const candles1h = candles1hRes.data;
+    const candlesDaily = candlesDailyRes.data;
+
+    // Safety verification: Ensure candles is indeed an Array
+    if (!Array.isArray(candles1h)) {
+      console.error("Critical Data Error: candles1h is not an array", { type: typeof candles1h, data: candles1h });
+      throw new Error(`Erro de estrutura de dados para ${symbol}`);
+    }
 
     if (candles1h.length < 20) throw new Error(`Candles insuficientes para ${symbol}`);
 
     // 2. Technical Analysis Engine
-    // Normalizamos o ticker para o formato que a engine espera (lastPrice)
     const tickerForEngine = { 
       lastPrice: tickerData.price, 
       priceChangePercent: tickerData.change24h || 0,
       quoteVolume: tickerData.volume || 0,
-      source: tickerData.source,
-      fallbackActive: tickerData.fallbackActive
+      source: tickerRes.meta.source,
+      fallbackActive: tickerRes.meta.fallbackActive
     };
     
-    return await analyzeAsset(
-      symbol.split(':')[0], // base symbol for display
-      tickerForEngine,
-      candles1h,
-      candlesDaily,
-      tickerData.source || 'binance',
-      marketType
-    );
+    try {
+      return await analyzeAsset(
+        symbol.split(':')[0], // base symbol for display
+        tickerForEngine,
+        candles1h,
+        candlesDaily,
+        tickerRes.meta.source || 'binance',
+        marketType
+      );
+    } catch (engineErr) {
+      console.error("Analysis Engine Crash", {
+        symbol,
+        message: engineErr.message,
+        stack: engineErr.stack,
+        sampleCandle: candles1h?.[0],
+        length: candles1h?.length
+      });
+      throw engineErr;
+    }
   } catch (err) {
     console.error(`[Analysis] ❌ Falha crítica em ${symbol}:`, err.message);
     throw err; 
   }
 }
+
 
 
 /**

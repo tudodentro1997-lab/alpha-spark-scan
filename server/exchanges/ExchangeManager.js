@@ -73,8 +73,11 @@ class ExchangeManager {
     const primary = this.adapters[primaryId];
     if (primary) {
       try {
-        const data = await primary[method](symbol, ...args);
-        return { ...data, fallbackActive: false };
+        const result = await primary[method](symbol, ...args);
+        return { 
+          data: result, 
+          meta: { fallbackActive: false, source: primaryId } 
+        };
       } catch (error) {
         lastError = error;
         console.warn(`⚠️ [${primaryId.toUpperCase()}] Falha técnica: ${error.message}. Acionando resiliência...`);
@@ -87,8 +90,11 @@ class ExchangeManager {
     if (fallback) {
       try {
         console.info(`✅ [FALLBACK] Servindo dados de ${symbol} via ${fallbackId.toUpperCase()}`);
-        const data = await fallback[method](symbol, ...args);
-        return { ...data, fallbackActive: true, source: fallbackId };
+        const result = await fallback[method](symbol, ...args);
+        return { 
+          data: result, 
+          meta: { fallbackActive: true, source: fallbackId } 
+        };
       } catch (error) {
         lastError = error;
         console.error(`❌ [${fallbackId.toUpperCase()}] Fallback também falhou.`);
@@ -102,8 +108,10 @@ class ExchangeManager {
    * Universal Price Fetcher with Fallback
    */
   async getPrice(symbol) {
-    return await this.smartFetch('getPrice', symbol);
+    const response = await this.smartFetch('getPrice', symbol);
+    return response.data; // Return raw data for internal backward compatibility
   }
+
 
   getAdapter(exchangeId) {
     return this.adapters[exchangeId];
@@ -125,7 +133,8 @@ class ExchangeManager {
   async getTopMovers() {
     try {
       // Usar a estrutura de fallback para buscar tickers
-      const tickers = await this.smartFetch('fetchTickersNormalized', ''); // Symbol '' in CCXT usually fetches all
+      const response = await this.smartFetch('fetchTickersNormalized', ''); // Symbol '' in CCXT usually fetches all
+      const tickers = response.data;
       
       const list = Object.values(tickers)
         .filter(t => t.symbol && t.symbol.endsWith('/USDT'))
@@ -142,10 +151,11 @@ class ExchangeManager {
           change: t.change24h,
           source: t.source
         })),
-        fallbackActive: tickers.fallbackActive,
-        source: tickers.source
+        fallbackActive: response.meta.fallbackActive,
+        source: response.meta.source
       };
     } catch (error) {
+
       console.error('❌ Erro crítico ao buscar Top Movers:', error.message);
       return { gainers: [], losers: [], error: error.message };
     }

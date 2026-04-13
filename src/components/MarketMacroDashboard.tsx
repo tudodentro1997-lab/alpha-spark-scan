@@ -40,10 +40,11 @@ export function MarketMacroDashboard() {
       try {
         const { getApiBaseUrl } = await import("@/lib/exchange-hub-api");
         const apiBase = getApiBaseUrl().replace(/\/$/, "");
-        const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '');
+        const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '') + '/ws';
         
-        console.log(`🔌 Dashboard connecting to: ${wsUrl}`);
+        console.log(`🔌 Dashboard conectando em: ${wsUrl}`);
         ws = new WebSocket(wsUrl);
+
 
         ws.onopen = () => {
           console.log("✅ Dashboard WS connected");

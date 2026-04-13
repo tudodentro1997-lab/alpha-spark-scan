@@ -8,7 +8,11 @@ class UnifiedWS {
   }
 
   initialize(server) {
-    this.wss = new WebSocketServer({ server });
+    this.wss = new WebSocketServer({ 
+      server, 
+      path: '/ws'
+    });
+
     console.log('🌐 Servidor WebSocket unificado inicializado.');
 
     const heartbeatInterval = setInterval(() => {

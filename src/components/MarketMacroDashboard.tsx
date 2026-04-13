@@ -79,8 +79,8 @@ export function MarketMacroDashboard() {
     btcDominance: data?.btcDominance || 0,
     totalMarketCap: data?.marketCap || 0,
     total24hVolume: data?.volume24h || 0,
-    topGainers: data?.topGainers.length || 0,
-    topLosers: data?.topLosers.length || 0,
+    topGainers: data?.topGainers?.length || 0,
+    topLosers: data?.topLosers?.length || 0,
     longShortRatio: data?.longShortRatio ?? 0,
   };
 

@@ -41,8 +41,15 @@ const Index = () => {
   const [isSearching, setIsSearching] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [aiStats, setAiStats] = useState(getAIStats());
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [scanLogs, setScanLogs] = useState<any[]>([]);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
+
+  const updateAiStats = useCallback(() => setAiStats(getAIStats()), []);
 
   const { isLive, send: sendWS } = useWebSocket({
+
     url: getApiBaseUrl().replace(/^http/, 'ws').replace('/api', '') + '/ws',
     onMessage: (msg) => {
       switch (msg.type) {

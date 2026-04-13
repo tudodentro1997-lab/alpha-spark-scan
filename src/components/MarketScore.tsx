@@ -141,7 +141,9 @@ export function MarketScore() {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      setData(json);
+      if (!json.success) throw new Error(json.message || "Erro no servidor");
+      setData(json.data);
+
       setCountdown(60);
     } catch (e: any) {
       setError(e.message || "Erro ao carregar Market Score");

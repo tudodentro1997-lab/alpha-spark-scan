@@ -88,8 +88,9 @@ const Index = () => {
   }, [searchQuery, marketType, updateAiStats]);
 
   useEffect(() => {
-    const apiBase = getApiBaseUrl();
-    const wsUrl = apiBase.replace('http://', 'ws://').replace('https://', 'wss://').replace('/api', '');
+    const apiBase = getApiBaseUrl().replace(/\/$/, ""); // Remove trailing slash
+    const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '');
+
     
     console.log(`🔌 Conectando ao WebSocket: ${wsUrl}`);
     const ws = new WebSocket(wsUrl);

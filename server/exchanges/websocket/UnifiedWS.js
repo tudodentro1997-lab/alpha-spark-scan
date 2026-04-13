@@ -4,24 +4,44 @@ class UnifiedWS {
   constructor() {
     this.wss = null;
     this.clients = new Set();
-    this.subscriptions = {}; // { clientId: [symbols] }
+    this.subscriptions = new Map(); // Map { client_ws: [symbols] }
   }
 
   initialize(server) {
     this.wss = new WebSocketServer({ server });
     console.log('🌐 Servidor WebSocket unificado inicializado.');
 
-    this.wss.on('connection', (ws) => {
-      console.log('🔌 Novo cliente conectado via WS.');
+    const heartbeatInterval = setInterval(() => {
+      this.wss.clients.forEach((ws) => {
+        if (ws.isAlive === false) {
+          console.log('🔌 Fechando conexão "zumbi" (timeout heartbeat).');
+          return ws.terminate();
+        }
+        ws.isAlive = false;
+        ws.ping();
+      });
+    }, 30000);
+
+    this.wss.on('connection', (ws, req) => {
+      const clientIp = req.socket.remoteAddress;
+      console.log(`🔌 Novo cliente conectado via WS [IP: ${clientIp}]`);
+      
+      ws.isAlive = true;
       this.clients.add(ws);
+
+      ws.on('pong', () => {
+        ws.isAlive = true;
+      });
 
       ws.on('message', async (message) => {
         try {
           const data = JSON.parse(message);
+          console.log(`📩 [WS] Mensagem recebida: ${data.action || 'unknown'}`);
+          
           if (data.action === 'subscribe') {
             const symbols = data.symbols || [];
-            this.subscriptions[ws] = symbols;
-            console.log(`📡 Cliente inscrito em: ${symbols.join(', ')}`);
+            this.subscriptions.set(ws, symbols);
+            console.log(`📡 Cliente [IP: ${clientIp}] inscrito em: ${symbols.join(', ')}`);
           }
           
           if (data.action === 'START_SCAN' && this.onScanRequested) {
@@ -32,13 +52,22 @@ class UnifiedWS {
         }
       });
 
+      ws.on('error', (err) => {
+        console.error(`❌ Erro no socket do cliente [IP: ${clientIp}]:`, err.message);
+      });
+
       ws.on('close', () => {
         this.clients.delete(ws);
-        delete this.subscriptions[ws];
-        console.log('🔌 Cliente desconectado do WS.');
+        this.subscriptions.delete(ws);
+        console.log(`🔌 Cliente desconectado [IP: ${clientIp}].`);
       });
     });
+
+    this.wss.on('close', () => {
+      clearInterval(heartbeatInterval);
+    });
   }
+
 
   /**
    * Broadcast price update
@@ -108,7 +137,7 @@ class UnifiedWS {
 
   sendToSubscribers(symbol, message) {
     this.clients.forEach((client) => {
-      const subs = this.subscriptions[client] || [];
+      const subs = this.subscriptions.get(client) || [];
       if (subs.length === 0 || subs.includes(symbol)) {
         if (client.readyState === 1) { // OPEN
           client.send(message);

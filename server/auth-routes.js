@@ -5,6 +5,8 @@ import nodemailer from 'nodemailer';
 import Datastore from 'nedb-promises';
 import path from 'path';
 import mongoose from 'mongoose';
+import { sendSuccess, sendError } from './utils/ResponseHandler.js';
+
 
 const router = express.Router();
 
@@ -125,11 +127,12 @@ router.post('/register', async (req, res) => {
         });
 
         await sendOTPEmail(email, otpCode);
-        res.json({ success: true, message: 'Código enviado! Verifique seu e-mail.' });
+        sendSuccess(res, { message: 'Código enviado! Verifique seu e-mail.' });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        sendError(res, error);
     }
 });
+
 
 /**
  * 📧 Enviar Código OTP
@@ -145,11 +148,12 @@ router.post('/send-code', async (req, res) => {
         await sendOTPEmail(email, otpCode);
         console.log(`[AUTH] Código OTP enviado para ${email}: ${otpCode}`);
 
-        res.json({ success: true, message: 'Código enviado com sucesso!' });
+        sendSuccess(res, { message: 'Código enviado com sucesso!' });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        sendError(res, error);
     }
 });
+
 
 /**
  * 🔢 Verificar Código OTP e Fazer Login
@@ -168,11 +172,12 @@ router.post('/verify-code', async (req, res) => {
         await db.update({ email }, { $set: { isVerified: true, otpCode: null, otpExpires: null } });
 
         const token = jwt.sign({ userId: user._id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
-        res.json({ success: true, token, user: { email: user.email, name: user.name } });
+        sendSuccess(res, { token, user: { email: user.email, name: user.name } });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        sendError(res, error);
     }
 });
+
 
 /**
  * 🔑 Login Tradicional (Email + Senha) -> Dispara OTP
@@ -194,12 +199,12 @@ router.post('/login', async (req, res) => {
         }
 
         console.log(`[AUTH] Login (Fase 1) bem-sucedido para ${email}. Solicitando OTP.`);
-        res.json({ success: true, requireOTP: true, message: 'Insira o código enviado ao seu e-mail.' });
+        sendSuccess(res, { requireOTP: true, message: 'Insira o código enviado ao seu e-mail.' });
     } catch (error) {
-        console.error(`[AUTH] Erro no login de ${email}:`, error.message);
-        res.status(500).json({ error: error.message });
+        sendError(res, error);
     }
 });
+
 
 /**
  * 🌐 Login via Google (Simulado - Integração Firebase no Frontend)
@@ -241,8 +246,7 @@ router.post('/google', async (req, res) => {
         );
         
         console.log(`[AUTH-GOOGLE] Login finalizado com sucesso: ${email}`);
-        res.json({ 
-            success: true, 
+        sendSuccess(res, { 
             token, 
             user: { 
                 email: user.email, 
@@ -251,9 +255,9 @@ router.post('/google', async (req, res) => {
             } 
         });
     } catch (error) {
-        console.error(`[AUTH-GOOGLE] FALHA NO LOGIN:`, error.message);
-        res.status(500).json({ error: 'Erro interno ao processar login Google.' });
+        sendError(res, error);
     }
 });
+
 
 export default router;

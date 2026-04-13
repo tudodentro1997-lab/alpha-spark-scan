@@ -69,8 +69,11 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    const result = await response.json();
+    if (result.success) return result.data;
+    return result; // Fallback for old format if any remains
   } catch (error) {
+
     console.error("⚠️ Falha ao buscar overview real, usando fallback:", error);
     // Transform mockSentiment to the new MarketOverview format
     return {
@@ -107,8 +110,10 @@ export async function fetchPrice(symbol: string) {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    const result = await response.json();
+    return result.success ? result.data : result;
   } catch (error) {
+
     console.error(`⚠️ Erro ao buscar preço de ${symbol}:`, error);
     return { price: 0, exchange: 'none' };
   }
@@ -124,8 +129,10 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    const result = await response.json();
+    return result.success ? result.data : result;
   } catch (error) {
+
     console.error(`⚠️ Erro ao buscar candles de ${symbol}:`, error);
     return [];
   }
@@ -147,8 +154,10 @@ export async function fetchMarketScan() {
     clearTimeout(timeoutId);
 
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    const result = await response.json();
+    return result.success ? result.data : result;
   } catch (error) {
+
     console.error("⚠️ Erro ao realizar varredura no Hub:", error);
     return [];
   }
@@ -167,10 +176,12 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     });
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || `HTTP Error: ${response.status}`);
+      throw new Error(errData.message || errData.error || `HTTP Error: ${response.status}`);
     }
-    return await response.json();
+    const result = await response.json();
+    return result.success ? result.data : result;
   } catch (error) {
+
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     return null;
   }

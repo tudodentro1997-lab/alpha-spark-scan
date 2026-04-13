@@ -17,6 +17,8 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const server = http.createServer(app);
 
+app.use(cors({
+  origin: (origin, callback) => {
     // Permitir localhost e os domínios do Lovable / GPT Engineer / Lovable Project
     if (!origin || 
         origin.includes('localhost') || 
@@ -27,9 +29,9 @@ const server = http.createServer(app);
         origin.includes('lovableproject.com')) {
       callback(null, true);
     } else {
-
       callback(new Error('Not allowed by CORS'));
     }
+
   },
   credentials: true
 }));
@@ -42,23 +44,35 @@ app.use((req, res, next) => {
 });
 
 
+import { sendSuccess, sendError } from './utils/ResponseHandler.js';
+
 // Auth routes
 app.use('/api/auth', authRoutes);
+
 
 // Serve static files from the React app
 const __dirname = path.resolve();
 app.use(express.static(path.join(__dirname, 'dist')));
 
-// Endpoint de Health Check para a nuvem (ex: Render/Railway)
-app.get('/api/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
+// Endpoint de Health Check
+app.get('/api/health', (req, res) => sendSuccess(res, { status: 'ok', uptime: process.uptime() }));
 
-// Initialize Exchange Hub
-exchangeManager.initialize().then(() => {
-  console.log('✅ Exchange Manager pronto.');
-});
+// Initialize Exchange Hub with safety
+try {
+  exchangeManager.initialize().then(() => {
+    console.log('✅ Exchange Manager pronto.');
+  });
+} catch (err) {
+  console.error('❌ Falha crítica ao inicializar ExchangeManager:', err.message);
+}
 
 // Initialize Unified WS
-unifiedWS.initialize(server);
+try {
+  unifiedWS.initialize(server);
+} catch (err) {
+  console.error('❌ Falha crítica ao inicializar WebSocket:', err.message);
+}
+
 
 // ... (previous helper functions and ICO endpoints preserved if possible, but let's focus on the new ones)
 
@@ -73,68 +87,53 @@ app.post('/api/exchanges/setup', async (req, res) => {
   const { exchangeId, apiKey, secret, password } = req.body;
   try {
     await exchangeManager.addExchange(exchangeId, apiKey, secret, password);
-    res.json({ success: true, message: `${exchangeId} configurada com sucesso.` });
+    sendSuccess(res, { message: `${exchangeId} configurada com sucesso.` });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
-/**
- * Real-time Price with Fallback
- */
 app.get('/api/market/price/:symbol', async (req, res) => {
   const symbol = req.params.symbol.replace('-', '/').toUpperCase();
   try {
     const data = await exchangeManager.getPrice(symbol);
-    // Push update to WS clients too
     unifiedWS.broadcastPrice(data.exchange, data.symbol, data.price);
-    res.json(data);
+    sendSuccess(res, data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
-/**
- * Candles / OHLCV
- */
 app.get('/api/market/candles/:symbol', async (req, res) => {
   const symbol = req.params.symbol.replace('-', '/').toUpperCase();
   const { timeframe, limit } = req.query;
-
   try {
     const data = await exchangeManager.smartFetch('getCandles', symbol, timeframe, parseInt(limit));
-    res.json(data);
+    sendSuccess(res, data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
-/**
- * Market Depth
- */
 app.get('/api/market/depth/:symbol', async (req, res) => {
   const symbol = req.params.symbol.replace('-', '/').toUpperCase();
   try {
     const data = await exchangeManager.smartFetch('getOrderBook', symbol);
-    res.json(data);
+    sendSuccess(res, data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
-/**
- * Futures Positions
- */
 app.get('/api/futures/positions', async (req, res) => {
   const { exchange } = req.query;
   try {
     const adapter = exchangeManager.getAdapter(exchange || 'binance');
     if (!adapter) throw new Error(`Exchange ${exchange || 'binance'} não vinculada.`);
-
     const positions = await adapter.getPositions();
-    res.json(positions);
+    sendSuccess(res, positions);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -159,37 +158,34 @@ app.post('/api/trade/order', async (req, res) => {
  */
 app.get('/api/market/overview', async (req, res) => {
   try {
-    // Run all fetches in parallel
     const [
       fngData,
       globalData,
       derivatives,
       topMovers,
     ] = await Promise.all([
-      fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json()),
-      fetch('https://api.coingecko.com/api/v3/global').then(r => r.json()),
+      fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json()).catch(() => ({ data: [{ value: "50" }] })),
+      fetch('https://api.coingecko.com/api/v3/global').then(r => r.json()).catch(() => ({ data: { total_market_cap: { usd: 0 }, total_volume: { usd: 0 }, market_cap_percentage: { btc: 52, eth: 18 } } })),
       getDerivativesData('BTCUSDT'),
       exchangeManager.getTopMovers(),
     ]);
 
     const fearGreed    = parseInt(fngData.data[0].value);
-    const marketCap    = globalData.data.total_market_cap.usd;
-    const volume24h    = globalData.data.total_volume.usd;
-    const btcDominance = parseFloat(globalData.data.market_cap_percentage.btc.toFixed(1));
-    const ethDominance = parseFloat(globalData.data.market_cap_percentage.eth.toFixed(1));
+    const marketCap    = globalData.data?.total_market_cap?.usd || 0;
+    const volume24h    = globalData.data?.total_volume?.usd || 0;
+    const btcDominance = parseFloat((globalData.data?.market_cap_percentage?.btc || 52).toFixed(1));
+    const ethDominance = parseFloat((globalData.data?.market_cap_percentage?.eth || 18).toFixed(1));
 
-    // BTC price from public client
     let btcPrice = 0;
     try {
-      const ticker = await publicBinance.fetchTicker('BTC/USDT');
-      btcPrice = ticker.last;
+      const tickerRes = await exchangeManager.smartFetch('fetchTickerNormalized', 'BTC/USDT');
+      btcPrice = tickerRes.data.price;
     } catch (_) {}
 
-    // Trend logic — using EMA check on BTC
     let trend = 'neutral';
     try {
-      const ohlcv = await publicBinance.fetchOHLCV('BTC/USDT', '4h', undefined, 60);
-      const klines = ohlcv.map(k => ({ open: k[1], high: k[2], low: k[3], close: k[4], volume: k[5] }));
+      const ohlcvRes = await exchangeManager.smartFetch('getCandles', 'BTC/USDT', '4h', 60);
+      const klines = ohlcvRes.data;
       const ind = calcIndicatorsForScore(klines);
       if (ind) {
         if (ind.price > ind.ema50 && ind.ema14 > ind.ema50) trend = 'bullish';
@@ -205,7 +201,6 @@ app.get('/api/market/overview', async (req, res) => {
       fearGreed,
       trend,
       btcPrice,
-      // Real derivatives data (null if unavailable)
       fundingRate:     derivatives.fundingRate,
       openInterest:    derivatives.openInterestUsd ?? derivatives.openInterest,
       longShortRatio:  derivatives.longShortRatio,
@@ -217,10 +212,9 @@ app.get('/api/market/overview', async (req, res) => {
     };
 
     unifiedWS.broadcastOverview(overview);
-    res.json(overview);
+    sendSuccess(res, overview);
   } catch (error) {
-    console.error('❌ Erro no overview aggregation:', error.message);
-    res.status(500).json({ error: 'Erro ao agregar dados de mercado.' });
+    sendError(res, error);
   }
 });
 
@@ -231,9 +225,9 @@ async function handleDerivatives(req, res) {
   const symbol = ((req.params.symbol || 'BTCUSDT')).toUpperCase().replace('/', '');
   try {
     const data = await getDerivativesData(symbol);
-    res.json(data);
+    sendSuccess(res, data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 }
 app.get('/api/market/derivatives', handleDerivatives);
@@ -348,21 +342,21 @@ function computeMarketScore({ indicators, fundingRate, oiIncreasing, fearGreed, 
 app.get('/api/market/score', async (req, res) => {
   try {
     const [
-      ohlcvH1,
+      ohlcvRes,
       derivatives,
       fngData,
       globalData,
     ] = await Promise.all([
-      publicBinance.fetchOHLCV('BTC/USDT', '1h', undefined, 100),
+      exchangeManager.smartFetch('getCandles', 'BTC/USDT', '1h', 100),
       getDerivativesData('BTCUSDT'),
-      fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json()),
-      fetch('https://api.coingecko.com/api/v3/global').then(r => r.json()),
+      fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json()).catch(() => ({ data: [{ value: "50" }] })),
+      fetch('https://api.coingecko.com/api/v3/global').then(r => r.json()).catch(() => ({ data: { market_cap_percentage: { btc: 52 } } })),
     ]);
 
-    const klines = ohlcvH1.map(k => ({ openTime: k[0], open: k[1], high: k[2], low: k[3], close: k[4], volume: k[5] }));
+    const klines = ohlcvRes.data;
     const indicators  = calcIndicatorsForScore(klines);
     const fearGreed   = parseInt(fngData.data[0].value);
-    const btcDominance = parseFloat(globalData.data.market_cap_percentage.btc);
+    const btcDominance = globalData.data?.market_cap_percentage?.btc || 52;
 
     const result = computeMarketScore({
       indicators,
@@ -372,7 +366,7 @@ app.get('/api/market/score', async (req, res) => {
       btcDominance,
     });
 
-    res.json({
+    sendSuccess(res, {
       ...result,
       rawData: {
         price:         indicators?.price,
@@ -387,12 +381,10 @@ app.get('/api/market/score', async (req, res) => {
         fearGreed,
         btcDominance,
         isFallbackDerivatives: derivatives.isFallback,
-      },
-      timestamp: Date.now(),
+      }
     });
   } catch (error) {
-    console.error('❌ Erro no Market Score:', error.message);
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -487,20 +479,15 @@ app.get('/api/market/scan', async (req, res) => {
 
   for (const symbol of SCAN_SYMBOLS) {
     try {
-      console.log(`[Scan] Analyzing ${symbol}...`);
       const analysis = await performDeepAnalysis(symbol);
-      // Include ALL results except explicit "IGNORAR" — let the frontend decide what to show
       results.push(analysis);
-      console.log(`[Scan] ✅ ${symbol} analyzed. Score: ${analysis.confidenceScore}`);
     } catch (error) {
       console.warn(`[Scan] ⚠️ Falha ao analisar ${symbol}:`, error.message);
     }
   }
 
-  // Sort by confidence score descending
   const sorted = results.sort((a, b) => b.confidenceScore - a.confidenceScore);
-  console.log(`✅ Varredura concluída: ${sorted.length}/${SCAN_SYMBOLS.length} ativos analisados.`);
-  res.json(sorted);
+  sendSuccess(res, sorted);
 });
 
 async function runStreamingScan(options = {}) {
@@ -550,20 +537,18 @@ unifiedWS.onStartScan(runStreamingScan);
 app.get('/api/market/analyze/:symbol', async (req, res) => {
   const raw        = req.params.symbol.toUpperCase();
   const marketType = req.query.market === 'futures' ? 'futures' : 'spot';
-
-  // Known renames
   const RENAMES = { 'MATIC/USDT': 'POL/USDT', 'MATIC': 'POL' };
   const normalRaw = RENAMES[raw] || raw;
 
   try {
     const analysis = await performDeepAnalysis(normalRaw, marketType);
-    res.json(analysis);
+    sendSuccess(res, analysis);
   } catch (error) {
     const msg = error.message || '';
     if (msg.includes('does not have market') || msg.includes('not supported') || msg.includes('invalid symbol') || msg.includes('No market')) {
-      res.status(404).json({ error: `Par ${raw} não encontrado no mercado ${marketType}.` });
+      sendError(res, new Error(`Par ${raw} não encontrado no mercado ${marketType}`), 404);
     } else {
-      res.status(500).json({ error: msg });
+      sendError(res, error);
     }
   }
 });
@@ -572,28 +557,37 @@ app.get('/api/market/analyze/:symbol', async (req, res) => {
 app.get('/api/scan-icos', async (req, res) => {
   try {
     const results = await aggregateICOs();
-    res.json(results);
+    sendSuccess(res, results);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
 // All other requests not handled before will return the React app
 // Using app.use as a catch-all for Express 5 compatibility
-app.use((req, res) => {
+app.use((req, res, next) => {
   // If it's an API request that didn't match, return JSON 404
   if (req.url.startsWith('/api')) {
-    return res.status(404).json({ error: `Rota da API não encontrada: ${req.url}` });
+    return sendError(res, new Error(`Rota da API não encontrada: ${req.url}`), 404);
   }
+  next();
+});
 
+// Serve the React app
+app.get('*', (req, res) => {
   const indexPath = path.join(__dirname, 'dist', 'index.html');
   res.sendFile(indexPath, (err) => {
     if (err) {
-      // If index.html is missing, we are likely in dev mode or build failed
-      res.status(404).send('Plataforma Alpha Spark Scan - Servidor Ativo. Frontend não encontrado (rode npm run build).');
+      res.status(404).send('Plataforma Alpha Spark Scan - Servidor Ativo. Frontend não encontrado.');
     }
   });
 });
+
+// Final Error Boundary (Global Error Handler)
+app.use((err, req, res, next) => {
+  sendError(res, err, err.status || 500);
+});
+
 
 
 

@@ -6,17 +6,17 @@ export const getApiBaseUrl = () => {
   // @ts-ignore
   const isNative = !!window.Capacitor;
   
-  // URL PADRÃO (Render) - Usada para Native, Lovable e fallbacks
-  const CLOUD_URL = "https://tudodentro1997-lab-project-4.onrender.com/api";
+  // URL DA PONTE (Localtunnel) OU NUVEM (Render)
+  // Usamos o seu link de túnel para o Lovable enxergar seu PC
+  const CLOUD_URL = "https://alpha-spark-hub.loca.lt/api";
 
   // 1. Prioridade absoluta para variável de ambiente (Vite)
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  // 2. Se for App Nativo (Android/iOS), FORÇAMOS a nuvem
+  // 2. Se for App Nativo (Android/iOS), usamos a ponte
   if (isNative) return CLOUD_URL;
 
   // 3. Se for ambiente de preview do LOVABLE / GPT Engineer
-  // Precisamos forçar a nuvem, pois o Lovable só hospeda o frontend.
   if (host.includes('lovable.app') || host.includes('gptengineer.run') || host.includes('.lovable.project')) {
     return CLOUD_URL;
   }
@@ -26,10 +26,10 @@ export const getApiBaseUrl = () => {
     return `http://${host}:3001/api`;
   }
 
-  // 5. PRODUÇÃO WEB (Render/Railway/Vercel): 
-  // O origin do navegador é onde o backend+frontend estão juntos.
+  // 5. PRODUÇÃO WEB (Render/Railway/Vercel)
   return `${origin}/api`;
 };
+
 
 
 

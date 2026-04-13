@@ -5,108 +5,46 @@ import { SmartSummary } from "./SmartSummary";
 import { MarketScore } from "./MarketScore";
 import { TrendingUp, TrendingDown, Minus, Briefcase, BarChart4, MoveUpRight, MoveDownLeft, AlertCircle, RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
-import { fetchMarketOverview, type MarketOverview } from "@/lib/exchange-hub-api";
+import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { useWebSocket } from "@/hooks/useWebSocket";
+
 
 export function MarketMacroDashboard() {
   const { t } = useI18n();
-  const [isLive, setIsLive] = useState(false);
   const [data, setData] = useState<MarketOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-
   const loadData = async () => {
     try {
-      if (!isLive) setLoading(true);
       setError(null);
       const res = await fetchMarketOverview();
       setData(res);
-
     } catch (err) {
       setError("Erro ao carregar dados do mercado.");
       console.error(err);
     } finally {
-      if (!isLive) setLoading(false);
+      setLoading(false);
     }
   };
 
+  const { isLive } = useWebSocket({
+
+    url: getApiBaseUrl().replace(/^http/, 'ws').replace('/api', '') + '/ws',
+    onMessage: (msg) => {
+      if (msg.type === "MARKET_OVERVIEW_UPDATE") {
+        setData(msg.data);
+        setError(null);
+      }
+    },
+    fallback: loadData,
+    fallbackInterval: 15000
+  });
+
   useEffect(() => {
     loadData();
+  }, []);
 
-    let ws: WebSocket | null = null;
-    let fallbackInterval: NodeJS.Timeout | null = null;
-
-    const connectWS = async () => {
-      try {
-        const { getApiBaseUrl } = await import("@/lib/exchange-hub-api");
-        const apiBase = getApiBaseUrl().replace(/\/$/, "");
-        const wsUrl = apiBase.replace(/^http/, 'ws').replace('/api', '') + '/ws';
-        
-        console.log(`🔌 Dashboard conectando em: ${wsUrl}`);
-        ws = new WebSocket(wsUrl);
-
-
-        ws.onopen = () => {
-          console.log("✅ Dashboard WS connected");
-          setIsLive(true);
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(event.data);
-            
-            // 🔥 Handshake & Heartbeat
-            if (msg.type === 'CONNECTED') {
-              console.log("🎊 Dashboard WS Handshake:", msg.message);
-              setIsLive(true);
-              return;
-            }
-            if (msg.type === 'PING') {
-              ws?.send(JSON.stringify({ type: 'PONG' }));
-              return;
-            }
-
-            if (msg.type === "MARKET_OVERVIEW_UPDATE") {
-
-              setData(msg.data);
-              setError(null);
-              setIsLive(true);
-            }
-          } catch (err) {
-            console.warn("Erro ao processar mensagem WS:", err);
-          }
-        };
-
-        ws.onclose = () => {
-          console.warn("WebSocket disconnected - Switching to REST polling fallback.");
-          setIsLive(false);
-        };
-
-        ws.onerror = () => {
-          setIsLive(false);
-          ws?.close();
-        };
-      } catch (err) {
-        console.error("WS Connection Init Error:", err);
-        setIsLive(false);
-      }
-    };
-
-    connectWS();
-
-    // POLLLING FALLBACK: Se o WS cair, atualiza via REST a cada 15s
-    fallbackInterval = setInterval(() => {
-      if (!isLive) {
-        console.log("🔄 [Fallback] Fetching dashboard data via REST...");
-        loadData();
-      }
-    }, 15000);
-
-    return () => {
-      if (ws) ws.close();
-      if (fallbackInterval) clearInterval(fallbackInterval);
-    };
-  }, [isLive]);
 
 
 

@@ -43,6 +43,18 @@ export const getApiBaseUrl = () => {
 const API_BASE_URL = getApiBaseUrl();
 console.log(`📡 API Hub connected to: ${API_BASE_URL}`);
 
+/**
+ * Standardized response handler to unwrap { success, data } from backend
+ */
+async function handleResponse(response: Response) {
+  const json = await response.json();
+  if (!response.ok || json.success === false) {
+    throw new Error(json.message || json.error || `HTTP Error: ${response.status}`);
+  }
+  // Return the unwrapped data payload
+  return json.data;
+}
+
 export interface MarketOverview {
   marketCap: number;
   volume24h: number;
@@ -68,12 +80,9 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
     const response = await fetch(`${API_BASE_URL}/market/overview`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    return await handleResponse(response);
   } catch (error) {
-
     console.error("⚠️ Falha ao buscar overview real, usando fallback:", error);
-    // Transform mockSentiment to the new MarketOverview format
     return {
       marketCap: mockSentiment.totalMarketCap,
       volume24h: mockSentiment.total24hVolume,
@@ -84,6 +93,8 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
       btcPrice: 65000,
       fundingRate: 0.0087,
       openInterest: 18500000000,
+      oiIncreasing: false,
+      derivativesFallback: true,
       topGainers: [
         { symbol: "SOL", change: 8.4 },
         { symbol: "FTM", change: 12.1 },
@@ -107,10 +118,8 @@ export async function fetchPrice(symbol: string) {
     const response = await fetch(`${API_BASE_URL}/market/price/${formatted}`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    return await handleResponse(response);
   } catch (error) {
-
     console.error(`⚠️ Erro ao buscar preço de ${symbol}:`, error);
     return { price: 0, exchange: 'none' };
   }
@@ -125,10 +134,8 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
     const response = await fetch(`${API_BASE_URL}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    return await handleResponse(response);
   } catch (error) {
-
     console.error(`⚠️ Erro ao buscar candles de ${symbol}:`, error);
     return [];
   }
@@ -139,7 +146,6 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
  */
 export async function fetchMarketScan() {
   try {
-    // The scan analyses ~20 assets sequentially — give it 90 seconds
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
@@ -148,11 +154,8 @@ export async function fetchMarketScan() {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     clearTimeout(timeoutId);
-
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return await response.json();
+    return await handleResponse(response);
   } catch (error) {
-
     console.error("⚠️ Erro ao realizar varredura no Hub:", error);
     return [];
   }
@@ -163,20 +166,15 @@ export async function fetchMarketScan() {
  */
 export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot') {
   try {
-    // Normalize: 'BTC', 'BTCUSDT', 'BTC/USDT', 'BTC-USDT' all work on the backend
     const normalized = symbol.trim().toUpperCase().replace('/', '-').replace(' ', '');
     const url = `${API_BASE_URL}/market/analyze/${normalized}?market=${marketType}`;
     const response = await fetch(url, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.message || errData.error || `HTTP Error: ${response.status}`);
-    }
-    return await response.json();
+    return await handleResponse(response);
   } catch (error) {
-
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     return null;
   }
 }
+

@@ -5,7 +5,8 @@ import nodemailer from 'nodemailer';
 import Datastore from 'nedb-promises';
 import path from 'path';
 import mongoose from 'mongoose';
-import { sendSuccess, sendError } from './utils/ResponseHandler.js';
+import { sendSuccess, sendError } from './response.js';
+import { logger } from './logger.js';
 
 
 const router = express.Router();
@@ -15,21 +16,17 @@ let db;
 const MONGODB_URI = process.env.MONGODB_URI;
 
 if (MONGODB_URI) {
-    console.log('🚀 Iniciando conexão com MongoDB Atlas...');
+    logger.info('🚀 Iniciando conexão com MongoDB Atlas...');
     mongoose.connect(MONGODB_URI, {
-        serverSelectionTimeoutMS: 5000, // 5 segundos para falhar se não conectar
+        serverSelectionTimeoutMS: 5000,
     })
-        .then(() => console.log('✅ [DATABASE] Conectado ao MongoDB Atlas com sucesso.'))
+        .then(() => logger.info('✅ [DATABASE] Conectado ao MongoDB Atlas com sucesso.'))
         .catch(err => {
-            console.error('❌ [DATABASE] ERRO CRÍTICO NA CONEXÃO MONGODB:');
-            console.error(err.message);
+            logger.error('❌ [DATABASE] ERRO CRÍTICO NA CONEXÃO MONGODB:', err.message);
             
             if (err.message.includes('alert number 80') || err.message.includes('ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR')) {
-                console.error('\n' + '!'.repeat(60));
-                console.error('⚠️ ALERTA DE SEGURANÇA: IP BLOQUEADO PELO MONGO ATLAS');
-                console.error('O MongoDB Atlas rejeitou a conexão. O Render pode estar usando um IP novo.');
-                console.error('AÇÃO NECESSÁRIA: No MongoDB Atlas, vá em "Network Access" e adicione "0.0.0.0/0".');
-                console.error('!'.repeat(60) + '\n');
+                logger.warn('⚠️ ALERTA DE SEGURANÇA: IP BLOQUEADO PELO MONGO ATLAS');
+                logger.warn('AÇÃO NECESSÁRIA: No MongoDB Atlas, vá em "Network Access" e adicione "0.0.0.0/0".');
             }
         });
     
@@ -47,7 +44,6 @@ if (MONGODB_URI) {
     
     const User = mongoose.models.User || mongoose.model('User', userSchema);
     
-    // Adaptador para manter o código dos endpoints igual
     db = {
         findOne: (query) => User.findOne(query).lean().exec(),
         insert: (data) => User.create(data),
@@ -55,7 +51,7 @@ if (MONGODB_URI) {
         deleteOne: (query) => User.deleteOne(query).exec()
     };
 } else {
-    console.log('📂 [DATABASE] MONGODB_URI não encontrada. Usando Banco Local (NeDB)...');
+    logger.info('📂 [DATABASE] MONGODB_URI não encontrada. Usando Banco Local (NeDB)...');
     const usersDb = Datastore.create({ filename: path.join(process.cwd(), '.data/users.db'), autoload: true });
     db = {
         findOne: (query) => usersDb.findOne(query),
@@ -68,7 +64,6 @@ if (MONGODB_URI) {
 // === CONFIGURAÇÕES DE SEGURANÇA ===
 const JWT_SECRET = process.env.JWT_SECRET || 'alpha-spark-secret-key-2024';
 
-// Configuração do Gmail (Usando variáveis de ambiente na nuvem)
 let transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
@@ -77,16 +72,12 @@ let transporter = nodemailer.createTransport({
     }
 });
 
-/**
- * Envia código OTP por e-mail real
- */
 const sendOTPEmail = async (email, code) => {
-    console.log(`[AUTH] Tentando enviar e-mail para ${email}...`);
+    logger.info(`[AUTH] Tentando enviar e-mail para ${email}...`);
     const mailOptions = {
         from: '"Alpha Spark Scan" <tudodentro1997@gmail.com>',
         to: email,
         subject: 'Seu Código de Acesso Alpha Spark',
-        // ... rest of email template
         html: `
             <div style="font-family: Arial, sans-serif; background-color: #0d1117; color: white; padding: 40px; border-radius: 10px; border: 1px solid #30363d;">
                 <h2 style="color: #4CAF50; text-align: center;">Alpha Spark Scan</h2>
@@ -103,20 +94,17 @@ const sendOTPEmail = async (email, code) => {
     return transporter.sendMail(mailOptions);
 };
 
-/**
- * 📝 Registro de Usuário + Envio de OTP
- */
 router.post('/register', async (req, res) => {
     const { email, password, name } = req.body;
     try {
         const existingUser = await db.findOne({ email });
-        if (existingUser) return res.status(400).json({ error: 'E-mail já cadastrado.' });
+        if (existingUser) return sendError(res, new Error('E-mail já cadastrado.'), 400);
 
         const hashedPassword = await bcrypt.hash(password, 10);
         const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
         const otpExpires = Date.now() + 5 * 60 * 1000;
 
-        const newUser = await db.insert({
+        await db.insert({
             email,
             password: hashedPassword,
             name,
@@ -133,20 +121,16 @@ router.post('/register', async (req, res) => {
     }
 });
 
-
-/**
- * 📧 Enviar Código OTP
- */
 router.post('/send-code', async (req, res) => {
     const { email } = req.body;
     try {
-        const otpCode = Math.floor(100000 + Math.random() * 900000).toString(); // 6 dígitos
-        const otpExpires = Date.now() + 5 * 60 * 1000; // 5 minutos
+        const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+        const otpExpires = Date.now() + 5 * 60 * 1000;
 
         await db.update({ email }, { $set: { otpCode, otpExpires } });
 
         await sendOTPEmail(email, otpCode);
-        console.log(`[AUTH] Código OTP enviado para ${email}: ${otpCode}`);
+        logger.info(`[AUTH] Código OTP enviado para ${email}: ${otpCode}`);
 
         sendSuccess(res, { message: 'Código enviado com sucesso!' });
     } catch (error) {
@@ -154,75 +138,61 @@ router.post('/send-code', async (req, res) => {
     }
 });
 
-
-/**
- * 🔢 Verificar Código OTP e Fazer Login
- */
 router.post('/verify-code', async (req, res) => {
     const { email, code } = req.body;
     try {
         const user = await db.findOne({ email });
-        if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+        if (!user) return sendError(res, new Error('Usuário não encontrado.'), 404);
 
         if (user.otpCode !== code || Date.now() > user.otpExpires) {
-            return res.status(400).json({ error: 'Código inválido ou expirado.' });
+            return sendError(res, new Error('Código inválido ou expirado.'), 400);
         }
 
-        // Limpa o código após uso e marca como verificado
         await db.update({ email }, { $set: { isVerified: true, otpCode: null, otpExpires: null } });
 
-        const token = jwt.sign({ userId: user._id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+        const token = jwt.sign({ userId: user._id || user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
         sendSuccess(res, { token, user: { email: user.email, name: user.name } });
     } catch (error) {
         sendError(res, error);
     }
 });
 
-
-/**
- * 🔑 Login Tradicional (Email + Senha) -> Dispara OTP
- */
 router.post('/login', async (req, res) => {
     const { email, password } = req.body;
-    console.log(`[AUTH] Tentativa de login recebida para: ${email}`);
+    logger.info(`[AUTH] Tentativa de login recebida para: ${email}`);
     try {
         const user = await db.findOne({ email });
         if (!user) {
-            console.warn(`[AUTH] Usuário não encontrado: ${email}`);
-            return res.status(404).json({ error: 'Usuário não encontrado.' });
+            logger.warn(`[AUTH] Usuário não encontrado: ${email}`);
+            return sendError(res, new Error('Usuário não encontrado.'), 404);
         }
 
         const validPass = await bcrypt.compare(password, user.password);
         if (!validPass) {
-            console.warn(`[AUTH] Senha incorreta para: ${email}`);
-            return res.status(401).json({ error: 'Senha incorreta.' });
+            logger.warn(`[AUTH] Senha incorreta para: ${email}`);
+            return sendError(res, new Error('Senha incorreta.'), 401);
         }
 
-        console.log(`[AUTH] Login (Fase 1) bem-sucedido para ${email}. Solicitando OTP.`);
+        logger.info(`[AUTH] Login (Fase 1) bem-sucedido para ${email}. Solicitando OTP.`);
         sendSuccess(res, { requireOTP: true, message: 'Insira o código enviado ao seu e-mail.' });
     } catch (error) {
         sendError(res, error);
     }
 });
 
-
-/**
- * 🌐 Login via Google (Simulado - Integração Firebase no Frontend)
- */
 router.post('/google', async (req, res) => {
     const { email, name, photo } = req.body;
-    console.log(`[AUTH-GOOGLE] Login solicitado para: ${email}`);
-    console.log(`[AUTH-GOOGLE] Payload recebido:`, { email, name, photo: photo ? 'Possui foto' : 'Sem foto' });
+    logger.info(`[AUTH-GOOGLE] Login solicitado para: ${email}`);
     
     try {
         if (!email) {
-            console.warn(`[AUTH-GOOGLE] E-mail ausente no payload!`);
-            return res.status(400).json({ error: 'E-mail é obrigatório para login Google.' });
+            logger.warn(`[AUTH-GOOGLE] E-mail ausente no payload!`);
+            return sendError(res, new Error('E-mail é obrigatório para login Google.'), 400);
         }
 
         let user = await db.findOne({ email });
         if (!user) {
-            console.log(`[AUTH-GOOGLE] Criando novo perfil para: ${email}`);
+            logger.info(`[AUTH-GOOGLE] Criando novo perfil para: ${email}`);
             user = await db.insert({ 
                 email, 
                 name, 
@@ -232,9 +202,8 @@ router.post('/google', async (req, res) => {
                 createdAt: new Date() 
             });
         } else {
-            // Atualiza a foto se ela mudou ou não existia
             if (photo && user.photo !== photo) {
-                console.log(`[AUTH-GOOGLE] Atualizando foto de perfil para: ${email}`);
+                logger.info(`[AUTH-GOOGLE] Atualizando foto de perfil para: ${email}`);
                 await db.update({ email }, { $set: { photo } });
             }
         }
@@ -245,7 +214,7 @@ router.post('/google', async (req, res) => {
             { expiresIn: '7d' }
         );
         
-        console.log(`[AUTH-GOOGLE] Login finalizado com sucesso: ${email}`);
+        logger.info(`[AUTH-GOOGLE] Login finalizado com sucesso: ${email}`);
         sendSuccess(res, { 
             token, 
             user: { 
@@ -258,6 +227,9 @@ router.post('/google', async (req, res) => {
         sendError(res, error);
     }
 });
+
+export default router;
+
 
 
 export default router;

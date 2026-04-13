@@ -16,40 +16,48 @@ class ExchangeManager {
     console.log('🚀 Inicializando Exchange Manager...');
     const savedExchanges = await db.getAllExchanges();
     
-    for (const exchangeId of savedExchanges) {
-      const creds = await db.getExchangeCredentials(exchangeId);
-      if (creds) {
-        try {
-          let adapter;
-          switch (exchangeId) {
-            case 'binance':
-              adapter = new BinanceAdapter(creds.apiKey, creds.secret);
-              break;
-            case 'bybit':
-              adapter = new BybitAdapter(creds.apiKey, creds.secret);
-              break;
-            case 'okx':
-              adapter = new OKXAdapter(creds.apiKey, creds.secret, creds.password);
-              break;
-            case 'kraken':
-              adapter = new KrakenAdapter(creds.apiKey, creds.secret);
-              break;
-            case 'coinbase':
-              adapter = new CoinbaseAdapter(creds.apiKey, creds.secret);
-              break;
-            default:
-              console.warn(`⚠️ Adaptador para ${exchangeId} não suportado.`);
-              continue;
-          }
+    // Lista de exchanges fundamentais que devem SEMPRE estar disponíveis para dados públicos
+    const fallbackBases = ['binance', 'bybit']; 
+    const allToInit = [...new Set([...fallbackBases, ...savedExchanges])];
 
-          await adapter.initialize();
-          this.adapters[exchangeId] = adapter;
-        } catch (error) {
-          console.error(`❌ Falha ao carregar ${exchangeId}:`, error.message);
+    for (const exchangeId of allToInit) {
+      const creds = await db.getExchangeCredentials(exchangeId);
+      
+      try {
+        let adapter;
+        switch (exchangeId) {
+          case 'binance':
+            adapter = new BinanceAdapter(creds?.apiKey || null, creds?.secret || null);
+            break;
+          case 'bybit':
+            adapter = new BybitAdapter(creds?.apiKey || null, creds?.secret || null);
+            break;
+          case 'okx':
+            adapter = new OKXAdapter(creds?.apiKey, creds?.secret, creds?.password);
+            break;
+          case 'kraken':
+            adapter = new KrakenAdapter(creds?.apiKey, creds?.secret);
+            break;
+          case 'coinbase':
+            adapter = new CoinbaseAdapter(creds?.apiKey, creds?.secret);
+            break;
+          default:
+            console.warn(`⚠️ Adaptador para ${exchangeId} não suportado.`);
+            continue;
         }
+
+        await adapter.initialize();
+        this.adapters[exchangeId] = adapter;
+        
+        if (!creds || !creds.apiKey) {
+          console.info(`ℹ️ [${exchangeId.toUpperCase()}] Inicializada em modo PÚBLICO (sem chaves).`);
+        }
+      } catch (error) {
+        console.error(`❌ Falha ao carregar ${exchangeId}:`, error.message);
       }
     }
   }
+
 
   /**
    * Smart Fetch with Automatic Fallback and Consistency

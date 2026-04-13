@@ -6,26 +6,31 @@ export const getApiBaseUrl = () => {
   // @ts-ignore
   const isNative = !!window.Capacitor;
   
-  // URL PADRÃO (Caso tudo falhe)
-  const FALLBACK_CLOUD_URL = "https://tudodentro1997-lab-project-4.onrender.com/api";
+  // URL PADRÃO (Render) - Usada para Native, Lovable e fallbacks
+  const CLOUD_URL = "https://tudodentro1997-lab-project-4.onrender.com/api";
 
   // 1. Prioridade absoluta para variável de ambiente (Vite)
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
 
-  // 2. Se for App Nativo (Android/iOS), tentamos usar o origin se não for localhost, senão fallback
-  if (isNative) {
-    return (origin && !origin.includes('localhost')) ? `${origin}/api` : FALLBACK_CLOUD_URL;
+  // 2. Se for App Nativo (Android/iOS), FORÇAMOS a nuvem
+  if (isNative) return CLOUD_URL;
+
+  // 3. Se for ambiente de preview do LOVABLE / GPT Engineer
+  // Precisamos forçar a nuvem, pois o Lovable só hospeda o frontend.
+  if (host.includes('lovable.app') || host.includes('gptengineer.run') || host.includes('.lovable.project')) {
+    return CLOUD_URL;
   }
 
-  // 3. Se estiver rodando no navegador do PC (Desenvolvimento Local)
+  // 4. Se estiver rodando no navegador do PC (Desenvolvimento Local)
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:3001/api`;
   }
 
-  // 4. PRODUÇÃO WEB (Render/Railway/Vercel): 
-  // O origin do navegador é exatamente onde o backend+frontend estão hospedados juntos.
+  // 5. PRODUÇÃO WEB (Render/Railway/Vercel): 
+  // O origin do navegador é onde o backend+frontend estão juntos.
   return `${origin}/api`;
 };
+
 
 
 const API_BASE_URL = getApiBaseUrl();

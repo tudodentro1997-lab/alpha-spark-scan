@@ -563,25 +563,23 @@ app.get('/api/scan-icos', async (req, res) => {
   }
 });
 
-// All other requests not handled before will return the React app
-// Using app.use as a catch-all for Express 5 compatibility
-app.use((req, res, next) => {
-  // If it's an API request that didn't match, return JSON 404
-  if (req.url.startsWith('/api')) {
-    return sendError(res, new Error(`Rota da API não encontrada: ${req.url}`), 404);
-  }
-  next();
+// Handle API 404
+app.use('/api', (req, res) => {
+  return sendError(res, new Error(`Rota da API não encontrada: ${req.originalUrl}`), 404);
 });
 
-// Serve the React app
-app.get('*splat', (req, res) => {
+// Serve React (SPA fallback)
+app.get('*', (req, res) => {
   const indexPath = path.join(__dirname, 'dist', 'index.html');
+
   res.sendFile(indexPath, (err) => {
     if (err) {
-      res.status(404).send('Plataforma Alpha Spark Scan - Servidor Ativo. Frontend não encontrado.');
+      console.error('❌ Erro ao servir frontend:', err.message);
+      res.status(500).send('Erro ao carregar frontend');
     }
   });
 });
+
 
 
 

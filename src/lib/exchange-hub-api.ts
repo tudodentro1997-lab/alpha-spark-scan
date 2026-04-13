@@ -45,10 +45,6 @@ export const getWsUrl = () => {
 const API_BASE_URL = getApiBaseUrl();
 const WS_URL = getWsUrl();
 
-console.log(`📡 API Hub: ${API_BASE_URL}`);
-console.log(`🌐 WS Hub: ${WS_URL}`);
-console.log(`📡 API Hub connected to: ${API_BASE_URL}`);
-
 /**
  * Standardized response handler to unwrap { success, data } from backend
  */

@@ -1,0 +1,39 @@
+import http from 'http';
+import app from './src/app.js';
+import { connectDB } from './src/config/db.js';
+import { exchangeService } from './src/services/exchange/index.js';
+import { webSocketService } from './src/services/websocket/index.js';
+import { config } from './src/config/env.js';
+import logger from './src/utils/logger.js';
+
+const startServer = async () => {
+  try {
+    // 1. Connect Database
+    await connectDB();
+
+    // 2. Initialize Services
+    await exchangeService.initialize();
+
+    // 3. Setup HTTP & WebSocket
+    const server = http.createServer(app);
+    webSocketService.initialize(server);
+
+    // 4. Start Listening
+    server.listen(config.port, () => {
+      logger.info(`🚀 [SERVER] Alpha Professional Hub rodando na porta ${config.port}`);
+      logger.info(`🌍 [ENV] Modo: ${process.env.NODE_ENV || 'development'}`);
+    });
+
+    // Handle Graceful Shutdown
+    process.on('SIGTERM', () => {
+      logger.warn('SIGTERM recebido. Encerrando servidor...');
+      server.close(() => process.exit(0));
+    });
+
+  } catch (error) {
+    logger.error(`❌ [CRITICAL] Falha ao iniciar servidor: ${error.message}`);
+    process.exit(1);
+  }
+};
+
+startServer();

@@ -1,44 +1,23 @@
 import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
-  if (typeof window === 'undefined') return "";
-  const host = window.location.hostname;
-  const origin = window.location.origin;
+  // Use a variável de ambiente do Vite se disponível, senão usa a URL do Render
+  // Em desenvolvimento local, o Vite pode injetar localhost:3001 via .env.local
+  const CLOUD_URL = "https://alpha-spark-hub.onrender.com/api"; 
   
-  // @ts-ignore
-  const isNative = !!window.Capacitor || window.location.protocol === 'capacitor:';
-  
-  // URL DA PONTE (Localtunnel) OU NUVEM (Render/Servidor Fixo)
-  // IMPORTANTE: Mude este link se o seu túnel mudar!
-  const CLOUD_URL = "https://alpha-spark-hub.loca.lt/api";
-
-  // 1. Prioridade para variável de ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-
-  // 2. Se for App Nativo (APK/iOS) ou Lovable Cloud
-  if (isNative || 
-      host.includes('lovable.app') || 
-      host.includes('gptengineer.run') || 
-      host.includes('lovableproject.com')) {
-    return CLOUD_URL;
-  }
-
-  // 3. Desenvolvimento Local (Navegador PC)
+  
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
   if (host === 'localhost' || host === '127.0.0.1') {
-    return `http://${host}:3001/api`;
+    return "http://localhost:3001/api";
   }
 
-  return `${origin}/api`;
+  return CLOUD_URL;
 };
 
-/**
- * Constrói a URL do WebSocket com base na URL da API
- */
 export const getWsUrl = () => {
-  const apiBtn = getApiBaseUrl();
-  // Se a URL termina com /api, removemos para adicionar /ws
-  const baseUrl = apiBtn.replace(/\/api$/, '');
-  // Converte http -> ws e https -> wss
+  const apiBase = getApiBaseUrl();
+  const baseUrl = apiBase.replace(/\/api$/, '');
   return baseUrl.replace(/^http/, 'ws') + '/ws';
 };
 

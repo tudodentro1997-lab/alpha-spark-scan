@@ -1,8 +1,8 @@
 import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
-  // URL DO TÚNEL PARA TESTES TÉCNICOS (Localtunnel)
-  const CLOUD_URL = "https://alpha-spark-hub.loca.lt/api"; 
+  // URL OFICIAL DE PRODUÇÃO (Render)
+  const CLOUD_URL = "https://alpha-spark-scan.onrender.com/api"; 
   
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   
@@ -13,7 +13,7 @@ export const getApiBaseUrl = () => {
     return "http://localhost:3001/api";
   }
 
-  // Para APK ou acesso externo durante desenvolvimento
+  // Para Produção (Web Render ou APK)
   return CLOUD_URL;
 };
 

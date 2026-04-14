@@ -1,17 +1,19 @@
 import { mockSentiment } from "./crypto-data";
 
 export const getApiBaseUrl = () => {
-  // Use a variável de ambiente do Vite se disponível, senão usa a URL do Render
-  // Em desenvolvimento local, o Vite pode injetar localhost:3001 via .env.local
-  const CLOUD_URL = "https://alpha-spark-hub.onrender.com/api"; 
+  // URL DO TÚNEL PARA TESTES TÉCNICOS (Localtunnel)
+  const CLOUD_URL = "https://alpha-spark-hub.loca.lt/api"; 
   
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  
+  // Se estiver rodando localmente no PC
   if (host === 'localhost' || host === '127.0.0.1') {
     return "http://localhost:3001/api";
   }
 
+  // Para APK ou acesso externo durante desenvolvimento
   return CLOUD_URL;
 };
 

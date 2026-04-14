@@ -1,0 +1,28 @@
+import dotenv from 'dotenv';
+dotenv.config();
+
+const requiredEnv = [
+  'MONGO_URI',
+  'JWT_SECRET',
+  'GMAIL_USER',
+  'GMAIL_PASS'
+];
+
+requiredEnv.forEach(name => {
+  if (!process.env[name]) {
+    console.error(`❌ ERRO: Variável de ambiente ${name} não definida!`);
+    process.exit(1);
+  }
+});
+
+export const config = {
+  port: process.env.PORT || 3001,
+  mongoUri: process.env.MONGO_URI,
+  jwtSecret: process.env.JWT_SECRET,
+  allowedOrigin: process.env.ALLOWED_ORIGIN || '*',
+  isProduction: process.env.NODE_ENV === 'production',
+  email: {
+    user: process.env.GMAIL_USER,
+    pass: process.env.GMAIL_PASS
+  }
+};

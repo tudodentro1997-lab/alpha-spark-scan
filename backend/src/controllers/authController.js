@@ -1,0 +1,32 @@
+import { authService } from '../services/auth/index.js';
+import { sendSuccess, sendError } from '../utils/response.js';
+
+export const register = async (req, res) => {
+  try {
+    const { email, password, name } = req.body;
+    await authService.register(email, password, name);
+    sendSuccess(res, { message: 'Código enviado ao seu e-mail.' });
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};
+
+export const login = async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const result = await authService.login(email, password);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 401);
+  }
+};
+
+export const verifyOTP = async (req, res) => {
+  try {
+    const { email, code } = req.body;
+    const result = await authService.verifyOTP(email, code);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};

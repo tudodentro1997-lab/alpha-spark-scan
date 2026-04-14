@@ -7,16 +7,11 @@ const logger = winston.createLogger({
     winston.format.json()
   ),
   transports: [
-    new winston.format.combine(
-      winston.format.colorize(),
-      winston.format.simple()
-    ),
-    new winston.transports.File({ filename: 'logs/error.log', level: 'error' }),
-    new winston.transports.File({ filename: 'logs/combined.log' }),
+    new winston.transports.File({ filename: 'backend/logs/error.log', level: 'error' }),
+    new winston.transports.File({ filename: 'backend/logs/combined.log' }),
   ],
 });
 
-// If we're not in production then log to the `console` with simple format
 if (process.env.NODE_ENV !== 'production') {
   logger.add(new winston.transports.Console({
     format: winston.format.combine(

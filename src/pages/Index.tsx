@@ -80,7 +80,7 @@ const Index = () => {
           if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
           break;
         case "SCAN_RESULT":
-          const result = msg.data;
+          const result = normalizeAsset(msg.data);
           setScanResults(prev => {
             const base = prev || [];
             if (base.find(a => a.symbol === result.symbol)) return base;

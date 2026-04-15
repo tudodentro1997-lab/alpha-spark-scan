@@ -30,3 +30,13 @@ export const verifyOTP = async (req, res) => {
     sendError(res, error, 400);
   }
 };
+
+export const sendCode = async (req, res) => {
+  try {
+    const { email } = req.body;
+    await authService.sendOTP(email);
+    sendSuccess(res, { message: 'Novo código enviado.' });
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};

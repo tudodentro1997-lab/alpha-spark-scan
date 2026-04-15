@@ -1,4 +1,4 @@
-import { exchangeService } from '../services/exchange/index.js';
+import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
@@ -11,8 +11,13 @@ export const getHealth = (req, res) => {
 export const getPrice = async (req, res) => {
   try {
     const symbol = req.params.symbol.replace('-', '/').toUpperCase();
-    const data = await exchangeService.getPrice(symbol);
-    sendSuccess(res, data);
+    await exchange.initExchange();
+    const ticker = await exchange.exchange.fetchTicker(symbol);
+    sendSuccess(res, {
+      symbol,
+      price: ticker.last,
+      timestamp: Date.now()
+    });
   } catch (error) {
     sendError(res, error);
   }
@@ -20,45 +25,57 @@ export const getPrice = async (req, res) => {
 
 export const getAnalyze = async (req, res) => {
   try {
-    const symbol = req.params.symbol.replace('-', '/').toUpperCase();
+    let { symbol } = req.query; // Mudado de params para query conforme pedido
     const marketType = req.query.market || 'spot';
+
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: "Symbol é obrigatório" });
+    }
+
+    await exchange.initExchange();
+    
+    symbol = exchange.normalizeSymbol(symbol);
+    exchange.validateSymbol(symbol);
 
     logger.info(`🔍 [ENGINE] Analisando ${symbol} (${marketType})...`);
 
     const [ticker, k5m, k15m, k1h, k4h, k1d] = await Promise.all([
-      exchangeService.smartFetch('fetchTickerNormalized', symbol),
-      exchangeService.smartFetch('getCandles', symbol, '5m', 50),
-      exchangeService.smartFetch('getCandles', symbol, '15m', 50),
-      exchangeService.smartFetch('getCandles', symbol, '1h', 100),
-      exchangeService.smartFetch('getCandles', symbol, '4h', 100),
-      exchangeService.smartFetch('getCandles', symbol, '1d', 200)
+      exchange.exchange.fetchTicker(symbol),
+      exchange.fetchOHLCV(symbol, '5m', 50),
+      exchange.fetchOHLCV(symbol, '15m', 50),
+      exchange.fetchOHLCV(symbol, '1h', 100),
+      exchange.fetchOHLCV(symbol, '4h', 100),
+      exchange.fetchOHLCV(symbol, '1d', 200)
     ]);
 
     let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
-    if (marketType === 'futures') {
-      try {
-        const derivData = await exchangeService.smartFetch('fetchDerivativesNormalized', symbol);
-        derivatives = derivData.data;
-      } catch (err) {
-        logger.warn(`⚠️ [ENGINE] Dados de derivativos indisponíveis para ${symbol}`);
-      }
-    }
+    try {
+      const funding = await exchange.fetchFundingRate(symbol);
+      if (funding) derivatives.fundingRate = funding.fundingRate;
+    } catch (err) {}
 
     const analysisData = {
-      ticker: ticker.data,
-      klines5m: k5m.data,
-      klines15m: k15m.data,
-      klines1h: k1h.data,
-      klines4h: k4h.data,
-      klines1d: k1d.data,
+      ticker: {
+        lastPrice: ticker.last,
+        change24h: ticker.percentage,
+        volume: ticker.quoteVolume,
+        high: ticker.high,
+        low: ticker.low
+      },
+      klines5m: k5m,
+      klines15m: k15m,
+      klines1h: k1h,
+      klines4h: k4h,
+      klines1d: k1d,
       derivatives
     };
 
-    const result = await analyzeAsset(symbol, analysisData, ticker.meta.source, marketType);
+    const result = await analyzeAsset(symbol, analysisData, 'binance', marketType);
     sendSuccess(res, result);
   } catch (error) {
-    logger.error(`❌ [ENGINE] Erro ao analisar ${symbol}: ${error.message}`);
-    sendError(res, error);
+    logger.error(`❌ [ENGINE] Erro ao analisar: ${error.message}`);
+    const status = error.message.includes('não existe') || error.message.includes('Você quis dizer') ? 400 : 500;
+    sendError(res, error, status);
   }
 };
 
@@ -67,8 +84,9 @@ export const getScore = async (req, res) => {
     const macro = await macroService.getMacroData();
     
     // Quick scan of BTC for trend context
-    const btcCandles = await exchangeService.smartFetch('getCandles', 'BTC/USDT', '4h', 50);
-    const btcCloses = btcCandles.data.map(k => k.close);
+    await exchange.initExchange();
+    const btcCandles = await exchange.fetchOHLCV('BTC/USDT', '4h', 50);
+    const btcCloses = btcCandles.map(k => k.close);
     const lastBtc = btcCloses[btcCloses.length - 1];
     const prevBtc = btcCloses[btcCloses.length - 20];
     const btcTrend = lastBtc > prevBtc ? "Bullish" : "Bearish";
@@ -137,28 +155,33 @@ export const getScan = async (req, res) => {
   const SCAN_SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT', 'AVAX/USDT'];
   try {
     const results = [];
+    await exchange.initExchange();
     for (const symbol of SCAN_SYMBOLS) {
       try {
         // Simpler fetch for scan to avoid heavy latency
         const [ticker, k1h, k4h, k1d] = await Promise.all([
-          exchangeService.smartFetch('fetchTickerNormalized', symbol),
-          exchangeService.smartFetch('getCandles', symbol, '1h', 50),
-          exchangeService.smartFetch('getCandles', symbol, '4h', 50),
-          exchangeService.smartFetch('getCandles', symbol, '1d', 100)
+          exchange.exchange.fetchTicker(symbol),
+          exchange.fetchOHLCV(symbol, '1h', 50),
+          exchange.fetchOHLCV(symbol, '4h', 50),
+          exchange.fetchOHLCV(symbol, '1d', 100)
         ]);
 
         // Mock smaller data for analyzeAsset during scan
         const analysisData = {
-          ticker: ticker.data,
-          klines5m: k1h.data.slice(-5), // Mock
-          klines15m: k1h.data.slice(-15), // Mock
-          klines1h: k1h.data,
-          klines4h: k4h.data,
-          klines1d: k1d.data,
+          ticker: {
+            lastPrice: ticker.last,
+            change24h: ticker.percentage,
+            volume: ticker.quoteVolume
+          },
+          klines5m: k1h.slice(-5), // Mock
+          klines15m: k1h.slice(-15), // Mock
+          klines1h: k1h,
+          klines4h: k4h,
+          klines1d: k1d,
           derivatives: null
         };
 
-        const analysis = await analyzeAsset(symbol, analysisData, ticker.meta.source);
+        const analysis = await analyzeAsset(symbol, analysisData, 'binance');
         results.push(analysis);
       } catch (err) {
         logger.warn(`[SCAN] Falha em ${symbol}: ${err.message}`);

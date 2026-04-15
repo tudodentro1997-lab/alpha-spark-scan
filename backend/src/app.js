@@ -20,8 +20,6 @@ app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 app.set('trust proxy', 1);
 
 // --- ROUTES ---
-app.get('/api/health', (req, res) => res.json({ status: "ok" }));
-app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
 
 // --- ERROR HANDLING ---

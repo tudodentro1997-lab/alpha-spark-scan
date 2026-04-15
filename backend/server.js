@@ -1,7 +1,7 @@
 import http from 'http';
 import app from './src/app.js';
 import { connectDB } from './src/config/db.js';
-import { exchangeService } from './src/services/exchange/index.js';
+import { exchange } from './src/services/exchange.js';
 import { webSocketService } from './src/services/websocket/index.js';
 import { config } from './src/config/env.js';
 import logger from './src/utils/logger.js';
@@ -12,7 +12,7 @@ const startServer = async () => {
     await connectDB();
 
     // 2. Initialize Services
-    await exchangeService.initialize();
+    await exchange.initExchange();
 
     // 3. Setup HTTP & WebSocket
     const server = http.createServer(app);

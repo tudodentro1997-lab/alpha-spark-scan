@@ -193,6 +193,7 @@ export const mockSentiment: MarketSentiment = {
 };
 
 export function formatCurrency(value: number): string {
+  if (typeof value !== 'number' || isNaN(value)) return "$0.00";
   if (value >= 1_000_000_000_000) return `$${(value / 1_000_000_000_000).toFixed(2)}T`;
   if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
   if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
@@ -201,6 +202,7 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatCompact(value: number): string {
+  if (typeof value !== 'number' || isNaN(value)) return "0";
   if (value >= 1_000_000_000_000) return `${(value / 1_000_000_000_000).toFixed(1)}T`;
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;

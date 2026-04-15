@@ -92,7 +92,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="bg-slate-900/80 px-3 py-1.5 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Terminal size={12} className="text-slate-500" />
-                      <span className="text-[10px] font-mono text-slate-400">ENGINE_LOG_STREAM</span>
+                      
                     </div>
                     <div className="flex gap-1">
                       <div className="w-2 h-2 rounded-full bg-red-500/50" />
@@ -129,16 +129,6 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
               </div>
 
               <div className="flex justify-between items-center bg-slate-900/30 p-3 rounded-xl border border-slate-800/50">
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-1.5">
-                    <Search size={12} className="text-muted-foreground" />
-                    <span className="text-[10px] text-muted-foreground">SCAN_API: ACTIVE</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <BarChart3 size={12} className="text-muted-foreground" />
-                    <span className="text-[10px] text-muted-foreground">ENGINE: L4_ADAPTIVE</span>
-                  </div>
-                </div>
                 {progress === 100 && (
                   <button 
                     onClick={onClose}

@@ -5,6 +5,7 @@ import { exchange } from './src/services/exchange.js';
 import { webSocketService } from './src/services/websocket/index.js';
 import { config } from './src/config/env.js';
 import logger from './src/utils/logger.js';
+import { runStreamingScan } from './src/services/analysis/scanningService.js';
 
 const startServer = async () => {
   try {
@@ -17,6 +18,9 @@ const startServer = async () => {
     // 3. Setup HTTP & WebSocket
     const server = http.createServer(app);
     webSocketService.initialize(server);
+    
+    // Conectar Motor de Varredura ao WebSocket
+    webSocketService.setOnScanRequested(runStreamingScan);
 
     // 4. Start Listening
     server.listen(config.port, () => {

@@ -114,7 +114,11 @@ const Index = () => {
     setIsScanModalOpen(true);
     setIsScanning(true);
 
-    sendWS({ action: 'START_SCAN', options: { market: marketType } });
+    // 1. Assinar canal de telemetria
+    sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
+    
+    // 2. Iniciar varredura
+    sendWS({ type: 'START_SCAN', data: { options: { market: marketType } } });
   }, [isLive, marketType, sendWS]);
 
 

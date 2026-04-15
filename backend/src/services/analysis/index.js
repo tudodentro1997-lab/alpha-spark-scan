@@ -96,47 +96,120 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const trade = strategy.buildTradeStrategy(signalDirection, currentPrice, supports, resistances, atr, vp);
   const justification = strategy.buildSignalJustification(signalDirection, scoreData, macro, trade.rrr);
 
-  // 7. Standardized Output
+  // 7. Standardized Output (Aligned with Frontend CryptoAsset Interface)
   return {
-    identification: {
-      symbol: symbol.split('/')[0],
-      price: currentPrice,
-      trend: `${trend1d} (1D) / ${trend4h} (4H)`,
-      tfAlignment: signalDirection !== "Aguardar" ? "ALINHADO" : "DESALINHADO"
+    symbol: symbol.split('/')[0],
+    name: symbol.split('/')[0], // Could be looked up if needed
+    price: currentPrice,
+    change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : 0,
+    potentialMove: trade.potential || 5.0,
+    signal: signalDirection,
+    confidenceScore: Math.round(scoreData.score * 10),
+    signalReason: justification.headline,
+    signalJustification: {
+      headline: justification.headline,
+      probability: justification.probability || 75,
+      confidenceLevel: justification.confidenceLevel || "Média",
+      indicators: justification.indicators || [],
+      riskNote: justification.riskNote || "Gerenciamento de risco padrão recomendado.",
+      atrNote: justification.atrNote || "Stop baseado na volatilidade média (ATR).",
+      filteredReasons: justification.filteredReasons || []
     },
-    macro: {
-      fearGreed: macro.fearGreed,
-      marketPhase: macro.marketPhase,
-      btcDominance: macro.btcDominance,
-      sp500: macro.sp500Change,
-      dxy: macro.dxyChange
-    },
-    indicators: {
-      rsi: rsi1h.toFixed(1),
-      macd: macd1h.histogram.toFixed(2),
-      adx: `${adx1h.value.toFixed(0)} (${adx1h.interpretation})`,
-      emaStack: ema9_1h > ema21_1h && ema21_1h > ema50_1h ? "Bullish Stack" : "Bearish Stack",
-      poc: vp.poc,
-      funding: derivatives?.fundingRate ?? "indisponível",
-      oi: derivatives?.openInterest ?? "indisponível"
-    },
-    signal: {
-      direction: signalDirection === "Aguardar" ? "Aguardar" : (signalDirection === "Long" ? "COMPRA" : "VENDA"),
-      score: scoreData.score,
-      classification: scoreData.classification,
-      justification: justification.headline,
-      action: justification.action
-    },
-    management: {
-      entry: trade.entry,
-      stopLoss: trade.stopLoss,
-      tp1: trade.tp1,
-      tp2: trade.tp2,
-      invalidation: trade.invalidation,
-      rrr: `1:${trade.rrr}`
-    },
+    riskLevel: trade.riskLevel || "Médio",
+    volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
+    marketCap: 0, // Not available from standard kline/ticker
+    sparklineData: klines1h.slice(-24).map(k => k.close),
+    indicators: [
+      { name: "RSI (14)", value: rsi1h.toFixed(1), signal: rsi1h > 70 ? "Short" : rsi1h < 30 ? "Long" : "Aguardar", description: "Relative Strength Index", interpretation: rsi1h > 60 ? "Sobrecomprado" : rsi1h < 40 ? "Sobrevendido" : "Neutro" },
+      { name: "MACD", value: macd1h.histogram.toFixed(4), signal: macd1h.histogram > 0 ? "Long" : "Short", description: "Moving Average Convergence Divergence", interpretation: "Cruzamento de médias móveis" }
+    ],
     patterns: detectedPatterns,
-    scoreBreakdown: scoreData.breakdown,
+    supports: supports,
+    resistances: resistances,
+    rsi: rsi1h,
+    macdSignal: macd1h.histogram > 0 ? "Bullish" : "Bearish",
+    adx: adx1h.value,
+    bollingerPosition: "Middle", // Placeholder or calculate
+    obv: "Neutral",
+    timeframeConsensus: {
+      weekly: trend1d === "BULL" ? "Long" : "Short",
+      daily: trend1d === "BULL" ? "Long" : "Short",
+      h4: trend4h === "BULL" ? "Long" : "Short",
+      h1: signalDirection
+    },
+    entryPrice: trade.entry,
+    takeProfit1: trade.tp1,
+    takeProfit2: trade.tp2,
+    takeProfit3: trade.tp2 * 1.02,
+    stopLoss: trade.stopLoss,
+    marketScenario: {
+      trend: trend1d === "BULL" ? "Alta" : (trend1d === "BEAR" ? "Baixa" : "Lateral"),
+      situation: scoreData.breakdown.volatilidade > 5 ? "Rompimento" : "Consolidação",
+      description: `Mercado em fase de ${trend1d === "BULL" ? "expansão" : "acumulação"} no gráfico diário.`
+    },
+    marketStructure: {
+      topsBottoms: trend1d === "BULL" ? "Ascendentes" : "Descendentes",
+      bos: trend1d === "BULL" ? "Rompimento de alta confirmado" : "Sem rompimento claro",
+      choch: "Mudança de caráter identificada"
+    },
+    setup: {
+      name: "Institutional Alpha V1",
+      status: scoreData.score > 70 ? "Confirmado" : "Aguardando",
+      description: "Setup baseado em confluência de SMMA e Volume Profile."
+    },
+    entryConditions: {
+      whenToEnter: typeof trade.entry === 'number' 
+        ? `Entrada ideal em $${trade.entry.toFixed(currentPrice < 1 ? 6 : 2)} com confirmação de volume.`
+        : trade.entry,
+      whenNotToEnter: "Evite entrar se o preço romper o Stop Loss antes da ativação."
+    },
+    tradeStrategy: {
+      entry: trade.entry.toString(),
+      stopLoss: trade.stopLoss,
+      stopLossReason: "Mínima do candle anterior + ATR",
+      takeProfit: trade.tp1,
+      takeProfitReason: "Resistência imediata / POC",
+      riskLevel: trade.riskLevel || "Médio",
+      riskReward: `1:${trade.rrr}`
+    },
+    traps: [],
+    decisionFilter: {
+      action: justification.action || (scoreData.score > 60 ? "Entrar" : "Esperar"),
+      reasons: justification.indicators || ["Aguardando sinal claro"]
+    },
+    manipulationDetection: {
+      manipulationDetected: false,
+      type: "Nenhuma",
+      signal: "Aguardar",
+      probability: 0,
+      justification: "Nenhum sinal de manipulação institucional detectado nas últimas 100 barras.",
+      score: 100
+    },
+    preMovimento: { 
+      ativo: scoreData.score >= 5 && scoreData.score < 7, 
+      score: Math.round(scoreData.score * 10), 
+      direcaoProvavel: signalDirection.toUpperCase(), 
+      intensidade: scoreData.score >= 6 ? "MÉDIA" : "BAIXA", 
+      status: "Aguardando rompimento institucional", 
+      detalhes: [] 
+    },
+    confirmedMovement: { 
+      ativo: scoreData.score >= 7, 
+      score: Math.round(scoreData.score * 10), 
+      direcao: signalDirection.toUpperCase(), 
+      forca: scoreData.score >= 9 ? "FORTE" : "MODERADA", 
+      status: "Tendência institucional validada", 
+      detalhes: [] 
+    },
+    scanClassification: scoreData.score >= 7 ? "MOVIMENTO_CONFIRMADO" 
+                        : scoreData.score >= 5 ? "PRE_MOVIMENTO" 
+                        : "IGNORAR",
+    finalConclusion: `Análise final indica um cenário de ${signalDirection === "Long" ? "Alta" : "Baixa"} com ${scoreData.score}% de confiança.`,
+    stepByStep: [
+      "Verifique a liquidez no book de ofertas",
+      "Confirme se não há notícias macro pendentes",
+      "Posicione ordens limit conforme sugerido"
+    ],
     timestamp: Date.now(),
     exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`
   };

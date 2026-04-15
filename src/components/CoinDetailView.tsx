@@ -19,9 +19,9 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision"]));
 
   // Derive the trading symbol (append USDT if needed)
-  const chartSymbol = asset.symbol.endsWith("USDT")
+  const chartSymbol = asset?.symbol?.endsWith("USDT")
     ? asset.symbol
-    : asset.symbol + "USDT";
+    : (asset?.symbol ? asset.symbol + "USDT" : "BTCUSDT");
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {
@@ -31,9 +31,9 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
     });
   };
 
-  const signalEmoji = asset.signal === "Long" ? "🟢" : asset.signal === "Short" ? "🔴" : "🟡";
-  const actionEmoji = asset.decisionFilter.action === "Entrar" ? "✅" : asset.decisionFilter.action === "Esperar" ? "⏳" : "🚫";
-  const actionColor = asset.decisionFilter.action === "Entrar" ? "text-success" : asset.decisionFilter.action === "Esperar" ? "text-warning" : "text-destructive";
+  const signalEmoji = asset?.signal === "Long" ? "🟢" : asset?.signal === "Short" ? "🔴" : "🟡";
+  const actionEmoji = asset?.decisionFilter?.action === "Entrar" ? "✅" : asset?.decisionFilter?.action === "Esperar" ? "⏳" : "🚫";
+  const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
 
   return (
     <div className="space-y-4">
@@ -81,13 +81,13 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
             <div className="flex flex-wrap items-center gap-3 mb-4">
               <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-secondary/50">
                 <span className="text-2xl">{signalEmoji}</span>
-                <span className="text-xl font-bold text-foreground">{asset.signal.toUpperCase()}</span>
+                <span className="text-xl font-bold text-foreground">{(asset?.signal || "Aguardar").toUpperCase()}</span>
               </div>
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary/10">
                 <Zap size={16} className="text-primary" />
-                <span className="text-sm font-semibold text-foreground">Score: {asset.confidenceScore}/100</span>
+                <span className="text-sm font-semibold text-foreground">Score: {asset?.confidenceScore || 0}/100</span>
               </div>
-              <RiskIndicator level={asset.riskLevel} />
+              <RiskIndicator level={asset?.riskLevel || "Médio"} />
             </div>
 
             <div className={`flex items-center gap-2 text-sm ${asset.change24h >= 0 ? "text-success" : "text-destructive"}`}>

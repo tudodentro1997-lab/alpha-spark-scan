@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authApi } from '@/lib/auth-api';
+import { auth } from '@/lib/firebase';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,22 +39,31 @@ const Login = () => {
         e.preventDefault();
         if (isLoading) return;
         setIsLoading(true);
-        const apiBase = getApiBaseUrl();
 
         try {
-            const res = await authApi.login(email, password);
-            if (res.requireOTP) {
-                setStep('otp');
-                setResendTimer(60);
-                toast({ title: "Código Enviado!", description: "Verifique seu e-mail." });
-            } else if (res.error) {
-                toast({ variant: "destructive", title: "Erro no Login", description: res.error });
-            }
+            const userCredential = await signInWithEmailAndPassword(auth, email, password);
+            const firebaseUser = userCredential.user;
+            
+            // O Contexto de Autenticação deve atualizar automaticamente através do onAuthStateChanged
+            // Mas forçamos aqui para garantir navegação imediata
+            setUser({
+                uid: firebaseUser.uid,
+                email: firebaseUser.email,
+                name: firebaseUser.displayName || email.split('@')[0]
+            });
+
+            toast({ title: "Bem-vindo!", description: "Login realizado com sucesso." });
+            navigate('/');
         } catch (err: any) {
+            console.error('[AUTH] Login Error:', err);
+            let message = "Falha ao entrar. Verifique suas credenciais.";
+            if (err.code === 'auth/user-not-found') message = "Usuário não encontrado.";
+            if (err.code === 'auth/wrong-password') message = "Senha incorreta.";
+            
             toast({ 
                 variant: "destructive", 
-                title: "Falha na conexão", 
-                description: `O servidor não pôde ser alcançado. Erro: ${err.message || 'Desconhecido'}.` 
+                title: "Erro no Login", 
+                description: message 
             });
         } finally {
             setIsLoading(false);
@@ -73,16 +83,26 @@ const Login = () => {
 
         setIsLoading(true);
         try {
-            const res = await authApi.register(name, email, password);
-            if (res.success) {
-                setStep('otp');
-                setResendTimer(60);
-                toast({ title: "Conta Criada!", description: "Insira o código enviado ao seu e-mail." });
-            } else {
-                toast({ variant: "destructive", title: "Erro", description: res.error || "Falha ao registrar." });
-            }
-        } catch (err) {
-            toast({ variant: "destructive", title: "Erro de Conexão", description: "Não foi possível falar com o servidor." });
+            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+            const firebaseUser = userCredential.user;
+
+            // Atualizar o nome no perfil do Firebase
+            await updateProfile(firebaseUser, { displayName: name });
+
+            setUser({
+                uid: firebaseUser.uid,
+                email: firebaseUser.email,
+                name: name
+            });
+
+            toast({ title: "Conta Criada!", description: "Bem-vindo ao Alpha Spark!" });
+            navigate('/');
+        } catch (err: any) {
+            console.error('[AUTH] Register Error:', err);
+            let message = "Falha ao criar conta.";
+            if (err.code === 'auth/email-already-in-use') message = "Este e-mail já está em uso.";
+            
+            toast({ variant: "destructive", title: "Erro no Cadastro", description: message });
         } finally {
             setIsLoading(false);
         }

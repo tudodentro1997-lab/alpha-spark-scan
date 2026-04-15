@@ -180,7 +180,8 @@ function getChipColor(type: string, value: string): string {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function AIBrain({ asset: assetProp }: AIBrainProps) {
+export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
+  ({ asset: assetProp }, ref) => {
   const asset = assetProp ?? DEFAULT_ASSET;
   const isDefaultMode = !assetProp; // true quando nenhuma moeda foi pesquisada
   const [isOpen, setIsOpen] = useState(false);
@@ -413,15 +414,18 @@ export function AIBrain({ asset: assetProp }: AIBrainProps) {
       )}
 
       {/* Main Panel */}
-      <div style={{
-        position: "fixed", top: 0, right: 0, height: "100%",
-        width: "100%", maxWidth: "440px",
-        background: BG, borderLeft: `1px solid ${BORDER}`,
-        zIndex: 50, display: "flex", flexDirection: "column",
-        transform: isOpen ? "translateX(0)" : "translateX(100%)",
-        transition: "transform 0.3s ease",
-        boxShadow: isOpen ? "-8px 0 40px rgba(0,0,0,0.5)" : "none",
-      }}>
+      <div 
+        ref={ref}
+        style={{
+          position: "fixed", top: 0, right: 0, height: "100%",
+          width: "100%", maxWidth: "440px",
+          background: BG, borderLeft: `1px solid ${BORDER}`,
+          zIndex: 50, display: "flex", flexDirection: "column",
+          transform: isOpen ? "translateX(0)" : "translateX(100%)",
+          transition: "transform 0.3s ease",
+          boxShadow: isOpen ? "-8px 0 40px rgba(0,0,0,0.5)" : "none",
+        }}
+      >
 
         {/* Header */}
         <div style={{ padding: "16px", borderBottom: `1px solid ${BORDER}`, background: "#161b22", display: "flex", alignItems: "center", gap: "12px", flexShrink: 0 }}>
@@ -972,5 +976,8 @@ export function AIBrain({ asset: assetProp }: AIBrainProps) {
         @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
       `}</style>
     </>
-  );
-}
+    );
+  }
+);
+
+AIBrain.displayName = "AIBrain";

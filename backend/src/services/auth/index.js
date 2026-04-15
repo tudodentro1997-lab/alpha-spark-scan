@@ -51,6 +51,18 @@ class AuthService {
     return { requireOTP: true };
   }
 
+  async sendOTP(email) {
+    const user = await User.findOne({ email });
+    if (!user) throw new Error('Usuário não encontrado.');
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    user.otpCode = otpCode;
+    user.otpExpires = new Date(Date.now() + 5 * 60 * 1000);
+    await user.save();
+
+    await this.sendOTPEmail(email, otpCode);
+  }
+
   async verifyOTP(email, code) {
     const user = await User.findOne({ email });
     if (!user || user.otpCode !== code || user.otpExpires < new Date()) {
@@ -76,14 +88,32 @@ class AuthService {
   }
 
   async sendOTPEmail(email, code) {
-    logger.info(`[AUTH] Enviando OTP para ${email}`);
+    logger.info(`[AUTH] Iniciando envio de e-mail para ${email}`);
     const mailOptions = {
       from: `"Alpha Spark" <${config.email.user}>`,
       to: email,
       subject: 'Código de Acesso Alpha Spark',
-      html: `<h2>Código: ${code}</h2><p>Válido por 5 minutos.</p>`
+      html: `
+        <div style="font-family: sans-serif; padding: 20px; background-color: #0d1117; color: white; border-radius: 10px;">
+          <h2 style="color: #4CAF50;">Alpha Spark Scan</h2>
+          <p>Seu código de acesso é:</p>
+          <h1 style="letter-spacing: 5px; font-size: 32px; background: #161b22; padding: 10px; display: inline-block; border-radius: 5px;">${code}</h1>
+          <p style="color: #8b949e; font-size: 12px; margin-top: 20px;">Válido por 5 minutos. Se você não solicitou este código, ignore este e-mail.</p>
+        </div>
+      `
     };
-    return transporter.sendMail(mailOptions);
+
+    try {
+      // Timeout de 8 segundos para não travar o processo
+      await Promise.race([
+        transporter.sendMail(mailOptions),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Tempo esgotado ao conectar com servidor de e-mail.')), 8000))
+      ]);
+      logger.info(`[AUTH] E-mail enviado com sucesso para ${email}`);
+    } catch (error) {
+      logger.error(`[AUTH] Erro ao enviar e-mail para ${email}: ${error.message}`);
+      throw new Error(`Falha no serviço de e-mail: ${error.message}. Verifique as configurações do servidor.`);
+    }
   }
 }
 

@@ -43,7 +43,6 @@ const Login = () => {
         try {
             const res = await authApi.login(email, password);
             if (res.requireOTP) {
-                await authApi.sendOTP(email);
                 setStep('otp');
                 setResendTimer(60);
                 toast({ title: "Código Enviado!", description: "Verifique seu e-mail." });

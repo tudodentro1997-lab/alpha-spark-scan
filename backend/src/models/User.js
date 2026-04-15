@@ -1,17 +1,17 @@
 import mongoose from 'mongoose';
 
 const userSchema = new mongoose.Schema({
+  uid: { type: String, required: true, unique: true, index: true }, // Firebase UID
   email: { type: String, required: true, unique: true, index: true },
-  password: { type: String },
   name: { type: String },
   photo: { type: String },
-  isVerified: { type: Boolean, default: false },
-  otpCode: { type: String },
-  otpExpires: { type: Date },
-  refreshToken: { type: String },
-  googleId: { type: String },
+  isVerified: { type: Boolean, default: true }, // Verificação controlada pelo Firebase
   createdAt: { type: Date, default: Date.now },
-  lastLogin: { type: Date }
+  lastLogin: { type: Date },
+  settings: {
+    theme: { type: String, default: 'dark' },
+    notifications: { type: Boolean, default: true }
+  }
 });
 
 export const User = mongoose.model('User', userSchema);

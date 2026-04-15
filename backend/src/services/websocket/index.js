@@ -20,7 +20,7 @@ class WebSocketService {
       logger.info(`🔌 [WS] Cliente conectado: ${ip} (ID: ${id})`);
 
       ws.send(JSON.stringify({ 
-        type: 'WELCOME', 
+        type: 'CONNECTED', 
         data: { id, message: 'Conectado ao Alpha Professional Hub' } 
       }));
 

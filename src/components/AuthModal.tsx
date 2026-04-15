@@ -304,15 +304,7 @@ function SocialSection({ onSuccess }: { onSuccess: (user: PublicUser) => void })
           <span style={{ fontSize: "11px", color: ERROR }}>{socialError}</span>
         </div>
       )}
-      {!hasSocial ? (
-        <div style={{ padding: "10px 14px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "12px" }}>
-          <p style={{ margin: "0 0 4px", fontSize: "11px", fontWeight: 700, color: GOLD }}>⚙ Login social não configurado</p>
-          <p style={{ margin: 0, fontSize: "10px", color: MUTED, lineHeight: 1.5 }}>
-            Para ativar Google/Facebook, crie um arquivo <code style={{ color: GOLD }}>.env.local</code> com os Client IDs.
-            Veja o arquivo <code style={{ color: GOLD }}>.env.example</code> no projeto.
-          </p>
-        </div>
-      ) : (
+      {hasSocial && (
         <div style={{ display: "flex", gap: "10px", marginBottom: "4px" }}>
           <GoogleLoginBtn onSuccess={onSuccess} onError={setSocialError} />
           <FacebookLoginBtn onSuccess={onSuccess} onError={setSocialError} />

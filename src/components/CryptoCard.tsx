@@ -1,27 +1,29 @@
+import React from 'react';
 import { type CryptoAsset, formatCurrency } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { Sparkline } from "./Sparkline";
 import { RiskIndicator } from "./RiskIndicator";
 import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle } from "lucide-react";
 
-interface CryptoCardProps {
+interface CryptoCardProps extends React.HTMLAttributes<HTMLDivElement> {
   asset: CryptoAsset;
-  onClick?: () => void;
 }
 
-export function CryptoCard({ asset, onClick }: CryptoCardProps) {
+export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
+  ({ asset, onClick, className, ...props }, ref) => {
   const isPositive = asset.change24h >= 0;
   const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
   const movementScore = isConfirmed ? asset.confirmedMovement.score : asset.preMovimento.score;
   const movementDir = isConfirmed ? asset.confirmedMovement.direcao : asset.preMovimento.direcaoProvavel;
 
-  return (
     <div
+      ref={ref}
       onClick={onClick}
       className={`glass-card-hover p-5 cursor-pointer group relative overflow-hidden ${
         isConfirmed ? "ring-1 ring-success/40" : isPre ? "ring-1 ring-warning/30" : ""
-      }`}
+      } ${className || ""}`}
+      {...props}
     >
       {/* Classification badge */}
       <div className="flex items-center gap-1.5 mb-3">
@@ -87,3 +89,6 @@ export function CryptoCard({ asset, onClick }: CryptoCardProps) {
     </div>
   );
 }
+);
+
+CryptoCard.displayName = "CryptoCard";

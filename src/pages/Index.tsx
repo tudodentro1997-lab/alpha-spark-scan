@@ -198,6 +198,13 @@ const Index = () => {
                 >
                   <Activity size={14} />
                 </button>
+                <button
+                  onClick={() => logout()}
+                  title={t("logout")}
+                  className="p-1.5 rounded-md hover:bg-secondary/50 transition-colors text-muted-foreground hover:text-foreground"
+                >
+                  <LogOut size={14} />
+                </button>
           </div>
         </div>
       </header>

@@ -53,7 +53,13 @@ export function calcADX(klines, period = 14) {
   const nDI = (nDM / period / atr) * 100;
   const sum = pDI + nDI;
   if (sum === 0) return 20;
-  return Math.abs(pDI - nDI) / sum * 100;
+  const adx = Math.abs(pDI - nDI) / sum * 100;
+  
+  let interpretation = "Lateral";
+  if (adx > 40) interpretation = "Tendência forte";
+  else if (adx > 20) interpretation = "Tendência";
+  
+  return { value: adx, interpretation };
 }
 
 export function calcATR(klines, period = 14) {
@@ -144,4 +150,93 @@ export function calcSupertrend(klines, period = 10, multiplier = 3) {
   if (last.close > upperBand) return { value: lowerBand, direction: "Alta — Supertrend abaixo do preço" };
   if (last.close < lowerBand) return { value: upperBand, direction: "Baixa — Supertrend acima do preço" };
   return { value: last.close > hl2 ? lowerBand : upperBand, direction: last.close > hl2 ? "Alta" : "Baixa" };
+}
+
+export function calcStochastic(klines, periodK = 14, periodD = 3) {
+  if (klines.length < periodK + periodD) return { k: 50, d: 50 };
+  
+  const resultsK = [];
+  for (let i = klines.length - periodD; i < klines.length; i++) {
+    const slice = klines.slice(i - periodK + 1, i + 1);
+    const low = Math.min(...slice.map(k => k.low));
+    const high = Math.max(...slice.map(k => k.high));
+    const currentClose = klines[i].close;
+    const k = high === low ? 50 : ((currentClose - low) / (high - low)) * 100;
+    resultsK.push(k);
+  }
+  
+  const lastK = resultsK[resultsK.length - 1];
+  const lastD = resultsK.reduce((a, b) => a + b, 0) / resultsK.length;
+  
+  return { k: lastK, d: lastD };
+}
+
+/**
+ * ⚠️ Approximation based on OHLCV — not true volume profile
+ */
+export function calcVolumeProfileLite(klines, bins = 20) {
+  if (!klines || klines.length === 0) return null;
+  
+  const prices = klines.flatMap(k => [k.high, k.low, k.close]);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const range = max - min;
+  const binSize = range / bins;
+  
+  const profile = Array(bins).fill(0).map((_, i) => ({
+    price: min + (i * binSize),
+    volume: 0
+  }));
+  
+  for (const k of klines) {
+    const kRange = k.high - k.low || 1e-10;
+    const volPerUnit = k.volume / kRange;
+    
+    for (let i = 0; i < bins; i++) {
+      const bMin = profile[i].price;
+      const bMax = bMin + binSize;
+      
+      // Calculate overlap between candle range and bin range
+      const overlap = Math.max(0, Math.min(k.high, bMax) - Math.max(k.low, bMin));
+      profile[i].volume += overlap * volPerUnit;
+    }
+  }
+  
+  // Find POC
+  let pocIndex = 0;
+  let maxVol = 0;
+  for (let i = 0; i < bins; i++) {
+    if (profile[i].volume > maxVol) {
+      maxVol = profile[i].volume;
+      pocIndex = i;
+    }
+  }
+  
+  const totalVol = profile.reduce((s, b) => s + b.volume, 0);
+  const valueAreaLimit = totalVol * 0.7;
+  let currentVol = profile[pocIndex].volume;
+  let up = pocIndex;
+  let down = pocIndex;
+  
+  while (currentVol < valueAreaLimit && (up < bins - 1 || down > 0)) {
+    const vUp = up < bins - 1 ? profile[up + 1].volume : 0;
+    const vDown = down > 0 ? profile[down - 1].volume : 0;
+    
+    if (vUp >= vDown && up < bins - 1) {
+      up++;
+      currentVol += vUp;
+    } else if (down > 0) {
+      down--;
+      currentVol += vDown;
+    } else {
+      break;
+    }
+  }
+  
+  return {
+    poc: profile[pocIndex].price,
+    vah: profile[up].price + binSize,
+    val: profile[down].price,
+    profile
+  };
 }

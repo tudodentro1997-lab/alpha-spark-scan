@@ -1,136 +1,168 @@
 /**
- * Trade Strategy, Signal Justification and Decision Filtering
+ * Professional Institutional Trade Strategy & Scoring Engine
  */
 
 const fp = (price) => price >= 1 ? `$${price.toFixed(2)}` : `$${price.toFixed(6)}`;
 
-export function calcWeightedConfluence(
-  klines, closes, rsi, macd, adx, atr, currentPrice, emaShortAboveLong, ema50, obvTrend, supports, resistances, vwapValue, ema14
-) {
-  const filteredReasons = [];
-  const confirmedIndicators = [];
+/**
+ * Main Scoring Engine (0-10)
+ */
+export function calculateInstitutionalScore(data) {
+  const {
+    klines,
+    indicators, // { rsi, macd, stoch, adx, ema9, ema21, ema50, ema200, vwap, vp, atr }
+    derivatives, // { fundingRate, openInterest, isAvailable }
+    structure, // { supports, resistances, candleQuality, patterns }
+    signalDirection // "Long" | "Short" | "Aguardar"
+  } = data;
 
-  const ema14Last = ema14[ema14.length - 1];
-  const ema50Last = ema50[ema50.length - 1];
-  const emaSpread = Math.abs(ema14Last - ema50Last) / currentPrice * 100;
-  const isLateral = emaSpread < 0.5 && rsi >= 45 && rsi <= 55;
+  const scores = {
+    tendency: 0,
+    momentum: 0,
+    volume: 0,
+    derivatives: 0,
+    structure: 0
+  };
 
-  if (isLateral) filteredReasons.push("Mercado em lateralização — EMAs convergindo e RSI neutro.");
+  const weights = {
+    tendency: 2,
+    momentum: 2,
+    volume: 2,
+    derivatives: derivatives.isAvailable ? 2 : 0,
+    structure: 2
+  };
 
-  const isTrendUp = !isLateral && emaShortAboveLong && currentPrice > ema50Last && currentPrice > vwapValue;
-  const isTrendDown = !isLateral && !emaShortAboveLong && currentPrice < ema50Last && currentPrice < vwapValue;
-  
-  if (isTrendUp) confirmedIndicators.push("Tendência de alta clara");
-  if (isTrendDown) confirmedIndicators.push("Tendência de baixa clara");
+  const maxPossible = Object.values(weights).reduce((a, b) => a + b, 0);
 
-  const avgVol10 = klines.slice(-10).reduce((s, k) => s + k.volume, 0) / 10;
+  // 1. Tendency (Max 2)
+  if (signalDirection === "Long") {
+    if (indicators.ema9 > indicators.ema21 && indicators.ema21 > indicators.ema50) scores.tendency += 1;
+    if (indicators.price > indicators.ema200) scores.tendency += 1;
+  } else if (signalDirection === "Short") {
+    if (indicators.ema9 < indicators.ema21 && indicators.ema21 < indicators.ema50) scores.tendency += 1;
+    if (indicators.price < indicators.ema200) scores.tendency += 1;
+  }
+
+  // 2. Momentum (Max 2)
+  if (signalDirection === "Long") {
+    if (indicators.rsi > 50 && indicators.rsi < 70) scores.momentum += 1;
+    if (indicators.macdHistogram > 0 && indicators.stochK > indicators.stochD) scores.momentum += 1;
+  } else if (signalDirection === "Short") {
+    if (indicators.rsi < 50 && indicators.rsi > 30) scores.momentum += 1;
+    if (indicators.macdHistogram < 0 && indicators.stochK < indicators.stochD) scores.momentum += 1;
+  }
+
+  // 3. Volume (Max 2)
   const lastVol = klines[klines.length - 1].volume;
-  const isVolUp = obvTrend === "Crescente" && lastVol > avgVol10;
-  const isVolDown = obvTrend === "Decrescente" && lastVol > avgVol10;
-  
-  if (isVolUp) confirmedIndicators.push("Volume crescente");
-  if (isVolDown) confirmedIndicators.push("Volume decrescente");
+  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  if (lastVol > avgVol) scores.volume += 1;
+  if (signalDirection === "Long" && indicators.price > indicators.vp.poc) scores.volume += 1;
+  if (signalDirection === "Short" && indicators.price < indicators.vp.poc) scores.volume += 1;
 
-  let longConfluences = 0;
-  let shortConfluences = 0;
-  if (isTrendUp) longConfluences++;
-  if (isTrendDown) shortConfluences++;
-  if (isVolUp) longConfluences++;
-  if (isVolDown) shortConfluences++;
-  if (macd.histogram > 0 && isTrendUp) longConfluences++;
-  if (macd.histogram < 0 && isTrendDown) shortConfluences++;
+  // 4. Derivatives (Max 2) - Dynamic
+  if (derivatives.isAvailable) {
+    const fr = derivatives.fundingRate;
+    if (signalDirection === "Long") {
+      if (fr < 0.01) scores.derivatives += 1; // Sane funding
+      if (fr < 0) scores.derivatives += 1;    // Squeeze potential
+    } else if (signalDirection === "Short") {
+      if (fr > -0.01) scores.derivatives += 1;
+      if (fr > 0.01) scores.derivatives += 1;  // Long crowded
+    }
+  }
 
-  const lastCandle = klines[klines.length - 1];
-  const body = Math.abs(lastCandle.close - lastCandle.open) || 0.0001;
-  const candleRange = lastCandle.high - lastCandle.low || 0.0001;
-  const bodyRatio = body / candleRange;
-  const candleQuality = bodyRatio >= 0.6;
+  // 5. Structure (Max 2)
+  if (structure.candleQuality) scores.structure += 1;
+  if (structure.patterns.length > 0) scores.structure += 0.5;
+  if (signalDirection === "Long" && structure.distToSupport < structure.distToRes) scores.structure += 0.5;
+  if (signalDirection === "Short" && structure.distToRes < structure.distToSupport) scores.structure += 0.5;
 
-  let signalDirection = "Aguardar";
-  let confluenceScore = 0;
+  const totalRaw = scores.tendency + scores.momentum + scores.volume + scores.derivatives + scores.structure;
+  const finalScore = (totalRaw / maxPossible) * 10;
 
-  if (longConfluences >= 3) { signalDirection = "Long"; confluenceScore = 80; }
-  else if (shortConfluences >= 3) { signalDirection = "Short"; confluenceScore = 80; }
+  let classification = "Ignorar";
+  if (finalScore >= 9) classification = "Premium";
+  else if (finalScore >= 7) classification = "Operável";
+  else if (finalScore >= 5) classification = "Aguardar";
 
-  return { signalDirection, confluenceScore, longConfluences, shortConfluences, confirmedIndicators, filteredReasons, isTrendUp, isTrendDown, isVolUp, isVolDown, isLateral, candleQuality };
+  return {
+    score: parseFloat(finalScore.toFixed(1)),
+    classification,
+    breakdown: [
+      { name: "Tendência", pts: scores.tendency, max: 2 },
+      { name: "Momento", pts: scores.momentum, max: 2 },
+      { name: "Volume", pts: scores.volume, max: 2 },
+      { name: "Derivativos", pts: scores.derivatives, max: weights.derivatives },
+      { name: "Estrutura", pts: scores.structure, max: 2 },
+    ]
+  };
 }
 
-export function buildSignalJustification(signal, confluenceScore, longConfluences, shortConfluences, confirmedIndicators, filteredReasons, atr, currentPrice, stopLoss, takeProfit, riskLevel, conflictCount, penaltyFactor, isLateral, candleQuality) {
-  const activeCount = signal === "Long" ? longConfluences : signal === "Short" ? shortConfluences : 0;
-  const confidenceLevel = activeCount >= 4 ? "Alta" : activeCount === 3 ? "Média" : "Baixa";
-  const atrPct = ((atr / currentPrice) * 100).toFixed(2);
-  const riskDist = Math.abs(currentPrice - stopLoss);
-  const reward = Math.abs(takeProfit - currentPrice);
-  const rr = riskDist > 0 ? (reward / riskDist).toFixed(1) : "N/A";
+/**
+ * Strategy Builder with TP1, TP2 and Invalidation
+ */
+export function buildTradeStrategy(signal, currentPrice, supports, resistances, atr, vp) {
+  if (signal === "Aguardar") {
+    return { entry: "Sem entrada", stopLoss: 0, tp1: 0, tp2: 0, invalidation: 0, rrr: 0 };
+  }
 
-  let headline = "";
+  const atrFactor = 1.5;
+  let stopLoss, tp1, tp2, invalidation;
+
   if (signal === "Long") {
-    headline = `LONG: Confirmado por ${confirmedIndicators.join(", ")}. Probabilidade ${confluenceScore}%.`;
-  } else if (signal === "Short") {
-    headline = `SHORT: Confirmado por ${confirmedIndicators.join(", ")}. Probabilidade ${confluenceScore}%.`;
+    stopLoss = Math.min(supports[0] || currentPrice * 0.98, currentPrice - atr * atrFactor);
+    invalidation = stopLoss * 0.995;
+    const risk = currentPrice - stopLoss;
+    tp1 = currentPrice + risk * 2;
+    tp2 = currentPrice + risk * 3;
   } else {
-    headline = "AGUARDAR: Sem confluência sistêmica suficiente.";
+    stopLoss = Math.max(resistances[0] || currentPrice * 1.02, currentPrice + atr * atrFactor);
+    invalidation = stopLoss * 1.005;
+    const risk = stopLoss - currentPrice;
+    tp1 = currentPrice - risk * 2;
+    tp2 = currentPrice - risk * 3;
   }
 
-  const riskNote = signal !== "Aguardar" 
-    ? `✅ Confiança ${confidenceLevel}. Tamanho de posição recomendado: ${confidenceLevel === "Alta" ? "Normal" : "Reduzido"}.`
-    : `🚫 Aguardar sinal. Motivo: ${filteredReasons.join(" | ")}`;
+  const risk = Math.abs(currentPrice - stopLoss);
+  const reward = Math.abs(tp1 - currentPrice);
+  const rrr = risk > 0 ? reward / risk : 0;
 
-  const atrNote = `ATR: ${atrPct}%. Stop estrutural + ATR. R:R Estimado 1:${rr}.`;
-
-  return { headline, probability: Math.round(confluenceScore * penaltyFactor), confidenceLevel, indicators: confirmedIndicators, riskNote, atrNote, filteredReasons };
+  return {
+    entry: currentPrice,
+    stopLoss,
+    tp1,
+    tp2,
+    invalidation,
+    rrr: parseFloat(rrr.toFixed(2)),
+    targets: [
+      { label: "TP1 (1:2)", price: tp1 },
+      { label: "TP2 (1:3)", price: tp2 }
+    ]
+  };
 }
 
-export function buildTradeStrategy(signal, currentPrice, supports, resistances, atr, riskLevel, klines = []) {
-  const atrMultiplier = 1.8;
-  const minAtrStop = atr * 2.0;
-
-  if (signal === "Long") {
-    const sl = Math.min(supports[0] || currentPrice * 0.97, currentPrice - atr * atrMultiplier);
-    const stopLoss = (currentPrice - sl < minAtrStop) ? currentPrice - minAtrStop : sl;
-    const risco = currentPrice - stopLoss;
-    const tp2 = resistances[0] || currentPrice + risco * 2;
-    const rr = (tp2 - currentPrice) / risco;
-    
-    return { entry: `Entrada em ${fp(currentPrice)}`, stopLoss, stopLossReason: "Abaixo do suporte + ATR", takeProfit: tp2, takeProfitReason: "Próxima resistência c/ R:R 1:2", riskLevel, riskReward: `1:${rr.toFixed(1)}` };
+export function buildSignalJustification(signal, scoreData, macro, rrr) {
+  const { score, classification } = scoreData;
+  
+  if (score < 7) {
+    return {
+      headline: "AGUARDAR: Confluência insuficiente",
+      reason: `Score ${score}/10 (${classification}). Necessário no mínimo 7/10 para operação comercial.`,
+      action: "Stay Flat"
+    };
   }
 
-  if (signal === "Short") {
-    const sl = Math.max(resistances[0] || currentPrice * 1.03, currentPrice + atr * atrMultiplier);
-    const stopLoss = (sl - currentPrice < minAtrStop) ? currentPrice + minAtrStop : sl;
-    const risco = stopLoss - currentPrice;
-    const tp2 = supports[0] || currentPrice - risco * 2;
-    const rr = (currentPrice - tp2) / risco;
-    
-    return { entry: `Entrada em ${fp(currentPrice)}`, stopLoss, stopLossReason: "Acima da resistência + ATR", takeProfit: tp2, takeProfitReason: "Próximo suporte c/ R:R 1:2", riskLevel, riskReward: `1:${rr.toFixed(1)}` };
+  if (rrr < 2) {
+    return {
+      headline: "IGNORAR: Risco/Retorno Desfavorável",
+      reason: `RRR de 1:${rrr} abaixo do mínimo institucional de 1:2.`,
+      action: "Ignore"
+    };
   }
 
-  return { entry: "Sem entrada recomendada", stopLoss: 0, takeProfit: 0, riskLevel: "Neytral", riskReward: "N/A" };
-}
-
-export function buildEntryConditions(signal, setup, supports, resistances) {
-  if (signal === "Long") return { whenToEnter: `Rompimento acima de ${fp(resistances[0])}`, whenNotToEnter: "Sobrecompra ou falta de volume" };
-  if (signal === "Short") return { whenToEnter: `Rompimento abaixo de ${fp(supports[0])}`, whenNotToEnter: "Sobrevenda ou falta de volume" };
-  return { whenToEnter: "Aguardar rompimento", whenNotToEnter: "Mercado lateral" };
-}
-
-export function buildDecisionFilter(signal, adx, rsi, obvTrend, setup, traps) {
-  const reasons = [];
-  if (signal !== "Aguardar" && adx > 25 && setup.status === "Confirmado" && traps.length === 0) {
-    reasons.push("Confluência alta confirmada");
-    return { action: "Entrar", reasons };
-  }
-  return { action: "Esperar", reasons: ["Aguardando condições ideais"] };
-}
-
-export function calcConfidenceScore(signal, adx, rsi, obvTrend, setup, traps, patterns, macdHist, currentPrice, vwap) {
-  let score = 50;
-  if (adx > 25) score += 10;
-  if (setup.status === "Confirmado") score += 10;
-  score -= traps.length * 5;
-  return Math.max(10, Math.min(95, score));
-}
-
-export function generateChartAnalysis(rsi, macd, adx, bbPosition, obvTrend, emaShortAboveLong, vwapPosition, gmmaInterpretation, supertrendDir, signal) {
-  return `Análise de gráfico para sinal ${signal}. VWAP indica ${vwapPosition}. GMMA: ${gmmaInterpretation}. Supertrend: ${supertrendDir}. RSI: ${rsi.toFixed(1)}.`;
+  return {
+    headline: `${signal.toUpperCase()}: Oportunidade ${classification}`,
+    reason: `Score ${score}/10 com macro ${macro.marketPhase}. Alinhamento de TFs detectado.`,
+    action: signal === "Long" ? "Buy" : "Sell"
+  };
 }

@@ -1,4 +1,5 @@
 import { mockSentiment } from "./crypto-data";
+import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
   // URL OFICIAL DE PRODUÇÃO (Render)
@@ -149,10 +150,24 @@ export async function fetchMarketScan() {
  */
 export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot') {
   try {
-    const normalized = symbol.trim().toUpperCase().replace('/', '-').replace(' ', '');
-    const url = `${API_BASE_URL}/market/analyze/${normalized}?market=${marketType}`;
+    const user = auth.currentUser;
+    if (!user) {
+      console.warn("⚠️ Usuário não autenticado no Firebase.");
+      // Opcional: redirecionar para login ou jogar erro
+    }
+    
+    // Obter Token de ID atualizado
+    const token = user ? await user.getIdToken(true) : '';
+    
+    const normalized = symbol.trim().toUpperCase().replace(' ', '');
+    // URL alterada para query string conforme nova rota do backend
+    const url = `${API_BASE_URL}/market/analyze?symbol=${normalized}&market=${marketType}`;
+    
     const response = await fetch(url, {
-      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+      headers: { 
+        'Bypass-Tunnel-Reminder': 'true',
+        'Authorization': `Bearer ${token}`
+      }
     });
     return await handleResponse(response);
   } catch (error) {

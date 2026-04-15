@@ -26,17 +26,40 @@ class MacroService {
         axios.get('https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=1d&range=5d')
       ]);
 
-      const fearGreed = fngRes.status === 'fulfilled' ? parseInt(fngRes.value.data.data[0].value) : null;
-      const fngClassification = fngRes.status === 'fulfilled' ? fngRes.value.data.data[0].value_classification : 'Desconhecido';
+      const fearGreed = (fngRes.status === 'fulfilled' && fngRes.value.data?.data?.[0]) 
+        ? parseInt(fngRes.value.data.data[0].value) 
+        : null;
       
-      const btcDominance = globalRes.status === 'fulfilled' ? globalRes.value.data.data.market_cap_percentage.btc : null;
+      const fngClassification = (fngRes.status === 'fulfilled' && fngRes.value.data?.data?.[0]) 
+        ? fngRes.value.data.data[0].value_classification 
+        : 'Desconhecido';
+      
+      const btcDominance = (globalRes.status === 'fulfilled' && globalRes.value.data?.data?.market_cap_percentage) 
+        ? globalRes.value.data.data.market_cap_percentage.btc 
+        : null;
       
       const getChange = (res) => {
-        if (res.status !== 'fulfilled') return null;
-        const indicators = res.value.data.chart.result[0].indicators.quote[0].close;
-        const last = indicators[indicators.length - 1];
-        const prev = indicators[indicators.length - 2];
-        return ((last - prev) / prev) * 100;
+        if (res.status !== 'fulfilled' || !res.value.data?.chart?.result?.[0]) return null;
+        try {
+          const indicators = res.value.data.chart.result[0].indicators.quote[0].close;
+          if (!indicators || indicators.length < 2) return null;
+          const last = indicators[indicators.length - 1];
+          let prev = indicators[indicators.length - 2];
+          
+          // Se o último for null (comum em Yahoo Finance), tenta o penúltimo
+          let i = indicators.length - 1;
+          while (i >= 0 && (indicators[i] === null || indicators[i] === undefined)) i--;
+          const finalVal = indicators[i];
+          
+          let j = i - 1;
+          while (j >= 0 && (indicators[j] === null || indicators[j] === undefined)) j--;
+          const prevVal = indicators[j];
+          
+          if (finalVal === null || prevVal === null || !prevVal) return 0;
+          return ((finalVal - prevVal) / prevVal) * 100;
+        } catch (e) {
+          return null;
+        }
       };
 
       const sp500Change = getChange(sp500Res);
@@ -55,7 +78,7 @@ class MacroService {
       this.cache = { data, timestamp: now };
       return data;
     } catch (error) {
-      logger.error('❌ Erro ao buscar dados macro:', error.message);
+      logger.error(`❌ Erro crítico ao processar dados macro: ${error.message}`);
       return this.cache.data || this.getDefaultMacro();
     }
   }

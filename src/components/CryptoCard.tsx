@@ -14,8 +14,8 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const isPositive = asset.change24h >= 0;
   const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
-  const movementScore = isConfirmed ? asset.confirmedMovement.score : asset.preMovimento.score;
-  const movementDir = isConfirmed ? asset.confirmedMovement.direcao : asset.preMovimento.direcaoProvavel;
+  const movementScore = isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score;
+  const movementDir = isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel;
 
   return (
     <div

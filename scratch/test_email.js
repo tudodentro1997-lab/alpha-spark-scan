@@ -5,10 +5,13 @@ import path from 'path';
 
 dotenv.config({ path: path.resolve('backend/.env') });
 
+const emailUser = process.env.GMAIL_USER || '';
+const isHotmail = emailUser.includes('hotmail') || emailUser.includes('outlook') || emailUser.includes('live');
+
 const transporter = nodemailer.createTransport({
-  service: 'gmail',
+  service: isHotmail ? 'hotmail' : 'gmail',
   auth: {
-    user: process.env.GMAIL_USER,
+    user: emailUser,
     pass: process.env.GMAIL_PASS
   }
 });

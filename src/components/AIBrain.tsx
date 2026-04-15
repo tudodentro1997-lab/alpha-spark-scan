@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import type { CryptoAsset } from "@/lib/crypto-data";
 import type { NewsItem } from "@/lib/news-api";
 import { fetchAllNews } from "@/lib/news-api";

@@ -17,6 +17,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const movementScore = isConfirmed ? asset.confirmedMovement.score : asset.preMovimento.score;
   const movementDir = isConfirmed ? asset.confirmedMovement.direcao : asset.preMovimento.direcaoProvavel;
 
+  return (
     <div
       ref={ref}
       onClick={onClick}

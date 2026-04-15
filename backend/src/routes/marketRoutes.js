@@ -16,6 +16,9 @@ router.get('/health', (req, res) => {
 // Protected Analysis
 router.get('/analyze', authMiddleware, marketController.getAnalyze);
 
+// Market Overview
+router.get('/overview', apiLimiter, marketController.getOverview);
+
 // Market Score
 router.get('/score', apiLimiter, marketController.getScore);
 

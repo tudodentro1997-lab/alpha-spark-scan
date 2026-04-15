@@ -1,4 +1,4 @@
-import { mockSentiment } from "./crypto-data";
+import { mockSentiment, normalizeAsset } from "./crypto-data";
 import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
@@ -138,7 +138,8 @@ export async function fetchMarketScan() {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     clearTimeout(timeoutId);
-    return await handleResponse(response);
+    const data = await handleResponse(response);
+    return Array.isArray(data) ? data.map(normalizeAsset) : [];
   } catch (error) {
     console.error("⚠️ Erro ao realizar varredura no Hub:", error);
     return [];
@@ -151,16 +152,10 @@ export async function fetchMarketScan() {
 export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot') {
   try {
     const user = auth.currentUser;
-    if (!user) {
-      console.warn("⚠️ Usuário não autenticado no Firebase.");
-      // Opcional: redirecionar para login ou jogar erro
-    }
-    
-    // Obter Token de ID atualizado
+    // Sem token em desenvolvimento ou bypass local
     const token = user ? await user.getIdToken(true) : '';
     
     const normalized = symbol.trim().toUpperCase().replace(' ', '');
-    // URL alterada para query string conforme nova rota do backend
     const url = `${API_BASE_URL}/market/analyze?symbol=${normalized}&market=${marketType}`;
     
     const response = await fetch(url, {
@@ -169,7 +164,8 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
         'Authorization': `Bearer ${token}`
       }
     });
-    return await handleResponse(response);
+    const data = await handleResponse(response);
+    return data ? normalizeAsset(data) : null;
   } catch (error) {
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     return null;

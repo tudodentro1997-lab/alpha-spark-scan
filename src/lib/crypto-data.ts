@@ -224,3 +224,87 @@ export function getSignalBgClass(signal: Signal): string {
     case "Aguardar": return "gradient-bg-wait";
   }
 }
+
+/**
+ * Normaliza um ativo vindo do backend, suportando tanto a estrutura
+ * antiga (nested/v1) quanto a nova estrutura flat (v2).
+ */
+export function normalizeAsset(data: any): CryptoAsset {
+  if (!data) return mockCryptoAssets[0];
+
+  // Se já for a estrutura flat v2, apenas garante tipos e retorna
+  if (data.symbol && !data.identification) {
+    return {
+      ...data,
+      price: typeof data.price === 'number' ? data.price : parseFloat(data.price || 0),
+      change24h: typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0),
+    } as CryptoAsset;
+  }
+
+  // Mapeamento de estrutura LEGACY (v1) para a nova interface flat (v2)
+  const id = data.identification || {};
+  const sig = data.signal || {};
+  const setup = data.setup || {};
+  const trade = data.tradeStrategy || {};
+  
+  return {
+    marketType: data.marketType || "spot",
+    symbol: id.symbol || data.symbol || "BTC",
+    name: id.name || data.name || "Bitcoin",
+    price: typeof data.price === 'number' ? data.price : parseFloat(data.price || 0),
+    change24h: typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0),
+    potentialMove: data.potentialMove || 0,
+    signal: sig.signal || data.signal || "Aguardar",
+    confidenceScore: data.confidenceScore || sig.score || 50,
+    signalReason: data.signalReason || sig.justification?.headline || "Aguardando análise profunda...",
+    signalJustification: {
+      headline: sig.justification?.headline || "",
+      probability: sig.justification?.probability || 50,
+      confidenceLevel: sig.justification?.confidenceLevel || "Média",
+      indicators: sig.justification?.indicators || [],
+      riskNote: sig.justification?.riskNote || "",
+      atrNote: sig.justification?.atrNote || ""
+    },
+    riskLevel: data.riskLevel || "Médio",
+    volume24h: data.volume24h || 0,
+    marketCap: data.marketCap || 0,
+    sparklineData: data.sparklineData || [],
+    indicators: data.indicators || [],
+    patterns: data.patterns || [],
+    supports: data.supports || [],
+    resistances: data.resistances || [],
+    rsi: data.rsi || 50,
+    macdSignal: data.macdSignal || "Neutro",
+    adx: data.adx || 25,
+    bollingerPosition: data.bollingerPosition || "Médio",
+    obv: data.obv || "Estável",
+    timeframeConsensus: data.timeframeConsensus || { weekly: "Aguardar", daily: "Aguardar", h4: "Aguardar", h1: "Aguardar" },
+    marketScenario: data.marketScenario || { trend: "Lateral", situation: "Consolidação", description: "" },
+    marketStructure: data.marketStructure || { topsBottoms: "", bos: "", choch: "" },
+    setup: {
+      name: setup.name || "Nenhum",
+      status: setup.status || "Aguardando",
+      description: setup.description || ""
+    },
+    entryConditions: data.entryConditions || { whenToEnter: "", whenNotToEnter: "" },
+    tradeStrategy: {
+      entry: trade.entry || "",
+      stopLoss: trade.stopLoss || 0,
+      stopLossReason: trade.stopLossReason || "",
+      takeProfit: trade.takeProfit || 0,
+      takeProfitReason: trade.takeProfitReason || "",
+      riskLevel: trade.riskLevel || "Médio",
+      riskReward: trade.riskReward || ""
+    },
+    traps: data.traps || [],
+    decisionFilter: data.decisionFilter || { action: "Esperar", reasons: [] },
+    manipulationDetection: data.manipulationDetection || { manipulationDetected: false, type: "Nenhuma", signal: "Aguardar", probability: 0, justification: "", score: 0 },
+    preMovimento: data.preMovimento || { ativo: false, score: 0, direcaoProvavel: "LONG", intensidade: "BAIXA", status: "", detalhes: [] },
+    confirmedMovement: data.confirmedMovement || { ativo: false, score: 0, direcao: "LONG", forca: "FRACO", status: "", detalhes: [] },
+    scanClassification: data.scanClassification || "IGNORAR",
+    finalConclusion: data.finalConclusion || "",
+    stepByStep: data.stepByStep || [],
+    fallbackActive: data.fallbackActive || false,
+    exchangeSource: data.exchangeSource || "Binance"
+  };
+}

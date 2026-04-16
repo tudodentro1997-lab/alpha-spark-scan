@@ -25,6 +25,7 @@ import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
+import { LiveTradingEngine } from "../LiveTrading";
 
 
 const Index = () => {
@@ -226,6 +227,10 @@ const Index = () => {
               <TrendingUp size={13} />
               {t("signals")}
             </TabsTrigger>
+            <TabsTrigger value="live" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
+              <Zap size={13} className="text-amber-400" />
+              Live
+            </TabsTrigger>
             <TabsTrigger value="analysis" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
               <BarChart3 size={13} />
               {t("analysis")}
@@ -341,6 +346,11 @@ const Index = () => {
                 </div>
               )}
             </div>
+          </TabsContent>
+
+          {/* ═══ LIVE TRADING TAB ═══ */}
+          <TabsContent value="live" className="mt-0 border-0 p-0">
+            <LiveTradingEngine />
           </TabsContent>
 
           {/* ═══ ANALYSIS TAB ═══ */}

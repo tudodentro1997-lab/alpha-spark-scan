@@ -18,51 +18,57 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const currentPrice = ticker.lastPrice || (klines1h[klines1h.length - 1].close);
   const macro = await macroService.getMacroData();
 
+  // Anti-Repainting: Isolar apenas velas fechadas para cálculo de posição
+  const closed1d = klines1d.slice(0, -1);
+  const closed4h = klines4h.slice(0, -1);
+  const closed1h = klines1h.slice(0, -1);
+  const closed5m = klines5m.slice(0, -1);
+
   // 1. Trend Analysis (1D + 4H)
-  const closes1d = klines1d.map(k => k.close);
-  const ema50_1d = indicators.calcEMA(closes1d, 50).pop();
-  const ema200_1d = indicators.calcEMA(closes1d, 200).pop();
+  const closes1d = closed1d.map(k => k.close);
+  const ema50_1d = indicators.calcEMA(closes1d, 50).pop() || currentPrice;
+  const ema200_1d = indicators.calcEMA(closes1d, 200).pop() || currentPrice;
   const trend1d = currentPrice > ema50_1d && ema50_1d > ema200_1d ? "BULL" : currentPrice < ema50_1d && ema50_1d < ema200_1d ? "BEAR" : "LATERAL";
 
-  const closes4h = klines4h.map(k => k.close);
-  const ema50_4h = indicators.calcEMA(closes4h, 50).pop();
+  const closes4h = closed4h.map(k => k.close);
+  const ema50_4h = indicators.calcEMA(closes4h, 50).pop() || currentPrice;
   const trend4h = currentPrice > ema50_4h ? "BULL" : "BEAR";
 
   // 2. Signal Generation (1H + 15M)
-  const closes1h = klines1h.map(k => k.close);
+  const closes1h = closed1h.map(k => k.close);
   const rsi1h = indicators.calcRSI(closes1h);
   const macd1h = indicators.calcMACD(closes1h);
-  const stoch1h = indicators.calcStochastic(klines1h);
-  const adx1h = indicators.calcADX(klines1h);
-  const vp = indicators.calcVolumeProfileLite(klines1h);
-  const atr = indicators.calcATR(klines1h);
+  const stoch1h = indicators.calcStochastic(closed1h);
+  const adx1h = indicators.calcADX(closed1h);
+  const vp = indicators.calcVolumeProfileLite(closed1h);
+  const atr = indicators.calcATR(closed1h);
 
-  const ema9_1h = indicators.calcEMA(closes1h, 9).pop();
-  const ema21_1h = indicators.calcEMA(closes1h, 21).pop();
-  const ema50_1h = indicators.calcEMA(closes1h, 50).pop();
-  const ema200_1h = indicators.calcEMA(closes1h, 200).pop();
+  const ema9_1h = indicators.calcEMA(closes1h, 9).pop() || currentPrice;
+  const ema21_1h = indicators.calcEMA(closes1h, 21).pop() || currentPrice;
+  const ema50_1h = indicators.calcEMA(closes1h, 50).pop() || currentPrice;
+  const ema200_1h = indicators.calcEMA(closes1h, 200).pop() || currentPrice;
 
   let signalDirection = "Aguardar";
   if (trend1d === "BULL" && trend4h === "BULL" && rsi1h > 50 && macd1h.histogram > 0) signalDirection = "Long";
   if (trend1d === "BEAR" && trend4h === "BEAR" && rsi1h < 50 && macd1h.histogram < 0) signalDirection = "Short";
 
   // 3. Entry Validation (5M)
-  const closes5m = klines5m.map(k => k.close);
+  const closes5m = closed5m.map(k => k.close);
   const rsi5m = indicators.calcRSI(closes5m);
   if (signalDirection === "Long" && rsi5m > 70) signalDirection = "Aguardar"; // Overbought on entry TF
   if (signalDirection === "Short" && rsi5m < 30) signalDirection = "Aguardar"; // Oversold on entry TF
 
   // 4. Structure & Patterns
-  const { supports, resistances } = patterns.findSupportsResistances(klines1h, currentPrice);
-  const detectedPatterns = patterns.detectPatterns(klines1h, rsi1h, macd1h);
-  const lastCandle = klines1h[klines1h.length - 1];
+  const { supports, resistances } = patterns.findSupportsResistances(closed1h, currentPrice);
+  const detectedPatterns = patterns.detectPatterns(closed1h, rsi1h, macd1h);
+  const lastCandle = closed1h[closed1h.length - 1] || klines1h[0];
   const body = Math.abs(lastCandle.close - lastCandle.open) || 1e-6;
   const candleRange = lastCandle.high - lastCandle.low || 1e-6;
   const candleQuality = (body / candleRange) >= 0.6;
 
   // 5. Scoring
   const scoreData = strategy.calculateInstitutionalScore({
-    klines: klines1h,
+    klines: closed1h,
     indicators: {
       price: currentPrice,
       rsi: rsi1h,
@@ -211,7 +217,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       "Posicione ordens limit conforme sugerido"
     ],
     timestamp: Date.now(),
-    exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`
+    exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`,
+    isUnconfirmedScalp: false
   };
 }
 

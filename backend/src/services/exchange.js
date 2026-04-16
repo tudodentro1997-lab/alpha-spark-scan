@@ -6,14 +6,28 @@ import logger from '../utils/logger.js';
  */
 class ExchangeService {
   constructor() {
-    this.exchange = new ccxt.binance({
+    // Configuração base da Binance
+    this.binance = new ccxt.binance({
       enableRateLimit: true,
-      timeout: 10000, // 10 seconds timeout for CCXT calls
-      options: {
-        defaultType: 'spot'
-      }
+      timeout: 10000,
+      options: { defaultType: 'spot' }
     });
+
+    // Configuração base da ByBit
+    this.bybit = new ccxt.bybit({
+      enableRateLimit: true,
+      timeout: 10000,
+      options: { defaultType: 'spot' }
+    });
+
+    // Alias herdado
+    this.exchange = this.binance; 
     this.marketsLoaded = false;
+  }
+
+  // Seletor de motor
+  getClient(exchangeName = "binance") {
+    return exchangeName === "bybit" ? this.bybit : this.binance;
   }
 
   async initExchange() {
@@ -60,9 +74,10 @@ class ExchangeService {
   /**
    * Busca Klines (OHLCV) de forma segura e normalizada
    */
-  async fetchOHLCV(symbol, timeframe = '1h', limit = 100) {
+  async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance") {
     try {
-      const candles = await this.exchange.fetchOHLCV(symbol, timeframe, undefined, limit);
+      const client = this.getClient(exchangeName);
+      const candles = await client.fetchOHLCV(symbol, timeframe, undefined, limit);
       return candles.map(c => ({
         openTime: c[0],
         open: parseFloat(c[1]),
@@ -72,7 +87,7 @@ class ExchangeService {
         volume: parseFloat(c[5])
       }));
     } catch (error) {
-      logger.error(`[CCXT] Erro ao buscar OHLCV (${symbol}, ${timeframe}):`, error.message);
+      logger.error(`[CCXT] Erro ao buscar OHLCV (${symbol}, ${timeframe}, ${exchangeName}):`, error.message);
       return [];
     }
   }
@@ -80,16 +95,37 @@ class ExchangeService {
   /**
    * Busca Taxa de Financiamento (Derivativos)
    */
-  async fetchFundingRate(symbol) {
+  async fetchFundingRate(symbol, exchangeName = "binance") {
     try {
-      // Nota: fetchFundingRate geralmente requer mercado de futuros
-      if (this.exchange.has['fetchFundingRate']) {
-        return await this.exchange.fetchFundingRate(symbol);
+      const client = this.getClient(exchangeName);
+      if (client.has['fetchFundingRate']) {
+        return await client.fetchFundingRate(symbol);
       }
       return null;
     } catch (error) {
-      // Ignoramos silenciosamente se não disponível ou erro de mercado spot
       return null;
+    }
+  }
+
+  /**
+   * Busca Ativos Mais Voláteis (Top Movers) para Radar Dinâmico
+   */
+  async fetchTopMovers(exchangeName = "binance", limitValue = 15) {
+    try {
+      const client = this.getClient(exchangeName);
+      const tickers = await client.fetchTickers();
+      
+      const topSymbols = Object.values(tickers)
+        .filter(t => t.symbol && t.symbol.endsWith('/USDT') && !t.symbol.includes('UP/') && !t.symbol.includes('DOWN/'))
+        .filter(t => t.quoteVolume && t.quoteVolume > 10000000) // Mais de 10 milhões negociados
+        .sort((a, b) => Math.abs(b.percentage || 0) - Math.abs(a.percentage || 0))
+        .slice(0, limitValue)
+        .map(t => ({ symbol: t.symbol, source: exchangeName }));
+        
+      return topSymbols;
+    } catch (error) {
+      logger.error(`[CCXT] Erro ao buscar top movers de ${exchangeName}: ${error.message}`);
+      return [];
     }
   }
 }

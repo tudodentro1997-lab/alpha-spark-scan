@@ -32,8 +32,8 @@ const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useI18n();
 
+  // AI Stats mocked data was removed as per Institutional Audit decisions
 
-  const [aiStats, setAiStats] = useState(getAIStats());
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [scanLogs, setScanLogs] = useState<any[]>([]);
   const [scanProgress, setScanProgress] = useState(0);
@@ -96,7 +96,6 @@ const Index = () => {
         case "SCAN_COMPLETE":
           setScanProgress(100);
           setIsScanning(false);
-          if (typeof updateAiStats === "function") updateAiStats();
           toast.success("Varredura técnica concluída com sucesso.");
           break;
       }
@@ -213,14 +212,9 @@ const Index = () => {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1">
-            {/* AI Stats compact */}
-            <div className="hidden sm:flex items-center gap-1.5 mr-2 text-[10px] text-muted-foreground">
-              <span>{aiStats.winRate.toFixed(0)}% WR</span>
-              <span className="text-success">+{aiStats.avgProfitPct.toFixed(1)}%</span>
-              {aiStats.isInDrawdown && <span className="text-warning">{t("defensive_mode")}</span>}
-            </div>
-            <LanguageSelector />
+            {/* Analytics and language block */}
+            <div className="flex items-center gap-1">
+              <LanguageSelector />
                 <button
                   onClick={() => window.location.reload()}
                   title="Recarregar"

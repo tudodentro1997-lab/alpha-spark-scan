@@ -223,7 +223,7 @@ export const LiveTradingEngine: React.FC = () => {
     return () => {
       engines.current.feed.unsubscribe();
     };
-  }, [addNotification, trend1h, selectedSymbol, selectedInterval]);
+  }, [addNotification, selectedSymbol, selectedInterval]); // Removed trend1h to avoid re-init loop
 
   return (
     <div className="flex h-screen w-full bg-black text-white p-4 font-sans">

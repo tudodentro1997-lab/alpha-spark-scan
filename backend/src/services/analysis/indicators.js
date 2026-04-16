@@ -14,15 +14,33 @@ export function calcEMA(data, period) {
 
 export function calcRSI(closes, period = 14) {
   if (closes.length < period + 1) return 50;
-  let gains = 0, losses = 0;
-  for (let i = closes.length - period; i < closes.length; i++) {
+
+  let gains = 0;
+  let losses = 0;
+
+  // SMA initial period
+  for (let i = 1; i <= period; i++) {
     const diff = closes[i] - closes[i - 1];
-    if (diff > 0) gains += diff; else losses -= diff;
+    if (diff > 0) gains += diff;
+    else losses -= diff;
   }
-  const avgGain = gains / period;
-  const avgLoss = losses / period;
+
+  let avgGain = gains / period;
+  let avgLoss = losses / period;
+
+  // Wilder's Smoothing (RMA)
+  for (let i = period + 1; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1];
+    const gain = diff > 0 ? diff : 0;
+    const loss = diff < 0 ? -diff : 0;
+
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+  }
+
   if (avgLoss === 0) return 100;
-  return 100 - 100 / (1 + avgGain / avgLoss);
+  const rs = avgGain / avgLoss;
+  return Number((100 - (100 / (1 + rs))).toFixed(2));
 }
 
 export function calcMACD(closes) {
@@ -64,15 +82,30 @@ export function calcADX(klines, period = 14) {
 
 export function calcATR(klines, period = 14) {
   if (klines.length < period + 1) return klines[klines.length - 1].close * 0.02;
-  let atr = 0;
-  for (let i = klines.length - period; i < klines.length; i++) {
-    atr += Math.max(
-      klines[i].high - klines[i].low,
-      Math.abs(klines[i].high - klines[i - 1].close),
-      Math.abs(klines[i].low - klines[i - 1].close)
-    );
+  
+  // Calcula o True Range (TR) para cada barra
+  const tr = [];
+  for (let i = 1; i < klines.length; i++) {
+    const high = klines[i].high;
+    const low = klines[i].low;
+    const prevClose = klines[i - 1].close;
+    
+    tr.push(Math.max(
+      high - low,
+      Math.abs(high - prevClose),
+      Math.abs(low - prevClose)
+    ));
   }
-  return atr / period;
+
+  // Primeiro ATR é uma média simples (SMA) dos primeiros TRs
+  let atr = tr.slice(0, period).reduce((a, b) => a + b, 0) / period;
+
+  // RMA (Wilder's Smoothing) para o restante
+  for (let i = period; i < tr.length; i++) {
+    atr = (atr * (period - 1) + tr[i]) / period;
+  }
+  
+  return Number(atr.toFixed(6));
 }
 
 export function calcBollingerBands(closes, period = 20) {

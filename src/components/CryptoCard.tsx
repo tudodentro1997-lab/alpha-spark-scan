@@ -53,7 +53,11 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h3 className="text-lg font-bold text-foreground">{asset.symbol}</h3>
-            <SignalBadge signal={asset.signal} size="sm" />
+            <SignalBadge 
+              signal={asset.signal} 
+              size="sm" 
+              isUnconfirmedScalp={asset.isUnconfirmedScalp} 
+            />
           </div>
           <p className="text-sm text-muted-foreground">{asset.name}</p>
         </div>

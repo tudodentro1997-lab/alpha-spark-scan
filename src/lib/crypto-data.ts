@@ -155,18 +155,13 @@ export interface CryptoAsset {
   fallbackActive?: boolean;
   exchangeSource?: string; // e.g. "binance"
   normalizationNote?: string; // Informação sobre como o dado foi processado
+  isUnconfirmedScalp?: boolean; // Label de verificação de tempo aberto / Scalping (⚡ Não Confirmado)
 }
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {
-  const data: number[] = [];
-  let current = base;
-  for (let i = 0; i < points; i++) {
-    const noise = (Math.random() - 0.5) * base * 0.02;
-    const trendFactor = trend === "up" ? base * 0.003 : trend === "down" ? -base * 0.003 : 0;
-    current += trendFactor + noise;
-    data.push(Math.max(current, base * 0.9));
-  }
-  return data;
+  // Substituído uso de Math.random() por dados flat.
+  // Geração de ruído fake foi estritamente abolida devido à auditoria de conformidade institucional.
+  return new Array(points).fill(base);
 }
 
 export const mockCryptoAssets: CryptoAsset[] = [];

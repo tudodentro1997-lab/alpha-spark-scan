@@ -16,21 +16,10 @@ class ExchangeService {
     this.marketsLoaded = false;
   }
 
-  /**
-   * Inicializa mercados da exchange (obrigatório para validação)
-   */
   async initExchange() {
-    if (!this.marketsLoaded) {
-      try {
-        await this.exchange.loadMarkets();
-        this.marketsLoaded = true;
-        logger.info('✅ [CCXT] Mercados carregados e service pronto.');
-      } catch (error) {
-        logger.error('❌ [CCXT] Falha ao carregar mercados:', error.message);
-        throw error;
-      }
-    }
+    this.marketsLoaded = true; // Ignoramos preload pesado
   }
+
 
   /**
    * Normaliza o símbolo para o padrão da CCXT (ex: BTCUSDT -> BTC/USDT)
@@ -43,33 +32,29 @@ class ExchangeService {
     // Se já tiver barra, assume que está correto
     if (normalized.includes('/')) return normalized;
 
-    // Lógica para adicionar barra em pares comuns (focada em USDT por enquanto)
+    // Se o usuário digitou apenas a moeda base (ex: BTC, SOL, PEPE) e sem a moeda de cotação (USDT/USDC/BUSD)
+    if (!normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD')) {
+      // Evita adicionar em coisas muito grandes que provavelmente já são um par exótico válido
+      if (normalized.length <= 6) {
+        normalized += 'USDT';
+      }
+    }
+
+    // Lógica para adicionar barra em pares comuns (focada em USDT e USDC)
     if (normalized.endsWith('USDT')) {
       return normalized.replace('USDT', '/USDT');
+    }
+    if (normalized.endsWith('USDC')) {
+      return normalized.replace('USDC', '/USDC');
     }
 
     return normalized;
   }
 
-  /**
-   * Valida se o símbolo existe na exchange e fornece sugestões
-   */
   validateSymbol(symbol) {
-    if (!this.exchange.symbols || !this.exchange.symbols.includes(symbol)) {
-      logger.warn(`❌ [CCXT] Par inválido solicitado: ${symbol}`);
-
-      // Tentar encontrar uma sugestão baseada no símbolo sem a barra
-      const simplified = symbol.replace('/', '');
-      const suggestion = this.exchange.symbols.find(s => 
-        s.replace('/', '') === simplified
-      );
-
-      throw new Error(
-        suggestion
-          ? `Par inválido. Você quis dizer: ${suggestion}?`
-          : `Par não existe na exchange: ${symbol}`
-      );
-    }
+    // Nós vamos deixar a exchange real disparar o erro caso o par não exista.
+    // Isso evita o carregamento pesado de 2000+ mercados do CCXT na inicialização.
+    if (!symbol) throw new Error("Símbolo inválido");
   }
 
   /**

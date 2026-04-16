@@ -154,6 +154,7 @@ export interface CryptoAsset {
   stepByStep: string[];
   fallbackActive?: boolean;
   exchangeSource?: string; // e.g. "binance"
+  normalizationNote?: string; // Informação sobre como o dado foi processado
 }
 
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {
@@ -169,6 +170,56 @@ function generateSparkline(base: number, trend: "up" | "down" | "flat", points =
 }
 
 export const mockCryptoAssets: CryptoAsset[] = [];
+
+/**
+ * Ativo padrão usado como fallback absoluto para evitar crashes
+ */
+export const DEFAULT_ASSET: CryptoAsset = {
+  marketType: "spot",
+  symbol: "---",
+  name: "Carregando...",
+  price: 0,
+  change24h: 0,
+  potentialMove: 0,
+  signal: "Aguardar",
+  confidenceScore: 0,
+  signalReason: "Aguardando dados...",
+  signalJustification: {
+    headline: "Análise em processamento",
+    probability: 0,
+    confidenceLevel: "Ignorado",
+    indicators: [],
+    riskNote: "",
+    atrNote: ""
+  },
+  riskLevel: "Médio",
+  volume24h: 0,
+  marketCap: 0,
+  sparklineData: [],
+  indicators: [],
+  patterns: [],
+  supports: [],
+  resistances: [],
+  rsi: 50,
+  macdSignal: "Neutro",
+  adx: 0,
+  bollingerPosition: "Médio",
+  obv: "Estável",
+  timeframeConsensus: { weekly: "Aguardar", daily: "Aguardar", h4: "Aguardar", h1: "Aguardar" },
+  marketScenario: { trend: "Lateral", situation: "Consolidação", description: "" },
+  marketStructure: { topsBottoms: "", bos: "", choch: "" },
+  setup: { name: "Nenhum", status: "Aguardando", description: "" },
+  entryConditions: { whenToEnter: "", whenNotToEnter: "" },
+  tradeStrategy: { entry: "", stopLoss: 0, stopLossReason: "", takeProfit: 0, takeProfitReason: "", riskLevel: "Médio", riskReward: "" },
+  traps: [],
+  decisionFilter: { action: "Esperar", reasons: [] },
+  manipulationDetection: { manipulationDetected: false, type: "Nenhuma", signal: "Aguardar", probability: 0, justification: "", score: 0 },
+  preMovimento: { ativo: false, score: 0, direcaoProvavel: "LONG", intensidade: "BAIXA", status: "", detalhes: [] },
+  confirmedMovement: { ativo: false, score: 0, direcao: "LONG", forca: "FRACO", status: "", detalhes: [] },
+  scanClassification: "IGNORAR",
+  finalConclusion: "",
+  stepByStep: []
+};
 
 export interface MarketSentiment {
   fearGreedIndex: number;
@@ -230,81 +281,70 @@ export function getSignalBgClass(signal: Signal): string {
  * antiga (nested/v1) quanto a nova estrutura flat (v2).
  */
 export function normalizeAsset(data: any): CryptoAsset {
-  if (!data) return mockCryptoAssets[0];
+  if (!data) return DEFAULT_ASSET;
 
-  // Se já for a estrutura flat v2, apenas garante tipos e retorna
-  if (data.symbol && !data.identification) {
-    return {
-      ...data,
-      price: typeof data.price === 'number' ? data.price : parseFloat(data.price || 0),
-      change24h: typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0),
-    } as CryptoAsset;
-  }
+  // Se já for a estrutura flat v2, mas com alguns campos possivelmente nulos
+  // Garantimos que todos os campos obrigatórios existam
+  const base = { ...DEFAULT_ASSET, ...data };
 
-  // Mapeamento de estrutura LEGACY (v1) para a nova interface flat (v2)
-  const id = data.identification || {};
-  const sig = data.signal || {};
-  const setup = data.setup || {};
-  const trade = data.tradeStrategy || {};
-  
-  return {
-    marketType: data.marketType || "spot",
-    symbol: id.symbol || data.symbol || "BTC",
-    name: id.name || data.name || "Bitcoin",
-    price: typeof data.price === 'number' ? data.price : parseFloat(data.price || 0),
-    change24h: typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0),
-    potentialMove: data.potentialMove || 0,
-    signal: sig.signal || data.signal || "Aguardar",
-    confidenceScore: data.confidenceScore || sig.score || 50,
-    signalReason: data.signalReason || sig.justification?.headline || "Aguardando análise profunda...",
-    signalJustification: {
-      headline: sig.justification?.headline || "",
-      probability: sig.justification?.probability || 50,
-      confidenceLevel: sig.justification?.confidenceLevel || "Média",
-      indicators: sig.justification?.indicators || [],
-      riskNote: sig.justification?.riskNote || "",
-      atrNote: sig.justification?.atrNote || ""
-    },
-    riskLevel: data.riskLevel || "Médio",
-    volume24h: data.volume24h || 0,
-    marketCap: data.marketCap || 0,
-    sparklineData: data.sparklineData || [],
-    indicators: data.indicators || [],
-    patterns: data.patterns || [],
-    supports: data.supports || [],
-    resistances: data.resistances || [],
-    rsi: data.rsi || 50,
-    macdSignal: data.macdSignal || "Neutro",
-    adx: data.adx || 25,
-    bollingerPosition: data.bollingerPosition || "Médio",
-    obv: data.obv || "Estável",
-    timeframeConsensus: data.timeframeConsensus || { weekly: "Aguardar", daily: "Aguardar", h4: "Aguardar", h1: "Aguardar" },
-    marketScenario: data.marketScenario || { trend: "Lateral", situation: "Consolidação", description: "" },
-    marketStructure: data.marketStructure || { topsBottoms: "", bos: "", choch: "" },
-    setup: {
+  // Forçar conversões numéricas seguras
+  base.price = typeof data.price === 'number' ? data.price : parseFloat(data.price || 0);
+  base.change24h = typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0);
+  base.potentialMove = typeof data.potentialMove === 'number' ? data.potentialMove : parseFloat(data.potentialMove || 0);
+  base.confidenceScore = typeof data.confidenceScore === 'number' ? data.confidenceScore : parseInt(data.confidenceScore || 0);
+
+  // Detecção de estrutura LEGACY (v1) -> Mapeamento para v2 Flat
+  if (data.identification || data.setup || data.signal_v1) {
+    const id = data.identification || {};
+    const sig = data.signal || {};
+    const setup = data.setup || {};
+    const trade = data.tradeStrategy || {};
+    const just = sig.justification || {};
+
+    base.symbol = id.symbol || data.symbol || base.symbol;
+    base.name = id.name || data.name || base.name;
+    base.signal = sig.signal || data.signal || base.signal;
+    base.confidenceScore = sig.score || data.confidenceScore || base.confidenceScore;
+    base.signalReason = sig.justification?.headline || data.signalReason || base.signalReason;
+    
+    base.signalJustification = {
+      headline: just.headline || base.signalJustification.headline,
+      probability: just.probability || base.signalJustification.probability,
+      confidenceLevel: just.confidenceLevel || base.signalJustification.confidenceLevel,
+      indicators: just.indicators || [],
+      riskNote: just.riskNote || "",
+      atrNote: just.atrNote || ""
+    };
+
+    base.setup = {
       name: setup.name || "Nenhum",
       status: setup.status || "Aguardando",
       description: setup.description || ""
-    },
-    entryConditions: data.entryConditions || { whenToEnter: "", whenNotToEnter: "" },
-    tradeStrategy: {
+    };
+
+    base.tradeStrategy = {
       entry: trade.entry || "",
-      stopLoss: trade.stopLoss || 0,
+      stopLoss: typeof trade.stopLoss === 'number' ? trade.stopLoss : parseFloat(trade.stopLoss || 0),
       stopLossReason: trade.stopLossReason || "",
-      takeProfit: trade.takeProfit || 0,
+      takeProfit: typeof trade.takeProfit === 'number' ? trade.takeProfit : parseFloat(trade.takeProfit || 0),
       takeProfitReason: trade.takeProfitReason || "",
       riskLevel: trade.riskLevel || "Médio",
       riskReward: trade.riskReward || ""
-    },
-    traps: data.traps || [],
-    decisionFilter: data.decisionFilter || { action: "Esperar", reasons: [] },
-    manipulationDetection: data.manipulationDetection || { manipulationDetected: false, type: "Nenhuma", signal: "Aguardar", probability: 0, justification: "", score: 0 },
-    preMovimento: data.preMovimento || { ativo: false, score: 0, direcaoProvavel: "LONG", intensidade: "BAIXA", status: "", detalhes: [] },
-    confirmedMovement: data.confirmedMovement || { ativo: false, score: 0, direcao: "LONG", forca: "FRACO", status: "", detalhes: [] },
-    scanClassification: data.scanClassification || "IGNORAR",
-    finalConclusion: data.finalConclusion || "",
-    stepByStep: data.stepByStep || [],
-    fallbackActive: data.fallbackActive || false,
-    exchangeSource: data.exchangeSource || "Binance"
-  };
+    };
+
+    if (!base.normalizationNote) {
+      base.normalizationNote = "Estrutura Legado Detectada: Os dados foram processados pela camada de compatibilidade do frontend.";
+    }
+  }
+
+  // Garantir que objetos aninhados nunca sejam undefined
+  if (!base.marketScenario) base.marketScenario = DEFAULT_ASSET.marketScenario;
+  if (!base.marketStructure) base.marketStructure = DEFAULT_ASSET.marketStructure;
+  if (!base.entryConditions) base.entryConditions = DEFAULT_ASSET.entryConditions;
+  if (!base.decisionFilter) base.decisionFilter = DEFAULT_ASSET.decisionFilter;
+  if (!base.manipulationDetection) base.manipulationDetection = DEFAULT_ASSET.manipulationDetection;
+  if (!base.preMovimento) base.preMovimento = DEFAULT_ASSET.preMovimento;
+  if (!base.confirmedMovement) base.confirmedMovement = DEFAULT_ASSET.confirmedMovement;
+
+  return base as CryptoAsset;
 }

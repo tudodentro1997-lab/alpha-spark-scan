@@ -11,6 +11,7 @@ interface ChartRendererProps {
 export interface ChartRendererRef {
   updateTick: (kline: Kline, emaUpdates: { ema9: number; ema21: number; ema50: number; ema200: number } | null) => void;
   addSignal: (signal: TradeSignal) => void;
+  setData: (historicalData: Kline[], emaData: { ema9: LineData[]; ema21: LineData[]; ema50: LineData[]; ema200: LineData[] }) => void;
 }
 
 export const ChartRenderer = forwardRef<ChartRendererRef, ChartRendererProps>(({ historicalData, emaData }, ref) => {
@@ -63,8 +64,25 @@ export const ChartRenderer = forwardRef<ChartRendererRef, ChartRendererProps>(({
     ema50SeriesRef.current = chart.addLineSeries({ color: '#3498DB', lineWidth: 1, title: 'EMA 50' });
     ema200SeriesRef.current = chart.addLineSeries({ color: '#E74C3C', lineWidth: 2, title: 'EMA 200' });
 
-    // Format Data
-    const cData: CandlestickData[] = historicalData.map(k => ({
+    return () => {
+      chart.remove();
+    };
+  }, []); // Only run once on mount
+
+  // Initial Data Load
+  useEffect(() => {
+    if (historicalData.length > 0 && isLoaded.current === false) {
+      handleSetData(historicalData, emaData);
+      isLoaded.current = true;
+    }
+  }, [historicalData, emaData]);
+
+  const isLoaded = useRef(false);
+
+  const handleSetData = (hData: Kline[], eData: { ema9: LineData[]; ema21: LineData[]; ema50: LineData[]; ema200: LineData[] }) => {
+    if (!candlestickSeriesRef.current) return;
+
+    const cData: CandlestickData[] = hData.map(k => ({
       time: (k.time / 1000) as Time,
       open: k.open,
       high: k.high,
@@ -73,15 +91,15 @@ export const ChartRenderer = forwardRef<ChartRendererRef, ChartRendererProps>(({
     }));
 
     candlestickSeriesRef.current.setData(cData);
-    ema9SeriesRef.current.setData(emaData.ema9);
-    ema21SeriesRef.current.setData(emaData.ema21);
-    ema50SeriesRef.current.setData(emaData.ema50);
-    ema200SeriesRef.current.setData(emaData.ema200);
-
-    return () => {
-      chart.remove();
-    };
-  }, [historicalData, emaData]);
+    ema9SeriesRef.current?.setData(eData.ema9);
+    ema21SeriesRef.current?.setData(eData.ema21);
+    ema50SeriesRef.current?.setData(eData.ema50);
+    ema200SeriesRef.current?.setData(eData.ema200);
+    markersRef.current = []; // Clear markers on new data load (symbol change)
+    candlestickSeriesRef.current.setMarkers([]);
+    
+    chartRef.current?.timeScale().fitContent();
+  };
 
   useImperativeHandle(ref, () => ({
     updateTick(kline, emaUpdates) {
@@ -117,6 +135,9 @@ export const ChartRenderer = forwardRef<ChartRendererRef, ChartRendererProps>(({
 
       markersRef.current.push(newMarker);
       candlestickSeriesRef.current.setMarkers(markersRef.current);
+    },
+    setData(hData, eData) {
+      handleSetData(hData, eData);
     }
   }));
 

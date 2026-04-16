@@ -42,7 +42,13 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   };
 
   return (
-    <div className="bg-gray-900 border border-gray-800 text-gray-200 rounded-lg p-5 w-80 h-full flex flex-col gap-6 overflow-y-auto font-mono text-sm shadow-xl">
+    <div className="bg-gray-900 border border-gray-800 text-gray-200 rounded-lg p-5 w-80 h-full flex flex-col gap-5 overflow-y-auto font-mono text-sm shadow-xl">
+      
+      {/* HEADER INFO */}
+      <div className="flex items-center justify-between border-b border-gray-800 pb-2">
+        <span className="text-emerald-400 font-bold">ANÁLISE ATIVA</span>
+        <span className="text-xs text-gray-400 italic">Preço: {currentClose.toFixed(2)}</span>
+      </div>
       
       {/* SINAL ATUAL */}
       <div>
@@ -131,6 +137,26 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           </div>
         </div>
       </div>
+
+      {/* DETALHES TÉCNICOS */}
+      {indicators && (
+        <div className="mt-auto border-t border-gray-800 pt-4">
+          <h2 className="text-gray-400 font-semibold mb-2 text-xs uppercase">Detalhes Técnicos</h2>
+          <div className="grid grid-cols-2 gap-2 text-[10px] text-gray-400">
+            <div className="bg-black/20 p-1 rounded">EMA 9: <span className="text-white">{indicators.ema9.toFixed(2)}</span></div>
+            <div className="bg-black/20 p-1 rounded">EMA 21: <span className="text-white">{indicators.ema21.toFixed(2)}</span></div>
+            <div className="bg-black/20 p-1 rounded">EMA 50: <span className="text-white">{indicators.ema50.toFixed(2)}</span></div>
+            <div className="bg-black/20 p-1 rounded">EMA 200: <span className="text-white">{indicators.ema200.toFixed(2)}</span></div>
+            <div className="bg-black/20 p-1 rounded col-span-2 flex justify-between">
+              <span>ATR: <span className="text-white">{indicators.atr.toFixed(4)}</span></span>
+              <span>VOL: <span className="text-white">{getStatusIcon(true)} OK</span></span>
+            </div>
+            <div className="bg-black/20 p-1 rounded col-span-2">
+              MACD HIST: <span className={indicators.macd.histogram > 0 ? 'text-emerald-400' : 'text-red-400'}>{indicators.macd.histogram.toFixed(4)}</span>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

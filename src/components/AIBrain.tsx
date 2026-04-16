@@ -434,7 +434,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
           </div>
           <div>
             <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#e6edf3" }}>
-              Cérebro IA <span style={{ fontSize: "10px", background: "#1f6feb20", color: "#4a90e2", padding: "1px 6px", borderRadius: "4px", marginLeft: "4px" }}>UNIFIED</span>
+              Cérebro IA
             </h3>
             <p style={{ margin: 0, fontSize: "11px", color: "#6e7681" }}>
               {isDefaultMode

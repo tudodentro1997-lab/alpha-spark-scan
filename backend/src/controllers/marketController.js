@@ -34,23 +34,40 @@ export const getAnalyze = async (req, res) => {
 
     await exchange.initExchange();
     
-    symbol = exchange.normalizeSymbol(symbol);
+    symbol = exchange.normalizeSymbol(symbol, marketType);
     exchange.validateSymbol(symbol);
 
-    logger.info(`🔍 [ENGINE] Analisando ${symbol} (${marketType})...`);
+    logger.info(`🔍 [ENGINE] Procurando ${symbol} (${marketType})...`);
 
-    const [ticker, k5m, k15m, k1h, k4h, k1d] = await Promise.all([
-      exchange.exchange.fetchTicker(symbol),
-      exchange.fetchOHLCV(symbol, '5m', 50),
-      exchange.fetchOHLCV(symbol, '15m', 50),
-      exchange.fetchOHLCV(symbol, '1h', 100),
-      exchange.fetchOHLCV(symbol, '4h', 100),
-      exchange.fetchOHLCV(symbol, '1d', 200)
+    // Fallback Inteligente: Tenta Binance, se falhar, tenta Bybit automaticamente
+    let activeExchange = 'binance';
+    let ticker;
+    
+    try {
+      ticker = await exchange.getClient('binance').fetchTicker(symbol);
+    } catch (errBinance) {
+      try {
+        ticker = await exchange.getClient('bybit').fetchTicker(symbol);
+        activeExchange = 'bybit';
+        logger.info(`💡 [ENGINE] ${symbol} não encontrado na Binance. Encontrado na Bybit!`);
+      } catch (errBybit) {
+         return res.status(404).json({ success: false, error: "Par não encontrado na Binance nem na ByBit." });
+      }
+    }
+
+    const client = exchange.getClient(activeExchange);
+
+    const [k5m, k15m, k1h, k4h, k1d] = await Promise.all([
+      exchange.fetchOHLCV(symbol, '5m', 50, activeExchange),
+      exchange.fetchOHLCV(symbol, '15m', 50, activeExchange),
+      exchange.fetchOHLCV(symbol, '1h', 100, activeExchange),
+      exchange.fetchOHLCV(symbol, '4h', 100, activeExchange),
+      exchange.fetchOHLCV(symbol, '1d', 200, activeExchange)
     ]);
 
     let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
     try {
-      const funding = await exchange.fetchFundingRate(symbol);
+      const funding = await exchange.fetchFundingRate(symbol, activeExchange);
       if (funding) derivatives.fundingRate = funding.fundingRate;
     } catch (err) {}
 
@@ -70,8 +87,9 @@ export const getAnalyze = async (req, res) => {
       derivatives
     };
 
-    const result = await analyzeAsset(symbol, analysisData, 'binance', marketType);
-    sendSuccess(res, result);
+    const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType);
+
+    sendSuccess(res, analysis);
   } catch (error) {
     logger.error(`❌ [ENGINE] Erro ao analisar: ${error.message}`);
     const status = error.message.includes('não existe') || error.message.includes('Você quis dizer') ? 400 : 500;

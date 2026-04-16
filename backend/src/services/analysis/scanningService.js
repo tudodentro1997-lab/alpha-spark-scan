@@ -45,7 +45,7 @@ export async function runStreamingScan(options = {}) {
       await sleep(150);
       
       webSocketService.sendScanUpdate('DADOS', `Buscando histórico de fechamento (1h/4h/1d)...`, symbolRaw);
-      const symbolFormatted = exchange.normalizeSymbol(symbolRaw);
+      const symbolFormatted = exchange.normalizeSymbol(symbolRaw, marketType);
       
       const client = exchange.getClient(exchangeSource);
       

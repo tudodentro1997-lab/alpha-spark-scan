@@ -81,6 +81,7 @@ const Index = () => {
           break;
         case "SCAN_RESULT":
           const result = normalizeAsset(msg.data);
+          if (result.symbol === "---") break; 
           setScanResults(prev => {
             const base = prev || [];
             if (base.find(a => a.symbol === result.symbol)) return base;
@@ -129,7 +130,7 @@ const Index = () => {
     setScanResults(null);
     try {
       const found = await fetchAssetAnalysis(searchQuery, marketType);
-      if (found === null) {
+      if (found === null || found.symbol === "---") {
         toast.error(`Par não encontrado em ${marketType === 'futures' ? 'Futuros' : 'Spot'}. Tente: BTC, ETH, SOL...`);
       } else {
         setSearchResult(found);

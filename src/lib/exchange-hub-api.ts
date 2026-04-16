@@ -24,6 +24,21 @@ export const getWsUrl = () => {
   return baseUrl.replace(/^http/, 'ws') + '/ws';
 };
 
+/**
+ * Perform a quick health check to verify connectivity to the selected Hub
+ */
+export const checkHealth = async () => {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/market/health`, {
+      method: 'GET',
+      headers: { 'Bypass-Tunnel-Reminder': 'true' }
+    });
+    return response.ok;
+  } catch (err) {
+    return false;
+  }
+};
+
 const API_BASE_URL = getApiBaseUrl();
 const WS_URL = getWsUrl();
 
@@ -31,11 +46,18 @@ const WS_URL = getWsUrl();
  * Standardized response handler to unwrap { success, data } from backend
  */
 async function handleResponse(response: Response) {
-  const json = await response.json();
-  if (!response.ok || json.success === false) {
-    throw new Error(json.message || json.error || `HTTP Error: ${response.status}`);
+  let json;
+  try {
+    json = await response.json();
+  } catch (e) {
+    throw new Error(`Invalid JSON response from Hub: ${response.status}`);
   }
-  // Return the unwrapped data payload
+
+  if (!response.ok || json.success === false) {
+    const errorMsg = json.message || json.error || `HTTP Error: ${response.status}`;
+    console.error(`🔴 [HUB ERROR] ${errorMsg}`);
+    throw new Error(errorMsg);
+  }
   return json.data;
 }
 

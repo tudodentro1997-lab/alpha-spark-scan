@@ -8,8 +8,9 @@ class ExchangeService {
   constructor() {
     this.exchange = new ccxt.binance({
       enableRateLimit: true,
+      timeout: 10000, // 10 seconds timeout for CCXT calls
       options: {
-        defaultType: 'spot' // Pode ser alterado dinamicamente
+        defaultType: 'spot'
       }
     });
     this.marketsLoaded = false;

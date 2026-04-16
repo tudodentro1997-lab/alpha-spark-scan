@@ -43,6 +43,9 @@ const Index = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
+  const [activeTab, setActiveTab] = useState("scan");
+  const [hubStatus, setHubStatus] = useState<'online' | 'offline' | 'checking'>('checking');
+  const [isCloud, setIsCloud] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
@@ -147,6 +150,27 @@ const Index = () => {
 
 
 
+  // Check Hub Connection Status
+  useEffect(() => {
+    const checkHub = async () => {
+      try {
+        const response = await fetch(`${getApiBaseUrl()}/market/health`);
+        if (response.ok) {
+          setHubStatus('online');
+          setIsCloud(!getApiBaseUrl().includes('localhost'));
+        } else {
+          setHubStatus('offline');
+        }
+      } catch (err) {
+        setHubStatus('offline');
+      }
+    };
+
+    checkHub();
+    const interval = setInterval(checkHub, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
   // A proteção de autenticação e estado de loading agora é tratada pelo PrivateRoute no App.tsx
 
   if (selectedAsset) {
@@ -183,8 +207,8 @@ const Index = () => {
             <div>
               <h1 className="text-base font-bold text-foreground leading-tight">{t("app_name")}</h1>
               <div className="flex items-center gap-1.5">
-                <div className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-                <span className="text-[10px] text-muted-foreground">{t("market_connected")}</span>
+                <div className={`w-1.5 h-1.5 rounded-full ${hubStatus === 'online' ? 'bg-success' : 'bg-destructive'} animate-pulse`} />
+                <span className="text-[10px] text-muted-foreground uppercase">HUB {hubStatus}</span>
                 <span className="text-[10px] text-primary font-semibold">• {t("ai_active")}</span>
               </div>
             </div>

@@ -14,7 +14,7 @@ export interface ChartRendererRef {
   setData: (historicalData: Kline[], emaData: { ema9: LineData[]; ema21: LineData[]; ema50: LineData[]; ema200: LineData[] }) => void;
 }
 
-export const ChartRenderer = forwardRef<ChartRendererRef, ChartRendererProps>(({ historicalData, emaData }, ref) => {
+export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRendererProps>(({ historicalData, emaData }, ref) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   

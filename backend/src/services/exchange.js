@@ -37,29 +37,33 @@ class ExchangeService {
 
   /**
    * Normaliza o símbolo para o padrão da CCXT (ex: BTCUSDT -> BTC/USDT)
+   * Se for mercado de futuros, adiciona o sufixo apropriado :USDT
    */
-  normalizeSymbol(symbol) {
+  normalizeSymbol(symbol, marketType = 'spot') {
     if (!symbol) return null;
     
     let normalized = symbol.toUpperCase().replace(/\s+/g, '');
     
-    // Se já tiver barra, assume que está correto
-    if (normalized.includes('/')) return normalized;
+    // Remove sufixo manual :USDT caso o usuário tenha digitado sem querer
+    normalized = normalized.split(':')[0];
 
-    // Se o usuário digitou apenas a moeda base (ex: BTC, SOL, PEPE) e sem a moeda de cotação (USDT/USDC/BUSD)
+    // Se o usuário digitou apenas a moeda base (ex: BTC, SOL, PEPE, SIREN) sem a moeda de cotação
     if (!normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD')) {
-      // Evita adicionar em coisas muito grandes que provavelmente já são um par exótico válido
       if (normalized.length <= 6) {
         normalized += 'USDT';
       }
     }
 
-    // Lógica para adicionar barra em pares comuns (focada em USDT e USDC)
-    if (normalized.endsWith('USDT')) {
-      return normalized.replace('USDT', '/USDT');
+    // Adiciona barra
+    if (normalized.endsWith('USDT') && !normalized.includes('/')) {
+      normalized = normalized.replace('USDT', '/USDT');
+    } else if (normalized.endsWith('USDC') && !normalized.includes('/')) {
+      normalized = normalized.replace('USDC', '/USDC');
     }
-    if (normalized.endsWith('USDC')) {
-      return normalized.replace('USDC', '/USDC');
+
+    // Formatação Universal CCXT para Linear Perpetual Swap (Futuros) -> BASE/QUOTE:SETTLE
+    if (marketType === 'futures' && normalized.endsWith('/USDT')) {
+      return `${normalized}:USDT`;
     }
 
     return normalized;

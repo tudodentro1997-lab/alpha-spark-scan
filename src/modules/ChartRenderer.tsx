@@ -144,6 +144,6 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   return (
     <div ref={chartContainerRef} className="w-full h-full min-h-[400px] rounded-lg overflow-hidden border border-gray-800" />
   );
-});
+}));
 
 ChartRenderer.displayName = 'ChartRenderer';

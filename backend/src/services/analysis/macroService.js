@@ -19,11 +19,12 @@ class MacroService {
     try {
       logger.info('🌐 Buscando dados macro (Fear & Greed, BTC.D, S&P500)...');
       
+      const timeout = 6000; // 6 seconds timeout for external APIs
       const [fngRes, globalRes, sp500Res, dxyRes] = await Promise.allSettled([
-        axios.get('https://api.alternative.me/fng/?limit=1'),
-        axios.get('https://api.coingecko.com/api/v3/global'),
-        axios.get('https://query1.finance.yahoo.com/v8/finance/chart/^GSPC?interval=1d&range=5d'),
-        axios.get('https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=1d&range=5d')
+        axios.get('https://api.alternative.me/fng/?limit=1', { timeout }),
+        axios.get('https://api.coingecko.com/api/v3/global', { timeout }),
+        axios.get('https://query1.finance.yahoo.com/v8/finance/chart/^GSPC?interval=1d&range=5d', { timeout }),
+        axios.get('https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=1d&range=5d', { timeout })
       ]);
 
       const fearGreed = (fngRes.status === 'fulfilled' && fngRes.value.data?.data?.[0]) 

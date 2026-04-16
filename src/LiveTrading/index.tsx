@@ -52,11 +52,17 @@ export const LiveTradingEngine: React.FC = () => {
   // Alert System
   const { playSound } = useAlertSound();
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundRef = useRef(soundEnabled);
+  
+  useEffect(() => {
+    soundRef.current = soundEnabled;
+  }, [soundEnabled]);
+
   const [notifications, setNotifications] = useState<string[]>([]);
   const addNotification = useCallback((msg: string) => {
     setNotifications(p => [...p, msg]);
-    if (soundEnabled) playSound();
-  }, [soundEnabled, playSound]);
+    if (soundRef.current) playSound();
+  }, [playSound]);
 
   // Engines instances (kept in ref to persist between renders without causing loops)
   const engines = useRef({

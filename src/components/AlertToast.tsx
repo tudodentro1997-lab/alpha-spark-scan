@@ -3,7 +3,7 @@ import { Bell, Volume2, VolumeX, XCircle } from 'lucide-react';
 import { TradeSignal } from '../engines/SignalEngine';
 
 export const useAlertSound = () => {
-  const playSound = () => {
+  const playSound = React.useCallback(() => {
     // Basic beep sound using AudioContext
     try {
       const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
@@ -25,7 +25,7 @@ export const useAlertSound = () => {
     } catch (e) {
       console.warn("Audio not supported or permitted", e);
     }
-  };
+  }, []);
 
   return { playSound };
 };

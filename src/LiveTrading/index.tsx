@@ -38,6 +38,8 @@ export const LiveTradingEngine: React.FC = () => {
   
   // States from Engines
   const [currentSignal, setCurrentSignal] = useState<TradeSignal | null>(null);
+  const [selectedSymbol, setSelectedSymbol] = useState("BTCUSDT");
+  const [selectedInterval, setSelectedInterval] = useState("5m");
   const [trend1h, setTrend1h] = useState<TrendStatus>('neutral');
   const [orderFlow, setOrderFlow] = useState<PressureStatus>('neutral');
   const [volatility, setVolatility] = useState<Regimes>('normal');
@@ -78,69 +80,71 @@ export const LiveTradingEngine: React.FC = () => {
 
   useEffect(() => {
     const init = async () => {
+      setIsLoaded(false);
+      setCurrentSignal(null);
       const e = engines.current;
       
+      // Cleanup previous sub
+      e.feed.unsubscribe();
+      
       // 1. Fetch data
-      const [klines1h, klines5m] = await Promise.all([
-        e.feed.fetchHistoricalKlines('BTCUSDT', '1h', 200),
-        e.feed.fetchHistoricalKlines('BTCUSDT', '5m', 200)
+      const [klines1h, klinesInterval] = await Promise.all([
+        e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 200),
+        e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 200)
       ]);
 
-      stateRef.current.klines5m = klines5m;
-      stateRef.current.vols20 = klines5m.slice(-20).map(k => k.volume);
+      stateRef.current.klines5m = klinesInterval;
+      stateRef.current.vols20 = klinesInterval.slice(-20).map(k => k.volume);
 
       // 2. Initialize Engines
       const { trend } = e.multiTimeframe.process(klines1h.map(k => k.close));
       setTrend1h(trend);
 
-      e.indicators.initialize(klines5m);
+      e.indicators.initialize(klinesInterval);
       const startInds = e.indicators.getCache();
       setIndicatorsState(startInds);
-      setPrevIndicatorsState(startInds); // At init, prev is same as current just for type safety
-      setLastClose(klines5m[klines5m.length - 1].close);
+      setPrevIndicatorsState(startInds); 
+      setLastClose(klinesInterval[klinesInterval.length - 1].close);
 
-      // Prepare UI Data for React
-      const e9=[], e21=[], e50=[], e200=[];
-      // For proper rendering we only have the final values right now inside cache, but actually we need the arrays for the chart.
-      // We will re-calculate arrays just for initial chart plot.
       const calculateEMAArray = (data: number[], period: number) => {
         if (!data.length) return [];
         const k = 2 / (period + 1);
-        const res = [{ time: klines5m[0].time / 1000, value: data[0] }];
+        const res = [{ time: klinesInterval[0].time / 1000, value: data[0] }];
         for (let i = 1; i < data.length; i++) {
-          res.push({ time: klines5m[i].time / 1000, value: data[i] * k + res[i - 1].value * (1 - k) });
+          res.push({ time: klinesInterval[i].time / 1000, value: data[i] * k + res[i - 1].value * (1 - k) });
         }
         return res;
       };
 
-      const closes = klines5m.map(k => k.close);
-      setEmaData({
+      const closes = klinesInterval.map(k => k.close);
+      const initialEmaData = {
         ema9: calculateEMAArray(closes, 9),
         ema21: calculateEMAArray(closes, 21),
         ema50: calculateEMAArray(closes, 50),
         ema200: calculateEMAArray(closes, 200),
-      });
-
-      setHistoricalData(klines5m);
+      };
+      
+      setEmaData(initialEmaData);
+      setHistoricalData(klinesInterval);
+      
+      // Sync manual chart data reset
+      chartRef.current?.setData(klinesInterval, initialEmaData);
+      
       setIsLoaded(true);
 
       // Fetch init OI
-      const initialOI = await e.feed.fetchOpenInterest('BTCUSDT');
+      const initialOI = await e.feed.fetchOpenInterest(selectedSymbol);
       stateRef.current.lastOI = initialOI;
 
       // 3. Connect WS
-      e.feed.subscribeKline('BTCUSDT', '5m', async (tick) => {
+      e.feed.subscribeKline(selectedSymbol, selectedInterval, async (tick) => {
         const klinesList = stateRef.current.klines5m;
-        // Se isFinal = falso, apenas plotar tick
         if (!tick.isFinal) {
-          // Send incremental visual update only
-          chartRef.current?.updateTick(tick, null); // Indicators aren't drawn incrementally to avoid noise
+          chartRef.current?.updateTick(tick, null);
           setLastClose(tick.close);
           return;
         }
 
-        // --- isFinal === true ---
-        // Adicionar ao historico
         const previousKline = klinesList[klinesList.length - 1];
         klinesList.push(tick);
         if (klinesList.length > 300) klinesList.shift();
@@ -148,16 +152,13 @@ export const LiveTradingEngine: React.FC = () => {
         stateRef.current.vols20.push(tick.volume);
         if (stateRef.current.vols20.length > 20) stateRef.current.vols20.shift();
 
-        // Salvar prevState para os cálculos baseados em prev
         const prevIndCache = Object.assign({}, e.indicators.getCache()) as IndicatorData;
         setPrevIndicatorsState(prevIndCache);
 
-        // 1. Atualizar Indicators incrementally
         const currIndCache = e.indicators.update(tick, previousKline, stateRef.current.vols20);
         if (!currIndCache) return;
         setIndicatorsState(currIndCache);
 
-        // Update Chart visually
         chartRef.current?.updateTick(tick, {
           ema9: currIndCache.ema9,
           ema21: currIndCache.ema21,
@@ -165,10 +166,6 @@ export const LiveTradingEngine: React.FC = () => {
           ema200: currIndCache.ema200
         });
 
-        // 2. Refresh trend 1h (ideally we should sub to 1h WS too, but we can rough fetch every few 5m closures, or just rely on the init for now / fetch here sometimes)
-        // For stability, we won't poll 1h repeatedly here, only evaluating the 5m chain
-
-        // 3. Chain of execution
         const { pressure } = e.orderFlow.process(tick);
         setOrderFlow(pressure);
 
@@ -178,10 +175,7 @@ export const LiveTradingEngine: React.FC = () => {
         const { regime: mktRegime } = e.regime.process(currIndCache.ema9, currIndCache.ema21, tick.close);
         setMarketRegime(mktRegime);
 
-        // Blocking criteria
-        // Note: For UI we want to see everything even if blocked, but signal won't be generated.
         const isBlocked = volRegime === 'contracting' || mktRegime === 'ranging' || trend1h === 'neutral';
-
         const { direction } = e.strategy.process(currIndCache, prevIndCache, tick);
         
         const { confidence } = e.confluence.process({
@@ -203,18 +197,16 @@ export const LiveTradingEngine: React.FC = () => {
             chartRef.current?.addSignal(finalSignal);
             
             const p = finalSignal.type === 'LONG'? '🟢' : '🔴';
-            addNotification(`${p} ${finalSignal.type} BTC/USDT 5m — ${finalSignal.confidence}% de confiança`);
+            addNotification(`${p} ${finalSignal.type} ${selectedSymbol} ${selectedInterval} — ${finalSignal.confidence}% de confiança`);
           }
         }
 
-        // Cruzamento Alert (independent of signal)
         const crossUp = prevIndCache.ema9 < prevIndCache.ema21 && currIndCache.ema9 > currIndCache.ema21;
         const crossDown = prevIndCache.ema9 > prevIndCache.ema21 && currIndCache.ema9 < currIndCache.ema21;
-        if (crossUp) addNotification('🔄 Cruzamento de EMA (LONG) detectado!');
-        if (crossDown) addNotification('🔄 Cruzamento de EMA (SHORT) detectado!');
+        if (crossUp) addNotification(`🔄 Cruzamento de EMA (LONG) em ${selectedSymbol}!`);
+        if (crossDown) addNotification(`🔄 Cruzamento de EMA (SHORT) em ${selectedSymbol}!`);
 
-        // Update OI
-        const newOI = await e.feed.fetchOpenInterest('BTCUSDT');
+        const newOI = await e.feed.fetchOpenInterest(selectedSymbol);
         if (newOI && stateRef.current.lastOI) {
           if (newOI > stateRef.current.lastOI) setOpenInterestStatus('rising');
           else if (newOI < stateRef.current.lastOI) setOpenInterestStatus('falling');
@@ -231,7 +223,7 @@ export const LiveTradingEngine: React.FC = () => {
     return () => {
       engines.current.feed.unsubscribe();
     };
-  }, [addNotification, trend1h]);
+  }, [addNotification, trend1h, selectedSymbol, selectedInterval]);
 
   return (
     <div className="flex h-screen w-full bg-black text-white p-4 font-sans">
@@ -243,10 +235,48 @@ export const LiveTradingEngine: React.FC = () => {
       />
 
       <div className="flex-1 mr-4 flex flex-col">
-        <h1 className="text-xl font-bold mb-4 flex items-center gap-2">
-          ⚡ Live Trading Engine
-          {!isLoaded && <span className="text-sm text-gray-500 font-normal">Conectando...</span>}
-        </h1>
+        <header className="flex items-center justify-between mb-4 bg-gray-900/50 p-3 rounded-xl border border-gray-800">
+          <div className="flex items-center gap-4">
+            <h1 className="text-xl font-bold flex items-center gap-2">
+              ⚡ Live Engine
+            </h1>
+            <div className="flex items-center gap-2 bg-black/40 p-1 rounded-lg border border-gray-700">
+              <input 
+                type="text" 
+                value={selectedSymbol}
+                onChange={(e) => setSelectedSymbol(e.target.value.toUpperCase())}
+                className="bg-transparent border-none focus:outline-none px-2 w-24 font-mono text-emerald-400 font-bold"
+                placeholder="BTCUSDT"
+              />
+              <select 
+                value={selectedInterval}
+                onChange={(e) => setSelectedInterval(e.target.value)}
+                className="bg-gray-800 border-none focus:outline-none rounded px-2 py-1 text-xs text-gray-300"
+              >
+                <option value="1m">1m</option>
+                <option value="3m">3m</option>
+                <option value="5m">5m</option>
+                <option value="15m">15m</option>
+                <option value="30m">30m</option>
+                <option value="1h">1h</option>
+                <option value="2h">2h</option>
+                <option value="4h">4h</option>
+                <option value="6h">6h</option>
+                <option value="12h">12h</option>
+                <option value="1d">1d</option>
+                <option value="3d">3d</option>
+                <option value="1w">1w</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+             <div className="flex items-center gap-2 text-xs text-gray-400">
+               <span className={`w-2 h-2 rounded-full ${isLoaded ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></span>
+               {isLoaded ? 'Live' : 'Desconectado'}
+             </div>
+          </div>
+        </header>
+
         {isLoaded ? (
           <div className="flex-1 w-full relative">
             <ChartRenderer 

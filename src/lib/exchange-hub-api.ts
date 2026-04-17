@@ -2,8 +2,8 @@ import { mockSentiment, normalizeAsset } from "./crypto-data";
 import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
-  // URL OFICIAL DE PRODUÇÃO (Render)
-  const CLOUD_URL = "https://alpha-spark-scan.onrender.com/api"; 
+  // URL OFICIAL DE PRODUÇÃO (Render - Novo Servidor em Singapore)
+  const CLOUD_URL = "https://alpha-spark-scan-1.onrender.com/api"; 
   
   // 1. Prioridade absoluta: Variável de Ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;

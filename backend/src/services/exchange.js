@@ -6,24 +6,29 @@ import logger from '../utils/logger.js';
  */
 class ExchangeService {
   constructor() {
-    // 1. Configuração da Binance (Suporta Chapa Personalizada se houver)
-    const binanceConfig = {
+    // Configuração de Proxy (Opcional, para contornar bloqueios regionais como em Oregon/EUA)
+    const proxyUrl = process.env.PROXY_URL;
+    const commonConfig = {
       enableRateLimit: true,
-      timeout: 10000,
+      timeout: 15000, // Aumentado para lidar com latência de proxy
       options: { defaultType: 'spot' }
     };
+
+    if (proxyUrl) {
+      commonConfig.proxy = proxyUrl;
+      logger.info(`🌐 [ENGINE] Usando Proxy para conexões: ${proxyUrl.split('@')[1] || proxyUrl}`);
+    }
+
+    // 1. Configuração da Binance
+    const binanceConfig = { ...commonConfig };
     if (process.env.BINANCE_API_KEY) {
       binanceConfig.apiKey = process.env.BINANCE_API_KEY;
       binanceConfig.secret = process.env.BINANCE_API_SECRET;
     }
     this.binance = new ccxt.binance(binanceConfig);
 
-    // 2. Configuração da ByBit (Suporta Chapa Personalizada se houver)
-    const bybitConfig = {
-      enableRateLimit: true,
-      timeout: 10000,
-      options: { defaultType: 'spot' }
-    };
+    // 2. Configuração da ByBit
+    const bybitConfig = { ...commonConfig };
     if (process.env.BYBIT_API_KEY) {
       bybitConfig.apiKey = process.env.BYBIT_API_KEY;
       bybitConfig.secret = process.env.BYBIT_API_SECRET;

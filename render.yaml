@@ -31,3 +31,5 @@ services:
         value: "Opcional - Configure no painel do Render"
       - key: BYBIT_API_SECRET
         value: "Opcional - Configure no painel do Render"
+      - key: PROXY_URL
+        value: "Opcional - Formato: http://user:pass@host:port"

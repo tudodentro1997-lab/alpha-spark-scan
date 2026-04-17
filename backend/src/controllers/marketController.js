@@ -4,6 +4,7 @@ import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import logger from '../utils/logger.js';
+import fs from 'fs';
 
 export const getHealth = (req, res) => {
   sendSuccess(res, { status: "ok", uptime: process.uptime() });
@@ -248,7 +249,7 @@ export const getOverview = async (req, res) => {
   }
 };
 
-import fs from 'fs';
+
 export const getLogs = (req, res) => {
   try {
     const combined = fs.existsSync('backend/logs/combined.log') ? fs.readFileSync('backend/logs/combined.log', 'utf8') : '';

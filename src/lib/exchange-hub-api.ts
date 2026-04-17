@@ -8,20 +8,25 @@ export const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
-  
-  // Se estiver rodando localmente no PC
-  if (host === 'localhost' || host === '127.0.0.1') {
-    return "http://localhost:3001/api";
+  const isLocal = host === 'localhost' || host === '127.0.0.1';
+  const isPreview = host.includes('lovable') || host.includes('preview') || host.includes('webcontainer');
+
+  // REGRA INSTITUCIONAL: Se estiver em ambiente de nuvem ou preview, usar CLOUD_URL
+  if (isPreview || !isLocal) {
+    return CLOUD_URL;
   }
 
-  // Para Produção (Web Render ou APK)
-  return CLOUD_URL;
+  // Fallback apenas para desenvolvimento local direto (PC)
+  return "http://localhost:3001/api";
 };
 
 export const getWsUrl = () => {
   const apiBase = getApiBaseUrl();
   const baseUrl = apiBase.replace(/\/api$/, '');
-  return baseUrl.replace(/^http/, 'ws') + '/ws';
+  
+  // Garantir protocolo seguro (wss://) se o backend usar https (Produção/Preview)
+  const protocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
+  return baseUrl.replace(/^https?/, protocol) + '/ws';
 };
 
 /**
@@ -83,7 +88,7 @@ export interface MarketOverview {
  */
 export async function fetchMarketOverview(): Promise<MarketOverview> {
   try {
-    const response = await fetch(`${API_BASE_URL}/market/overview`, {
+    const response = await fetch(`${getApiBaseUrl()}/market/overview`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     return await handleResponse(response);
@@ -121,7 +126,7 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
 export async function fetchPrice(symbol: string) {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await fetch(`${API_BASE_URL}/market/price/${formatted}`, {
+    const response = await fetch(`${getApiBaseUrl()}/market/price/${formatted}`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     return await handleResponse(response);
@@ -137,7 +142,7 @@ export async function fetchPrice(symbol: string) {
 export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100) {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await fetch(`${API_BASE_URL}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`, {
+    const response = await fetch(`${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     return await handleResponse(response);
@@ -155,7 +160,7 @@ export async function fetchMarketScan() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
-    const response = await fetch(`${API_BASE_URL}/market/scan`, { 
+    const response = await fetch(`${getApiBaseUrl()}/market/scan`, { 
       signal: controller.signal,
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
@@ -178,7 +183,7 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     const token = user ? await user.getIdToken(true) : '';
     
     const normalized = symbol.trim().toUpperCase().replace(' ', '');
-    const url = `${API_BASE_URL}/market/analyze?symbol=${normalized}&market=${marketType}`;
+    const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}`;
     
     const response = await fetch(url, {
       headers: { 
@@ -193,4 +198,3 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     return null;
   }
 }
-

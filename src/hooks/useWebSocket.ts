@@ -25,7 +25,12 @@ export function useWebSocket({
   const [isLive, setIsLive] = useState(false);
 
   function connect() {
-    console.log('🔌 Conectando WS:', url);
+    if (!url) {
+      console.warn('⚠️ URL do WebSocket não definida. Falha na conexão institucional.');
+      return;
+    }
+
+    console.log('🔌 Tentando conexão institucional:', url);
 
     const ws = new WebSocket(url);
     wsRef.current = ws;

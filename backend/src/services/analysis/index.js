@@ -3,6 +3,10 @@ import * as patterns from './patterns.js';
 import * as strategy from './strategy.js';
 import { macroService } from './macroService.js';
 import logger from '../../utils/logger.js';
+import { fp } from '../../utils/formatter.js';
+
+// Alias global para compatibilidade com códigos legados/copiados
+const formatCurrency = fp;
 
 /**
  * Professional Institutional Analysis Engine

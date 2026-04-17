@@ -20,7 +20,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   } = data;
 
   const currentPrice = ticker.lastPrice || (klines1h[klines1h.length - 1].close);
-  const macro = await macroService.getMacroData();
+  const macro = macroService.getMacroData();
 
   // Anti-Repainting: Isolar apenas velas fechadas para cálculo de posição
   const closed1d = klines1d.slice(0, -1);

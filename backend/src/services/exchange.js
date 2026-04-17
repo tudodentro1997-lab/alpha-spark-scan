@@ -31,7 +31,18 @@ class ExchangeService {
   }
 
   async initExchange() {
-    this.marketsLoaded = true; // Ignoramos preload pesado
+    if (this.marketsLoaded) return;
+    try {
+      logger.info('🔄 [ENGINE] Carregando catálogo de mercados (Binance/Bybit)...');
+      await Promise.all([
+        this.binance.loadMarkets(),
+        this.bybit.loadMarkets()
+      ]);
+      this.marketsLoaded = true;
+      logger.info('✅ [ENGINE] Mercados carregados com sucesso.');
+    } catch (e) {
+      logger.error(`❌ [ENGINE] Falha ao carregar mercados: ${e.message}`);
+    }
   }
 
 

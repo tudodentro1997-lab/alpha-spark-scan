@@ -152,13 +152,18 @@ const Index = () => {
   // Check Hub Connection Status with Cold Start handling
   useEffect(() => {
     let retryCount = 0;
-    const maxRetries = 3;
+    const maxRetries = 12; // Aumentado para 1.5 minutos de tolerância (12 * 8s)
 
     const checkHub = async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000); // 8s timeout manual
+
       try {
         const response = await fetch(`${getApiBaseUrl()}/market/health`, {
-          signal: AbortController.timeout ? AbortController.timeout(5000) : undefined // Timeout de 5s
+          signal: controller.signal
         });
+        
+        clearTimeout(timeoutId);
         
         if (response.ok) {
           setHubStatus('online');
@@ -168,6 +173,7 @@ const Index = () => {
           handleFailure();
         }
       } catch (err) {
+        clearTimeout(timeoutId);
         handleFailure();
       }
     };
@@ -176,7 +182,7 @@ const Index = () => {
       if (retryCount < maxRetries) {
         retryCount++;
         setHubStatus('waking');
-        // Tenta novamente mais rápido durante o boot
+        // Tenta novamente rapidamente durante o boot inicial
         setTimeout(checkHub, 8000); 
       } else {
         setHubStatus('offline');

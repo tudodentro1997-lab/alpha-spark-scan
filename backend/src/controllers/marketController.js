@@ -100,7 +100,7 @@ export const getAnalyze = async (req, res) => {
 
 export const getScore = async (req, res) => {
   try {
-    const macro = await macroService.getMacroData();
+    const macro = macroService.getMacroData();
     
     // Quick scan of BTC for trend context
     await exchange.initExchange();
@@ -215,13 +215,12 @@ export const getScan = async (req, res) => {
 
 export const getOverview = async (req, res) => {
   try {
-    const macroPromise = macroService.getMacroData();
+    const macro = macroService.getMacroData();
     const moversPromise = exchange.fetchTopMovers('binance', 5);
     await exchange.initExchange();
     const btcTickerPromise = exchange.exchange.fetchTicker('BTC/USDT');
 
-    const [macro, movers, btcTicker] = await Promise.all([
-      macroPromise.catch(e => macroService.getDefaultMacro()),
+    const [movers, btcTicker] = await Promise.all([
       moversPromise.catch(e => []),
       btcTickerPromise.catch(e => ({ last: 0 }))
     ]);

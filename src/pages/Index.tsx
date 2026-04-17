@@ -114,8 +114,8 @@ const Index = () => {
     console.log(`🚀 Tentando iniciar varredura. Conexão ativa: ${isLive ? 'SIM' : 'NÃO'}`);
 
     if (!isLive) {
-      toast.error("Sem conexão técnica com o backend. Verifique se o servidor está rodando e o túnel está ligado.");
-      console.warn("❌ Falha no disparo: WebSocket não está em estado LIVE (Handshake pendente).");
+      toast.error("Sem conexão técnica com o backend institucional. Verifique se o servidor na Render está ativo.");
+      console.warn("❌ Falha no disparo: WebSocket não está em estado LIVE (Handshake pendente). Verifique getApiBaseUrl().");
       return;
     }
 

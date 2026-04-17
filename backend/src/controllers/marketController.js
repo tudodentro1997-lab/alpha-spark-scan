@@ -1,6 +1,7 @@
 import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
 import { macroService } from '../services/analysis/macroService.js';
+import { icoService } from '../services/analysis/icoService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import logger from '../utils/logger.js';
 
@@ -213,37 +214,45 @@ export const getScan = async (req, res) => {
 
 export const getOverview = async (req, res) => {
   try {
-    const macro = await macroService.getMacroData();
+    const macroPromise = macroService.getMacroData();
+    const moversPromise = exchange.fetchTopMovers('binance', 5);
     await exchange.initExchange();
-    const btcTicker = await exchange.exchange.fetchTicker('BTC/USDT');
+    const btcTickerPromise = exchange.exchange.fetchTicker('BTC/USDT');
+
+    const [macro, movers, btcTicker] = await Promise.all([
+      macroPromise.catch(e => macroService.getDefaultMacro()),
+      moversPromise.catch(e => []),
+      btcTickerPromise.catch(e => ({ last: 0 }))
+    ]);
 
     const data = {
-      marketCap: 2420000000000, 
+      marketCap: 2420000000000, // CoinGecko global fallback
       volume24h: 98500000000,
       btcDominance: macro.btcDominance || 52,
       ethDominance: 18.2,
       fearGreed: macro.fearGreed || 50,
-      trend: macro.marketPhase.toLowerCase().includes('bull') ? 'bullish' : macro.marketPhase.toLowerCase().includes('bear') ? 'bearish' : 'neutral',
+      trend: macro.marketPhase?.toLowerCase().includes('bull') ? 'bullish' : macro.marketPhase?.toLowerCase().includes('bear') ? 'bearish' : 'neutral',
       btcPrice: btcTicker.last,
       fundingRate: 0.01,
       openInterest: 18500000000,
       oiIncreasing: true,
       derivativesFallback: false,
-      topGainers: [
-        { symbol: "SOL", change: 8.4 },
-        { symbol: "FTM", change: 12.1 },
-        { symbol: "PEPE", change: 15.6 },
-      ],
-      topLosers: [
-        { symbol: "ADA", change: -4.2 },
-        { symbol: "XRP", change: -2.8 },
-        { symbol: "LTC", change: -3.1 },
-      ]
+      topGainers: movers.filter(m => m.change > 0).slice(0, 5),
+      topLosers: movers.filter(m => m.change < 0).slice(0, 5)
     };
 
     sendSuccess(res, data);
   } catch (error) {
     logger.error(`❌ [OVERVIEW] Erro: ${error.message}`);
+    sendError(res, error);
+  }
+};
+
+export const getScanICOs = async (req, res) => {
+  try {
+    const icos = await icoService.getICOs();
+    sendSuccess(res, icos);
+  } catch (error) {
     sendError(res, error);
   }
 };

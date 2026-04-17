@@ -1,6 +1,7 @@
 import { normalizeAsset, NormalizedResult } from "./asset-normalization";
 import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./ai-learning";
 import { fetchUniversalTicker, fetchUniversalKlines, ExchangeName } from "./exchange-api";
+import { getApiBaseUrl } from "./exchange-hub-api";
 import type { SignalJustification } from "./crypto-data";
 
 const BINANCE_SPOT = "https://api.binance.com";
@@ -40,32 +41,24 @@ async function getFuturesSymbols(): Promise<Set<string>> {
     return futuresSymbolsCache;
   }
   try {
-    const res = await fetch(`${BINANCE_FUTURES}/fapi/v1/exchangeInfo`);
-    if (!res.ok) throw new Error("Futures exchangeInfo failed");
-    const data = await res.json();
-    futuresSymbolsCache = new Set(
-      data.symbols
-        .filter((s: any) => s.status === "TRADING" && s.contractType === "PERPETUAL")
-        .map((s: any) => s.symbol)
-    );
+    const res = await fetch(`${getApiBaseUrl()}/market/exchange-info?market=futures`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
+    const json = await res.json();
+    const data = json.data || { symbols: [] };
+    futuresSymbolsCache = new Set(data.symbols.map((s: any) => s.symbol));
     futuresCacheTime = Date.now();
     return futuresSymbolsCache;
   } catch (err) {
-    console.warn("Failed to fetch futures symbols, falling back to spot:", err);
+    console.warn("Hub getFuturesSymbols failed:", err);
     return new Set();
   }
 }
 
 async function getSpotSymbols(): Promise<Set<string>> {
   try {
-    const res = await fetch(`${BINANCE_SPOT}/api/v3/exchangeInfo`);
-    if (!res.ok) throw new Error("Spot exchangeInfo failed");
-    const data = await res.json();
-    return new Set(
-      data.symbols
-        .filter((s: any) => s.status === "TRADING")
-        .map((s: any) => s.symbol)
-    );
+    const res = await fetch(`${getApiBaseUrl()}/market/exchange-info?market=spot`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
+    const json = await res.json();
+    const data = json.data || { symbols: [] };
+    return new Set(data.symbols.map((s: any) => s.symbol));
   } catch {
     return new Set();
   }
@@ -118,24 +111,34 @@ function getKlinesPath(market: MarketType): string {
 }
 
 export async function fetch24hTickers(symbols: string[], market: MarketType = "spot"): Promise<TickerData[]> {
-  const base = getBaseUrl(market);
-  const path = getTickerPath(market);
-  const url = `${base}${path}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Binance API error: ${res.status}`);
-  const data = await res.json();
-  const symbolSet = new Set(symbols);
-  return data
-    .filter((t: any) => symbolSet.has(t.symbol))
-    .map((t: any) => ({
-      symbol: t.symbol,
-      lastPrice: parseFloat(t.lastPrice),
-      priceChangePercent: parseFloat(t.priceChangePercent),
-      volume: parseFloat(t.volume),
-      quoteVolume: parseFloat(t.quoteVolume),
-      highPrice: parseFloat(t.highPrice),
-      lowPrice: parseFloat(t.lowPrice),
-    }));
+  // Simplificação: Se o Hub não tiver uma rota de ticker múltiplo, usamos a rota de analyze para cada ou mantemos por enquanto.
+  // Para performance agora, vamos usar a rota /market/overview que traz os maiores se for o caso, 
+  // mas aqui o sistema quer símbolos específicos. 
+  // Vamos usar o exchange-api universal se possível ou o Hub.
+  // Para evitar CSP, usamos o Hub.
+  try {
+    const promises = symbols.map(async (s) => {
+      const formatted = s.replace('/', '-').toUpperCase();
+      const res = await fetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=${market}`, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
+      const json = await res.json();
+      const d = json.data?.ticker;
+      if (!d) return null;
+      return {
+        symbol: s,
+        lastPrice: d.lastPrice,
+        priceChangePercent: d.change24h,
+        volume: d.volume,
+        quoteVolume: d.volume, // Mock
+        highPrice: d.high || d.lastPrice,
+        lowPrice: d.low || d.lastPrice,
+      };
+    });
+    const results = await Promise.all(promises);
+    return results.filter(r => r !== null) as TickerData[];
+  } catch (err) {
+    console.error("Hub fetch24hTickers failed:", err);
+    return [];
+  }
 }
 
 export async function fetchKlines(
@@ -144,20 +147,21 @@ export async function fetchKlines(
   limit: number = 100,
   market: MarketType = "spot"
 ): Promise<KlineData[]> {
-  const base = getBaseUrl(market);
-  const path = getKlinesPath(market);
-  const url = `${base}${path}?symbol=${symbol}&interval=${interval}&limit=${limit}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Binance klines error: ${res.status}`);
-  const data = await res.json();
-  return data.map((k: any[]) => ({
-    openTime: k[0],
-    open: parseFloat(k[1]),
-    high: parseFloat(k[2]),
-    low: parseFloat(k[3]),
-    close: parseFloat(k[4]),
-    volume: parseFloat(k[5]),
-    closeTime: k[6],
+  const formatted = symbol.replace('/', '-').toUpperCase();
+  const url = `${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${interval}&limit=${limit}&market=${market}`;
+  const res = await fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
+  if (!res.ok) throw new Error(`Hub klines error: ${res.status}`);
+  const json = await res.json();
+  const raw = json.data || [];
+  
+  return raw.map((k: any) => ({
+    openTime: k.openTime,
+    open: k.open,
+    high: k.high,
+    low: k.low,
+    close: k.close,
+    volume: k.volume,
+    closeTime: k.openTime + 60000, // Approximate
   }));
 }
 

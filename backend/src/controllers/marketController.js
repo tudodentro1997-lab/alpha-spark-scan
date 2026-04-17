@@ -25,6 +25,49 @@ export const getPrice = async (req, res) => {
   }
 };
 
+export const getCandles = async (req, res) => {
+  try {
+    const { timeframe = '1h', limit = 100, market = 'spot' } = req.query;
+    let { symbol } = req.params;
+    
+    await exchange.initExchange();
+    
+    // Normalização centralizada (importante para FUTURES ex: BTC/USDT:USDT)
+    const normalizedSymbol = exchange.normalizeSymbol(symbol.replace('-', '/'), market);
+    
+    logger.info(`📊 [CANDLES] Solicitado: ${symbol} -> ${normalizedSymbol} (${timeframe}) [${market}]`);
+    
+    await exchange.initExchange();
+    
+    // Tenta primeiro Binance, depois Bybit se falhar
+    let activeExchange = 'binance';
+    let candles = [];
+    
+    try {
+      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'binance');
+      if (!candles || candles.length === 0) {
+        logger.warn(`⚠️ [CANDLES] Binance retornou vazio para ${normalizedSymbol}`);
+        throw new Error("No data on binance");
+      }
+    } catch (err) {
+      logger.info(`🔄 [CANDLES] Tentando Bybit para ${normalizedSymbol}...`);
+      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'bybit');
+      activeExchange = 'bybit';
+    }
+
+    if (!candles || candles.length === 0) {
+      logger.error(`❌ [CANDLES] Nenhuma das exchanges retornou dados para ${normalizedSymbol}`);
+    } else {
+      logger.info(`✅ [CANDLES] Sucesso: ${candles.length} candles retornados via ${activeExchange}`);
+    }
+
+    sendSuccess(res, candles);
+  } catch (error) {
+    logger.error(`❌ [CANDLES] Erro ao buscar: ${error.message}`);
+    sendError(res, error);
+  }
+};
+
 export const getAnalyze = async (req, res) => {
   try {
     let { symbol } = req.query; // Mudado de params para query conforme pedido
@@ -263,6 +306,40 @@ export const getScanICOs = async (req, res) => {
   try {
     const icos = await icoService.getICOs();
     sendSuccess(res, icos);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const getExchangeInfo = async (req, res) => {
+  try {
+    const { market = 'spot' } = req.query;
+    await exchange.initExchange();
+    
+    // Tenta carregar da Binance
+    let activeExchange = 'binance';
+    let marketsData;
+    
+    try {
+      const client = exchange.getClient('binance');
+      marketsData = client.markets;
+      if (!marketsData || Object.keys(marketsData).length === 0) throw new Error("No markets");
+    } catch (err) {
+      const client = exchange.getClient('bybit');
+      marketsData = client.markets;
+      activeExchange = 'bybit';
+    }
+
+    const symbols = Object.values(marketsData)
+      .filter(m => market === 'futures' ? m.linear || m.contract : !m.contract)
+      .map(m => ({
+        symbol: m.id,
+        base: m.base,
+        quote: m.quote,
+        type: m.type
+      }));
+
+    sendSuccess(res, { exchange: activeExchange, symbols });
   } catch (error) {
     sendError(res, error);
   }

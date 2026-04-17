@@ -1,27 +1,42 @@
 import { Kline } from '../engines/utils';
+import { getApiBaseUrl } from '../lib/exchange-hub-api';
 
 export class DataFeed {
   private ws: WebSocket | null = null;
   
   public async fetchHistoricalKlines(symbol: string, interval: string, limit: number = 200): Promise<Kline[]> {
-    const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`);
-    const data = await response.json();
-    return data.map((d: any) => ({
-      time: d[0],
-      open: parseFloat(d[1]),
-      high: parseFloat(d[2]),
-      low: parseFloat(d[3]),
-      close: parseFloat(d[4]),
-      volume: parseFloat(d[5]),
-      isFinal: true
-    }));
+    try {
+      const formatted = symbol.replace('/', '-').toUpperCase();
+      const url = `${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${interval}&limit=${limit}`;
+      const response = await fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
+      const json = await response.json();
+      const raw = json.data || [];
+      
+      return raw.map((d: any) => ({
+        time: d.openTime,
+        open: d.open,
+        high: d.high,
+        low: d.low,
+        close: d.close,
+        volume: d.volume,
+        isFinal: true
+      }));
+    } catch (err) {
+      console.error("DataFeed fetch error:", err);
+      return [];
+    }
   }
 
   public async fetchOpenInterest(symbol: string): Promise<number | null> {
     try {
-      const response = await fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${symbol}`);
-      const data = await response.json();
-      return parseFloat(data.openInterest);
+      // Usaremos o endpoint /analyze que já traz OI, ou simplificamos por enquanto
+      // Para não criar outra rota específica agora, tentamos buscar via analyze
+      const formatted = symbol.replace('/', '-').toUpperCase();
+      const response = await fetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=futures`, {
+         headers: { 'Bypass-Tunnel-Reminder': 'true' }
+      });
+      const json = await response.json();
+      return json.data?.derivatives?.openInterest || null;
     } catch {
       return null;
     }

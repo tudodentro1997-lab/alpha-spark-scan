@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { MarketType } from "@/lib/binance-api";
+import { getApiBaseUrl } from "@/lib/exchange-hub-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -43,19 +44,10 @@ export interface TradingChartData {
   lastChange: number | null; // % change vs prev close
 }
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const WS_BASE_SPOT = "wss://stream.binance.com:9443/ws";
-const WS_BASE_FUTURES = "wss://fstream.binance.com/ws";
-const API_SPOT = "https://api.binance.com";
-const API_FUTURES = "https://fapi.binance.com";
-
-function klinesPath(market: MarketType) {
-  return market === "futures" ? "/fapi/v1/klines" : "/api/v3/klines";
-}
-
 function wsBase(market: MarketType) {
-  return market === "futures" ? WS_BASE_FUTURES : WS_BASE_SPOT;
+  return market === "futures" 
+    ? "wss://fstream.binance.com/ws" 
+    : "wss://stream.binance.com:9443/ws";
 }
 
 // ─── Technical Analysis ───────────────────────────────────────────────────────
@@ -212,32 +204,32 @@ export function useTradingChart(
     setData((prev) => ({ ...prev, isLoading: true, isConnected: false }));
     candlesRef.current = [];
 
-    const base = market === "futures" ? API_FUTURES : API_SPOT;
-    const path = klinesPath(market);
-    const url = `${base}${path}?symbol=${symbol.toUpperCase()}&interval=${interval}&limit=500`;
+    const formattedSymbol = symbol.replace('/', '-').toUpperCase();
+    const url = `${getApiBaseUrl()}/market/candles/${formattedSymbol}?timeframe=${interval}&limit=500&market=${market}`;
 
-    fetch(url)
+    fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } })
       .then((r) => r.json())
-      .then((raw: any[]) => {
+      .then((response: any) => {
         if (cancelled) return;
-        const candles: OHLCBar[] = raw.map((k: any[]) => ({
-          time: Math.floor(k[0] / 1000),
-          open: parseFloat(k[1]),
-          high: parseFloat(k[2]),
-          low: parseFloat(k[3]),
-          close: parseFloat(k[4]),
+        
+        // Unwrap data from { success, data }
+        const raw = response.data || [];
+        
+        const candles: OHLCBar[] = raw.map((k: any) => ({
+          time: Math.floor(k.openTime / 1000),
+          open: k.open,
+          high: k.high,
+          low: k.low,
+          close: k.close,
         }));
-        const volumes: VolumeBar[] = raw.map((k: any[], i) => ({
-          time: Math.floor(k[0] / 1000),
-          value: parseFloat(k[5]),
-          color:
-            parseFloat(k[4]) >= parseFloat(k[1])
-              ? "rgba(38,166,154,0.8)"
-              : "rgba(239,83,80,0.8)",
+
+        const volumes: VolumeBar[] = raw.map((k: any) => ({
+          time: Math.floor(k.openTime / 1000),
+          value: k.volume,
+          color: k.close >= k.open ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
         }));
 
         candlesRef.current = candles;
-
         const computed = recompute(candles);
 
         setData({
@@ -250,7 +242,7 @@ export function useTradingChart(
       })
       .catch((err) => {
         if (!cancelled) {
-          console.error("Chart fetch error:", err);
+          console.error("Chart fetch error (HUB Relay):", err);
           setData((prev) => ({ ...prev, isLoading: false }));
         }
       });

@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
-import { mockSentiment, type CryptoAsset } from "@/lib/crypto-data";
+import { mockSentiment, normalizeCryptoAsset, type CryptoAsset } from "@/lib/crypto-data";
 import { fetchMarketScan, fetchAssetAnalysis } from "@/lib/exchange-hub-api";
-import { getAIStats } from "@/lib/ai-learning";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { CryptoCard } from "@/components/CryptoCard";
@@ -51,18 +50,13 @@ const Index = () => {
   const [isSearching, setIsSearching] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
 
-  const updateAiStats = useCallback(() => {
-    if (typeof getAIStats === "function") {
-      setAiStats(getAIStats());
-    }
-  }, []);
 
   // Proteção obrigatória contra execução prematura
   useEffect(() => {
-    if (user && typeof updateAiStats === "function") {
-      updateAiStats();
+    if (user) {
+      // AI Stats update removed
     }
-  }, [user, updateAiStats]);
+  }, [user]);
 
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
@@ -84,7 +78,7 @@ const Index = () => {
           if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
           break;
         case "SCAN_RESULT":
-          const result = normalizeAsset(msg.data);
+          const result = normalizeCryptoAsset(msg.data);
           if (result.symbol === "---") break; 
           setScanResults(prev => {
             const base = prev || [];
@@ -151,9 +145,8 @@ const Index = () => {
       toast.error(err?.message || "Erro na análise profunda.");
     } finally {
       setIsSearching(false);
-      if (typeof updateAiStats === "function") updateAiStats();
     }
-  }, [searchQuery, marketType, updateAiStats]);
+  }, [searchQuery, marketType]);
 
 
 

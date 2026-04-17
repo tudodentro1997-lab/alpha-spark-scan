@@ -44,7 +44,7 @@ const Index = () => {
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
   const [activeTab, setActiveTab] = useState("scan");
-  const [hubStatus, setHubStatus] = useState<'online' | 'offline' | 'checking'>('checking');
+  const [hubStatus, setHubStatus] = useState<'online' | 'offline' | 'checking' | 'waking'>('checking');
   const [isCloud, setIsCloud] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
@@ -149,24 +149,42 @@ const Index = () => {
 
 
 
-  // Check Hub Connection Status
+  // Check Hub Connection Status with Cold Start handling
   useEffect(() => {
+    let retryCount = 0;
+    const maxRetries = 3;
+
     const checkHub = async () => {
       try {
-        const response = await fetch(`${getApiBaseUrl()}/market/health`);
+        const response = await fetch(`${getApiBaseUrl()}/market/health`, {
+          signal: AbortController.timeout ? AbortController.timeout(5000) : undefined // Timeout de 5s
+        });
+        
         if (response.ok) {
           setHubStatus('online');
           setIsCloud(!getApiBaseUrl().includes('localhost'));
+          retryCount = 0;
         } else {
-          setHubStatus('offline');
+          handleFailure();
         }
       } catch (err) {
+        handleFailure();
+      }
+    };
+
+    const handleFailure = () => {
+      if (retryCount < maxRetries) {
+        retryCount++;
+        setHubStatus('waking');
+        // Tenta novamente mais rápido durante o boot
+        setTimeout(checkHub, 8000); 
+      } else {
         setHubStatus('offline');
       }
     };
 
     checkHub();
-    const interval = setInterval(checkHub, 30000);
+    const interval = setInterval(checkHub, 45000);
     return () => clearInterval(interval);
   }, []);
 
@@ -206,8 +224,13 @@ const Index = () => {
             <div>
               <h1 className="text-base font-bold text-foreground leading-tight">{t("app_name")}</h1>
               <div className="flex items-center gap-1.5">
-                <div className={`w-1.5 h-1.5 rounded-full ${hubStatus === 'online' ? 'bg-success' : 'bg-destructive'} animate-pulse`} />
-                <span className="text-[10px] text-muted-foreground uppercase">HUB {hubStatus}</span>
+                <div className={`w-1.5 h-1.5 rounded-full ${
+                  hubStatus === 'online' ? 'bg-success' : 
+                  hubStatus === 'waking' ? 'bg-amber-500' : 'bg-destructive'
+                } animate-pulse`} />
+                <span className="text-[10px] text-muted-foreground uppercase">
+                  {hubStatus === 'waking' ? 'Waking Up...' : `HUB ${hubStatus}`}
+                </span>
                 <span className="text-[10px] text-primary font-semibold">• {t("ai_active")}</span>
               </div>
             </div>

@@ -25,6 +25,7 @@ app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 app.set('trust proxy', 1);
 
 // --- ROUTES ---
+app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---

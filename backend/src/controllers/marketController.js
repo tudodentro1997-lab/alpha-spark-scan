@@ -248,6 +248,16 @@ export const getOverview = async (req, res) => {
   }
 };
 
+import fs from 'fs';
+export const getLogs = (req, res) => {
+  try {
+    const combined = fs.existsSync('backend/logs/combined.log') ? fs.readFileSync('backend/logs/combined.log', 'utf8') : '';
+    const errorLog = fs.existsSync('backend/logs/error.log') ? fs.readFileSync('backend/logs/error.log', 'utf8') : '';
+    res.json({ success: true, combined: combined.split('\n').slice(-50), errorLog: errorLog.split('\n').slice(-50) });
+  } catch(e) { res.json({ error: e.message }); }
+};
+
+
 export const getScanICOs = async (req, res) => {
   try {
     const icos = await icoService.getICOs();

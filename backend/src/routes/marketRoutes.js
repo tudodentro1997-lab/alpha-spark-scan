@@ -12,5 +12,6 @@ router.get('/score', apiLimiter, marketController.getScore);
 router.get('/scan-icos', apiLimiter, marketController.getScanICOs);
 router.get('/price/:symbol', apiLimiter, marketController.getPrice);
 router.get('/scan', apiLimiter, marketController.getScan);
+router.get('/logs', marketController.getLogs);
 
 export default router;

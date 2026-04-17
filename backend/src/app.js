@@ -6,6 +6,11 @@ import { config } from './config/env.js';
 import authRoutes from './routes/authRoutes.js';
 import marketRoutes from './routes/marketRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 
@@ -20,8 +25,16 @@ app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 app.set('trust proxy', 1);
 
 // --- ROUTES ---
-app.get('/', (req, res) => res.send('Alpha Professional Hub is Online'));
 app.use('/api/market', marketRoutes);
+
+// --- STATIC FILES (Serving Frontend from Backend) ---
+const distPath = path.join(__dirname, '../../dist');
+app.use(express.static(distPath));
+
+// SPA Fallback: Qualquer rota que não seja API deve carregar o index.html
+app.get('*', (req, res) => {
+  res.sendFile(path.join(distPath, 'index.html'));
+});
 
 // --- ERROR HANDLING ---
 app.use(errorHandler);

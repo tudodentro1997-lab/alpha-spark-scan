@@ -1,8 +1,15 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI;
+
+if (!mongoUri) {
+  console.error('❌ ERRO CRÍTICO: Variável de ambiente MONGO_URI ou MONGODB_URI não definida!');
+  console.error('   Certifique-se de configurar a Connection String no painel da Render.');
+  process.exit(1);
+}
+
 const requiredEnv = [
-  'MONGO_URI',
   'JWT_SECRET',
   'GMAIL_USER',
   'GMAIL_PASS'

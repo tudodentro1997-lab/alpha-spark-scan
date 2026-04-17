@@ -16,7 +16,7 @@ interface CoinDetailViewProps {
 }
 
 export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision"]));
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision", "indicators", "setup"]));
 
   // Derive the trading symbol (append USDT if needed)
   const chartSymbol = asset?.symbol?.endsWith("USDT")

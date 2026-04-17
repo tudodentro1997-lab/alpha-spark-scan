@@ -1,4 +1,4 @@
-import { mockSentiment, normalizeAsset } from "./crypto-data";
+import { mockSentiment, normalizeCryptoAsset } from "./crypto-data";
 import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
@@ -166,7 +166,7 @@ export async function fetchMarketScan() {
     });
     clearTimeout(timeoutId);
     const data = await handleResponse(response);
-    return Array.isArray(data) ? data.map(normalizeAsset) : [];
+    return Array.isArray(data) ? data.map(normalizeCryptoAsset) : [];
   } catch (error) {
     console.error("⚠️ Erro ao realizar varredura no Hub:", error);
     return [];
@@ -192,7 +192,7 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
       }
     });
     const data = await handleResponse(response);
-    return data ? normalizeAsset(data) : null;
+    return data ? normalizeCryptoAsset(data) : null;
   } catch (error) {
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     return null;

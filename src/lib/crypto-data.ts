@@ -275,7 +275,7 @@ export function getSignalBgClass(signal: Signal): string {
  * Normaliza um ativo vindo do backend, suportando tanto a estrutura
  * antiga (nested/v1) quanto a nova estrutura flat (v2).
  */
-export function normalizeAsset(data: any): CryptoAsset {
+export function normalizeCryptoAsset(data: any): CryptoAsset {
   if (!data) return DEFAULT_ASSET;
 
   // Se já for a estrutura flat v2, mas com alguns campos possivelmente nulos

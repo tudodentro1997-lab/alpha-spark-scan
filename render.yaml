@@ -21,3 +21,5 @@ services:
         value: "Configure no painel do Render"
       - key: MONGODB_URI
         value: "Pendente - Configure no painel do Render"
+      - key: CMC_API_KEY
+        value: "Configure no painel do Render"

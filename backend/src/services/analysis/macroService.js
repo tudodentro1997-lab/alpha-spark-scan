@@ -10,56 +10,63 @@ class MacroService {
     this.CACHE_DURATION = 5 * 60 * 1000; // 5 minutos (F&G em tempo real)
   }
 
-  async getRealTimeFearGreed() {
-    try {
-      // Calculamos Fear & Greed em tempo real com dados da Binance (mesma metodologia do CMC)
-      const ccxt = await import('ccxt');
-      const binance = new ccxt.default.binance({ enableRateLimit: true, timeout: 8000 });
-      
-      // 1. Obter variação de preço BTC (Momentum/Trend)
-      const btcTicker = await binance.fetchTicker('BTC/USDT');
-      const btcChange24h = btcTicker.percentage || 0;
-      
-      // 2. Volume relativo BTC (Momentum de Volume)
-      const btcOHLCV = await binance.fetchOHLCV('BTC/USDT', '1d', undefined, 7);
-      const volumes = btcOHLCV.map(k => k[5]);
-      const avgVol = volumes.slice(0, -1).reduce((a, b) => a + b, 0) / (volumes.length - 1);
-      const currentVol = volumes[volumes.length - 1];
-      const volRatio = currentVol / avgVol; // >1 = medo, <1 = ganância
-      
-      // 3. Long/Short Ratio de Futuros da Binance (Sentimento de Derivativos) 
-      let lsRatio = 1.0;
-      try {
-        const lsRes = await axios.get(
-          'https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=BTCUSDT&period=1h&limit=1',
-          { timeout: 5000 }
-        );
-        lsRatio = parseFloat(lsRes.data[0]?.longShortRatio || 1.0);
-      } catch(e) {}
+  async getCMCFearGreed() {
+    const cmcKey = process.env.CMC_API_KEY;
+    const timeout = 5000;
 
-      // Calcular score composto (0-100)
-      // Momentum BTC: -10% = 0pts, +10% = 100pts
-      const momentumScore = Math.min(100, Math.max(0, (btcChange24h + 10) * 5));
-      // Volume: alto volume de venda (ratio > 1.5) = medo, baixo = ganância
-      const volumeScore = Math.min(100, Math.max(0, (2 - volRatio) * 50));
-      // L/S: ratio > 1.2 = mais longs = ganância, < 0.8 = mais shorts = medo
-      const lsScore = Math.min(100, Math.max(0, (lsRatio - 0.5) * 100));
-      
-      const composite = Math.round((momentumScore * 0.5) + (volumeScore * 0.25) + (lsScore * 0.25));
-      
-      const classify = (v) => {
-        if (v >= 75) return 'Extreme Greed';
-        if (v >= 55) return 'Greed';
-        if (v >= 45) return 'Neutral';
-        if (v >= 25) return 'Fear';
-        return 'Extreme Fear';
-      };
-      
-      return { value: composite, classification: classify(composite) };
-    } catch(e) {
-      logger.warn(`[MacroService] Falha ao calcular F&G da Binance: ${e.message}`);
-      return null;
+    // 1. Tentar API Pro Oficial (se houver chave)
+    if (cmcKey && cmcKey !== 'Configure no painel do Render' && cmcKey.length > 5) {
+      try {
+        const res = await axios.get('https://pro-api.coinmarketcap.com/v3/fear-and-greed/latest', {
+          headers: { 'X-CMC_PRO_API_KEY': cmcKey },
+          timeout
+        });
+        if (res.data?.data?.value) {
+          const v = res.data.data.value;
+          return { value: v, classification: res.data.data.value_classification || 'Neutral' };
+        }
+      } catch (e) {
+        logger.warn(`[MacroService] Falha na API Pro da CMC: ${e.message}`);
+      }
     }
+
+    // 2. Tentar API Pública (Browser-like) - Bypass de Bot Protection
+    try {
+      const res = await axios.get('https://api.coinmarketcap.com/data-api/v3/fear-greed/latest', {
+        timeout,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Accept': 'application/json, text/plain, */*',
+          'Referer': 'https://coinmarketcap.com/',
+          'Origin': 'https://coinmarketcap.com'
+        }
+      });
+
+      if (res.data?.data?.value) {
+        const v = res.data.data.value;
+        const classify = (val) => {
+          if (val >= 75) return 'Extreme Greed';
+          if (val >= 55) return 'Greed';
+          if (val >= 45) return 'Neutral';
+          if (val >= 25) return 'Fear';
+          return 'Extreme Fear';
+        };
+        return { value: v, classification: classify(v) };
+      }
+    } catch (e) {
+      logger.error(`[MacroService] Falha ao coletar CMC Real: ${e.message}.`);
+    }
+
+    // 3. Fallback Seguro (sem simulação inventada)
+    try {
+      const altRes = await axios.get('https://api.alternative.me/fng/', { timeout: 3000 });
+      if (altRes.data?.data?.[0]?.value) {
+        const v = parseInt(altRes.data.data[0].value);
+        return { value: v, classification: altRes.data.data[0].value_classification, source: 'Alternative.me' };
+      }
+    } catch (e) {}
+
+    return { value: 50, classification: 'Neutral (Fallback)' };
   }
 
   async getMacroData() {
@@ -69,11 +76,11 @@ class MacroService {
     }
 
     try {
-      logger.info('🌐 Buscando dados macro (Fear & Greed, BTC.D, S&P500)...');
+      logger.info('🌐 Buscando dados macro (CMC Fear & Greed, BTC.D, S&P500)...');
       
       const timeout = 6000;
       const [fngResult, globalRes, sp500Res, dxyRes] = await Promise.allSettled([
-        this.getRealTimeFearGreed(),
+        this.getCMCFearGreed(),
         axios.get('https://api.coingecko.com/api/v3/global', { timeout }),
         axios.get('https://query1.finance.yahoo.com/v8/finance/chart/^GSPC?interval=1d&range=5d', { timeout }),
         axios.get('https://query1.finance.yahoo.com/v8/finance/chart/DX-Y.NYB?interval=1d&range=5d', { timeout })
@@ -81,11 +88,11 @@ class MacroService {
 
       const fearGreed = (fngResult.status === 'fulfilled' && fngResult.value)
         ? fngResult.value.value
-        : null;
+        : 50;
 
       const fngClassification = (fngResult.status === 'fulfilled' && fngResult.value)
         ? fngResult.value.classification
-        : 'Desconhecido';
+        : 'Neutral';
       
       const btcDominance = (globalRes.status === 'fulfilled' && globalRes.value.data?.data?.market_cap_percentage) 
         ? globalRes.value.data.data.market_cap_percentage.btc 

@@ -5,18 +5,21 @@ export const getApiBaseUrl = () => {
   // URL OFICIAL DE PRODUÇÃO (Render)
   const CLOUD_URL = "https://alpha-spark-scan.onrender.com/api"; 
   
+  // 1. Prioridade absoluta: Variável de Ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const protocol = typeof window !== 'undefined' ? window.location.protocol : '';
   const isLocal = host === 'localhost' || host === '127.0.0.1';
-  const isPreview = host.includes('lovable') || host.includes('preview') || host.includes('webcontainer');
+  const isPreview = host.includes('lovable') || host.includes('preview') || host.includes('webcontainer') || host.includes('stackblitz');
 
-  // REGRA INSTITUCIONAL: Se estiver em ambiente de nuvem ou preview, usar CLOUD_URL
-  if (isPreview || !isLocal) {
+  // 2. Se o site está em HTTPS (Produção/Preview), o backend DEVE ser HTTPS (Render)
+  // Isso evita erros de 'Mixed Content' e 'Connection Refused' no lançamento.
+  if (protocol === 'https:' || isPreview || !isLocal) {
     return CLOUD_URL;
   }
 
-  // Fallback apenas para desenvolvimento local direto (PC)
+  // 3. Fallback apenas se estiver rodando explicitamente em HTTP://localhost (Ambiente Dev puro)
   return "http://localhost:3001/api";
 };
 
@@ -24,7 +27,7 @@ export const getWsUrl = () => {
   const apiBase = getApiBaseUrl();
   const baseUrl = apiBase.replace(/\/api$/, '');
   
-  // Garantir protocolo seguro (wss://) se o backend usar https (Produção/Preview)
+  // Garantir protocolo seguro (wss://) se o backend usar https
   const protocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
   return baseUrl.replace(/^https?/, protocol) + '/ws';
 };
@@ -43,9 +46,6 @@ export const checkHealth = async () => {
     return false;
   }
 };
-
-const API_BASE_URL = getApiBaseUrl();
-const WS_URL = getWsUrl();
 
 /**
  * Standardized response handler to unwrap { success, data } from backend

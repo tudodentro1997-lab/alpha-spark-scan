@@ -32,8 +32,8 @@ app.use('/api/market', marketRoutes);
 const distPath = path.join(__dirname, '../../dist');
 app.use(express.static(distPath));
 
-// SPA Fallback: Qualquer outra rota carrega o Index.html (compatível com Express 5)
-app.get('/*', (req, res) => {
+// SPA Fallback: Qualquer outra rota carrega o Index.html (compatível com Express 5 / path-to-regexp v8)
+app.get('(.*)', (req, res) => {
   res.sendFile(path.join(__dirname, '../../dist/index.html'));
 });
 

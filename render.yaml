@@ -23,3 +23,11 @@ services:
         value: "Pendente - Configure no painel do Render"
       - key: CMC_API_KEY
         value: "Configure no painel do Render"
+      - key: BINANCE_API_KEY
+        value: "Opcional - Configure no painel do Render"
+      - key: BINANCE_API_SECRET
+        value: "Opcional - Configure no painel do Render"
+      - key: BYBIT_API_KEY
+        value: "Opcional - Configure no painel do Render"
+      - key: BYBIT_API_SECRET
+        value: "Opcional - Configure no painel do Render"

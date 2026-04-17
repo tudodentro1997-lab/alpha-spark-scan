@@ -6,21 +6,31 @@ import logger from '../utils/logger.js';
  */
 class ExchangeService {
   constructor() {
-    // Configuração base da Binance
-    this.binance = new ccxt.binance({
+    // 1. Configuração da Binance (Suporta Chapa Personalizada se houver)
+    const binanceConfig = {
       enableRateLimit: true,
       timeout: 10000,
       options: { defaultType: 'spot' }
-    });
+    };
+    if (process.env.BINANCE_API_KEY) {
+      binanceConfig.apiKey = process.env.BINANCE_API_KEY;
+      binanceConfig.secret = process.env.BINANCE_API_SECRET;
+    }
+    this.binance = new ccxt.binance(binanceConfig);
 
-    // Configuração base da ByBit
-    this.bybit = new ccxt.bybit({
+    // 2. Configuração da ByBit (Suporta Chapa Personalizada se houver)
+    const bybitConfig = {
       enableRateLimit: true,
       timeout: 10000,
       options: { defaultType: 'spot' }
-    });
+    };
+    if (process.env.BYBIT_API_KEY) {
+      bybitConfig.apiKey = process.env.BYBIT_API_KEY;
+      bybitConfig.secret = process.env.BYBIT_API_SECRET;
+    }
+    this.bybit = new ccxt.bybit(bybitConfig);
 
-    // Alias herdado
+    // Alias legado
     this.exchange = this.binance; 
     this.marketsLoaded = false;
   }
@@ -30,35 +40,45 @@ class ExchangeService {
     return exchangeName === "bybit" ? this.bybit : this.binance;
   }
 
+  /**
+   * Inicialização Resiliente:
+   * Isola as corretoras para que um bloqueio de IP na Bybit não trave a Binance.
+   */
   async initExchange() {
     if (this.marketsLoaded) return;
-    try {
-      logger.info('🔄 [ENGINE] Carregando catálogo de mercados (Binance/Bybit)...');
-      await Promise.all([
-        this.binance.loadMarkets(),
-        this.bybit.loadMarkets()
-      ]);
-      this.marketsLoaded = true;
-      logger.info('✅ [ENGINE] Mercados carregados com sucesso.');
-    } catch (e) {
-      logger.error(`❌ [ENGINE] Falha ao carregar mercados: ${e.message}`);
-    }
-  }
+    
+    logger.info('🔄 [ENGINE] Iniciando conexão com as exchanges...');
+    
+    // Tentar carregar cada mercado individualmente para evitar falhas em cascata
+    const results = await Promise.allSettled([
+      this.binance.loadMarkets(),
+      this.bybit.loadMarkets()
+    ]);
 
+    const binanceOk = results[0].status === 'fulfilled';
+    const bybitOk = results[1].status === 'fulfilled';
+
+    if (binanceOk) logger.info('✅ [ENGINE] Binance: Conexão Estabelecida.');
+    else logger.warn(`⚠️ [ENGINE] Binance: Falha na conexão (${results[0].reason?.message || 'Erro desconhecido'})`);
+
+    if (bybitOk) logger.info('✅ [ENGINE] ByBit: Conexão Estabelecida.');
+    else logger.warn(`⚠️ [ENGINE] ByBit: Falha na conexão (${results[1].reason?.message || 'IP Bloqueado / 403'})`);
+
+    // Consideramos carregado se pelo menos uma funcionar, ou se tentamos ambas.
+    // Marcar como carregado evita loops infinitos de retry em caso de bloqueio geográfico.
+    this.marketsLoaded = true;
+  }
 
   /**
    * Normaliza o símbolo para o padrão da CCXT (ex: BTCUSDT -> BTC/USDT)
-   * Se for mercado de futuros, adiciona o sufixo apropriado :USDT
    */
   normalizeSymbol(symbol, marketType = 'spot') {
     if (!symbol) return null;
     
     let normalized = symbol.toUpperCase().replace(/\s+/g, '');
-    
-    // Remove sufixo manual :USDT caso o usuário tenha digitado sem querer
     normalized = normalized.split(':')[0];
 
-    // Se o usuário digitou apenas a moeda base (ex: BTC, SOL, PEPE, SIREN) sem a moeda de cotação
+    // Auto-preenchimento USDT
     if (!normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD')) {
       if (normalized.length <= 6) {
         normalized += 'USDT';
@@ -68,11 +88,9 @@ class ExchangeService {
     // Adiciona barra
     if (normalized.endsWith('USDT') && !normalized.includes('/')) {
       normalized = normalized.replace('USDT', '/USDT');
-    } else if (normalized.endsWith('USDC') && !normalized.includes('/')) {
-      normalized = normalized.replace('USDC', '/USDC');
     }
 
-    // Formatação Universal CCXT para Linear Perpetual Swap (Futuros) -> BASE/QUOTE:SETTLE
+    // Futuros
     if (marketType === 'futures' && normalized.endsWith('/USDT')) {
       return `${normalized}:USDT`;
     }
@@ -81,14 +99,9 @@ class ExchangeService {
   }
 
   validateSymbol(symbol) {
-    // Nós vamos deixar a exchange real disparar o erro caso o par não exista.
-    // Isso evita o carregamento pesado de 2000+ mercados do CCXT na inicialização.
     if (!symbol) throw new Error("Símbolo inválido");
   }
 
-  /**
-   * Busca Klines (OHLCV) de forma segura e normalizada
-   */
   async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance") {
     try {
       const client = this.getClient(exchangeName);
@@ -107,9 +120,6 @@ class ExchangeService {
     }
   }
 
-  /**
-   * Busca Taxa de Financiamento (Derivativos)
-   */
   async fetchFundingRate(symbol, exchangeName = "binance") {
     try {
       const client = this.getClient(exchangeName);
@@ -117,33 +127,29 @@ class ExchangeService {
         return await client.fetchFundingRate(symbol);
       }
       return null;
-    } catch (error) {
+    } catch (e) {
       return null;
     }
   }
 
-  /**
-   * Busca Ativos Mais Voláteis (Top Movers) para Radar Dinâmico
-   */
-  async fetchTopMovers(exchangeName = "binance", limitValue = 15) {
+  async fetchTopMovers(exchangeName = "binance", limit = 5) {
     try {
       const client = this.getClient(exchangeName);
       const tickers = await client.fetchTickers();
+      const list = Object.values(tickers)
+        .filter(t => t.symbol.endsWith('/USDT'))
+        .map(t => ({
+          symbol: t.symbol.split('/')[0],
+          change: t.percentage,
+          price: t.last
+        }))
+        .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
       
-      const topSymbols = Object.values(tickers)
-        .filter(t => t.symbol && t.symbol.endsWith('/USDT') && !t.symbol.includes('UP/') && !t.symbol.includes('DOWN/'))
-        .filter(t => t.quoteVolume && t.quoteVolume > 10000000) // Mais de 10 milhões negociados
-        .sort((a, b) => Math.abs(b.percentage || 0) - Math.abs(a.percentage || 0))
-        .slice(0, limitValue)
-        .map(t => ({ symbol: t.symbol, source: exchangeName }));
-        
-      return topSymbols;
-    } catch (error) {
-      logger.error(`[CCXT] Erro ao buscar top movers de ${exchangeName}: ${error.message}`);
+      return list.slice(0, limit);
+    } catch (e) {
       return [];
     }
   }
 }
 
 export const exchange = new ExchangeService();
-export default exchange;

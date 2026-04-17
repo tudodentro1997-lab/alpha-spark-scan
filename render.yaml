@@ -14,10 +14,10 @@ services:
       - key: ALLOWED_ORIGIN
         value: "*"
       - key: JWT_SECRET
-        value: "alpha-spark-secret-key-2024"
+        value: "Configure no painel do Render"
       - key: GMAIL_USER
-        value: "tudodentro1997@gmail.com"
+        value: "Configure no painel do Render"
       - key: GMAIL_PASS
-        value: "saabebxqblqxvtra"
+        value: "Configure no painel do Render"
       - key: MONGODB_URI
         value: "Pendente - Configure no painel do Render"

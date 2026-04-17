@@ -64,6 +64,14 @@ const Index = () => {
     }
   }, [user, updateAiStats]);
 
+  // 🔥 Sincronismo Institucional: Garante re-subscrição em caso de reconexão durante scan
+  useEffect(() => {
+    if (isLive && isScanning) {
+      console.log("🔄 Reconexão detectada durante scan. Re-subscrevendo ao canal 'scans'...");
+      sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
+    }
+  }, [isLive, isScanning, sendWS]);
+
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
     onMessage: (msg) => {

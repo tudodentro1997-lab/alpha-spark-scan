@@ -154,9 +154,10 @@ export const getScore = async (req, res) => {
       missing: 0,
       rawData: {
         price: lastBtc,
-        fundingRate: 0.01, // Mock or fetch real if needed
+        fundingRate: macro.fundingRate || 0.01,
         btcDominance: macro.btcDominance,
         fearGreed: macro.fearGreed,
+        openInterest: macro.openInterest,
         sp500: macro.sp500Change,
         dxy: macro.dxyChange
       },
@@ -226,15 +227,15 @@ export const getOverview = async (req, res) => {
     ]);
 
     const data = {
-      marketCap: 2420000000000, // CoinGecko global fallback
-      volume24h: 98500000000,
+      marketCap: macro.totalMarketCap || 2420000000000,
+      volume24h: macro.totalVolume24h || 98500000000,
       btcDominance: macro.btcDominance || 52,
-      ethDominance: 18.2,
+      ethDominance: macro.ethDominance || 18.2,
       fearGreed: macro.fearGreed || 50,
       trend: macro.marketPhase?.toLowerCase().includes('bull') ? 'bullish' : macro.marketPhase?.toLowerCase().includes('bear') ? 'bearish' : 'neutral',
       btcPrice: btcTicker.last,
-      fundingRate: 0.01,
-      openInterest: 18500000000,
+      fundingRate: macro.fundingRate || 0.01,
+      openInterest: macro.openInterest || 18500000000,
       oiIncreasing: true,
       derivativesFallback: false,
       topGainers: movers.filter(m => m.change > 0).slice(0, 5),

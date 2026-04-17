@@ -146,7 +146,8 @@ class ExchangeService {
         .map(t => ({
           symbol: t.symbol.split('/')[0],
           change: t.percentage,
-          price: t.last
+          price: t.last,
+          source: exchangeName // FIX: Agora o scanner sabe de onde a moeda veio
         }))
         .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
       

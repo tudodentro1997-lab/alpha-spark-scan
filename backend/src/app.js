@@ -20,6 +20,7 @@ app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 app.set('trust proxy', 1);
 
 // --- ROUTES ---
+app.get('/', (req, res) => res.send('Alpha Professional Hub is Online'));
 app.use('/api/market', marketRoutes);
 
 // --- ERROR HANDLING ---

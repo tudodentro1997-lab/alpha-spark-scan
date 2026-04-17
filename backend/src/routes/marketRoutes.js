@@ -5,24 +5,11 @@ import { apiLimiter } from '../middlewares/rateLimiter.js';
 
 const router = express.Router();
 
-// Public health check
-router.get('/health', (req, res) => {
-  res.json({
-    status: "ok",
-    serverTime: Date.now()
-  });
-});
-
-// Protected Analysis
+router.get('/health', marketController.getHealth);
 router.get('/analyze', authMiddleware, marketController.getAnalyze);
-
-// Market Overview
 router.get('/overview', apiLimiter, marketController.getOverview);
-
-// Market Score
 router.get('/score', apiLimiter, marketController.getScore);
-
-// Other routes
+router.get('/scan-icos', apiLimiter, marketController.getScanICOs);
 router.get('/price/:symbol', apiLimiter, marketController.getPrice);
 router.get('/scan', apiLimiter, marketController.getScan);
 

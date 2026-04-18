@@ -1,0 +1,247 @@
+import axios from 'axios';
+import logger from '../utils/logger.js';
+
+/**
+ * Fundamental Analysis Service
+ * Proxies CoinGecko and DexScreener to avoid CORS and rate limits.
+ */
+
+const COINGECKO_BASE = "https://api.coingecko.com/api/v3";
+const DEXSCREENER_BASE = "https://api.dexscreener.com/latest";
+const BINANCE_FUTURES = "https://fapi.binance.com/fapi/v1";
+
+class FundamentalService {
+  constructor() {
+    this.cache = new Map();
+    this.CACHE_TTL = 15 * 60 * 1000; // 15 minutes
+  }
+
+  async fetchJson(url, timeoutMs = 10000) {
+    try {
+      const res = await axios.get(url, { 
+        timeout: timeoutMs,
+        headers: { 'Accept': 'application/json' }
+      });
+      return res.data;
+    } catch (e) {
+      if (e.response?.status === 429) {
+        logger.warn(`[Fundamental] Rate limited on ${url}`);
+      }
+      return null;
+    }
+  }
+
+  async findCoinId(query) {
+    const data = await this.fetchJson(`${COINGECKO_BASE}/search?query=${encodeURIComponent(query)}`);
+    if (!data?.coins?.length) return null;
+    const q = query.toLowerCase();
+    return data.coins.find((c) => c.symbol.toLowerCase() === q) ?? data.coins[0];
+  }
+
+  async fetchBinanceFuturesData(symbol) {
+    const sym = symbol.toUpperCase() + "USDT";
+    const [oiNow, oiPrev, fundData] = await Promise.all([
+      this.fetchJson(`${BINANCE_FUTURES}/openInterest?symbol=${sym}`),
+      this.fetchJson(`${BINANCE_FUTURES}/openInterestHist?symbol=${sym}&period=1h&limit=25`),
+      this.fetchJson(`${BINANCE_FUTURES}/fundingRate?symbol=${sym}&limit=1`),
+    ]);
+
+    const oiVal = oiNow?.openInterest ? parseFloat(oiNow.openInterest) : null;
+    let oiChange = null;
+    if (oiPrev && Array.isArray(oiPrev) && oiPrev.length >= 2) {
+      const oldest = parseFloat(oiPrev[0].openInterest);
+      const newest = parseFloat(oiPrev[oiPrev.length - 1].openInterest);
+      oiChange = oldest > 0 ? ((newest - oldest) / oldest) * 100 : null;
+    }
+    const funding = fundData?.[0]?.fundingRate ? parseFloat(fundData[0].fundingRate) : null;
+    return { oi: oiVal, oiChange, funding };
+  }
+
+  async fetchDexScreener(symbol) {
+    const data = await this.fetchJson(`${DEXSCREENER_BASE}/dex/search?q=${encodeURIComponent(symbol)}`);
+    if (!data?.pairs?.length) return [];
+    const stableQuotes = ["USDT", "USDC", "BUSD", "DAI"];
+    const relevant = data.pairs.filter((p) => stableQuotes.some((s) => p.quoteToken.symbol.toUpperCase().includes(s)));
+    const top = (relevant.length > 0 ? relevant : data.pairs).slice(0, 5);
+    return top.map((p) => ({
+      dex: p.dexId, chainId: p.chainId, pairAddress: p.pairAddress,
+      baseToken: p.baseToken.symbol,
+      priceUsd: p.priceUsd ? parseFloat(p.priceUsd) : null,
+      liquidityUsd: p.liquidity?.usd ?? null,
+      volume24h: p.volume?.h24 ?? null,
+    }));
+  }
+
+  async fetchPriceHistory(id, days = 7) {
+    const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
+    return data?.prices?.map((p) => p[1]) ?? null;
+  }
+
+  async analyze(query) {
+    const cacheKey = query.toLowerCase();
+    const cached = this.cache.get(cacheKey);
+    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
+      return cached.data;
+    }
+
+    logger.info(`🔍 [Fundamental] Analisando moeda: ${query}`);
+    const coinRef = await this.findCoinId(query);
+    if (!coinRef) throw new Error(`Moeda "${query}" não encontrada no CoinGecko.`);
+
+    const [detail, dexPairs, btcHistory, ethHistory, futuresData] = await Promise.all([
+      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=false&tickers=true&market_data=true&community_data=true&developer_data=true`),
+      this.fetchDexScreener(coinRef.symbol),
+      this.fetchPriceHistory("bitcoin", 7),
+      this.fetchPriceHistory("ethereum", 7),
+      this.fetchBinanceFuturesData(coinRef.symbol),
+    ]);
+
+    const assetHistory = await this.fetchPriceHistory(coinRef.id, 7);
+
+    // Reutilizar a lógica de análise que estava no frontend
+    // (Vou portar os cálculos principais aqui para o backend entregar o objeto pronto)
+    
+    const result = this.processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory);
+    
+    this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
+    return result;
+  }
+
+  deriveOpenInterest(oi, oiChange, priceChange) {
+    if (oi === null) return { value: null, change24h: null, signal: "Desconhecido", insight: "Dados de futuros não disponíveis." };
+    let signal = "Neutro";
+    let insight = "";
+    if (oiChange !== null && priceChange !== null) {
+      if (oiChange > 5 && priceChange > 1) { signal = "Long dominante"; insight = "OI e preço em alta — tendência forte."; }
+      else if (oiChange > 5 && priceChange < -1) { signal = "Short dominante"; insight = "OI subindo com preço caindo — shorts no comando."; }
+      else if (oiChange < -5) { insight = "OI caindo — desalavancagem detectada."; }
+      else { insight = "OI estável."; }
+    }
+    return { value: oi, change24h: oiChange, signal, insight };
+  }
+
+  deriveFundingRate(funding) {
+    if (funding === null) return { rate: null, status: "Desconhecido", insight: "N/A" };
+    const pct = funding * 100;
+    let status = pct > 0.05 ? "Positivo" : pct < -0.05 ? "Negativo" : "Neutro";
+    return { rate: funding, status, insight: `Funding: ${pct.toFixed(4)}%` };
+  }
+
+  deriveMarketSentiment(change24h, funding, oi) {
+    let score = 0;
+    const factores = [];
+    if (change24h > 5) { score += 30; factores.push("Alta de preço"); }
+    else if (change24h < -5) { score -= 30; factores.push("Queda de preço"); }
+    if (funding.status === "Positivo") score += 10;
+    if (oi.signal === "Long dominante") score += 20;
+    
+    return { 
+      label: score > 20 ? "Bullish" : score < -20 ? "Bearish" : "Neutro", 
+      score, 
+      factores 
+    };
+  }
+
+  deriveRelativePerformance(assetHistory, btcHistory, ethHistory) {
+    const calcRet = (h) => (h && h.length > 1) ? ((h[h.length-1] - h[0]) / h[0]) * 100 : null;
+    const assetRet = calcRet(assetHistory);
+    const btcRet = calcRet(btcHistory);
+    const ethRet = calcRet(ethHistory);
+    const vsBTC = (assetRet !== null && btcRet !== null) ? assetRet - btcRet : null;
+    const vsETH = (assetRet !== null && ethRet !== null) ? assetRet - ethRet : null;
+    
+    return { 
+      vsBTC7d: vsBTC, vsETH7d: vsETH, 
+      classBTC: vsBTC > 0 ? "Outperform" : "Underperform",
+      classETH: vsETH > 0 ? "Outperform" : "Underperform",
+      insight: "Comparativo 7d vs BTC/ETH"
+    };
+  }
+
+  deriveProjectAge(genesis) {
+    if (!genesis) return { categoria: "Desconhecido", genesisDate: null, insight: "N/A" };
+    const months = (new Date().getFullYear() - new Date(genesis).getFullYear()) * 12;
+    return { 
+      genesisDate: genesis,
+      ageMonths: months,
+      categoria: months > 18 ? "Maduro (18m+)" : "Novo (<18m)",
+      insight: "Idade do projeto"
+    };
+  }
+
+  processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory) {
+    const md = detail?.market_data;
+    const comm = detail?.community_data;
+    const links = detail?.links;
+    const circ = md?.circulating_supply ?? null;
+    const total = md?.total_supply ?? null;
+    const max = md?.max_supply ?? null;
+    const mcap = md?.market_cap?.usd ?? null;
+    const fdv = md?.fully_diluted_valuation?.usd ?? null;
+    const vol24h = md?.total_volume?.usd ?? null;
+    const change24h = md?.price_change_percentage_24h ?? null;
+
+    const tokenomics = {
+      circulatingSupply: circ, totalSupply: total, maxSupply: max,
+      marketCap: mcap, fdv,
+      percentCirculating: circ && total ? (circ / total) * 100 : null,
+      distribuicao: { equipe: "desconhecido", investidores: "desconhecido", comunidade: "desconhecido", liquidez: "desconhecido" },
+    };
+
+    const totalDexLiq = dexPairs.reduce((s, p) => s + (p.liquidityUsd ?? 0), 0);
+    const liquidity = {
+      liquidezTotal: totalDexLiq > 0 ? totalDexLiq : null,
+      volume24h: vol24h, volumeFalsoDetectado: null, holders: null, topHoldersConcentracao: null, pares: dexPairs,
+    };
+
+    const community = {
+      twitterFollowers: comm?.twitter_followers ?? null,
+      telegramMembers: comm?.telegram_channel_user_count ?? null,
+      redditSubscribers: comm?.reddit_subscribers ?? null,
+      scoreEngajamento: (comm?.twitter_followers ?? 0) > 50_000 ? 8 : 4,
+    };
+
+    const categories = detail?.categories ?? [];
+    const desc = (detail?.description?.en ?? "").replace(/<[^>]*>/g, "").slice(0, 600) || "Sem descrição disponível";
+    
+    const platforms = detail?.platforms ?? {};
+    const contrato = platforms["ethereum"] ?? platforms["binance-smart-chain"] ?? platforms["solana"] ?? Object.values(platforms)[0] ?? "desconhecido";
+    const blockchain = Object.keys(platforms)[0]?.replace(/-/g, " ") ?? "desconhecido";
+
+    // Derivações
+    const openInterest = this.deriveOpenInterest(futuresData.oi, futuresData.oiChange, change24h);
+    const fundingRate = this.deriveFundingRate(futuresData.funding);
+    const marketSentiment = this.deriveMarketSentiment(change24h, fundingRate, openInterest);
+    const relativePerformance = this.deriveRelativePerformance(assetHistory, btcHistory, ethHistory);
+    const projectAge = this.deriveProjectAge(detail?.genesis_date);
+
+    return {
+      token: coinRef.name,
+      simbolo: coinRef.symbol.toUpperCase(),
+      descricao: desc,
+      setor: categories.slice(0, 5),
+      logoUrl: detail?.image?.large ?? coinRef.thumb ?? "",
+      website: links?.homepage?.[0] ?? "desconhecido",
+      whitepaper: links?.whitepaper ?? "desconhecido",
+      blockchain,
+      contrato,
+      dataLancamento: detail?.genesis_date ?? "desconhecido",
+      preco: md?.current_price?.usd ?? null,
+      change24h,
+      tokenomics,
+      liquidity,
+      community,
+      openInterest,
+      fundingRate,
+      marketSentiment,
+      relativePerformance,
+      projectAge,
+      // Passar dados brutos mínimos
+      tickers: detail?.tickers || [],
+      devData: detail?.developer_data || null,
+      timestamp: Date.now()
+    };
+  }
+}
+
+export const fundamentalService = new FundamentalService();

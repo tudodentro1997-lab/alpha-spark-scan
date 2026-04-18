@@ -30,41 +30,56 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
 
   // 1. Trend Analysis (1D + 4H)
   const closes1d = closed1d.map(k => k.close);
-  const ema50_1d = indicators.calcEMA(closes1d, 50).pop() || currentPrice;
-  const ema200_1d = indicators.calcEMA(closes1d, 200).pop() || currentPrice;
+  const ema50_1d = (indicators.calcEMA(closes1d, 50) || []).pop() || currentPrice;
+  const ema200_1d = (indicators.calcEMA(closes1d, 200) || []).pop() || currentPrice;
   const trend1d = currentPrice > ema50_1d && ema50_1d > ema200_1d ? "BULL" : currentPrice < ema50_1d && ema50_1d < ema200_1d ? "BEAR" : "LATERAL";
 
   const closes4h = closed4h.map(k => k.close);
-  const ema50_4h = indicators.calcEMA(closes4h, 50).pop() || currentPrice;
+  const ema50_4h = (indicators.calcEMA(closes4h, 50) || []).pop() || currentPrice;
   const trend4h = currentPrice > ema50_4h ? "BULL" : "BEAR";
 
   // 2. Signal Generation (1H + 15M)
   const closes1h = closed1h.map(k => k.close);
   const rsi1h = indicators.calcRSI(closes1h);
-  const macd1h = indicators.calcMACD(closes1h);
-  const stoch1h = indicators.calcStochastic(closed1h);
-  const adx1h = indicators.calcADX(closed1h);
+  const macdData = indicators.calcMACD(closes1h);
+  const stochData = indicators.calcStochastic(closed1h);
+  const adxData = indicators.calcADX(closed1h);
   const vp = indicators.calcVolumeProfileLite(closed1h);
   const atr = indicators.calcATR(closed1h);
+  const obvData = indicators.calcOBV(closed1h);
+  const bbData = indicators.calcBollingerBands(closes1h);
 
-  const ema9_1h = indicators.calcEMA(closes1h, 9).pop() || currentPrice;
-  const ema21_1h = indicators.calcEMA(closes1h, 21).pop() || currentPrice;
-  const ema50_1h = indicators.calcEMA(closes1h, 50).pop() || currentPrice;
-  const ema200_1h = indicators.calcEMA(closes1h, 200).pop() || currentPrice;
+  const ema9_1h = (indicators.calcEMA(closes1h, 9) || []).pop() || currentPrice;
+  const ema21_1h = (indicators.calcEMA(closes1h, 21) || []).pop() || currentPrice;
+  const ema50_1h = (indicators.calcEMA(closes1h, 50) || []).pop() || currentPrice;
+  const ema200_1h = (indicators.calcEMA(closes1h, 200) || []).pop() || currentPrice;
 
   let signalDirection = "Aguardar";
-  if (trend1d === "BULL" && trend4h === "BULL" && rsi1h > 50 && macd1h.histogram > 0) signalDirection = "Long";
-  if (trend1d === "BEAR" && trend4h === "BEAR" && rsi1h < 50 && macd1h.histogram < 0) signalDirection = "Short";
+  if (trend1d === "BULL" && trend4h === "BULL" && (rsi1h || 50) > 50 && (macdData?.histogram || 0) > 0) signalDirection = "Long";
+  if (trend1d === "BEAR" && trend4h === "BEAR" && (rsi1h || 50) < 50 && (macdData?.histogram || 0) < 0) signalDirection = "Short";
 
   // 3. Entry Validation (5M)
   const closes5m = closed5m.map(k => k.close);
   const rsi5m = indicators.calcRSI(closes5m);
-  if (signalDirection === "Long" && rsi5m > 70) signalDirection = "Aguardar"; // Overbought on entry TF
-  if (signalDirection === "Short" && rsi5m < 30) signalDirection = "Aguardar"; // Oversold on entry TF
+  if (signalDirection === "Long" && (rsi5m || 50) > 70) signalDirection = "Aguardar"; // Overbought on entry TF
+  if (signalDirection === "Short" && (rsi5m || 50) < 30) signalDirection = "Aguardar"; // Oversold on entry TF
 
   // 4. Structure & Patterns
-  const { supports, resistances } = patterns.findSupportsResistances(closed1h, currentPrice);
-  const detectedPatterns = patterns.detectPatterns(closed1h, rsi1h, macd1h);
+  const srData = patterns.findSupportsResistances(closed1h, currentPrice) || { supports: [], resistances: [] };
+  const supports = srData.supports;
+  const resistances = srData.resistances;
+  
+  const detectedPatterns = patterns.detectPatterns(closed1h, rsi1h, macdData) || [];
+  
+  const manipData = patterns.detectManipulationEngine(closed1h, signalDirection, supports, resistances) || {
+    detected: false,
+    type: "Nenhuma",
+    signal: signalDirection,
+    probability: 0,
+    justification: "Dados insuficientes para análise de manipulação.",
+    score: 0
+  };
+
   const lastCandle = closed1h[closed1h.length - 1] || klines1h[0];
   const body = Math.abs(lastCandle.close - lastCandle.open) || 1e-6;
   const candleRange = lastCandle.high - lastCandle.low || 1e-6;
@@ -76,15 +91,18 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     indicators: {
       price: currentPrice,
       rsi: rsi1h,
-      macdHistogram: macd1h.histogram,
-      stochK: stoch1h.k,
-      stochD: stoch1h.d,
-      adx: adx1h.value,
+      macdHistogram: macdData?.histogram || null,
+      stochK: stochData?.k || null,
+      stochD: stochData?.d || null,
+      adx: adxData?.value || null,
       ema9: ema9_1h,
       ema21: ema21_1h,
       ema50: ema50_1h,
       ema200: ema200_1h,
-      vp
+      vp: vp || { poc: currentPrice },
+      atr: atr,
+      obvTrend: obvData?.trend || "Estável",
+      bb: bbData
     },
     derivatives: {
       isAvailable: derivatives && derivatives.fundingRate !== "indisponível",
@@ -99,13 +117,28 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       distToSupport: Math.abs(currentPrice - (supports[0] || 0)),
       distToRes: Math.abs((resistances[0] || Infinity) - currentPrice)
     },
-    signalDirection,
+    signalDirection: manipData.detected ? manipData.signal : signalDirection,
+    manipulation: manipData,
     mode
   });
 
+  // Handle Gatekeeper rejection
+  if (!scoreData) {
+    return {
+      symbol: symbol.split('/')[0],
+      price: currentPrice,
+      signal: "Aguardar",
+      confidenceScore: 0,
+      signalReason: "Confluência Insuficiente (Gatekeeper)",
+      scanClassification: "IGNORAR",
+      indicators: [],
+      timestamp: Date.now()
+    };
+  }
+
   // 6. Strategy & Management
-  const trade = strategy.buildTradeStrategy(signalDirection, currentPrice, supports, resistances, atr, vp);
-  const justification = strategy.buildSignalJustification(signalDirection, scoreData, macro, trade.rrr);
+  const trade = strategy.buildTradeStrategy(manipData.signal, currentPrice, supports, resistances, atr || (currentPrice * 0.02), vp || { poc: currentPrice });
+  const justification = strategy.buildSignalJustification(manipData.signal, scoreData, macro, trade.rrr);
 
   // 7. Standardized Output (Aligned with Frontend CryptoAsset Interface)
   return {
@@ -119,11 +152,11 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     signalReason: justification.headline,
     signalJustification: {
       headline: justification.headline,
-      probability: justification.probability || 75,
+      probability: justification.probability || scoreData.probability || 70,
       confidenceLevel: justification.confidenceLevel || "Média",
       indicators: justification.indicators || [],
-      riskNote: justification.riskNote || "Gerenciamento de risco padrão recomendado.",
-      atrNote: justification.atrNote || "Stop baseado na volatilidade média (ATR).",
+      riskNote: justification.riskNote || "Gerenciamento de risco institucional obrigatório.",
+      atrNote: justification.atrNote || `Potencial de movimento estimado em ${scoreData.movement}% base ATR.`,
       filteredReasons: justification.filteredReasons || []
     },
     riskLevel: trade.riskLevel || "Médio",
@@ -131,17 +164,17 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     marketCap: 0, // Not available from standard kline/ticker
     sparklineData: klines1h.slice(-24).map(k => k.close),
     indicators: [
-      { name: "RSI (14)", value: rsi1h.toFixed(1), signal: rsi1h > 70 ? "Short" : rsi1h < 30 ? "Long" : "Aguardar", description: "Relative Strength Index", interpretation: rsi1h > 60 ? "Sobrecomprado" : rsi1h < 40 ? "Sobrevendido" : "Neutro" },
-      { name: "MACD", value: macd1h.histogram.toFixed(4), signal: macd1h.histogram > 0 ? "Long" : "Short", description: "Moving Average Convergence Divergence", interpretation: "Cruzamento de médias móveis" }
+      { name: "RSI (14)", value: rsi1h ? rsi1h.toFixed(1) : "N/A", signal: rsi1h > 70 ? "Short" : rsi1h < 30 ? "Long" : "Aguardar", description: "Relative Strength Index", interpretation: rsi1h > 60 ? "Sobrecomprado" : rsi1h < 40 ? "Sobrevendido" : "Neutro" },
+      { name: "MACD", value: macdData ? macdData.histogram.toFixed(4) : "N/A", signal: macdData?.histogram > 0 ? "Long" : "Short", description: "Moving Average Convergence Divergence", interpretation: "Cruzamento de médias móveis" }
     ],
     patterns: detectedPatterns,
     supports: supports,
     resistances: resistances,
     rsi: rsi1h,
-    macdSignal: macd1h.histogram > 0 ? "Bullish" : "Bearish",
-    adx: adx1h.value,
-    bollingerPosition: "Middle", // Placeholder or calculate
-    obv: "Neutral",
+    macdSignal: (macdData?.histogram || 0) > 0 ? "Bullish" : "Bearish",
+    adx: adxData?.value || 0,
+    bollingerPosition: bbData?.position || "Neutro",
+    obv: obvData?.trend || "Estável",
     timeframeConsensus: {
       weekly: trend1d === "BULL" ? "Long" : "Short",
       daily: trend1d === "BULL" ? "Long" : "Short",
@@ -155,8 +188,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     stopLoss: trade.stopLoss,
     marketScenario: {
       trend: trend1d === "BULL" ? "Alta" : (trend1d === "BEAR" ? "Baixa" : "Lateral"),
-      situation: scoreData.breakdown.volatilidade > 5 ? "Rompimento" : "Consolidação",
-      description: `Mercado em fase de ${trend1d === "BULL" ? "expansão" : "acumulação"} no gráfico diário.`
+      situation: scoreData.score >= 8.5 ? "Impulso Confirmado" : "Consolidação/Aguardar",
+      description: `Mercado em fase de ${trend1d === "BULL" ? "expansão" : (trend1d === "BEAR" ? "distribuição" : "acumulação")} no gráfico diário.`
     },
     marketStructure: {
       topsBottoms: trend1d === "BULL" ? "Ascendentes" : "Descendentes",
@@ -189,12 +222,12 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       reasons: justification.indicators || ["Aguardando sinal claro"]
     },
     manipulationDetection: {
-      manipulationDetected: false,
-      type: "Nenhuma",
-      signal: "Aguardar",
-      probability: 0,
-      justification: "Nenhum sinal de manipulação institucional detectado nas últimas 100 barras.",
-      score: 100
+      manipulationDetected: manipData.detected,
+      type: manipData.type,
+      signal: manipData.signal,
+      probability: manipData.probability,
+      justification: manipData.justification,
+      score: manipData.score
     },
     preMovimento: { 
       ativo: scoreData.score >= 5 && scoreData.score < 7, 
@@ -248,8 +281,15 @@ export function stageOneQuickScan(ticker, klines1h, options = { mode: 'safe' }) 
   }
 
   const closes = klines1h.map(k => k.close);
-  const ema50 = indicators.calcEMA(closes, 50).pop();
-  const ema200 = indicators.calcEMA(closes, 200).pop();
+  const ema50Result = indicators.calcEMA(closes, 50);
+  const ema200Result = indicators.calcEMA(closes, 200);
+  
+  if (!ema50Result || !ema200Result) {
+    return { pass: true }; // Se não há dados suficientes para as EMAs longas, deixa passar para análise profunda
+  }
+
+  const ema50 = ema50Result.pop();
+  const ema200 = ema200Result.pop();
   const currentPrice = closes[closes.length - 1];
 
   // Filtro de mercado lateral (Stage 1)

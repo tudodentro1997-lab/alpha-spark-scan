@@ -199,8 +199,27 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
               <div>
                 <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Status de Auditoria</span>
                 {ico.security.audited ? (
-                  <div className="flex items-center gap-2 text-sm text-success bg-success/10 px-3 py-2 rounded font-medium">
-                    <CheckCircle2 size={16} /> Verificado: {ico.security.auditorList.join(", ")}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-sm text-success bg-success/10 px-3 py-2 rounded font-medium">
+                      <CheckCircle2 size={16} /> Verificado: {ico.security.auditorList.join(", ")}
+                    </div>
+                    
+                    {/* Direct Audit Links */}
+                    {ico.security.auditLinks && Object.entries(ico.security.auditLinks).map(([auditor, url]) => (
+                      <a 
+                        key={auditor}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-widest bg-success/20 hover:bg-success/30 text-success border border-success/30 px-3 py-2.5 rounded-lg transition-all group"
+                      >
+                        <span className="flex items-center gap-2">
+                          <CheckCircle2 size={14} className="group-hover:scale-110 transition-transform" />
+                          VER LAUDO {auditor}
+                        </span>
+                        <ExternalLink size={12} />
+                      </a>
+                    ))}
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 px-3 py-2 rounded font-bold">

@@ -14,18 +14,15 @@ export default {
     },
     extend: {
       colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
         background: "#0B0F14",
-        foreground: "hsl(var(--foreground))",
+        foreground: "#ffffff",
         primary: {
           DEFAULT: "#00FF9C",
           foreground: "#000000",
         },
         secondary: {
-          DEFAULT: "#161B22",
-          foreground: "#ffffff",
+          DEFAULT: "#11161D",
+          foreground: "#8B9CAD",
         },
         destructive: {
           DEFAULT: "#FF4D4F",

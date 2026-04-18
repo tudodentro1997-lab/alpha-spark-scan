@@ -37,7 +37,6 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
     }, [logs]);
 
     return (
-    return (
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
         <DialogContent className="max-w-xl bg-slate-950 border-slate-800 text-slate-100 shadow-2xl shadow-primary/20 p-0 overflow-hidden sm:rounded-2xl">
           <div ref={ref} className="relative w-full h-full">
@@ -161,10 +160,6 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   </div>
                 )}
               </div>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
             </div>
           </div>
         </DialogContent>

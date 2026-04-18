@@ -1,41 +1,119 @@
 /**
  * Professional Institutional Trade Strategy & Scoring Engine
+ *
+ * REGRAS GLOBAIS:
+ * - Score base = 0, máximo possível dinâmico (sem derivativos = 8, com = 10)
+ * - Probability derivada de confluência real (EMA + RSI/MACD + Volume)
+ * - Movement derivado de ATR real
+ * - Manipulation impacta score diretamente
+ * - Gatekeeper bloqueia sinais fracos antes de gerar output
  */
 
-const fp = (price) => price >= 1 ? `$${price.toFixed(2)}` : `$${price.toFixed(6)}`;
+// ─────────────────────────────────────────────
+// GUARDS
+// ─────────────────────────────────────────────
+function isValidNumber(v) {
+  return typeof v === 'number' && isFinite(v);
+}
 
-/**
- * Main Scoring Engine (0-10)
- */
+// ─────────────────────────────────────────────
+// PROBABILITY REAL — baseada em confluência técnica
+// Retorna valor entre 0–100 ou null se dados insuficientes
+// ─────────────────────────────────────────────
+function calcRealProbability({ ema9, ema21, ema50, rsi, macdHistogram, signalDirection, volume, avgVolume }) {
+  if (
+    !isValidNumber(ema9) || !isValidNumber(ema21) || !isValidNumber(ema50) ||
+    !isValidNumber(rsi)  || !isValidNumber(macdHistogram) ||
+    !isValidNumber(volume) || !isValidNumber(avgVolume) || avgVolume === 0
+  ) return null;
+
+  // 1. Trend score (EMA alignment)
+  let emaAlignment = false;
+  if (signalDirection === "Long")  emaAlignment = ema9 > ema21 && ema21 > ema50;
+  if (signalDirection === "Short") emaAlignment = ema9 < ema21 && ema21 < ema50;
+  const trendScore = emaAlignment ? 1 : 0;
+
+  // 2. Momentum score (RSI + MACD)
+  let rsiSignal  = false;
+  let macdSignal = false;
+  if (signalDirection === "Long") {
+    rsiSignal  = rsi > 50 && rsi < 70;
+    macdSignal = macdHistogram > 0;
+  } else if (signalDirection === "Short") {
+    rsiSignal  = rsi < 50 && rsi > 30;
+    macdSignal = macdHistogram < 0;
+  }
+  const momentumScore = (rsiSignal ? 0.5 : 0) + (macdSignal ? 0.5 : 0);
+
+  // 3. Volume score
+  const volumeSpike  = volume > avgVolume * 1.2;
+  const volumeScore  = volumeSpike ? 1 : volume > avgVolume * 0.8 ? 0.5 : 0;
+
+  // Weighted probability
+  const probability = (trendScore * 0.4 + momentumScore * 0.3 + volumeScore * 0.3) * 100;
+  return Math.round(probability);
+}
+
+// ─────────────────────────────────────────────
+// MOVEMENT POTENTIAL — ATR-based (nunca valor fixo)
+// ─────────────────────────────────────────────
+function calcMovementPotential(atr, price) {
+  if (!isValidNumber(atr) || atr <= 0) return null;
+  if (!isValidNumber(price) || price <= 0) return null;
+  return parseFloat(((atr * 2) / price * 100).toFixed(2));
+}
+
+// ─────────────────────────────────────────────
+// MAIN SCORING ENGINE (0–10)
+// ─────────────────────────────────────────────
 export function calculateInstitutionalScore(data) {
   const {
     klines,
-    indicators, // { rsi, macd, stoch, adx, ema9, ema21, ema50, ema200, vwap, vp, atr }
-    derivatives, // { fundingRate, openInterest, isAvailable }
-    structure, // { supports, resistances, candleQuality, patterns }
-    signalDirection, // "Long" | "Short" | "Aguardar"
-    mode = "safe" // "safe" | "aggressive"
+    indicators,
+    derivatives,
+    structure,
+    signalDirection,
+    manipulation,   // resultado de detectManipulationEngine (pode ser null)
+    mode = "safe"
   } = data;
 
+  // Validação de entrada — sem dados → null
+  if (!klines || klines.length < 20) return null;
+  if (!indicators || !structure) return null;
+  if (
+    !isValidNumber(indicators.rsi)          ||
+    !isValidNumber(indicators.macdHistogram)||
+    !isValidNumber(indicators.ema9)         ||
+    !isValidNumber(indicators.ema21)        ||
+    !isValidNumber(indicators.ema50)        ||
+    !isValidNumber(indicators.price)        ||
+    !isValidNumber(indicators.adx)
+  ) return null;
+
   const scores = {
-    tendency: 0,
-    momentum: 0,
-    volume: 0,
+    tendency:    0,
+    momentum:    0,
+    volume:      0,
     derivatives: 0,
-    structure: 0
+    structure:   0,
+    obv:         0,   // ← novo
+    bollinger:   0    // ← novo
   };
 
+  const derivativesAvailable = derivatives && derivatives.isAvailable === true;
   const weights = {
-    tendency: 2,
-    momentum: 2,
-    volume: 2,
-    derivatives: derivatives.isAvailable ? 2 : 0,
-    structure: 2
+    tendency:    2,
+    momentum:    2,
+    volume:      2,
+    derivatives: derivativesAvailable ? 2 : 0,
+    structure:   2,
+    obv:         1,   // peso menor — confirmação
+    bollinger:   1
   };
 
   const maxPossible = Object.values(weights).reduce((a, b) => a + b, 0);
 
-  // 1. Tendency (Max 2)
+  // ── 1. TENDÊNCIA (Max 2)
   if (signalDirection === "Long") {
     if (indicators.ema9 > indicators.ema21 && indicators.ema21 > indicators.ema50) scores.tendency += 1;
     if (indicators.price > indicators.ema200) scores.tendency += 1;
@@ -44,108 +122,201 @@ export function calculateInstitutionalScore(data) {
     if (indicators.price < indicators.ema200) scores.tendency += 1;
   }
 
-  // 2. Momentum (Max 2)
+  // ── 2. MOMENTUM (Max 2)
   if (signalDirection === "Long") {
     if (indicators.rsi > 50 && indicators.rsi < 70) scores.momentum += 1;
-    if (indicators.macdHistogram > 0 && indicators.stochK > indicators.stochD) scores.momentum += 1;
+    if (indicators.macdHistogram > 0 && isValidNumber(indicators.stochK) && isValidNumber(indicators.stochD) && indicators.stochK > indicators.stochD) scores.momentum += 1;
   } else if (signalDirection === "Short") {
     if (indicators.rsi < 50 && indicators.rsi > 30) scores.momentum += 1;
-    if (indicators.macdHistogram < 0 && indicators.stochK < indicators.stochD) scores.momentum += 1;
+    if (indicators.macdHistogram < 0 && isValidNumber(indicators.stochK) && isValidNumber(indicators.stochD) && indicators.stochK < indicators.stochD) scores.momentum += 1;
   }
 
-  // 3. Volume (Max 2)
+  // ── 3. VOLUME (Max 2)
   const lastVol = klines[klines.length - 1].volume;
-  const avgVol = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
-  if (lastVol > avgVol) scores.volume += 1;
-  if (signalDirection === "Long" && indicators.price > indicators.vp.poc) scores.volume += 1;
-  if (signalDirection === "Short" && indicators.price < indicators.vp.poc) scores.volume += 1;
-
-  // 4. Derivatives (Max 2) - Dynamic
-  if (derivatives.isAvailable) {
-    const fr = derivatives.fundingRate;
-    if (signalDirection === "Long") {
-      if (fr < 0.01) scores.derivatives += 1; // Sane funding
-      if (fr < 0) scores.derivatives += 1;    // Squeeze potential
-    } else if (signalDirection === "Short") {
-      if (fr > -0.01) scores.derivatives += 1;
-      if (fr > 0.01) scores.derivatives += 1;  // Long crowded
+  const avgVol  = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
+  if (avgVol > 0) {
+    if (lastVol > avgVol) scores.volume += 1;
+    if (indicators.vp) {
+      if (signalDirection === "Long"  && indicators.price > indicators.vp.poc) scores.volume += 1;
+      if (signalDirection === "Short" && indicators.price < indicators.vp.poc) scores.volume += 1;
     }
   }
 
-  // 5. Structure (Max 2)
+  // ── 4. DERIVATIVOS (Max 2, dinâmico)
+  if (derivativesAvailable && isValidNumber(derivatives.fundingRate)) {
+    const fr = derivatives.fundingRate;
+    if (signalDirection === "Long") {
+      if (fr < 0.01) scores.derivatives += 1;
+      if (fr < 0)    scores.derivatives += 1;
+    } else if (signalDirection === "Short") {
+      if (fr > -0.01) scores.derivatives += 1;
+      if (fr > 0.01)  scores.derivatives += 1;
+    }
+  }
+
+  // ── 5. ESTRUTURA (Max 2)
   if (structure.candleQuality) scores.structure += 1;
-  if (structure.patterns.length > 0) scores.structure += 0.5;
-  if (signalDirection === "Long" && structure.distToSupport < structure.distToRes) scores.structure += 0.5;
-  if (signalDirection === "Short" && structure.distToRes < structure.distToSupport) scores.structure += 0.5;
+  if (structure.patterns && structure.patterns.length > 0) scores.structure += 0.5;
+  if (signalDirection === "Long"  && isValidNumber(structure.distToSupport) && isValidNumber(structure.distToRes) && structure.distToSupport < structure.distToRes) scores.structure += 0.5;
+  if (signalDirection === "Short" && isValidNumber(structure.distToRes)     && isValidNumber(structure.distToSupport) && structure.distToRes < structure.distToSupport) scores.structure += 0.5;
 
-  const totalRaw = scores.tendency + scores.momentum + scores.volume + scores.derivatives + scores.structure;
-  let finalScore = (totalRaw / maxPossible) * 10;
+  // ── 6. OBV (Max 1)  ← NOVO
+  if (indicators.obvTrend) {
+    if (signalDirection === "Long"  && indicators.obvTrend === "Crescente")   scores.obv += 0.5;
+    if (signalDirection === "Short" && indicators.obvTrend === "Decrescente") scores.obv += 0.5;
+    // Confirmação adicional por divergência
+    if (signalDirection === "Long"  && indicators.obvTrend === "Decrescente") scores.obv -= 0.5; // penalidade: OBV contradiz
+    if (signalDirection === "Short" && indicators.obvTrend === "Crescente")   scores.obv -= 0.5;
+    scores.obv = Math.max(0, scores.obv + 0.5); // base 0.5, vai de 0 a 1
+  }
 
-  // --- ELITE REFINEMENT ---
-  
-  // 1. Mandatory Confluence (Check BEFORE high score)
+  // ── 7. BOLLINGER BANDS (Max 1)  ← NOVO
+  if (indicators.bb && isValidNumber(indicators.price)) {
+    const { upper, lower, middle, isNearMiddle } = indicators.bb;
+    const volumeSpike = avgVol > 0 && lastVol > avgVol * 1.5;
+
+    if (signalDirection === "Long") {
+      if (indicators.price > upper && volumeSpike) {
+        scores.bollinger += 0.7; // breakout forte para cima
+      } else if (indicators.price < lower && indicators.macdHistogram > 0) {
+        scores.bollinger += 0.5; // possível reversão de baixa
+      }
+    } else if (signalDirection === "Short") {
+      if (indicators.price < lower && volumeSpike) {
+        scores.bollinger += 0.7; // breakout forte para baixo
+      } else if (indicators.price > upper && indicators.macdHistogram < 0) {
+        scores.bollinger += 0.5; // possível reversão de alta
+      }
+    }
+
+    // Indecisão perto da banda média penaliza
+    if (isNearMiddle) {
+      scores.bollinger -= 0.3;
+    }
+
+    scores.bollinger = Math.max(0, Math.min(weights.bollinger, scores.bollinger));
+  }
+
+  // ── SCORE BRUTO
+  const totalRaw = Object.values(scores).reduce((a, b) => a + b, 0);
+  let finalScore = maxPossible > 0 ? (totalRaw / maxPossible) * 10 : 0;
+
+  // ── MANIPULATION IMPACT  ← NOVO (conectado ao output)
+  if (manipulation && manipulation.detected) {
+    finalScore -= 2.0;
+    if (manipulation.strength === "high") {
+      finalScore -= 1.0;
+    }
+  }
+
+  // ── FILTRO LATERAL
+  const isLateral = indicators.adx < 20 ||
+    Math.abs(indicators.ema9 - indicators.ema21) / indicators.price < 0.001;
+  if (isLateral) finalScore = Math.min(finalScore, 4);
+
+  // ── CONFLUÊNCIA OBRIGATÓRIA
   const hasConfluence = scores.tendency >= 1 && scores.momentum >= 1 && scores.volume >= 1;
-  if (!hasConfluence && finalScore > 7) finalScore = 6.5; // Cap score if no confluence
+  if (!hasConfluence && finalScore > 7) finalScore = 6.5;
 
-  // 2. Lateral Market Filter (Ignore signals in low volatility/compression)
-  const isLateral = indicators.adx < 20 || Math.abs(indicators.ema9 - indicators.ema21) / indicators.price < 0.001;
-  if (isLateral) finalScore = Math.min(finalScore, 4); // Crush score in lateral markets
+  finalScore = parseFloat(Math.max(0, finalScore).toFixed(1));
+
+  // ── MOVEMENT POTENTIAL (ATR-based)
+  const movement = calcMovementPotential(indicators.atr, indicators.price);
+  if (movement !== null) {
+    if (movement < 2) finalScore -= 0.5; // pouco espaço de trade
+    if (movement > 6) finalScore += 0.5; // bom potencial
+    finalScore = parseFloat(Math.max(0, finalScore).toFixed(1));
+  }
+
+  // ── PROBABILITY REAL
+  const probability = calcRealProbability({
+    ema9:          indicators.ema9,
+    ema21:         indicators.ema21,
+    ema50:         indicators.ema50,
+    rsi:           indicators.rsi,
+    macdHistogram: indicators.macdHistogram,
+    signalDirection,
+    volume:        lastVol,
+    avgVolume:     avgVol
+  });
+
+  // ── GATEKEEPER — bloqueia antes de gerar sinal
+  if (probability === null) return null;
+  if (probability < 70)     return null;
+  if (finalScore < 8.0)     return null;
+  if (manipulation && manipulation.detected && manipulation.strength === "high") return null;
 
   let classification = "Ignorar";
-  if (finalScore >= 9) classification = "Premium";
+  if (finalScore >= 9)   classification = "Premium";
   else if (finalScore >= 8.5) classification = "Operável";
-  else if (finalScore >= 7) classification = "Aguardar";
+  else if (finalScore >= 8.0) classification = "Aguardar";
 
   return {
-    score: parseFloat(finalScore.toFixed(1)),
+    score: finalScore,
     classification,
     mode,
+    probability,
+    movement,
     breakdown: [
-      { name: "Tendência", pts: scores.tendency, max: 2 },
-      { name: "Momento", pts: scores.momentum, max: 2 },
-      { name: "Volume", pts: scores.volume, max: 2 },
+      { name: "Tendência",   pts: scores.tendency,    max: 2 },
+      { name: "Momento",     pts: scores.momentum,    max: 2 },
+      { name: "Volume",      pts: scores.volume,      max: 2 },
       { name: "Derivativos", pts: scores.derivatives, max: weights.derivatives },
-      { name: "Estrutura", pts: scores.structure, max: 2 },
+      { name: "Estrutura",   pts: scores.structure,   max: 2 },
+      { name: "OBV",         pts: scores.obv,         max: 1 },
+      { name: "Bollinger",   pts: scores.bollinger,   max: 1 },
     ]
   };
 }
 
-/**
- * Strategy Builder with TP1, TP2 and Invalidation
- */
+// ─────────────────────────────────────────────
+// STRATEGY BUILDER
+// ─────────────────────────────────────────────
 export function buildTradeStrategy(signal, currentPrice, supports, resistances, atr, vp) {
+  if (!isValidNumber(currentPrice) || currentPrice <= 0) return null;
+  if (!isValidNumber(atr) || atr <= 0) return null;
+
   if (signal === "Aguardar") {
-    return { entry: "Sem entrada", stopLoss: 0, tp1: 0, tp2: 0, invalidation: 0, rrr: 0 };
+    return { entry: "Sem entrada", stopLoss: null, tp1: null, tp2: null, invalidation: null, rrr: null };
   }
 
   const atrFactor = 1.5;
+
   let stopLoss, tp1, tp2, invalidation;
 
   if (signal === "Long") {
-    stopLoss = Math.min(supports[0] || currentPrice * 0.98, currentPrice - atr * atrFactor);
+    const nearSupport = supports && supports[0] ? supports[0] : null;
+    stopLoss    = nearSupport
+      ? Math.min(nearSupport, currentPrice - atr * atrFactor)
+      : currentPrice - atr * atrFactor;
     invalidation = stopLoss * 0.995;
-    const risk = currentPrice - stopLoss;
+    const risk  = currentPrice - stopLoss;
+    if (risk <= 0) return null; // stop acima do preço → inválido
     tp1 = currentPrice + risk * 2;
     tp2 = currentPrice + risk * 3;
   } else {
-    stopLoss = Math.max(resistances[0] || currentPrice * 1.02, currentPrice + atr * atrFactor);
+    const nearRes = resistances && resistances[0] ? resistances[0] : null;
+    stopLoss    = nearRes
+      ? Math.max(nearRes, currentPrice + atr * atrFactor)
+      : currentPrice + atr * atrFactor;
     invalidation = stopLoss * 1.005;
-    const risk = stopLoss - currentPrice;
+    const risk  = stopLoss - currentPrice;
+    if (risk <= 0) return null;
     tp1 = currentPrice - risk * 2;
     tp2 = currentPrice - risk * 3;
   }
 
-  const risk = Math.abs(currentPrice - stopLoss);
+  const risk   = Math.abs(currentPrice - stopLoss);
   const reward = Math.abs(tp1 - currentPrice);
-  const rrr = risk > 0 ? reward / risk : 0;
+  const rrr    = risk > 0 ? parseFloat((reward / risk).toFixed(2)) : null;
 
   return {
-    entry: currentPrice,
+    entry:      currentPrice,
     stopLoss,
     tp1,
     tp2,
     invalidation,
-    rrr: parseFloat(rrr.toFixed(2)),
+    rrr,
     targets: [
       { label: "TP1 (1:2)", price: tp1 },
       { label: "TP2 (1:3)", price: tp2 }
@@ -153,31 +324,41 @@ export function buildTradeStrategy(signal, currentPrice, supports, resistances, 
   };
 }
 
+// ─────────────────────────────────────────────
+// JUSTIFICATION BUILDER
+// ─────────────────────────────────────────────
 export function buildSignalJustification(signal, scoreData, macro, rrr) {
-  const { score, classification } = scoreData;
-  const threshold = 8.5;
-  
+  if (!scoreData) return null;
+
+  const { score, classification, probability } = scoreData;
+  const threshold = 8.0;
+
   if (score < threshold) {
     return {
       headline: "AGUARDAR: Confluência insuficiente",
-      reason: `Score ${score}/10 (${classification}). Necessário no mínimo ${threshold}/10 para operação institucional.`,
-      action: "Stay Flat"
+      reason:   `Score ${score}/10 (${classification}). Necessário ≥${threshold}/10 para operação.`,
+      action:   "Stay Flat",
+      probability
     };
   }
 
-  if (rrr < 2) {
+  if (rrr !== null && rrr < 2) {
     return {
       headline: "IGNORAR: Risco/Retorno Desfavorável",
-      reason: `RRR de 1:${rrr} abaixo do mínimo institucional de 1:2.`,
-      action: "Ignore"
+      reason:   `RRR 1:${rrr} abaixo do mínimo institucional de 1:2.`,
+      action:   "Ignore",
+      probability
     };
   }
 
-  const prefix = scoreData.mode === 'aggressive' ? "⚠️ AGRESSIVO: " : "";
+  const prefix = scoreData.mode === "aggressive" ? "⚠️ AGRESSIVO: " : "";
+  const macroPhase = macro && macro.marketPhase ? macro.marketPhase : "indefinida";
 
   return {
-    headline: `${prefix}${signal.toUpperCase()}: Oportunidade ${classification}`,
-    reason: `Score ${score}/10 com macro ${macro.marketPhase}.${scoreData.mode === 'aggressive' ? ' [ATENÇÃO: ALTO RISCO/VOLATILIDADE]' : ' Alinhamento de TFs detectado.'}`,
-    action: signal === "Long" ? "Buy" : "Sell"
+    headline:         `${prefix}${signal.toUpperCase()}: Oportunidade ${classification}`,
+    reason:           `Score ${score}/10 | Probabilidade ${probability}% | Fase macro: ${macroPhase}.${scoreData.mode === "aggressive" ? " [ALTO RISCO]" : ""}`,
+    action:           signal === "Long" ? "Buy" : "Sell",
+    probability,
+    confidenceLevel:  score >= 9 ? "Alta" : "Média"
   };
 }

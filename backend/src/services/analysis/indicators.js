@@ -1,39 +1,71 @@
 /**
  * Technical Analysis Indicators
+ *
+ * REGRAS GLOBAIS:
+ * - Dados insuficientes → retornar null (nunca valor fixo)
+ * - Todos os inputs validados antes de qualquer cálculo
+ * - Sem fallback 50 para RSI, sem fallback 20 para ADX, sem fallback 0.02 para ATR
  */
 
+// ─────────────────────────────────────────────
+// GUARD helpers
+// ─────────────────────────────────────────────
+function isValidNumber(v) {
+  return typeof v === 'number' && isFinite(v);
+}
+
+function assertCloses(closes, min = 2) {
+  return Array.isArray(closes) && closes.length >= min && closes.every(isValidNumber);
+}
+
+function assertKlines(klines, min = 2) {
+  return Array.isArray(klines) && klines.length >= min && klines.every(k =>
+    isValidNumber(k.open)   &&
+    isValidNumber(k.high)   &&
+    isValidNumber(k.low)    &&
+    isValidNumber(k.close)  &&
+    isValidNumber(k.volume) && k.volume >= 0
+  );
+}
+
+// ─────────────────────────────────────────────
+// EMA
+// ─────────────────────────────────────────────
 export function calcEMA(data, period) {
-  const ema = [];
-  const k = 2 / (period + 1);
-  ema[0] = data[0];
+  if (!assertCloses(data, period)) return null;
+
+  const k   = 2 / (period + 1);
+  const ema = [data[0]];
   for (let i = 1; i < data.length; i++) {
     ema[i] = data[i] * k + ema[i - 1] * (1 - k);
   }
   return ema;
 }
 
+// ─────────────────────────────────────────────
+// RSI  — null se dados insuficientes
+// ─────────────────────────────────────────────
 export function calcRSI(closes, period = 14) {
-  if (closes.length < period + 1) return 50;
+  // Mínimo necessário: period + 1 para o cálculo inicial, mais alguns para o smoothing
+  if (!assertCloses(closes, period + 2)) return null;
 
-  let gains = 0;
+  let gains  = 0;
   let losses = 0;
 
-  // SMA initial period
   for (let i = 1; i <= period; i++) {
     const diff = closes[i] - closes[i - 1];
-    if (diff > 0) gains += diff;
-    else losses -= diff;
+    if (diff > 0) gains  += diff;
+    else          losses -= diff;
   }
 
-  let avgGain = gains / period;
+  let avgGain = gains  / period;
   let avgLoss = losses / period;
 
   // Wilder's Smoothing (RMA)
   for (let i = period + 1; i < closes.length; i++) {
     const diff = closes[i] - closes[i - 1];
-    const gain = diff > 0 ? diff : 0;
+    const gain = diff > 0 ?  diff : 0;
     const loss = diff < 0 ? -diff : 0;
-
     avgGain = (avgGain * (period - 1) + gain) / period;
     avgLoss = (avgLoss * (period - 1) + loss) / period;
   }
@@ -43,229 +75,317 @@ export function calcRSI(closes, period = 14) {
   return Number((100 - (100 / (1 + rs))).toFixed(2));
 }
 
+// ─────────────────────────────────────────────
+// MACD — null se dados insuficientes
+// ─────────────────────────────────────────────
 export function calcMACD(closes) {
+  // Precisa no mínimo de 26 (EMA longa) + 9 (signal) para ser confiável
+  if (!assertCloses(closes, 35)) return null;
+
   const ema12 = calcEMA(closes, 12);
   const ema26 = calcEMA(closes, 26);
-  const macdLine = ema12.map((v, i) => v - ema26[i]);
+  if (!ema12 || !ema26) return null;
+
+  const macdLine  = ema12.map((v, i) => v - ema26[i]);
   const signalLine = calcEMA(macdLine, 9);
+  if (!signalLine) return null;
+
   const last = macdLine.length - 1;
-  return { macd: macdLine[last], signal: signalLine[last], histogram: macdLine[last] - signalLine[last] };
+  return {
+    macd:      macdLine[last],
+    signal:    signalLine[last],
+    histogram: macdLine[last] - signalLine[last]
+  };
 }
 
+// ─────────────────────────────────────────────
+// ADX — null se dados insuficientes
+// ─────────────────────────────────────────────
 export function calcADX(klines, period = 14) {
-  if (klines.length < period * 2) return 20;
-  let atr = 0, pDM = 0, nDM = 0;
+  // Precisamos de pelo menos period*2 velas para o ADX ser estável
+  if (!assertKlines(klines, period * 2)) return null;
+
+  let atrSum = 0, pDM = 0, nDM = 0;
   for (let i = klines.length - period; i < klines.length; i++) {
-    const high = klines[i].high, low = klines[i].low;
-    const prevHigh = klines[i - 1].high, prevLow = klines[i - 1].low;
-    const prevClose = klines[i - 1].close;
-    atr += Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
-    const upMove = high - prevHigh;
-    const downMove = prevLow - low;
-    if (upMove > downMove && upMove > 0) pDM += upMove;
-    if (downMove > upMove && downMove > 0) nDM += downMove;
+    const pClose   = klines[i-1].close;
+
+    atrSum += Math.max(
+      klines[i].high - klines[i].low,
+      Math.abs(klines[i].high - pClose),
+      Math.abs(klines[i].low  - pClose)
+    );
+
+    const prevHigh = klines[i-1].high;
+    const prevLow  = klines[i-1].low;
+    const upMove   = klines[i].high - prevHigh;
+    const downMove = prevLow - klines[i].low;
+    if (upMove   > downMove && upMove   > 0) pDM += upMove;
+    if (downMove > upMove   && downMove > 0) nDM += downMove;
   }
-  atr /= period;
-  if (atr === 0) return 20;
-  const pDI = (pDM / period / atr) * 100;
-  const nDI = (nDM / period / atr) * 100;
-  const sum = pDI + nDI;
-  if (sum === 0) return 20;
-  const adx = Math.abs(pDI - nDI) / sum * 100;
-  
-  let interpretation = "Lateral";
-  if (adx > 40) interpretation = "Tendência forte";
-  else if (adx > 20) interpretation = "Tendência";
-  
-  return { value: adx, interpretation };
+
+  const atrAvg = atrSum / period;
+  if (atrAvg === 0) return null; // ATR zero → dados inválidos
+
+  const pDI  = (pDM / period / atrAvg) * 100;
+  const nDI  = (nDM / period / atrAvg) * 100;
+  const sum  = pDI + nDI;
+  if (sum === 0) return null;
+
+  const adxVal = Math.abs(pDI - nDI) / sum * 100;
+
+  const interpretation =
+    adxVal > 40 ? "Tendência forte" :
+    adxVal > 20 ? "Tendência" :
+                  "Lateral";
+
+  return { value: adxVal, interpretation };
 }
 
+// ─────────────────────────────────────────────
+// ATR — null se dados insuficientes
+// ─────────────────────────────────────────────
 export function calcATR(klines, period = 14) {
-  if (klines.length < period + 1) return klines[klines.length - 1].close * 0.02;
-  
-  // Calcula o True Range (TR) para cada barra
+  // Precisa de pelo menos period + 1 velas (para ter period TR values)
+  if (!assertKlines(klines, period + 1)) return null;
+
   const tr = [];
   for (let i = 1; i < klines.length; i++) {
-    const high = klines[i].high;
-    const low = klines[i].low;
-    const prevClose = klines[i - 1].close;
-    
+    const prevClose = klines[i-1].close;
     tr.push(Math.max(
-      high - low,
-      Math.abs(high - prevClose),
-      Math.abs(low - prevClose)
+      klines[i].high - klines[i].low,
+      Math.abs(klines[i].high - prevClose),
+      Math.abs(klines[i].low  - prevClose)
     ));
   }
 
-  // Primeiro ATR é uma média simples (SMA) dos primeiros TRs
+  if (tr.length < period) return null;
+
+  // SMA inicial
   let atr = tr.slice(0, period).reduce((a, b) => a + b, 0) / period;
 
-  // RMA (Wilder's Smoothing) para o restante
+  // RMA (Wilder's Smoothing)
   for (let i = period; i < tr.length; i++) {
     atr = (atr * (period - 1) + tr[i]) / period;
   }
-  
+
   return Number(atr.toFixed(6));
 }
 
+// ─────────────────────────────────────────────
+// BOLLINGER BANDS
+// ─────────────────────────────────────────────
 export function calcBollingerBands(closes, period = 20) {
-  const slice = closes.slice(-period);
-  const mean = slice.reduce((a, b) => a + b, 0) / period;
+  if (!assertCloses(closes, period)) return null;
+
+  const slice   = closes.slice(-period);
+  const mean    = slice.reduce((a, b) => a + b, 0) / period;
   const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / period;
-  const std = Math.sqrt(variance);
-  const upper = mean + 2 * std;
-  const lower = mean - 2 * std;
+  const std     = Math.sqrt(variance);
+  const upper   = mean + 2 * std;
+  const lower   = mean - 2 * std;
   const current = closes[closes.length - 1];
-  const bandwidth = ((upper - lower) / mean) * 100;
+  const bandwidth = mean > 0 ? ((upper - lower) / mean) * 100 : null;
+
+  if (bandwidth === null) return null;
+
+  // ✅ FIX: "near middle" usa tolerância relativa (0.1% do preço), nunca igualdade exata de floats
+  const nearMiddleThreshold = mean * 0.001;
+  const isNearMiddle = Math.abs(current - mean) <= nearMiddleThreshold;
+
   let position = "Banda média";
-  if (current > upper) position = "Acima da banda superior";
+  if (current > upper)          position = "Acima da banda superior";
   else if (current > mean + std) position = "Banda média → superior";
-  else if (current < lower) position = "Abaixo da banda inferior";
+  else if (current < lower)      position = "Abaixo da banda inferior";
   else if (current < mean - std) position = "Banda média → inferior";
-  return { upper, middle: mean, lower, position, bandwidth };
+  else if (isNearMiddle)         position = "Próximo à banda média — indecisão";
+
+  return { upper, middle: mean, lower, position, bandwidth, isNearMiddle };
 }
 
+// ─────────────────────────────────────────────
+// OBV
+// ─────────────────────────────────────────────
 export function calcOBV(klines) {
+  if (!assertKlines(klines, 10)) return null;
+
   let obv = 0;
   const obvArr = [0];
   for (let i = 1; i < klines.length; i++) {
-    if (klines[i].close > klines[i - 1].close) obv += klines[i].volume;
-    else if (klines[i].close < klines[i - 1].close) obv -= klines[i].volume;
+    if      (klines[i].close > klines[i-1].close) obv += klines[i].volume;
+    else if (klines[i].close < klines[i-1].close) obv -= klines[i].volume;
     obvArr.push(obv);
   }
+
   const recent = obvArr.slice(-10);
-  const slope = (recent[recent.length - 1] - recent[0]) / recent.length;
-  const trend = slope > 0 ? "Crescente" : slope < 0 ? "Decrescente" : "Estável";
-  return { trend, values: obvArr };
+  const slope  = (recent[recent.length - 1] - recent[0]) / recent.length;
+
+  // Threshold relativo: slope significativo se > 0.5% do volume médio por bar
+  const avgVolume = klines.slice(-10).reduce((s, k) => s + k.volume, 0) / 10;
+  const relativeSlope = avgVolume > 0 ? Math.abs(slope) / avgVolume : 0;
+
+  const trend =
+    slope > 0 && relativeSlope > 0.005 ? "Crescente" :
+    slope < 0 && relativeSlope > 0.005 ? "Decrescente" :
+                                          "Estável";
+
+  return { trend, slope, values: obvArr };
 }
 
+// ─────────────────────────────────────────────
+// VWAP
+// ─────────────────────────────────────────────
 export function calcVWAP(klines) {
-  let cumVolPrice = 0, cumVol = 0;
+  if (!assertKlines(klines, 2)) return null;
+
+  let cumVolPrice = 0;
+  let cumVol      = 0;
+
   for (const k of klines.slice(-24)) {
     const typical = (k.high + k.low + k.close) / 3;
-    cumVolPrice += typical * k.volume;
-    cumVol += k.volume;
+    cumVolPrice  += typical * k.volume;
+    cumVol       += k.volume;
   }
-  const vwap = cumVol > 0 ? cumVolPrice / cumVol : klines[klines.length - 1].close;
+
+  if (cumVol === 0) return null; // volume total zero → dados inválidos
+
+  const vwap    = cumVolPrice / cumVol;
   const current = klines[klines.length - 1].close;
-  const position = current > vwap ? "Preço acima do VWAP — força compradora" : "Preço abaixo do VWAP — pressão vendedora";
+  const position = current > vwap
+    ? "Preço acima do VWAP — força compradora"
+    : "Preço abaixo do VWAP — pressão vendedora";
+
   return { value: vwap, position };
 }
 
+// ─────────────────────────────────────────────
+// GMMA
+// ─────────────────────────────────────────────
 export function calcGMMA(closes) {
+  if (!assertCloses(closes, 60)) return null; // precisa de pelo menos 60 para as EMAs longas
+
   const shortPeriods = [3, 5, 8, 10, 12, 15];
-  const longPeriods = [30, 35, 40, 45, 50, 60];
+  const longPeriods  = [30, 35, 40, 45, 50, 60];
+
   const shortEMAs = shortPeriods.map(p => calcEMA(closes, p));
-  const longEMAs = longPeriods.map(p => calcEMA(closes, p));
+  const longEMAs  = longPeriods.map(p => calcEMA(closes, p));
+
+  if (shortEMAs.some(e => !e) || longEMAs.some(e => !e)) return null;
+
   const last = closes.length - 1;
-  const shortSpread = Math.abs(shortEMAs[0][last] - shortEMAs[5][last]) / closes[last] * 100;
-  const longSpread = Math.abs(longEMAs[0][last] - longEMAs[5][last]) / closes[last] * 100;
+  const shortSpread   = Math.abs(shortEMAs[0][last] - shortEMAs[5][last]) / closes[last] * 100;
+  const longSpread    = Math.abs(longEMAs[0][last]  - longEMAs[5][last])  / closes[last] * 100;
   const shortAboveLong = shortEMAs[0][last] > longEMAs[0][last];
-  const shortTrend = shortAboveLong ? "Alta" : "Baixa";
-  const longTrend = longEMAs[0][last] > longEMAs[5][last] ? "Alta" : "Baixa";
+  const shortTrend    = shortAboveLong ? "Alta" : "Baixa";
+  const longTrend     = longEMAs[0][last] > longEMAs[5][last] ? "Alta" : "Baixa";
+
   let interpretation;
   if (shortSpread > 1 && longSpread > 1) {
     interpretation = "EMAs abertas — tendência forte " + (shortAboveLong ? "de alta" : "de baixa");
   } else if (shortSpread < 0.3 && longSpread < 0.3) {
-    interpretation = "EMAs convergindo — lateralização, sem tendência definida";
+    interpretation = "EMAs convergindo — lateralização";
   } else {
     interpretation = "EMAs em transição — possível mudança de tendência";
   }
-  return { shortTrend, longTrend, interpretation };
+
+  return { shortTrend, longTrend, shortAboveLong, interpretation };
 }
 
+// ─────────────────────────────────────────────
+// SUPERTREND
+// ─────────────────────────────────────────────
 export function calcSupertrend(klines, period = 10, multiplier = 3) {
+  if (!assertKlines(klines, period + 1)) return null;
+
   const atr = calcATR(klines, period);
-  const last = klines[klines.length - 1];
-  const hl2 = (last.high + last.low) / 2;
+  if (atr === null) return null;
+
+  const last  = klines[klines.length - 1];
+  const hl2   = (last.high + last.low) / 2;
   const upperBand = hl2 + multiplier * atr;
   const lowerBand = hl2 - multiplier * atr;
+
   if (last.close > upperBand) return { value: lowerBand, direction: "Alta — Supertrend abaixo do preço" };
   if (last.close < lowerBand) return { value: upperBand, direction: "Baixa — Supertrend acima do preço" };
   return { value: last.close > hl2 ? lowerBand : upperBand, direction: last.close > hl2 ? "Alta" : "Baixa" };
 }
 
+// ─────────────────────────────────────────────
+// STOCHASTIC
+// ─────────────────────────────────────────────
 export function calcStochastic(klines, periodK = 14, periodD = 3) {
-  if (klines.length < periodK + periodD) return { k: 50, d: 50 };
-  
+  if (!assertKlines(klines, periodK + periodD)) return null;
+
   const resultsK = [];
   for (let i = klines.length - periodD; i < klines.length; i++) {
-    const slice = klines.slice(i - periodK + 1, i + 1);
-    const low = Math.min(...slice.map(k => k.low));
-    const high = Math.max(...slice.map(k => k.high));
+    const slice        = klines.slice(i - periodK + 1, i + 1);
+    const low          = Math.min(...slice.map(k => k.low));
+    const high         = Math.max(...slice.map(k => k.high));
     const currentClose = klines[i].close;
-    const k = high === low ? 50 : ((currentClose - low) / (high - low)) * 100;
+    const k            = high === low ? 50 : ((currentClose - low) / (high - low)) * 100;
     resultsK.push(k);
   }
-  
+
   const lastK = resultsK[resultsK.length - 1];
   const lastD = resultsK.reduce((a, b) => a + b, 0) / resultsK.length;
-  
+
   return { k: lastK, d: lastD };
 }
 
-/**
- * ⚠️ Approximation based on OHLCV — not true volume profile
- */
+// ─────────────────────────────────────────────
+// VOLUME PROFILE LITE
+// ─────────────────────────────────────────────
 export function calcVolumeProfileLite(klines, bins = 20) {
-  if (!klines || klines.length === 0) return null;
-  
+  if (!assertKlines(klines, 5)) return null;
+
   const prices = klines.flatMap(k => [k.high, k.low, k.close]);
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
-  const range = max - min;
+  const min    = Math.min(...prices);
+  const max    = Math.max(...prices);
+  const range  = max - min;
+
+  if (range === 0) return null; // todos os preços iguais → inútil
+
   const binSize = range / bins;
-  
   const profile = Array(bins).fill(0).map((_, i) => ({
-    price: min + (i * binSize),
+    price: min + i * binSize,
     volume: 0
   }));
-  
+
   for (const k of klines) {
-    const kRange = k.high - k.low || 1e-10;
+    const kRange    = k.high - k.low || 1e-10;
     const volPerUnit = k.volume / kRange;
-    
+
     for (let i = 0; i < bins; i++) {
-      const bMin = profile[i].price;
-      const bMax = bMin + binSize;
-      
-      // Calculate overlap between candle range and bin range
+      const bMin    = profile[i].price;
+      const bMax    = bMin + binSize;
       const overlap = Math.max(0, Math.min(k.high, bMax) - Math.max(k.low, bMin));
       profile[i].volume += overlap * volPerUnit;
     }
   }
-  
-  // Find POC
+
+  // POC
   let pocIndex = 0;
-  let maxVol = 0;
+  let maxVol   = 0;
   for (let i = 0; i < bins; i++) {
-    if (profile[i].volume > maxVol) {
-      maxVol = profile[i].volume;
-      pocIndex = i;
-    }
+    if (profile[i].volume > maxVol) { maxVol = profile[i].volume; pocIndex = i; }
   }
-  
-  const totalVol = profile.reduce((s, b) => s + b.volume, 0);
+
+  const totalVol       = profile.reduce((s, b) => s + b.volume, 0);
+  if (totalVol === 0) return null;
+
   const valueAreaLimit = totalVol * 0.7;
   let currentVol = profile[pocIndex].volume;
-  let up = pocIndex;
+  let up   = pocIndex;
   let down = pocIndex;
-  
+
   while (currentVol < valueAreaLimit && (up < bins - 1 || down > 0)) {
-    const vUp = up < bins - 1 ? profile[up + 1].volume : 0;
-    const vDown = down > 0 ? profile[down - 1].volume : 0;
-    
-    if (vUp >= vDown && up < bins - 1) {
-      up++;
-      currentVol += vUp;
-    } else if (down > 0) {
-      down--;
-      currentVol += vDown;
-    } else {
-      break;
-    }
+    const vUp   = up   < bins - 1 ? profile[up   + 1].volume : 0;
+    const vDown = down > 0        ? profile[down - 1].volume : 0;
+
+    if (vUp >= vDown && up < bins - 1) { up++;   currentVol += vUp; }
+    else if (down > 0)                 { down--;  currentVol += vDown; }
+    else break;
   }
-  
+
   return {
     poc: profile[pocIndex].price,
     vah: profile[up].price + binSize,

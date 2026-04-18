@@ -14,6 +14,9 @@ export default {
     },
     extend: {
       colors: {
+        border: "hsl(var(--border))",
+        input: "hsl(var(--input))",
+        ring: "hsl(var(--ring))",
         background: "#0B0F14",
         foreground: "#ffffff",
         primary: {

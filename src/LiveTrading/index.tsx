@@ -1,22 +1,10 @@
-/**
- * INSTRUÇÕES DE INSTALAÇÃO E EXECUÇÃO
- * 
- * 1. Instale o Lightweight Charts, caso não tenha feito:
- *    npm install lightweight-charts lucide-react
- * 
- * 2. Adicione este componente (`LiveTradingEngine`) em uma de suas rotas (ex: `App.tsx` ou em alguma view):
- *    import { LiveTradingEngine } from './LiveTrading';
- *    <LiveTradingEngine />
- * 
- * 3. Inicie o app:
- *    npm run dev
- */
-
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { ChartRenderer, ChartRendererRef } from '../modules/ChartRenderer';
 import { InfoPanel } from '../components/InfoPanel';
 import { AlertToast, useAlertSound } from '../components/AlertToast';
 import { DataFeed } from '../modules/DataFeed';
+import { LiveHeader } from './LiveHeader';
+import { fetchMarketOverview } from '../lib/exchange-hub-api';
 import { MultiTimeframeEngine, TrendStatus } from '../engines/MultiTimeframeEngine';
 import { IndicatorsEngine, IndicatorData } from '../engines/IndicatorsEngine';
 import { OrderFlowEngine, PressureStatus } from '../engines/OrderFlowEngine';
@@ -27,6 +15,7 @@ import { StrategyEngine } from '../engines/StrategyEngine';
 import { RiskEngine } from '../engines/RiskEngine';
 import { SignalEngine, TradeSignal } from '../engines/SignalEngine';
 import { Kline } from '../engines/utils';
+import { LayoutGrid, Eye, EyeOff } from 'lucide-react';
 
 export const LiveTradingEngine: React.FC = () => {
   const chartRef = useRef<ChartRendererRef>(null);
@@ -35,7 +24,15 @@ export const LiveTradingEngine: React.FC = () => {
   const [isLoaded, setIsLoaded] = useState(false);
   const [historicalData, setHistoricalData] = useState<Kline[]>([]);
   const [emaData, setEmaData] = useState<{ ema9: any[]; ema21: any[]; ema50: any[]; ema200: any[] }>({ ema9: [], ema21: [], ema50: [], ema200: [] });
+  const [indicatorsHistory, setIndicatorsHistory] = useState<any>(null);
   
+  // Header Stats
+  const [stats, setStats] = useState({ price: 0, change24h: 0, volume24h: 0, fearAndGreed: 50 });
+  
+  // Toggles for Sub-panes
+  const [showRsi, setShowRsi] = useState(false);
+  const [showMacd, setShowMacd] = useState(false);
+
   // States from Engines
   const [currentSignal, setCurrentSignal] = useState<TradeSignal | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState("BTCUSDT");
@@ -64,7 +61,6 @@ export const LiveTradingEngine: React.FC = () => {
     if (soundRef.current) playSound();
   }, [playSound]);
 
-  // Engines instances (kept in ref to persist between renders without causing loops)
   const engines = useRef({
     feed: new DataFeed(),
     multiTimeframe: new MultiTimeframeEngine(),
@@ -84,33 +80,48 @@ export const LiveTradingEngine: React.FC = () => {
     lastOI: null as number | null
   });
 
+  // Effect to fetch initial market stats
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const overview = await fetchMarketOverview();
+        setStats(prev => ({
+          ...prev,
+          fearAndGreed: overview.fearGreed || 50,
+          volume24h: overview.volume24h || 0
+        }));
+      } catch (e) {}
+    };
+    fetchStats();
+  }, []);
+
   useEffect(() => {
     const init = async () => {
       setIsLoaded(false);
       setCurrentSignal(null);
       const e = engines.current;
       
-      // Cleanup previous sub
       e.feed.unsubscribe();
       
-      // 1. Fetch data
       const [klines1h, klinesInterval] = await Promise.all([
-        e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 200),
-        e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 200)
+        e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 240),
+        e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 240)
       ]);
 
       stateRef.current.klines5m = klinesInterval;
       stateRef.current.vols20 = klinesInterval.slice(-20).map(k => k.volume);
 
-      // 2. Initialize Engines
       const { trend } = e.multiTimeframe.process(klines1h.map(k => k.close));
       setTrend1h(trend);
 
-      e.indicators.initialize(klinesInterval);
+      const indArrays = e.indicators.initialize(klinesInterval);
+      if (!indArrays) return;
+
       const startInds = e.indicators.getCache();
       setIndicatorsState(startInds);
       setPrevIndicatorsState(startInds); 
       setLastClose(klinesInterval[klinesInterval.length - 1].close);
+      setStats(prev => ({ ...prev, price: klinesInterval[klinesInterval.length - 1].close }));
 
       const calculateEMAArray = (data: number[], period: number) => {
         if (!data.length) return [];
@@ -130,24 +141,33 @@ export const LiveTradingEngine: React.FC = () => {
         ema200: calculateEMAArray(closes, 200),
       };
       
+      const indDataForChart = {
+        rsi: indArrays.rsi,
+        macd: indArrays.macd,
+        volumes: klinesInterval.map(k => ({
+            time: (k.time / 1000) as any,
+            value: k.volume,
+            color: k.close >= k.open ? 'rgba(0, 255, 156, 0.3)' : 'rgba(255, 77, 79, 0.3)'
+        }))
+      };
+
       setEmaData(initialEmaData);
       setHistoricalData(klinesInterval);
+      setIndicatorsHistory(indDataForChart);
       
-      // Sync manual chart data reset
-      chartRef.current?.setData(klinesInterval, initialEmaData);
-      
+      chartRef.current?.setData(klinesInterval, initialEmaData, indDataForChart);
       setIsLoaded(true);
 
-      // Fetch init OI
       const initialOI = await e.feed.fetchOpenInterest(selectedSymbol);
       stateRef.current.lastOI = initialOI;
 
-      // 3. Connect WS
       e.feed.subscribeKline(selectedSymbol, selectedInterval, async (tick) => {
         const klinesList = stateRef.current.klines5m;
+        
         if (!tick.isFinal) {
-          chartRef.current?.updateTick(tick, null);
+          chartRef.current?.updateTick(tick, null, null);
           setLastClose(tick.close);
+          setStats(prev => ({ ...prev, price: tick.close }));
           return;
         }
 
@@ -155,9 +175,6 @@ export const LiveTradingEngine: React.FC = () => {
         klinesList.push(tick);
         if (klinesList.length > 300) klinesList.shift();
         
-        stateRef.current.vols20.push(tick.volume);
-        if (stateRef.current.vols20.length > 20) stateRef.current.vols20.shift();
-
         const prevIndCache = Object.assign({}, e.indicators.getCache()) as IndicatorData;
         setPrevIndicatorsState(prevIndCache);
 
@@ -170,14 +187,16 @@ export const LiveTradingEngine: React.FC = () => {
           ema21: currIndCache.ema21,
           ema50: currIndCache.ema50,
           ema200: currIndCache.ema200
+        }, {
+            rsi: currIndCache.rsi,
+            macd: currIndCache.macd
         });
 
+        // Update technical states
         const { pressure } = e.orderFlow.process(tick);
         setOrderFlow(pressure);
-
         const { regime: volRegime } = e.volatility.process(currIndCache.atr, tick.close);
         setVolatility(volRegime);
-
         const { regime: mktRegime } = e.regime.process(currIndCache.ema9, currIndCache.ema21, tick.close);
         setMarketRegime(mktRegime);
 
@@ -185,54 +204,34 @@ export const LiveTradingEngine: React.FC = () => {
         const { direction } = e.strategy.process(currIndCache, prevIndCache, tick);
         
         const { confidence } = e.confluence.process({
-          trend1h,
-          indicators: currIndCache,
-          prevIndicators: prevIndCache,
-          close: tick.close,
-          orderFlow: pressure,
-          volatility: volRegime,
+          trend1h, indicators: currIndCache, prevIndicators: prevIndCache,
+          close: tick.close, orderFlow: pressure, volatility: volRegime,
           suggestedDirection: direction
         });
 
         if (direction && !isBlocked) {
           const riskLevels = e.risk.process(direction, tick.close, currIndCache.atr);
           const finalSignal = e.signal.generate(direction, riskLevels, confidence, tick.time);
-          
           if (finalSignal) {
             setCurrentSignal(finalSignal);
             chartRef.current?.addSignal(finalSignal);
-            
-            const p = finalSignal.type === 'LONG'? '🟢' : '🔴';
-            addNotification(`${p} ${finalSignal.type} ${selectedSymbol} ${selectedInterval} — ${finalSignal.confidence}% de confiança`);
+            addNotification(`${finalSignal.type === 'LONG'? '🟢' : '🔴'} ${finalSignal.type} ${selectedSymbol} — Confiança de ${finalSignal.confidence}%`);
           }
         }
 
-        const crossUp = prevIndCache.ema9 < prevIndCache.ema21 && currIndCache.ema9 > currIndCache.ema21;
-        const crossDown = prevIndCache.ema9 > prevIndCache.ema21 && currIndCache.ema9 < currIndCache.ema21;
-        if (crossUp) addNotification(`🔄 Cruzamento de EMA (LONG) em ${selectedSymbol}!`);
-        if (crossDown) addNotification(`🔄 Cruzamento de EMA (SHORT) em ${selectedSymbol}!`);
-
-        const newOI = await e.feed.fetchOpenInterest(selectedSymbol);
-        if (newOI && stateRef.current.lastOI) {
-          if (newOI > stateRef.current.lastOI) setOpenInterestStatus('rising');
-          else if (newOI < stateRef.current.lastOI) setOpenInterestStatus('falling');
-          else setOpenInterestStatus('stable');
-        }
-        if (newOI) stateRef.current.lastOI = newOI;
-
         setLastClose(tick.close);
+        setStats(prev => ({ ...prev, price: tick.close }));
       });
     };
 
     init();
+    return () => { engines.current.feed.unsubscribe(); };
+  }, [addNotification, selectedSymbol, selectedInterval]);
 
-    return () => {
-      engines.current.feed.unsubscribe();
-    };
-  }, [addNotification, selectedSymbol, selectedInterval]); // Removed trend1h to avoid re-init loop
+  const trendType = trend1h === 'bullish' ? 'bullish' : trend1h === 'bearish' ? 'bearish' : 'neutral';
 
   return (
-    <div className="flex h-screen w-full bg-black text-white p-4 font-sans">
+    <div className="flex flex-col h-screen w-full bg-[#0B0F14] text-gray-100 p-4 font-sans overflow-hidden">
       <AlertToast 
         notifications={notifications}
         soundEnabled={soundEnabled}
@@ -240,77 +239,90 @@ export const LiveTradingEngine: React.FC = () => {
         onClear={(i) => setNotifications(n => n.filter((_, idx) => idx !== i))}
       />
 
-      <div className="flex-1 mr-4 flex flex-col">
-        <header className="flex items-center justify-between mb-4 bg-gray-900/50 p-3 rounded-xl border border-gray-800">
-          <div className="flex items-center gap-4">
-            <h1 className="text-xl font-bold flex items-center gap-2">
-              ⚡ Live Engine
-            </h1>
-            <div className="flex items-center gap-2 bg-black/40 p-1 rounded-lg border border-gray-700">
-              <input 
-                type="text" 
-                value={selectedSymbol}
-                onChange={(e) => setSelectedSymbol(e.target.value.toUpperCase())}
-                className="bg-transparent border-none focus:outline-none px-2 w-24 font-mono text-emerald-400 font-bold"
-                placeholder="BTCUSDT"
-              />
-              <select 
-                value={selectedInterval}
-                onChange={(e) => setSelectedInterval(e.target.value)}
-                className="bg-gray-800 border-none focus:outline-none rounded px-2 py-1 text-xs text-gray-300"
-              >
-                <option value="1m">1m</option>
-                <option value="3m">3m</option>
-                <option value="5m">5m</option>
-                <option value="15m">15m</option>
-                <option value="30m">30m</option>
-                <option value="1h">1h</option>
-                <option value="2h">2h</option>
-                <option value="4h">4h</option>
-                <option value="6h">6h</option>
-                <option value="12h">12h</option>
-                <option value="1d">1d</option>
-                <option value="3d">3d</option>
-                <option value="1w">1w</option>
-              </select>
+      <LiveHeader 
+        symbol={selectedSymbol}
+        price={stats.price}
+        change24h={stats.change24h}
+        volume24h={stats.volume24h}
+        fearAndGreed={stats.fearAndGreed}
+        isLive={isLoaded}
+      />
+
+      <div className="flex flex-1 gap-4 overflow-hidden">
+        {/* CENTER COLUMN: CHART & UTILS */}
+        <div className="flex-1 flex flex-col gap-4 overflow-hidden">
+          <div className="flex items-center justify-between px-2">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-gray-800">
+                <input 
+                  type="text" 
+                  value={selectedSymbol}
+                  onChange={(e) => setSelectedSymbol(e.target.value.toUpperCase())}
+                  className="bg-transparent border-none focus:outline-none px-3 w-28 font-mono text-primary font-black uppercase text-sm"
+                  placeholder="BTCUSDT"
+                />
+                <select 
+                  value={selectedInterval}
+                  onChange={(e) => setSelectedInterval(e.target.value)}
+                  className="bg-gray-800 border-none focus:outline-none rounded-lg px-3 py-1 text-xs text-gray-200 font-bold"
+                >
+                  {['1m','3m','5m','15m','30m','1h','4h','1d'].map(tf => <option key={tf} value={tf}>{tf}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+               <button 
+                 onClick={() => setShowRsi(!showRsi)}
+                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${showRsi ? 'bg-primary/20 text-primary border border-primary/30' : 'bg-gray-800/50 text-gray-500 border border-transparent'}`}
+               >
+                 {showRsi ? <Eye size={12} /> : <EyeOff size={12} />} RSI
+               </button>
+               <button 
+                 onClick={() => setShowMacd(!showMacd)}
+                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${showMacd ? 'bg-primary/20 text-primary border border-primary/30' : 'bg-gray-800/50 text-gray-500 border border-transparent'}`}
+               >
+                 {showMacd ? <Eye size={12} /> : <EyeOff size={12} />} MACD
+               </button>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-             <div className="flex items-center gap-2 text-xs text-gray-400">
-               <span className={`w-2 h-2 rounded-full ${isLoaded ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></span>
-               {isLoaded ? 'Live' : 'Desconectado'}
-             </div>
-          </div>
-        </header>
 
-        {isLoaded ? (
-          <div className="flex-1 w-full relative">
-            <ChartRenderer 
-              ref={chartRef}
-              historicalData={historicalData}
-              emaData={emaData}
+          <div className="flex-1 relative bg-black/20 rounded-2xl overflow-hidden border border-gray-800/50">
+            {isLoaded ? (
+              <ChartRenderer 
+                ref={chartRef}
+                historicalData={historicalData}
+                emaData={emaData}
+                indicatorsData={indicatorsHistory}
+                showRsi={showRsi}
+                showMacd={showMacd}
+                trend={trendType}
+              />
+            ) : (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#0B0F14]/60 backdrop-blur-sm z-50">
+                <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+                <p className="text-xs font-black uppercase tracking-[0.3em] text-primary animate-pulse">Initializing Terminal</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: ANALYSIS */}
+        <div className="w-[360px] h-full">
+           <InfoPanel 
+              currentSignal={currentSignal}
+              trend1h={trend1h}
+              orderFlow={orderFlow}
+              volatility={volatility}
+              marketRegime={marketRegime}
+              indicators={indicatorsState}
+              prevIndicators={prevIndicatorsState}
+              openInterestStatus={openInterestStatus}
+              currentClose={lastClose}
+              symbol={selectedSymbol}
             />
-          </div>
-        ) : (
-          <div className="flex-1 flex items-center justify-center border border-gray-800 rounded-lg">
-            <div className="animate-spin h-8 w-8 border-t-2 border-emerald-500 rounded-full"></div>
-          </div>
-        )}
+        </div>
       </div>
-
-      {isLoaded && (
-        <InfoPanel 
-          currentSignal={currentSignal}
-          trend1h={trend1h}
-          orderFlow={orderFlow}
-          volatility={volatility}
-          marketRegime={marketRegime}
-          indicators={indicatorsState}
-          prevIndicators={prevIndicatorsState}
-          openInterestStatus={openInterestStatus}
-          currentClose={lastClose}
-        />
-      )}
     </div>
   );
 };

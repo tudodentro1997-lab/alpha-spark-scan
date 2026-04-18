@@ -114,16 +114,40 @@
     font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
   }
 
+  .text-glow {
+    text-shadow: 0 0 10px currentColor;
+  }
+  
+  .glass-premium {
+    @apply bg-[#11161D]/60 backdrop-blur-[20px] border border-white/10 rounded-2xl shadow-[0_8px_32px_0_rgba(0,0,0,0.37)];
+  }
+
+  .glass-premium-hover {
+    @apply glass-premium transition-all duration-300 hover:border-primary/40 hover:shadow-primary/10 hover:shadow-[0_0_30px_rgba(0,255,156,0.05)];
+  }
+
+  .neon-border-primary {
+    @apply border-primary/30 shadow-[0_0_15px_rgba(0,255,156,0.1)];
+  }
+
+  .neon-border-success {
+    @apply border-success/30 shadow-[0_0_15px_rgba(0,255,156,0.1)];
+  }
+
+  .neon-border-error {
+    @apply border-destructive/30 shadow-[0_0_15px_rgba(255,77,79,0.1)];
+  }
+
   .glow-primary {
-    box-shadow: 0 0 20px hsl(217 91% 60% / 0.15), 0 0 40px hsl(217 91% 60% / 0.05);
+    box-shadow: 0 0 20px rgba(0, 255, 156, 0.15), 0 0 40px rgba(0, 255, 156, 0.05);
   }
 
   .glow-success {
-    box-shadow: 0 0 20px hsl(142 76% 45% / 0.15), 0 0 40px hsl(142 76% 45% / 0.05);
+    box-shadow: 0 0 20px rgba(0, 255, 156, 0.15), 0 0 40px rgba(0, 255, 156, 0.05);
   }
 
-  .text-glow {
-    text-shadow: 0 0 10px currentColor;
+  .glow-error {
+    box-shadow: 0 0 20px rgba(255, 77, 79, 0.15), 0 0 40px rgba(255, 77, 79, 0.05);
   }
   
   .animate-spin-slow {

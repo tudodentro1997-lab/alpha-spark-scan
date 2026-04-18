@@ -1,7 +1,6 @@
 import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
-import { macroService } from '../services/analysis/macroService.js';
-import { icoService } from '../services/analysis/icoService.js';
+import { newsService } from '../services/newsService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
@@ -341,6 +340,16 @@ export const getExchangeInfo = async (req, res) => {
 
     sendSuccess(res, { exchange: activeExchange, symbols });
   } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const getNews = async (req, res) => {
+  try {
+    const news = await newsService.fetchAll();
+    sendSuccess(res, news);
+  } catch (error) {
+    logger.error(`❌ [NEWS] Erro: ${error.message}`);
     sendError(res, error);
   }
 };

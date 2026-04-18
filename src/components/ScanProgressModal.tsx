@@ -62,6 +62,9 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     </DialogTitle>
                     <DialogDescription className="text-slate-400 text-xs">
                       O motor está varrendo a liquidez global em busca de janelas de oportunidade.
+                    </DialogDescription>
+                  </div>
+                </div>
               </DialogHeader>
 
               {localStorage.getItem('alpha_scan_mode') === 'aggressive' && (

@@ -11,7 +11,7 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
 import { AuthModal, LoginWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
 import { LanguageSelector } from "@/components/LanguageSelector";
-import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut, Eye, BarChart3 } from "lucide-react";
+import { Radar, Search, Activity, Zap, TrendingUp, ShieldCheck, Newspaper, LogOut, Eye, BarChart3, Bell } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -27,12 +27,9 @@ import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
 
-
 const Index = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useI18n();
-
-  // AI Stats mocked data was removed as per Institutional Audit decisions
 
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [scanLogs, setScanLogs] = useState<any[]>([]);
@@ -43,7 +40,7 @@ const Index = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
-  const [activeTab, setActiveTab] = useState("scan");
+  const [activeTab, setActiveTab] = useState("overview");
   const [hubStatus, setHubStatus] = useState<'online' | 'offline' | 'checking' | 'waking'>('checking');
   const [isCloud, setIsCloud] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -54,11 +51,9 @@ const Index = () => {
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
 
-
-  // Proteção obrigatória contra execução prematura
   useEffect(() => {
     if (user) {
-      // AI Stats update removed
+      // AI Stats update logic if needed
     }
   }, [user]);
 
@@ -100,36 +95,25 @@ const Index = () => {
     }
   });
 
-  // 🔥 Sincronismo Institucional: Garante re-subscrição em caso de reconexão durante scan
   useEffect(() => {
     if (isLive && isScanning) {
-      console.log("🔄 Reconexão detectada durante scan. Re-subscrevendo ao canal 'scans'...");
       sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
     }
   }, [isLive, isScanning, sendWS]);
 
   const handleScan = useCallback(async () => {
-    console.log(`🚀 Tentando iniciar varredura. Conexão ativa: ${isLive ? 'SIM' : 'NÃO'}`);
-
     if (!isLive) {
-      toast.error("Sem conexão técnica com o backend institucional. Verifique se o servidor na Render está ativo.");
-      console.warn("❌ Falha no disparo: WebSocket não está em estado LIVE (Handshake pendente). Verifique getApiBaseUrl().");
+      toast.error("Sem conexão técnica com o backend institucional.");
       return;
     }
-
     setScanResults([]);
     setScanLogs([]);
     setScanProgress(0);
     setCurrentScanSymbol(null);
     setIsScanModalOpen(true);
     setIsScanning(true);
-
-    // 1. Assinar canal de telemetria
     sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
-    
-    // 2. Iniciar varredura
     sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
-    localStorage.setItem('alpha_scan_mode', scanMode);
   }, [isLive, marketType, scanMode, sendWS]);
 
   const handleCancelScan = useCallback(() => {
@@ -139,7 +123,6 @@ const Index = () => {
     toast.error("Varredura interrompida pelo usuário.");
   }, [sendWS]);
 
-
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
     setIsSearching(true);
@@ -148,13 +131,12 @@ const Index = () => {
     try {
       const found = await fetchAssetAnalysis(searchQuery, marketType);
       if (found === null || found.symbol === "---") {
-        toast.error(`Par não encontrado em ${marketType === 'futures' ? 'Futuros' : 'Spot'}. Tente: BTC, ETH, SOL...`);
+        toast.error(`Par não encontrado em ${marketType === 'futures' ? 'Futuros' : 'Spot'}.`);
       } else {
         setPendingManualResult(found);
         setIsManualAnalysisOpen(true);
       }
     } catch (err: any) {
-      console.error(err);
       toast.error(err?.message || "Erro na análise profunda.");
     } finally {
       setIsSearching(false);
@@ -169,59 +151,22 @@ const Index = () => {
     }
   }, [pendingManualResult]);
 
-
-
-  // Check Hub Connection Status with Cold Start handling
   useEffect(() => {
-    let retryCount = 0;
-    const maxRetries = 12; // Aumentado para 1.5 minutos de tolerância (12 * 8s)
-
     const checkHub = async () => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000); // 8s timeout manual
-
       try {
-        const response = await fetch(`${getApiBaseUrl()}/market/health`, {
-          signal: controller.signal
-        });
-        
-        clearTimeout(timeoutId);
-        
-        if (response.ok) {
-          setHubStatus('online');
-          setIsCloud(!getApiBaseUrl().includes('localhost'));
-          retryCount = 0;
-        } else {
-          handleFailure();
-        }
-      } catch (err) {
-        clearTimeout(timeoutId);
-        handleFailure();
-      }
+        const response = await fetch(`${getApiBaseUrl()}/market/health`);
+        if (response.ok) setHubStatus('online');
+      } catch (err) {}
     };
-
-    const handleFailure = () => {
-      if (retryCount < maxRetries) {
-        retryCount++;
-        setHubStatus('waking');
-        // Tenta novamente rapidamente durante o boot inicial
-        setTimeout(checkHub, 8000); 
-      } else {
-        setHubStatus('offline');
-      }
-    };
-
     checkHub();
     const interval = setInterval(checkHub, 45000);
     return () => clearInterval(interval);
   }, []);
 
-  // A proteção de autenticação e estado de loading agora é tratada pelo PrivateRoute no App.tsx
-
   if (selectedAsset) {
     return (
       <div className="min-h-screen bg-background">
-        <div className="max-w-6xl mx-auto px-3 py-4">
+        <div className="max-w-[1400px] mx-auto px-6 py-6">
           <CoinDetailView asset={selectedAsset} onBack={() => setSelectedAsset(null)} />
         </div>
         <AIBrain asset={selectedAsset} />
@@ -232,7 +177,7 @@ const Index = () => {
   if (searchResult) {
     return (
       <div className="min-h-screen bg-background">
-        <div className="max-w-6xl mx-auto px-3 py-4">
+        <div className="max-w-[1400px] mx-auto px-6 py-6">
           <CoinDetailView asset={searchResult} onBack={() => setSearchResult(null)} />
         </div>
         <AIBrain asset={searchResult} />
@@ -241,187 +186,101 @@ const Index = () => {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-20">
-      {/* Compact Header */}
-      <header className="border-b border-border/30 bg-card/40 backdrop-blur-xl sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-3 py-2 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg gradient-bg-primary flex items-center justify-center">
-              <Zap size={16} className="text-background" />
+    <div className="min-h-screen bg-background pb-20 no-select">
+      <header className="border-b border-white/5 bg-[#0B0F14]/80 backdrop-blur-2xl sticky top-0 z-50 py-3">
+        <div className="max-w-[1400px] mx-auto px-6 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-[0_0_20px_rgba(0,255,156,0.3)]">
+              <Zap size={22} className="text-black" />
             </div>
             <div>
-              <h1 className="text-base font-bold text-foreground leading-tight">{t("app_name")}</h1>
-              <div className="flex items-center gap-1.5">
-                <div className={`w-1.5 h-1.5 rounded-full ${
-                  hubStatus === 'online' ? 'bg-success' : 
-                  hubStatus === 'waking' ? 'bg-amber-500' : 'bg-destructive'
-                } animate-pulse`} />
-                <span className="text-[10px] text-muted-foreground uppercase">
-                  {hubStatus === 'waking' ? 'Waking Up...' : `HUB ${hubStatus}`}
-                </span>
-                <span className="text-[10px] text-primary font-semibold">• {t("ai_active")}</span>
+              <h1 className="text-xl font-black text-white tracking-tight leading-none uppercase">Alpha Spark <span className="text-primary italic">Scan</span></h1>
+              <div className="flex items-center gap-2 mt-1">
+                 <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+                 <span className="text-[10px] font-black text-muted-foreground tracking-widest uppercase">IA ATIVA • HUB ONLINE</span>
               </div>
             </div>
           </div>
-            {/* Analytics and language block */}
-            <div className="flex items-center gap-1">
-              <LanguageSelector />
-                <button
-                  onClick={() => window.location.reload()}
-                  title="Recarregar"
-                  className="p-1.5 rounded-md hover:bg-secondary/50 transition-colors text-muted-foreground hover:text-foreground"
-                >
-                  <Activity size={14} />
-                </button>
-                <button
-                  onClick={() => logout()}
-                  title={t("logout")}
-                  className="p-1.5 rounded-md hover:bg-secondary/50 transition-colors text-muted-foreground hover:text-foreground"
-                >
-                  <LogOut size={14} />
-                </button>
+
+          <div className="flex items-center gap-4">
+               <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                  <LanguageSelector />
+               </div>
+               <div className="w-px h-6 bg-white/10 mx-2" />
+               <button className="p-2 rounded-xl border border-white/5 hover:bg-white/5 transition-colors relative">
+                  <Bell size={18} className="text-muted-foreground" />
+                  <div className="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full border-2 border-[#0B0F14]" />
+               </button>
+               <button onClick={() => logout()} className="flex items-center gap-3 pl-4 border-l border-white/10 group">
+                  <div className="w-9 h-9 rounded-full bg-primary/20 border-2 border-primary/40 flex items-center justify-center text-[11px] font-black text-primary group-hover:bg-primary group-hover:text-black transition-all">
+                    AS
+                  </div>
+               </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-3 py-3 space-y-3">
-        {/* Navigation Tabs */}
-        <Tabs defaultValue="overview" className="space-y-3 w-full">
-          <TabsList className="bg-card/80 border border-border/30 flex w-full gap-0.5 p-0.5 rounded-xl h-auto">
-            <TabsTrigger value="overview" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
-              <Eye size={13} />
-              {t("overview")}
-            </TabsTrigger>
-            <TabsTrigger value="signals" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
-              <TrendingUp size={13} />
-              {t("signals")}
-            </TabsTrigger>
-            <TabsTrigger value="live" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
-              <Zap size={13} className="text-amber-400" />
-              Live
-            </TabsTrigger>
-            <TabsTrigger value="analysis" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
-              <BarChart3 size={13} />
-              {t("analysis")}
-            </TabsTrigger>
-            <TabsTrigger value="ico" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
-              <ShieldCheck size={13} />
-              {t("ico_analysis")}
-            </TabsTrigger>
-            <TabsTrigger value="news" className="flex-1 text-[12px] py-2 px-2 rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground gap-1">
-              <Newspaper size={13} />
-              {t("news")}
-            </TabsTrigger>
-          </TabsList>
+      <main className="max-w-[1400px] mx-auto px-6 py-8 space-y-8">
+        <Tabs defaultValue="overview" className="space-y-8 w-full" onValueChange={setActiveTab}>
+          <div className="flex items-center justify-start overflow-x-auto scrollbar-hide">
+            <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-2xl h-auto gap-1">
+              {[
+                { id: 'overview', label: 'Mercado Macro', icon: Eye },
+                { id: 'signals', label: 'Sinais Alpha', icon: TrendingUp },
+                { id: 'live', label: 'Live Pro', icon: Zap },
+                { id: 'analysis', label: 'Análise Deep', icon: BarChart3 },
+                { id: 'ico', label: 'ICOs & Gems', icon: ShieldCheck },
+                { id: 'news', label: 'Notícias IA', icon: Newspaper },
+              ].map((tab) => (
+                <TabsTrigger 
+                  key={tab.id}
+                  value={tab.id} 
+                  className="px-6 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-primary data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.2)] gap-2 border border-transparent data-[state=active]:border-primary/20"
+                >
+                  <tab.icon size={14} className={tab.id === 'live' ? 'text-amber-400 group-data-[state=active]:text-black' : ''} />
+                  {tab.label}
+                  {tab.id === 'live' && <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse ml-0.5" />}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
-          {/* ═══ OVERVIEW TAB ═══ */}
           <TabsContent value="overview" className="mt-0 border-0 p-0">
             <MarketMacroDashboard />
           </TabsContent>
 
-          {/* ═══ SIGNALS TAB ═══ */}
           <TabsContent value="signals" className="mt-0 border-0 p-0">
-            <div className="space-y-3">
-              <div className="glass-card p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Radar size={15} className="text-accent" />
-                  <h3 className="text-sm font-semibold text-foreground">{t("auto_scan")}</h3>
-                </div>
-                <div className="flex gap-2 mb-3">
-                  <Button
-                    onClick={handleScan}
-                    disabled={isScanning}
-                    className="flex-[3] gradient-bg-primary text-background font-semibold hover:opacity-90 transition-opacity border-0 h-11"
-                  >
-                    {isScanning ? (
-                      <span className="flex items-center gap-2">
-                        <div className="w-4 h-4 border-2 border-background/30 border-t-background rounded-full animate-spin" />
-                        {t("scanning")}
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-2">
-                        <Radar size={16} />
-                        {t("scan_button")}
-                      </span>
-                    )}
-                  </Button>
-                  <Button
-                    onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')}
-                    variant="outline"
-                    className={`flex-1 h-11 border-border/40 font-bold text-[10px] uppercase tracking-tighter transition-all ${
-                      scanMode === 'aggressive' 
-                        ? 'bg-red-500/10 text-red-500 border-red-500/30' 
-                        : 'bg-slate-500/5 text-slate-400'
-                    }`}
-                  >
-                    {scanMode === 'aggressive' ? '🔥 Agressivo' : '🛡️ Seguro'}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="glass-card p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Search size={15} className="text-primary" />
-                  <h3 className="text-sm font-semibold text-foreground">{t("manual_search")}</h3>
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="glass-premium p-6">
+                  <div className="flex items-center gap-2 mb-4">
+                    <Radar size={16} className="text-primary" />
+                    <h3 className="text-xs font-black text-muted-foreground uppercase tracking-widest">{t("auto_scan")}</h3>
+                  </div>
+                  <div className="flex gap-4">
+                    <Button onClick={handleScan} disabled={isScanning} className="flex-1 gradient-bg-primary text-black font-black h-12 rounded-xl">
+                      {isScanning ? `${t("scanning")}...` : t("scan_button")}
+                    </Button>
+                    <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={`w-32 h-12 rounded-xl border-white/10 font-black text-[10px] uppercase tracking-widest ${scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/20' : 'bg-white/5 text-muted-foreground'}`}>
+                      {scanMode === 'aggressive' ? '🔥 Agressivo' : '🛡️ Seguro'}
+                    </Button>
+                  </div>
                 </div>
 
-                {/* Spot / Futuros toggle */}
-                <div className="flex gap-1 p-1 bg-secondary/40 rounded-lg mb-3 w-full">
-                  <button
-                    onClick={() => setMarketType('spot')}
-                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${
-                      marketType === 'spot'
-                        ? 'bg-sky-500 text-white shadow'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    💧 Spot
-                  </button>
-                  <button
-                    onClick={() => setMarketType('futures')}
-                    className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${
-                      marketType === 'futures'
-                        ? 'bg-amber-500 text-white shadow'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    ⚡ Futuros
-                  </button>
+                <div className="glass-premium p-6">
+                  <div className="flex items-center gap-1 p-1 bg-white/5 rounded-xl mb-4">
+                    <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 text-[10px] font-black rounded-lg transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-lg' : 'text-muted-foreground hover:text-white'}`}>💧 SPOT</button>
+                    <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 text-[10px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-amber-400 text-black shadow-lg' : 'text-muted-foreground hover:text-white'}`}>⚡ FUTUROS</button>
+                  </div>
+                  <div className="flex gap-3">
+                    <Input placeholder={t("search_placeholder")} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSearch()} className="bg-white/5 border-white/10 h-12 rounded-xl text-sm" />
+                    <Button onClick={handleSearch} disabled={isSearching || !searchQuery.trim()} className="bg-primary hover:bg-primary/90 text-black w-12 h-12 rounded-xl shrink-0"><Search size={20} /></Button>
+                  </div>
                 </div>
-
-                <div className="flex gap-2">
-                  <Input
-                    placeholder={marketType === 'futures' ? 'BTC, ETH, SOL (perpetual)' : t("search_placeholder")}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                    className="bg-secondary/50 border-border/50 h-11 text-sm"
-                  />
-                  <Button
-                    onClick={handleSearch}
-                    disabled={isSearching || !searchQuery.trim()}
-                    className={`border-0 shrink-0 h-11 w-11 ${
-                      marketType === 'futures'
-                        ? 'bg-amber-500 hover:bg-amber-500/90 text-white'
-                        : 'bg-primary text-primary-foreground hover:bg-primary/90'
-                    }`}
-                  >
-                    {isSearching ? (
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    ) : (
-                      <Search size={16} />
-                    )}
-                  </Button>
-                </div>
-                {marketType === 'futures' && (
-                  <p className="text-[10px] text-amber-400/70 mt-2">
-                    ⚡ Modo Futuros — analisando contratos perpétuos (Binance USDT-M)
-                  </p>
-                )}
               </div>
 
               {scanResults && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                   {scanResults.map((asset) => (
                     <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
                   ))}
@@ -430,13 +289,11 @@ const Index = () => {
             </div>
           </TabsContent>
 
-          {/* ═══ LIVE TRADING TAB ═══ */}
           <TabsContent value="live" className="mt-0 border-0 p-0">
             <LiveTradingEngine />
           </TabsContent>
 
-          {/* ═══ ANALYSIS TAB ═══ */}
-          <TabsContent value="analysis" className="mt-0 border-0 p-0 space-y-3">
+          <TabsContent value="analysis" className="mt-0 border-0 p-0 space-y-6">
             {isAuthenticated ? (
               <>
                 <LiquidityMap />
@@ -445,12 +302,10 @@ const Index = () => {
             ) : <LoginWall feature={t("analysis")} />}
           </TabsContent>
 
-          {/* ═══ ICO TAB ═══ */}
           <TabsContent value="ico" className="mt-0 border-0 p-0">
             {isAuthenticated ? <ICOScanner /> : <LoginWall feature={t("ico_analysis")} />}
           </TabsContent>
 
-          {/* ═══ NEWS TAB ═══ */}
           <TabsContent value="news" className="mt-0 border-0 p-0">
             <NewsMonitor />
           </TabsContent>

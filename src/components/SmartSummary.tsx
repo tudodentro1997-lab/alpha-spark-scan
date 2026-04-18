@@ -43,32 +43,42 @@ export const SmartSummary = React.forwardRef<HTMLDivElement, SmartSummaryProps>(
     return (
       <div 
         ref={ref} 
-        className={`glass-card p-3 relative overflow-hidden ${className || ""}`}
+        className={`glass-premium p-6 relative overflow-hidden h-full flex items-center ${className || ""}`}
         {...props}
       >
-        <div className="absolute inset-0 bg-gradient-to-r from-primary/5 via-transparent to-accent/5" />
-        <div className="relative">
-          <div className="flex items-center gap-2 mb-2">
-            <div className="w-6 h-6 rounded-lg gradient-bg-primary flex items-center justify-center">
-              <Brain size={14} className="text-background" />
-            </div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-primary">{t("smart_summary")}</span>
-            <span className="ml-auto text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30">PRO</span>
+        <div className="relative flex items-start gap-5 w-full">
+          <div className="shrink-0">
+             <div className="w-14 h-14 rounded-2xl bg-[#00FF9C]/10 border border-[#00FF9C]/20 flex items-center justify-center relative shadow-[0_0_20px_rgba(0,255,156,0.1)]">
+                <LucideIcons.Bot size={32} className="text-primary" />
+                <div className="absolute -top-1 -right-1 w-3 h-3 bg-primary rounded-full border-2 border-[#11161D] animate-pulse" />
+             </div>
           </div>
-          <p className="text-[13px] leading-relaxed text-foreground/90">
-            <span className={trendColor}>{trendText}</span>
-            {". "}
-            {dominanceText}
-            {". "}
-            <span className={ratioColor}>{ratioText}</span>
-            {". "}
-            <span className={riskColor}>{riskText}</span>
-            {"."}
-          </p>
+          
+          <div className="flex-1">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground">{t("smart_summary")}</span>
+              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-lg bg-indigo-500 text-white shadow-lg shadow-indigo-500/10">PRO</span>
+            </div>
+            
+            <div className="space-y-1.5">
+              <p className="text-sm font-bold leading-relaxed">
+                <span className={trendColor}>{trendText}</span>
+                <span className="text-foreground/80 lowercase">. {dominanceText}.</span>
+              </p>
+              <p className="text-xs font-bold leading-relaxed">
+                <span className={ratioColor}>{ratioText}</span>
+                <span className="text-foreground/80 lowercase">. </span>
+                <span className={riskColor}>{riskText}.</span>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 );
+
+// We need to import LucideIcons if not present in scope
+import * as LucideIcons from "lucide-react";
 
 SmartSummary.displayName = "SmartSummary";

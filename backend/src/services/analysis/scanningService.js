@@ -35,6 +35,12 @@ export async function runStreamingScan(options = {}) {
   const totalToScan = masterList.length;
   logger.info(`🌐 Repertório Expandido: ${totalToScan} moedas identificadas.`);
   
+  webSocketService.broadcast('SCAN_UPDATE', { 
+    status: 'PROGRESSO', 
+    detail: `Total de ${totalToScan} moedas mapeadas. Iniciando triagem Alpha...`,
+    stats: { analyzed: 0, total: totalToScan, signals: 0, avgQuality: "0.0" }
+  }, 'scans');
+
   let analyzedCount = 0;
   let signalsFoundCount = 0;
   let totalScoreSum = 0;
@@ -59,11 +65,12 @@ export async function runStreamingScan(options = {}) {
         
         analyzedCount++;
 
+        // Telemetria frequente para não parecer travado (cada 2 moedas)
+        if (analyzedCount % 2 === 0 || analyzedCount === 1) {
+          broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
+        }
+
         if (!screen.pass) {
-          // Telemetria silenciosa para itens que não passaram na triagem
-          if (analyzedCount % 5 === 0) {
-            broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
-          }
           return;
         }
 

@@ -62,10 +62,22 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     </DialogTitle>
                     <DialogDescription className="text-slate-400 text-xs">
                       O motor está varrendo a liquidez global em busca de janelas de oportunidade.
-                    </DialogDescription>
+              </DialogHeader>
+
+              {localStorage.getItem('alpha_scan_mode') === 'aggressive' && (
+                <div className="bg-destructive/10 border border-destructive/20 rounded-xl p-3 flex items-start gap-3 animate-pulse">
+                  <div className="bg-destructive/20 p-1.5 rounded-lg mt-0.5">
+                    <ShieldCheck size={14} className="text-destructive" />
+                  </div>
+                  <div className="space-y-1">
+                    <h5 className="text-[10px] font-bold text-destructive uppercase tracking-widest">Aviso de Risco Crítico</h5>
+                    <p className="text-[10px] text-destructive/80 leading-relaxed font-medium">
+                      Modo Agressivo Ativo. Detectando alta volatilidade em ativos de menor liquidez ($1M - $5M). 
+                      Risco de slippage e manipulação aumentado. Recomenda-se cautela máxima.
+                    </p>
                   </div>
                 </div>
-              </DialogHeader>
+              )}
 
               <div className="space-y-4">
                 {/* Institutional Stats Dashboard */}

@@ -127,7 +127,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       filteredReasons: justification.filteredReasons || []
     },
     riskLevel: trade.riskLevel || "Médio",
-    volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
+    volume24h: (ticker.quoteVolume || ticker.volume24h) ? parseFloat(ticker.quoteVolume || ticker.volume24h) : 0,
     marketCap: 0, // Not available from standard kline/ticker
     sparklineData: klines1h.slice(-24).map(k => k.close),
     indicators: [
@@ -232,11 +232,19 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
  * Filters by volume and preliminary trend before deep analysis.
  */
 export function stageOneQuickScan(ticker, klines1h, options = { mode: 'safe' }) {
-  const volume24h = ticker.quoteVolume || 0;
+  const volume24h = ticker.volume24h || ticker.quoteVolume || 0;
   const volumeThreshold = options.mode === 'aggressive' ? 1000000 : 5000000;
 
   if (volume24h < volumeThreshold) {
     return { pass: false, reason: `Volume insuficiente ($${(volume24h/1e6).toFixed(1)}M < $${(volumeThreshold/1e6).toFixed(1)}M)` };
+  }
+
+  // Filtro de Movimentação para Modo Agressivo (Se volume for < 5M, exige volatlidade)
+  if (options.mode === 'aggressive' && volume24h < 5000000) {
+    const volatility = Math.abs(ticker.change24h || 0);
+    if (volatility < 5) {
+      return { pass: false, reason: `Baixa Volatilidade (${volatility.toFixed(1)}% < 5%)` };
+    }
   }
 
   const closes = klines1h.map(k => k.close);

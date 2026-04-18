@@ -99,6 +99,7 @@ export function calculateInstitutionalScore(data) {
   return {
     score: parseFloat(finalScore.toFixed(1)),
     classification,
+    mode,
     breakdown: [
       { name: "Tendência", pts: scores.tendency, max: 2 },
       { name: "Momento", pts: scores.momentum, max: 2 },
@@ -172,9 +173,11 @@ export function buildSignalJustification(signal, scoreData, macro, rrr) {
     };
   }
 
+  const prefix = scoreData.mode === 'aggressive' ? "⚠️ AGRESSIVO: " : "";
+
   return {
-    headline: `${signal.toUpperCase()}: Oportunidade ${classification}`,
-    reason: `Score ${score}/10 com macro ${macro.marketPhase}. Alinhamento de TFs detectado.`,
+    headline: `${prefix}${signal.toUpperCase()}: Oportunidade ${classification}`,
+    reason: `Score ${score}/10 com macro ${macro.marketPhase}.${scoreData.mode === 'aggressive' ? ' [ATENÇÃO: ALTO RISCO/VOLATILIDADE]' : ' Alinhamento de TFs detectado.'}`,
     action: signal === "Long" ? "Buy" : "Sell"
   };
 }

@@ -88,12 +88,23 @@ export default {
           "0%": { transform: "translateX(-100%)" },
           "100%": { transform: "translateX(100%)" },
         },
+        "scan-down": {
+          "0%": { transform: "translateY(-100%)" },
+          "100%": { transform: "translateY(500%)" },
+        },
+        "blink": {
+          "0%, 100%": { opacity: "1" },
+          "50%": { opacity: "0" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "pulse-glow": "pulse-glow 2s ease-in-out infinite",
         "scan-line": "scan-line 2s ease-in-out infinite",
+        "scan-down": "scan-down 3s linear infinite",
+        "spin-slow": "spin 4s linear infinite",
+        "blink": "blink 1s step-end infinite",
       },
     },
   },

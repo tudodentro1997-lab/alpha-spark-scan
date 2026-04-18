@@ -12,7 +12,7 @@ const formatCurrency = fp;
  * Professional Institutional Analysis Engine
  * Hierarchy: 1D+4H (Trend) -> 1H+15M (Signal) -> 5M (Entry)
  */
-export async function analyzeAsset(symbol, data, exchange = "binance", marketType = "spot") {
+export async function analyzeAsset(symbol, data, exchange = "binance", marketType = "spot", mode = "safe") {
   const { 
     ticker, 
     klines5m, klines15m, klines1h, klines4h, klines1d, 
@@ -99,7 +99,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       distToSupport: Math.abs(currentPrice - (supports[0] || 0)),
       distToRes: Math.abs((resistances[0] || Infinity) - currentPrice)
     },
-    signalDirection
+    signalDirection,
+    mode
   });
 
   // 6. Strategy & Management
@@ -224,6 +225,32 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`,
     isUnconfirmedScalp: false
   };
+}
+
+/**
+ * Stage 1: Fast Institutional Screening
+ * Filters by volume and preliminary trend before deep analysis.
+ */
+export function stageOneQuickScan(ticker, klines1h, options = { mode: 'safe' }) {
+  const volume24h = ticker.quoteVolume || 0;
+  const volumeThreshold = options.mode === 'aggressive' ? 1000000 : 5000000;
+
+  if (volume24h < volumeThreshold) {
+    return { pass: false, reason: `Volume insuficiente ($${(volume24h/1e6).toFixed(1)}M < $${(volumeThreshold/1e6).toFixed(1)}M)` };
+  }
+
+  const closes = klines1h.map(k => k.close);
+  const ema50 = indicators.calcEMA(closes, 50).pop();
+  const ema200 = indicators.calcEMA(closes, 200).pop();
+  const currentPrice = closes[closes.length - 1];
+
+  // Filtro de mercado lateral (Stage 1)
+  const isLateral = Math.abs(ema50 - ema200) / currentPrice < 0.002;
+  if (isLateral) {
+    return { pass: false, reason: "Mercado Lateral (EMA Compression)" };
+  }
+
+  return { pass: true };
 }
 
 /**

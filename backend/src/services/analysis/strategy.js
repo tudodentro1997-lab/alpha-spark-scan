@@ -13,7 +13,8 @@ export function calculateInstitutionalScore(data) {
     indicators, // { rsi, macd, stoch, adx, ema9, ema21, ema50, ema200, vwap, vp, atr }
     derivatives, // { fundingRate, openInterest, isAvailable }
     structure, // { supports, resistances, candleQuality, patterns }
-    signalDirection // "Long" | "Short" | "Aguardar"
+    signalDirection, // "Long" | "Short" | "Aguardar"
+    mode = "safe" // "safe" | "aggressive"
   } = data;
 
   const scores = {
@@ -78,12 +79,22 @@ export function calculateInstitutionalScore(data) {
   if (signalDirection === "Short" && structure.distToRes < structure.distToSupport) scores.structure += 0.5;
 
   const totalRaw = scores.tendency + scores.momentum + scores.volume + scores.derivatives + scores.structure;
-  const finalScore = (totalRaw / maxPossible) * 10;
+  let finalScore = (totalRaw / maxPossible) * 10;
+
+  // --- ELITE REFINEMENT ---
+  
+  // 1. Mandatory Confluence (Check BEFORE high score)
+  const hasConfluence = scores.tendency >= 1 && scores.momentum >= 1 && scores.volume >= 1;
+  if (!hasConfluence && finalScore > 7) finalScore = 6.5; // Cap score if no confluence
+
+  // 2. Lateral Market Filter (Ignore signals in low volatility/compression)
+  const isLateral = indicators.adx < 20 || Math.abs(indicators.ema9 - indicators.ema21) / indicators.price < 0.001;
+  if (isLateral) finalScore = Math.min(finalScore, 4); // Crush score in lateral markets
 
   let classification = "Ignorar";
   if (finalScore >= 9) classification = "Premium";
-  else if (finalScore >= 7) classification = "Operável";
-  else if (finalScore >= 5) classification = "Aguardar";
+  else if (finalScore >= 8.5) classification = "Operável";
+  else if (finalScore >= 7) classification = "Aguardar";
 
   return {
     score: parseFloat(finalScore.toFixed(1)),
@@ -143,11 +154,12 @@ export function buildTradeStrategy(signal, currentPrice, supports, resistances, 
 
 export function buildSignalJustification(signal, scoreData, macro, rrr) {
   const { score, classification } = scoreData;
+  const threshold = 8.5;
   
-  if (score < 7) {
+  if (score < threshold) {
     return {
       headline: "AGUARDAR: Confluência insuficiente",
-      reason: `Score ${score}/10 (${classification}). Necessário no mínimo 7/10 para operação comercial.`,
+      reason: `Score ${score}/10 (${classification}). Necessário no mínimo ${threshold}/10 para operação institucional.`,
       action: "Stay Flat"
     };
   }

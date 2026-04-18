@@ -5,97 +5,125 @@ import logger from '../../utils/logger.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+/**
+ * Motor de Varredura Institucional de 2 Estágios
+ */
 export async function runStreamingScan(options = {}) {
   const marketType = options.market || 'spot';
+  const mode = options.mode || 'safe'; // 'safe' ou 'aggressive'
   
-  logger.info(`🔍 [WS] Iniciando radar dinâmico de alta volatilidade (${marketType.toUpperCase()})...`);
-  webSocketService.broadcast('SCAN_UPDATE', { status: 'RADAR', detail: 'Buscando os 30 ativos mais explosivos na Binance e ByBit...' }, 'scans');
+  logger.info(`🔍 [WS] Iniciando radar institucional [MODO: ${mode.toUpperCase()}] (${marketType.toUpperCase()})...`);
+  webSocketService.broadcast('SCAN_UPDATE', { status: 'RADAR', detail: `Mapeando todo o repertório de liquidez (${mode === 'aggressive' ? 'Agressivo' : 'Institucional'})...` }, 'scans');
 
   await exchange.initExchange();
   
-  // 1. Busca Dinâmica Paralela
-  const topBinance = await exchange.fetchTopMovers("binance", 20);
-  const topBybit = await exchange.fetchTopMovers("bybit", 20);
+  // 1. Coleta Total e Deduplicação
+  const bncList = await exchange.fetchMarketOverview("binance");
+  const bbtList = await exchange.fetchMarketOverview("bybit");
   
-  // 2. Fusão e Deduplicação Inteligente (Bandeja Única)
-  // Como pedido, se existir na Binance, não processaremos de novo na ByBit.
-  const fusionList = [];
-  const seenSymbols = new Set();
+  const masterList = [];
+  const seen = new Set();
   
-  [...topBinance, ...topBybit].forEach(item => {
-    // Normalizar para evitar duplicidades de base ex: BTC/USDT vs BTCUSDT
-    const baseSymbol = item.symbol.replace('/', '').toUpperCase();
-    if (!seenSymbols.has(baseSymbol)) {
-      seenSymbols.add(baseSymbol);
-      fusionList.push(item);
+  [...bncList, ...bbtList].forEach(item => {
+    const symbolClean = item.base.toUpperCase();
+    if (!seen.has(symbolClean)) {
+      seen.add(symbolClean);
+      masterList.push(item);
     }
   });
 
-  // Limita aos 30 mais quentes sumulados de ambas exchanges para poupar CPU
-  const targetSymbols = fusionList.slice(0, 30);
-  logger.info(`🌐 Radar Fundido: ${targetSymbols.length} moedas alvo prontas para o motor institucional.`);
+  const totalToScan = masterList.length;
+  logger.info(`🌐 Repertório Expandido: ${totalToScan} moedas identificadas.`);
+  
+  let analyzedCount = 0;
+  let signalsFoundCount = 0;
+  let totalScoreSum = 0;
 
-  // 3. Processamento Master
-  for (const assetObj of targetSymbols) {
-    const symbolRaw = assetObj.symbol;
-    const exchangeSource = assetObj.source; // 'binance' ou 'bybit'
+  // 2. Processamento em Bateladas (Parallel Chunking)
+  const CHUNK_SIZE = 8;
+  for (let i = 0; i < masterList.length; i += CHUNK_SIZE) {
+    const chunk = masterList.slice(i, i + CHUNK_SIZE);
     
-    try {
-      webSocketService.sendScanUpdate('CONEXÃO', `Estabelecendo enlace com ${symbolRaw} via ${exchangeSource.toUpperCase()}...`, symbolRaw);
-      await sleep(150);
+    await Promise.all(chunk.map(async (assetObj) => {
+      const symbolRaw = assetObj.symbol;
+      const exchangeSource = assetObj.source;
       
-      webSocketService.sendScanUpdate('DADOS', `Buscando histórico de fechamento (1h/4h/1d)...`, symbolRaw);
-      const symbolFormatted = exchange.normalizeSymbol(symbolRaw, marketType);
-      
-      const client = exchange.getClient(exchangeSource);
-      
-      const [ticker, k5m, k15m, k1h, k4h, k1d] = await Promise.all([
-        client.fetchTicker(symbolFormatted),
-        exchange.fetchOHLCV(symbolFormatted, '5m', 50, exchangeSource),
-        exchange.fetchOHLCV(symbolFormatted, '15m', 50, exchangeSource),
-        exchange.fetchOHLCV(symbolFormatted, '1h', 100, exchangeSource),
-        exchange.fetchOHLCV(symbolFormatted, '4h', 100, exchangeSource),
-        exchange.fetchOHLCV(symbolFormatted, '1d', 200, exchangeSource)
-      ]);
-
-      let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
       try {
-        const funding = await exchange.fetchFundingRate(symbolFormatted, exchangeSource);
-        if (funding) derivatives.fundingRate = funding.fundingRate;
-      } catch (err) {}
+        const symbolFormatted = exchange.normalizeSymbol(assetObj.base, marketType);
+        const client = exchange.getClient(exchangeSource);
+        
+        // --- ESTÁGIO 1: Screening Rápido (Volume + Lateralidade) ---
+        // Buscamos apenas 1h para triagem rápida
+        const k1h_fast = await exchange.fetchOHLCV(symbolFormatted, '1h', 50, exchangeSource);
+        const screen = analysisService.stageOneQuickScan(assetObj, k1h_fast, { mode });
+        
+        analyzedCount++;
 
-      const analysisData = {
-        ticker: {
-          lastPrice: ticker.last,
-          change24h: ticker.percentage,
-          volume: ticker.quoteVolume,
-          high: ticker.high,
-          low: ticker.low
-        },
-        klines5m: k5m,
-        klines15m: k15m,
-        klines1h: k1h,
-        klines4h: k4h,
-        klines1d: k1d,
-        derivatives
-      };
+        if (!screen.pass) {
+          // Telemetria silenciosa para itens que não passaram na triagem
+          if (analyzedCount % 5 === 0) {
+            broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
+          }
+          return;
+        }
 
-      await sleep(150);
-      
-      webSocketService.sendScanUpdate('INDICADORES', `Rodando lógica Wilder RMA + Regra Anti-Repainting...`, symbolRaw);
-      const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, exchangeSource, marketType);
-      
-      webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
-      logger.info(`[WS Scan] ✅ ${symbolRaw} (${exchangeSource}) finalizado.`);
-      
-      await sleep(100); // Backpressure
-    } catch (error) {
-      logger.error(`[WS Scan] ⚠️ Falha em ${symbolRaw} (${exchangeSource}): ${error.message}`);
-      webSocketService.sendScanUpdate('ERRO', `Falha ao analisar ${symbolRaw}... pulando para a próxima.`, symbolRaw);
-    }
+        // --- ESTÁGIO 2: Análise Profunda Institutional ---
+        webSocketService.sendScanUpdate('DADOS', `Análise profunda em ${assetObj.base}...`, assetObj.base);
+        
+        const [ticker, k5m, k15m, k4h, k1d] = await Promise.all([
+          client.fetchTicker(symbolFormatted),
+          exchange.fetchOHLCV(symbolFormatted, '5m', 50, exchangeSource),
+          exchange.fetchOHLCV(symbolFormatted, '15m', 50, exchangeSource),
+          exchange.fetchOHLCV(symbolFormatted, '4h', 100, exchangeSource),
+          exchange.fetchOHLCV(symbolFormatted, '1d', 150, exchangeSource)
+        ]);
+
+        let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
+        if (marketType === 'futures') {
+          try {
+            const funding = await exchange.fetchFundingRate(symbolFormatted, exchangeSource);
+            if (funding) derivatives.fundingRate = funding.fundingRate;
+          } catch (err) {}
+        }
+
+        const analysisData = {
+          ticker: { lastPrice: ticker.last, change24h: ticker.percentage, quoteVolume: ticker.quoteVolume || assetObj.volume24h },
+          klines5m: k5m, klines15m: k15m, klines1h: k1h_fast, klines4h: k4h, klines1d: k1d,
+          derivatives
+        };
+
+        const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, exchangeSource, marketType, mode);
+        
+        totalScoreSum += analysis.confidenceScore / 10;
+
+        // Apenas envia como "Sinal" se atingir o critério rigoroso (8.5+)
+        if (analysis.confidenceScore >= 85) {
+          signalsFoundCount++;
+          webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+          logger.info(`[ELITE SIGNAL] 🚀 ${assetObj.base} atingiu score ${analysis.confidenceScore/10}`);
+        }
+
+        broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
+        
+      } catch (error) {
+        // Ignorar erros individuais para não travar a varredura global
+      }
+    }));
+    
+    // Backpressure para respeitar limites de API
+    await sleep(200);
   }
 
   // Finalização
-  webSocketService.broadcast('SCAN_COMPLETE', { count: targetSymbols.length }, 'scans');
-  logger.info(`✨ [WS Scan] Varredura Multi-Exchange completa (${targetSymbols.length} ativos varridos).`);
+  webSocketService.broadcast('SCAN_COMPLETE', { analyzed: analyzedCount, signals: signalsFoundCount }, 'scans');
+  logger.info(`✨ [WS Scan] Varredura Completa. ${signalsFoundCount} sinais de elite em ${analyzedCount} ativos.`);
+}
+
+function broadcastProgress(analyzed, total, signals, scoreSum) {
+  const avgQuality = analyzed > 0 ? (scoreSum / analyzed).toFixed(1) : "0.0";
+  webSocketService.broadcast('SCAN_UPDATE', { 
+    status: 'PROGRESSO', 
+    detail: `Moedas analisadas: ${analyzed}/${total} | Sinais: ${signals} | Qualidade Mercado: ${avgQuality}`,
+    stats: { analyzed, total, signals, avgQuality }
+  }, 'scans');
 }

@@ -49,6 +49,7 @@ const Index = () => {
   const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
+  const [scanMode, setScanMode] = useState<'safe' | 'aggressive'>('safe');
 
 
   // Proteção obrigatória contra execução prematura
@@ -124,8 +125,9 @@ const Index = () => {
     sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
     
     // 2. Iniciar varredura
-    sendWS({ type: 'START_SCAN', data: { options: { market: marketType } } });
-  }, [isLive, marketType, sendWS]);
+    sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
+    localStorage.setItem('alpha_scan_mode', scanMode);
+  }, [isLive, marketType, scanMode, sendWS]);
 
 
   const handleSearch = useCallback(async () => {
@@ -306,23 +308,36 @@ const Index = () => {
                   <Radar size={15} className="text-accent" />
                   <h3 className="text-sm font-semibold text-foreground">{t("auto_scan")}</h3>
                 </div>
-                <Button
-                  onClick={handleScan}
-                  disabled={isScanning}
-                  className="w-full gradient-bg-primary text-background font-semibold hover:opacity-90 transition-opacity border-0 h-11"
-                >
-                  {isScanning ? (
-                    <span className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-background/30 border-t-background rounded-full animate-spin" />
-                      {t("scanning")}
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <Radar size={16} />
-                      {t("scan_button")}
-                    </span>
-                  )}
-                </Button>
+                <div className="flex gap-2 mb-3">
+                  <Button
+                    onClick={handleScan}
+                    disabled={isScanning}
+                    className="flex-[3] gradient-bg-primary text-background font-semibold hover:opacity-90 transition-opacity border-0 h-11"
+                  >
+                    {isScanning ? (
+                      <span className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-background/30 border-t-background rounded-full animate-spin" />
+                        {t("scanning")}
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        <Radar size={16} />
+                        {t("scan_button")}
+                      </span>
+                    )}
+                  </Button>
+                  <Button
+                    onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')}
+                    variant="outline"
+                    className={`flex-1 h-11 border-border/40 font-bold text-[10px] uppercase tracking-tighter transition-all ${
+                      scanMode === 'aggressive' 
+                        ? 'bg-red-500/10 text-red-500 border-red-500/30' 
+                        : 'bg-slate-500/5 text-slate-400'
+                    }`}
+                  >
+                    {scanMode === 'aggressive' ? '🔥 Agressivo' : '🛡️ Seguro'}
+                  </Button>
+                </div>
               </div>
 
               <div className="glass-card p-4">

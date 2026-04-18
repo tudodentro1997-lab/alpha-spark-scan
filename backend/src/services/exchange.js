@@ -147,12 +147,36 @@ class ExchangeService {
           symbol: t.symbol.split('/')[0],
           change: t.percentage,
           price: t.last,
-          source: exchangeName // FIX: Agora o scanner sabe de onde a moeda veio
+          source: exchangeName,
+          volume: t.quoteVolume
         }))
         .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
       
       return list.slice(0, limit);
     } catch (e) {
+      return [];
+    }
+  }
+
+  /**
+   * Retorna TODAS as moedas USDT com volume e preço atual
+   */
+  async fetchMarketOverview(exchangeName = "binance") {
+    try {
+      const client = this.getClient(exchangeName);
+      const tickers = await client.fetchTickers();
+      return Object.values(tickers)
+        .filter(t => t.symbol.endsWith('/USDT'))
+        .map(t => ({
+          symbol: t.symbol,
+          base: t.symbol.split('/')[0],
+          price: t.last,
+          change24h: t.percentage,
+          volume24h: t.quoteVolume || 0,
+          source: exchangeName
+        }));
+    } catch (e) {
+      logger.error(`[EXCHANGE] Falha ao buscar overview de ${exchangeName}:`, e.message);
       return [];
     }
   }

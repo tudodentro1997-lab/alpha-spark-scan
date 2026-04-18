@@ -37,52 +37,67 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
     }, [logs]);
 
     return (
+    return (
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        {/* Pass ref to DialogContent if that's what receives it, or wrap in a div */}
         <DialogContent className="max-w-xl bg-slate-950 border-slate-800 text-slate-100 shadow-2xl shadow-primary/20 p-0 overflow-hidden sm:rounded-2xl">
           <div ref={ref} className="relative w-full h-full">
+            {/* Premium Scanning Animation Overlay */}
+            <div className="absolute inset-0 pointer-events-none opacity-20 overflow-hidden">
+               <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
+               <div className="absolute top-0 left-0 w-full h-20 bg-gradient-to-b from-primary/30 to-transparent animate-scan-down"></div>
+            </div>
+
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary via-accent to-primary animate-pulse" />
             
-            <div className="p-6 space-y-6">
+            <div className="p-6 space-y-6 relative z-10">
               <DialogHeader className="space-y-1">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-primary/10 border border-primary/20">
+                  <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 relative">
                     <Radar className="w-5 h-5 text-primary animate-spin-slow" />
+                    <div className="absolute inset-0 rounded-lg border border-primary/40 animate-ping opacity-20" />
                   </div>
                   <div>
-                    <DialogTitle className="text-xl font-bold tracking-tight text-white">
-                      Análise Institucional Adaptativa
+                    <DialogTitle className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                      Análise Institucional Alpha
+                      <span className="text-[10px] bg-primary/20 text-primary border border-primary/30 px-1.5 py-0.5 rounded uppercase tracking-widest animate-pulse">Live</span>
                     </DialogTitle>
                     <DialogDescription className="text-slate-400 text-xs">
-                      A IA está realizando varredura profunda diretamente no Hub de Liquidez.
+                      O motor está varrendo a liquidez global em busca de janelas de oportunidade.
                     </DialogDescription>
                   </div>
                 </div>
               </DialogHeader>
 
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="glass-card bg-slate-900/50 p-4 border-slate-800 rounded-xl space-y-2">
-                    <p className="text-[10px] uppercase font-bold text-slate-500 flex items-center gap-1">
-                      <Activity size={10} className="text-primary" /> Ativo Atual
-                    </p>
-                    <h4 className="text-2xl font-mono font-bold text-primary">
-                      {currentSymbol || "Iniciando..."}
+                {/* Institutional Stats Dashboard */}
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1">
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Analizados</p>
+                    <h4 className="text-lg font-mono font-bold text-slate-200">
+                       {logs.find(l => l.type === 'PROGRESSO')?.stats?.analyzed || 0}
+                       <span className="text-slate-600 text-[10px] ml-1">/ {logs.find(l => l.type === 'PROGRESSO')?.stats?.total || "..."}</span>
                     </h4>
                   </div>
-                  <div className="glass-card bg-slate-900/50 p-4 border-slate-800 rounded-xl space-y-2">
-                    <p className="text-[10px] uppercase font-bold text-slate-500 flex items-center gap-1">
-                      <ShieldCheck size={10} className="text-success" /> Ativos Encontrados
-                    </p>
-                    <h4 className="text-2xl font-mono font-bold text-success text-glow">
-                      {foundCount}
+                  <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1">
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Sinais Alpha</p>
+                    <h4 className="text-lg font-mono font-bold text-success text-glow">
+                      {logs.find(l => l.type === 'PROGRESSO')?.stats?.signals || 0}
+                    </h4>
+                  </div>
+                  <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1">
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Qualidade</p>
+                    <h4 className="text-lg font-mono font-bold text-primary">
+                      {logs.find(l => l.type === 'PROGRESSO')?.stats?.avgQuality || "0.0"}
                     </h4>
                   </div>
                 </div>
 
                 <div className="space-y-2">
                   <div className="flex justify-between text-[11px] font-mono">
-                    <span className="text-slate-400">PROGRESSO GLOBAL</span>
+                    <span className="text-slate-400 flex items-center gap-1.5">
+                       <Activity size={10} className="text-primary animate-pulse" />
+                       {currentSymbol ? `VARRENDO: ${currentSymbol}` : 'INICIALIZANDO MOTOR...'}
+                    </span>
                     <span className="text-primary font-bold">{progress}%</span>
                   </div>
                   <Progress value={progress} className="h-1.5 bg-slate-800" />
@@ -92,35 +107,38 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="bg-slate-900/80 px-3 py-1.5 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Terminal size={12} className="text-slate-500" />
-                      
+                      <span className="text-[10px] text-slate-500 font-mono tracking-tighter">ELITE_SCANNER_CORE_V2</span>
                     </div>
-                    <div className="flex gap-1">
-                      <div className="w-2 h-2 rounded-full bg-red-500/50" />
-                      <div className="w-2 h-2 rounded-full bg-yellow-500/50" />
-                      <div className="w-2 h-2 rounded-full bg-green-500/50" />
+                    <div className="flex gap-1.5">
+                      <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
+                      <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
                     </div>
                   </div>
-                  <ScrollArea className="h-48 w-full p-3 font-mono text-[11px]" ref={scrollRef}>
+                  <ScrollArea className="h-44 w-full p-3 font-mono text-[10px]" ref={scrollRef}>
                     <div className="space-y-1.5">
                       {logs.map((log) => (
                         <div key={log.id} className="flex gap-2 items-start group">
                           <span className="text-slate-600 shrink-0 select-none">[{log.timestamp}]</span>
-                          <span className={`px-1 rounded-[2px] h-4 flex items-center text-[9px] font-bold select-none ${
+                          <span className={`px-1.5 rounded-[2px] h-3.5 flex items-center text-[8px] font-bold select-none ${
                             log.type === 'CONEXÃO' ? 'bg-blue-500/20 text-blue-400' :
+                            log.type === 'DADOS' ? 'bg-amber-500/20 text-amber-400' :
                             log.type === 'INDICADORES' ? 'bg-purple-500/20 text-purple-400' :
+                            log.type === 'PROGRESSO' ? 'hidden' :
                             'bg-slate-500/20 text-slate-400'
                           }`}>
                             {log.type}
                           </span>
-                          <span className="text-slate-300 group-hover:text-white transition-colors">
-                            {log.message}
-                          </span>
+                          {log.type !== 'PROGRESSO' && (
+                            <span className="text-slate-400 group-hover:text-slate-200 transition-colors">
+                              {log.message}
+                            </span>
+                          )}
                         </div>
                       ))}
-                      {isOpen && (
-                        <div className="flex gap-2 items-center">
-                          <span className="w-1.5 h-3 bg-primary animate-blink" />
-                          <span className="text-primary/50 text-[10px] italic">Aguardando telemetria...</span>
+                      {isOpen && progress < 100 && (
+                        <div className="flex gap-2 items-center opacity-40">
+                          <div className="w-1 h-3 bg-primary animate-pulse" />
+                          <span className="text-[9px] italic">Processando pacotes de dados...</span>
                         </div>
                       )}
                     </div>
@@ -128,16 +146,25 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                 </div>
               </div>
 
-              <div className="flex justify-between items-center bg-slate-900/30 p-3 rounded-xl border border-slate-800/50">
-                {progress === 100 && (
+              <div className="flex justify-end items-center">
+                {progress === 100 ? (
                   <button 
                     onClick={onClose}
-                    className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1"
+                    className="bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 px-6 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2"
                   >
-                    Concluído <ChevronRight size={12} />
+                    Ver Sinais Alpha <ChevronRight size={14} />
                   </button>
+                ) : (
+                  <div className="text-[10px] text-slate-500 italic flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-primary animate-ping" />
+                    Modo {localStorage.getItem('alpha_scan_mode') === 'aggressive' ? 'Agressivo Detalhado' : 'Seguro Institucional'}
+                  </div>
                 )}
               </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
             </div>
           </div>
         </DialogContent>

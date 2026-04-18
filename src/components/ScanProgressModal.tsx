@@ -158,6 +158,21 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     </div>
                   </ScrollArea>
                 </div>
+
+                {/* No Signals Found - Creative Message */}
+                {progress === 100 && foundCount === 0 && (
+                  <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-500">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded-lg bg-amber-500/10">
+                        <BarChart3 size={18} className="text-amber-500" />
+                      </div>
+                      <h4 className="text-sm font-bold text-amber-500">Varredura Concluída: Mercado em Calmaria</h4>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed italic">
+                      "O motor Alpha varreu todo o repertório de liquidez, mas os filtros institucionais barraram todas as moedas por falta de confluência ou baixa movimentação. No trading profissional, **não operar também é operar.** Aguarde a volatilidade retornar."
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end items-center">

@@ -147,3 +147,75 @@ export function calculateIncrementalATR(
   const k = 2 / (period + 1);
   return tr * k + previousAtr * (1 - k);
 }
+
+export function calculateBollingerBands(data: number[], period: number = 20, multiplier: number = 2) {
+  if (data.length < period) return null;
+  const lastN = data.slice(-period);
+  const sma = lastN.reduce((a, b) => a + b, 0) / period;
+  const variance = lastN.reduce((a, b) => a + Math.pow(b - sma, 2), 0) / period;
+  const stdDev = Math.sqrt(variance);
+  
+  const upper = sma + (multiplier * stdDev);
+  const lower = sma - (multiplier * stdDev);
+  const currentPrice = data[data.length - 1];
+  const isNearMiddle = Math.abs(currentPrice - sma) < (stdDev * 0.2);
+
+  return { upper, lower, middle: sma, isNearMiddle };
+}
+
+export function calculateOBV(klines: Kline[]) {
+  if (klines.length < 2) return { value: 0, trend: 'Estável' as const };
+  
+  let obv = 0;
+  let values = [0];
+  
+  for (let i = 1; i < klines.length; i++) {
+    if (klines[i].close > klines[i-1].close) {
+      obv += klines[i].volume;
+    } else if (klines[i].close < klines[i-1].close) {
+      obv -= klines[i].volume;
+    }
+    values.push(obv);
+  }
+
+  // Determine trend from last 10
+  const last10 = values.slice(-10);
+  const trendCount = last10[last10.length - 1] - last10[0];
+  const trend = trendCount > 0 ? ('Crescente' as const) : trendCount < 0 ? ('Decrescente' as const) : ('Estável' as const);
+
+  return { value: obv, trend };
+}
+
+export function calculateStochastic(klines: Kline[], period: number = 14, kSmooth: number = 3, dSmooth: number = 3) {
+  if (klines.length < period) return null;
+
+  const kValues: number[] = [];
+  for (let i = period - 1; i < klines.length; i++) {
+    const periodKlines = klines.slice(i - period + 1, i + 1);
+    const low = Math.min(...periodKlines.map(k => k.low));
+    const high = Math.max(...periodKlines.map(k => k.high));
+    const close = klines[i].close;
+    
+    const kValue = high === low ? 0 : ((close - low) / (high - low)) * 100;
+    kValues.push(kValue);
+  }
+
+  // Smooth K
+  const smoothedK = [];
+  for (let i = kSmooth - 1; i < kValues.length; i++) {
+    const slice = kValues.slice(i - kSmooth + 1, i + 1);
+    smoothedK.push(slice.reduce((a, b) => a + b, 0) / kSmooth);
+  }
+
+  // Smooth D
+  const smoothedD = [];
+  for (let i = dSmooth - 1; i < smoothedK.length; i++) {
+    const slice = smoothedK.slice(i - dSmooth + 1, i + 1);
+    smoothedD.push(slice.reduce((a, b) => a + b, 0) / dSmooth);
+  }
+
+  return {
+    k: smoothedK[smoothedK.length - 1],
+    d: smoothedD[smoothedD.length - 1]
+  };
+}

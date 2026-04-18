@@ -14,6 +14,7 @@ import { ConfluenceEngine } from '../engines/ConfluenceEngine';
 import { StrategyEngine } from '../engines/StrategyEngine';
 import { RiskEngine } from '../engines/RiskEngine';
 import { SignalEngine, TradeSignal } from '../engines/SignalEngine';
+import { SniperEngine, SniperSignal } from '../engines/SniperEngine';
 import { Kline } from '../engines/utils';
 import { LayoutGrid, Eye, EyeOff } from 'lucide-react';
 
@@ -72,6 +73,7 @@ export const LiveTradingEngine: React.FC = () => {
     strategy: new StrategyEngine(),
     risk: new RiskEngine(),
     signal: new SignalEngine(),
+    sniper: new SniperEngine(),
   });
 
   const stateRef = useRef({
@@ -212,7 +214,30 @@ export const LiveTradingEngine: React.FC = () => {
         if (direction && !isBlocked) {
           const riskLevels = e.risk.process(direction, tick.close, currIndCache.atr);
           const finalSignal = e.signal.generate(direction, riskLevels, confidence, tick.time);
-          if (finalSignal) {
+          
+          // Sniper Check (Refinement)
+          const sniperResult = e.sniper.process(
+            tick.close, 
+            currIndCache, 
+            trend1h, 
+            direction, 
+            klinesList,
+            'safe' // Default mode
+          );
+
+          if (sniperResult) {
+            // Priority: if Sniper triggers, it overrides the signal with ELITE status
+            const sniperSignal: TradeSignal = {
+              ...finalSignal!,
+              type: 'LONG', // will be overwritten below
+              confidence: sniperResult.confidence.score,
+              timestamp: sniperResult.timestamp
+            };
+            sniperSignal.type = sniperResult.direction;
+            setCurrentSignal(sniperSignal);
+            chartRef.current?.addSignal(sniperSignal);
+            addNotification(`🎯 ELITE SNIPER: Setup ${sniperResult.direction} confirmado com ${sniperResult.confidence.score}% de precisão!`);
+          } else if (finalSignal) {
             setCurrentSignal(finalSignal);
             chartRef.current?.addSignal(finalSignal);
             addNotification(`${finalSignal.type === 'LONG'? '🟢' : '🔴'} ${finalSignal.type} ${selectedSymbol} — Confiança de ${finalSignal.confidence}%`);

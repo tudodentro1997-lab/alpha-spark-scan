@@ -140,6 +140,15 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     };
   }, []);
 
+  const isInitialLoad = useRef(true);
+
+  useEffect(() => {
+    if (historicalData.length > 0 && chartRef.current) {
+        handleSetData(historicalData, emaData, indicatorsData);
+        isInitialLoad.current = false;
+    }
+  }, [historicalData, chartRef.current]); // Trigger when data or chart is ready
+
   // UpdateVisibility when showRsi/showMacd change
   useEffect(() => {
     if (rsiSeriesRef.current) rsiSeriesRef.current.applyOptions({ visible: showRsi });

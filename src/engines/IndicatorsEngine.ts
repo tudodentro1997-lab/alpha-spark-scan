@@ -7,7 +7,10 @@ import {
   calculateIncrementalEMA,
   calculateIncrementalRSI,
   calculateIncrementalMACD,
-  calculateIncrementalATR
+  calculateIncrementalATR,
+  calculateBollingerBands,
+  calculateOBV,
+  calculateStochastic
 } from './utils';
 
 export interface IndicatorData {
@@ -19,6 +22,9 @@ export interface IndicatorData {
   macd: { value: number; signal: number; histogram: number };
   atr: number;
   avgVolume20: number;
+  bb?: { upper: number; lower: number; middle: number; isNearMiddle: boolean };
+  obv?: { value: number; trend: 'Crescente' | 'Decrescente' | 'Estável' };
+  stoch?: { k: number; d: number };
 }
 
 export class IndicatorsEngine {
@@ -85,6 +91,15 @@ export class IndicatorsEngine {
       avgVolume20
     };
 
+    // Complex indicators for Sniper
+    const bb = calculateBollingerBands(closes);
+    const obv = calculateOBV(klines);
+    const stoch = calculateStochastic(klines);
+
+    if (bb) this.cache.bb = bb;
+    if (obv) this.cache.obv = obv;
+    if (stoch) this.cache.stoch = stoch;
+
     return {
       ema9: ema9Arr,
       ema21: ema21Arr,
@@ -145,9 +160,12 @@ export class IndicatorsEngine {
       ema50: newEma50,
       ema200: newEma200,
       rsi: rsiUpdate.rsi,
-      macd: this.cache.macd, // Will update below using proper method if needed
+      macd: this.cache.macd,
       atr: newAtr,
-      avgVolume20
+      avgVolume20,
+      bb: this.cache.bb,
+      obv: this.cache.obv,
+      stoch: this.cache.stoch
     };
 
     return this.cache;

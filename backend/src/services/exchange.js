@@ -80,24 +80,34 @@ class ExchangeService {
   normalizeSymbol(symbol, marketType = 'spot') {
     if (!symbol) return null;
     
-    let normalized = symbol.toUpperCase().replace(/\s+/g, '');
+    // 1. Limpeza básica
+    let normalized = symbol.toUpperCase().trim().replace(/\s+/g, '');
+    
+    // 2. Padronização de separadores (BTC-USDT ou BTC_USDT -> BTC/USDT)
+    normalized = normalized.replace(/[-_]/g, '/');
+    
+    // 3. Remover sufixos de rede ou variantes se vierem no nome (ex: BTC:USDT -> BTC/USDT)
     normalized = normalized.split(':')[0];
 
-    // Auto-preenchimento USDT
-    if (!normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD')) {
-      if (normalized.length <= 6) {
-        normalized += 'USDT';
+    // 4. Lógica de par padrão (USDT)
+    // Se o usuário digitou apenas "BTC" ou "SOL"
+    if (!normalized.includes('/') && !normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD')) {
+      if (normalized.length <= 8) { // Aumentado para suportar nomes mais longos
+        normalized += '/USDT';
       }
     }
 
-    // Adiciona barra
+    // 5. Garantir a barra se esqueceu (ex: BTCUSDT -> BTC/USDT)
     if (normalized.endsWith('USDT') && !normalized.includes('/')) {
       normalized = normalized.replace('USDT', '/USDT');
     }
 
-    // Futuros
-    if (marketType === 'futures' && normalized.endsWith('/USDT')) {
-      return `${normalized}:USDT`;
+    // 6. Formatação específica para Futuros (CCXT precisa de :USDT no final para alguns mercados)
+    if (marketType === 'futures') {
+      if (!normalized.includes(':')) {
+        const [base, quote] = normalized.split('/');
+        return `${normalized}:${quote || 'USDT'}`;
+      }
     }
 
     return normalized;

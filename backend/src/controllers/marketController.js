@@ -1,6 +1,7 @@
 import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
 import { newsService } from '../services/newsService.js';
+import { fundamentalService } from '../services/fundamentalService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
@@ -11,16 +12,28 @@ export const getHealth = (req, res) => {
 
 export const getPrice = async (req, res) => {
   try {
-    const symbol = req.params.symbol.replace('-', '/').toUpperCase();
+    const { symbol } = req.params;
+    const { market = 'spot' } = req.query;
+    
     await exchange.initExchange();
-    const ticker = await exchange.exchange.fetchTicker(symbol);
+    const normalized = exchange.normalizeSymbol(symbol, market);
+    
+    // Tenta Binance, depois Bybit
+    let ticker;
+    try {
+      ticker = await exchange.exchange.fetchTicker(normalized);
+    } catch (e) {
+      ticker = await exchange.bybit.fetchTicker(normalized);
+    }
+
     sendSuccess(res, {
-      symbol,
+      symbol: normalized,
       price: ticker.last,
       timestamp: Date.now()
     });
   } catch (error) {
-    sendError(res, error);
+    logger.error(`❌ [PRICE] Erro ao buscar ${req.params.symbol}: ${error.message}`);
+    sendError(res, error, 404);
   }
 };
 
@@ -351,5 +364,18 @@ export const getNews = async (req, res) => {
   } catch (error) {
     logger.error(`❌ [NEWS] Erro: ${error.message}`);
     sendError(res, error);
+  }
+};
+
+export const getFundamentalAnalysis = async (req, res) => {
+  try {
+    const { symbol } = req.query;
+    if (!symbol) return res.status(400).json({ success: false, error: "Symbol é obrigatório" });
+    
+    const analysis = await fundamentalService.analyze(symbol);
+    sendSuccess(res, analysis);
+  } catch (error) {
+    logger.error(`❌ [FUNDAMENTAL] Erro ao analisar ${req.query.symbol}: ${error.message}`);
+    sendError(res, error, error.message?.includes('não encontrada') ? 404 : 500);
   }
 };

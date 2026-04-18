@@ -15,6 +15,7 @@ router.get('/candles/:symbol', apiLimiter, marketController.getCandles);
 router.get('/exchange-info', apiLimiter, marketController.getExchangeInfo);
 router.get('/scan', apiLimiter, marketController.getScan);
 router.get('/news', apiLimiter, marketController.getNews);
+router.get('/fundamental', apiLimiter, marketController.getFundamentalAnalysis);
 router.get('/logs', marketController.getLogs);
 
 export default router;

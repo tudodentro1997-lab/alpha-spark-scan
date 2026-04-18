@@ -1,5 +1,6 @@
 import { WebSocketServer } from 'ws';
 import logger from '../../utils/logger.js';
+import { stopStreamingScan } from '../analysis/scanningService.js';
 
 class WebSocketService {
   constructor() {
@@ -72,6 +73,9 @@ class WebSocketService {
           break;
         case 'START_SCAN':
           if (this.onScanRequested) this.onScanRequested(data || {});
+          break;
+        case 'STOP_SCAN':
+          stopStreamingScan();
           break;
         case 'PING':
           ws.send(JSON.stringify({ type: 'PONG' }));

@@ -132,6 +132,13 @@ const Index = () => {
     localStorage.setItem('alpha_scan_mode', scanMode);
   }, [isLive, marketType, scanMode, sendWS]);
 
+  const handleCancelScan = useCallback(() => {
+    sendWS({ type: 'STOP_SCAN' });
+    setIsScanning(false);
+    setIsScanModalOpen(false);
+    toast.error("Varredura interrompida pelo usuário.");
+  }, [sendWS]);
+
 
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
@@ -460,6 +467,7 @@ const Index = () => {
         progress={scanProgress}
         currentSymbol={currentScanSymbol}
         foundCount={scanResults?.length || 0}
+        onCancel={handleCancelScan}
       />
 
       <ManualAnalysisModal 

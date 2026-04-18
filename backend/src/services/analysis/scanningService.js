@@ -4,11 +4,18 @@ import * as analysisService from './index.js';
 import logger from '../../utils/logger.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+let isStopRequested = false;
+
+export function stopStreamingScan() {
+  isStopRequested = true;
+  logger.warn('🛑 [SCAN] Interrupção manual solicitada pelo usuário.');
+}
 
 /**
  * Motor de Varredura Institucional de 2 Estágios
  */
 export async function runStreamingScan(options = {}) {
+  isStopRequested = false; // Reset flag at start
   const marketType = options.market || 'spot';
   const mode = options.mode || 'safe'; // 'safe' ou 'aggressive'
   
@@ -48,6 +55,11 @@ export async function runStreamingScan(options = {}) {
   // 2. Processamento em Bateladas (Parallel Chunking)
   const CHUNK_SIZE = 8;
   for (let i = 0; i < masterList.length; i += CHUNK_SIZE) {
+    if (isStopRequested) {
+      logger.warn('🛑 [SCAN] Varredura abortada antes do fim.');
+      webSocketService.broadcast('SCAN_UPDATE', { status: 'CANCELADO', detail: 'Varredura interrompida pelo usuário.' }, 'scans');
+      return; 
+    }
     const chunk = masterList.slice(i, i + CHUNK_SIZE);
     
     await Promise.all(chunk.map(async (assetObj) => {

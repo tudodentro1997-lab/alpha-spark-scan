@@ -6,7 +6,7 @@ import {
   DialogTitle, 
   DialogDescription 
 } from "@/components/ui/dialog";
-import { Radar, Terminal, ShieldCheck, Activity, Search, BarChart3, ChevronRight } from "lucide-react";
+import { Radar, Terminal, ShieldCheck, Activity, Search, BarChart3, ChevronRight, XCircle } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
@@ -24,10 +24,11 @@ interface ScanProgressModalProps {
   progress: number;
   currentSymbol: string | null;
   foundCount: number;
+  onCancel: () => void;
 }
 
 export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressModalProps>(
-  ({ isOpen, onClose, logs, progress, currentSymbol, foundCount }, ref) => {
+  ({ isOpen, onClose, onCancel, logs, progress, currentSymbol, foundCount }, ref) => {
     const scrollRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -184,9 +185,18 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     Ver Sinais Alpha <ChevronRight size={14} />
                   </button>
                 ) : (
-                  <div className="text-[10px] text-slate-500 italic flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-primary animate-ping" />
-                    Modo {localStorage.getItem('alpha_scan_mode') === 'aggressive' ? 'Agressivo Detalhado' : 'Seguro Institucional'}
+                  <div className="w-full flex items-center justify-between">
+                    <button
+                      onClick={onCancel}
+                      className="text-[10px] text-red-500 hover:text-red-400 font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                    >
+                      <XCircle size={14} />
+                      Interromper Varredura
+                    </button>
+                    <div className="text-[10px] text-slate-500 italic flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-primary animate-ping" />
+                      Modo {localStorage.getItem('alpha_scan_mode') === 'aggressive' ? 'Agressivo Detalhado' : 'Seguro Institucional'}
+                    </div>
                   </div>
                 )}
               </div>

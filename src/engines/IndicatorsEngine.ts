@@ -33,8 +33,16 @@ export class IndicatorsEngine {
   /**
    * Inicializa o histórico calculando do zero os últimos X candles
    */
-  public initialize(klines: Kline[]): void {
-    if (klines.length < 200) return; // Precisa de histórico para EMA200
+  public initialize(klines: Kline[]): {
+    ema9: number[];
+    ema21: number[];
+    ema50: number[];
+    ema200: number[];
+    rsi: number[];
+    macd: { macdLine: number[]; signalLine: number[]; histogram: number[] };
+    atr: number[];
+  } | null {
+    if (klines.length < 200) return null;
 
     const closes = klines.map(k => k.close);
     
@@ -75,6 +83,16 @@ export class IndicatorsEngine {
       },
       atr: atrArr[atrArr.length - 1],
       avgVolume20
+    };
+
+    return {
+      ema9: ema9Arr,
+      ema21: ema21Arr,
+      ema50: ema50Arr,
+      ema200: ema200Arr,
+      rsi: rsiArr,
+      macd: macdArr,
+      atr: atrArr
     };
   }
 

@@ -22,6 +22,7 @@ import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { LiquidityMap } from "@/components/LiquidityMap";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
+import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -50,6 +51,8 @@ const Index = () => {
   const [isSearching, setIsSearching] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [scanMode, setScanMode] = useState<'safe' | 'aggressive'>('safe');
+  const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
+  const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
 
 
   // Proteção obrigatória contra execução prematura
@@ -140,7 +143,8 @@ const Index = () => {
       if (found === null || found.symbol === "---") {
         toast.error(`Par não encontrado em ${marketType === 'futures' ? 'Futuros' : 'Spot'}. Tente: BTC, ETH, SOL...`);
       } else {
-        setSearchResult(found);
+        setPendingManualResult(found);
+        setIsManualAnalysisOpen(true);
       }
     } catch (err: any) {
       console.error(err);
@@ -149,6 +153,14 @@ const Index = () => {
       setIsSearching(false);
     }
   }, [searchQuery, marketType]);
+
+  const onManualAnalysisComplete = useCallback(() => {
+    setIsManualAnalysisOpen(false);
+    if (pendingManualResult) {
+      setSearchResult(pendingManualResult);
+      setPendingManualResult(null);
+    }
+  }, [pendingManualResult]);
 
 
 
@@ -448,6 +460,12 @@ const Index = () => {
         progress={scanProgress}
         currentSymbol={currentScanSymbol}
         foundCount={scanResults?.length || 0}
+      />
+
+      <ManualAnalysisModal 
+        isOpen={isManualAnalysisOpen}
+        symbol={searchQuery}
+        onComplete={onManualAnalysisComplete}
       />
     </div>
   );

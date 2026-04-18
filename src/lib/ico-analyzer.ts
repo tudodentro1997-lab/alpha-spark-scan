@@ -11,6 +11,7 @@ export type ICOLinks = {
 export type ICOSecurity = {
   audited: boolean;
   auditorList: string[]; // e.g. "Certik", "Hacken"
+  auditLinks?: Record<string, string>; // e.g. { "Certik": "https://..." }
   contractAvailable: boolean;
   rugPullRisk: "ALTO" | "MÉDIO" | "BAIXO";
   anomaliesFound: string[];
@@ -130,6 +131,10 @@ export const mockICOs: ICOProject[] = [
     security: {
       audited: true,
       auditorList: ["Certik", "Hacken"],
+      auditLinks: {
+        "Certik": "https://www.certik.com/projects/nexus-protocol",
+        "Hacken": "https://hacken.io/audits/nexus-protocol"
+      },
       contractAvailable: true,
       rugPullRisk: "BAIXO",
       anomaliesFound: []
@@ -192,6 +197,9 @@ export const mockICOs: ICOProject[] = [
     security: {
       audited: true,
       auditorList: ["SolidProof"],
+      auditLinks: {
+        "SolidProof": "https://solidproof.io/audits/aegis-ai"
+      },
       contractAvailable: true,
       rugPullRisk: "MÉDIO",
       anomaliesFound: ["Contrato permite fee switch mutável"]

@@ -55,7 +55,8 @@ class ICOService {
         symbol: c.item.symbol,
         platform: 'N/A',
         status: 'Trending',
-        source: 'CoinGecko'
+        source: 'CoinGecko',
+        security: { audited: false, auditorList: [], auditLinks: {}, rugPullRisk: "BAIXO", anomaliesFound: [] }
       }));
     } catch (e) { return []; }
   }
@@ -69,7 +70,14 @@ class ICOService {
         symbol: i.symbol,
         platform: i.blockchain || 'ETH',
         status: 'ICO Ativo',
-        source: 'ICOWatchlist'
+        source: 'ICOWatchlist',
+        security: { 
+           audited: i.whitepaper?.toLowerCase().includes('audit'), 
+           auditorList: i.whitepaper?.toLowerCase().includes('audit') ? ["Desconhecido"] : [],
+           auditLinks: i.whitepaper?.toLowerCase().includes('audit') ? { "Auditoria": i.whitepaper } : {},
+           rugPullRisk: "BAIXO",
+           anomaliesFound: []
+        }
       }));
     } catch (e) { return []; }
   }
@@ -82,7 +90,14 @@ class ICOService {
       $('.ico-card, .a_ico').each((i, el) => {
         if (i >= 5) return;
         const name = $(el).find('h3').first().text().trim();
-        if (name) icos.push({ name, symbol: name.substring(0, 4).toUpperCase(), platform: 'N/A', status: 'Upcoming', source: 'ICODrops' });
+        if (name) icos.push({ 
+          name, 
+          symbol: name.substring(0, 4).toUpperCase(), 
+          platform: 'N/A', 
+          status: 'Upcoming', 
+          source: 'ICODrops',
+          security: { audited: false, auditorList: [], auditLinks: {}, rugPullRisk: "MÉDIO", anomaliesFound: [] }
+        });
       });
       return icos;
     } catch (e) { return []; }

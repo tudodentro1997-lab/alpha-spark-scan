@@ -122,8 +122,17 @@ export async function runStreamingScan(options = {}) {
   }
 
   // Finalização
-  webSocketService.broadcast('SCAN_COMPLETE', { analyzed: analyzedCount, signals: signalsFoundCount }, 'scans');
-  logger.info(`✨ [WS Scan] Varredura Completa. ${signalsFoundCount} sinais de elite em ${analyzedCount} ativos.`);
+  const completionDetail = signalsFoundCount > 0 
+    ? `Varredura finalizada. ${signalsFoundCount} oportunidades de elite identificadas.` 
+    : "Varredura concluída. Filtros institucionais ativos: Nenhuma oportunidade atingiu o padrão de qualidade Alpha no momento.";
+    
+  webSocketService.broadcast('SCAN_COMPLETE', { 
+    analyzed: analyzedCount, 
+    signals: signalsFoundCount,
+    detail: completionDetail
+  }, 'scans');
+  
+  logger.info(`✨ [WS Scan] ${completionDetail}`);
 }
 
 function broadcastProgress(analyzed, total, signals, scoreSum) {

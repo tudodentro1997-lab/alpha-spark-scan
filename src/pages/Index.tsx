@@ -26,6 +26,7 @@ import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
+import { DigitalGlobe } from "@/components/DigitalGlobe";
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -91,8 +92,11 @@ const Index = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0F14] text-white selection:bg-primary/30 no-select pb-20">
-      {/* 🚀 Pixel Perfect Institutional Header */}
+    <div className="min-h-screen bg-[#0B0F14] text-white selection:bg-primary/30 no-select pb-20 relative overflow-x-hidden">
+      {/* 🔮 Background Atmospheric Enhancements */}
+      <DigitalGlobe />
+      <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-primary/5 blur-[140px] rounded-full pointer-events-none z-0" />
+      <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-accent/5 blur-[160px] rounded-full pointer-events-none z-0" />
       <header className="border-b border-white/5 bg-[#0B0F14]/80 backdrop-blur-3xl sticky top-0 z-50 py-4">
         <div className="max-w-[1400px] mx-auto px-10 flex items-center justify-between">
           
@@ -146,9 +150,12 @@ const Index = () => {
 
       <main className="max-w-[1400px] mx-auto px-10 py-12 space-y-12">
         {/* 🚀 Navigation Tabs - Fully Rounded Pill Style */}
-        <Tabs defaultValue="overview" className="w-full space-y-12" onValueChange={setActiveTab}>
-          <div className="flex items-center justify-center">
-            <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl">
+        <Tabs defaultValue="overview" className="w-full space-y-12 relative z-10" onValueChange={setActiveTab}>
+          <div className="flex items-center justify-center relative">
+            {/* Neon highlight behind tabs */}
+            <div className="absolute -inset-10 bg-primary/10 blur-[60px] rounded-full opacity-50 pointer-events-none" />
+            
+            <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl relative z-10">
               {[
                 { id: 'overview', label: 'Mercado Macro', icon: LucideIcons.Eye },
                 { id: 'signals', label: 'Sinais Alpha', icon: LucideIcons.TrendingUp },

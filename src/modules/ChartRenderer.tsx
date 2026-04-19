@@ -243,7 +243,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   }));
 
   return (
-    <div className="relative w-full h-full min-h-[500px] border border-gray-800 rounded-2xl overflow-hidden bg-[#0B0F14]">
+    <div className="relative w-full h-full min-h-[350px] md:min-h-[500px] border border-gray-800 rounded-2xl overflow-hidden bg-[#0B0F14]">
       {/* Dynamic Trend Glow */}
       <div className={`absolute inset-0 pointer-events-none transition-opacity duration-1000 ${
         trend === 'bullish' ? 'opacity-[0.03] bg-emerald-500' : 

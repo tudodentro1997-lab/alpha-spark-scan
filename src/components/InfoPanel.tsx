@@ -32,6 +32,7 @@ interface InfoPanelProps {
   openInterestStatus: 'rising' | 'falling' | 'stable' | null;
   currentClose: number;
   symbol: string;
+  isMobile?: boolean;
 }
 
 export const InfoPanel: React.FC<InfoPanelProps> = ({
@@ -75,7 +76,10 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   );
 
   return (
-    <div className="bg-[#0B0F14] border border-gray-800 text-gray-200 rounded-2xl p-6 w-[360px] h-full flex flex-col gap-6 overflow-y-auto scrollbar-hide shadow-2xl relative">
+    <div className={cn(
+      "bg-[#0B0F14] border border-gray-800 text-gray-200 p-6 flex flex-col gap-6 overflow-y-auto scrollbar-hide shadow-2xl relative transition-all",
+      props.isMobile ? "w-full h-full rounded-none" : "w-[360px] h-full rounded-2xl"
+    )}>
       
       {/* GLOW EFFECT FOR ELITE */}
       {isElite && (

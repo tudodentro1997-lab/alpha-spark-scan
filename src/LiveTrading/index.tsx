@@ -16,7 +16,16 @@ import { RiskEngine } from '../engines/RiskEngine';
 import { SignalEngine, TradeSignal } from '../engines/SignalEngine';
 import { SniperEngine, SniperSignal } from '../engines/SniperEngine';
 import { Kline } from '../engines/utils';
-import { LayoutGrid, Eye, EyeOff } from 'lucide-react';
+import { LayoutGrid, Eye, EyeOff, Info } from 'lucide-react';
+import { useIsMobile } from '../hooks/use-mobile';
+import { cn } from '../lib/utils';
+import { 
+  Drawer, 
+  DrawerContent, 
+  DrawerHeader, 
+  DrawerTitle, 
+  DrawerTrigger 
+} from '../components/ui/drawer';
 
 export const LiveTradingEngine: React.FC = () => {
   const chartRef = useRef<ChartRendererRef>(null);
@@ -253,10 +262,14 @@ export const LiveTradingEngine: React.FC = () => {
     return () => { engines.current.feed.unsubscribe(); };
   }, [addNotification, selectedSymbol, selectedInterval]);
 
+  const isMobile = useIsMobile();
   const trendType = trend1h === 'bullish' ? 'bullish' : trend1h === 'bearish' ? 'bearish' : 'neutral';
 
   return (
-    <div className="flex flex-col h-screen w-full bg-[#0B0F14] text-gray-100 p-4 font-sans overflow-hidden">
+    <div className={cn(
+      "flex flex-col bg-[#0B0F14] text-gray-100 font-sans overflow-hidden",
+      isMobile ? "h-auto min-h-[600px] p-0" : "h-screen w-full p-4"
+    )}>
       <AlertToast 
         notifications={notifications}
         soundEnabled={soundEnabled}
@@ -273,7 +286,7 @@ export const LiveTradingEngine: React.FC = () => {
         isLive={isLoaded}
       />
 
-      <div className="flex flex-1 gap-4 overflow-hidden">
+      <div className={cn("flex flex-1 gap-4 overflow-hidden", isMobile ? "flex-col p-4" : "flex-row")}>
         {/* CENTER COLUMN: CHART & UTILS */}
         <div className="flex-1 flex flex-col gap-4 overflow-hidden">
           <div className="flex items-center justify-between px-2">
@@ -314,15 +327,46 @@ export const LiveTradingEngine: React.FC = () => {
 
           <div className="flex-1 relative bg-black/20 rounded-2xl overflow-hidden border border-gray-800/50">
             {isLoaded ? (
-              <ChartRenderer 
-                ref={chartRef}
-                historicalData={historicalData}
-                emaData={emaData}
-                indicatorsData={indicatorsHistory}
-                showRsi={showRsi}
-                showMacd={showMacd}
-                trend={trendType}
-              />
+              <>
+                <ChartRenderer 
+                  ref={chartRef}
+                  historicalData={historicalData}
+                  emaData={emaData}
+                  indicatorsData={indicatorsHistory}
+                  showRsi={showRsi}
+                  showMacd={showMacd}
+                  trend={trendType}
+                />
+                {isMobile && (
+                  <Drawer>
+                    <DrawerTrigger asChild>
+                      <button className="absolute bottom-4 right-4 z-20 w-12 h-12 rounded-full bg-primary text-black shadow-lg flex items-center justify-center animate-bounce">
+                        <Info size={24} />
+                      </button>
+                    </DrawerTrigger>
+                    <DrawerContent className="bg-[#0B0F14] border-gray-800 h-[85vh]">
+                      <DrawerHeader className="border-b border-white/5">
+                        <DrawerTitle className="text-white font-black uppercase tracking-widest text-center">Dashboard Técnico</DrawerTitle>
+                      </DrawerHeader>
+                      <div className="flex-1 overflow-y-auto w-full flex justify-center">
+                        <InfoPanel 
+                          currentSignal={currentSignal}
+                          trend1h={trend1h}
+                          orderFlow={orderFlow}
+                          volatility={volatility}
+                          marketRegime={marketRegime}
+                          indicators={indicatorsState}
+                          prevIndicators={prevIndicatorsState}
+                          openInterestStatus={openInterestStatus}
+                          currentClose={lastClose}
+                          symbol={selectedSymbol}
+                          isMobile={true}
+                        />
+                      </div>
+                    </DrawerContent>
+                  </Drawer>
+                )}
+              </>
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#0B0F14]/60 backdrop-blur-sm z-50">
                 <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
@@ -332,21 +376,23 @@ export const LiveTradingEngine: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: ANALYSIS */}
-        <div className="w-[360px] h-full">
-           <InfoPanel 
-              currentSignal={currentSignal}
-              trend1h={trend1h}
-              orderFlow={orderFlow}
-              volatility={volatility}
-              marketRegime={marketRegime}
-              indicators={indicatorsState}
-              prevIndicators={prevIndicatorsState}
-              openInterestStatus={openInterestStatus}
-              currentClose={lastClose}
-              symbol={selectedSymbol}
-            />
-        </div>
+        {/* RIGHT COLUMN: ANALYSIS (Hidden on Mobile, moved to Drawer) */}
+        {!isMobile && (
+          <div className="w-[360px] h-full">
+            <InfoPanel 
+                currentSignal={currentSignal}
+                trend1h={trend1h}
+                orderFlow={orderFlow}
+                volatility={volatility}
+                marketRegime={marketRegime}
+                indicators={indicatorsState}
+                prevIndicators={prevIndicatorsState}
+                openInterestStatus={openInterestStatus}
+                currentClose={lastClose}
+                symbol={selectedSymbol}
+              />
+          </div>
+        )}
       </div>
     </div>
   );

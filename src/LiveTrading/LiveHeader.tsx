@@ -1,5 +1,7 @@
 import React from 'react';
 import { Activity, Zap, TrendingUp, TrendingDown, Info } from 'lucide-react';
+import { useIsMobile } from '../hooks/use-mobile';
+import { cn } from '../lib/utils';
 
 interface LiveHeaderProps {
   symbol: string;
@@ -18,6 +20,7 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
   fearAndGreed,
   isLive 
 }) => {
+  const isMobile = useIsMobile();
   const formatValue = (val: number) => {
     return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
@@ -33,70 +36,81 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
   const sentiment = getSentimentText(fearAndGreed);
 
   return (
-    <header className="flex items-center justify-between mb-4 bg-[#0B0F14]/80 backdrop-blur-md p-4 rounded-xl border border-gray-800 shadow-2xl">
-      <div className="flex items-center gap-6">
+    <header className={cn(
+      "flex items-center justify-between bg-[#0B0F14]/80 backdrop-blur-md border border-gray-800 shadow-2xl transition-all",
+      isMobile ? "mb-2 p-3 rounded-none border-x-0" : "mb-4 p-4 rounded-xl"
+    )}>
+      <div className={cn("flex items-center", isMobile ? "gap-3" : "gap-6")}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center border border-primary/30 relative">
-            <Zap size={20} className="text-primary" />
+          <div className={cn("rounded-xl bg-primary/20 flex items-center justify-center border border-primary/30 relative", isMobile ? "w-8 h-8" : "w-10 h-10")}>
+            <Zap size={isMobile ? 16 : 20} className="text-primary" />
             <div className="absolute inset-0 rounded-xl border border-primary/40 animate-pulse opacity-20" />
           </div>
           <div>
-            <h1 className="text-2xl font-black tracking-tighter text-white font-mono">{symbol}</h1>
-            <div className="flex items-center gap-2">
-              <span className={`w-2 h-2 rounded-full ${isLive ? 'bg-emerald-500 animate-pulse' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]'}`}></span>
-              <span className="text-[10px] text-gray-500 font-bold uppercase tracking-widest">{isLive ? 'SYSTEM_ACTIVE' : 'OFFLINE'}</span>
+            <h1 className={cn("font-black tracking-tighter text-white font-mono leading-none", isMobile ? "text-lg" : "text-2xl")}>{symbol}</h1>
+            <div className="flex items-center gap-2 mt-1">
+              <span className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-emerald-500 animate-pulse' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]'}`}></span>
+              <span className="text-[8px] text-gray-500 font-bold uppercase tracking-widest">{isLive ? 'ACTIVE' : 'OFFLINE'}</span>
             </div>
           </div>
         </div>
 
-        <div className="h-10 w-[1px] bg-gray-800 mx-1" />
+        {!isMobile && <div className="h-10 w-[1px] bg-gray-800 mx-1" />}
 
-        <div className="space-y-1">
-          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Price</p>
+        <div className="space-y-0.5">
+          {!isMobile && <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Price</p>}
           <div className="flex items-baseline gap-2">
-            <h2 className="text-2xl font-mono font-bold text-white transition-all duration-200 animate-in fade-in zoom-in-95">
+            <h2 className={cn("font-mono font-bold text-white transition-all duration-200 animate-in fade-in zoom-in-95 leading-none", isMobile ? "text-lg" : "text-2xl")}>
               ${formatValue(price)}
             </h2>
-            <span className={`text-xs font-bold flex items-center ${change24h >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-              {change24h >= 0 ? <TrendingUp size={12} className="mr-1" /> : <TrendingDown size={12} className="mr-1" />}
+            <span className={`text-[10px] font-bold flex items-center ${change24h >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+              {change24h >= 0 ? <TrendingUp size={10} className="mr-0.5" /> : <TrendingDown size={10} className="mr-0.5" />}
               {Math.abs(change24h).toFixed(2)}%
             </span>
           </div>
         </div>
 
-        <div className="space-y-1 hidden md:block">
-          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">24h Volume</p>
-          <h2 className="text-sm font-mono font-bold text-gray-300">
-            ${(volume24h / 1e9).toFixed(2)}B
-          </h2>
-        </div>
+        {!isMobile && (
+          <div className="space-y-1">
+            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">24h Volume</p>
+            <h2 className="text-sm font-mono font-bold text-gray-300">
+              ${(volume24h / 1e9).toFixed(2)}B
+            </h2>
+          </div>
+        )}
       </div>
 
-      <div className="flex items-center gap-6">
-        <div className="bg-black/40 border border-gray-800 rounded-xl p-2 px-4 flex items-center gap-4">
+      <div className="flex items-center gap-4">
+        <div className={cn("bg-black/40 border border-gray-800 rounded-xl flex items-center transition-all", isMobile ? "p-1.5 px-2" : "p-2 px-4 gap-4")}>
           <div className="space-y-0.5">
-            <p className="text-[9px] font-bold text-gray-500 uppercase flex items-center gap-1">
-              Fear & Greed <Info size={10} className="opacity-50" />
+            <p className="text-[8px] font-black text-gray-500 uppercase flex items-center gap-1 leading-none">
+              F&G {!isMobile && <Info size={8} className="opacity-50" />}
             </p>
             <div className="flex items-center gap-2">
-              <span className={`text-sm font-black font-mono ${sentiment.color}`}>{fearAndGreed}</span>
-              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tight">{sentiment.text}</span>
+              <span className={`text-xs font-black font-mono leading-none ${sentiment.color}`}>{fearAndGreed}</span>
+              {!isMobile && <span className="text-[9px] font-bold text-gray-400 uppercase tracking-tight">{sentiment.text}</span>}
             </div>
           </div>
-          <div className="w-24 h-1.5 bg-gray-800 rounded-full overflow-hidden">
-             <div 
-               className={`h-full transition-all duration-1000 ease-out bg-gradient-to-r from-red-500 via-amber-500 to-emerald-500`}
-               style={{ width: `${fearAndGreed}%` }}
-             />
-          </div>
+          {!isMobile && (
+            <div className="w-24 h-1 bg-gray-800 rounded-full overflow-hidden">
+               <div 
+                 className={`h-full transition-all duration-1000 ease-out bg-gradient-to-r from-red-500 via-amber-500 to-emerald-500`}
+                 style={{ width: `${fearAndGreed}%` }}
+               />
+            </div>
+          )}
         </div>
         
-        <div className="flex items-center gap-3">
-          <button className="p-2 hover:bg-white/5 rounded-lg transition-colors text-gray-400">
-            <Activity size={18} />
-          </button>
-        </div>
+        {!isMobile && (
+          <div className="flex items-center gap-3">
+            <button className="p-2 hover:bg-white/5 rounded-lg transition-colors text-gray-400">
+              <Activity size={18} />
+            </button>
+          </div>
+        )}
       </div>
     </header>
+  );
+};
   );
 };

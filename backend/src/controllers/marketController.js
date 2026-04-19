@@ -92,7 +92,9 @@ export const getAnalyze = async (req, res) => {
     await exchange.initExchange();
     
     symbol = exchange.normalizeSymbol(symbol, marketType);
-    exchange.validateSymbol(symbol);
+    if (!symbol) {
+      return res.status(400).json({ success: false, error: "Símbolo inválido ou não suportado." });
+    }
 
     logger.info(`🔍 [ENGINE] Procurando ${symbol} (${marketType})...`);
 
@@ -101,14 +103,20 @@ export const getAnalyze = async (req, res) => {
     let ticker;
     
     try {
-      ticker = await exchange.getClient('binance').fetchTicker(symbol);
+      const client = exchange.getClient('binance');
+      ticker = await client.fetchTicker(symbol);
     } catch (errBinance) {
       try {
-        ticker = await exchange.getClient('bybit').fetchTicker(symbol);
+        const client = exchange.getClient('bybit');
+        ticker = await client.fetchTicker(symbol);
         activeExchange = 'bybit';
         logger.info(`💡 [ENGINE] ${symbol} não encontrado na Binance. Encontrado na Bybit!`);
       } catch (errBybit) {
-         return res.status(404).json({ success: false, error: "Par não encontrado na Binance nem na ByBit." });
+         logger.warn(`❌ [ENGINE] Par ${symbol} não encontrado em nenhuma exchange: ${errBybit.message}`);
+         return res.status(404).json({ 
+           success: false, 
+           error: `Par ${symbol} não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}. Verifique se o ativo está listado nestas corretoras.` 
+         });
       }
     }
 

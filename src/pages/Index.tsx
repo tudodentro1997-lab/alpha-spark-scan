@@ -51,8 +51,45 @@ const Index = () => {
 
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
-    onMessage: (msg) => {
-        // ... (original websocket logic preserved)
+    onMessage: (msg: any) => {
+      // 📡 Processamento de Sinais de Varredura Institucional
+      switch (msg.type) {
+        case 'SCAN_UPDATE':
+          if (msg.data.status === 'PROGRESSO') {
+            const stats = msg.data.stats;
+            if (stats && stats.total > 0) {
+              const calc = Math.round((stats.analyzed / stats.total) * 100);
+              setScanProgress(calc);
+            }
+          }
+          if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
+          
+          setScanLogs(prev => [
+            ...prev, 
+            { 
+              id: Math.random().toString(36).substring(7),
+              type: msg.data.status || 'INFO',
+              message: msg.data.detail,
+              timestamp: new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+              stats: msg.data.stats
+            }
+          ].slice(-50)); // Mantém as últimas 50 logs
+          break;
+
+        case 'SCAN_RESULT':
+          setScanResults(prev => prev ? [...prev, msg.data] : [msg.data]);
+          break;
+
+        case 'SCAN_COMPLETE':
+          setIsScanning(false);
+          setScanProgress(100);
+          toast.success(msg.data.detail || "Varredura concluída com sucesso.");
+          break;
+          
+        case 'CONNECTED':
+          console.log("🔌 Hub WebSocket Conectado com Sucesso.");
+          break;
+      }
     }
   });
 
@@ -76,8 +113,17 @@ const Index = () => {
     setIsSearching(true);
     try {
       const found = await fetchAssetAnalysis(searchQuery, marketType);
-      if (found) { setPendingManualResult(found); setIsManualAnalysisOpen(true); }
-    } catch (err) {} finally { setIsSearching(false); }
+      if (found) { 
+        setPendingManualResult(found); 
+        setIsManualAnalysisOpen(true); 
+      } else {
+        toast.error(`Ativo "${searchQuery}" não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}.`);
+      }
+    } catch (err: any) {
+      toast.error(`Falha na análise: ${err.message || "Erro de conexão com o Hub"}`);
+    } finally {
+      setIsSearching(false);
+    }
   }, [searchQuery, marketType]);
 
   if (selectedAsset) {

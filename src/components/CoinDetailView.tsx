@@ -9,6 +9,9 @@ import {
 } from "lucide-react";
 import { TradingChart } from "./TradingChart";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
 interface CoinDetailViewProps {
   asset: CryptoAsset;
@@ -17,6 +20,7 @@ interface CoinDetailViewProps {
 
 export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision", "indicators", "setup"]));
+  const [isQuickTrade, setIsQuickTrade] = useState(false);
 
   // Derive the trading symbol (append USDT if needed)
   const chartSymbol = asset?.symbol?.endsWith("USDT")
@@ -31,9 +35,182 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
     });
   };
 
+  const isMobile = useIsMobile();
   const signalEmoji = asset?.signal === "Long" ? "🟢" : asset?.signal === "Short" ? "🔴" : "🟡";
   const actionEmoji = asset?.decisionFilter?.action === "Entrar" ? "✅" : asset?.decisionFilter?.action === "Esperar" ? "⏳" : "🚫";
   const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
+
+  if (isMobile) {
+    return (
+      <div className="fixed inset-0 z-[60] bg-[#0B0F14] flex flex-col overflow-hidden">
+        {/* Mobile Header - Critical Info */}
+        <header className="p-4 border-b border-white/5 flex items-center justify-between bg-[#0B0F14]/80 backdrop-blur-xl">
+          <div className="flex items-center gap-3">
+            <button onClick={onBack} className="p-2 -ml-2 text-white/40 hover:text-white transition-colors">
+              <ChevronDown size={20} className="rotate-90" />
+            </button>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-black text-white">{asset.symbol}</h2>
+                <button 
+                  onClick={() => setIsQuickTrade(!isQuickTrade)}
+                  className={cn(
+                    "text-[8px] font-black px-1.5 py-0.5 rounded-full border transition-all",
+                    isQuickTrade ? "bg-primary text-black border-primary" : "text-white/20 border-white/10"
+                  )}
+                >
+                  QUICK TRADE
+                </button>
+              </div>
+              <p className="text-[10px] font-bold text-white/40 leading-none">{asset.name}</p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="text-sm font-black number-mono text-white leading-none">{formatCurrency(asset.price)}</p>
+            <p className={cn("text-[10px] font-bold number-mono", asset.change24h >= 0 ? "text-success" : "text-destructive")}>
+              {asset.change24h >= 0 ? "+" : ""}{asset.change24h.toFixed(2)}%
+            </p>
+          </div>
+        </header>
+
+        {/* Above the Fold: Signal & Score */}
+        <div className="px-4 py-2 flex items-center justify-between border-b border-white/5 bg-secondary/10">
+           <div className="flex items-center gap-2">
+              <SignalBadge signal={asset.signal} size="sm" />
+              <div className="w-1 h-1 rounded-full bg-white/10" />
+              <div className="flex items-center gap-1">
+                <Zap size={12} className="text-primary" />
+                <span className="text-[11px] font-black uppercase text-white">Confidência: {asset.confidenceScore}%</span>
+              </div>
+           </div>
+           <RiskIndicator level={asset.riskLevel} />
+        </div>
+
+        {/* Central Graphic Element - Focused in Quick Trade */}
+        <div className={cn("flex-1 min-h-0 relative bg-black/20", isQuickTrade ? "h-[75%]" : "h-[65%]")}>
+          <TradingChart
+            symbol={chartSymbol}
+            market={asset.marketType}
+            initialPrice={asset.price}
+          />
+          
+          {isQuickTrade && (
+            <div className="absolute top-4 right-4 flex flex-col gap-2 pointer-events-none">
+               <div className="glass-premium p-3 border-l-4 border-l-primary flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center">
+                    <Zap size={20} className="text-primary" />
+                  </div>
+                  <div>
+                    <h4 className="text-[9px] font-black text-white/40 uppercase tracking-widest">Sinal de Entrada</h4>
+                    <p className="text-sm font-black text-white">{(asset.signal || "Aguardar").toUpperCase()}</p>
+                  </div>
+               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Action area - Large in Quick Trade */}
+        {isQuickTrade ? (
+          <div className="p-6 bg-[#0B0F14] border-t border-white/5 flex flex-col gap-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">Confidência</h4>
+                  <p className="text-lg font-black text-primary">{asset.confidenceScore}%</p>
+                </div>
+                <div className="text-right">
+                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">Ação</h4>
+                  <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
+                </div>
+              </div>
+              <Button size="lg" className="w-full h-16 rounded-2xl gradient-bg-primary text-black font-black text-base shadow-[0_10px_30px_rgba(0,255,156,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all">
+                ABRIR OPERAÇÃO AGORA
+              </Button>
+              <button onClick={() => setIsQuickTrade(false)} className="text-[10px] font-black text-white/20 uppercase tracking-widest">
+                Voltar para análise completa
+              </button>
+          </div>
+        ) : (
+          /* Scrollable Modular Cards (Bottom Sheet Style) */
+          <div className="h-[40%] bg-[#0B0F14] border-t border-white/10 rounded-t-[32px] shadow-[0_-20px_40px_rgba(0,0,0,0.6)] z-10 overflow-hidden flex flex-col">
+            <div className="w-12 h-1 bg-white/10 rounded-full mx-auto my-3 shrink-0" />
+            
+            <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">
+              {/* Decisão Rápida */}
+              <div className={cn(
+                "p-4 rounded-2xl border flex items-center justify-between",
+                asset.decisionFilter.action === "Entrar" ? "bg-success/5 border-success/20" : "bg-warning/5 border-warning/20"
+              )}>
+                 <div className="space-y-1">
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">Recomendação</h4>
+                    <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
+                 </div>
+                 <div className="text-right">
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">Potencial</h4>
+                    <p className="text-sm font-black text-primary">↑{asset.potentialMove}%</p>
+                 </div>
+              </div>
+
+              {/* Accordion Modules */}
+              <Accordion type="multiple" className="space-y-3" defaultValue={["setup", "strategy"]}>
+                <AccordionItem value="setup" className="border-none bg-white/5 rounded-2xl px-4 py-1">
+                  <AccordionTrigger className="hover:no-underline py-3">
+                    <div className="flex items-center gap-2">
+                      <LucideIcons.Target size={16} className="text-accent" />
+                      <span className="text-xs font-black uppercase tracking-widest text-white">Setup do Trade</span>
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent className="text-xs text-white/60 leading-relaxed pb-4">
+                     <p className="font-bold text-white mb-2">{asset.setup.name}</p>
+                     {asset.setup.description}
+                  </AccordionContent>
+                </AccordionItem>
+
+                <AccordionItem value="strategy" className="border-none bg-white/5 rounded-2xl px-4 py-1">
+                  <AccordionTrigger className="hover:no-underline py-3">
+                    <div className="flex items-center gap-2">
+                      <LucideIcons.Shield size={16} className="text-primary" />
+                      <span className="text-xs font-black uppercase tracking-widest text-white">Estratégia (SL/TP)</span>
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent className="pb-4">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="bg-success/10 p-2 rounded-xl text-center">
+                        <p className="text-[9px] font-bold text-success uppercase">Take Profit</p>
+                        <p className="text-[11px] font-black text-white number-mono">{formatCurrency(asset.tradeStrategy.takeProfit)}</p>
+                      </div>
+                      <div className="bg-destructive/10 p-2 rounded-xl text-center">
+                        <p className="text-[9px] font-bold text-destructive uppercase">Stop Loss</p>
+                        <p className="text-[11px] font-black text-white number-mono">{formatCurrency(asset.tradeStrategy.stopLoss)}</p>
+                      </div>
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+
+                <AccordionItem value="analysis" className="border-none bg-white/5 rounded-2xl px-4 py-1">
+                  <AccordionTrigger className="hover:no-underline py-3">
+                    <div className="flex items-center gap-2">
+                      <LucideIcons.Activity size={16} className="text-primary" />
+                      <span className="text-xs font-black uppercase tracking-widest text-white">Leitura Técnica</span>
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent className="text-xs text-white/60 leading-relaxed pb-4">
+                    {asset.signalReason}
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+
+              <button 
+                onClick={onBack}
+                className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white/40 text-[10px] font-black uppercase tracking-widest"
+              >
+                Voltar para Lista
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

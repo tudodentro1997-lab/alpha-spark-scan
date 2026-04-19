@@ -11,6 +11,8 @@ import {
 } from "lightweight-charts";
 import type { MarketType } from "@/lib/binance-api";
 import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type IndicatorPoint } from "@/hooks/useTradingChart";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -67,6 +69,7 @@ function formatPrice(n: number | null | undefined): string {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function TradingChart({ symbol, market, initialPrice }: TradingChartProps) {
+  const isMobile = useIsMobile();
   const [interval, setInterval] = useState<ChartInterval>("1h");
   const [showEMA14, setShowEMA14] = useState(true);
   const [showEMA24, setShowEMA24] = useState(true);
@@ -431,6 +434,49 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
 
   const displaySymbol = symbol.replace("USDT", "") + "/USDT";
   const priceColor = (chartData.lastChange ?? 0) >= 0 ? "#26a69a" : "#ef5350";
+
+  if (isMobile) {
+    return (
+      <div className="flex flex-col w-full h-full" style={{ background: CHART_THEME.background }}>
+        {/* Compact Mobile Top Bar */}
+        <div className="flex items-center justify-between px-3 py-2 border-b border-white/5">
+           <div className="flex items-center gap-2">
+             <span className="text-[10px] font-black text-white/40 uppercase tracking-widest">{interval}</span>
+             <div className="w-1 h-1 rounded-full bg-white/10" />
+             <span className={cn("text-xs font-black number-mono", chartData.isConnected ? "text-success" : "text-warning")}>
+                {formatPrice(chartData.lastPrice ?? initialPrice)}
+             </span>
+           </div>
+           
+           <div className="flex gap-1">
+             {["15m", "1h", "4h", "1d"].map((tf) => (
+               <button
+                 key={tf}
+                 onClick={() => setInterval(tf as ChartInterval)}
+                 className={cn(
+                   "px-2 py-0.5 rounded text-[8px] font-black uppercase transition-all",
+                   interval === tf ? "bg-primary text-black" : "text-white/40"
+                 )}
+               >
+                 {tf}
+               </button>
+             ))}
+           </div>
+        </div>
+
+        <div className="flex-1 relative">
+           {chartData.isLoading && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0d1117]/80">
+                <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+           )}
+           <div ref={mainRef} className="w-full h-full" />
+        </div>
+        
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col w-full" style={{ background: CHART_THEME.background, borderRadius: "8px", overflow: "hidden", border: `1px solid ${CHART_THEME.border}` }}>

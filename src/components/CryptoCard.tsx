@@ -3,7 +3,9 @@ import { type CryptoAsset, formatCurrency } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { Sparkline } from "./Sparkline";
 import { RiskIndicator } from "./RiskIndicator";
-import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle } from "lucide-react";
+import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle, ChevronRight } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 
 interface CryptoCardProps extends React.HTMLAttributes<HTMLDivElement> {
   asset: CryptoAsset;
@@ -11,11 +13,61 @@ interface CryptoCardProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   ({ asset, onClick, className, ...props }, ref) => {
+  const isMobile = useIsMobile();
   const isPositive = asset.change24h >= 0;
   const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
   const movementScore = isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score;
   const movementDir = isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel;
+
+  if (isMobile) {
+    return (
+      <div
+        ref={ref}
+        onClick={onClick}
+        className={cn(
+          "glass-premium p-3 active:scale-[0.98] transition-all flex items-center justify-between gap-3 border border-white/5",
+          isConfirmed ? "border-l-4 border-l-success" : isPre ? "border-l-4 border-l-warning" : "",
+          className
+        )}
+        {...props}
+      >
+        <div className="flex-1 space-y-1">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-black text-white">{asset.symbol}</h3>
+            <span className={cn(
+              "text-[9px] font-black px-1.5 py-0.5 rounded uppercase leading-none border",
+              asset.marketType === "futures" ? "bg-accent/10 text-accent border-accent/20" : "bg-primary/10 text-primary border-primary/20"
+            )}>
+              {asset.marketType === "futures" ? "F" : "S"}
+            </span>
+            <SignalBadge signal={asset.signal} size="sm" />
+          </div>
+          <div className="flex items-center gap-2">
+             <span className={cn("text-[10px] font-bold number-mono", isPositive ? "text-success" : "text-destructive")}>
+               {isPositive ? "+" : ""}{asset.change24h.toFixed(2)}%
+             </span>
+             <div className="w-1 h-1 rounded-full bg-white/10" />
+             <span className="text-[10px] text-white/40 font-bold uppercase tracking-wider">Score: {movementScore}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-end gap-1">
+          <span className="text-sm font-black number-mono text-white tracking-tight">
+            {formatCurrency(asset.price)}
+          </span>
+          <div className={cn(
+            "px-2 py-0.5 rounded text-[9px] font-black uppercase text-black",
+            isPositive ? "bg-success shadow-[0_0_10px_rgba(0,255,156,0.2)]" : "bg-destructive shadow-[0_0_10px_rgba(255,77,79,0.2)]"
+          )}>
+            {isPositive ? "ALTA" : "QUEDA"}
+          </div>
+        </div>
+
+        <ChevronRight size={14} className="text-white/20" />
+      </div>
+    );
+  }
 
   return (
     <div

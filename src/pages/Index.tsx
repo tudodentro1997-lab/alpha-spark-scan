@@ -27,6 +27,10 @@ import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
 import { DigitalGlobe } from "@/components/DigitalGlobe";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { Skeleton } from "@/components/ui/skeleton";
+import useEmblaCarousel from 'embla-carousel-react';
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -48,6 +52,35 @@ const Index = () => {
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
+  const isMobile = useIsMobile();
+
+  // Carousel for mobile swipe between assets
+  const [emblaRef, emblaApi] = useEmblaCarousel({ 
+    loop: false, 
+    skipSnaps: false,
+    draggable: true, // Force draggable for swipe
+  });
+
+  // Sync Carousel with selected asset
+  useEffect(() => {
+    if (emblaApi && selectedAsset && scanResults) {
+      const index = scanResults.findIndex(a => a.symbol === selectedAsset.symbol);
+      if (index !== -1) emblaApi.scrollTo(index);
+    }
+  }, [emblaApi, selectedAsset, scanResults]);
+
+  // Sync selected asset with Carousel index
+  useEffect(() => {
+    if (!emblaApi) return;
+    const onSelect = () => {
+      const index = emblaApi.selectedScrollSnap();
+      if (scanResults && scanResults[index]) {
+        setSelectedAsset(scanResults[index]);
+      }
+    };
+    emblaApi.on('select', onSelect);
+    return () => emblaApi.off('select', onSelect);
+  }, [emblaApi, scanResults]);
 
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
@@ -174,10 +207,22 @@ const Index = () => {
   if (selectedAsset) {
     return (
       <div className="min-h-screen bg-[#0B0F14]">
-        <div className="max-w-[1400px] mx-auto px-6 py-12">
-          <CoinDetailView asset={selectedAsset} onBack={() => setSelectedAsset(null)} />
-        </div>
-        <AIBrain asset={selectedAsset} />
+        {isMobile ? (
+          <div className="embla overflow-hidden h-screen" ref={emblaRef}>
+            <div className="embla__container flex h-full">
+              {(scanResults || [selectedAsset]).map((asset) => (
+                <div key={asset.symbol} className="embla__slide flex-[0_0_100%] min-w-0 h-full">
+                  <CoinDetailView asset={asset} onBack={() => setSelectedAsset(null)} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-[1400px] mx-auto px-6 py-12">
+            <CoinDetailView asset={selectedAsset} onBack={() => setSelectedAsset(null)} />
+          </div>
+        )}
+        {!isMobile && <AIBrain asset={selectedAsset} />}
       </div>
     );
   }
@@ -188,52 +233,58 @@ const Index = () => {
       <DigitalGlobe />
       <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-primary/5 blur-[140px] rounded-full pointer-events-none z-0" />
       <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-accent/5 blur-[160px] rounded-full pointer-events-none z-0" />
-      <header className="border-b border-white/5 bg-[#0B0F14]/80 backdrop-blur-3xl sticky top-0 z-50 py-4">
-        <div className="max-w-[1400px] mx-auto px-10 flex items-center justify-between">
+      <header className="border-b border-white/5 bg-[#0B0F14]/80 backdrop-blur-3xl sticky top-0 z-50 py-2 md:py-4">
+        <div className="max-w-[1400px] mx-auto px-4 md:px-10 flex items-center justify-between">
           
           {/* Logo & Status Left Section */}
-          <div className="flex items-center gap-6">
-            <div className="w-12 h-12 rounded-2xl bg-secondary border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-transform hover:scale-105 active:scale-95 cursor-pointer">
-              <LucideIcons.Zap size={24} className="text-primary drop-shadow-[0_0_8px_rgba(0,255,156,0.4)]" />
+          <div className="flex items-center gap-3 md:gap-6">
+            <div className="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-secondary border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-transform hover:scale-105 active:scale-95 cursor-pointer">
+              <LucideIcons.Zap size={isMobile ? 20 : 24} className="text-primary drop-shadow-[0_0_8px_rgba(0,255,156,0.4)]" />
             </div>
-            <div className="space-y-1">
-              <h1 className="text-xl font-black tracking-tightest uppercase leading-none font-heading">
+            <div className="space-y-0.5 md:space-y-1">
+              <h1 className="text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
                  Alpha Spark <span className="text-primary italic">Scan</span>
               </h1>
-              <div className="flex items-center gap-2">
-                 <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">HUB ONLINE</span>
-                 <div className="w-1 h-1 rounded-full bg-[#8B9CAD]/30" />
-                 <div className="flex items-center gap-1.5">
-                    <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
-                    <span className={`text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
-                      {isLive ? 'IA ATIVA' : 'MODO HTTP'}
-                    </span>
-                 </div>
-              </div>
+              {!isMobile && (
+                <div className="flex items-center gap-2">
+                   <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">HUB ONLINE</span>
+                   <div className="w-1 h-1 rounded-full bg-[#8B9CAD]/30" />
+                   <div className="flex items-center gap-1.5">
+                      <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
+                      <span className={`text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
+                        {isLive ? 'IA ATIVA' : 'MODO HTTP'}
+                      </span>
+                   </div>
+                </div>
+              )}
             </div>
           </div>
 
           {/* Action Right Section */}
-          <div className="flex items-center gap-6">
-               <div className="flex items-center gap-3 pr-6 border-r border-white/5">
-                  <div className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-black text-[#8B9CAD] cursor-pointer hover:text-white transition-colors uppercase tracking-widest">
-                     pt-BR
-                  </div>
-                  <button className="p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
-                     <LucideIcons.RefreshCw size={18} />
+          <div className="flex items-center gap-3 md:gap-6">
+               <div className="flex items-center gap-2 md:gap-3 pr-2 md:pr-6 md:border-r border-white/5">
+                  {!isMobile && (
+                    <div className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-black text-[#8B9CAD] cursor-pointer hover:text-white transition-colors uppercase tracking-widest">
+                       pt-BR
+                    </div>
+                  )}
+                  <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
+                     <LucideIcons.RefreshCw size={isMobile ? 16 : 18} />
                   </button>
-                  <button className="p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white relative">
-                     <LucideIcons.Bell size={18} />
-                     <div className="absolute top-2.5 right-2.5 w-2 h-2 bg-[#FF4D4F] rounded-full border-2 border-[#0B0F14]" />
+                  <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white relative">
+                     <LucideIcons.Bell size={isMobile ? 16 : 18} />
+                     <div className="absolute top-2 md:top-2.5 right-2 md:right-2.5 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0B0F14]" />
                   </button>
                </div>
                
-               <button onClick={() => logout()} className="flex items-center gap-4 group transition-all">
-                  <div className="flex flex-col items-end">
-                     <span className="text-[12px] font-black text-white leading-none">Admin Spark</span>
-                     <span className="text-[10px] font-bold text-primary opacity-60">PRO Trader</span>
-                  </div>
-                  <div className="w-11 h-11 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-[13px] font-black text-primary group-hover:bg-primary group-hover:text-black transition-all shadow-[0_0_15px_rgba(0,255,156,0.1)]">
+               <button onClick={() => logout()} className="flex items-center gap-2 md:gap-4 group transition-all">
+                  {!isMobile && (
+                    <div className="flex flex-col items-end">
+                       <span className="text-[12px] font-black text-white leading-none">Admin Spark</span>
+                       <span className="text-[10px] font-bold text-primary opacity-60">PRO Trader</span>
+                    </div>
+                  )}
+                  <div className="w-9 h-9 md:w-11 md:h-11 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-[11px] md:text-[13px] font-black text-primary group-hover:bg-primary group-hover:text-black transition-all shadow-[0_0_15px_rgba(0,255,156,0.1)]">
                     AS
                   </div>
                </button>
@@ -241,129 +292,125 @@ const Index = () => {
         </div>
       </header>
 
-      <main className="max-w-[1400px] mx-auto px-10 py-12 space-y-12">
-        {/* 🚀 Navigation Tabs - Fully Rounded Pill Style */}
-        <Tabs defaultValue="overview" className="w-full space-y-12 relative z-10" onValueChange={setActiveTab}>
-          <div className="flex items-center justify-center relative">
-            {/* Neon highlight behind tabs */}
-            <div className="absolute -inset-10 bg-primary/10 blur-[60px] rounded-full opacity-50 pointer-events-none" />
-            
-            <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl relative z-10">
-              {[
-                { id: 'overview', label: 'Mercado Macro', icon: LucideIcons.Eye },
-                { id: 'signals', label: 'Sinais Alpha', icon: LucideIcons.TrendingUp },
-                { id: 'live', label: 'Live Pro', icon: LucideIcons.Zap },
-                { id: 'analysis', label: 'Análise Deep', icon: LucideIcons.BarChart3 },
-                { id: 'ico', label: 'ICOs & Gems', icon: LucideIcons.ShieldCheck },
-                { id: 'news', label: 'Notícias IA', icon: LucideIcons.Newspaper },
-              ].map((tab) => (
-                <TabsTrigger 
-                  key={tab.id}
-                  value={tab.id} 
-                  className="px-8 py-3 rounded-full text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-primary data-[state=active]:text-black data-[state=active]:shadow-[0_8px_20px_rgba(0,255,156,0.37)] gap-3 border border-transparent data-[state=active]:border-white/20 whitespace-nowrap"
-                >
-                  <tab.icon size={16} />
-                  {tab.label}
-                  {tab.id === 'live' && <div className="w-1.5 h-1.5 rounded-full bg-destructive animate-pulse ml-1 shadow-[0_0_8px_rgba(255,77,79,0.6)]" />}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
+      <main className={cn("max-w-[1400px] mx-auto space-y-6 md:space-y-12", isMobile ? "px-4 py-6" : "px-10 py-12")}>
+        {/* 🚀 Navigation Tabs - Hidden on Mobile (using BottomNav instead) */}
+        {!isMobile && (
+          <Tabs defaultValue="overview" className="w-full space-y-12 relative z-10" onValueChange={setActiveTab} value={activeTab}>
+            <div className="flex items-center justify-center relative">
+              <div className="absolute -inset-10 bg-primary/10 blur-[60px] rounded-full opacity-50 pointer-events-none" />
+              <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl relative z-10">
+                {[
+                  { id: 'overview', label: 'Mercado Macro', icon: LucideIcons.Eye },
+                  { id: 'signals', label: 'Sinais Alpha', icon: LucideIcons.TrendingUp },
+                  { id: 'live', label: 'Live Pro', icon: LucideIcons.Zap },
+                  { id: 'analysis', label: 'Análise Deep', icon: LucideIcons.BarChart3 },
+                  { id: 'ico', label: 'ICOs & Gems', icon: LucideIcons.ShieldCheck },
+                  { id: 'news', label: 'Notícias IA', icon: LucideIcons.Newspaper },
+                ].map((tab) => (
+                  <TabsTrigger 
+                    key={tab.id}
+                    value={tab.id} 
+                    className="px-8 py-3 rounded-full text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-primary data-[state=active]:text-black data-[state=active]:shadow-[0_8px_20px_rgba(0,255,156,0.37)] gap-3 border border-transparent data-[state=active]:border-white/20 whitespace-nowrap"
+                  >
+                    <tab.icon size={16} />
+                    {tab.label}
+                    {tab.id === 'live' && <div className="w-1.5 h-1.5 rounded-full bg-destructive animate-pulse ml-1 shadow-[0_0_8px_rgba(255,77,79,0.6)]" />}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+          </Tabs>
+        )}
 
-          <TabsContent value="overview" className="mt-0 border-0 p-0">
-            <MarketMacroDashboard />
-          </TabsContent>
+        {/* Render Active Content directly on mobile, or via TabsContent on desktop */}
+        <div className="relative z-10">
+          {activeTab === 'overview' && <MarketMacroDashboard />}
+          {activeTab === 'signals' && (
+            <div className="space-y-6 md:space-y-10">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8">
+                 <div className="glass-premium p-4 md:p-8">
+                    <div className="flex items-center gap-3 mb-4 md:mb-6">
+                      <LucideIcons.Radar size={18} className="text-primary" />
+                      <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em]">{t("auto_scan")}</h3>
+                    </div>
+                    <div className="flex gap-3 md:gap-4">
+                      <Button onClick={handleScan} disabled={isScanning} className="flex-1 gradient-bg-primary text-black font-black h-12 md:h-14 rounded-xl md:rounded-2xl shadow-lg hover:shadow-primary/20 transition-all text-xs md:text-sm">
+                         {isScanning ? `${t("scanning")}...` : t("scan_button")}
+                      </Button>
+                      <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={cn("w-28 md:w-36 h-12 md:h-14 rounded-xl md:rounded-2xl border-white/10 font-black text-[9px] md:text-[10px] uppercase tracking-widest transition-all", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/20' : 'bg-white/5 text-[#8B9CAD]')}>
+                         {scanMode === 'aggressive' ? '🔥 Agressivo' : '🛡️ Seguro'}
+                      </Button>
+                    </div>
+                 </div>
 
-          <TabsContent value="signals" className="mt-0 border-0 p-0">
-             <div className="space-y-10">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                   <div className="glass-premium p-8">
-                      <div className="flex items-center gap-3 mb-6">
-                        <LucideIcons.Radar size={18} className="text-primary" />
-                        <h3 className="text-[12px] font-black text-white/40 uppercase tracking-[0.2em]">{t("auto_scan")}</h3>
-                      </div>
-                      <div className="flex gap-4">
-                        <Button onClick={handleScan} disabled={isScanning} className="flex-1 gradient-bg-primary text-black font-black h-14 rounded-2xl shadow-lg hover:shadow-primary/20 transition-all">
-                           {isScanning ? `${t("scanning")}...` : t("scan_button")}
-                        </Button>
-                        <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={`w-36 h-14 rounded-2xl border-white/10 font-black text-[10px] uppercase tracking-widest ${scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/20' : 'bg-white/5 text-[#8B9CAD]'}`}>
-                           {scanMode === 'aggressive' ? '🔥 Agressivo' : '🛡️ Seguro'}
-                        </Button>
-                      </div>
+                 <div className="glass-premium p-4 md:p-8">
+                    <div className="flex items-center gap-1 p-1 bg-white/5 rounded-xl md:rounded-2xl mb-4 md:mb-6">
+                      <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>💧 SPOT</button>
+                      <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ FUTUROS</button>
+                    </div>
+                    <div className="flex gap-3 md:gap-4">
+                      <Input 
+                        placeholder={t("search_placeholder")} 
+                        value={searchQuery} 
+                        onChange={(e) => setSearchQuery(e.target.value)} 
+                        onKeyDown={(e) => e.key === "Enter" && !isSearching && handleSearch()} 
+                        className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30" 
+                      />
+                      <Button 
+                        onClick={handleSearch} 
+                        disabled={isSearching || !searchQuery.trim()} 
+                        className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
+                      >
+                        {isSearching ? <LucideIcons.Loader2 size={18} className="animate-spin" /> : <LucideIcons.Search size={20} md={24} />}
+                      </Button>
+                    </div>
+                 </div>
+              </div>
+
+              {scanResults && scanResults.length > 0 && (
+                 <div className="space-y-4">
+                   <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
+                     <LucideIcons.Zap size={14} className="text-primary" />
+                     {scanResults.length} Sinais Alpha Encontrados
+                   </h3>
+                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-8">
+                      {scanResults.map((asset) => (
+                        <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
+                      ))}
                    </div>
+                 </div>
+              )}
 
-                   <div className="glass-premium p-8">
-                      <div className="flex items-center gap-1 p-1 bg-white/5 rounded-2xl mb-6">
-                        <button onClick={() => setMarketType('spot')} className={`flex-1 py-3 text-[11px] font-black rounded-xl transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>💧 SPOT</button>
-                        <button onClick={() => setMarketType('futures')} className={`flex-1 py-3 text-[11px] font-black rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ FUTUROS</button>
-                      </div>
-                      <div className="flex gap-4">
-                        <Input 
-                          placeholder={t("search_placeholder")} 
-                          value={searchQuery} 
-                          onChange={(e) => setSearchQuery(e.target.value)} 
-                          onKeyDown={(e) => e.key === "Enter" && !isSearching && handleSearch()} 
-                          className="bg-white/5 border-white/10 h-14 rounded-2xl text-[14px] font-medium placeholder:opacity-30" 
-                        />
-                        <Button 
-                          onClick={handleSearch} 
-                          disabled={isSearching || !searchQuery.trim()} 
-                          className="bg-primary hover:bg-primary/90 text-black w-14 h-14 rounded-2xl shrink-0"
-                        >
-                          {isSearching ? <LucideIcons.Loader2 size={20} className="animate-spin" /> : <LucideIcons.Search size={24} />}
-                        </Button>
-                      </div>
-                   </div>
+              {scanResults && scanResults.length === 0 && !isScanning && (
+                <div className="glass-premium p-6 md:p-10 text-center space-y-3">
+                  <LucideIcons.BarChart3 size={32} md={36} className="text-amber-400 mx-auto" />
+                  <h4 className="text-xs md:text-sm font-bold text-amber-400 font-black uppercase tracking-widest">Mercado em Calmaria</h4>
+                  <p className="text-[10px] md:text-[11px] text-white/30 max-w-md mx-auto leading-relaxed">
+                    Os filtros institucionais não identificaram nenhum ativo com confluência suficiente. Tente o modo Agressivo ou aguarde maior volatilidade.
+                  </p>
                 </div>
-
-                {scanResults && scanResults.length > 0 && (
-                   <div className="space-y-4">
-                     <h3 className="text-[12px] font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
-                       <LucideIcons.Zap size={14} className="text-primary" />
-                       {scanResults.length} Sinais Alpha Encontrados
-                     </h3>
-                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-                        {scanResults.map((asset) => (
-                          <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
-                        ))}
-                     </div>
-                   </div>
-                )}
-
-                {scanResults && scanResults.length === 0 && !isScanning && (
-                  <div className="glass-premium p-10 text-center space-y-3">
-                    <LucideIcons.BarChart3 size={36} className="text-amber-400 mx-auto" />
-                    <h4 className="text-sm font-bold text-amber-400">Mercado em Calmaria</h4>
-                    <p className="text-[11px] text-white/30 max-w-md mx-auto leading-relaxed">
-                      Os filtros institucionais não identificaram nenhum ativo com confluência suficiente. Tente o modo Agressivo ou aguarde maior volatilidade.
-                    </p>
-                  </div>
-                )}
-             </div>
-          </TabsContent>
-
-          <TabsContent value="live" className="mt-0 border-0 p-0">
-            <LiveTradingEngine />
-          </TabsContent>
-          
-          <TabsContent value="analysis" className="mt-0 border-0 p-0 space-y-8">
-            {isAuthenticated ? (
-              <>
-                <LiquidityMap />
-                <FundamentalAnalysis />
-              </>
-            ) : <LoginWall feature={t("analysis")} />}
-          </TabsContent>
-
-          <TabsContent value="ico" className="mt-0 border-0 p-0">
-            {isAuthenticated ? <ICOScanner /> : <LoginWall feature={t("ico_analysis")} />}
-          </TabsContent>
-
-          <TabsContent value="news" className="mt-0 border-0 p-0">
-            <NewsMonitor />
-          </TabsContent>
-        </Tabs>
+              )}
+            </div>
+          )}
+          {activeTab === 'live' && <LiveTradingEngine />}
+          {activeTab === 'analysis' && (
+            <div className="space-y-6 md:space-y-8">
+              {isAuthenticated ? (
+                <>
+                  <LiquidityMap />
+                  <FundamentalAnalysis />
+                </>
+              ) : <LoginWall feature={t("analysis")} />}
+            </div>
+          )}
+          {activeTab === 'ico' && (
+            isAuthenticated ? <ICOScanner /> : <LoginWall feature={t("ico_analysis")} />
+          )}
+          {activeTab === 'news' && <NewsMonitor />}
+        </div>
       </main>
+
+      {isMobile && <MobileBottomNav activeTab={activeTab} onTabChange={setActiveTab} />}
 
       <AIBrain asset={scanResults?.[0] ?? undefined} />
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}

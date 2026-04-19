@@ -31,6 +31,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { Skeleton } from "@/components/ui/skeleton";
 import useEmblaCarousel from 'embla-carousel-react';
+import { cn } from "@/lib/utils";
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();

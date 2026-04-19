@@ -265,6 +265,16 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                 <span className="text-sm font-semibold text-foreground">Score: {asset?.confidenceScore || 0}/100</span>
               </div>
               <RiskIndicator level={asset?.riskLevel || "Médio"} />
+              
+              {/* ALERTA DE BAIXA CONFLUÊNCIA (GATEKEEPER) */}
+              {asset.gatekeeperRejected && (
+                <div className="bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg flex items-center gap-2 animate-pulse">
+                  <AlertTriangle size={14} className="text-amber-400" />
+                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                    Confluência Insuficiente para Entrada
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className={`flex items-center gap-2 text-sm ${asset.change24h >= 0 ? "text-success" : "text-destructive"}`}>

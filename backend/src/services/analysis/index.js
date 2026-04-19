@@ -118,54 +118,55 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       distToRes: Math.abs((resistances[0] || Infinity) - currentPrice)
     },
     signalDirection: manipData.detected ? manipData.signal : signalDirection,
-    manipulation: manipData,
     mode
   });
 
-  // Handle Gatekeeper rejection
-  if (!scoreData) {
-    return {
-      symbol: symbol.split('/')[0],
-      price: currentPrice,
-      signal: "Aguardar",
-      confidenceScore: 0,
-      signalReason: "Confluência Insuficiente (Gatekeeper)",
-      scanClassification: "IGNORAR",
-      indicators: [],
-      timestamp: Date.now()
-    };
-  }
-
   // 6. Strategy & Management
-  const trade = strategy.buildTradeStrategy(manipData.signal, currentPrice, supports, resistances, atr || (currentPrice * 0.02), vp || { poc: currentPrice });
-  const justification = strategy.buildSignalJustification(manipData.signal, scoreData, macro, trade.rrr);
+  const trade = strategy.buildTradeStrategy(
+    scoreData?.gatekeeperRejected ? "Aguardar" : manipData.signal, 
+    currentPrice, 
+    supports, 
+    resistances, 
+    atr || (currentPrice * 0.02), 
+    vp || { poc: currentPrice }
+  );
+
+  const justification = strategy.buildSignalJustification(
+    scoreData?.gatekeeperRejected ? "Aguardar" : manipData.signal, 
+    scoreData, 
+    macro, 
+    trade?.rrr || 0
+  );
 
   // 7. Standardized Output (Aligned with Frontend CryptoAsset Interface)
   return {
     symbol: symbol.split('/')[0],
-    name: symbol.split('/')[0], // Could be looked up if needed
+    name: symbol.split('/')[0],
     price: currentPrice,
-    change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : 0,
-    potentialMove: trade.potential || 5.0,
-    signal: signalDirection,
-    confidenceScore: Math.round(scoreData.score * 10),
-    signalReason: justification.headline,
+    change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : (ticker.change24h || 0),
+    potentialMove: trade?.potential || scoreData?.movement || 5.0,
+    signal: scoreData?.gatekeeperRejected ? "Aguardar" : (manipData.signal || "Aguardar"),
+    confidenceScore: scoreData ? Math.round(scoreData.score * 10) : 0,
+    signalReason: justification?.headline || "Aguardando confluência institucional.",
     signalJustification: {
-      headline: justification.headline,
-      probability: justification.probability || scoreData.probability || 70,
-      confidenceLevel: justification.confidenceLevel || "Média",
-      indicators: justification.indicators || [],
-      riskNote: justification.riskNote || "Gerenciamento de risco institucional obrigatório.",
-      atrNote: justification.atrNote || `Potencial de movimento estimado em ${scoreData.movement}% base ATR.`,
-      filteredReasons: justification.filteredReasons || []
+      headline: justification?.headline || "Análise técnica em andamento.",
+      probability: justification?.probability || scoreData?.probability || 50,
+      confidenceLevel: justification?.confidenceLevel || (scoreData?.score >= 8 ? "Média" : "Baixa"),
+      indicators: justification?.indicators || [],
+      riskNote: justification?.riskNote || "Gerenciamento de risco institucional obrigatório.",
+      atrNote: justification?.atrNote || `Volatilidade baseada em ATR: ${atr ? atr.toFixed(4) : 'calculando...'}.`,
+      filteredReasons: justification?.filteredReasons || (scoreData?.gatekeeperRejected ? ["Baixa confluência técnica", "Risco elevado para o modo atual"] : [])
     },
-    riskLevel: trade.riskLevel || "Médio",
-    volume24h: (ticker.quoteVolume || ticker.volume24h) ? parseFloat(ticker.quoteVolume || ticker.volume24h) : 0,
-    marketCap: 0, // Not available from standard kline/ticker
+    riskLevel: trade?.riskLevel || "Médio",
+    volume24h: (ticker.quoteVolume || ticker.volume24h || ticker.volume) ? parseFloat(ticker.quoteVolume || ticker.volume24h || ticker.volume) : 0,
+    marketCap: 0,
     sparklineData: klines1h.slice(-24).map(k => k.close),
     indicators: [
       { name: "RSI (14)", value: rsi1h ? rsi1h.toFixed(1) : "N/A", signal: rsi1h > 70 ? "Short" : rsi1h < 30 ? "Long" : "Aguardar", description: "Relative Strength Index", interpretation: rsi1h > 60 ? "Sobrecomprado" : rsi1h < 40 ? "Sobrevendido" : "Neutro" },
-      { name: "MACD", value: macdData ? macdData.histogram.toFixed(4) : "N/A", signal: macdData?.histogram > 0 ? "Long" : "Short", description: "Moving Average Convergence Divergence", interpretation: "Cruzamento de médias móveis" }
+      { name: "MACD", value: macdData ? macdData.histogram.toFixed(4) : "N/A", signal: macdData?.histogram > 0 ? "Long" : "Short", description: "Moving Average Convergence Divergence", interpretation: "Cruzamento de médias móveis" },
+      { name: "EMA 9/21", value: `${ema9_1h.toFixed(2)} / ${ema21_1h.toFixed(2)}`, signal: ema9_1h > ema21_1h ? "Long" : "Short", description: "Médias Móveis Exponenciais Curtas", interpretation: ema9_1h > ema21_1h ? "Cruzamento de Alta" : "Cruzamento de Baixa" },
+      { name: "ADX (14)", value: adxData ? adxData.value.toFixed(1) : "N/A", signal: (adxData?.value || 0) > 25 ? "Aguardar" : "Aguardar", description: "Average Directional Index (Força da Tendência)", interpretation: (adxData?.value || 0) > 25 ? "Tendência Forte" : "Tendência Fraca/Lateral" },
+      { name: "Bollinger", value: bbData ? bbData.position : "N/A", signal: bbData?.position === 'Abaixo' ? "Long" : bbData?.position === 'Acima' ? "Short" : "Aguardar", description: "Bandas de Bollinger", interpretation: `Preço em zona ${bbData?.position || 'neutra'}` }
     ],
     patterns: detectedPatterns,
     supports: supports,
@@ -179,17 +180,17 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       weekly: trend1d === "BULL" ? "Long" : "Short",
       daily: trend1d === "BULL" ? "Long" : "Short",
       h4: trend4h === "BULL" ? "Long" : "Short",
-      h1: signalDirection
+      h1: scoreData?.gatekeeperRejected ? "Aguardar" : signalDirection
     },
-    entryPrice: trade.entry,
-    takeProfit1: trade.tp1,
-    takeProfit2: trade.tp2,
-    takeProfit3: trade.tp2 * 1.02,
-    stopLoss: trade.stopLoss,
+    entryPrice: trade?.entry || currentPrice,
+    takeProfit1: trade?.tp1 || (currentPrice * 1.02),
+    takeProfit2: trade?.tp2 || (currentPrice * 1.05),
+    takeProfit3: trade?.tp2 ? trade.tp2 * 1.02 : (currentPrice * 1.07),
+    stopLoss: trade?.stopLoss || (currentPrice * 0.98),
     marketScenario: {
       trend: trend1d === "BULL" ? "Alta" : (trend1d === "BEAR" ? "Baixa" : "Lateral"),
-      situation: scoreData.score >= 8.5 ? "Impulso Confirmado" : "Consolidação/Aguardar",
-      description: `Mercado em fase de ${trend1d === "BULL" ? "expansão" : (trend1d === "BEAR" ? "distribuição" : "acumulação")} no gráfico diário.`
+      situation: scoreData?.score >= 8.5 ? "Impulso Confirmado" : "Consolidação/Aguardar",
+      description: `Mercado em fase de ${trend1d === "BULL" ? "expansão" : (trend1d === "BEAR" ? "distribuição" : "acumulação")} no gráfico diário. Tendência 4H está ${trend4h}.`
     },
     marketStructure: {
       topsBottoms: trend1d === "BULL" ? "Ascendentes" : "Descendentes",
@@ -198,28 +199,28 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     },
     setup: {
       name: "Institutional Alpha V1",
-      status: scoreData.score > 70 ? "Confirmado" : "Aguardando",
-      description: "Setup baseado em confluência de SMMA e Volume Profile."
+      status: scoreData?.score > 7 ? "Confirmado" : "Aguardando",
+      description: `Setup baseado em confluência de SMMA e Volume Profile. ${scoreData?.gatekeeperRejected ? "No momento as confluências são insuficientes para entrada segura." : "Sinal validado pelo motor institucional."}`
     },
     entryConditions: {
-      whenToEnter: typeof trade.entry === 'number' 
+      whenToEnter: trade?.entry && typeof trade.entry === 'number' 
         ? `Entrada ideal em $${trade.entry.toFixed(currentPrice < 1 ? 6 : 2)} com confirmação de volume.`
-        : trade.entry,
-      whenNotToEnter: "Evite entrar se o preço romper o Stop Loss antes da ativação."
+        : "Aguarde o preço atingir uma zona de valor (POC ou Suporte/Resistência).",
+      whenNotToEnter: "Evite entrar se o preço romper o Stop Loss antes da ativação ou se houver alta volatilidade em notícias."
     },
     tradeStrategy: {
-      entry: trade.entry.toString(),
-      stopLoss: trade.stopLoss,
+      entry: trade?.entry ? trade.entry.toString() : currentPrice.toString(),
+      stopLoss: trade?.stopLoss || 0,
       stopLossReason: "Mínima do candle anterior + ATR",
-      takeProfit: trade.tp1,
+      takeProfit: trade?.tp1 || 0,
       takeProfitReason: "Resistência imediata / POC",
-      riskLevel: trade.riskLevel || "Médio",
-      riskReward: `1:${trade.rrr}`
+      riskLevel: trade?.riskLevel || (scoreData?.score < 6 ? "Alto" : "Médio"),
+      riskReward: trade?.rrr ? `1:${trade.rrr}` : "N/A"
     },
     traps: [],
     decisionFilter: {
-      action: justification.action || (scoreData.score > 60 ? "Entrar" : "Esperar"),
-      reasons: justification.indicators || ["Aguardando sinal claro"]
+      action: justification?.action || (scoreData?.score > 6 ? "Entrar" : "Esperar"),
+      reasons: justification?.indicators && justification.indicators.length > 0 ? justification.indicators : ["Aguardando sinal claro na região de interesse"]
     },
     manipulationDetection: {
       manipulationDetected: manipData.detected,
@@ -230,29 +231,29 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       score: manipData.score
     },
     preMovimento: { 
-      ativo: scoreData.score >= 5 && scoreData.score < 7, 
-      score: Math.round(scoreData.score * 10), 
+      ativo: scoreData?.score >= 5 && scoreData?.score < 7, 
+      score: scoreData ? Math.round(scoreData.score * 10) : 0, 
       direcaoProvavel: signalDirection.toUpperCase(), 
-      intensidade: scoreData.score >= 6 ? "MÉDIA" : "BAIXA", 
+      intensidade: scoreData?.score >= 6 ? "MÉDIA" : "BAIXA", 
       status: "Aguardando rompimento institucional", 
       detalhes: [] 
     },
     confirmedMovement: { 
-      ativo: scoreData.score >= 7, 
-      score: Math.round(scoreData.score * 10), 
+      ativo: scoreData?.score >= 7, 
+      score: scoreData ? Math.round(scoreData.score * 10) : 0, 
       direcao: signalDirection.toUpperCase(), 
-      forca: scoreData.score >= 9 ? "FORTE" : "MODERADA", 
+      forca: scoreData?.score >= 9 ? "FORTE" : "MODERADA", 
       status: "Tendência institucional validada", 
       detalhes: [] 
     },
-    scanClassification: scoreData.score >= 7 ? "MOVIMENTO_CONFIRMADO" 
-                        : scoreData.score >= 5 ? "PRE_MOVIMENTO" 
+    scanClassification: scoreData?.score >= 7 ? "MOVIMENTO_CONFIRMADO" 
+                        : scoreData?.score >= 5 ? "PRE_MOVIMENTO" 
                         : "IGNORAR",
-    finalConclusion: `Análise final indica um cenário de ${signalDirection === "Long" ? "Alta" : "Baixa"} com ${scoreData.score}% de confiança.`,
+    finalConclusion: scoreData ? `Análise final indica um cenário de ${signalDirection === "Long" ? "Alta" : "Baixa"} com ${scoreData.score}% de confiança.` : "Dados insuficientes para conclusão final.",
     stepByStep: [
       "Verifique a liquidez no book de ofertas",
-      "Confirme se não há notícias macro pendentes",
-      "Posicione ordens limit conforme sugerido"
+      "Confirme se não há notícias macro pendentes (Calendário Econômico)",
+      "Posicione ordens limit conforme sugerido na estratégia"
     ],
     timestamp: Date.now(),
     exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`,

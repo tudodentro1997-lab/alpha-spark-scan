@@ -39,12 +39,12 @@ const Index = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
-  const [searchResult, setSearchResult] = useState<CryptoAsset | null>(null);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [scanLogs, setScanLogs] = useState<any[]>([]);
   const [scanProgress, setScanProgress] = useState(0);
   const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
+  // Manual analysis state
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
@@ -52,79 +52,124 @@ const Index = () => {
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
     onMessage: (msg: any) => {
-      // 📡 Processamento de Sinais de Varredura Institucional
+      // 📡 Processamento de Sinais de Varredura via WebSocket
       switch (msg.type) {
         case 'SCAN_UPDATE':
-          if (msg.data.status === 'PROGRESSO') {
+          if (msg.data?.status === 'PROGRESSO') {
             const stats = msg.data.stats;
             if (stats && stats.total > 0) {
               const calc = Math.round((stats.analyzed / stats.total) * 100);
               setScanProgress(calc);
             }
           }
-          if (msg.data.symbol) setCurrentScanSymbol(msg.data.symbol);
-          
+          if (msg.data?.symbol) setCurrentScanSymbol(msg.data.symbol);
           setScanLogs(prev => [
-            ...prev, 
-            { 
+            ...prev,
+            {
               id: Math.random().toString(36).substring(7),
-              type: msg.data.status || 'INFO',
-              message: msg.data.detail,
+              type: msg.data?.status || 'INFO',
+              message: msg.data?.detail || '',
               timestamp: new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-              stats: msg.data.stats
+              stats: msg.data?.stats
             }
-          ].slice(-50)); // Mantém as últimas 50 logs
+          ].slice(-50));
           break;
 
         case 'SCAN_RESULT':
-          setScanResults(prev => prev ? [...prev, msg.data] : [msg.data]);
+          if (msg.data) {
+            setScanResults(prev => prev ? [...prev, msg.data] : [msg.data]);
+          }
           break;
 
         case 'SCAN_COMPLETE':
           setIsScanning(false);
           setScanProgress(100);
-          toast.success(msg.data.detail || "Varredura concluída com sucesso.");
-          break;
-          
-        case 'CONNECTED':
-          console.log("🔌 Hub WebSocket Conectado com Sucesso.");
+          toast.success(msg.data?.detail || "Varredura concluída com sucesso.");
           break;
       }
     }
   });
 
+  // ===== VARREDURA AUTOMÁTICA =====
   const handleScan = useCallback(async () => {
-    if (!isLive) return;
     setScanResults([]);
+    setScanLogs([]);
+    setScanProgress(0);
+    setCurrentScanSymbol(null);
     setIsScanModalOpen(true);
     setIsScanning(true);
-    sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
-    sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
+
+    // Tenta via WebSocket primeiro (tempo real)
+    if (isLive) {
+      sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
+      sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
+      return; // WebSocket cuida do progresso
+    }
+
+    // Fallback HTTP: chama /api/market/scan diretamente
+    setScanLogs([{
+      id: '1',
+      type: 'INFO',
+      message: 'WebSocket indisponível. Iniciando varredura via HTTP...',
+      timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+      stats: null
+    }]);
+
+    try {
+      setScanProgress(10);
+      const results = await fetchMarketScan();
+      setScanProgress(100);
+      if (results && results.length > 0) {
+        setScanResults(results);
+        toast.success(`Varredura concluída: ${results.length} ativos encontrados.`);
+      } else {
+        toast.info("Varredura concluída. Nenhum ativo passou pelos filtros institucionais no momento.");
+      }
+    } catch (err: any) {
+      toast.error(`Falha na varredura: ${err.message || "Erro de conexão com o Hub"}`);
+    } finally {
+      setIsScanning(false);
+    }
   }, [isLive, marketType, scanMode, sendWS]);
 
   const handleCancelScan = useCallback(() => {
-    sendWS({ type: 'STOP_SCAN' });
+    if (isLive) sendWS({ type: 'STOP_SCAN' });
     setIsScanning(false);
     setIsScanModalOpen(false);
-  }, [sendWS]);
+  }, [isLive, sendWS]);
 
+  // ===== BUSCA MANUAL =====
   const handleSearch = useCallback(async () => {
     if (!searchQuery.trim()) return;
     setIsSearching(true);
+    // Abre o modal de animação enquanto carrega
+    setIsManualAnalysisOpen(true);
+    setPendingManualResult(null);
     try {
       const found = await fetchAssetAnalysis(searchQuery, marketType);
-      if (found) { 
-        setPendingManualResult(found); 
-        setIsManualAnalysisOpen(true); 
+      if (found) {
+        setPendingManualResult(found);
+        // Resultado salvo — ManualAnalysisModal vai chamar onComplete() depois da animação
       } else {
-        toast.error(`Ativo "${searchQuery}" não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}.`);
+        setIsManualAnalysisOpen(false);
+        toast.error(`Ativo "${searchQuery.toUpperCase()}" não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}.`);
       }
     } catch (err: any) {
+      setIsManualAnalysisOpen(false);
       toast.error(`Falha na análise: ${err.message || "Erro de conexão com o Hub"}`);
     } finally {
       setIsSearching(false);
     }
   }, [searchQuery, marketType]);
+
+  // Quando animação de análise manual termina → mostra o resultado real
+  const handleManualAnalysisComplete = useCallback(() => {
+    setIsManualAnalysisOpen(false);
+    if (pendingManualResult) {
+      setSelectedAsset(pendingManualResult);
+      setPendingManualResult(null);
+    }
+  }, [pendingManualResult]);
 
   if (selectedAsset) {
     return (
@@ -159,8 +204,10 @@ const Index = () => {
                  <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">HUB ONLINE</span>
                  <div className="w-1 h-1 rounded-full bg-[#8B9CAD]/30" />
                  <div className="flex items-center gap-1.5">
-                    <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                    <span className="text-[10px] font-black text-primary uppercase tracking-widest">IA ATIVA</span>
+                    <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
+                    <span className={`text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
+                      {isLive ? 'IA ATIVA' : 'MODO HTTP'}
+                    </span>
                  </div>
               </div>
             </div>
@@ -251,18 +298,46 @@ const Index = () => {
                         <button onClick={() => setMarketType('futures')} className={`flex-1 py-3 text-[11px] font-black rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ FUTUROS</button>
                       </div>
                       <div className="flex gap-4">
-                        <Input placeholder={t("search_placeholder")} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSearch()} className="bg-white/5 border-white/10 h-14 rounded-2xl text-[14px] font-medium placeholder:opacity-30" />
-                        <Button onClick={handleSearch} disabled={isSearching || !searchQuery.trim()} className="bg-primary hover:bg-primary/90 text-black w-14 h-14 rounded-2xl shrink-0"><LucideIcons.Search size={24} /></Button>
+                        <Input 
+                          placeholder={t("search_placeholder")} 
+                          value={searchQuery} 
+                          onChange={(e) => setSearchQuery(e.target.value)} 
+                          onKeyDown={(e) => e.key === "Enter" && !isSearching && handleSearch()} 
+                          className="bg-white/5 border-white/10 h-14 rounded-2xl text-[14px] font-medium placeholder:opacity-30" 
+                        />
+                        <Button 
+                          onClick={handleSearch} 
+                          disabled={isSearching || !searchQuery.trim()} 
+                          className="bg-primary hover:bg-primary/90 text-black w-14 h-14 rounded-2xl shrink-0"
+                        >
+                          {isSearching ? <LucideIcons.Loader2 size={20} className="animate-spin" /> : <LucideIcons.Search size={24} />}
+                        </Button>
                       </div>
                    </div>
                 </div>
 
-                {scanResults && (
-                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-                      {scanResults.map((asset) => (
-                        <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
-                      ))}
+                {scanResults && scanResults.length > 0 && (
+                   <div className="space-y-4">
+                     <h3 className="text-[12px] font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
+                       <LucideIcons.Zap size={14} className="text-primary" />
+                       {scanResults.length} Sinais Alpha Encontrados
+                     </h3>
+                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+                        {scanResults.map((asset) => (
+                          <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
+                        ))}
+                     </div>
                    </div>
+                )}
+
+                {scanResults && scanResults.length === 0 && !isScanning && (
+                  <div className="glass-premium p-10 text-center space-y-3">
+                    <LucideIcons.BarChart3 size={36} className="text-amber-400 mx-auto" />
+                    <h4 className="text-sm font-bold text-amber-400">Mercado em Calmaria</h4>
+                    <p className="text-[11px] text-white/30 max-w-md mx-auto leading-relaxed">
+                      Os filtros institucionais não identificaram nenhum ativo com confluência suficiente. Tente o modo Agressivo ou aguarde maior volatilidade.
+                    </p>
+                  </div>
                 )}
              </div>
           </TabsContent>
@@ -295,7 +370,7 @@ const Index = () => {
       
       <ScanProgressModal 
         isOpen={isScanModalOpen}
-        onClose={() => setIsScanModalOpen(false)}
+        onClose={() => { setIsScanModalOpen(false); }}
         logs={scanLogs}
         progress={scanProgress}
         currentSymbol={currentScanSymbol}
@@ -303,10 +378,11 @@ const Index = () => {
         onCancel={handleCancelScan}
       />
 
+      {/* Modal de animação da análise manual */}
       <ManualAnalysisModal 
         isOpen={isManualAnalysisOpen}
         symbol={searchQuery}
-        onComplete={() => setIsManualAnalysisOpen(false)}
+        onComplete={handleManualAnalysisComplete}
       />
     </div>
   );

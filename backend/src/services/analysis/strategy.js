@@ -240,16 +240,16 @@ export function calculateInstitutionalScore(data) {
     avgVolume:     avgVol
   });
 
-  // ── GATEKEEPER — bloqueia antes de gerar sinal
-  if (probability === null) return null;
-  if (probability < 70)     return null;
-  if (finalScore < 8.0)     return null;
-  if (manipulation && manipulation.detected && manipulation.strength === "high") return null;
+  // ── GATEKEEPER — agora não bloqueia o retorno, apenas indica rejeição para o sinal principal
+  const gatekeeperRejected = (probability === null || probability < 70 || finalScore < 8.0);
+  
+  if (probability === null) return null; // Ainda exige dados mínimos para a estrutura
 
   let classification = "Ignorar";
   if (finalScore >= 9)   classification = "Premium";
   else if (finalScore >= 8.5) classification = "Operável";
   else if (finalScore >= 8.0) classification = "Aguardar";
+  else classification = "Fraco";
 
   return {
     score: finalScore,
@@ -257,6 +257,7 @@ export function calculateInstitutionalScore(data) {
     mode,
     probability,
     movement,
+    gatekeeperRejected,
     breakdown: [
       { name: "Tendência",   pts: scores.tendency,    max: 2 },
       { name: "Momento",     pts: scores.momentum,    max: 2 },

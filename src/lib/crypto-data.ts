@@ -153,6 +153,7 @@ export interface CryptoAsset {
   finalConclusion: string;
   stepByStep: string[];
   fallbackActive?: boolean;
+  gatekeeperRejected?: boolean;
   exchangeSource?: string; // e.g. "binance"
   normalizationNote?: string; // Informação sobre como o dado foi processado
   isUnconfirmedScalp?: boolean; // Label de verificação de tempo aberto / Scalping (⚡ Não Confirmado)
@@ -289,7 +290,8 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
   base.confidenceScore = typeof data.confidenceScore === 'number' ? data.confidenceScore : parseInt(data.confidenceScore || 0);
 
   // Detecção de estrutura LEGACY (v1) -> Mapeamento para v2 Flat
-  if (data.identification || data.setup || data.signal_v1) {
+  // O campo 'setup' agora existe em ambas, então usamos identification ou signal_v1 como sinalizadores de legado
+  if (data.identification || data.signal_v1) {
     const id = data.identification || {};
     const sig = data.signal || {};
     const setup = data.setup || {};
@@ -332,14 +334,16 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
     }
   }
 
-  // Garantir que objetos aninhados nunca sejam undefined
-  if (!base.marketScenario) base.marketScenario = DEFAULT_ASSET.marketScenario;
-  if (!base.marketStructure) base.marketStructure = DEFAULT_ASSET.marketStructure;
-  if (!base.entryConditions) base.entryConditions = DEFAULT_ASSET.entryConditions;
-  if (!base.decisionFilter) base.decisionFilter = DEFAULT_ASSET.decisionFilter;
-  if (!base.manipulationDetection) base.manipulationDetection = DEFAULT_ASSET.manipulationDetection;
-  if (!base.preMovimento) base.preMovimento = DEFAULT_ASSET.preMovimento;
-  if (!base.confirmedMovement) base.confirmedMovement = DEFAULT_ASSET.confirmedMovement;
+  // Garantir que objetos aninhados nunca sejam undefined e mantenham dados se existirem
+  base.marketScenario = { ...DEFAULT_ASSET.marketScenario, ...(data.marketScenario || {}) };
+  base.marketStructure = { ...DEFAULT_ASSET.marketStructure, ...(data.marketStructure || {}) };
+  base.entryConditions = { ...DEFAULT_ASSET.entryConditions, ...(data.entryConditions || {}) };
+  base.decisionFilter = { ...DEFAULT_ASSET.decisionFilter, ...(data.decisionFilter || {}) };
+  base.manipulationDetection = { ...DEFAULT_ASSET.manipulationDetection, ...(data.manipulationDetection || {}) };
+  base.preMovimento = { ...DEFAULT_ASSET.preMovimento, ...(data.preMovimento || {}) };
+  base.confirmedMovement = { ...DEFAULT_ASSET.confirmedMovement, ...(data.confirmedMovement || {}) };
+  base.setup = { ...DEFAULT_ASSET.setup, ...(data.setup || {}) };
+  base.tradeStrategy = { ...DEFAULT_ASSET.tradeStrategy, ...(data.tradeStrategy || {}) };
 
   return base as CryptoAsset;
 }

@@ -112,5 +112,3 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
     </header>
   );
 };
-  );
-};

@@ -31,5 +31,11 @@ export const config = {
   email: {
     user: process.env.GMAIL_USER,
     pass: process.env.GMAIL_PASS
+  },
+  ico: {
+    cryptorankApiKey:  process.env.CRYPTORANK_API_KEY  || null,
+    foundicoPublicKey: process.env.FOUNDICO_PUBLIC_KEY || null,
+    foundicoPrivateKey:process.env.FOUNDICO_PRIVATE_KEY|| null,
+    apifyToken:        process.env.APIFY_TOKEN         || null,
   }
 };

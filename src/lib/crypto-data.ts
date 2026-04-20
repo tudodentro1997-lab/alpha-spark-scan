@@ -283,6 +283,11 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
   // Garantimos que todos os campos obrigatórios existam
   const base = { ...DEFAULT_ASSET, ...data };
 
+  // Preservar marketType explicitamente se vier no data
+  if (data.marketType) {
+    base.marketType = data.marketType;
+  }
+
   // Forçar conversões numéricas seguras
   base.price = typeof data.price === 'number' ? data.price : parseFloat(data.price || 0);
   base.change24h = typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0);

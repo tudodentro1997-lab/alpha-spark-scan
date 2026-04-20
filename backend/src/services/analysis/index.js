@@ -257,6 +257,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     ],
     timestamp: Date.now(),
     exchangeSource: `${exchange.toUpperCase()} - ${marketType.toUpperCase()}`,
+    marketType: marketType,
     isUnconfirmedScalp: false
   };
 }

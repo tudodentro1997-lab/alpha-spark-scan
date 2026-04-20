@@ -19,30 +19,58 @@ class ExchangeService {
       logger.info(`🌐 [ENGINE] Usando Proxy para conexões: ${proxyUrl.split('@')[1] || proxyUrl}`);
     }
 
-    // 1. Configuração da Binance
-    const binanceConfig = { ...commonConfig };
+    // 1. Configuração da Binance Spot
+    const binanceSpotConfig = { ...commonConfig };
     if (process.env.BINANCE_API_KEY) {
-      binanceConfig.apiKey = process.env.BINANCE_API_KEY;
-      binanceConfig.secret = process.env.BINANCE_API_SECRET;
+      binanceSpotConfig.apiKey = process.env.BINANCE_API_KEY;
+      binanceSpotConfig.secret = process.env.BINANCE_API_SECRET;
     }
-    this.binance = new ccxt.binance(binanceConfig);
+    this.binanceSpot = new ccxt.binance(binanceSpotConfig);
 
-    // 2. Configuração da ByBit
-    const bybitConfig = { ...commonConfig };
+    // 2. Configuração da Binance Futures
+    const binanceFuturesConfig = { 
+      ...commonConfig, 
+      options: { defaultType: 'future' } 
+    };
+    if (process.env.BINANCE_API_KEY) {
+      binanceFuturesConfig.apiKey = process.env.BINANCE_API_KEY;
+      binanceFuturesConfig.secret = process.env.BINANCE_API_SECRET;
+    }
+    this.binanceFutures = new ccxt.binance(binanceFuturesConfig);
+
+    // 3. Configuração da ByBit Spot
+    const bybitSpotConfig = { ...commonConfig };
     if (process.env.BYBIT_API_KEY) {
-      bybitConfig.apiKey = process.env.BYBIT_API_KEY;
-      bybitConfig.secret = process.env.BYBIT_API_SECRET;
+      bybitSpotConfig.apiKey = process.env.BYBIT_API_KEY;
+      bybitSpotConfig.secret = process.env.BYBIT_API_SECRET;
     }
-    this.bybit = new ccxt.bybit(bybitConfig);
+    this.bybitSpot = new ccxt.bybit(bybitSpotConfig);
 
-    // Alias legado
-    this.exchange = this.binance; 
+    // 4. Configuração da ByBit Futures
+    const bybitFuturesConfig = { 
+      ...commonConfig, 
+      options: { defaultType: 'swap' } // Bybit utiliza 'swap' ou 'future' dependendo do contrato
+    };
+    if (process.env.BYBIT_API_KEY) {
+      bybitFuturesConfig.apiKey = process.env.BYBIT_API_KEY;
+      bybitFuturesConfig.secret = process.env.BYBIT_API_SECRET;
+    }
+    this.bybitFutures = new ccxt.bybit(bybitFuturesConfig);
+
+    // Alias legado (apontando para spot por padrão)
+    this.binance = this.binanceSpot;
+    this.bybit = this.bybitSpot;
+    this.exchange = this.binanceSpot; 
     this.marketsLoaded = false;
   }
 
-  // Seletor de motor
-  getClient(exchangeName = "binance") {
-    return exchangeName === "bybit" ? this.bybit : this.binance;
+  // Seletor de motor aprimorado
+  getClient(exchangeName = "binance", marketType = 'spot') {
+    const name = exchangeName.toLowerCase();
+    if (name === "bybit") {
+      return marketType === 'futures' ? this.bybitFutures : this.bybitSpot;
+    }
+    return marketType === 'futures' ? this.binanceFutures : this.binanceSpot;
   }
 
   /**
@@ -52,25 +80,30 @@ class ExchangeService {
   async initExchange() {
     if (this.marketsLoaded) return;
     
-    logger.info('🔄 [ENGINE] Iniciando conexão com as exchanges...');
+    logger.info('🔄 [ENGINE] Iniciando conexão com as exchanges (Spot & Futures)...');
     
     // Tentar carregar cada mercado individualmente para evitar falhas em cascata
     const results = await Promise.allSettled([
-      this.binance.loadMarkets(),
-      this.bybit.loadMarkets()
+      this.binanceSpot.loadMarkets(),
+      this.binanceFutures.loadMarkets(),
+      this.bybitSpot.loadMarkets(),
+      this.bybitFutures.loadMarkets()
     ]);
 
-    const binanceOk = results[0].status === 'fulfilled';
-    const bybitOk = results[1].status === 'fulfilled';
+    const bSpotOk = results[0].status === 'fulfilled';
+    const bFutOk = results[1].status === 'fulfilled';
+    const bySpotOk = results[2].status === 'fulfilled';
+    const byFutOk = results[3].status === 'fulfilled';
 
-    if (binanceOk) logger.info('✅ [ENGINE] Binance: Conexão Estabelecida.');
-    else logger.warn(`⚠️ [ENGINE] Binance: Falha na conexão (${results[0].reason?.message || 'Erro desconhecido'})`);
+    if (bSpotOk) logger.info('✅ [ENGINE] Binance Spot: OK.');
+    if (bFutOk) logger.info('✅ [ENGINE] Binance Futures: OK.');
+    if (bySpotOk) logger.info('✅ [ENGINE] ByBit Spot: OK.');
+    if (byFutOk) logger.info('✅ [ENGINE] ByBit Futures: OK.');
 
-    if (bybitOk) logger.info('✅ [ENGINE] ByBit: Conexão Estabelecida.');
-    else logger.warn(`⚠️ [ENGINE] ByBit: Falha na conexão (${results[1].reason?.message || 'IP Bloqueado / 403'})`);
+    if (!bSpotOk && !bFutOk && !bySpotOk && !byFutOk) {
+      logger.error('❌ [ENGINE] Nenhuma conexão de exchange foi estabelecida!');
+    }
 
-    // Consideramos carregado se pelo menos uma funcionar, ou se tentamos ambas.
-    // Marcar como carregado evita loops infinitos de retry em caso de bloqueio geográfico.
     this.marketsLoaded = true;
   }
 
@@ -117,9 +150,9 @@ class ExchangeService {
     if (!symbol) throw new Error("Símbolo inválido");
   }
 
-  async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance") {
+  async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance", marketType = 'spot') {
     try {
-      const client = this.getClient(exchangeName);
+      const client = this.getClient(exchangeName, marketType);
       const candles = await client.fetchOHLCV(symbol, timeframe, undefined, limit);
       return candles.map(c => ({
         openTime: c[0],
@@ -135,9 +168,9 @@ class ExchangeService {
     }
   }
 
-  async fetchFundingRate(symbol, exchangeName = "binance") {
+  async fetchFundingRate(symbol, exchangeName = "binance", marketType = 'futures') {
     try {
-      const client = this.getClient(exchangeName);
+      const client = this.getClient(exchangeName, marketType);
       if (client.has['fetchFundingRate']) {
         return await client.fetchFundingRate(symbol);
       }

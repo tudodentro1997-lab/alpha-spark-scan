@@ -21,9 +21,11 @@ export const getPrice = async (req, res) => {
     // Tenta Binance, depois Bybit
     let ticker;
     try {
-      ticker = await exchange.exchange.fetchTicker(normalized);
+      const client = exchange.getClient('binance', market);
+      ticker = await client.fetchTicker(normalized);
     } catch (e) {
-      ticker = await exchange.bybit.fetchTicker(normalized);
+      const client = exchange.getClient('bybit', market);
+      ticker = await client.fetchTicker(normalized);
     }
 
     sendSuccess(res, {
@@ -56,14 +58,15 @@ export const getCandles = async (req, res) => {
     let candles = [];
     
     try {
-      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'binance');
+      const client = exchange.getClient('binance', market);
+      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'binance', market);
       if (!candles || candles.length === 0) {
         logger.warn(`⚠️ [CANDLES] Binance retornou vazio para ${normalizedSymbol}`);
         throw new Error("No data on binance");
       }
     } catch (err) {
       logger.info(`🔄 [CANDLES] Tentando Bybit para ${normalizedSymbol}...`);
-      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'bybit');
+      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'bybit', market);
       activeExchange = 'bybit';
     }
 
@@ -103,11 +106,11 @@ export const getAnalyze = async (req, res) => {
     let ticker;
     
     try {
-      const client = exchange.getClient('binance');
+      const client = exchange.getClient('binance', marketType);
       ticker = await client.fetchTicker(symbol);
     } catch (errBinance) {
       try {
-        const client = exchange.getClient('bybit');
+        const client = exchange.getClient('bybit', marketType);
         ticker = await client.fetchTicker(symbol);
         activeExchange = 'bybit';
         logger.info(`💡 [ENGINE] ${symbol} não encontrado na Binance. Encontrado na Bybit!`);
@@ -123,16 +126,16 @@ export const getAnalyze = async (req, res) => {
     const client = exchange.getClient(activeExchange);
 
     const [k5m, k15m, k1h, k4h, k1d] = await Promise.all([
-      exchange.fetchOHLCV(symbol, '5m', 50, activeExchange),
-      exchange.fetchOHLCV(symbol, '15m', 50, activeExchange),
-      exchange.fetchOHLCV(symbol, '1h', 100, activeExchange),
-      exchange.fetchOHLCV(symbol, '4h', 100, activeExchange),
-      exchange.fetchOHLCV(symbol, '1d', 200, activeExchange)
+      exchange.fetchOHLCV(symbol, '5m', 50, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '15m', 50, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '1h', 100, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '4h', 100, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '1d', 200, activeExchange, marketType)
     ]);
 
     let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
     try {
-      const funding = await exchange.fetchFundingRate(symbol, activeExchange);
+      const funding = await exchange.fetchFundingRate(symbol, activeExchange, marketType);
       if (funding) derivatives.fundingRate = funding.fundingRate;
     } catch (err) {}
 
@@ -341,11 +344,11 @@ export const getExchangeInfo = async (req, res) => {
     let marketsData;
     
     try {
-      const client = exchange.getClient('binance');
+      const client = exchange.getClient('binance', market);
       marketsData = client.markets;
       if (!marketsData || Object.keys(marketsData).length === 0) throw new Error("No markets");
     } catch (err) {
-      const client = exchange.getClient('bybit');
+      const client = exchange.getClient('bybit', market);
       marketsData = client.markets;
       activeExchange = 'bybit';
     }

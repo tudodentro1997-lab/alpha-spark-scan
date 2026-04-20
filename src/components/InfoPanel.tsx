@@ -1,4 +1,5 @@
 import React from 'react';
+import { cn } from '../lib/utils';
 import { TradeSignal } from '../engines/SignalEngine';
 import { IndicatorData } from '../engines/IndicatorsEngine';
 import { TrendStatus } from '../engines/MultiTimeframeEngine';
@@ -46,6 +47,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   openInterestStatus,
   currentClose,
   symbol,
+  isMobile,
 }) => {
   if (!indicators) return null;
 
@@ -78,7 +80,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   return (
     <div className={cn(
       "bg-[#0B0F14] border border-gray-800 text-gray-200 p-6 flex flex-col gap-6 overflow-y-auto scrollbar-hide shadow-2xl relative transition-all",
-      props.isMobile ? "w-full h-full rounded-none" : "w-[360px] h-full rounded-2xl"
+      isMobile ? "w-full h-full rounded-none" : "w-[360px] h-full rounded-2xl"
     )}>
       
       {/* GLOW EFFECT FOR ELITE */}

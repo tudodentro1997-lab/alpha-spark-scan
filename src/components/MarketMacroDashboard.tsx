@@ -6,7 +6,7 @@ import { SmartSummary } from "./SmartSummary";
 import { MarketScoreGaugeCard, MarketScoreCompositionCard } from "./MarketScore";
 import { MacroTrendCard } from "./MacroTrendCard";
 import { GainerLoserList } from "./GainerLoserList";
-import { Briefcase, BarChart4, PlayCircle } from "lucide-react";
+import { Briefcase, BarChart4, PlayCircle, X, TrendingUp, ShieldCheck, Target, AlertTriangle } from "lucide-react";
 import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 
@@ -16,6 +16,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
     const [data, setData] = useState<MarketOverview | null>(null);
     const [loading, setLoading] = useState(true);
     const [lastUpdate, setLastUpdate] = useState<string>("15:42:31");
+    const [showAnalysis, setShowAnalysis] = useState(false);
 
     const loadData = async () => {
       try {
@@ -101,19 +102,115 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
            <div className="lg:col-span-3">
               <SmartSummary sentiment={sentimentAdapter} />
            </div>
-           <div className="glass-premium p-6 flex flex-col justify-center h-full group hover:border-primary/40 transition-all">
-               <div className="flex items-center gap-3 mb-4">
-                  <LucideIcons.Lightbulb size={18} className="text-[#F1C40F]" />
-                  <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-widest">PRÓXIMA AÇÃO RECOMENDADA</p>
+            <div className="glass-premium p-6 flex flex-col justify-center h-full group hover:border-primary/40 transition-all">
+                <div className="flex items-center gap-3 mb-4">
+                   <LucideIcons.Lightbulb size={18} className="text-[#F1C40F]" />
+                   <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-widest">PRÓXIMA AÇÃO RECOMENDADA</p>
+                </div>
+                <p className="text-[13px] text-white/90 font-bold leading-relaxed mb-6">
+                   Acompanhe ruptura da resistência em $78,200 para confirmação de continuação do movimento.
+                </p>
+                <button
+                  onClick={() => setShowAnalysis(true)}
+                  className="w-full py-4 bg-primary text-black font-black text-[11px] rounded-xl flex items-center justify-center gap-3 hover:opacity-90 active:scale-[0.98] transition-all uppercase tracking-widest shadow-[0_0_20px_rgba(0,255,156,0.15)]"
+                >
+                   VER ANÁLISE <LucideIcons.ArrowRight size={16} />
+                </button>
+            </div>
+
+         {/* ---- MODAL: ANÁLISE DE RESISTÊNCIA ---- */}
+         {showAnalysis && (
+           <div
+             className="fixed inset-0 z-50 flex items-center justify-center p-4"
+             style={{ background: 'rgba(0,0,0,0.80)', backdropFilter: 'blur(10px)' }}
+             onClick={() => setShowAnalysis(false)}
+           >
+             <div
+               className="w-full max-w-lg bg-[#0B0F14] border border-white/10 rounded-2xl shadow-2xl overflow-hidden"
+               onClick={e => e.stopPropagation()}
+             >
+               {/* Header */}
+               <div className="flex items-center justify-between p-5 border-b border-white/5">
+                 <div className="flex items-center gap-3">
+                   <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
+                     <TrendingUp size={16} className="text-primary" />
+                   </div>
+                   <div>
+                     <h2 className="text-sm font-black text-white uppercase tracking-widest">Análise de Resistência</h2>
+                     <p className="text-[10px] text-gray-500 font-medium mt-0.5">BTC/USDT — Gerado às {lastUpdate}</p>
+                   </div>
+                 </div>
+                 <button
+                   onClick={() => setShowAnalysis(false)}
+                   className="text-gray-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/5"
+                 >
+                   <X size={18} />
+                 </button>
                </div>
-               <p className="text-[13px] text-white/90 font-bold leading-relaxed mb-6">
-                  Acompanhe ruptura da resistência em $78,200 para confirmação de continuação do movimento.
-               </p>
-               <button className="w-full py-4 bg-primary text-black font-black text-[11px] rounded-xl flex items-center justify-center gap-3 hover:opacity-90 transition-opacity uppercase tracking-widest shadow-[0_0_20px_rgba(0,255,156,0.15)]">
-                  VER ANÁLISE <LucideIcons.ArrowRight size={16} />
-               </button>
+
+               {/* Contexto */}
+               <div className="p-5 space-y-4">
+                 <div className="bg-[#F1C40F]/5 border border-[#F1C40F]/20 rounded-xl p-4">
+                   <div className="flex items-center gap-2 mb-2">
+                     <AlertTriangle size={13} className="text-[#F1C40F]" />
+                     <span className="text-[10px] font-black text-[#F1C40F] uppercase tracking-widest">Zona Crítica Identificada</span>
+                   </div>
+                   <p className="text-xs text-white/80 leading-relaxed">
+                     O BTC está testando a resistência de <span className="text-white font-black">$78,200</span>, nível que funcionou como teto em 3 ocasiões recentes. Uma ruptura com volume acima da média (1.5x) confirmaria continuação do movimento de alta.
+                   </p>
+                 </div>
+
+                 {/* Grid de níveis */}
+                 <div className="grid grid-cols-3 gap-3">
+                   <div className="bg-primary/5 border border-primary/20 rounded-xl p-3 text-center">
+                     <Target size={13} className="text-primary mx-auto mb-1" />
+                     <p className="text-[9px] text-gray-500 font-black uppercase tracking-wider">Entrada</p>
+                     <p className="text-sm font-black text-white font-mono">$78,350</p>
+                     <p className="text-[9px] text-primary mt-0.5">Confirmação</p>
+                   </div>
+                   <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-3 text-center">
+                     <ShieldCheck size={13} className="text-destructive mx-auto mb-1" />
+                     <p className="text-[9px] text-gray-500 font-black uppercase tracking-wider">Stop Loss</p>
+                     <p className="text-sm font-black text-white font-mono">$77,400</p>
+                     <p className="text-[9px] text-destructive mt-0.5">-1.1%</p>
+                   </div>
+                   <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-3 text-center">
+                     <TrendingUp size={13} className="text-emerald-400 mx-auto mb-1" />
+                     <p className="text-[9px] text-gray-500 font-black uppercase tracking-wider">Alvo</p>
+                     <p className="text-sm font-black text-white font-mono">$81,500</p>
+                     <p className="text-[9px] text-emerald-400 mt-0.5">+4.0%</p>
+                   </div>
+                 </div>
+
+                 {/* Condições */}
+                 <div className="bg-white/[0.03] border border-white/5 rounded-xl p-4 space-y-2">
+                   <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-3">Condições para Entrada</p>
+                   {[
+                     { ok: true,  text: "Fechamento acima de $78,200 no timeframe 1H" },
+                     { ok: true,  text: "Volume da vela de rompimento ≥ 1.5x a média" },
+                     { ok: false, text: "RSI abaixo de 72 (evitar sobrecomprado)" },
+                     { ok: true,  text: `Fear & Greed acima de 45 — atual: ${data?.fearGreed ?? '—'}` },
+                   ].map((c, i) => (
+                     <div key={i} className="flex items-center gap-2">
+                       <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-black flex-shrink-0 ${
+                         c.ok ? 'bg-primary/20 text-primary' : 'bg-destructive/20 text-destructive'
+                       }`}>
+                         {c.ok ? '✓' : '✗'}
+                       </div>
+                       <span className="text-[11px] text-gray-300">{c.text}</span>
+                     </div>
+                   ))}
+                 </div>
+
+                 {/* R:R */}
+                 <div className="flex items-center justify-between bg-white/[0.03] border border-white/5 rounded-xl px-4 py-3">
+                   <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Risco / Retorno</span>
+                   <span className="text-lg font-black text-primary">1 : 3.6</span>
+                 </div>
+               </div>
+             </div>
            </div>
-        </div>
+         )}
 
         {/* SECTION: MARKET ANALYSIS GRID */}
         <div className="space-y-6">

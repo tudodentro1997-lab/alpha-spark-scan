@@ -1,0 +1,105 @@
+// ============================================================
+// MÓDULO 9 — TELEGRAM ALERTS
+// src/infrastructure/messaging/telegram.ts
+// ============================================================
+// Formata e envia alertas ricos com todos os detalhes do sinal.
+// Inclui anti-spam: não reenvia o mesmo símbolo por 4 horas.
+// ============================================================
+
+import TelegramBot from "node-telegram-bot-api"
+import { ScanResult } from "../../domain/Asset"
+
+const bot = new TelegramBot(process.env.TELEGRAM_TOKEN!)
+const CHAT_ID = process.env.CHAT_ID!
+
+// ---- Anti-spam: cooldown por símbolo ----
+const recentAlerts = new Map<string, number>()
+const COOLDOWN_MS = 4 * 60 * 60 * 1000  // 4 horas
+
+function isOnCooldown(symbol: string): boolean {
+  const last = recentAlerts.get(symbol)
+  if (!last) return false
+  return Date.now() - last < COOLDOWN_MS
+}
+
+// ---- Formatador de mensagem ----
+
+function formatAlert(result: ScanResult): string {
+  const { asset, precursor, trigger, risk, confluenceScore, label, reasons, futures } = result
+
+  const emoji = label === "ELITE" ? "🚀" : "⚡"
+  const labelText = label === "ELITE" ? "ELITE — Alta probabilidade" : "PRÉ-MOVIMENTO"
+
+  const riskEmoji = risk.level === "LOW" ? "🟢" : risk.level === "MEDIUM" ? "🟡" : "🔴"
+
+  const lines = [
+    `${emoji} *${asset.symbol}* — ${labelText}`,
+    ``,
+    `💰 Preço: \`$${asset.price.toFixed(6)}\``,
+    `📊 Score: *${confluenceScore}/100*`,
+    `   ├ Precursores: ${precursor.total.toFixed(1)}/10`,
+    `   └ Gatilhos: ${trigger.total.toFixed(1)}/10`,
+    `${riskEmoji} Risco: ${risk.level}`,
+    ``
+  ]
+
+  if (futures) {
+    lines.push(`📈 *Futuros*`)
+    lines.push(`   ├ OI: $${(futures.openInterest / 1_000_000).toFixed(1)}M`)
+    lines.push(`   ├ Funding: ${(futures.fundingRate * 100).toFixed(4)}%`)
+    lines.push(`   └ L/S Ratio: ${futures.longShortRatio.toFixed(2)}`)
+    lines.push(``)
+  }
+
+  lines.push(`📋 *Sinais ativos*`)
+  reasons.forEach(r => lines.push(`   ${r}`))
+
+  lines.push(``)
+  lines.push(`⏱ ${new Date().toLocaleTimeString("pt-BR")} — Binance`)
+
+  return lines.join("\n")
+}
+
+// ---- Envio ----
+
+export async function sendAlert(result: ScanResult): Promise<void> {
+  const { symbol } = result.asset
+
+  if (isOnCooldown(symbol)) {
+    console.log(`[telegram] ${symbol} em cooldown, pulando.`)
+    return
+  }
+
+  const message = formatAlert(result)
+
+  try {
+    await bot.sendMessage(CHAT_ID, message, { parse_mode: "Markdown" })
+    recentAlerts.set(symbol, Date.now())
+    console.log(`[telegram] Alerta enviado: ${symbol} (score ${result.confluenceScore})`)
+  } catch (err) {
+    console.error(`[telegram] Erro ao enviar alerta:`, err)
+  }
+}
+
+// ---- Resumo de ciclo ----
+
+export async function sendScanSummary(results: ScanResult[], total: number): Promise<void> {
+  if (results.length === 0) return
+
+  const lines = [
+    `📡 *Scan concluído* — ${new Date().toLocaleTimeString("pt-BR")}`,
+    `${total} pares analisados | ${results.length} sinais encontrados`,
+    ``
+  ]
+
+  results.slice(0, 5).forEach((r, i) => {
+    const label = r.label === "ELITE" ? "🚀 ELITE" : "⚡ PRÉ"
+    lines.push(`${i + 1}. ${label} *${r.asset.symbol}* — ${r.confluenceScore}/100`)
+  })
+
+  try {
+    await bot.sendMessage(CHAT_ID, lines.join("\n"), { parse_mode: "Markdown" })
+  } catch (err) {
+    console.error(`[telegram] Erro ao enviar resumo:`, err)
+  }
+}

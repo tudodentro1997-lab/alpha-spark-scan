@@ -83,6 +83,7 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   const [showVolume, setShowVolume] = useState(true);
   const [showBB, setShowBB] = useState(false);
   const [showVWAP, setShowVWAP] = useState(false);
+  const [showLiquidations, setShowLiquidations] = useState(true);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
@@ -500,6 +501,25 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
     }
   }, [entryPrice, takeProfit, stopLoss]);
 
+  // ── Liquidation Markers ──────────────────────────────────────────────────
+  useEffect(() => {
+    if (!candleSeriesRef.current || !showLiquidations) {
+      if (candleSeriesRef.current) candleSeriesRef.current.setMarkers([]);
+      return;
+    }
+
+    const markers: SeriesMarker<Time>[] = chartData.liquidations.map(liq => ({
+      time: liq.time as Time,
+      position: liq.side === "SELL" ? "aboveBar" : "belowBar",
+      color: liq.side === "SELL" ? "#ef5350" : "#26a69a",
+      shape: liq.side === "SELL" ? "arrowDown" : "arrowUp",
+      text: liq.usdValue >= 100000 ? `LIQ $${(liq.usdValue / 1000).toFixed(0)}k` : "",
+      size: liq.usdValue >= 1000000 ? 2 : 1,
+    }));
+
+    candleSeriesRef.current.setMarkers(markers);
+  }, [chartData.liquidations, showLiquidations]);
+
   // ── Reset first-load flag on interval change (triggers full reload + fitContent) ──
   useEffect(() => {
     isFirstLoad.current = true;
@@ -655,6 +675,7 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
             { label: "RSI", value: showRSI, set: setShowRSI, tip: "Relative Strength Index" },
             { label: "MACD", value: showMACD, set: setShowMACD, tip: "Momentum & Trend" },
             { label: "Vol", value: showVolume, set: setShowVolume, tip: "Volume de Transações" },
+            { label: "Liq", value: showLiquidations, set: setShowLiquidations, tip: "Liquidações em Tempo Real" },
           ].map((p) => (
             <button
               key={p.label}

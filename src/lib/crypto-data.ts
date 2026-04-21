@@ -404,6 +404,10 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
   // ── Auto-Calculation for Missing Trade Values (Safeguard) ──
   const currentPrice = base.price || 1;
   const isLong = base.signal === "Long";
+
+  if (!base.entryPrice || base.entryPrice === 0) {
+    base.entryPrice = currentPrice;
+  }
   
   // Se SL ou TP estiverem zerados, calculamos baseados na volatilidade/potencial
   if (base.tradeStrategy.stopLoss === 0 || base.tradeStrategy.takeProfit === 0) {

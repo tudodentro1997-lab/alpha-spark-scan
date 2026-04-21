@@ -204,9 +204,9 @@ class ExchangeService {
   /**
    * Retorna TODAS as moedas USDT com volume e preço atual
    */
-  async fetchMarketOverview(exchangeName = "binance") {
+  async fetchMarketOverview(exchangeName = "binance", marketType = "spot") {
     try {
-      const client = this.getClient(exchangeName);
+      const client = this.getClient(exchangeName, marketType);
       const tickers = await client.fetchTickers();
       return Object.values(tickers)
         .filter(t => t.symbol.endsWith('/USDT'))

@@ -25,8 +25,8 @@ export async function runStreamingScan(options = {}) {
   await exchange.initExchange();
   
   // 1. Coleta Total e Deduplicação
-  const bncList = await exchange.fetchMarketOverview("binance");
-  const bbtList = await exchange.fetchMarketOverview("bybit");
+  const bncList = await exchange.fetchMarketOverview("binance", marketType);
+  const bbtList = await exchange.fetchMarketOverview("bybit", marketType);
   
   const masterList = [];
   const seen = new Set();
@@ -41,6 +41,9 @@ export async function runStreamingScan(options = {}) {
 
   const totalToScan = masterList.length;
   logger.info(`🌐 Repertório Expandido: ${totalToScan} moedas identificadas.`);
+  if (totalToScan === 0) {
+    logger.error("❌ [SCAN] Nenhuma moeda encontrada no Market Overview! Verifique a conexão com a Exchange.");
+  }
   
   webSocketService.broadcast('SCAN_UPDATE', { 
     status: 'PROGRESSO', 
@@ -83,8 +86,11 @@ export async function runStreamingScan(options = {}) {
         }
 
         if (!screen.pass) {
+          // logger.debug(`[SCAN] ${assetObj.base} reprovado no Stage 1: ${screen.reason}`);
           return;
         }
+
+        logger.info(`[SCAN] ${assetObj.base} PASSOU no Stage 1. Iniciando análise profunda...`);
 
         // --- ESTÁGIO 2: Análise Profunda Institutional ---
         webSocketService.sendScanUpdate('DADOS', `Análise profunda em ${assetObj.base}...`, assetObj.base);
@@ -125,7 +131,8 @@ export async function runStreamingScan(options = {}) {
         broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
         
       } catch (error) {
-        // Ignorar erros individuais para não travar a varredura global
+        logger.error(`❌ [SCAN] Erro crítico ao analisar ${assetObj.base}: ${error.message}`);
+        // console.error(error);
       }
     }));
     

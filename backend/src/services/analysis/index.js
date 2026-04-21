@@ -14,6 +14,7 @@ const formatCurrency = fp;
  * Professional Institutional Analysis Engine
  * Hierarchy: 1D+4H (Trend) -> 1H+15M (Signal) -> 5M (Entry)
  */
+
 export async function analyzeAsset(symbol, data, exchange = "binance", marketType = "spot", mode = "safe") {
   const { 
     ticker, 
@@ -332,8 +333,10 @@ export function stageOneQuickScan(ticker, klines1h, options = { mode: 'safe' }) 
   const ema200 = ema200Result.pop();
   const currentPrice = closes[closes.length - 1];
 
-  // Filtro de mercado lateral (Stage 1)
-  const isLateral = Math.abs(ema50 - ema200) / currentPrice < 0.002;
+  // Filtro de mercado lateral (Stage 1) - Relaxado de 0.002 para 0.001 ou desativado em modo agressivo
+  const lateralThreshold = options.mode === 'aggressive' ? 0.0005 : 0.0015;
+  const isLateral = Math.abs(ema50 - ema200) / currentPrice < lateralThreshold;
+  
   if (isLateral) {
     return { pass: false, reason: "Mercado Lateral (EMA Compression)" };
   }

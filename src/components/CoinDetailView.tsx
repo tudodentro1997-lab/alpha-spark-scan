@@ -17,9 +17,10 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 interface CoinDetailViewProps {
   asset: CryptoAsset;
   onBack: () => void;
+  onSimulate?: () => void;
 }
 
-export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
+export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProps) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision", "indicators", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
 
@@ -246,9 +247,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                   Voltar
                 </button>
                 <button 
-                  onClick={() => {
-                    alert(`Simulação de ${asset.signal === 'Long' ? 'Compra' : 'Venda'} aberta para ${asset.symbol} a $${asset.price.toFixed(2)}`);
-                  }}
+                  onClick={onSimulate}
                   className="w-full py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[10px] hover:shadow-[0_0_20px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
                   <Play size={14} fill="currentColor" />
@@ -835,7 +834,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         <div className="mt-10 pt-10 border-t border-white/5 flex items-center justify-between">
           <div className="flex items-center gap-4">
              <button 
-              onClick={() => alert(`Simulação aberta para ${asset.symbol}`)}
+              onClick={onSimulate}
               className="px-8 py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-xs hover:shadow-[0_0_30px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center gap-3"
              >
                <Play size={18} fill="currentColor" />

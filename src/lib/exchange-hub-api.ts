@@ -182,7 +182,11 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     // Sem token em desenvolvimento ou bypass local
     const token = user ? await user.getIdToken(true) : '';
     
-    const normalized = symbol.trim().toUpperCase().replace(' ', '');
+    let normalized = symbol.trim().toUpperCase().replace(' ', '').replace('/', '');
+    // Se não termina com USDT/USDC/BUSD/DAI, adiciona USDT como padrão
+    if (!normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD') && !normalized.endsWith('DAI')) {
+       normalized += 'USDT';
+    }
     const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}`;
     
     const response = await fetch(url, {

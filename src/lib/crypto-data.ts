@@ -334,6 +334,7 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
 
   // Forçar conversões numéricas seguras
   base.price = typeof data.price === 'number' ? data.price : parseFloat(data.price || 0);
+  base.entryPrice = typeof data.entryPrice === 'number' ? data.entryPrice : parseFloat(data.entryPrice || 0);
   base.change24h = typeof data.change24h === 'number' ? data.change24h : parseFloat(data.change24h || 0);
   base.potentialMove = typeof data.potentialMove === 'number' ? data.potentialMove : parseFloat(data.potentialMove || 0);
   base.confidenceScore = typeof data.confidenceScore === 'number' ? data.confidenceScore : parseInt(data.confidenceScore || 0);
@@ -392,7 +393,13 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
   base.preMovimento = { ...DEFAULT_ASSET.preMovimento, ...(data.preMovimento || {}) };
   base.confirmedMovement = { ...DEFAULT_ASSET.confirmedMovement, ...(data.confirmedMovement || {}) };
   base.setup = { ...DEFAULT_ASSET.setup, ...(data.setup || {}) };
-  base.tradeStrategy = { ...DEFAULT_ASSET.tradeStrategy, ...(data.tradeStrategy || {}) };
+  const ts = data.tradeStrategy || {};
+  base.tradeStrategy = { 
+    ...DEFAULT_ASSET.tradeStrategy, 
+    ...ts,
+    stopLoss: typeof ts.stopLoss === 'number' ? ts.stopLoss : parseFloat(ts.stopLoss || 0),
+    takeProfit: typeof ts.takeProfit === 'number' ? ts.takeProfit : parseFloat(ts.takeProfit || 0),
+  };
 
   return base as CryptoAsset;
 }

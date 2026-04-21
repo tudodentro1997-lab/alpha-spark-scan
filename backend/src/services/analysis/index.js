@@ -246,10 +246,10 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       h1: scoreData?.gatekeeperRejected ? "Aguardar" : signalDirection
     },
     entryPrice: trade?.entry || currentPrice,
-    takeProfit1: trade?.tp1 || (currentPrice * 1.02),
-    takeProfit2: trade?.tp2 || (currentPrice * 1.05),
-    takeProfit3: trade?.tp2 ? trade.tp2 * 1.02 : (currentPrice * 1.07),
-    stopLoss: trade?.stopLoss || (currentPrice * 0.98),
+    takeProfit1: trade?.tp1 || (signalDirection === "Long" ? currentPrice * 1.03 : currentPrice * 0.97),
+    takeProfit2: trade?.tp2 || (signalDirection === "Long" ? currentPrice * 1.06 : currentPrice * 0.94),
+    takeProfit3: trade?.tp2 ? trade.tp2 * 1.02 : (signalDirection === "Long" ? currentPrice * 1.10 : currentPrice * 0.90),
+    stopLoss: trade?.stopLoss || (signalDirection === "Long" ? currentPrice * 0.97 : currentPrice * 1.03),
     marketScenario: {
       trend: trend1d === "BULL" ? "Alta" : (trend1d === "BEAR" ? "Baixa" : "Lateral"),
       situation: scoreData?.score >= 8.5 ? "Impulso Confirmado" : "Consolidação/Aguardar",
@@ -273,12 +273,12 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     },
     tradeStrategy: {
       entry: trade?.entry ? trade.entry.toString() : currentPrice.toString(),
-      stopLoss: trade?.stopLoss || 0,
-      stopLossReason: "Mínima do candle anterior + ATR",
-      takeProfit: trade?.tp1 || 0,
-      takeProfitReason: "Resistência imediata / POC",
+      stopLoss: trade?.stopLoss || (signalDirection === "Long" ? currentPrice * 0.97 : currentPrice * 1.03),
+      stopLossReason: "Mínima do candle anterior + ATR (Projeção)",
+      takeProfit: trade?.tp1 || (signalDirection === "Long" ? currentPrice * 1.03 : currentPrice * 0.97),
+      takeProfitReason: "Resistência imediata / POC (Projeção)",
       riskLevel: trade?.riskLevel || (scoreData?.score < 6 ? "Alto" : "Médio"),
-      riskReward: trade?.rrr ? `1:${trade.rrr}` : "N/A"
+      riskReward: trade?.rrr ? `1:${trade.rrr}` : "1:2 (Est.)"
     },
     traps: [],
     decisionFilter: {

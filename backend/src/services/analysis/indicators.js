@@ -254,6 +254,8 @@ export function calcBollingerBands(closes, period = 20, returnArrays = false) {
   const nearMiddleThreshold = mean * 0.001;
   const isNearMiddle = Math.abs(current - mean) <= nearMiddleThreshold;
 
+  const std = (upper - mean) / 2;
+
   let position = "Banda média";
   if (current > upper) position = "Acima da banda superior";
   else if (current > mean + std) position = "Banda média → superior";

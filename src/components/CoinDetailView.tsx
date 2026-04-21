@@ -236,13 +236,24 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                 )}
               </Accordion>
 
-              <button 
-                onClick={onBack}
-                className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white/40 text-[10px] font-black uppercase tracking-widest"
-              >
-                Voltar para Lista
-              </button>
-            </div>
+              <div className="grid grid-cols-2 gap-3 mb-6">
+                <button 
+                  onClick={onBack}
+                  className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-black uppercase tracking-widest text-[10px] hover:bg-white/10 transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <LucideIcons.ArrowLeft size={14} />
+                  Voltar
+                </button>
+                <button 
+                  onClick={() => {
+                    alert(`Simulação de ${asset.signal === 'Long' ? 'Compra' : 'Venda'} aberta para ${asset.symbol} a $${asset.price.toFixed(2)}`);
+                  }}
+                  className="w-full py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[10px] hover:shadow-[0_0_20px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <LucideIcons.Play size={14} fill="currentColor" />
+                  Simular Trade
+                </button>
+              </div>
           </div>
         )}
       </div>
@@ -818,11 +829,30 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
           <strong className="block mb-1 text-foreground/70">Aviso de Isenção de Responsabilidade (Disclaimer):</strong>
           As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra/venda. O mercado de criptomoedas é altamente volátil e envolve riscos significativos de perda de capital. Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Alpha Spark Scan não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.
         </p>
+        {/* Ações de Rodapé */}
+        <div className="mt-10 pt-10 border-t border-white/5 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+             <button 
+              onClick={() => alert(`Simulação aberta para ${asset.symbol}`)}
+              className="px-8 py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-xs hover:shadow-[0_0_30px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center gap-3"
+             >
+               <Play size={18} fill="currentColor" />
+               Simular Operação Institucional
+             </button>
+             <button className="px-8 py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-black uppercase tracking-widest text-xs hover:bg-white/10 transition-all active:scale-95">
+               Adicionar Alerta
+             </button>
+          </div>
+          
+          <div className="text-right">
+            <p className="text-[10px] text-white/40 uppercase font-black mb-1">ID da Análise</p>
+            <p className="text-xs text-white/60 font-mono">#{Math.random().toString(36).substring(7).toUpperCase()}</p>
+          </div>
+        </div>
       </div>
-
     </div>
   );
-}
+};
 
 function CollapsibleSection({ title, icon, isOpen, onToggle, children }: {
   title: string; icon: React.ReactNode; isOpen: boolean; onToggle: () => void; children: React.ReactNode;

@@ -1,5 +1,7 @@
 import { exchange } from '../services/exchange.js';
-import { analyzeAsset } from '../services/analysis/index.js';
+import { analyzeAsset, stageOneQuickScan } from '../services/analysis/index.js';
+import { getBacktestStats } from '../services/analysis/backtestService.js';
+import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
@@ -156,8 +158,12 @@ export const getAnalyze = async (req, res) => {
     };
 
     const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType);
+    
+    // Enrich with backtest and sentiment
+    analysis.backtestStats = getBacktestStats(symbol);
+    analysis.socialSentiment = getSocialSentiment(symbol);
 
-    sendSuccess(res, analysis);
+    res.json(analysis);
   } catch (error) {
     logger.error(`❌ [ENGINE] Erro ao analisar: ${error.message}`);
     const status = error.message.includes('não existe') || error.message.includes('Você quis dizer') ? 400 : 500;

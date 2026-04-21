@@ -94,6 +94,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             symbol={chartSymbol}
             market={asset.marketType}
             initialPrice={asset.price}
+            entryPrice={asset.entryPrice}
+            takeProfit={asset.tradeStrategy.takeProfit}
+            stopLoss={asset.tradeStrategy.stopLoss}
           />
           
           {isQuickTrade && (
@@ -693,6 +696,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           symbol={chartSymbol}
           market={asset.marketType}
           initialPrice={asset.price}
+          entryPrice={asset.entryPrice}
+          takeProfit={asset.tradeStrategy.takeProfit}
+          stopLoss={asset.tradeStrategy.stopLoss}
         />
       </div>
 
@@ -729,19 +735,28 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       <CollapsibleSection title="Indicadores Técnicos" icon={<Activity size={18} className="text-primary" />} isOpen={expandedSections.has("indicators")} onToggle={() => toggle("indicators")}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {asset.indicators.map((ind) => (
-            <div key={ind.name} className="p-3 rounded-lg bg-secondary/30">
+            <div key={ind.name} className="p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-colors border border-transparent hover:border-primary/20 group">
               <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-foreground">{ind.name}</span>
+                  <span className="text-sm font-black text-foreground uppercase tracking-tight">{ind.name}</span>
                   <Tooltip>
-                    <TooltipTrigger><Info size={13} className="text-muted-foreground" /></TooltipTrigger>
-                    <TooltipContent className="max-w-xs"><p className="text-xs">{ind.description}</p></TooltipContent>
+                    <TooltipTrigger><Info size={13} className="text-muted-foreground group-hover:text-primary transition-colors" /></TooltipTrigger>
+                    <TooltipContent className="max-w-xs p-3 bg-popover/95 backdrop-blur-md border-primary/20">
+                      <p className="text-[10px] font-black uppercase text-primary mb-1">{ind.name} - Detalhes</p>
+                      <p className="text-xs leading-relaxed">{ind.description}</p>
+                    </TooltipContent>
                   </Tooltip>
                 </div>
                 <SignalBadge signal={ind.signal} size="sm" />
               </div>
-              <p className="text-xs text-muted-foreground mb-1">{ind.value}</p>
-              <p className="text-xs text-primary/80 italic">{ind.interpretation}</p>
+              <div className="flex items-baseline gap-2 mb-1">
+                <p className="text-xs font-black number-mono text-white">{ind.value}</p>
+                <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-tighter">Valor Atual</span>
+              </div>
+              <div className="flex items-center gap-1.5 p-1.5 rounded bg-black/20 mt-1">
+                <div className={cn("w-1.5 h-1.5 rounded-full", ind.signal === "Long" ? "bg-success" : ind.signal === "Short" ? "bg-destructive" : "bg-warning")} />
+                <p className="text-[10px] font-black text-primary/80 italic uppercase tracking-wider">{ind.interpretation}</p>
+              </div>
             </div>
           ))}
         </div>

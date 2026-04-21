@@ -74,6 +74,8 @@ export function calculateInstitutionalScore(data) {
     structure,
     signalDirection,
     manipulation,   // resultado de detectManipulationEngine (pode ser null)
+    reversal,       // resultado de detectReversal (pode ser null)
+    multiTF,        // resultado de getMultiTFReversalConfluence (pode ser null)
     mode = "safe"
   } = data;
 
@@ -108,7 +110,9 @@ export function calculateInstitutionalScore(data) {
     derivatives: derivativesAvailable ? 2 : 0,
     structure:   2,
     obv:         1,   // peso menor — confirmação
-    bollinger:   1
+    bollinger:   1,
+    reversal:    mode === "aggressive" ? 3 : 1,
+    multiTF:     mode === "aggressive" ? 4 : 1
   };
 
   const maxPossible = Object.values(weights).reduce((a, b) => a + b, 0);
@@ -197,6 +201,39 @@ export function calculateInstitutionalScore(data) {
     scores.bollinger = Math.max(0, Math.min(weights.bollinger, scores.bollinger));
   }
 
+  // ── 8. REVERSAL (Max 1 ou 3) ← NOVO
+  if (reversal && reversal.score > 0) {
+    const revDir = reversal.direction === 'bullish_reversal' ? 'Long' : 'Short';
+    const alignWithSignal = revDir === signalDirection;
+    
+    if (alignWithSignal) {
+      scores.reversal = (reversal.score / 100) * weights.reversal;
+    } else if (reversal.score > 80 && mode === "aggressive") {
+      // No modo agressivo, se a reversão for muito forte, ela pode "puxar" o score mesmo desalinhada
+      // indicando que o fundo/topo está próximo
+      scores.reversal = (reversal.score / 100) * (weights.reversal * 0.5);
+    }
+  }
+
+  // ── 9. MULTI-TF CONFLUENCE (Max 1 ou 4) ← NOVO
+  if (multiTF && multiTF.score > 0) {
+    scores.multiTF = (multiTF.score / 100) * weights.multiTF;
+  }
+
+  // ── 10. SNIPER REVERSAL GATEKEEPER BYPASS ← NOVO
+  let reversalScore = 0;
+  let isPreReversal = false;
+  if (reversal && multiTF && mode === "aggressive") {
+    reversalScore = Math.round(
+      reversal.score * 0.8 + 
+      multiTF.score * 0.2
+    );
+
+    if (reversalScore >= 65 && reversal.activeCount >= 3) {
+      isPreReversal = true;
+    }
+  }
+
   // ── SCORE BRUTO
   const totalRaw = Object.values(scores).reduce((a, b) => a + b, 0);
   let finalScore = maxPossible > 0 ? (totalRaw / maxPossible) * 10 : 0;
@@ -241,7 +278,8 @@ export function calculateInstitutionalScore(data) {
   });
 
   // ── GATEKEEPER — agora não bloqueia o retorno, apenas indica rejeição para o sinal principal
-  const gatekeeperRejected = (probability === null || probability < 70 || finalScore < 8.0);
+  // REVERSAL BYPASS: Se for um sinal de reversão forte no modo agressivo, permitimos passar
+  const gatekeeperRejected = !isPreReversal && (probability === null || probability < 70 || finalScore < 8.0);
   
   if (probability === null) return null; // Ainda exige dados mínimos para a estrutura
 
@@ -249,15 +287,24 @@ export function calculateInstitutionalScore(data) {
   if (finalScore >= 9)   classification = "Premium";
   else if (finalScore >= 8.5) classification = "Operável";
   else if (finalScore >= 8.0) classification = "Aguardar";
+  else if (reversal && reversal.score > 70 && multiTF && multiTF.score > 60 && mode === "aggressive") classification = "Sniper Elite (Rev)";
+  else if (reversal && reversal.score > 70 && mode === "aggressive") classification = "Sniper (Rev)";
   else classification = "Fraco";
 
   return {
     score: finalScore,
     classification,
     mode,
-    probability,
+    probability: isPreReversal ? Math.max(probability, reversalScore) : probability,
     movement,
     gatekeeperRejected,
+    isPreReversal,
+    reversalScore,
+    reversalDirection: reversal?.direction || 'neutral',
+    reversalReasons: [
+      ...(reversal ? Object.entries(reversal.exhaustion).filter(([, v]) => v > 0).map(([k]) => k) : []),
+      ...(multiTF ? multiTF.reasons : [])
+    ],
     breakdown: [
       { name: "Tendência",   pts: scores.tendency,    max: 2 },
       { name: "Momento",     pts: scores.momentum,    max: 2 },
@@ -266,6 +313,8 @@ export function calculateInstitutionalScore(data) {
       { name: "Estrutura",   pts: scores.structure,   max: 2 },
       { name: "OBV",         pts: scores.obv,         max: 1 },
       { name: "Bollinger",   pts: scores.bollinger,   max: 1 },
+      { name: "Reversão",    pts: scores.reversal || 0, max: weights.reversal },
+      { name: "Multi-TF",    pts: scores.multiTF || 0,  max: weights.multiTF },
     ]
   };
 }

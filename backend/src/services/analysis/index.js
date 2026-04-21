@@ -1,6 +1,8 @@
 import * as indicators from './indicators.js';
 import * as patterns from './patterns.js';
 import * as strategy from './strategy.js';
+import { detectReversal } from './reversalDetector.js';
+import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
 import logger from '../../utils/logger.js';
 import { fp } from '../../utils/formatter.js';
@@ -53,6 +55,25 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const ema21_1h = (indicators.calcEMA(closes1h, 21) || []).pop() || currentPrice;
   const ema50_1h = (indicators.calcEMA(closes1h, 50) || []).pop() || currentPrice;
   const ema200_1h = (indicators.calcEMA(closes1h, 200) || []).pop() || currentPrice;
+
+  // 2.1 Reversal Detection (Arrays for analysis)
+  const rsiArray = indicators.calcRSI(closes1h, 14, true);
+  const macdArrays = indicators.calcMACD(closes1h, true);
+  const stochRsiArray = indicators.calcStochRSI(closes1h);
+  const atrArray = indicators.calcATR(closed1h, 14, true);
+  const bbArrays = indicators.calcBollingerBands(closes1h, 20, true);
+  const obvValues = obvData?.values || [];
+
+  const reversal = detectReversal(closed5m, closed15m, closed1h, closed4h, {
+    rsi: rsiArray,
+    macdHistogram: macdArrays?.histogram,
+    stochRsi: stochRsiArray,
+    atr: atrArray,
+    bollingerBands: bbArrays,
+    obv: obvValues
+  });
+
+  const multiTF = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
 
   let signalDirection = "Aguardar";
   if (trend1d === "BULL" && trend4h === "BULL" && (rsi1h || 50) > 50 && (macdData?.histogram || 0) > 0) signalDirection = "Long";
@@ -118,6 +139,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       distToRes: Math.abs((resistances[0] || Infinity) - currentPrice)
     },
     signalDirection: manipData.detected ? manipData.signal : signalDirection,
+    reversal,
+    multiTF,
     mode
   });
 
@@ -145,9 +168,11 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     price: currentPrice,
     change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : (ticker.change24h || 0),
     potentialMove: trade?.potential || scoreData?.movement || 5.0,
-    signal: scoreData?.gatekeeperRejected ? "Aguardar" : (manipData.signal || "Aguardar"),
-    confidenceScore: scoreData ? Math.round(scoreData.score * 10) : 0,
-    signalReason: justification?.headline || "Aguardando confluência institucional.",
+    signal: scoreData?.isPreReversal ? "PRE_REVERSAL" : (scoreData?.gatekeeperRejected ? "Aguardar" : (manipData.signal || "Aguardar")),
+    confidenceScore: scoreData?.isPreReversal ? scoreData.reversalScore : (scoreData ? Math.round(scoreData.score * 10) : 0),
+    signalReason: scoreData?.isPreReversal 
+      ? `POTENCIAL REVERSÃO: ${scoreData.reversalDirection === 'Long' ? 'Fundo' : 'Topo'} detectado.`
+      : (justification?.headline || "Aguardando confluência institucional."),
     signalJustification: {
       headline: justification?.headline || "Análise técnica em andamento.",
       probability: justification?.probability || scoreData?.probability || 50,
@@ -237,6 +262,12 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       intensidade: scoreData?.score >= 6 ? "MÉDIA" : "BAIXA", 
       status: "Aguardando rompimento institucional", 
       detalhes: [] 
+    },
+    reversalAnalysis: {
+      isPreReversal: scoreData?.isPreReversal || false,
+      reversalScore: scoreData?.reversalScore || 0,
+      direction: scoreData?.reversalDirection || 'neutral',
+      reasons: scoreData?.reversalReasons || []
     },
     confirmedMovement: { 
       ativo: scoreData?.score >= 7, 

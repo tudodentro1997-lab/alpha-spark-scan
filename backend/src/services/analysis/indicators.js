@@ -43,58 +43,99 @@ export function calcEMA(data, period) {
 }
 
 // ─────────────────────────────────────────────
-// RSI  — null se dados insuficientes
+// RSI  — retorna array completo ou último valor
 // ─────────────────────────────────────────────
-export function calcRSI(closes, period = 14) {
-  // Mínimo necessário: period + 1 para o cálculo inicial, mais alguns para o smoothing
-  if (!assertCloses(closes, period + 2)) return null;
+export function calcRSI(closes, period = 14, returnArray = false) {
+  if (!assertCloses(closes, period + 1)) return null;
 
-  let gains  = 0;
+  const rsiValues = [];
+  let gains = 0;
   let losses = 0;
 
+  // Primeiro cálculo (SMA)
   for (let i = 1; i <= period; i++) {
     const diff = closes[i] - closes[i - 1];
-    if (diff > 0) gains  += diff;
-    else          losses -= diff;
+    if (diff > 0) gains += diff;
+    else losses -= diff;
   }
 
-  let avgGain = gains  / period;
+  let avgGain = gains / period;
   let avgLoss = losses / period;
+
+  const getRSIValue = (g, l) => (l === 0 ? 100 : 100 - 100 / (1 + g / l));
+  
+  // Padding inicial com nulls
+  for (let i = 0; i < period; i++) rsiValues.push(null);
+  rsiValues.push(getRSIValue(avgGain, avgLoss));
 
   // Wilder's Smoothing (RMA)
   for (let i = period + 1; i < closes.length; i++) {
     const diff = closes[i] - closes[i - 1];
-    const gain = diff > 0 ?  diff : 0;
+    const gain = diff > 0 ? diff : 0;
     const loss = diff < 0 ? -diff : 0;
     avgGain = (avgGain * (period - 1) + gain) / period;
     avgLoss = (avgLoss * (period - 1) + loss) / period;
+    rsiValues.push(getRSIValue(avgGain, avgLoss));
   }
 
-  if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  return Number((100 - (100 / (1 + rs))).toFixed(2));
+  return returnArray ? rsiValues : rsiValues[rsiValues.length - 1];
 }
 
 // ─────────────────────────────────────────────
-// MACD — null se dados insuficientes
+// STOCHASTIC RSI
 // ─────────────────────────────────────────────
-export function calcMACD(closes) {
-  // Precisa no mínimo de 26 (EMA longa) + 9 (signal) para ser confiável
+export function calcStochRSI(closes, period = 14, smoothK = 3, smoothD = 3) {
+  const rsi = calcRSI(closes, period, true);
+  if (!rsi) return null;
+
+  const stochRsi = [];
+  for (let i = 0; i < rsi.length; i++) {
+    if (i < period + period) {
+      stochRsi.push(null);
+      continue;
+    }
+    const slice = rsi.slice(i - period + 1, i + 1).filter(v => v !== null);
+    if (slice.length < period) {
+      stochRsi.push(null);
+      continue;
+    }
+    const minRsi = Math.min(...slice);
+    const maxRsi = Math.max(...slice);
+    const val = maxRsi === minRsi ? 50 : ((rsi[i] - minRsi) / (maxRsi - minRsi)) * 100;
+    stochRsi.push(val);
+  }
+
+  // Smoothing K e D
+  const k = calcEMA(stochRsi.filter(v => v !== null), smoothK);
+  // Re-alinhar K com o tamanho original se necessário, ou retornar o que temos
+  return k; // Simplificado para retornar o K atual (StochRSI costuma usar K)
+}
+
+// ─────────────────────────────────────────────
+// MACD — retorna objeto com arrays ou último valor
+// ─────────────────────────────────────────────
+export function calcMACD(closes, returnArrays = false) {
   if (!assertCloses(closes, 35)) return null;
 
   const ema12 = calcEMA(closes, 12);
   const ema26 = calcEMA(closes, 26);
   if (!ema12 || !ema26) return null;
 
-  const macdLine  = ema12.map((v, i) => v - ema26[i]);
+  // Alinhar arrays (ema12 e ema26 já têm o mesmo tamanho que closes)
+  const macdLine = ema12.map((v, i) => v - ema26[i]);
   const signalLine = calcEMA(macdLine, 9);
-  if (!signalLine) return null;
+  
+  const histogram = macdLine.map((v, i) => v - (signalLine[i] || 0));
+
+  if (returnArrays) {
+    return { macd: macdLine, signal: signalLine, histogram };
+  }
 
   const last = macdLine.length - 1;
   return {
-    macd:      macdLine[last],
-    signal:    signalLine[last],
-    histogram: macdLine[last] - signalLine[last]
+    macd: macdLine[last],
+    signal: signalLine[last],
+    histogram: histogram[last]
   };
 }
 
@@ -142,62 +183,83 @@ export function calcADX(klines, period = 14) {
 }
 
 // ─────────────────────────────────────────────
-// ATR — null se dados insuficientes
+// ATR — retorna array completo ou último valor
 // ─────────────────────────────────────────────
-export function calcATR(klines, period = 14) {
-  // Precisa de pelo menos period + 1 velas (para ter period TR values)
+export function calcATR(klines, period = 14, returnArray = false) {
   if (!assertKlines(klines, period + 1)) return null;
 
-  const tr = [];
+  const tr = [0]; // padding inicial
   for (let i = 1; i < klines.length; i++) {
-    const prevClose = klines[i-1].close;
+    const prevClose = klines[i - 1].close;
     tr.push(Math.max(
       klines[i].high - klines[i].low,
       Math.abs(klines[i].high - prevClose),
-      Math.abs(klines[i].low  - prevClose)
+      Math.abs(klines[i].low - prevClose)
     ));
   }
 
-  if (tr.length < period) return null;
+  const atrValues = [];
+  for (let i = 0; i < period; i++) atrValues.push(null);
 
   // SMA inicial
-  let atr = tr.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  let currentAtr = tr.slice(1, period + 1).reduce((a, b) => a + b, 0) / period;
+  atrValues.push(currentAtr);
 
-  // RMA (Wilder's Smoothing)
-  for (let i = period; i < tr.length; i++) {
-    atr = (atr * (period - 1) + tr[i]) / period;
+  // Wilder's Smoothing (RMA)
+  for (let i = period + 1; i < tr.length; i++) {
+    currentAtr = (currentAtr * (period - 1) + tr[i]) / period;
+    atrValues.push(currentAtr);
   }
 
-  return Number(atr.toFixed(6));
+  return returnArray ? atrValues : atrValues[atrValues.length - 1];
 }
 
 // ─────────────────────────────────────────────
-// BOLLINGER BANDS
+// BOLLINGER BANDS — retorna arrays ou último valor
 // ─────────────────────────────────────────────
-export function calcBollingerBands(closes, period = 20) {
+export function calcBollingerBands(closes, period = 20, returnArrays = false) {
   if (!assertCloses(closes, period)) return null;
 
-  const slice   = closes.slice(-period);
-  const mean    = slice.reduce((a, b) => a + b, 0) / period;
-  const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / period;
-  const std     = Math.sqrt(variance);
-  const upper   = mean + 2 * std;
-  const lower   = mean - 2 * std;
-  const current = closes[closes.length - 1];
+  const uppers = [];
+  const middles = [];
+  const lowers = [];
+
+  for (let i = 0; i < closes.length; i++) {
+    if (i < period - 1) {
+      uppers.push(null);
+      middles.push(null);
+      lowers.push(null);
+      continue;
+    }
+    const slice = closes.slice(i - period + 1, i + 1);
+    const mean = slice.reduce((a, b) => a + b, 0) / period;
+    const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / period;
+    const std = Math.sqrt(variance);
+    uppers.push(mean + 2 * std);
+    middles.push(mean);
+    lowers.push(mean - 2 * std);
+  }
+
+  if (returnArrays) {
+    return { upper: uppers, middle: middles, lower: lowers };
+  }
+
+  const last = closes.length - 1;
+  const current = closes[last];
+  const mean = middles[last];
+  const upper = uppers[last];
+  const lower = lowers[last];
   const bandwidth = mean > 0 ? ((upper - lower) / mean) * 100 : null;
 
-  if (bandwidth === null) return null;
-
-  // ✅ FIX: "near middle" usa tolerância relativa (0.1% do preço), nunca igualdade exata de floats
   const nearMiddleThreshold = mean * 0.001;
   const isNearMiddle = Math.abs(current - mean) <= nearMiddleThreshold;
 
   let position = "Banda média";
-  if (current > upper)          position = "Acima da banda superior";
+  if (current > upper) position = "Acima da banda superior";
   else if (current > mean + std) position = "Banda média → superior";
-  else if (current < lower)      position = "Abaixo da banda inferior";
+  else if (current < lower) position = "Abaixo da banda inferior";
   else if (current < mean - std) position = "Banda média → inferior";
-  else if (isNearMiddle)         position = "Próximo à banda média — indecisão";
+  else if (isNearMiddle) position = "Próximo à banda média — indecisão";
 
   return { upper, middle: mean, lower, position, bandwidth, isNearMiddle };
 }

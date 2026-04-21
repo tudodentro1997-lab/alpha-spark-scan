@@ -441,6 +441,8 @@ export function useTradingChart(
         if (!resp.ok) return;
         const raw = await resp.json();
         
+        if (!Array.isArray(raw)) return;
+
         const mapped: LiquidationEvent[] = raw.map((o: any) => ({
           symbol: o.symbol,
           side: o.side,

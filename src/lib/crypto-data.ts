@@ -110,6 +110,32 @@ export interface DetailedAnalysis {
   continuationConditions: string;
 }
 
+export interface BacktestStats {
+  period: string;
+  totalSignals: number;
+  winRate: number;
+  avgProfit: number;
+  alphaEliteWinRate: number;
+  topPerformer: string;
+  recentSuccess: Array<{ date: string; symbol: string; type: string; outcome: string; profit: number }>;
+}
+
+export interface SocialSentimentSource {
+  name: string;
+  sentiment: number;
+  volume: string;
+}
+
+export interface SocialSentiment {
+  score: number;
+  label: string;
+  mentions24h: number;
+  sentimentTrend: string;
+  topKeywords: string[];
+  confluence: string;
+  sources: SocialSentimentSource[];
+}
+
 export interface CryptoAsset {
   marketType: MarketType;
   symbol: string;
@@ -160,6 +186,8 @@ export interface CryptoAsset {
   scanClassification: ScanClassification;
   finalConclusion: string;
   detailedAnalysis?: DetailedAnalysis;
+  backtestStats?: BacktestStats;
+  socialSentiment?: SocialSentiment;
   stepByStep: string[];
   fallbackActive?: boolean;
   gatekeeperRejected?: boolean;

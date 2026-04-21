@@ -57,7 +57,7 @@ const DEFAULT_ASSET: CryptoAsset = {
   stepByStep: [],
 };
 
-type TabType = "decisao" | "imagem" | "chat" | "noticias";
+type TabType = "decisao" | "imagem" | "chat" | "noticias" | "insights";
 
 interface ChatMessage {
   id: string;
@@ -473,6 +473,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
           `}</style>
           {([
             { id: "decisao", label: "🧠 Decisão", icon: null },
+            { id: "insights", label: "📊 Insights", icon: null },
             { id: "imagem", label: "📸 Imagem", icon: null },
             { id: "chat", label: "💬 Chat", icon: null },
             { id: "noticias", label: "📰 Notícias", icon: null },
@@ -612,6 +613,97 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                   <p style={{ fontSize: "13px" }}>Clique em "Atualizar" para iniciar análise</p>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* ── TAB: INSIGHTS (BACKTEST & SENTIMENT) ────────────────────── */}
+          {activeTab === "insights" && (
+            <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "16px" }}>
+              
+              {/* Sentimento Social */}
+              <div style={{ background: "#161b22", borderRadius: "10px", border: `1px solid ${BORDER}`, overflow: "hidden" }}>
+                <div style={{ padding: "12px", background: "#1f6feb10", borderBottom: `1px solid ${BORDER}`, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <TrendingUp size={16} className="text-primary" />
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: "#c9d1d9", textTransform: "uppercase" }}>Confluência Social</span>
+                </div>
+                <div style={{ padding: "16px" }}>
+                  {asset.socialSentiment ? (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                        <div>
+                          <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>Sentimento Geral</p>
+                          <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: "#26a69a" }}>{asset.socialSentiment.label}</p>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <p style={{ margin: 0, fontSize: "24px", fontWeight: 800, color: "#26a69a" }}>{asset.socialSentiment.score}</p>
+                          <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>/ 100</p>
+                        </div>
+                      </div>
+                      
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "16px" }}>
+                         <div style={{ padding: "8px", background: "#0d1117", borderRadius: "6px", border: "1px solid #21262d" }}>
+                            <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Menções 24h</p>
+                            <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: "#c9d1d9" }}>{asset.socialSentiment.mentions24h.toLocaleString()}</p>
+                         </div>
+                         <div style={{ padding: "8px", background: "#0d1117", borderRadius: "6px", border: "1px solid #21262d" }}>
+                            <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Tendência</p>
+                            <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: "#26a69a" }}>{asset.socialSentiment.sentimentTrend}</p>
+                         </div>
+                      </div>
+
+                      <p style={{ margin: "0 0 8px", fontSize: "10px", color: "#6e7681", fontWeight: 700 }}>PALAVRAS-CHAVE EM ALTA</p>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                        {asset.socialSentiment.topKeywords.map(kw => (
+                          <span key={kw} style={{ padding: "3px 8px", background: "#1f6feb15", border: "1px solid #1f6feb30", borderRadius: "4px", fontSize: "10px", color: "#4a90e2" }}>
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p style={{ fontSize: "12px", color: "#6e7681" }}>Aguardando processamento de dados sociais...</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Backtest Stats */}
+              <div style={{ background: "#161b22", borderRadius: "10px", border: `1px solid ${BORDER}`, overflow: "hidden" }}>
+                <div style={{ padding: "12px", background: "#ab47bc10", borderBottom: `1px solid ${BORDER}`, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Shield size={16} color="#ab47bc" />
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: "#c9d1d9", textTransform: "uppercase" }}>Estatística Histórica (7d)</span>
+                </div>
+                <div style={{ padding: "16px" }}>
+                  {asset.backtestStats ? (
+                    <>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "16px" }}>
+                         <div>
+                            <p style={{ margin: 0, fontSize: "20px", fontWeight: 800, color: "#26a69a" }}>{asset.backtestStats.winRate}%</p>
+                            <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>Taxa de Acerto Geral</p>
+                         </div>
+                         <div>
+                            <p style={{ margin: 0, fontSize: "20px", fontWeight: 800, color: "#4a90e2" }}>{asset.backtestStats.alphaEliteWinRate}%</p>
+                            <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>Win Rate (Elite)</p>
+                         </div>
+                      </div>
+
+                      <div style={{ padding: "10px", background: "#0d1117", borderRadius: "8px", border: "1px solid #21262d" }}>
+                         <p style={{ margin: "0 0 8px", fontSize: "10px", color: "#6e7681", fontWeight: 700 }}>ÚLTIMOS SINAIS BEM SUCEDIDOS</p>
+                         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                            {asset.backtestStats.recentSuccess.map((s, i) => (
+                              <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span style={{ fontSize: "11px", color: "#c9d1d9" }}>{s.symbol} ({s.type})</span>
+                                <span style={{ fontSize: "11px", fontWeight: 700, color: "#26a69a" }}>+{s.profit}%</span>
+                              </div>
+                            ))}
+                         </div>
+                      </div>
+                    </>
+                  ) : (
+                    <p style={{ fontSize: "12px", color: "#6e7681" }}>Aguardando cálculos estatísticos...</p>
+                  )}
+                </div>
+              </div>
+
             </div>
           )}
 

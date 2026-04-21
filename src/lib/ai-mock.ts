@@ -90,6 +90,19 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
     return response;
   }
 
+  // 4. Price Targets & Strategy
+  if (lowerMsg.includes("alvo") || lowerMsg.includes("onde sair") || lowerMsg.includes("stop") || lowerMsg.includes("lucro")) {
+    let response = `${greeting} Gerenciamento de risco é o que diferencia o trader do apostador.\n\n`;
+    
+    if (da) {
+      response += `**A estratégia é a seguinte:** ${da.targetExplanation}\n\n`;
+    }
+
+    response += `🎯 **Alvos:**\n• TP1: ${asset.takeProfit1 ? `$${asset.takeProfit1.toFixed(currentPriceToDecimals(asset.price))}` : "Calculando..."}\n`;
+    if (asset.takeProfit2) response += `• TP2: $${asset.takeProfit2.toFixed(currentPriceToDecimals(asset.price))}\n`;
+    response += `🛑 **Stop Loss:** $${asset.stopLoss ? asset.stopLoss.toFixed(currentPriceToDecimals(asset.price)) : "Definir na estrutura"}\n\n`;
+    response += `A relação Risco/Retorno está em **${asset.tradeStrategy.riskReward}**. Vale o risco.`;
+
     return response;
   }
 

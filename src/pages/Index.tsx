@@ -173,11 +173,6 @@ const Index = () => {
   }, [isLive, sendWS]);
 
   // ===== BUSCA MANUAL =====
-  const handleSearch = useCallback(() => {
-    if (!searchQuery.trim()) return;
-    triggerManualAnalysis(searchQuery);
-  }, [searchQuery, triggerManualAnalysis]);
-
   // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
   const triggerManualAnalysis = useCallback(async (symbol: string) => {
     setIsSearching(true);
@@ -198,6 +193,11 @@ const Index = () => {
       setIsSearching(false);
     }
   }, [marketType]);
+
+  const handleSearch = useCallback(() => {
+    if (!searchQuery.trim()) return;
+    triggerManualAnalysis(searchQuery);
+  }, [searchQuery, triggerManualAnalysis]);
 
   // Quando animação de análise manual termina → mostra o resultado real
   const handleManualAnalysisComplete = useCallback(() => {

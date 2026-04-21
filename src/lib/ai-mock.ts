@@ -23,6 +23,13 @@ const FILLERS = [
   "Pelo que eu estou vendo aqui nas entrelinhas,", "Se a gente observar com calma,"
 ];
 
+/**
+ * Retorna o número de casas decimais para o preço atual
+ */
+function currentPriceToDecimals(price: number): number {
+  return price >= 1 ? 2 : 6;
+}
+
 export async function simulateAIResponse(message: string, asset: CryptoAsset, history: any[] = []): Promise<string> {
   // Simular delay de processamento variável
   await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2500));
@@ -155,8 +162,4 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
   }
 
   return response;
-}
-
-function currentPriceToDecimals(price: number): number {
-  return price >= 1 ? 2 : 6;
 }

@@ -509,7 +509,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       return;
     }
 
-    const markers: SeriesMarker<Time>[] = chartData.liquidations.map(liq => ({
+    const markers: SeriesMarker<Time>[] = (chartData.liquidations || []).map(liq => ({
       time: liq.time as Time,
       position: liq.side === "SELL" ? "aboveBar" : "belowBar",
       color: liq.side === "SELL" ? "#ef5350" : "#26a69a",

@@ -173,28 +173,31 @@ const Index = () => {
   }, [isLive, sendWS]);
 
   // ===== BUSCA MANUAL =====
-  const handleSearch = useCallback(async () => {
+  const handleSearch = useCallback(() => {
     if (!searchQuery.trim()) return;
+    triggerManualAnalysis(searchQuery);
+  }, [searchQuery, triggerManualAnalysis]);
+
+  // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
+  const triggerManualAnalysis = useCallback(async (symbol: string) => {
     setIsSearching(true);
-    // Abre o modal de animação enquanto carrega
     setIsManualAnalysisOpen(true);
     setPendingManualResult(null);
     try {
-      const found = await fetchAssetAnalysis(searchQuery, marketType);
+      const found = await fetchAssetAnalysis(symbol, marketType);
       if (found) {
         setPendingManualResult(found);
-        // Resultado salvo — ManualAnalysisModal vai chamar onComplete() depois da animação
       } else {
         setIsManualAnalysisOpen(false);
-        toast.error(`Ativo "${searchQuery.toUpperCase()}" não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}.`);
+        toast.error(`Ativo "${symbol.toUpperCase()}" não encontrado.`);
       }
     } catch (err: any) {
       setIsManualAnalysisOpen(false);
-      toast.error(`Falha na análise: ${err.message || "Erro de conexão com o Hub"}`);
+      toast.error(`Falha na análise: ${err.message}`);
     } finally {
       setIsSearching(false);
     }
-  }, [searchQuery, marketType]);
+  }, [marketType]);
 
   // Quando animação de análise manual termina → mostra o resultado real
   const handleManualAnalysisComplete = useCallback(() => {
@@ -331,7 +334,7 @@ const Index = () => {
 
         {/* Render Active Content directly on mobile, or via TabsContent on desktop */}
         <div className="relative z-10">
-          {activeTab === 'overview' && <MarketMacroDashboard />}
+          {activeTab === 'overview' && <MarketMacroDashboard onAnalyze={triggerManualAnalysis} />}
           {activeTab === 'signals' && (
             <div className="space-y-6 md:space-y-10">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8">

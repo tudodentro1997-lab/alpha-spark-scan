@@ -355,7 +355,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
       const ctx = brainOutput
         ? `[Contexto Brain: Decisão=${brainOutput.decisao}, Score=${brainOutput.score.total.toFixed(1)}/10, Confiança=${brainOutput.confianca}%] `
         : "";
-      const response = await simulateAIResponse(ctx + userMsg.content, asset);
+      const response = await simulateAIResponse(ctx + userMsg.content, asset, messages);
       setMessages((prev) => [...prev, { id: (Date.now() + 1).toString(), role: "ai", content: response }]);
     } finally {
       setIsTyping(false);

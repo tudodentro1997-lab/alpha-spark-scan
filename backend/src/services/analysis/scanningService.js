@@ -115,11 +115,11 @@ export async function runStreamingScan(options = {}) {
         
         totalScoreSum += analysis.confidenceScore / 10;
 
-        // Apenas envia como "Sinal" se atingir o critério rigoroso (8.5+)
-        if (analysis.confidenceScore >= 85) {
+        // Apenas envia como "Sinal" se atingir o critério mínimo de 6.0 (Pre-movimento)
+        if (analysis.confidenceScore >= 60 || analysis.signal === "PRE_REVERSAL") {
           signalsFoundCount++;
           webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
-          logger.info(`[ELITE SIGNAL] 🚀 ${assetObj.base} atingiu score ${analysis.confidenceScore/10}`);
+          logger.info(`[SIGNAL] 🚀 ${assetObj.base} atingiu score ${analysis.confidenceScore/10} (${analysis.signal})`);
         }
 
         broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);

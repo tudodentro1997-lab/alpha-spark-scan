@@ -28,6 +28,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const closed1d = klines1d.slice(0, -1);
   const closed4h = klines4h.slice(0, -1);
   const closed1h = klines1h.slice(0, -1);
+  const closed15m = klines15m.slice(0, -1);
   const closed5m = klines5m.slice(0, -1);
 
   // 1. Trend Analysis (1D + 4H)
@@ -76,8 +77,16 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const multiTF = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
 
   let signalDirection = "Aguardar";
-  if (trend1d === "BULL" && trend4h === "BULL" && (rsi1h || 50) > 50 && (macdData?.histogram || 0) > 0) signalDirection = "Long";
-  if (trend1d === "BEAR" && trend4h === "BEAR" && (rsi1h || 50) < 50 && (macdData?.histogram || 0) < 0) signalDirection = "Short";
+  
+  // Condições Bullish (Relaxadas para permitir entradas antecipadas)
+  if (trend4h === "BULL") {
+    if (trend1d === "BULL" || (rsi1h || 50) > 55) signalDirection = "Long";
+  }
+  
+  // Condições Bearish (Relaxadas)
+  if (trend4h === "BEAR") {
+    if (trend1d === "BEAR" || (rsi1h || 50) < 45) signalDirection = "Short";
+  }
 
   // 3. Entry Validation (5M)
   const closes5m = closed5m.map(k => k.close);
@@ -277,9 +286,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       status: "Tendência institucional validada", 
       detalhes: [] 
     },
-    scanClassification: scoreData?.score >= 7 ? "MOVIMENTO_CONFIRMADO" 
-                        : scoreData?.score >= 5 ? "PRE_MOVIMENTO" 
-                        : "IGNORAR",
+    scanClassification: scoreData?.classification || "AGUARDANDO",
     finalConclusion: scoreData ? `Análise final indica um cenário de ${signalDirection === "Long" ? "Alta" : "Baixa"} com ${scoreData.score}% de confiança.` : "Dados insuficientes para conclusão final.",
     stepByStep: [
       "Verifique a liquidez no book de ofertas",

@@ -225,11 +225,12 @@ export function calculateInstitutionalScore(data) {
   let isPreReversal = false;
   if (reversal && multiTF && mode === "aggressive") {
     reversalScore = Math.round(
-      reversal.score * 0.8 + 
-      multiTF.score * 0.2
+      reversal.score * 0.7 + 
+      multiTF.score * 0.3
     );
 
-    if (reversalScore >= 65 && reversal.activeCount >= 3) {
+    // Limite relaxado para 55 e 2 sinais (antes 65 e 3)
+    if (reversalScore >= 55 && reversal.activeCount >= 2) {
       isPreReversal = true;
     }
   }
@@ -251,9 +252,14 @@ export function calculateInstitutionalScore(data) {
     Math.abs(indicators.ema9 - indicators.ema21) / indicators.price < 0.001;
   if (isLateral) finalScore = Math.min(finalScore, 4);
 
-  // ── CONFLUÊNCIA OBRIGATÓRIA
-  const hasConfluence = scores.tendency >= 1 && scores.momentum >= 1 && scores.volume >= 1;
-  if (!hasConfluence && finalScore > 7) finalScore = 6.5;
+  // ── FINAL ADJUSTMENTS
+  // No modo agressivo, permitimos que o score brilhe mais fácil
+  if (mode === "aggressive") {
+    finalScore += 1.0;
+  }
+
+  const hasConfluence = scores.tendency >= 0.5 || scores.reversal >= 1;
+  if (!hasConfluence && finalScore > 6) finalScore = 5.5;
 
   finalScore = parseFloat(Math.max(0, finalScore).toFixed(1));
 
@@ -284,12 +290,13 @@ export function calculateInstitutionalScore(data) {
   if (probability === null) return null; // Ainda exige dados mínimos para a estrutura
 
   let classification = "Ignorar";
-  if (finalScore >= 9)   classification = "Premium";
-  else if (finalScore >= 8.5) classification = "Operável";
-  else if (finalScore >= 8.0) classification = "Aguardar";
-  else if (reversal && reversal.score > 70 && multiTF && multiTF.score > 60 && mode === "aggressive") classification = "Sniper Elite (Rev)";
-  else if (reversal && reversal.score > 70 && mode === "aggressive") classification = "Sniper (Rev)";
-  else classification = "Fraco";
+  if (finalScore >= 9)   classification = "ALPHA ELITE";
+  else if (finalScore >= 8.5) classification = "INSTITUCIONAL";
+  else if (finalScore >= 7.5) classification = "OPERAÇÃO VÁLIDA";
+  else if (isPreReversal && reversalScore >= 75) classification = "SNIPER ELITE (REV)";
+  else if (isPreReversal) classification = "SNIPER ATIVO (REV)";
+  else if (finalScore >= 6.0) classification = "PRÉ-MOVIMENTO";
+  else classification = "AGUARDANDO";
 
   return {
     score: finalScore,

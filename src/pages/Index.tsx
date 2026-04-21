@@ -211,7 +211,13 @@ const Index = () => {
         {isMobile ? (
           <div className="embla overflow-hidden h-screen" ref={emblaRef}>
             <div className="embla__container flex h-full">
-              {(scanResults || [selectedAsset]).map((asset) => (
+              {(() => {
+                const list = (scanResults && scanResults.length > 0) ? [...scanResults] : [];
+                if (selectedAsset && !list.find(a => a.symbol === selectedAsset.symbol)) {
+                  list.unshift(selectedAsset);
+                }
+                return list.length > 0 ? list : [selectedAsset];
+              })().map((asset) => (
                 <div key={asset.symbol} className="embla__slide flex-[0_0_100%] min-w-0 h-full">
                   <CoinDetailView asset={asset} onBack={() => setSelectedAsset(null)} />
                 </div>

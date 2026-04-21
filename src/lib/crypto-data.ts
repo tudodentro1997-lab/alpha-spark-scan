@@ -102,6 +102,14 @@ export interface SignalJustification {
   filteredReasons?: string[];// Razões por que sinal foi filtrado/ignorado
 }
 
+export interface DetailedAnalysis {
+  movementReasoning: string;
+  targetExplanation: string;
+  bullishConditions: string;
+  bearishConditions: string;
+  continuationConditions: string;
+}
+
 export interface CryptoAsset {
   marketType: MarketType;
   symbol: string;
@@ -151,6 +159,7 @@ export interface CryptoAsset {
   confirmedMovement: ConfirmedMovement;
   scanClassification: ScanClassification;
   finalConclusion: string;
+  detailedAnalysis?: DetailedAnalysis;
   stepByStep: string[];
   fallbackActive?: boolean;
   gatekeeperRejected?: boolean;
@@ -214,6 +223,13 @@ export const DEFAULT_ASSET: CryptoAsset = {
   confirmedMovement: { ativo: false, score: 0, direcao: "LONG", forca: "FRACO", status: "", detalhes: [] },
   scanClassification: "IGNORAR",
   finalConclusion: "",
+  detailedAnalysis: {
+    movementReasoning: "",
+    targetExplanation: "",
+    bullishConditions: "",
+    bearishConditions: "",
+    continuationConditions: ""
+  },
   stepByStep: []
 };
 

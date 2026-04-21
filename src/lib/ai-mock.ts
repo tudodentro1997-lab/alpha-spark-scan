@@ -153,7 +153,7 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
   let response = `${greeting} Analisando **${asset.symbol}**, vejo que o sinal de **${signal}** continua válido com **${asset.confidenceScore}%** de confiança.\n\n` +
          `O cenário é de **${asset.marketScenario.situation}** e a estrutura de mercado mostra **${asset.marketStructure.topsBottoms}**.\n\n`;
 
-  if (lastAIResponse.includes(asset.marketScenario.situation)) {
+  if (lastAIResponse.includes(asset.marketScenario.situation) && !lowerMsg.includes("resumo")) {
     response = `${greeting} Como eu disse antes, o cenário de **${asset.symbol}** ainda é de **${asset.marketScenario.situation}**. `;
     response += `O RSI está em **${asset.rsi.toFixed(1)}** e o ADX mostra **${asset.adx > 25 ? 'força na tendência' : 'fraqueza/lateralidade'}**. `;
     response += `Temos suportes importantes em: ${asset.supports.slice(0, 2).join(", ")}.`;

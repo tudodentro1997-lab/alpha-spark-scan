@@ -53,6 +53,7 @@ const Index = () => {
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
+  const aiBrainRef = useRef<any>(null);
   const isMobile = useIsMobile();
 
   // Carousel for mobile swipe between assets
@@ -222,17 +223,25 @@ const Index = () => {
                 return list.length > 0 ? list : [selectedAsset];
               })().map((asset) => (
                 <div key={asset.symbol} className="embla__slide flex-[0_0_100%] min-w-0 h-full">
-                  <CoinDetailView asset={asset} onBack={() => setSelectedAsset(null)} />
+                  <CoinDetailView 
+                    asset={asset} 
+                    onBack={() => setSelectedAsset(null)} 
+                    onSimulate={() => aiBrainRef.current?.setTab("simulador")}
+                  />
                 </div>
               ))}
             </div>
           </div>
         ) : (
           <div className="max-w-[1400px] mx-auto px-6 py-12">
-            <CoinDetailView asset={selectedAsset} onBack={() => setSelectedAsset(null)} />
+            <CoinDetailView 
+              asset={selectedAsset} 
+              onBack={() => setSelectedAsset(null)} 
+              onSimulate={() => aiBrainRef.current?.setTab("simulador")}
+            />
           </div>
         )}
-        {!isMobile && <AIBrain asset={selectedAsset} />}
+        {!isMobile && <AIBrain ref={aiBrainRef} asset={selectedAsset} />}
       </div>
     );
   }

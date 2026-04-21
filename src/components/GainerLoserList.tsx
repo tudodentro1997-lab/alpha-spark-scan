@@ -173,7 +173,7 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                </div>
                <span className="text-[10px] font-black text-primary uppercase tracking-widest">Ganhadores</span>
             </div>
-            {gainers.slice(0, 3).map((coin, idx) => (
+            {gainers.slice(0, 5).map((coin, idx) => (
               <div key={coin.symbol} className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors">
                 <div className="flex items-center gap-3">
                   <span className="text-[10px] font-bold text-muted-foreground/40">{idx + 1}</span>
@@ -206,7 +206,7 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                </div>
                <span className="text-[10px] font-black text-destructive uppercase tracking-widest">Perdedores</span>
             </div>
-            {losers.slice(0, 3).map((coin, idx) => (
+            {losers.slice(0, 5).map((coin, idx) => (
               <div key={coin.symbol} className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors">
                 <div className="flex items-center gap-3">
                   <span className="text-[10px] font-bold text-muted-foreground/40">{idx + 1}</span>

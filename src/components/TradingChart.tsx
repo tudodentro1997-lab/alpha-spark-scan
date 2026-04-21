@@ -72,7 +72,7 @@ function formatPrice(n: number | null | undefined): string {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function TradingChart({ symbol, market, initialPrice }: TradingChartProps) {
+export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, stopLoss }: TradingChartProps) {
   const isMobile = useIsMobile();
   const [interval, setInterval] = useLocalStorage<ChartInterval>("chart_interval", "1h");
   const [showEMA14, setShowEMA14] = useLocalStorage("chart_show_ema14", true);

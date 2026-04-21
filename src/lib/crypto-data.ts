@@ -401,5 +401,45 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
     takeProfit: typeof ts.takeProfit === 'number' ? ts.takeProfit : parseFloat(ts.takeProfit || 0),
   };
 
+  // ── Auto-Calculation for Missing Trade Values (Safeguard) ──
+  const currentPrice = base.price || 1;
+  const isLong = base.signal === "Long";
+  
+  // Se SL ou TP estiverem zerados, calculamos baseados na volatilidade/potencial
+  if (base.tradeStrategy.stopLoss === 0 || base.tradeStrategy.takeProfit === 0) {
+    const potential = base.potentialMove || 5; // 5% default
+    const entry = base.entryPrice || currentPrice;
+    
+    if (base.tradeStrategy.takeProfit === 0) {
+      base.tradeStrategy.takeProfit = isLong 
+        ? entry * (1 + (potential / 100))
+        : entry * (1 - (potential / 100));
+      base.tradeStrategy.takeProfitReason = base.tradeStrategy.takeProfitReason || `Alvo técnico baseado em potencial de ${potential}%`;
+    }
+    
+    if (base.tradeStrategy.stopLoss === 0) {
+      // Usamos um R/R padrão de 1.5 se não tivermos dados
+      const tpDiff = Math.abs(base.tradeStrategy.takeProfit - entry);
+      const slDiff = tpDiff / 1.5;
+      base.tradeStrategy.stopLoss = isLong ? entry - slDiff : entry + slDiff;
+      base.tradeStrategy.stopLossReason = base.tradeStrategy.stopLossReason || "Invalidação técnica (R/R 1.5x)";
+    }
+  }
+
+  // Calcular Risk/Reward se estiver vago
+  if (!base.tradeStrategy.riskReward || base.tradeStrategy.riskReward === "N/A") {
+    const entry = base.entryPrice || currentPrice;
+    const tp = base.tradeStrategy.takeProfit;
+    const sl = base.tradeStrategy.stopLoss;
+    
+    if (tp !== entry && sl !== entry) {
+      const reward = Math.abs(tp - entry);
+      const risk = Math.abs(entry - sl);
+      if (risk > 0) {
+        base.tradeStrategy.riskReward = `1:${(reward / risk).toFixed(2)}`;
+      }
+    }
+  }
+
   return base as CryptoAsset;
 }

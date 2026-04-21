@@ -11,6 +11,7 @@ import {
 } from "lightweight-charts";
 import type { MarketType } from "@/lib/binance-api";
 import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type IndicatorPoint } from "@/hooks/useTradingChart";
+import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
@@ -73,17 +74,17 @@ function formatPrice(n: number | null | undefined): string {
 
 export function TradingChart({ symbol, market, initialPrice }: TradingChartProps) {
   const isMobile = useIsMobile();
-  const [interval, setInterval] = useState<ChartInterval>("1h");
-  const [showEMA14, setShowEMA14] = useState(true);
-  const [showEMA24, setShowEMA24] = useState(true);
-  const [showEMA100, setShowEMA100] = useState(false);
-  const [showEMA200, setShowEMA200] = useState(false);
-  const [showRSI, setShowRSI] = useState(true);
-  const [showMACD, setShowMACD] = useState(true);
-  const [showVolume, setShowVolume] = useState(true);
-  const [showBB, setShowBB] = useState(false);
-  const [showVWAP, setShowVWAP] = useState(false);
-  const [showLiquidations, setShowLiquidations] = useState(true);
+  const [interval, setInterval] = useLocalStorage<ChartInterval>("chart_interval", "1h");
+  const [showEMA14, setShowEMA14] = useLocalStorage("chart_show_ema14", true);
+  const [showEMA24, setShowEMA24] = useLocalStorage("chart_show_ema24", true);
+  const [showEMA100, setShowEMA100] = useLocalStorage("chart_show_ema100", false);
+  const [showEMA200, setShowEMA200] = useLocalStorage("chart_show_ema200", false);
+  const [showRSI, setShowRSI] = useLocalStorage("chart_show_rsi", true);
+  const [showMACD, setShowMACD] = useLocalStorage("chart_show_macd", true);
+  const [showVolume, setShowVolume] = useLocalStorage("chart_show_volume", true);
+  const [showBB, setShowBB] = useLocalStorage("chart_show_bb", false);
+  const [showVWAP, setShowVWAP] = useLocalStorage("chart_show_vwap", false);
+  const [showLiquidations, setShowLiquidations] = useLocalStorage("chart_show_liquidations", true);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);

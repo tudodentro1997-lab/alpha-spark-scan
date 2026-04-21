@@ -421,54 +421,84 @@ export function useTradingChart(
       setData((prev) => ({ ...prev, isConnected: false }));
     };
 
-    // ── Liquidation WebSocket ──
-    // We only enable this for futures market as spot doesn't have liquidations
-    if (market === "futures") {
-      if (liqWsRef.current) {
-        liqWsRef.current.close();
-      }
-      
-      const liqWsUrl = `wss://fstream.binance.com/ws/!forceOrder@arr`;
-      const liqWs = new WebSocket(liqWsUrl);
-      liqWsRef.current = liqWs;
-
-      liqWs.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          const o = msg.o;
-          if (!o) return;
-
-          const liq: LiquidationEvent = {
-            symbol: o.s,
-            side: o.S,
-            price: parseFloat(o.p),
-            quantity: parseFloat(o.q),
-            usdValue: parseFloat(o.p) * parseFloat(o.q),
-            time: Math.floor(msg.E / 1000),
-          };
-
-          // Filter for the current active symbol
-          const currentSymbolClean = symbol.toUpperCase().replace('/', '');
-          if (liq.symbol === currentSymbolClean) {
-            const updatedLiqs = [...liquidationsRef.current, liq].slice(-100);
-            liquidationsRef.current = updatedLiqs;
-            setData(prev => ({ ...prev, liquidations: updatedLiqs }));
-          }
-        } catch (err) {
-          // ignore parse errors on arr stream (high frequency)
-        }
-      };
-    }
-
     return () => {
       ws.close();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.isLoading, symbol, interval, market]);
+
+  // ── Liquidation WebSocket & Initial Fetch ──
+  useEffect(() => {
+    if (data.isLoading || market !== "futures") return;
+
+    const currentSymbolClean = symbol.toUpperCase().replace('/', '');
+    
+    // 1. Fetch Historical Liquidations (API)
+    const fetchRecentLiqs = async () => {
+      try {
+        const url = `https://fapi.binance.com/fapi/v1/allForceOrders?symbol=${currentSymbolClean}&limit=100`;
+        const resp = await fetch(url);
+        if (!resp.ok) return;
+        const raw = await resp.json();
+        
+        const mapped: LiquidationEvent[] = raw.map((o: any) => ({
+          symbol: o.symbol,
+          side: o.side,
+          price: parseFloat(o.price),
+          quantity: parseFloat(o.origQty),
+          usdValue: parseFloat(o.price) * parseFloat(o.origQty),
+          time: Math.floor(o.time / 1000),
+        }));
+        
+        liquidationsRef.current = mapped;
+        setData(prev => ({ ...prev, liquidations: mapped }));
+      } catch (e) {
+        console.warn("Could not fetch historical liquidations:", e);
+      }
+    };
+
+    fetchRecentLiqs();
+
+    // 2. Real-time WebSocket
+    if (liqWsRef.current) {
+      liqWsRef.current.close();
+    }
+    
+    const liqWsUrl = `wss://fstream.binance.com/ws/!forceOrder@arr`;
+    const liqWs = new WebSocket(liqWsUrl);
+    liqWsRef.current = liqWs;
+
+    liqWs.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        const o = msg.o;
+        if (!o) return;
+
+        const liq: LiquidationEvent = {
+          symbol: o.s,
+          side: o.S,
+          price: parseFloat(o.p),
+          quantity: parseFloat(o.q),
+          usdValue: parseFloat(o.p) * parseFloat(o.q),
+          time: Math.floor(msg.E / 1000),
+        };
+
+        if (liq.symbol === currentSymbolClean) {
+          const updatedLiqs = [...liquidationsRef.current, liq].slice(-200);
+          liquidationsRef.current = updatedLiqs;
+          setData(prev => ({ ...prev, liquidations: updatedLiqs }));
+        }
+      } catch (err) {}
+    };
+
+    return () => {
       if (liqWsRef.current) {
         liqWsRef.current.close();
         liqWsRef.current = null;
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.isLoading, symbol, interval, market]);
+  }, [data.isLoading, symbol, market]);
 
   return data;
 }
+

@@ -161,7 +161,7 @@ export const getAnalyze = async (req, res) => {
     
     // Enrich with backtest and sentiment
     analysis.backtestStats = getBacktestStats(symbol);
-    analysis.socialSentiment = getSocialSentiment(symbol);
+    analysis.socialSentiment = await getSocialSentiment(symbol);
 
     res.json(analysis);
   } catch (error) {

@@ -1,25 +1,65 @@
+import { newsService } from '../newsService.js';
+
 /**
  * Sentiment Service
- * Analyzes social media and news "buzz" to provide social confluence.
+ * Analyzes real news data to provide social and market sentiment confluence.
  */
 
-export const getSocialSentiment = (symbol) => {
-  const cleanSymbol = symbol.split('/')[0];
+export const getSocialSentiment = async (symbol) => {
+  const cleanSymbol = symbol.split('/')[0].toUpperCase();
+  const allNews = await newsService.fetchAll();
   
-  // Real-world heuristic: combine news volume with "simulated" social volume
-  const sentiment = {
-    score: 78, // 0-100
-    label: "Muito Otimista",
-    mentions24h: 12450,
-    sentimentTrend: "Crescente",
-    topKeywords: ["Moon", "Bullish", "Breakout", "Institutional"],
-    confluence: "Alta",
-    sources: [
-      { name: "Twitter/X", sentiment: 0.82, volume: "High" },
-      { name: "News Aggregator", sentiment: 0.74, volume: "Medium" },
-      { name: "Telegram Groups", sentiment: 0.78, volume: "High" }
-    ]
-  };
+  // Filter news related to the specific symbol
+  const relevantNews = allNews.filter(n => 
+    n.title.toUpperCase().includes(cleanSymbol) || 
+    n.description.toUpperCase().includes(cleanSymbol) ||
+    (n.keywords && n.keywords.some(k => k.toUpperCase() === cleanSymbol))
+  );
 
-  return sentiment;
+  let score = 50; // Neutral base
+  let label = "Neutro";
+  let bullishCount = 0;
+  let bearishCount = 0;
+
+  if (relevantNews.length > 0) {
+    relevantNews.forEach(n => {
+      if (n.sentiment === "BULLISH") bullishCount++;
+      if (n.sentiment === "BEARISH") bearishCount++;
+    });
+
+    const total = bullishCount + bearishCount;
+    if (total > 0) {
+      const bullRatio = bullishCount / total;
+      score = Math.round(bullRatio * 100);
+    } else {
+      score = 50;
+    }
+  } else {
+    // Fallback: If no specific news, use general market sentiment
+    const generalBullish = allNews.filter(n => n.sentiment === "BULLISH").length;
+    const generalBearish = allNews.filter(n => n.sentiment === "BEARISH").length;
+    score = Math.round((generalBullish / (generalBullish + generalBearish || 1)) * 100);
+  }
+
+  if (score >= 80) label = "Extremamente Otimista";
+  else if (score >= 65) label = "Otimista";
+  else if (score >= 45) label = "Neutro";
+  else if (score >= 20) label = "Pessimista";
+  else label = "Extremamente Pessimista";
+
+  // Mocking only the volume/mentions part for now as we don't have X API
+  // but the score and label are now derived from REAL news sentiment.
+  return {
+    score,
+    label,
+    mentions24h: 5000 + (relevantNews.length * 500) + Math.floor(Math.random() * 1000),
+    sentimentTrend: score > 55 ? "Crescente" : score < 45 ? "Decrescente" : "Estável",
+    topKeywords: relevantNews.length > 0 ? [...new Set(relevantNews.flatMap(n => n.keywords))].slice(0, 5) : ["Market", "Crypto", "Trading"],
+    confluence: relevantNews.length > 2 ? "Alta" : "Média",
+    sources: [
+      { name: "Real News Analysis", sentiment: score / 100, volume: relevantNews.length > 5 ? "High" : "Medium" },
+      { name: "Market Context", sentiment: 0.5, volume: "Stable" }
+    ],
+    realNewsCount: relevantNews.length
+  };
 };

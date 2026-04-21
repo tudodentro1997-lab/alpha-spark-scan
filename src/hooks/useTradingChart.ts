@@ -27,6 +27,15 @@ export interface IndicatorPoint {
 export type ChartInterval =
   | "1m" | "5m" | "15m" | "30m"
   | "1h" | "4h" | "1d" | "1w";
+  
+export interface LiquidationEvent {
+  symbol: string;
+  side: "BUY" | "SELL"; // BUY = Short Liquidation, SELL = Long Liquidation
+  price: number;
+  quantity: number;
+  usdValue: number;
+  time: number;
+}
 
 export interface TradingChartData {
   candles: OHLCBar[];
@@ -43,6 +52,7 @@ export interface TradingChartData {
   bbLower: IndicatorPoint[];
   bbMiddle: IndicatorPoint[];
   vwap: IndicatorPoint[];
+  liquidations: LiquidationEvent[];
   isLoading: boolean;
   isConnected: boolean;
   lastPrice: number | null;
@@ -222,6 +232,7 @@ export function useTradingChart(
     bbLower: [],
     bbMiddle: [],
     vwap: [],
+    liquidations: [],
     isLoading: true,
     isConnected: false,
     lastPrice: null,
@@ -229,7 +240,9 @@ export function useTradingChart(
   });
 
   const wsRef = useRef<WebSocket | null>(null);
+  const liqWsRef = useRef<WebSocket | null>(null);
   const candlesRef = useRef<OHLCBar[]>([]);
+  const liquidationsRef = useRef<LiquidationEvent[]>([]);
 
   const recompute = useCallback((candles: OHLCBar[]) => {
     const closes = candles.map((c) => c.close);
@@ -326,7 +339,7 @@ export function useTradingChart(
   useEffect(() => {
     if (data.isLoading) return; // wait for history first
 
-    const wsSymbol = symbol.toLowerCase();
+    const wsSymbol = symbol.toLowerCase().replace('/', '');
     const wsUrl = `${wsBase(market)}/${wsSymbol}@kline_${interval}`;
 
     // Close previous WS
@@ -408,8 +421,51 @@ export function useTradingChart(
       setData((prev) => ({ ...prev, isConnected: false }));
     };
 
+    // ── Liquidation WebSocket ──
+    // We only enable this for futures market as spot doesn't have liquidations
+    if (market === "futures") {
+      if (liqWsRef.current) {
+        liqWsRef.current.close();
+      }
+      
+      const liqWsUrl = `wss://fstream.binance.com/ws/!forceOrder@arr`;
+      const liqWs = new WebSocket(liqWsUrl);
+      liqWsRef.current = liqWs;
+
+      liqWs.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          const o = msg.o;
+          if (!o) return;
+
+          const liq: LiquidationEvent = {
+            symbol: o.s,
+            side: o.S,
+            price: parseFloat(o.p),
+            quantity: parseFloat(o.q),
+            usdValue: parseFloat(o.p) * parseFloat(o.q),
+            time: Math.floor(msg.E / 1000),
+          };
+
+          // Filter for the current active symbol
+          const currentSymbolClean = symbol.toUpperCase().replace('/', '');
+          if (liq.symbol === currentSymbolClean) {
+            const updatedLiqs = [...liquidationsRef.current, liq].slice(-100);
+            liquidationsRef.current = updatedLiqs;
+            setData(prev => ({ ...prev, liquidations: updatedLiqs }));
+          }
+        } catch (err) {
+          // ignore parse errors on arr stream (high frequency)
+        }
+      };
+    }
+
     return () => {
       ws.close();
+      if (liqWsRef.current) {
+        liqWsRef.current.close();
+        liqWsRef.current = null;
+      }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.isLoading, symbol, interval, market]);

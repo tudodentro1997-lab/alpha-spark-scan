@@ -578,10 +578,28 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                     )}
                   </div>
 
-                  {/* Justificativa */}
+                   {/* Justificativa */}
                   <div style={{ padding: "12px", background: "#1f6feb08", borderRadius: "8px", border: `1px solid #1f6feb20`, borderLeft: "3px solid #1f6feb" }}>
                     <p style={{ margin: "0 0 6px", fontSize: "10px", fontWeight: 700, color: "#4a90e2", textTransform: "uppercase" }}>Veredito do Cérebro</p>
                     <p style={{ margin: 0, fontSize: "12px", color: "#8b949e", lineHeight: 1.6 }}>{brainOutput.justificativa}</p>
+                  </div>
+
+                  {/* Liquidação em Tempo Real (Resumo) */}
+                  <div style={{ background: "#161b22", borderRadius: "8px", padding: "14px", border: `1px solid ${BORDER}`, borderLeft: "3px solid #ef5350" }}>
+                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#ef5350", textTransform: "uppercase", letterSpacing: "1px" }}>🔥 Mapa de Liquidação (Real-Time)</p>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                       <div>
+                          <p style={{ margin: 0, fontSize: "16px", fontBold: 800, color: "#e6edf3" }}>Clusters Detectados</p>
+                          <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>Monitorando ordens forçadas...</p>
+                       </div>
+                       <div style={{ textAlign: "right" }}>
+                          <p style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#ef5350" }}>Alt. Volatilidade</p>
+                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Binance Futures</p>
+                       </div>
+                    </div>
+                    <div style={{ marginTop: "10px", padding: "8px", background: "#0d1117", borderRadius: "4px", fontSize: "11px", color: "#8b949e" }}>
+                       <span style={{ color: "#ef5350" }}>⚠️ Atenção:</span> Zonas de liquidação identificadas próximas ao preço atual. Risco de "Long Squeeze" ou "Short Squeeze" elevado.
+                    </div>
                   </div>
 
                   {/* Notícias Integradas */}

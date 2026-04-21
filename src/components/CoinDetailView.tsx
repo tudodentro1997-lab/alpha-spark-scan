@@ -254,6 +254,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                   Simular Trade
                 </button>
               </div>
+            </div>
           </div>
         )}
       </div>

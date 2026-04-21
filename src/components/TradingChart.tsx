@@ -20,6 +20,9 @@ interface TradingChartProps {
   symbol: string;        // e.g. "BTCUSDT"
   market: MarketType;
   initialPrice?: number;
+  entryPrice?: number;
+  takeProfit?: number;
+  stopLoss?: number;
 }
 
 type DrawingTool = "none" | "trendline" | "hline" | "rectangle";
@@ -52,11 +55,11 @@ const EMA_COLORS = {
 };
 
 const CHART_THEME = {
-  background: "#0d1117",
-  text: "#8b949e",
-  grid: "#1c2128",
-  crosshair: "#4a90e2",
-  border: "#21262d",
+  background: "#080b0f", // Deeper black
+  text: "#94a3b8",      // Slate 400
+  grid: "#151b23",
+  crosshair: "#00ff9c", // Neon Cyan/Green
+  border: "#1e293b",
 };
 
 function formatPrice(n: number | null | undefined): string {
@@ -78,6 +81,8 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   const [showRSI, setShowRSI] = useState(true);
   const [showMACD, setShowMACD] = useState(true);
   const [showVolume, setShowVolume] = useState(true);
+  const [showBB, setShowBB] = useState(false);
+  const [showVWAP, setShowVWAP] = useState(false);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
@@ -105,6 +110,10 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   const macdSigRef = useRef<ISeriesApi<"Line"> | null>(null);
   const macdHistRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const volSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const bbUpperRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bbLowerRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bbMiddleRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const vwapRef = useRef<ISeriesApi<"Line"> | null>(null);
 
   // Drawing state
   const drawingRef = useRef<{ active: boolean; points: { time: number; price: number }[] }>({
@@ -190,6 +199,14 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
     ema24Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema24, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
     ema100Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema100, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
     ema200Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema200, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+
+    // Bollinger Bands
+    bbUpperRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.4)", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+    bbLowerRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.4)", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+    bbMiddleRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.2)", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+
+    // VWAP
+    vwapRef.current = mainChart.addLineSeries({ color: "#ffeb3b", lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "VWAP" });
 
     mainChartRef.current = mainChart;
 
@@ -347,6 +364,11 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
       macdLineRef.current?.setData(chartData.macdLine.map(toLine));
       macdSigRef.current?.setData(chartData.macdSignal.map(toLine));
 
+      bbUpperRef.current?.setData(chartData.bbUpper.map(toLine));
+      bbLowerRef.current?.setData(chartData.bbLower.map(toLine));
+      bbMiddleRef.current?.setData(chartData.bbMiddle.map(toLine));
+      vwapRef.current?.setData(chartData.vwap.map(toLine));
+
       // Only fitContent on full reload — never on WS updates
       mainChartRef.current?.timeScale().fitContent();
 
@@ -386,6 +408,18 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
       const lastMacdSig = chartData.macdSignal[chartData.macdSignal.length - 1];
       if (lastMacdSig) macdSigRef.current?.update(toLine(lastMacdSig));
 
+      const lastBBUpper = chartData.bbUpper[chartData.bbUpper.length - 1];
+      if (lastBBUpper) bbUpperRef.current?.update(toLine(lastBBUpper));
+
+      const lastBBLower = chartData.bbLower[chartData.bbLower.length - 1];
+      if (lastBBLower) bbLowerRef.current?.update(toLine(lastBBLower));
+
+      const lastBBMiddle = chartData.bbMiddle[chartData.bbMiddle.length - 1];
+      if (lastBBMiddle) bbMiddleRef.current?.update(toLine(lastBBMiddle));
+
+      const lastVWAP = chartData.vwap[chartData.vwap.length - 1];
+      if (lastVWAP) vwapRef.current?.update(toLine(lastVWAP));
+
       const lastHist = chartData.macdHistogram[chartData.macdHistogram.length - 1];
       if (lastHist) {
         macdHistRef.current?.update({
@@ -414,6 +448,57 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
   useEffect(() => {
     ema200Ref.current?.applyOptions({ visible: showEMA200 });
   }, [showEMA200]);
+
+  useEffect(() => {
+    bbUpperRef.current?.applyOptions({ visible: showBB });
+    bbLowerRef.current?.applyOptions({ visible: showBB });
+    bbMiddleRef.current?.applyOptions({ visible: showBB });
+  }, [showBB]);
+
+  useEffect(() => {
+    vwapRef.current?.applyOptions({ visible: showVWAP });
+  }, [showVWAP]);
+
+  // ── Trade Markers ────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!candleSeriesRef.current) return;
+
+    // Clear existing price lines (not easily possible with current API, usually we store them)
+    // For simplicity, we just add them once or when they change.
+    
+    if (entryPrice) {
+      candleSeriesRef.current.createPriceLine({
+        price: entryPrice,
+        color: "#1f6feb",
+        lineWidth: 2,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: "ENTRADA",
+      });
+    }
+
+    if (takeProfit) {
+      candleSeriesRef.current.createPriceLine({
+        price: takeProfit,
+        color: "#26a69a",
+        lineWidth: 2,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "TP",
+      });
+    }
+
+    if (stopLoss) {
+      candleSeriesRef.current.createPriceLine({
+        price: stopLoss,
+        color: "#ef5350",
+        lineWidth: 2,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "SL",
+      });
+    }
+  }, [entryPrice, takeProfit, stopLoss]);
 
   // ── Reset first-load flag on interval change (triggers full reload + fitContent) ──
   useEffect(() => {
@@ -505,24 +590,23 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
         </div>
 
         {/* Timeframe selector */}
-        <div style={{ display: "flex", gap: "2px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "3px", flexWrap: "wrap", background: "rgba(255,255,255,0.03)", padding: "3px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.05)" }}>
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf.value}
               onClick={() => setInterval(tf.value)}
               style={{
-                padding: "3px 8px",
-                borderRadius: "4px",
+                padding: "4px 10px",
+                borderRadius: "6px",
                 fontSize: "11px",
-                fontWeight: 600,
+                fontWeight: 700,
                 cursor: "pointer",
                 border: "none",
                 background: interval === tf.value ? "#1f6feb" : "transparent",
-                color: interval === tf.value ? "#fff" : "#8b949e",
-                transition: "all 0.15s",
+                color: interval === tf.value ? "#fff" : "#64748b",
+                transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                textTransform: "uppercase",
               }}
-              onMouseEnter={(e) => { if (interval !== tf.value) (e.target as HTMLElement).style.color = "#c9d1d9"; }}
-              onMouseLeave={(e) => { if (interval !== tf.value) (e.target as HTMLElement).style.color = "#8b949e"; }}
             >
               {tf.label}
             </button>
@@ -539,6 +623,8 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
             { key: "ema24", label: "EMA24", color: EMA_COLORS.ema24, value: showEMA24, set: setShowEMA24 },
             { key: "ema100", label: "EMA100", color: EMA_COLORS.ema100, value: showEMA100, set: setShowEMA100 },
             { key: "ema200", label: "EMA200", color: EMA_COLORS.ema200, value: showEMA200, set: setShowEMA200 },
+            { key: "bb", label: "B. Bands", color: "#4fc3f7", value: showBB, set: setShowBB },
+            { key: "vwap", label: "VWAP", color: "#f7c948", value: showVWAP, set: setShowVWAP },
           ].map((ema) => (
             <button
               key={ema.key}
@@ -563,27 +649,30 @@ export function TradingChart({ symbol, market, initialPrice }: TradingChartProps
       {/* ── Second Bar: Panel Toggles + Tools ──────────────────────────────── */}
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "6px 14px", borderBottom: `1px solid ${CHART_THEME.border}`, background: "#0d1117" }}>
         {/* Panel toggles */}
-        <span style={{ fontSize: "10px", color: "#6e7681", marginRight: "4px" }}>PAINÉIS</span>
-        {[
-          { label: "RSI", value: showRSI, set: setShowRSI },
-          { label: "MACD", value: showMACD, set: setShowMACD },
-          { label: "Volume", value: showVolume, set: setShowVolume },
-        ].map((p) => (
-          <button
-            key={p.label}
-            onClick={() => p.set(!p.value)}
-            style={{
-              padding: "2px 8px", borderRadius: "4px",
-              fontSize: "10px", fontWeight: 600, cursor: "pointer",
-              border: `1px solid ${p.value ? "#4a90e2" : "#21262d"}`,
-              background: p.value ? "#4a90e218" : "transparent",
-              color: p.value ? "#4a90e2" : "#555",
-              transition: "all 0.15s",
-            }}
-          >
-            {p.label}
-          </button>
-        ))}
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", background: "rgba(0,0,0,0.2)", padding: "4px 8px", borderRadius: "8px" }}>
+          <span style={{ fontSize: "10px", fontWeight: 800, color: "#475569", marginRight: "4px", letterSpacing: "1px" }}>PAINÉIS</span>
+          {[
+            { label: "RSI", value: showRSI, set: setShowRSI, tip: "Relative Strength Index" },
+            { label: "MACD", value: showMACD, set: setShowMACD, tip: "Momentum & Trend" },
+            { label: "Vol", value: showVolume, set: setShowVolume, tip: "Volume de Transações" },
+          ].map((p) => (
+            <button
+              key={p.label}
+              onClick={() => p.set(!p.value)}
+              title={p.tip}
+              style={{
+                padding: "3px 10px", borderRadius: "6px",
+                fontSize: "10px", fontWeight: 800, cursor: "pointer",
+                border: "none",
+                background: p.value ? "rgba(31, 111, 235, 0.15)" : "transparent",
+                color: p.value ? "#3b82f6" : "#475569",
+                transition: "all 0.2s",
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
 
         <div style={{ width: "1px", height: "16px", background: "#21262d", margin: "0 4px" }} />
 

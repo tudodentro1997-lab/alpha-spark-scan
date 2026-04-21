@@ -10,6 +10,7 @@ export interface OHLCBar {
   high: number;
   low: number;
   close: number;
+  volume: number;
 }
 
 export interface VolumeBar {
@@ -38,6 +39,10 @@ export interface TradingChartData {
   macdLine: IndicatorPoint[];
   macdSignal: IndicatorPoint[];
   macdHistogram: IndicatorPoint[];
+  bbUpper: IndicatorPoint[];
+  bbLower: IndicatorPoint[];
+  bbMiddle: IndicatorPoint[];
+  vwap: IndicatorPoint[];
   isLoading: boolean;
   isConnected: boolean;
   lastPrice: number | null;
@@ -142,6 +147,59 @@ function calcMACDSeries(
   return { macdLine, signalLine, histogram };
 }
 
+function calcBollingerBandsSeries(closes: number[], times: number[], period = 20, stdDev = 2): { upper: IndicatorPoint[]; lower: IndicatorPoint[]; middle: IndicatorPoint[] } {
+  if (closes.length < period) return { upper: [], lower: [], middle: [] };
+  
+  const upper: IndicatorPoint[] = [];
+  const lower: IndicatorPoint[] = [];
+  const middle: IndicatorPoint[] = [];
+
+  for (let i = period - 1; i < closes.length; i++) {
+    const slice = closes.slice(i - period + 1, i + 1);
+    const avg = slice.reduce((a, b) => a + b, 0) / period;
+    const variance = slice.reduce((a, b) => a + Math.pow(b - avg, 2), 0) / period;
+    const sd = Math.sqrt(variance);
+    
+    middle.push({ time: times[i], value: avg });
+    upper.push({ time: times[i], value: avg + sd * stdDev });
+    lower.push({ time: times[i], value: avg - sd * stdDev });
+  }
+
+  return { upper, lower, middle };
+}
+
+function calcVWAPSeries(candles: OHLCBar[]): IndicatorPoint[] {
+  if (candles.length === 0) return [];
+  
+  let cumulativePV = 0;
+  let cumulativeV = 0;
+  const vwap: IndicatorPoint[] = [];
+
+  // Reset VWAP on each new day (typical institutional standard)
+  let lastDay = -1;
+
+  for (const c of candles) {
+    const date = new Date(c.time * 1000);
+    const day = date.getUTCDate();
+    
+    if (day !== lastDay) {
+      cumulativePV = 0;
+      cumulativeV = 0;
+      lastDay = day;
+    }
+
+    const typicalPrice = (c.high + c.low + c.close) / 3;
+    cumulativePV += typicalPrice * c.volume;
+    cumulativeV += c.volume;
+    
+    vwap.push({ 
+      time: c.time, 
+      value: cumulativeV === 0 ? typicalPrice : cumulativePV / cumulativeV 
+    });
+  }
+  return vwap;
+}
+
 // ─── Main Hook ────────────────────────────────────────────────────────────────
 
 export function useTradingChart(
@@ -160,6 +218,10 @@ export function useTradingChart(
     macdLine: [],
     macdSignal: [],
     macdHistogram: [],
+    bbUpper: [],
+    bbLower: [],
+    bbMiddle: [],
+    vwap: [],
     isLoading: true,
     isConnected: false,
     lastPrice: null,
@@ -185,6 +247,8 @@ export function useTradingChart(
     const ema200 = calcEMASeries(closes, times, 200);
     const rsiSeries = calcRSISeries(closes, times);
     const { macdLine, signalLine, histogram } = calcMACDSeries(closes, times);
+    const { upper: bbUpper, lower: bbLower, middle: bbMiddle } = calcBollingerBandsSeries(closes, times);
+    const vwap = calcVWAPSeries(candles);
 
     const lastPrice = closes[closes.length - 1] ?? null;
     const lastChange =
@@ -194,7 +258,12 @@ export function useTradingChart(
           100
         : null;
 
-    return { volume, ema14, ema24, ema100, ema200, rsiSeries, macdLine, macdSignal: signalLine, macdHistogram: histogram, lastPrice, lastChange };
+    return { 
+      volume, ema14, ema24, ema100, ema200, rsiSeries, 
+      macdLine, macdSignal: signalLine, macdHistogram: histogram,
+      bbUpper, bbLower, bbMiddle, vwap,
+      lastPrice, lastChange 
+    };
   }, []);
 
   // ── Fetch historic klines ──────────────────────────────────────────────────
@@ -221,6 +290,7 @@ export function useTradingChart(
           high: k.high,
           low: k.low,
           close: k.close,
+          volume: k.volume,
         }));
 
         const volumes: VolumeBar[] = raw.map((k: any) => ({
@@ -284,6 +354,7 @@ export function useTradingChart(
           high: parseFloat(k.h),
           low: parseFloat(k.l),
           close: parseFloat(k.c),
+          volume: parseFloat(k.v),
         };
 
         const volBar: VolumeBar = {

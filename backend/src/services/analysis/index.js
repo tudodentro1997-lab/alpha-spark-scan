@@ -4,6 +4,7 @@ import * as strategy from './strategy.js';
 import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
+import { generateDetailedReasoning } from './detailedReasoning.js';
 import logger from '../../utils/logger.js';
 import { fp } from '../../utils/formatter.js';
 
@@ -170,6 +171,33 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     macro, 
     trade?.rrr || 0
   );
+  
+  // 6.1 Detailed Strategic Reasoning
+  const detailedAnalysis = generateDetailedReasoning({
+    symbol: symbol.split('/')[0],
+    price: currentPrice,
+    trend1d,
+    trend4h,
+    indicators: {
+      rsi: rsi1h,
+      macdHistogram: macdData?.histogram,
+      ema9: ema9_1h,
+      ema21: ema21_1h,
+      ema50: ema50_1h,
+      ema200: ema200_1h
+    },
+    patterns: detectedPatterns,
+    structure: {
+      supports,
+      resistances,
+      topsBottoms: scoreData?.topsBottoms,
+      bos: scoreData?.bos,
+      choch: scoreData?.choch
+    },
+    trade,
+    manipulation: manipData,
+    scoreData
+  });
 
   // 7. Standardized Output (Aligned with Frontend CryptoAsset Interface)
   return {
@@ -289,6 +317,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     },
     scanClassification: scoreData?.classification || "AGUARDANDO",
     finalConclusion: scoreData ? `Análise final indica um cenário de ${signalDirection === "Long" ? "Alta" : "Baixa"} com ${scoreData.score}% de confiança.` : "Dados insuficientes para conclusão final.",
+    detailedAnalysis,
     stepByStep: [
       "Verifique a liquidez no book de ofertas",
       "Confirme se não há notícias macro pendentes (Calendário Econômico)",

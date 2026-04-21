@@ -42,7 +42,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
 
   if (isMobile) {
     return (
-      <div className="fixed inset-0 z-[60] bg-[#0B0F14] flex flex-col overflow-hidden">
+      <div className="w-full h-full bg-[#0B0F14] flex flex-col overflow-hidden relative">
         {/* Mobile Header - Critical Info */}
         <header className="p-4 border-b border-white/5 flex items-center justify-between bg-[#0B0F14]/80 backdrop-blur-xl">
           <div className="flex items-center gap-3">
@@ -197,6 +197,43 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                     {asset.signalReason}
                   </AccordionContent>
                 </AccordionItem>
+                
+                {asset.detailedAnalysis && (
+                  <AccordionItem value="strategic" className="border-none bg-primary/5 rounded-2xl px-4 py-1 border-l-4 border-l-primary">
+                    <AccordionTrigger className="hover:no-underline py-3">
+                      <div className="flex items-center gap-2">
+                        <LucideIcons.BookOpen size={16} className="text-primary" />
+                        <span className="text-xs font-black uppercase tracking-widest text-white">Análise Estratégica</span>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="pb-4 space-y-4">
+                       <div className="space-y-1">
+                         <p className="text-[10px] font-black text-primary uppercase">Por que está se movendo?</p>
+                         <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
+                       </div>
+                       
+                       <div className="space-y-1">
+                         <p className="text-[10px] font-black text-primary uppercase">Explicação dos Alvos</p>
+                         <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+                       </div>
+
+                       <div className="p-3 bg-black/40 rounded-xl space-y-3">
+                         <div className="space-y-1">
+                           <p className="text-[9px] font-black text-success uppercase">Cenário de Alta</p>
+                           <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bullishConditions}</p>
+                         </div>
+                         <div className="space-y-1">
+                           <p className="text-[9px] font-black text-destructive uppercase">Cenário de Baixa</p>
+                           <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bearishConditions}</p>
+                         </div>
+                         <div className="space-y-1">
+                           <p className="text-[9px] font-black text-accent uppercase">Continuidade</p>
+                           <p className="text-[10px] text-white/70">{asset.detailedAnalysis.continuationConditions}</p>
+                         </div>
+                       </div>
+                    </AccordionContent>
+                  </AccordionItem>
+                )}
               </Accordion>
 
               <button 
@@ -418,14 +455,42 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
         </div>
       )}
 
-      {/* 1️⃣3️⃣ CONCLUSÃO FINAL */}
-      <div className="glass-card p-5 bg-primary/5 border border-primary/20">
-        <p className="text-sm font-medium text-foreground mb-1 flex items-center gap-2">
-          <Compass size={16} className="text-primary" />
-          Conclusão Final
-        </p>
-        <p className="text-sm text-muted-foreground leading-relaxed">{asset.finalConclusion}</p>
-      </div>
+      {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
+      {asset.detailedAnalysis && (
+        <div className="glass-card p-0 overflow-hidden border-2 border-primary/20">
+          <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center gap-2">
+             <BookOpen size={18} className="text-primary" />
+             <h3 className="font-black text-sm uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
+          </div>
+          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="space-y-6">
+              <div>
+                <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Por que o preço está se movendo?</h4>
+                <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
+              </div>
+              <div>
+                <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Lógica dos Alvos (TP/SL)</h4>
+                <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+              </div>
+            </div>
+            
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-success/5 border border-success/20">
+                <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">Cenário de Alta</h4>
+                <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
+              </div>
+              <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
+                <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">Cenário de Baixa</h4>
+                <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
+              </div>
+              <div className="p-4 rounded-xl bg-accent/5 border border-accent/20">
+                <h4 className="text-[10px] font-black text-accent uppercase tracking-widest mb-1">Continuidade da Tendência</h4>
+                <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.continuationConditions}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3️⃣ CENÁRIO DO MERCADO */}
       <div className="glass-card p-5">

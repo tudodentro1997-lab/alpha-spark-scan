@@ -9,6 +9,7 @@ interface Mover {
 interface GainerLoserListProps {
   gainers: Mover[];
   losers: Mover[];
+  onAnalyze?: (symbol: string) => void;
 }
 
 // ---- Modal: lista completa ----
@@ -16,7 +17,8 @@ const AllMoversModal: React.FC<{
   gainers: Mover[];
   losers: Mover[];
   onClose: () => void;
-}> = ({ gainers, losers, onClose }) => {
+  onAnalyze?: (symbol: string) => void;
+}> = ({ gainers, losers, onClose, onAnalyze }) => {
   const [tab, setTab] = useState<'gainers' | 'losers'>('gainers');
   const [search, setSearch] = useState('');
 
@@ -108,11 +110,24 @@ const AllMoversModal: React.FC<{
                   </div>
                   <span className="text-xs font-black text-white">{coin.symbol}</span>
                 </div>
-                <span className={`text-xs font-black font-mono ${
-                  tab === 'gainers' ? 'text-primary' : 'text-destructive'
-                }`}>
-                  {tab === 'gainers' ? '+' : '-'}{Math.abs(coin.change).toFixed(2)}%
-                </span>
+                <div className="flex items-center gap-4">
+                  <span className={`text-xs font-black font-mono ${
+                    tab === 'gainers' ? 'text-primary' : 'text-destructive'
+                  }`}>
+                    {tab === 'gainers' ? '+' : '-'}{Math.abs(coin.change).toFixed(2)}%
+                  </span>
+                  <button 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAnalyze?.(coin.symbol);
+                      onClose();
+                    }}
+                    className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
+                    title="Analisar Agora"
+                  >
+                    <Search size={12} />
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -130,7 +145,7 @@ const AllMoversModal: React.FC<{
 };
 
 // ---- Componente principal ----
-export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, losers }) => {
+export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, losers, onAnalyze }) => {
   const [showAll, setShowAll] = useState(false);
 
   return (
@@ -167,7 +182,18 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                   </div>
                   <span className="text-xs font-black text-foreground/90">{coin.symbol}</span>
                 </div>
-                <span className="text-[11px] font-black text-primary">+{coin.change.toFixed(2)}%</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] font-black text-primary">+{coin.change.toFixed(2)}%</span>
+                  <button 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAnalyze?.(coin.symbol);
+                    }}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
+                  >
+                    <Search size={10} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -189,7 +215,18 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                   </div>
                   <span className="text-xs font-black text-foreground/90">{coin.symbol}</span>
                 </div>
-                <span className="text-[11px] font-black text-destructive">-{Math.abs(coin.change).toFixed(2)}%</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] font-black text-destructive">-{Math.abs(coin.change).toFixed(2)}%</span>
+                  <button 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAnalyze?.(coin.symbol);
+                    }}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
+                  >
+                    <Search size={10} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -201,6 +238,7 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
           gainers={gainers}
           losers={losers}
           onClose={() => setShowAll(false)}
+          onAnalyze={onAnalyze}
         />
       )}
     </>

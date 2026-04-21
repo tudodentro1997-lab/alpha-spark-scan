@@ -23,7 +23,7 @@ const FILLERS = [
   "Pelo que eu estou vendo aqui nas entrelinhas,", "Se a gente observar com calma,"
 ];
 
-export async function simulateAIResponse(message: string, asset: CryptoAsset): Promise<string> {
+export async function simulateAIResponse(message: string, asset: CryptoAsset, history: any[] = []): Promise<string> {
   // Simular delay de processamento variável
   await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2500));
 
@@ -90,31 +90,58 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset): P
     return response;
   }
 
-  // 4. Price Targets & Strategy
-  if (lowerMsg.includes("alvo") || lowerMsg.includes("onde sair") || lowerMsg.includes("stop") || lowerMsg.includes("lucro")) {
-    let response = `${greeting} Gerenciamento de risco é o que diferencia o trader do apostador.\n\n`;
+    return response;
+  }
+
+  // 5. Timeframe Analysis (Weekly, Daily, etc.)
+  if (lowerMsg.includes("semanal") || lowerMsg.includes("diário") || lowerMsg.includes("daily") || lowerMsg.includes("h4") || lowerMsg.includes("h1") || lowerMsg.includes("timeframe") || lowerMsg.includes("tempo")) {
+    let response = `${greeting} Analisar múltiplos tempos gráficos é o segredo da confluência.\n\n`;
+    const tf = asset.timeframeConsensus;
     
-    if (da) {
-      response += `**A estratégia é a seguinte:** ${da.targetExplanation}\n\n`;
+    if (lowerMsg.includes("semanal") || lowerMsg.includes("weekly")) {
+      response += `📅 **No Semanal:** O cenário para **${asset.symbol}** é de **${tf.weekly === 'Long' ? 'Alta Clara' : tf.weekly === 'Short' ? 'Baixa' : 'Lateralidade'}**. `;
+      response += `É o gráfico que manda na tendência macro. `;
+    } else if (lowerMsg.includes("diário") || lowerMsg.includes("daily")) {
+      response += `📅 **No Diário:** Estamos vendo **${tf.daily === 'Long' ? 'um movimento comprador forte' : tf.daily === 'Short' ? 'pressão vendedora' : 'uma consolidação'}**. `;
+    } else {
+      response += `Aqui está o resumo da confluência de tempos:\n`;
     }
 
-    response += `🎯 **Alvos:**\n• TP1: ${asset.takeProfit1 ? `$${asset.takeProfit1.toFixed(currentPriceToDecimals(asset.price))}` : "Calculando..."}\n`;
-    if (asset.takeProfit2) response += `• TP2: $${asset.takeProfit2.toFixed(currentPriceToDecimals(asset.price))}\n`;
-    response += `🛑 **Stop Loss:** $${asset.stopLoss ? asset.stopLoss.toFixed(currentPriceToDecimals(asset.price)) : "Definir na estrutura"}\n\n`;
-    response += `A relação Risco/Retorno está em **${asset.tradeStrategy.riskReward}**. Vale o risco.`;
+    response += `\n**Consenso Multitimeframe:**\n`;
+    response += `• 1W: ${tf.weekly === 'Long' ? '🟢 Alta' : tf.weekly === 'Short' ? '🔴 Baixa' : '🟡 Neutro'}\n`;
+    response += `• 1D: ${tf.daily === 'Long' ? '🟢 Alta' : tf.daily === 'Short' ? '🔴 Baixa' : '🟡 Neutro'}\n`;
+    response += `• 4H: ${tf.h4 === 'Long' ? '🟢 Alta' : tf.h4 === 'Short' ? '🔴 Baixa' : '🟡 Neutro'}\n`;
+    response += `• 1H: ${tf.h1 === 'Long' ? '🟢 Alta' : tf.h1 === 'Short' ? '🔴 Baixa' : '🟡 Neutro'}\n\n`;
+
+    if (tf.weekly === tf.daily && tf.daily === tf.h4) {
+      response += `🔥 **Confluência Total!** Quando os tempos maiores e menores se alinham, a probabilidade do trade é muito maior.`;
+    } else {
+      response += `⚠️ **Atenção:** Existe uma divergência entre os tempos. O gráfico menor pode estar apenas corrigindo antes de seguir a tendência do maior.`;
+    }
 
     return response;
   }
 
-  // 5. General "Human" Small Talk / Analysis
   if (lowerMsg.includes("bom dia") || lowerMsg.includes("boa tarde") || lowerMsg.includes("boa noite") || lowerMsg.includes("obrigado") || lowerMsg.includes("valeu")) {
     return `${greeting} Tamo junto! No que mais eu posso te ajudar na análise de **${asset.symbol}** hoje?`;
   }
 
+  // Check if we are repeating the same type of question
+  const lastAIResponse = history.filter(m => m.role === 'ai').pop()?.content || "";
+  
   // Default: Smart Summary
-  return `${greeting} Analisando **${asset.symbol}**, vejo que o sinal de **${signal}** continua válido com **${asset.confidenceScore}%** de confiança.\n\n` +
-         `O cenário é de **${asset.marketScenario.situation}** e a estrutura de mercado mostra **${asset.marketStructure.topsBottoms}**.\n\n` +
-         `O que você gostaria de saber especificamente? Posso detalhar o **volume**, o **sentimento social** ou a **estatística histórica** desse sinal.`;
+  let response = `${greeting} Analisando **${asset.symbol}**, vejo que o sinal de **${signal}** continua válido com **${asset.confidenceScore}%** de confiança.\n\n` +
+         `O cenário é de **${asset.marketScenario.situation}** e a estrutura de mercado mostra **${asset.marketStructure.topsBottoms}**.\n\n`;
+
+  if (lastAIResponse.includes(asset.marketScenario.situation)) {
+    response = `${greeting} Como eu disse antes, o cenário de **${asset.symbol}** ainda é de **${asset.marketScenario.situation}**. `;
+    response += `O RSI está em **${asset.rsi.toFixed(1)}** e o ADX mostra **${asset.adx > 25 ? 'força na tendência' : 'fraqueza/lateralidade'}**. `;
+    response += `Temos suportes importantes em: ${asset.supports.slice(0, 2).join(", ")}.`;
+  } else {
+    response += `O que você gostaria de saber especificamente? Posso detalhar o **tempo gráfico (semanal/diário)**, o **sentimento social** ou os **alvos e stop** dessa operação.`;
+  }
+
+  return response;
 }
 
 function currentPriceToDecimals(price: number): number {

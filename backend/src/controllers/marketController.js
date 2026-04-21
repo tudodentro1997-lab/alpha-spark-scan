@@ -101,7 +101,7 @@ export const getAnalyze = async (req, res) => {
       return res.status(400).json({ success: false, error: "Símbolo inválido ou não suportado." });
     }
 
-    logger.info(`🔍 [ENGINE] Procurando ${symbol} (${marketType})...`);
+    logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType}`);
 
     // Fallback Inteligente: Tenta Binance, se falhar, tenta Bybit automaticamente
     let activeExchange = 'binance';
@@ -117,15 +117,12 @@ export const getAnalyze = async (req, res) => {
         activeExchange = 'bybit';
         logger.info(`💡 [ENGINE] ${symbol} não encontrado na Binance. Encontrado na Bybit!`);
       } catch (errBybit) {
-         logger.warn(`❌ [ENGINE] Par ${symbol} não encontrado em nenhuma exchange: ${errBybit.message}`);
-         return res.status(404).json({ 
-           success: false, 
-           error: `Par ${symbol} não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}. Verifique se o ativo está listado nestas corretoras.` 
-         });
+         logger.warn(`❌ [ENGINE] Par ${symbol} (${marketType}) não encontrado: ${errBybit.message}`);
+         return sendError(res, `Par ${symbol} não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}.`, 404);
       }
     }
 
-    const client = exchange.getClient(activeExchange);
+    // Fetch historical data
 
     const [k5m, k15m, k1h, k4h, k1d] = await Promise.all([
       exchange.fetchOHLCV(symbol, '5m', 50, activeExchange, marketType),
@@ -163,7 +160,7 @@ export const getAnalyze = async (req, res) => {
     analysis.backtestStats = getBacktestStats(symbol);
     analysis.socialSentiment = await getSocialSentiment(symbol);
 
-    res.json(analysis);
+    sendSuccess(res, analysis);
   } catch (error) {
     logger.error(`❌ [ENGINE] Erro ao analisar: ${error.message}`);
     const status = error.message.includes('não existe') || error.message.includes('Você quis dizer') ? 400 : 500;
@@ -289,7 +286,7 @@ export const getScan = async (req, res) => {
 export const getOverview = async (req, res) => {
   try {
     const macro = macroService.getMacroData();
-    const moversPromise = exchange.fetchTopMovers('binance', 5);
+    const moversPromise = exchange.fetchTopMovers('binance', 100);
     await exchange.initExchange();
     const btcTickerPromise = exchange.exchange.fetchTicker('BTC/USDT');
 
@@ -310,8 +307,8 @@ export const getOverview = async (req, res) => {
       openInterest: macro.openInterest || 18500000000,
       oiIncreasing: true,
       derivativesFallback: false,
-      topGainers: movers.filter(m => m.change > 0).slice(0, 5),
-      topLosers: movers.filter(m => m.change < 0).slice(0, 5)
+      topGainers: movers.filter(m => m.change > 0).slice(0, 30),
+      topLosers: movers.filter(m => m.change < 0).slice(0, 30)
     };
 
     sendSuccess(res, data);

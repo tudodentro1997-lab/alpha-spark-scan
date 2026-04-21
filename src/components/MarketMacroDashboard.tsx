@@ -12,7 +12,7 @@ import { useWebSocket } from "@/hooks/useWebSocket";
 import * as LucideIcons from "lucide-react";
 
 export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => {
+  ({ className, onAnalyze, ...props }, ref) => {
     const { t } = useI18n();
     const [data, setData] = useState<MarketOverview | null>(null);
     const [loading, setLoading] = useState(true);
@@ -166,6 +166,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
               <GainerLoserList
                 gainers={data?.topGainers || []}
                 losers={data?.topLosers || []}
+                onAnalyze={onAnalyze}
               />
             </div>
           </div>

@@ -6,6 +6,7 @@ import {
   ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
   XCircle, Clock, ListChecks, Zap, Eye, Layers, Compass, BookOpen,
+  Play, ArrowLeft
 } from "lucide-react";
 import { TradingChart } from "./TradingChart";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -241,7 +242,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                   onClick={onBack}
                   className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-black uppercase tracking-widest text-[10px] hover:bg-white/10 transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
-                  <LucideIcons.ArrowLeft size={14} />
+                  <ArrowLeft size={14} />
                   Voltar
                 </button>
                 <button 
@@ -250,7 +251,7 @@ export function CoinDetailView({ asset, onBack }: CoinDetailViewProps) {
                   }}
                   className="w-full py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[10px] hover:shadow-[0_0_20px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
-                  <LucideIcons.Play size={14} fill="currentColor" />
+                  <Play size={14} fill="currentColor" />
                   Simular Trade
                 </button>
               </div>

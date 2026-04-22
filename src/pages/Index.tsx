@@ -380,7 +380,7 @@ const Index = () => {
                         disabled={isSearching || !searchQuery.trim()} 
                         className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
                       >
-                        {isSearching ? <LucideIcons.Loader2 size={18} className="animate-spin" /> : <LucideIcons.Search size={20} md={24} />}
+                        {isSearching ? <LucideIcons.Loader2 size={18} className="animate-spin" /> : <LucideIcons.Search size={isMobile ? 20 : 24} />}
                       </Button>
                     </div>
                  </div>

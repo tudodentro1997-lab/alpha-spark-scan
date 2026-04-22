@@ -93,6 +93,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
   const [isAutoReading, setIsAutoReading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string[]>([]);
+  const [currentIndValues, setCurrentIndValues] = useState<any>(null);
 
   // Chart container refs
   const mainRef = useRef<HTMLDivElement>(null);

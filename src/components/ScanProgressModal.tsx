@@ -99,11 +99,28 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                       {logs.find(l => l.type === 'PROGRESSO')?.stats?.signals || 0}
                     </h4>
                   </div>
-                  <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1">
-                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Qualidade</p>
-                    <h4 className="text-lg font-mono font-bold text-primary">
-                      {logs.find(l => l.type === 'PROGRESSO')?.stats?.avgQuality || "0.0"}
-                    </h4>
+                  <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1 relative overflow-hidden group">
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Qualidade Alpha</p>
+                    {(() => {
+                      const rawQual = parseFloat(String(logs.find(l => l.type === 'PROGRESSO')?.stats?.avgQuality || 0));
+                      // Se for entre 0 e 1, converte para 100%. Se já for > 1, assume que é escala 100.
+                      const qual = rawQual <= 1 && rawQual > 0 ? rawQual * 100 : rawQual;
+                      let color = "text-slate-400";
+                      let label = "Fraca";
+                      if (qual >= 70) { color = "text-emerald-400"; label = "Elite"; }
+                      else if (qual >= 40) { color = "text-primary"; label = "Média"; }
+                      
+                      return (
+                        <>
+                          <h4 className={`text-lg font-mono font-bold ${color} text-glow transition-all duration-500`}>
+                            {qual.toFixed(1)}%
+                          </h4>
+                          <span className={`absolute top-1 right-2 text-[7px] font-black uppercase px-1 rounded-sm border ${color.replace('text-', 'border-').replace('text-', 'bg-')}/20 opacity-0 group-hover:opacity-100 transition-opacity`}>
+                            {label}
+                          </span>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 

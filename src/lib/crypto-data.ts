@@ -450,43 +450,43 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
     base.detailedAnalysis = { ...DEFAULT_ASSET.detailedAnalysis };
   }
 
-  const res = base.resistances?.[0] ? formatCurrency(base.resistances[0]) : null;
-  const sup = base.supports?.[0] ? formatCurrency(base.supports[0]) : null;
-  const tp = formatCurrency(base.tradeStrategy.takeProfit);
-  const sl = formatCurrency(base.tradeStrategy.stopLoss);
-  const isLong = base.signal === "Long";
+  const resVal = base.resistances?.[0] ? formatCurrency(base.resistances[0]) : null;
+  const supVal = base.supports?.[0] ? formatCurrency(base.supports[0]) : null;
+  const tpText = formatCurrency(base.tradeStrategy.takeProfit);
+  const slText = formatCurrency(base.tradeStrategy.stopLoss);
+  // isLong is already declared above line 406
 
   // 1. Bullish Conditions Enrichment (Inject Resistance and Target)
   if (!base.detailedAnalysis.bullishConditions || base.detailedAnalysis.bullishConditions.length < 10 || base.detailedAnalysis.bullishConditions.includes("Aguardando")) {
-    base.detailedAnalysis.bullishConditions = `O preço precisa romper e fechar acima da resistência principal em ${res || 'nível técnico superior'} com volume institucional crescente. Se confirmado, o movimento tem potencial para buscar a zona de ${tp}.`;
+    base.detailedAnalysis.bullishConditions = `O preço precisa romper e fechar acima da resistência principal em ${resVal || 'nível técnico superior'} com volume institucional crescente. Se confirmado, o movimento tem potencial para buscar a zona de ${tpText}.`;
   } else {
     // Inject resistance price if generic
-    if (res && (base.detailedAnalysis.bullishConditions.includes("máxima recente") || base.detailedAnalysis.bullishConditions.includes("resistência")) && !base.detailedAnalysis.bullishConditions.includes(res)) {
-       base.detailedAnalysis.bullishConditions = base.detailedAnalysis.bullishConditions.replace(/máxima recente|resistência/i, `máxima recente em ${res}`);
+    if (resVal && (base.detailedAnalysis.bullishConditions.includes("máxima recente") || base.detailedAnalysis.bullishConditions.includes("resistência")) && !base.detailedAnalysis.bullishConditions.includes(resVal)) {
+       base.detailedAnalysis.bullishConditions = base.detailedAnalysis.bullishConditions.replace(/máxima recente|resistência/i, `máxima recente em ${resVal}`);
     }
     // Append target info if missing
-    if (tp && !base.detailedAnalysis.bullishConditions.includes(tp)) {
-       base.detailedAnalysis.bullishConditions += ` Alvo projetado: ${tp}.`;
+    if (tpText && !base.detailedAnalysis.bullishConditions.includes(tpText)) {
+       base.detailedAnalysis.bullishConditions += ` Alvo projetado: ${tpText}.`;
     }
   }
 
   // 2. Bearish Conditions Enrichment (Inject Support and Target)
   if (!base.detailedAnalysis.bearishConditions || base.detailedAnalysis.bearishConditions.length < 10 || base.detailedAnalysis.bearishConditions.includes("Aguardando")) {
-    base.detailedAnalysis.bearishConditions = `Uma correção ou reversão será confirmada se o preço perder o suporte crítico em ${sup || 'nível técnico inferior'}. Abaixo deste nível, o preço pode cair até a zona de ${sl}.`;
+    base.detailedAnalysis.bearishConditions = `Uma correção ou reversão será confirmada se o preço perder o suporte crítico em ${supVal || 'nível técnico inferior'}. Abaixo deste nível, o preço pode cair até a zona de ${slText}.`;
   } else {
     // Inject support price if generic
-    if (sup && (base.detailedAnalysis.bearishConditions.includes("suporte crítico") || base.detailedAnalysis.bearishConditions.includes("mínima")) && !base.detailedAnalysis.bearishConditions.includes(sup)) {
-       base.detailedAnalysis.bearishConditions = base.detailedAnalysis.bearishConditions.replace(/suporte crítico|mínima/i, `suporte crítico em ${sup}`);
+    if (supVal && (base.detailedAnalysis.bearishConditions.includes("suporte crítico") || base.detailedAnalysis.bearishConditions.includes("mínima")) && !base.detailedAnalysis.bearishConditions.includes(supVal)) {
+       base.detailedAnalysis.bearishConditions = base.detailedAnalysis.bearishConditions.replace(/suporte crítico|mínima/i, `suporte crítico em ${supVal}`);
     }
     // Append target info if missing
-    if (sl && !base.detailedAnalysis.bearishConditions.includes(sl)) {
-       base.detailedAnalysis.bearishConditions += ` Possível queda até: ${sl}.`;
+    if (slText && !base.detailedAnalysis.bearishConditions.includes(slText)) {
+       base.detailedAnalysis.bearishConditions += ` Possível queda até: ${slText}.`;
     }
   }
 
   // 3. Target Explanation Enrichment
   if (!base.detailedAnalysis.targetExplanation || base.detailedAnalysis.targetExplanation.length < 10 || base.detailedAnalysis.targetExplanation.includes("Aguardando")) {
-    base.detailedAnalysis.targetExplanation = `Os alvos de ${tp} (Take Profit) e ${sl} (Stop Loss) foram projetados utilizando confluência de Fibonacci, zonas de liquidez (Order Blocks) e volatilidade média (ATR).`;
+    base.detailedAnalysis.targetExplanation = `Os alvos de ${tpText} (Take Profit) e ${slText} (Stop Loss) foram projetados utilizando confluência de Fibonacci, zonas de liquidez (Order Blocks) e volatilidade média (ATR).`;
   }
 
   // 4. Movement Reasoning Enrichment

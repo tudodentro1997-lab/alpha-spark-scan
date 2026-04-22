@@ -113,25 +113,33 @@ const Index = () => {
         case 'SCAN_RESULT':
           if (msg.data) {
             const normalizedAsset = normalizeCryptoAsset(msg.data);
+            console.log(`📡 [WS] Alpha Signal Received: ${normalizedAsset.symbol} (Score: ${normalizedAsset.confidenceScore})`);
+            
             setScanResults(prev => {
-              const list = prev || [];
-              if (list.find(a => a.symbol === normalizedAsset.symbol)) return list;
-              return [...list, normalizedAsset];
+              const currentList = prev || [];
+              const exists = currentList.some(a => a.symbol === normalizedAsset.symbol);
+              if (exists) return currentList;
+              return [...currentList, normalizedAsset];
             });
-            // Adicionar log visual de sucesso
-            setScanLogs(prev => [...prev, {
-              id: Math.random().toString(),
-              type: 'ALPHA',
-              message: `🎯 OPORTUNIDADE ENCONTRADA: ${normalizedAsset.symbol} - Confiança ${normalizedAsset.confidenceScore}%`,
-              timestamp: new Date().toLocaleTimeString([], { hour12: false }),
-              stats: null
-            }].slice(-50));
+
+            // Log visual no terminal de varredura
+            setScanLogs(prev => {
+              const newLog = {
+                id: Math.random().toString(36).substring(7),
+                type: 'ALPHA',
+                message: `🎯 OPORTUNIDADE CONFIRMADA: ${normalizedAsset.symbol} - Confiança ${normalizedAsset.confidenceScore}%`,
+                timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+                stats: null
+              };
+              return [...prev, newLog].slice(-50);
+            });
           }
           break;
 
         case 'SCAN_COMPLETE':
           setIsScanning(false);
           setScanProgress(100);
+          console.log("🏁 [WS] Scan Sequence Completed");
           toast.success(msg.data?.detail || "Varredura concluída com sucesso.");
           break;
       }

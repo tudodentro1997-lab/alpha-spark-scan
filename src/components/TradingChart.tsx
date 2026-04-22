@@ -14,6 +14,7 @@ import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,15 +25,17 @@ interface TradingChartProps {
   entryPrice?: number;
   takeProfit?: number;
   stopLoss?: number;
+  analysis?: any; // Passing detailedAnalysis for AI mode
 }
 
-type DrawingTool = "none" | "trendline" | "hline" | "rectangle";
+type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text" | "channel";
 
 interface Drawing {
   id: string;
   type: DrawingTool;
   points: { time: number; price: number }[];
   color: string;
+  text?: string;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -88,6 +91,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
+  const [isAutoReading, setIsAutoReading] = useState(false);
+  const [aiInsights, setAiInsights] = useState<string[]>([]);
 
   // Chart container refs
   const mainRef = useRef<HTMLDivElement>(null);
@@ -117,12 +122,26 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const bbMiddleRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vwapRef = useRef<ISeriesApi<"Line"> | null>(null);
 
-  // Drawing state
-  const drawingRef = useRef<{ active: boolean; points: { time: number; price: number }[] }>({
-    active: false,
-    points: [],
-  });
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [isMagnetActive, setIsMagnetActive] = useState(true);
+
+  // Drawing state helpers
+  const getSnapPoint = useCallback((time: number, price: number) => {
+    if (!isMagnetActive || !chartData.candles.length) return { time, price };
+    
+    // Find closest candle by time
+    const candle = chartData.candles.reduce((prev, curr) => 
+      Math.abs(curr.time - time) < Math.abs(prev.time - time) ? curr : prev
+    );
+
+    // Snap to closest OHLC point
+    const points = [candle.open, candle.high, candle.low, candle.close];
+    const snappedPrice = points.reduce((prev, curr) =>
+      Math.abs(curr - price) < Math.abs(prev - price) ? curr : prev
+    );
+
+    return { time: candle.time, price: snappedPrice };
+  }, [isMagnetActive, chartData.candles]);
 
   // Fetch data from hook
   const chartData = useTradingChart(symbol, interval, market);
@@ -139,6 +158,101 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     secondsVisible: false,
     borderColor: CHART_THEME.border,
   };
+
+  const isDrawing = useRef(false);
+  const currentDrawingId = useRef<string | null>(null);
+
+  // Mouse event handling for drawings
+  useEffect(() => {
+    if (!mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return;
+
+    const chart = mainChartRef.current;
+    const series = candleSeriesRef.current;
+    const container = mainRef.current;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (activeTool === "none") return;
+      
+      const rect = container.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      const time = chart.timeScale().coordinateToTime(x);
+      const price = series.coordinateToPrice(y);
+
+      if (time === null || price === null) return;
+
+      const snapped = getSnapPoint(Number(time), price);
+      
+      if (activeTool === "text") {
+        const content = prompt("Digite seu texto:");
+        if (content) {
+          setDrawings(prev => [...prev, {
+            id: Math.random().toString(36).substring(7),
+            type: "text",
+            points: [snapped],
+            color: "#fff",
+            text: content
+          }]);
+        }
+        setActiveTool("none");
+        return;
+      }
+
+      isDrawing.current = true;
+      const id = Math.random().toString(36).substring(7);
+      currentDrawingId.current = id;
+
+      setDrawings(prev => [...prev, {
+        id,
+        type: activeTool,
+        points: [snapped, snapped],
+        color: activeTool === "fibonacci" ? "#ffeb3b" : "#00ff9c"
+      }]);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDrawing.current || !currentDrawingId.current) return;
+
+      const rect = container.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      const time = chart.timeScale().coordinateToTime(x);
+      const price = series.coordinateToPrice(y);
+
+      if (time === null || price === null) return;
+      const snapped = getSnapPoint(Number(time), price);
+
+      setDrawings(prev => prev.map(d => {
+        if (d.id !== currentDrawingId.current) return d;
+        
+        if (d.type === "brush") {
+          return { ...d, points: [...d.points, snapped] };
+        } else {
+          return { ...d, points: [d.points[0], snapped] };
+        }
+      }));
+    };
+
+    const handleMouseUp = () => {
+      if (isDrawing.current) {
+        isDrawing.current = false;
+        currentDrawingId.current = null;
+        if (activeTool !== "brush") setActiveTool("none");
+      }
+    };
+
+    container.addEventListener("mousedown", handleMouseDown);
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+
+    return () => {
+      container.removeEventListener("mousedown", handleMouseDown);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [activeTool, getSnapPoint]);
 
   const sharedLayoutOptions = {
     background: { color: CHART_THEME.background },
@@ -433,6 +547,41 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     }
   }, [chartData, interval]);
 
+  // ── AI Analysis Logic (Leitura Automática) ────────────────────────────────
+  useEffect(() => {
+    if (!isAutoReading || chartData.isLoading) {
+      setAiInsights([]);
+      return;
+    }
+
+    const insights: string[] = [];
+    const lastPrice = chartData.lastPrice;
+    const rsi = chartData.rsiSeries[chartData.rsiSeries.length - 1]?.value;
+    const ema14 = chartData.ema14[chartData.ema14.length - 1]?.value;
+    const ema200 = chartData.ema200[chartData.ema200.length - 1]?.value;
+
+    if (rsi > 70) insights.push("⚠️ RSI > 70: Ativo em região de sobrecompra. Risco de correção alto.");
+    if (rsi < 30) insights.push("✅ RSI < 30: Ativo em região de sobrevenda. Oportunidade de repique.");
+    
+    if (lastPrice && ema200) {
+      if (lastPrice > ema200) insights.push("📈 Preço acima da EMA200: Tendência de alta institucional confirmada.");
+      else insights.push("📉 Preço abaixo da EMA200: Tendência de baixa macro. Cuidado com compras.");
+    }
+
+    if (ema14 && lastPrice) {
+      if (lastPrice > ema14) insights.push("⚡ Momentum de curto prazo forte (acima da EMA14).");
+    }
+
+    // Include backend analysis if available
+    if (analysis) {
+      if (analysis.bullishConditions && lastPrice > (ema200 || 0)) {
+        insights.push(`🎯 Alvo Alpha: ${analysis.bullishConditions.split('.')[0]}.`);
+      }
+    }
+
+    setAiInsights(insights);
+  }, [isAutoReading, chartData, analysis]);
+
   // ── Toggle EMA visibility ────────────────────────────────────────────────
 
   useEffect(() => {
@@ -634,34 +783,40 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           ))}
         </div>
 
+        {/* AI Auto Reading Toggle */}
+        <button
+          onClick={() => setIsAutoReading(!isAutoReading)}
+          className={cn(
+            "flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all animate-pulse-slow",
+            isAutoReading ? "bg-primary/20 border-primary text-primary shadow-[0_0_15px_rgba(0,255,156,0.3)]" : "bg-white/5 border-white/10 text-white/40"
+          )}
+        >
+          <Brain size={14} className={isAutoReading ? "animate-bounce" : ""} />
+          <span className="text-[10px] font-black uppercase tracking-widest">Leitura Automática</span>
+        </button>
+
         {/* Spacer */}
         <div style={{ flex: 1 }} />
 
-        {/* EMA Toggles */}
+        {/* EMA Toggles with 👁 icon */}
         <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" }}>
           {[
-            { key: "ema14", label: "EMA14", color: EMA_COLORS.ema14, value: showEMA14, set: setShowEMA14 },
-            { key: "ema24", label: "EMA24", color: EMA_COLORS.ema24, value: showEMA24, set: setShowEMA24 },
-            { key: "ema100", label: "EMA100", color: EMA_COLORS.ema100, value: showEMA100, set: setShowEMA100 },
-            { key: "ema200", label: "EMA200", color: EMA_COLORS.ema200, value: showEMA200, set: setShowEMA200 },
-            { key: "bb", label: "B. Bands", color: "#4fc3f7", value: showBB, set: setShowBB },
-            { key: "vwap", label: "VWAP", color: "#f7c948", value: showVWAP, set: setShowVWAP },
+            { key: "ema14", label: "14", color: EMA_COLORS.ema14, value: showEMA14, set: setShowEMA14 },
+            { key: "ema24", label: "24", color: EMA_COLORS.ema24, value: showEMA24, set: setShowEMA24 },
+            { key: "ema100", label: "100", color: EMA_COLORS.ema100, value: showEMA100, set: setShowEMA100 },
+            { key: "ema200", label: "200", color: EMA_COLORS.ema200, value: showEMA200, set: setShowEMA200 },
           ].map((ema) => (
             <button
               key={ema.key}
               onClick={() => ema.set(!ema.value)}
-              style={{
-                display: "flex", alignItems: "center", gap: "4px",
-                padding: "2px 7px", borderRadius: "4px",
-                fontSize: "10px", fontWeight: 600, cursor: "pointer",
-                border: `1px solid ${ema.value ? ema.color + "80" : "#21262d"}`,
-                background: ema.value ? ema.color + "18" : "transparent",
-                color: ema.value ? ema.color : "#555",
-                transition: "all 0.15s",
-              }}
+              className={cn(
+                "flex items-center gap-1.5 px-2 py-1 rounded-md border transition-all",
+                ema.value ? "bg-white/5 border-white/20 text-white" : "opacity-30 grayscale border-transparent"
+              )}
             >
-              <span style={{ width: "10px", height: "2px", background: ema.value ? ema.color : "#555", display: "inline-block", borderRadius: "1px" }} />
-              {ema.label}
+              <div style={{ width: "8px", height: "2px", background: ema.color }} />
+              <span className="text-[9px] font-bold">EMA{ema.label}</span>
+              {ema.value ? <Eye size={10} /> : <EyeOff size={10} />}
             </button>
           ))}
         </div>
@@ -698,60 +853,67 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
         <div style={{ width: "1px", height: "16px", background: "#21262d", margin: "0 4px" }} />
 
-        {/* Drawing tools */}
-        <span style={{ fontSize: "10px", color: "#6e7681", marginRight: "4px" }}>FERRAMENTAS</span>
-        {[
-          { tool: "trendline" as DrawingTool, label: "↗ Tendência" },
-          { tool: "hline" as DrawingTool, label: "— Horizontal" },
-          { tool: "rectangle" as DrawingTool, label: "▭ Retângulo" },
-        ].map((t) => (
-          <button
-            key={t.tool}
-            onClick={() => handleToolClick(t.tool)}
-            style={{
-              padding: "2px 8px", borderRadius: "4px",
-              fontSize: "10px", fontWeight: 600, cursor: "pointer",
-              border: `1px solid ${activeTool === t.tool ? "#f7c948" : "#21262d"}`,
-              background: activeTool === t.tool ? "#f7c94818" : "transparent",
-              color: activeTool === t.tool ? "#f7c948" : "#555",
-              transition: "all 0.15s",
-            }}
+        <div className="flex items-center gap-1.5 p-1 bg-black/40 rounded-lg">
+          {[
+            { tool: "trendline" as DrawingTool, icon: MousePointer2, label: "Trend" },
+            { tool: "hline" as DrawingTool, icon: MoveHorizontal, label: "H-Line" },
+            { tool: "rectangle" as DrawingTool, icon: Box, label: "Zone" },
+            { tool: "fibonacci" as DrawingTool, icon: GitCommit, label: "Fibonacci" },
+            { tool: "brush" as DrawingTool, icon: Pencil, label: "Brush" },
+            { tool: "text" as DrawingTool, icon: Baseline, label: "Text" },
+          ].map((t) => (
+            <button
+              key={t.tool}
+              onClick={() => handleToolClick(t.tool)}
+              className={cn(
+                "p-1.5 rounded transition-all",
+                activeTool === t.tool ? "bg-primary text-black" : "text-white/40 hover:text-white"
+              )}
+              title={t.label}
+            >
+              <t.icon size={14} />
+            </button>
+          ))}
+          <div className="w-[1px] h-4 bg-white/10 mx-1" />
+          <button 
+            onClick={() => setIsMagnetActive(!isMagnetActive)}
+            className={cn("p-1.5 rounded transition-all", isMagnetActive ? "text-primary" : "text-white/20")}
+            title="Magnet Snap"
           >
-            {t.label}
+            <Sparkles size={14} />
           </button>
-        ))}
-
-        {activeTool !== "none" && (
-          <button
-            onClick={() => setActiveTool("none")}
-            style={{ padding: "2px 8px", borderRadius: "4px", fontSize: "10px", fontWeight: 600, cursor: "pointer", border: "1px solid #ef5350", background: "#ef535018", color: "#ef5350" }}
-          >
-            ✕ Cancelar
-          </button>
-        )}
-
-        {drawings.length > 0 && (
-          <button
-            onClick={() => setDrawings([])}
-            style={{ padding: "2px 8px", borderRadius: "4px", fontSize: "10px", cursor: "pointer", border: "1px solid #333", background: "transparent", color: "#8b949e", marginLeft: "auto" }}
-          >
-            Limpar desenhos ({drawings.length})
-          </button>
-        )}
+          <button onClick={() => setDrawings([])} className="p-1.5 text-white/20 hover:text-destructive transition-all"><Trash2 size={14} /></button>
+        </div>
 
         {/* OHLC Hover display */}
         {hoverOHLC && (
-          <div style={{ marginLeft: "auto", display: "flex", gap: "10px", fontSize: "11px", fontVariantNumeric: "tabular-nums" }}>
-            <span style={{ color: "#8b949e" }}>O <span style={{ color: "#c9d1d9" }}>{formatPrice(hoverOHLC.o)}</span></span>
-            <span style={{ color: "#8b949e" }}>H <span style={{ color: "#26a69a" }}>{formatPrice(hoverOHLC.h)}</span></span>
-            <span style={{ color: "#8b949e" }}>L <span style={{ color: "#ef5350" }}>{formatPrice(hoverOHLC.l)}</span></span>
-            <span style={{ color: "#8b949e" }}>C <span style={{ color: hoverOHLC.c >= hoverOHLC.o ? "#26a69a" : "#ef5350" }}>{formatPrice(hoverOHLC.c)}</span></span>
+          <div className="ml-auto flex gap-4 text-[10px] number-mono font-bold">
+            <span className="text-white/40">O <span className="text-white">{formatPrice(hoverOHLC.o)}</span></span>
+            <span className="text-white/40">H <span className="text-success">{formatPrice(hoverOHLC.h)}</span></span>
+            <span className="text-white/40">L <span className="text-destructive">{formatPrice(hoverOHLC.l)}</span></span>
+            <span className="text-white/40">C <span className={hoverOHLC.c >= hoverOHLC.o ? "text-success" : "text-destructive"}>{formatPrice(hoverOHLC.c)}</span></span>
           </div>
         )}
       </div>
 
       {/* ── Main Candlestick Chart ─────────────────────────────────────────── */}
       <div style={{ position: "relative" }}>
+        {/* AI Insight Balloons Overlay */}
+        {isAutoReading && aiInsights.length > 0 && (
+          <div className="absolute top-4 left-4 z-20 flex flex-col gap-2 pointer-events-none">
+            {aiInsights.map((insight, idx) => (
+              <div 
+                key={idx}
+                className="glass-premium px-3 py-2 border-l-4 border-l-primary flex items-center gap-2 animate-slide-in-right shadow-2xl"
+                style={{ animationDelay: `${idx * 150}ms` }}
+              >
+                <Sparkles size={12} className="text-primary shrink-0" />
+                <p className="text-[10px] font-bold text-white leading-tight drop-shadow-md">{insight}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
         {chartData.isLoading && (
           <div style={{
             position: "absolute", inset: 0, zIndex: 10,
@@ -803,25 +965,65 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         </div>
       )}
 
-      {/* ── Drawing Annotations ──────────────────────────────────────────── */}
-      {activeTool !== "none" && (
-        <div style={{ padding: "8px 14px", background: "#161b22", borderTop: `1px solid ${CHART_THEME.border}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px", background: "#f7c94812", border: "1px solid #f7c94830", borderRadius: "6px" }}>
-            <span style={{ fontSize: "14px" }}>✏️</span>
-            <div>
-              <p style={{ fontSize: "11px", fontWeight: 600, color: "#f7c948", margin: 0 }}>
-                {activeTool === "trendline" ? "Linha de Tendência" : activeTool === "hline" ? "Linha Horizontal" : "Retângulo"} — Ativo
-              </p>
-              <p style={{ fontSize: "10px", color: "#8b949e", margin: 0 }}>
-                {activeTool === "hline"
-                  ? "As linhas de suporte/resistência são renderizadas automaticamente pelo lightweight-charts via priceLine API. Use o menu 'Suportes & Resistências' nos dados do ativo para referência."
-                  : "As ferramentas de desenho interativo serão integradas via lightweight-charts Plugin API na próxima atualização. Por enquanto, as EMAs e indicadores são totalmente funcionais."
-                }
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── SVG Drawing Layer ──────────────────────────────────────────── */}
+      <div 
+        className="absolute inset-0 z-30 pointer-events-none"
+        style={{ top: "115px", bottom: "80px", left: "0", right: "0" }} // Adjust based on panels
+      >
+        <svg ref={svgRef} className="w-full h-full">
+          {drawings.map(d => {
+            if (!mainChartRef.current || !candleSeriesRef.current) return null;
+            const timeScale = mainChartRef.current.timeScale();
+            const priceScale = candleSeriesRef.current;
+            
+            const coords = d.points.map(p => ({
+              x: timeScale.timeToCoordinate(p.time as any),
+              y: priceScale.priceToCoordinate(p.price)
+            })).filter(c => c.x !== null && c.y !== null);
+
+            if (coords.length < 1) return null;
+
+            if (d.type === "trendline" && coords.length >= 2) {
+              return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth="2" strokeDasharray="4 2" />;
+            }
+            if (d.type === "rectangle" && coords.length >= 2) {
+              const x = Math.min(coords[0].x!, coords[1].x!);
+              const y = Math.min(coords[0].y!, coords[1].y!);
+              const w = Math.abs(coords[0].x! - coords[1].x!);
+              const h = Math.abs(coords[0].y! - coords[1].y!);
+              return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
+            }
+            if (d.type === "fibonacci" && coords.length >= 2) {
+              const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+              const p1 = d.points[0].price;
+              const p2 = d.points[1].price;
+              const diff = p2 - p1;
+              return levels.map(l => {
+                const price = p1 + diff * l;
+                const y = priceScale.priceToCoordinate(price);
+                if (y === null) return null;
+                return (
+                  <g key={`${d.id}-${l}`}>
+                    <line x1="0" y1={y} x2="100%" y2={y} stroke={d.color} strokeWidth="0.5" strokeDasharray="2 2" opacity="0.5" />
+                    <text x="5" y={y - 2} fill={d.color} fontSize="8" className="font-bold opacity-70">{l * 100}% ({formatPrice(price)})</text>
+                  </g>
+                );
+              });
+            }
+            if (d.type === "brush") {
+              const path = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ");
+              return <path key={d.id} d={path} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" />;
+            }
+            if (d.type === "hline") {
+              return <line key={d.id} x1="0" y1={coords[0].y} x2="100%" y2={coords[0].y} stroke={d.color} strokeWidth="1" strokeDasharray="10 5" />;
+            }
+            if (d.type === "text" && d.text) {
+              return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold select-none">{d.text}</text>;
+            }
+            return null;
+          })}
+        </svg>
+      </div>
 
       {/* Spinner keyframe */}
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>

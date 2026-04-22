@@ -63,9 +63,10 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [isAutoReading, setIsAutoReading] = useState(false);
-  const [isMagnetActive, setIsMagnetActive] = useState(true);
+  const [isMagnetActive, setIsMagnetActive] = useState(false);
   const [aiInsights, setAiInsights] = useState<string[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number } | null>(null);
+  const [currentIndValues, setCurrentIndValues] = useState<any>(null);
 
   const getSnapPoint = useCallback((time: number, price: number) => {
     if (!isMagnetActive || !historicalData.length) return { time, price };
@@ -169,7 +170,20 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       if (param.time && candlestickSeriesRef.current) {
         const data = param.seriesData.get(candlestickSeriesRef.current) as CandlestickData | undefined;
         if (data) setHoverOHLC({ o: data.open, h: data.high, l: data.low, c: data.close });
-      } else setHoverOHLC(null);
+
+        // Update indicator values in legend based on crosshair
+        const indVals: any = {};
+        if (ema9SeriesRef.current) indVals.ema9 = param.seriesData.get(ema9SeriesRef.current);
+        if (ema21SeriesRef.current) indVals.ema21 = param.seriesData.get(ema21SeriesRef.current);
+        if (ema50SeriesRef.current) indVals.ema50 = param.seriesData.get(ema50SeriesRef.current);
+        if (ema200SeriesRef.current) indVals.ema200 = param.seriesData.get(ema200SeriesRef.current);
+        if (rsiSeriesRef.current) indVals.rsi = param.seriesData.get(rsiSeriesRef.current);
+        if (macdLineSeriesRef.current) indVals.macd = param.seriesData.get(macdLineSeriesRef.current);
+        setCurrentIndValues(indVals);
+      } else {
+        setHoverOHLC(null);
+        setCurrentIndValues(null);
+      }
     });
 
     return () => {
@@ -454,14 +468,38 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                 return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
               }
               if (d.type === "fibonacci" && coords.length >= 2) {
-                const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+                const levels = [
+                  { l: 0, color: "#95a5a6" },
+                  { l: 0.236, color: "#e74c3c" },
+                  { l: 0.382, color: "#e67e22" },
+                  { l: 0.5, color: "#2ecc71" },
+                  { l: 0.618, color: "#f1c40f" }, // Golden
+                  { l: 0.786, color: "#3498db" },
+                  { l: 1, color: "#9b59b6" }
+                ];
                 const p1 = d.points[0].price, p2 = d.points[1].price, diff = p2 - p1;
-                return levels.map(l => {
-                  const y = ps.priceToCoordinate(p1 + diff * l);
-                  return y !== null && (
-                    <g key={`${d.id}-${l}`}>
-                      <line x1="0" y1={y} x2="100%" y2={y} stroke={d.color} strokeWidth="0.5" strokeDasharray="2 2" opacity="0.4" />
-                      <text x="5" y={y - 2} fill={d.color} fontSize="8" className="font-bold opacity-50">{l * 100}%</text>
+                return levels.map((lvl, idx) => {
+                  const price = p1 + diff * lvl.l;
+                  const y = ps.priceToCoordinate(price);
+                  if (y === null) return null;
+                  
+                  const nextLvl = levels[idx + 1];
+                  let zone = null;
+                  if (nextLvl) {
+                    const nextY = ps.priceToCoordinate(p1 + diff * nextLvl.l);
+                    if (nextY !== null) {
+                      zone = <rect x="0" y={Math.min(y, nextY)} width="100%" height={Math.abs(y - nextY)} fill={lvl.color} opacity="0.1" />;
+                    }
+                  }
+
+                  return (
+                    <g key={`${d.id}-${lvl.l}`}>
+                      {zone}
+                      <line x1="0" y1={y} x2="100%" y2={y} stroke={lvl.color} strokeWidth="1" strokeDasharray={lvl.l === 0.618 ? "" : "4 2"} opacity="0.6" />
+                      <rect x="5" y={y - 12} width="80" height="12" fill="#000" rx="2" opacity="0.5" />
+                      <text x="8" y={y - 3} fill={lvl.color} fontSize="9" className="font-bold">
+                        {lvl.l === 0.618 ? "GOLDEN " : ""}{lvl.l.toFixed(3)} ({price.toFixed(price < 1 ? 6 : 2)})
+                      </text>
                     </g>
                   );
                 });
@@ -485,17 +523,26 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
           <div ref={chartContainerRef} className="w-full h-full" />
           
-          {/* EMA Legend Overlays */}
-          <div className="absolute top-4 left-4 flex gap-3 pointer-events-none opacity-40">
-            {[
-              { color: '#F1C40F', label: '9' }, { color: '#E67E22', label: '21' },
-              { color: '#3498DB', label: '50' }, { color: '#FF4D4F', label: '200' }
-            ].map(ema => (
-              <div key={ema.label} className="flex items-center gap-1.5 bg-black/40 px-2 py-0.5 rounded border border-gray-800">
-                <div className="w-2 h-2 rounded-full" style={{ background: ema.color }} />
-                <span className="text-[9px] font-bold text-gray-400">EMA {ema.label}</span>
+          {/* Real-time Legend Overlays */}
+          <div className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
+            {currentIndValues ? (
+              <>
+                <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
+                  <span className="text-[9px] font-bold text-[#F1C40F]">EMA9: {Number(currentIndValues.ema9?.value || 0).toFixed(2)}</span>
+                  <span className="text-[9px] font-bold text-[#E67E22]">EMA21: {Number(currentIndValues.ema21?.value || 0).toFixed(2)}</span>
+                  <span className="text-[9px] font-bold text-[#3498DB]">EMA50: {Number(currentIndValues.ema50?.value || 0).toFixed(2)}</span>
+                  <span className="text-[9px] font-bold text-[#FF4D4F]">EMA200: {Number(currentIndValues.ema200?.value || 0).toFixed(2)}</span>
+                </div>
+                <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
+                  <span className="text-[9px] font-bold text-[#9B59B6]">RSI: {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>
+                  <span className="text-[9px] font-bold text-[#2980B9]">MACD: {Number(currentIndValues.macd?.value || 0).toFixed(4)}</span>
+                </div>
+              </>
+            ) : (
+              <div className="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
+                <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
               </div>
-            ))}
+            )}
           </div>
         </div>
       </div>

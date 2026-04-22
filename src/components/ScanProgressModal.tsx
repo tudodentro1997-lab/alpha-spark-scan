@@ -138,10 +138,11 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                             log.type === 'CONEXÃO' ? 'bg-blue-500/20 text-blue-400' :
                             log.type === 'DADOS' ? 'bg-amber-500/20 text-amber-400' :
                             log.type === 'INDICADORES' ? 'bg-purple-500/20 text-purple-400' :
+                            log.type === 'ALPHA' ? 'bg-emerald-500/30 text-emerald-400 border border-emerald-500/30' :
                             log.type === 'PROGRESSO' ? 'hidden' :
                             'bg-slate-500/20 text-slate-400'
                           }`}>
-                            {log.type}
+                            {log.type === 'ALPHA' ? 'OPORTUNIDADE' : log.type}
                           </span>
                           {log.type !== 'PROGRESSO' && (
                             <span className="text-slate-400 group-hover:text-slate-200 transition-colors">

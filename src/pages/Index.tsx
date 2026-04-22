@@ -112,7 +112,20 @@ const Index = () => {
 
         case 'SCAN_RESULT':
           if (msg.data) {
-            setScanResults(prev => prev ? [...prev, msg.data] : [msg.data]);
+            const normalizedAsset = normalizeCryptoAsset(msg.data);
+            setScanResults(prev => {
+              const list = prev || [];
+              if (list.find(a => a.symbol === normalizedAsset.symbol)) return list;
+              return [...list, normalizedAsset];
+            });
+            // Adicionar log visual de sucesso
+            setScanLogs(prev => [...prev, {
+              id: Math.random().toString(),
+              type: 'ALPHA',
+              message: `🎯 OPORTUNIDADE ENCONTRADA: ${normalizedAsset.symbol} - Confiança ${normalizedAsset.confidenceScore}%`,
+              timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+              stats: null
+            }].slice(-50));
           }
           break;
 

@@ -98,6 +98,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             entryPrice={asset.entryPrice}
             takeProfit={asset.tradeStrategy.takeProfit}
             stopLoss={asset.tradeStrategy.stopLoss}
+            analysis={asset.detailedAnalysis}
           />
           
           {isQuickTrade && (

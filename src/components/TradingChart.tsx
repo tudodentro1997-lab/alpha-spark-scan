@@ -162,97 +162,78 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const isDrawing = useRef(false);
   const currentDrawingId = useRef<string | null>(null);
 
-  // Mouse event handling for drawings
-  useEffect(() => {
-    if (!mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return;
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (activeTool === "none" || !mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return;
+    
+    const chart = mainChartRef.current;
+    const series = candleSeriesRef.current;
+    const container = mainRef.current;
+    const rect = container.getBoundingClientRect();
+    
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = series.coordinateToPrice(y);
+    if (time === null || price === null) return;
+
+    const snapped = getSnapPoint(Number(time), price);
+    
+    if (activeTool === "text") {
+      const content = prompt("Digite seu texto:");
+      if (content) {
+        setDrawings(prev => [...prev, {
+          id: Math.random().toString(36).substring(7),
+          type: "text",
+          points: [snapped],
+          color: "#fff",
+          text: content
+        }]);
+      }
+      setActiveTool("none");
+      return;
+    }
+
+    isDrawing.current = true;
+    const id = Math.random().toString(36).substring(7);
+    currentDrawingId.current = id;
+
+    setDrawings(prev => [...prev, {
+      id,
+      type: activeTool,
+      points: [snapped, snapped],
+      color: activeTool === "fibonacci" ? "#ffeb3b" : "#00ff9c"
+    }]);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDrawing.current || !currentDrawingId.current || !mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return;
 
     const chart = mainChartRef.current;
     const series = candleSeriesRef.current;
     const container = mainRef.current;
+    const rect = container.getBoundingClientRect();
+    
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = series.coordinateToPrice(y);
+    if (time === null || price === null) return;
+    const snapped = getSnapPoint(Number(time), price);
 
-    const handleMouseDown = (e: MouseEvent) => {
-      if (activeTool === "none") return;
-      
-      const rect = container.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+    setDrawings(prev => prev.map(d => {
+      if (d.id !== currentDrawingId.current) return d;
+      if (d.type === "brush") return { ...d, points: [...d.points, snapped] };
+      return { ...d, points: [d.points[0], snapped] };
+    }));
+  };
 
-      const time = chart.timeScale().coordinateToTime(x);
-      const price = series.coordinateToPrice(y);
-
-      if (time === null || price === null) return;
-
-      const snapped = getSnapPoint(Number(time), price);
-      
-      if (activeTool === "text") {
-        const content = prompt("Digite seu texto:");
-        if (content) {
-          setDrawings(prev => [...prev, {
-            id: Math.random().toString(36).substring(7),
-            type: "text",
-            points: [snapped],
-            color: "#fff",
-            text: content
-          }]);
-        }
-        setActiveTool("none");
-        return;
-      }
-
-      isDrawing.current = true;
-      const id = Math.random().toString(36).substring(7);
-      currentDrawingId.current = id;
-
-      setDrawings(prev => [...prev, {
-        id,
-        type: activeTool,
-        points: [snapped, snapped],
-        color: activeTool === "fibonacci" ? "#ffeb3b" : "#00ff9c"
-      }]);
-    };
-
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isDrawing.current || !currentDrawingId.current) return;
-
-      const rect = container.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-
-      const time = chart.timeScale().coordinateToTime(x);
-      const price = series.coordinateToPrice(y);
-
-      if (time === null || price === null) return;
-      const snapped = getSnapPoint(Number(time), price);
-
-      setDrawings(prev => prev.map(d => {
-        if (d.id !== currentDrawingId.current) return d;
-        
-        if (d.type === "brush") {
-          return { ...d, points: [...d.points, snapped] };
-        } else {
-          return { ...d, points: [d.points[0], snapped] };
-        }
-      }));
-    };
-
-    const handleMouseUp = () => {
-      if (isDrawing.current) {
-        isDrawing.current = false;
-        currentDrawingId.current = null;
-        if (activeTool !== "brush") setActiveTool("none");
-      }
-    };
-
-    container.addEventListener("mousedown", handleMouseDown);
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-
-    return () => {
-      container.removeEventListener("mousedown", handleMouseDown);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [activeTool, getSnapPoint]);
+  const handleMouseUp = () => {
+    if (isDrawing.current) {
+      isDrawing.current = false;
+      currentDrawingId.current = null;
+      if (activeTool !== "brush") setActiveTool("none");
+    }
+  };
 
   const sharedLayoutOptions = {
     background: { color: CHART_THEME.background },
@@ -900,7 +881,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       <div style={{ position: "relative" }}>
         {/* AI Insight Balloons Overlay */}
         {isAutoReading && aiInsights.length > 0 && (
-          <div className="absolute top-4 left-4 z-20 flex flex-col gap-2 pointer-events-none">
+          <div className="absolute top-4 left-4 z-50 flex flex-col gap-2 pointer-events-none">
             {aiInsights.map((insight, idx) => (
               <div 
                 key={idx}
@@ -926,6 +907,53 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             </div>
           </div>
         )}
+
+        {/* SVG Drawing Layer */}
+        <svg ref={svgRef} className="absolute inset-0 z-30 pointer-events-none w-full h-full">
+          {drawings.map(d => {
+            if (!mainChartRef.current || !candleSeriesRef.current) return null;
+            const timeScale = mainChartRef.current.timeScale();
+            const priceScale = candleSeriesRef.current;
+            const coords = d.points.map(p => ({
+              x: timeScale.timeToCoordinate(p.time as any),
+              y: priceScale.priceToCoordinate(p.price)
+            })).filter(c => c.x !== null && c.y !== null);
+
+            if (coords.length < 1) return null;
+            if (d.type === "trendline" && coords.length >= 2) return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth="2" strokeDasharray="4 2" />;
+            if (d.type === "rectangle" && coords.length >= 2) {
+              const x = Math.min(coords[0].x!, coords[1].x!), y = Math.min(coords[0].y!, coords[1].y!);
+              const w = Math.abs(coords[0].x! - coords[1].x!), h = Math.abs(coords[0].y! - coords[1].y!);
+              return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
+            }
+            if (d.type === "fibonacci" && coords.length >= 2) {
+              const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+              const p1 = d.points[0].price, p2 = d.points[1].price, diff = p2 - p1;
+              return levels.map(l => {
+                const y = priceScale.priceToCoordinate(p1 + diff * l);
+                return y !== null && (
+                  <g key={`${d.id}-${l}`}>
+                    <line x1="0" y1={y} x2="100%" y2={y} stroke={d.color} strokeWidth="0.5" strokeDasharray="2 2" opacity="0.5" />
+                    <text x="5" y={y - 2} fill={d.color} fontSize="8" className="font-bold opacity-70">{l * 100}%</text>
+                  </g>
+                );
+              });
+            }
+            if (d.type === "brush") return <path key={d.id} d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" />;
+            if (d.type === "hline") return <line key={d.id} x1="0" y1={coords[0].y} x2="100%" y2={coords[0].y} stroke={d.color} strokeWidth="1" strokeDasharray="10 5" />;
+            if (d.type === "text" && d.text) return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold select-none">{d.text}</text>;
+            return null;
+          })}
+        </svg>
+
+        {/* Interaction Overlay */}
+        <div 
+          className={cn("absolute inset-0 z-40", activeTool === "none" ? "pointer-events-none" : "pointer-events-auto cursor-crosshair")}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+        />
+
         <div ref={mainRef} style={{ width: "100%", height: "380px" }} />
       </div>
 
@@ -964,66 +992,6 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           <div ref={volRef} style={{ width: "100%", height: "80px" }} />
         </div>
       )}
-
-      {/* ── SVG Drawing Layer ──────────────────────────────────────────── */}
-      <div 
-        className="absolute inset-0 z-30 pointer-events-none"
-        style={{ top: "115px", bottom: "80px", left: "0", right: "0" }} // Adjust based on panels
-      >
-        <svg ref={svgRef} className="w-full h-full">
-          {drawings.map(d => {
-            if (!mainChartRef.current || !candleSeriesRef.current) return null;
-            const timeScale = mainChartRef.current.timeScale();
-            const priceScale = candleSeriesRef.current;
-            
-            const coords = d.points.map(p => ({
-              x: timeScale.timeToCoordinate(p.time as any),
-              y: priceScale.priceToCoordinate(p.price)
-            })).filter(c => c.x !== null && c.y !== null);
-
-            if (coords.length < 1) return null;
-
-            if (d.type === "trendline" && coords.length >= 2) {
-              return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth="2" strokeDasharray="4 2" />;
-            }
-            if (d.type === "rectangle" && coords.length >= 2) {
-              const x = Math.min(coords[0].x!, coords[1].x!);
-              const y = Math.min(coords[0].y!, coords[1].y!);
-              const w = Math.abs(coords[0].x! - coords[1].x!);
-              const h = Math.abs(coords[0].y! - coords[1].y!);
-              return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
-            }
-            if (d.type === "fibonacci" && coords.length >= 2) {
-              const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-              const p1 = d.points[0].price;
-              const p2 = d.points[1].price;
-              const diff = p2 - p1;
-              return levels.map(l => {
-                const price = p1 + diff * l;
-                const y = priceScale.priceToCoordinate(price);
-                if (y === null) return null;
-                return (
-                  <g key={`${d.id}-${l}`}>
-                    <line x1="0" y1={y} x2="100%" y2={y} stroke={d.color} strokeWidth="0.5" strokeDasharray="2 2" opacity="0.5" />
-                    <text x="5" y={y - 2} fill={d.color} fontSize="8" className="font-bold opacity-70">{l * 100}% ({formatPrice(price)})</text>
-                  </g>
-                );
-              });
-            }
-            if (d.type === "brush") {
-              const path = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ");
-              return <path key={d.id} d={path} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" />;
-            }
-            if (d.type === "hline") {
-              return <line key={d.id} x1="0" y1={coords[0].y} x2="100%" y2={coords[0].y} stroke={d.color} strokeWidth="1" strokeDasharray="10 5" />;
-            }
-            if (d.type === "text" && d.text) {
-              return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold select-none">{d.text}</text>;
-            }
-            return null;
-          })}
-        </svg>
-      </div>
 
       {/* Spinner keyframe */}
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>

@@ -181,77 +181,71 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const isDrawing = useRef(false);
   const currentDrawingId = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (!chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return;
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (activeTool === "none" || !chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return;
+    
     const container = chartContainerRef.current;
     const chart = chartRef.current;
     const series = candlestickSeriesRef.current;
+    const rect = container.getBoundingClientRect();
+    
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = series.coordinateToPrice(y);
+    if (time === null || price === null) return;
 
-    const handleMouseDown = (e: MouseEvent) => {
-      if (activeTool === "none") return;
-      const rect = container.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const time = chart.timeScale().coordinateToTime(x);
-      const price = series.coordinateToPrice(y);
-      if (time === null || price === null) return;
-
-      const snapped = getSnapPoint(Number(time), price);
-      
-      if (activeTool === "text") {
-        const content = prompt("Anotação:");
-        if (content) {
-          setDrawings(prev => [...prev, {
-            id: Math.random().toString(36).substring(7),
-            type: "text", points: [snapped], color: "#fff", text: content
-          }]);
-        }
-        setActiveTool("none");
-        return;
+    const snapped = getSnapPoint(Number(time), price);
+    
+    if (activeTool === "text") {
+      const content = prompt("Anotação:");
+      if (content) {
+        setDrawings(prev => [...prev, {
+          id: Math.random().toString(36).substring(7),
+          type: "text", points: [snapped], color: "#fff", text: content
+        }]);
       }
+      setActiveTool("none");
+      return;
+    }
 
-      isDrawing.current = true;
-      const id = Math.random().toString(36).substring(7);
-      currentDrawingId.current = id;
-      setDrawings(prev => [...prev, {
-        id, type: activeTool, points: [snapped, snapped],
-        color: activeTool === "fibonacci" ? "#F1C40F" : "#00FF9C"
-      }]);
-    };
+    isDrawing.current = true;
+    const id = Math.random().toString(36).substring(7);
+    currentDrawingId.current = id;
+    setDrawings(prev => [...prev, {
+      id, type: activeTool, points: [snapped, snapped],
+      color: activeTool === "fibonacci" ? "#F1C40F" : "#00FF9C"
+    }]);
+  };
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isDrawing.current || !currentDrawingId.current) return;
-      const rect = container.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const time = chart.timeScale().coordinateToTime(x);
-      const price = series.coordinateToPrice(y);
-      if (time === null || price === null) return;
-      const snapped = getSnapPoint(Number(time), price);
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDrawing.current || !currentDrawingId.current || !chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return;
+    
+    const container = chartContainerRef.current;
+    const chart = chartRef.current;
+    const series = candlestickSeriesRef.current;
+    const rect = container.getBoundingClientRect();
+    
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = series.coordinateToPrice(y);
+    if (time === null || price === null) return;
+    const snapped = getSnapPoint(Number(time), price);
 
-      setDrawings(prev => prev.map(d => {
-        if (d.id !== currentDrawingId.current) return d;
-        return d.type === "brush" ? { ...d, points: [...d.points, snapped] } : { ...d, points: [d.points[0], snapped] };
-      }));
-    };
+    setDrawings(prev => prev.map(d => {
+      if (d.id !== currentDrawingId.current) return d;
+      return d.type === "brush" ? { ...d, points: [...d.points, snapped] } : { ...d, points: [d.points[0], snapped] };
+    }));
+  };
 
-    const handleMouseUp = () => {
-      if (isDrawing.current) {
-        isDrawing.current = false;
-        currentDrawingId.current = null;
-        if (activeTool !== "brush") setActiveTool("none");
-      }
-    };
-
-    container.addEventListener("mousedown", handleMouseDown);
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    return () => {
-      container.removeEventListener("mousedown", handleMouseDown);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [activeTool, getSnapPoint]);
+  const handleMouseUp = () => {
+    if (isDrawing.current) {
+      isDrawing.current = false;
+      currentDrawingId.current = null;
+      if (activeTool !== "brush") setActiveTool("none");
+    }
+  };
 
   // ── AI Analysis Logic ───────────────────────────────────────────────────
   useEffect(() => {
@@ -477,6 +471,17 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               return null;
             })}
           </svg>
+
+          {/* INTERACTION OVERLAY - Fix for Capture */}
+          <div 
+            className={cn(
+              "absolute inset-0 z-40",
+              activeTool === "none" ? "pointer-events-none" : "pointer-events-auto cursor-crosshair"
+            )}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+          />
 
           <div ref={chartContainerRef} className="w-full h-full" />
           

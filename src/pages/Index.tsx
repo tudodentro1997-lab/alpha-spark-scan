@@ -11,7 +11,14 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
 import { AuthModal, LoginWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
 import { LanguageSelector } from "@/components/LanguageSelector";
-import * as LucideIcons from "lucide-react";
+import { 
+  Zap, Brain, Shield, Star, Crown, Settings, 
+  TrendingUp, TrendingDown, Clock, Search, 
+  BarChart3, LayoutDashboard, History, Wallet, 
+  Globe, Info, MessageSquare, Newspaper, 
+  Maximize2, ChevronRight, Menu, X, Filter,
+  ArrowRight, Download, Share2, Eye, EyeOff
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -112,27 +119,21 @@ const Index = () => {
 
         case 'SCAN_RESULT':
           if (msg.data) {
-            const normalizedAsset = normalizeCryptoAsset(msg.data);
-            console.log(`📡 [WS] Alpha Signal Received: ${normalizedAsset.symbol} (Score: ${normalizedAsset.confidenceScore})`);
-            
-            setScanResults(prev => {
-              const currentList = prev || [];
-              const exists = currentList.some(a => a.symbol === normalizedAsset.symbol);
-              if (exists) return currentList;
-              return [...currentList, normalizedAsset];
-            });
-
-            // Log visual no terminal de varredura
-            setScanLogs(prev => {
-              const newLog = {
-                id: Math.random().toString(36).substring(7),
-                type: 'ALPHA',
-                message: `🎯 OPORTUNIDADE CONFIRMADA: ${normalizedAsset.symbol} - Confiança ${normalizedAsset.confidenceScore}%`,
-                timestamp: new Date().toLocaleTimeString([], { hour12: false }),
-                stats: null
-              };
-              return [...prev, newLog].slice(-50);
-            });
+            try {
+              const normalizedAsset = normalizeCryptoAsset(msg.data);
+              setScanResults(prev => {
+                const results = prev || [];
+                const exists = results.find(a => a.symbol === normalizedAsset.symbol);
+                if (exists) return results.map(a => a.symbol === normalizedAsset.symbol ? normalizedAsset : a);
+                return [normalizedAsset, ...results];
+              });
+              setScanLogs(prev => [
+                { id: Math.random().toString(), type: 'ALPHA', message: `🚀 OPORTUNIDADE: ${normalizedAsset.symbol} detectado com ${normalizedAsset.confidenceScore}% de confluência!`, timestamp: new Date().toLocaleTimeString() },
+                ...prev
+              ].slice(0, 50));
+            } catch (err) {
+              console.error("Error normalizing scan result:", err);
+            }
           }
           break;
 

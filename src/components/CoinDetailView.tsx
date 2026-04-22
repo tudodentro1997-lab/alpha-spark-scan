@@ -9,6 +9,7 @@ import {
   Play, ArrowLeft
 } from "lucide-react";
 import { TradingChart } from "./TradingChart";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -160,7 +161,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <AccordionItem value="setup" className="border-none bg-white/5 rounded-2xl px-4 py-1">
                   <AccordionTrigger className="hover:no-underline py-3">
                     <div className="flex items-center gap-2">
-                      <LucideIcons.Target size={16} className="text-accent" />
+                      <Target size={16} className="text-accent" />
                       <span className="text-xs font-black uppercase tracking-widest text-white">Setup do Trade</span>
                     </div>
                   </AccordionTrigger>
@@ -173,7 +174,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <AccordionItem value="strategy" className="border-none bg-white/5 rounded-2xl px-4 py-1">
                   <AccordionTrigger className="hover:no-underline py-3">
                     <div className="flex items-center gap-2">
-                      <LucideIcons.Shield size={16} className="text-primary" />
+                      <Shield size={16} className="text-primary" />
                       <span className="text-xs font-black uppercase tracking-widest text-white">Estratégia (SL/TP)</span>
                     </div>
                   </AccordionTrigger>
@@ -194,7 +195,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <AccordionItem value="analysis" className="border-none bg-white/5 rounded-2xl px-4 py-1">
                   <AccordionTrigger className="hover:no-underline py-3">
                     <div className="flex items-center gap-2">
-                      <LucideIcons.Activity size={16} className="text-primary" />
+                      <Activity size={16} className="text-primary" />
                       <span className="text-xs font-black uppercase tracking-widest text-white">Leitura Técnica</span>
                     </div>
                   </AccordionTrigger>
@@ -207,7 +208,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <AccordionItem value="strategic" className="border-none bg-primary/5 rounded-2xl px-4 py-1 border-l-4 border-l-primary">
                     <AccordionTrigger className="hover:no-underline py-3">
                       <div className="flex items-center gap-2">
-                        <LucideIcons.BookOpen size={16} className="text-primary" />
+                        <BookOpen size={16} className="text-primary" />
                         <span className="text-xs font-black uppercase tracking-widest text-white">Análise Estratégica</span>
                       </div>
                     </AccordionTrigger>

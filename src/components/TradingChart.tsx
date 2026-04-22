@@ -123,7 +123,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const vwapRef = useRef<ISeriesApi<"Line"> | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [isMagnetActive, setIsMagnetActive] = useState(true);
+  const [isMagnetActive, setIsMagnetActive] = useState(false);
+  const [currentIndValues, setCurrentIndValues] = useState<any>(null);
 
   // Drawing state helpers
   const getSnapPoint = useCallback((time: number, price: number) => {
@@ -307,15 +308,24 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     mainChartRef.current = mainChart;
 
-    // Crosshair subscription for OHLC tooltip
+    // Crosshair subscription for OHLC tooltip + Indicators
     mainChart.subscribeCrosshairMove((param) => {
       if (param.time && candleSeriesRef.current) {
         const data = param.seriesData.get(candleSeriesRef.current) as CandlestickData | undefined;
-        if (data) {
-          setHoverOHLC({ o: data.open, h: data.high, l: data.low, c: data.close });
-        }
+        if (data) setHoverOHLC({ o: data.open, h: data.high, l: data.low, c: data.close });
+
+        // Update dynamic indicator values
+        const indVals: any = {};
+        if (ema14Ref.current) indVals.ema14 = param.seriesData.get(ema14Ref.current);
+        if (ema24Ref.current) indVals.ema24 = param.seriesData.get(ema24Ref.current);
+        if (ema100Ref.current) indVals.ema100 = param.seriesData.get(ema100Ref.current);
+        if (ema200Ref.current) indVals.ema200 = param.seriesData.get(ema200Ref.current);
+        if (rsiSeriesRef.current) indVals.rsi = param.seriesData.get(rsiSeriesRef.current);
+        if (macdLineRef.current) indVals.macd = param.seriesData.get(macdLineRef.current);
+        setCurrentIndValues(indVals);
       } else {
         setHoverOHLC(null);
+        setCurrentIndValues(null);
       }
     });
 
@@ -927,14 +937,38 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
               return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
             }
             if (d.type === "fibonacci" && coords.length >= 2) {
-              const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+              const levels = [
+                { l: 0, color: "#95a5a6" },
+                { l: 0.236, color: "#e74c3c" },
+                { l: 0.382, color: "#e67e22" },
+                { l: 0.5, color: "#2ecc71" },
+                { l: 0.618, color: "#f1c40f" }, // Golden
+                { l: 0.786, color: "#3498db" },
+                { l: 1, color: "#9b59b6" }
+              ];
               const p1 = d.points[0].price, p2 = d.points[1].price, diff = p2 - p1;
-              return levels.map(l => {
-                const y = priceScale.priceToCoordinate(p1 + diff * l);
-                return y !== null && (
-                  <g key={`${d.id}-${l}`}>
-                    <line x1="0" y1={y} x2="100%" y2={y} stroke={d.color} strokeWidth="0.5" strokeDasharray="2 2" opacity="0.5" />
-                    <text x="5" y={y - 2} fill={d.color} fontSize="8" className="font-bold opacity-70">{l * 100}%</text>
+              return levels.map((lvl, idx) => {
+                const price = p1 + diff * lvl.l;
+                const y = priceScale.priceToCoordinate(price);
+                if (y === null) return null;
+                
+                const nextLvl = levels[idx + 1];
+                let zone = null;
+                if (nextLvl) {
+                  const nextY = priceScale.priceToCoordinate(p1 + diff * nextLvl.l);
+                  if (nextY !== null) {
+                    zone = <rect x="0" y={Math.min(y, nextY)} width="100%" height={Math.abs(y - nextY)} fill={lvl.color} opacity="0.1" />;
+                  }
+                }
+
+                return (
+                  <g key={`${d.id}-${lvl.l}`}>
+                    {zone}
+                    <line x1="0" y1={y} x2="100%" y2={y} stroke={lvl.color} strokeWidth="1" strokeDasharray={lvl.l === 0.618 ? "" : "4 2"} opacity="0.6" />
+                    <rect x="5" y={y - 12} width="110" height="12" fill="#000" rx="2" opacity="0.5" />
+                    <text x="8" y={y - 3} fill={lvl.color} fontSize="9" className="font-bold">
+                      {lvl.l === 0.618 ? "GOLDEN " : ""}{lvl.l.toFixed(3)} ({formatPrice(price)})
+                    </text>
                   </g>
                 );
               });
@@ -955,6 +989,28 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         />
 
         <div ref={mainRef} style={{ width: "100%", height: "380px" }} />
+        
+        {/* Dynamic Legend Overlays */}
+        <div className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
+          {currentIndValues ? (
+            <>
+              <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
+                <span className="text-[9px] font-bold text-[#facc15]">EMA14: {Number(currentIndValues.ema14?.value || 0).toFixed(2)}</span>
+                <span className="text-[9px] font-bold text-[#fb923c]">EMA24: {Number(currentIndValues.ema24?.value || 0).toFixed(2)}</span>
+                <span className="text-[9px] font-bold text-[#3b82f6]">EMA100: {Number(currentIndValues.ema100?.value || 0).toFixed(2)}</span>
+                <span className="text-[9px] font-bold text-[#ef4444]">EMA200: {Number(currentIndValues.ema200?.value || 0).toFixed(2)}</span>
+              </div>
+              <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
+                <span className="text-[9px] font-bold text-[#a855f7]">RSI: {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>
+                <span className="text-[9px] font-bold text-[#3b82f6]">MACD: {Number(currentIndValues.macd?.value || 0).toFixed(4)}</span>
+              </div>
+            </>
+          ) : (
+            <div className="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
+              <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── RSI Panel ─────────────────────────────────────────────────────── */}

@@ -126,6 +126,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
 
+  // Fetch data from hook
+  const chartData = useTradingChart(symbol, interval, market);
+
   // Drawing state helpers
   const getSnapPoint = useCallback((time: number, price: number) => {
     if (!isMagnetActive || !chartData.candles.length) return { time, price };
@@ -143,9 +146,6 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     return { time: candle.time, price: snappedPrice };
   }, [isMagnetActive, chartData.candles]);
-
-  // Fetch data from hook
-  const chartData = useTradingChart(symbol, interval, market);
 
   // Track whether we've done the initial full load (to avoid fitContent on every WS update)
   const isFirstLoad = useRef(true);

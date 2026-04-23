@@ -155,10 +155,10 @@ export async function runStreamingScan(options = {}) {
 }
 
 function broadcastProgress(analyzed, total, signals, scoreSum) {
-  const avgQuality = analyzed > 0 ? (scoreSum / analyzed).toFixed(1) : "0.0";
+  const avgQuality = analyzed > 0 ? ((scoreSum / analyzed) * 10).toFixed(1) : "0.0";
   webSocketService.broadcast('SCAN_UPDATE', { 
     status: 'PROGRESSO', 
-    detail: `Moedas analisadas: ${analyzed}/${total} | Sinais: ${signals} | Qualidade Mercado: ${avgQuality}`,
+    detail: `Moedas analisadas: ${analyzed}/${total} | Sinais: ${signals} | Qualidade Mercado: ${avgQuality}%`,
     stats: { analyzed, total, signals, avgQuality }
   }, 'scans');
 }

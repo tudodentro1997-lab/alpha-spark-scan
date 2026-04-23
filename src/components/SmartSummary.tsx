@@ -1,7 +1,7 @@
 import React from 'react';
 import { type MarketSentiment } from "@/lib/crypto-data";
 import { useI18n } from "@/lib/i18n";
-import { Brain } from "lucide-react";
+import { Bot } from "lucide-react";
 
 interface SmartSummaryProps extends React.HTMLAttributes<HTMLDivElement> {
   sentiment: MarketSentiment;
@@ -49,7 +49,7 @@ export const SmartSummary = React.forwardRef<HTMLDivElement, SmartSummaryProps>(
         <div className="relative flex items-start gap-5 w-full">
           <div className="shrink-0">
              <div className="w-14 h-14 rounded-2xl bg-[#00FF9C]/10 border border-[#00FF9C]/20 flex items-center justify-center relative shadow-[0_0_20px_rgba(0,255,156,0.1)]">
-                <LucideIcons.Bot size={32} className="text-primary" />
+                <Bot size={32} className="text-primary" />
                 <div className="absolute -top-1 -right-1 w-3 h-3 bg-primary rounded-full border-2 border-[#11161D] animate-pulse" />
              </div>
           </div>
@@ -78,7 +78,5 @@ export const SmartSummary = React.forwardRef<HTMLDivElement, SmartSummaryProps>(
   }
 );
 
-// We need to import LucideIcons if not present in scope
-import * as LucideIcons from "lucide-react";
 
 SmartSummary.displayName = "SmartSummary";

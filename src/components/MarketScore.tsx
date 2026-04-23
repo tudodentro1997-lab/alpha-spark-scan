@@ -128,7 +128,7 @@ export const MarketScoreGaugeCard = ({ data, loading }: { data: MarketScoreData 
       <div className="glass-premium p-6 flex flex-col h-full min-h-[440px] relative overflow-hidden group">
         <div className="relative z-10 mb-2">
            <div className="flex items-center gap-2 mb-1">
-              <LucideIcons.Zap size={14} className="text-[#00FF9C]" />
+              <Zap size={14} className="text-[#00FF9C]" />
               <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">Market Score</h3>
            </div>
            <p className="text-[11px] text-[#8B9CAD] opacity-60">Probabilidade Direcional Global</p>
@@ -235,4 +235,3 @@ export const MarketScore = () => {
     );
 };
 
-import * as LucideIcons from "lucide-react";

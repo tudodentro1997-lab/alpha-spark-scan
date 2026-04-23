@@ -2,7 +2,7 @@ import React from 'react';
 import { type MarketSentiment, formatCurrency } from "@/lib/crypto-data";
 import { useI18n } from "@/lib/i18n";
 import { Sparkline } from "./Sparkline";
-import * as LucideIcons from "lucide-react";
+import { Zap, Activity, BarChart3, Globe, CircleDot, Percent, LayoutGrid, Waves } from "lucide-react";
 
 interface MetricsGridProps extends React.HTMLAttributes<HTMLDivElement> {
   sentiment: MarketSentiment;
@@ -22,7 +22,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "MÉDIA DE GANÂNCIA",
         value: "57",
         sub: "Ganância",
-        icon: LucideIcons.Zap,
+        icon: Zap,
         color: "#00FF9C",
         chart: [20, 35, 45, 50, 48, 55, 57],
       },
@@ -30,7 +30,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "DOMINÂNCIA BTC",
         value: "52.4%",
         sub: "Dominância estável",
-        icon: LucideIcons.Activity,
+        icon: Activity,
         color: "#00D1FF",
         chart: [52.1, 52.4, 52.2, 52.5, 52.4],
       },
@@ -38,7 +38,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "VOLUME 24H",
         value: "$98.50B",
         sub: "Volume institucional",
-        icon: LucideIcons.BarChart3,
+        icon: BarChart3,
         color: "#00D1FF",
         chart: [90, 95, 88, 102, 98.5],
       },
@@ -46,7 +46,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "MARKET CAP GLOBAL",
         value: "$2.60T",
         sub: "Capitalização global",
-        icon: LucideIcons.Globe,
+        icon: Globe,
         color: "#AA80FF",
         chart: [2.5, 2.55, 2.52, 2.6, 2.6],
       },
@@ -54,7 +54,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "LONG/SHORT RATIO",
         value: "0.00",
         sub: "Vendedores dominam",
-        icon: LucideIcons.CircleDot,
+        icon: CircleDot,
         color: "#FF4D4F",
         chart: [1.1, 1.05, 1.0, 0.95, 0.9],
       },
@@ -62,7 +62,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "FUNDING RATE MÉDIO",
         value: "1.0000%",
         sub: "Longs pagam",
-        icon: LucideIcons.Percent,
+        icon: Percent,
         color: "#00FF9C",
         chart: [0.01, 0.009, 0.011, 0.01],
       },
@@ -70,7 +70,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "OPEN INTEREST GLOBAL",
         value: "$18.50B",
         sub: "Interesse aberto total",
-        icon: LucideIcons.LayoutGrid,
+        icon: LayoutGrid,
         color: "#00D1FF",
         chart: [18, 18.5, 18.2, 18.5, 18.5],
       },
@@ -78,7 +78,7 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         label: "VOLATILIDADE",
         value: "2.34%",
         sub: "Normal",
-        icon: LucideIcons.Waves,
+        icon: Waves,
         color: "#AA80FF",
         chart: [2.1, 2.5, 2.3, 2.4, 2.34],
       },

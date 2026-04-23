@@ -1,5 +1,5 @@
 import React from "react";
-import * as LucideIcons from "lucide-react";
+import { Home, TrendingUp, BarChart3, Zap, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface MobileBottomNavProps {
@@ -9,11 +9,11 @@ interface MobileBottomNavProps {
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onTabChange }) => {
   const navItems = [
-    { id: "overview", label: "Home", icon: LucideIcons.Home },
-    { id: "signals", label: "Mercado", icon: LucideIcons.TrendingUp },
-    { id: "analysis", label: "Análise", icon: LucideIcons.BarChart3 },
-    { id: "live", label: "Live", icon: LucideIcons.Zap },
-    { id: "ico", label: "Gems", icon: LucideIcons.ShieldCheck },
+    { id: "overview", label: "Home", icon: Home },
+    { id: "signals", label: "Mercado", icon: TrendingUp },
+    { id: "analysis", label: "Análise", icon: BarChart3 },
+    { id: "live", label: "Live", icon: Zap },
+    { id: "ico", label: "Gems", icon: ShieldCheck },
   ];
 
   return (

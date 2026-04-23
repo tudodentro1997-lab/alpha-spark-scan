@@ -345,15 +345,21 @@ class ICOService {
   scoreAndSort(items) {
     return items
       .map(item => {
-        const m = item.metrics;
-        // Peso maior para Segurança (4x) e Engajamento (2x)
-        const raw = (m.fundamentals * 2 + m.tokenomics * 2 + m.team * 1 + m.engagement * 2 + m.securityAndAudit * 4) / 11;
+        const m = item.metrics || {};
+        // Peso maior para Segurança (4x) e Engajamento (2x) - Com fallbacks seguros
+        const fundamentals = m.fundamentals || 5;
+        const tokenomics = m.tokenomics || 5;
+        const team = m.team || 5;
+        const engagement = m.engagement || 5;
+        const securityAndAudit = m.securityAndAudit || 3;
+
+        const raw = (fundamentals * 2 + tokenomics * 2 + team * 1 + engagement * 2 + securityAndAudit * 4) / 11;
         const score = parseFloat(raw.toFixed(1));
-        const rug = item.security?.rugPullRisk;
-        const isAudited = item.security?.audited;
+        const rug = item.security?.rugPullRisk || 'MÉDIO';
+        const isAudited = item.security?.audited || false;
 
         let verdict = 'CAUTELA';
-        const isGem = score >= 7.0 && item._sourceCount >= 2 && item.metrics.fundamentals >= 7;
+        const isGem = score >= 7.0 && (item._sourceCount || 1) >= 2 && fundamentals >= 7;
 
         if (rug === 'ALTO' || score < 4) verdict = 'EVITAR';
         else if (isGem) verdict = 'GEMA DETECTADA';
@@ -382,8 +388,14 @@ class ICOService {
     for (const item of items) {
       const key = item.symbol?.toLowerCase();
       if (!key) continue;
+      
       if (!seen.has(key)) {
-        seen.set(key, { ...item, _sources: [item.source], _sourceCount: 1 });
+        seen.set(key, { 
+          ...item, 
+          _sources: [item.source], 
+          _sourceCount: 1,
+          _consensusLevel: 'BAIXA'
+        });
       } else {
         const existing = seen.get(key);
         if (!existing._sources.includes(item.source)) {

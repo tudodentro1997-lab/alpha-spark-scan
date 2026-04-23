@@ -4,6 +4,7 @@ import { getBacktestStats } from '../services/analysis/backtestService.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
+import { icoService } from '../services/analysis/icoService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { analysisCache } from '../utils/cache.js';
 import logger from '../utils/logger.js';

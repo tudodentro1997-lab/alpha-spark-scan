@@ -5,7 +5,8 @@ import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
  * Detects Swings, BOS and CHoCH
  */
 export function detectStructure(klines, timeframe) {
-  if (!klines || klines.length < 20) return null;
+  const defaultStruct = { trend: 'ranging', structure: 'mixed', lastBOS: null, lastCHoCH: null };
+  if (!klines || klines.length < 20) return defaultStruct;
 
   const swings = findSwings(klines, 5);
   if (swings.highs.length < 2 || swings.lows.length < 2) {
@@ -154,8 +155,11 @@ export function detectLiquidity(klines) {
     if (pierced) stopHuntDetected = true;
   }
 
-  const nearestLiquidityAbove = Math.min(...highZones.filter(z => z.price > currentPrice).map(z => z.price)) || currentPrice * 1.05;
-  const nearestLiquidityBelow = Math.max(...lowZones.filter(z => z.price < currentPrice).map(z => z.price)) || currentPrice * 0.95;
+  const highZonesAbove = highZones.filter(z => z.price > currentPrice).map(z => z.price);
+  const lowZonesBelow = lowZones.filter(z => z.price < currentPrice).map(z => z.price);
+
+  const nearestLiquidityAbove = highZonesAbove.length > 0 ? Math.min(...highZonesAbove) : currentPrice * 1.05;
+  const nearestLiquidityBelow = lowZonesBelow.length > 0 ? Math.max(...lowZonesBelow) : currentPrice * 0.95;
 
   return {
     liquidityZones,

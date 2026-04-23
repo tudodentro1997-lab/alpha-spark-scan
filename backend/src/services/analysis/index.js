@@ -42,10 +42,11 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const multiTF = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
 
   // 3. ─── PIPELINE SMART MONEY RADAR (A NOVA ESPECIFICAÇÃO) ─────────────────
+  const stage1_1d = smartMoney.detectStructure(closed1d, '1d');
   const stage1_4h = smartMoney.detectStructure(closed4h, '4h');
   const stage1_1h = smartMoney.detectStructure(closed1h, '1h');
-  const stage2 = smartMoney.detectLiquidity(closed1h);
-  const stage3 = smartMoney.detectSmartMoneyZones(closed1h);
+  const stage2 = smartMoney.detectLiquidity(closed1h) || { liquidityZones: [], stopHuntDetected: false, nearestLiquidityAbove: currentPrice * 1.05, nearestLiquidityBelow: currentPrice * 0.95 };
+  const stage3 = smartMoney.detectSmartMoneyZones(closed1h) || { orderBlocks: [], fairValueGaps: [] };
   const stage4 = smartMoney.detectDerivativesAndVolume(closed1h, ticker, derivatives);
   const stage5 = smartMoney.detectPatterns(closed1h, stage1_1h);
 

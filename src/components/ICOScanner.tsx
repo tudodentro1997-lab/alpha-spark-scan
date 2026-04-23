@@ -82,17 +82,22 @@ export function ICOScanner() {
                   ico.verdict === "EVITAR" ? "border-destructive/30 hover:border-destructive/60" :
                   ico.verdict === "CAUTELA" ? "border-warning/30 hover:border-warning/60" :
                   ico.verdict === "OPORTUNIDADE" ? "border-accent/40 hover:border-accent/70" :
+                  ico.verdict === "GEMA DETECTADA" ? "border-yellow-500/50 bg-yellow-500/5 shadow-[0_0_15px_rgba(234,179,8,0.2)]" :
                   "border-success/30 hover:border-success/60"
                 }`}
                 onClick={() => setSelectedICO(ico)}
               >
                 <div className="flex justify-between items-start mb-3">
                   <div>
-                    <h5 className="font-bold text-lg text-foreground leading-tight">{ico.name}</h5>
+                    <h5 className="font-bold text-lg text-foreground leading-tight">
+                      {ico.name}
+                      {ico.verdict === "GEMA DETECTADA" && " 💎"}
+                    </h5>
                     <span className="text-xs text-muted-foreground">{ico.symbol} • {ico.blockchain}</span>
                   </div>
                   <div className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${
                     ico.verdict === "ENTRAR FORTE" ? "bg-success/20 text-success" :
+                    ico.verdict === "GEMA DETECTADA" ? "bg-yellow-500/20 text-yellow-500" :
                     ico.verdict === "OPORTUNIDADE" ? "bg-accent/20 text-accent" :
                     ico.verdict === "CAUTELA" ? "bg-warning/20 text-warning" :
                     "bg-destructive/20 text-destructive"

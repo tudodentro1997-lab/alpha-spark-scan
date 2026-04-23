@@ -75,7 +75,7 @@ function formatPrice(n: number | null | undefined): string {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, stopLoss }: TradingChartProps) {
+export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, stopLoss, analysis }: TradingChartProps) {
   const isMobile = useIsMobile();
   const [interval, setInterval] = useLocalStorage<ChartInterval>("chart_interval", "1h");
   const [showEMA14, setShowEMA14] = useLocalStorage("chart_show_ema14", true);
@@ -88,6 +88,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [showBB, setShowBB] = useLocalStorage("chart_show_bb", false);
   const [showVWAP, setShowVWAP] = useLocalStorage("chart_show_vwap", false);
   const [showLiquidations, setShowLiquidations] = useLocalStorage("chart_show_liquidations", true);
+  const [showLiquidity, setShowLiquidity] = useLocalStorage("chart_show_liquidity", true);
+  const [showOrderBlocks, setShowOrderBlocks] = useLocalStorage("chart_show_ob", true);
+  const [showFVG, setShowFVG] = useLocalStorage("chart_show_fvg", true);
+  const [showStructure, setShowStructure] = useLocalStorage("chart_show_structure", true);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
@@ -122,6 +126,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const bbLowerRef = useRef<ISeriesApi<"Line"> | null>(null);
   const bbMiddleRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vwapRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const obSeriesRefs = useRef<any[]>([]);
+  const liqSeriesRefs = useRef<any[]>([]);
+  const fvgSeriesRefs = useRef<any[]>([]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
@@ -573,6 +580,51 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     setAiInsights(insights);
   }, [isAutoReading, chartData, analysis]);
 
+  // ── Smart Money Layers Rendering ──────────────────────────────────────────
+  useEffect(() => {
+    if (!mainChartRef.current || !candleSeriesRef.current || !analysis?.smartMoneyData) return;
+
+    // Clear old layers
+    liqSeriesRefs.current.forEach(l => candleSeriesRef.current?.removePriceLine(l));
+    liqSeriesRefs.current = [];
+    
+    // We'll use price lines for Liquidity Zones
+    if (showLiquidity) {
+      const zones = analysis.smartMoneyData.liquidityZones || [];
+      zones.forEach((z: any) => {
+        const pl = candleSeriesRef.current?.createPriceLine({
+          price: z.price,
+          color: z.type === 'high_liq' ? "rgba(239, 83, 80, 0.5)" : "rgba(33, 150, 243, 0.5)",
+          lineWidth: z.strength === 'HIGH' ? 2 : 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `Liq ${z.strength}`
+        });
+        if (pl) liqSeriesRefs.current.push(pl);
+      });
+    }
+
+    // Order Blocks and FVGs (Simplified as price lines for now to avoid complexity)
+    // In a real scenario, we'd use a separate series or custom drawings
+    obSeriesRefs.current.forEach(l => candleSeriesRef.current?.removePriceLine(l));
+    obSeriesRefs.current = [];
+    if (showOrderBlocks) {
+      const obs = analysis.smartMoneyData.orderBlocks || [];
+      obs.forEach((ob: any) => {
+        const pl = candleSeriesRef.current?.createPriceLine({
+          price: ob.midpoint,
+          color: ob.type === 'bullish' ? "rgba(38, 166, 154, 0.8)" : "rgba(239, 83, 80, 0.8)",
+          lineWidth: 3,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `OB ${ob.type === 'bullish' ? 'Bull' : 'Bear'}`
+        });
+        if (pl) obSeriesRefs.current.push(pl);
+      });
+    }
+
+  }, [analysis, showLiquidity, showOrderBlocks, showFVG]);
+
   // ── Toggle EMA visibility ────────────────────────────────────────────────
 
   useEffect(() => {
@@ -838,6 +890,33 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
               }}
             >
               {p.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Smart Money Toggles */}
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", background: "rgba(0,0,0,0.2)", padding: "4px 8px", borderRadius: "8px" }}>
+          <span style={{ fontSize: "10px", fontWeight: 800, color: "#9333ea", marginRight: "4px", letterSpacing: "1px" }}>SMART MONEY</span>
+          {[
+            { label: "LIQ", value: showLiquidity, set: setShowLiquidity, tip: "Zonas de Liquidez" },
+            { label: "OB", value: showOrderBlocks, set: setShowOrderBlocks, tip: "Order Blocks" },
+            { label: "FVG", value: showFVG, set: setShowFVG, tip: "Fair Value Gaps" },
+            { label: "BOS", value: showStructure, set: setShowStructure, tip: "Estrutura (BOS/CHoCH)" },
+          ].map((s) => (
+            <button
+              key={s.label}
+              onClick={() => s.set(!s.value)}
+              title={s.tip}
+              style={{
+                padding: "3px 10px", borderRadius: "6px",
+                fontSize: "10px", fontWeight: 800, cursor: "pointer",
+                border: "none",
+                background: s.value ? "rgba(147, 51, 234, 0.15)" : "transparent",
+                color: s.value ? "#a855f7" : "#475569",
+                transition: "all 0.2s",
+              }}
+            >
+              {s.label}
             </button>
           ))}
         </div>

@@ -89,7 +89,7 @@ class FundamentalService {
     if (!coinRef) throw new Error(`Moeda "${query}" não encontrada no CoinGecko.`);
 
     const [detail, dexPairs, btcHistory, ethHistory, futuresData] = await Promise.all([
-      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=false&tickers=true&market_data=true&community_data=true&developer_data=true`),
+      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=true&tickers=true&market_data=true&community_data=true&developer_data=true`),
       this.fetchDexScreener(coinRef.symbol),
       this.fetchPriceHistory("bitcoin", 7),
       this.fetchPriceHistory("ethereum", 7),
@@ -201,8 +201,8 @@ class FundamentalService {
       scoreEngajamento: (comm?.twitter_followers ?? 0) > 50_000 ? 8 : 4,
     };
 
-    const categories = detail?.categories ?? [];
-    const desc = (detail?.description?.en ?? "").replace(/<[^>]*>/g, "").slice(0, 600) || "Sem descrição disponível";
+    const categories = detail?.categories || [];
+    const desc = (detail?.description?.pt || detail?.description?.en || "").replace(/<[^>]*>/g, "").slice(0, 800) || "Sem descrição disponível em português.";
     
     const platforms = detail?.platforms ?? {};
     const contrato = platforms["ethereum"] ?? platforms["binance-smart-chain"] ?? platforms["solana"] ?? Object.values(platforms)[0] ?? "desconhecido";

@@ -1,5 +1,22 @@
 import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
 
+// ─── ATR ─────────────────────────────────────────────────────
+// Average True Range — mede volatilidade real do ativo
+function calculateATR(candles, period = 14) {
+  if (!candles || candles.length < period + 1) return 0;
+
+  const trs = candles.slice(1).map((c, i) => {
+    const prev = candles[i];
+    return Math.max(
+      c.high - c.low,
+      Math.abs(c.high - prev.close),
+      Math.abs(c.low  - prev.close)
+    );
+  });
+
+  return trs.slice(-period).reduce((sum, tr) => sum + tr, 0) / period;
+}
+
 /**
  * Stage 1 — Market Context (Multi-Timeframe)
  * Detects Swings, BOS and CHoCH
@@ -394,43 +411,67 @@ export function getAiSignal(klines, score, stages) {
   let takeProfit2 = 0;
 
   if (signal === 'LONG') {
-    // Busca a OB Bullish mais RECENTE (última detectada)
+    const atr = calculateATR(klines, 14);
+    const buffer = atr * 0.2; // 20% do ATR como folga
+    
+    // BUSCA TÉCNICA: Mínima dos últimos 20 candles (Swing Low)
+    const recentKlines = klines.slice(-20);
+    const swingLow = Math.min(...recentKlines.map(k => k.low));
+    
     const validOBs = stage3.orderBlocks.filter(ob => ob.type === 'bullish');
-    const ob = validOBs.length > 0 ? validOBs[validOBs.length - 1] : { bottom: lastPrice * 0.99, midpoint: lastPrice * 0.995 };
+    const obBottom = validOBs.length > 0 ? validOBs[validOBs.length - 1].bottom : swingLow;
     
     entry = lastPrice; 
-    // Stop Loss técnico na mínima da OB, com pequena folga
-    let technicalSL = ob.bottom * 0.998;
+    // Stop Loss Técnico: O menor valor entre a OB e o Swing Low, protegido pelo buffer do ATR
+    const anchor = Math.min(obBottom, swingLow);
+    let rawSL = anchor - buffer;
     
-    // Filtro de Sanidade: Se o stop técnico for absurdamente longe (> 7% ou > 4x ATR), ajusta para algo mais viável
-    const slDist = (entry - technicalSL) / entry;
-    if (slDist > 0.07) technicalSL = entry * 0.95; // Cap máximo de pânico em 5%
+    // Clamp de Proteção: Nunca arriscar mais de 5%
+    const maxLoss = entry * 0.05;
+    stopLoss = Math.max(rawSL, entry - maxLoss);
     
-    stopLoss = technicalSL;
-    takeProfit1 = (stage2.nearestLiquidityAbove > lastPrice) ? stage2.nearestLiquidityAbove : lastPrice * 1.03;
-    takeProfit2 = takeProfit1 * 1.05;
-    reason = `BOS bullish detectado. Stop Loss posicionado na base da Order Block mais recente em ${fp(ob.bottom)}.`;
+    // Take Profit Técnico: Liquidez ou projeção de ATR (2.5x)
+    takeProfit1 = (stage2.nearestLiquidityAbove > lastPrice) ? stage2.nearestLiquidityAbove : entry + (atr * 2.5);
+    takeProfit2 = entry + (atr * 5);
+    
+    reason = `BOS bullish. SL dinâmico com buffer ATR acima do suporte estrutural em ${fp(stopLoss)}.`;
   } else if (signal === 'SHORT') {
-    // Busca a OB Bearish mais RECENTE
+    const atr = calculateATR(klines, 14);
+    const buffer = atr * 0.2; // 20% do ATR como folga
+    
+    // BUSCA TÉCNICA: Máxima dos últimos 20 candles (Swing High)
+    const recentKlines = klines.slice(-20);
+    const swingHigh = Math.max(...recentKlines.map(k => k.high));
+    
     const validOBs = stage3.orderBlocks.filter(ob => ob.type === 'bearish');
-    const ob = validOBs.length > 0 ? validOBs[validOBs.length - 1] : { top: lastPrice * 1.01, midpoint: lastPrice * 1.005 };
+    const obTop = validOBs.length > 0 ? validOBs[validOBs.length - 1].top : swingHigh;
     
     entry = lastPrice;
-    let technicalSL = ob.top * 1.002;
+    // Stop Loss Técnico: O maior valor entre a OB e o Swing High, protegido pelo buffer do ATR
+    const anchor = Math.max(obTop, swingHigh);
+    let rawSL = anchor + buffer;
     
-    const slDist = (technicalSL - entry) / entry;
-    if (slDist > 0.07) technicalSL = entry * 1.05;
+    // Clamp de Proteção: Nunca arriscar mais de 5%
+    const maxLoss = entry * 0.05;
+    stopLoss = Math.min(rawSL, entry + maxLoss);
     
-    stopLoss = technicalSL;
-    takeProfit1 = (stage2.nearestLiquidityBelow > 0 && stage2.nearestLiquidityBelow < lastPrice) ? stage2.nearestLiquidityBelow : lastPrice * 0.97;
-    takeProfit2 = takeProfit1 * 0.95;
-    reason = `Estrutura de baixa confirmada. Proteção técnica acima da zona de oferta (OB) em ${fp(ob.top)}.`;
+    // Take Profit Técnico: Liquidez ou projeção de ATR (2.5x)
+    takeProfit1 = (stage2.nearestLiquidityBelow > 0 && stage2.nearestLiquidityBelow < lastPrice) ? stage2.nearestLiquidityBelow : entry - (atr * 2.5);
+    takeProfit2 = entry - (atr * 5);
+    
+    reason = `Estrutura de baixa. SL dinâmico com buffer ATR acima da resistência estrutural em ${fp(stopLoss)}.`;
   }
 
   // Cálculo de Risco/Retorno Seguro
   const risk = Math.abs(entry - stopLoss);
   const reward = Math.abs(takeProfit1 - entry);
   const riskRewardRatio = (signal !== 'NO_TRADE' && risk > 0) ? (reward / risk) : 0;
+
+  // Gate de Qualidade: Descarta sinais ruins
+  if (signal !== 'NO_TRADE' && riskRewardRatio < 1.5) {
+    signal = 'NO_TRADE';
+    reason = `Sinal descartado pelo Gate de Qualidade: Risco/Retorno muito baixo (${riskRewardRatio.toFixed(2)} < 1.5).`;
+  }
 
   return {
     signal,

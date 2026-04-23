@@ -78,7 +78,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     marketScenario: {
       trend: stage1_target.trend === 'bullish' ? 'Alta' : stage1_target.trend === 'bearish' ? 'Baixa' : 'Lateral',
       situation: stage1_target.structure,
-      description: `Estrutura dominante (SMC) em ${targetTimeframe} está ${stage1_target.trend}. Alvos institucionais em ${aiResult.takeProfit1.toFixed(2)}.`
+      description: `Estrutura dominante (SMC) em ${targetTimeframe} está ${stage1_target.trend === 'bullish' ? 'em ALTA' : 'em BAIXA'}. Alvos institucionais projetados em ${aiResult.takeProfit1.toFixed(2)}.`
     },
     
     tradeStrategy: {

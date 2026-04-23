@@ -20,6 +20,9 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   setUser: (user: PublicUser | null) => void;
   loginWithGoogle: () => Promise<void>;
+  loginWithEmail: (email: string, pass: string) => Promise<{ requireOTP: boolean }>;
+  registerWithEmail: (name: string, email: string, pass: string) => Promise<void>;
+  verifyEmailCode: (email: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -38,8 +41,19 @@ const mapFirebaseToProfile = (fbUser: FirebaseUser) => ({
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<PublicUser | null>(null);
+  const [user, setUser] = useState<PublicUser | null>(() => {
+    const saved = localStorage.getItem("alpha_spark_user_profile");
+    return saved ? JSON.parse(saved) : null;
+  });
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem("alpha_spark_user_profile", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("alpha_spark_user_profile");
+    }
+  }, [user]);
 
   useEffect(() => {
     if (!auth) {
@@ -88,6 +102,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsubscribe();
   }, []);
 
+  const loginWithEmail = async (email: string, pass: string) => {
+    const res = await authApi.login(email, pass);
+    if (res.success && !res.requireOTP && res.token) {
+      localStorage.setItem('auth_token', res.token);
+      setUser(res.user);
+    }
+    return res;
+  };
+
+  const registerWithEmail = async (name: string, email: string, pass: string) => {
+    const res = await authApi.register(name, email, pass);
+    if (!res.success) throw new Error(res.error || "Erro no cadastro");
+  };
+
+  const verifyEmailCode = async (email: string, code: string) => {
+    const res = await authApi.verifyOTP(email, code);
+    if (res.success && res.tokens?.accessToken) {
+      localStorage.setItem('auth_token', res.tokens.accessToken);
+      setUser(res.user);
+    } else {
+      throw new Error(res.error || "Código inválido");
+    }
+  };
+
   const loginWithGoogle = async () => {
     setIsLoading(true);
     try {
@@ -114,8 +152,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (auth) {
         await signOut(auth);
       }
-      authApi.logout(); // Limpa tokens locais
+      authApi.logout(); 
       setUser(null);
+      localStorage.removeItem("alpha_spark_user_profile");
     } catch (error) {
       console.error("Erro no logout:", error);
     } finally {
@@ -129,6 +168,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAuthenticated: !!user,
     setUser,
     loginWithGoogle,
+    loginWithEmail,
+    registerWithEmail,
+    verifyEmailCode,
     logout
   };
 

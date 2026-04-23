@@ -474,35 +474,102 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
 
       {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
       {asset.detailedAnalysis && (
-        <div className="glass-card p-0 overflow-hidden border-2 border-primary/20">
-          <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center gap-2">
-             <BookOpen size={18} className="text-primary" />
-             <h3 className="font-black text-sm uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
-          </div>
-          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-6">
-              <div>
-                <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Por que o preço está se movendo?</h4>
-                <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
+        <div className="space-y-6">
+          <div className="glass-card p-0 overflow-hidden border-2 border-primary/20">
+            <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center gap-2">
+               <BookOpen size={18} className="text-primary" />
+               <h3 className="font-black text-sm uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
+            </div>
+            <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div className="space-y-6">
+                <div>
+                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Por que o preço está se movendo?</h4>
+                  <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
+                </div>
+                <div>
+                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Lógica dos Alvos (TP/SL)</h4>
+                  <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Lógica dos Alvos (TP/SL)</h4>
-                <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+              
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-success/5 border border-success/20">
+                  <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">Cenário de Alta</h4>
+                  <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
+                </div>
+                <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
+                  <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">Cenário de Baixa</h4>
+                  <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
+                </div>
               </div>
             </div>
-            
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-success/5 border border-success/20">
-                <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">Cenário de Alta</h4>
-                <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
+          </div>
+
+          {/* 🔍 NOVO: PAINEL TÉCNICO SMART MONEY (SMC) */}
+          <div className="glass-card p-0 overflow-hidden border border-white/10 bg-black/40">
+            <div className="bg-white/5 px-6 py-3 border-b border-white/10 flex items-center justify-between">
+               <div className="flex items-center gap-2">
+                 <Layers size={18} className="text-primary" />
+                 <h3 className="font-black text-sm uppercase tracking-widest text-white">Dados Técnicos SMC</h3>
+               </div>
+               {asset.smartMoneyData?.bosDetected && (
+                 <span className="bg-success/20 text-success text-[10px] font-black px-2 py-0.5 rounded-full border border-success/30">
+                   BOS DETECTADO
+                 </span>
+               )}
+            </div>
+            <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* Order Blocks */}
+              <div className="space-y-3">
+                <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                  <Box size={12} className="text-primary" /> Order Blocks
+                </h4>
+                <div className="space-y-2">
+                  {asset.smartMoneyData?.orderBlocks?.length > 0 ? (
+                    asset.smartMoneyData.orderBlocks.map((ob: any, i: number) => (
+                      <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
+                        <span className={cn("text-[10px] font-black uppercase", ob.type === 'bullish' ? 'text-success' : 'text-destructive')}>
+                          {ob.type === 'bullish' ? 'Compra' : 'Venda'}
+                        </span>
+                        <span className="text-[10px] font-bold text-white number-mono">{ob.price}</span>
+                      </div>
+                    ))
+                  ) : <p className="text-[10px] text-white/20 italic">Nenhum OB relevante no range atual.</p>}
+                </div>
               </div>
-              <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
-                <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">Cenário de Baixa</h4>
-                <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
+
+              {/* FVGs */}
+              <div className="space-y-3">
+                <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                  <Activity size={12} className="text-accent" /> Fair Value Gaps
+                </h4>
+                <div className="space-y-2">
+                  {asset.smartMoneyData?.fvgs?.length > 0 ? (
+                    asset.smartMoneyData.fvgs.map((fvg: any, i: number) => (
+                      <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
+                        <span className="text-[10px] font-black text-accent uppercase">{fvg.type === 'bullish' ? 'Alta' : 'Baixa'}</span>
+                        <span className="text-[10px] font-bold text-white/70 number-mono">{fvg.gap}</span>
+                      </div>
+                    ))
+                  ) : <p className="text-[10px] text-white/20 italic">Sem gaps de liquidez (FVG).</p>}
+                </div>
               </div>
-              <div className="p-4 rounded-xl bg-accent/5 border border-accent/20">
-                <h4 className="text-[10px] font-black text-accent uppercase tracking-widest mb-1">Continuidade da Tendência</h4>
-                <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.continuationConditions}</p>
+
+              {/* Liquidez */}
+              <div className="space-y-3">
+                <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                  <Zap size={12} className="text-primary" /> Zonas de Liquidez
+                </h4>
+                <div className="space-y-2">
+                  {asset.smartMoneyData?.liquidityZones?.length > 0 ? (
+                    asset.smartMoneyData.liquidityZones.map((liq: any, i: number) => (
+                      <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
+                        <span className="text-[10px] font-black text-white/60 uppercase">{liq.type}</span>
+                        <span className="text-[10px] font-bold text-white number-mono">{liq.price}</span>
+                      </div>
+                    ))
+                  ) : <p className="text-[10px] text-white/20 italic">Liquidez capturada/ausente.</p>}
+                </div>
               </div>
             </div>
           </div>

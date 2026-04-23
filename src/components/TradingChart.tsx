@@ -865,40 +865,11 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         </div>
       </div>
 
-      {/* ── Second Bar: Panel Toggles + Tools ──────────────────────────────── */}
-      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "6px 14px", borderBottom: `1px solid ${CHART_THEME.border}`, background: "#0d1117" }}>
-        {/* Panel toggles */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", background: "rgba(0,0,0,0.2)", padding: "4px 8px", borderRadius: "8px" }}>
-          <span style={{ fontSize: "10px", fontWeight: 800, color: "#475569", marginRight: "4px", letterSpacing: "1px" }}>PAINÉIS</span>
+      {/* ── Toolbar Superior (Fixa e Estabilizada) ────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-[#0d1117] border-b border-white/5 min-h-[52px] max-h-[52px] overflow-hidden">
+        <div className="flex items-center gap-1 bg-black/40 p-1 rounded-lg">
           {[
-            { label: "RSI", value: showRSI, set: setShowRSI, tip: "Relative Strength Index" },
-            { label: "MACD", value: showMACD, set: setShowMACD, tip: "Momentum & Trend" },
-            { label: "Vol", value: showVolume, set: setShowVolume, tip: "Volume de Transações" },
-            { label: "Liq", value: showLiquidations, set: setShowLiquidations, tip: "Liquidações em Tempo Real" },
-          ].map((p) => (
-            <button
-              key={p.label}
-              onClick={() => p.set(!p.value)}
-              title={p.tip}
-              style={{
-                padding: "3px 10px", borderRadius: "6px",
-                fontSize: "10px", fontWeight: 800, cursor: "pointer",
-                border: "none",
-                background: p.value ? "rgba(31, 111, 235, 0.15)" : "transparent",
-                color: p.value ? "#3b82f6" : "#475569",
-                transition: "all 0.2s",
-              }}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Smart Money Toggles */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", background: "rgba(0,0,0,0.2)", padding: "4px 8px", borderRadius: "8px" }}>
-          <span style={{ fontSize: "10px", fontWeight: 800, color: "#9333ea", marginRight: "4px", letterSpacing: "1px" }}>SMART MONEY</span>
-          {[
-            { label: "LIQ", value: showLiquidity, set: setShowLiquidity, tip: "Zonas de Liquidez" },
+            { label: "LIQ", value: showLiquidity, set: setShowLiquidity, tip: "Zonas de Liquidez SMC" },
             { label: "OB", value: showOrderBlocks, set: setShowOrderBlocks, tip: "Order Blocks" },
             { label: "FVG", value: showFVG, set: setShowFVG, tip: "Fair Value Gaps" },
             { label: "BOS", value: showStructure, set: setShowStructure, tip: "Estrutura (BOS/CHoCH)" },
@@ -907,21 +878,17 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
               key={s.label}
               onClick={() => s.set(!s.value)}
               title={s.tip}
-              style={{
-                padding: "3px 10px", borderRadius: "6px",
-                fontSize: "10px", fontWeight: 800, cursor: "pointer",
-                border: "none",
-                background: s.value ? "rgba(147, 51, 234, 0.15)" : "transparent",
-                color: s.value ? "#a855f7" : "#475569",
-                transition: "all 0.2s",
-              }}
+              className={cn(
+                "px-2 py-1 rounded text-[9px] font-black transition-all",
+                s.value ? "bg-primary text-black" : "bg-transparent text-white/20 hover:text-white/40"
+              )}
             >
               {s.label}
             </button>
           ))}
         </div>
 
-        <div style={{ width: "1px", height: "16px", background: "#21262d", margin: "0 4px" }} />
+        <div className="w-[1px] h-4 bg-white/10 mx-1" />
 
         <div className="flex items-center gap-1.5 p-1 bg-black/40 rounded-lg">
           {[
@@ -955,9 +922,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           <button onClick={() => setDrawings([])} className="p-1.5 text-white/20 hover:text-destructive transition-all"><Trash2 size={14} /></button>
         </div>
 
-        {/* OHLC Hover display */}
+        {/* OHLC Hover display - Travado para não empurrar layout */}
         {hoverOHLC && (
-          <div className="ml-auto flex gap-4 text-[10px] number-mono font-bold">
+          <div className="ml-auto hidden sm:flex gap-3 text-[10px] number-mono font-bold min-w-[200px] justify-end">
             <span className="text-white/40">O <span className="text-white">{formatPrice(hoverOHLC.o)}</span></span>
             <span className="text-white/40">H <span className="text-success">{formatPrice(hoverOHLC.h)}</span></span>
             <span className="text-white/40">L <span className="text-destructive">{formatPrice(hoverOHLC.l)}</span></span>

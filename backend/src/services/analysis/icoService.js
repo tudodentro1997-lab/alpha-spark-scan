@@ -353,7 +353,10 @@ class ICOService {
         const isAudited = item.security?.audited;
 
         let verdict = 'CAUTELA';
+        const isGem = score >= 7.0 && item._sourceCount >= 2 && item.metrics.fundamentals >= 7;
+
         if (rug === 'ALTO' || score < 4) verdict = 'EVITAR';
+        else if (isGem) verdict = 'GEMA DETECTADA';
         else if (score >= 7.5 && isAudited) verdict = 'ENTRAR FORTE';
         else if (score >= 5.5) verdict = 'OPORTUNIDADE';
         else verdict = 'CAUTELA';
@@ -362,6 +365,7 @@ class ICOService {
           ...item,
           score,
           verdict,
+          isGem,
           missingLinks: [],
           isScamSuspicion: rug === 'ALTO' || score < 3,
           _sourceCount: item._sourceCount || 1,

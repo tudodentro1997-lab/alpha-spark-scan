@@ -61,6 +61,7 @@ const Index = () => {
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
+  const [searchTimeframe, setSearchTimeframe] = useState("1h");
   const aiBrainRef = useRef<any>(null);
   const isMobile = useIsMobile();
 
@@ -198,12 +199,13 @@ const Index = () => {
 
   // ===== BUSCA MANUAL =====
   // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
-  const triggerManualAnalysis = useCallback(async (symbol: string) => {
+  const triggerManualAnalysis = useCallback(async (symbol: string, timeframe?: string) => {
     setIsSearching(true);
     setIsManualAnalysisOpen(true);
     setPendingManualResult(null);
     try {
-      const found = await fetchAssetAnalysis(symbol, marketType);
+      const activeTF = timeframe || searchTimeframe;
+      const found = await fetchAssetAnalysis(symbol, marketType, activeTF);
       if (found) {
         setPendingManualResult(found);
       } else {
@@ -216,7 +218,7 @@ const Index = () => {
     } finally {
       setIsSearching(false);
     }
-  }, [marketType]);
+  }, [marketType, searchTimeframe]);
 
   const handleSearch = useCallback(() => {
     if (!searchQuery.trim()) return;
@@ -390,21 +392,39 @@ const Index = () => {
                       <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>💧 SPOT</button>
                       <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ FUTUROS</button>
                     </div>
-                    <div className="flex gap-3 md:gap-4">
-                      <Input 
-                        placeholder={t("search_placeholder")} 
-                        value={searchQuery} 
-                        onChange={(e) => setSearchQuery(e.target.value)} 
-                        onKeyDown={(e) => e.key === "Enter" && !isSearching && handleSearch()} 
-                        className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30" 
-                      />
-                      <Button 
-                        onClick={handleSearch} 
-                        disabled={isSearching || !searchQuery.trim()} 
-                        className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
-                      >
-                        {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
-                      </Button>
+                    <div className="flex flex-col gap-3 md:gap-4 w-full">
+                       <div className="flex gap-2 p-1 bg-white/5 rounded-xl border border-white/5 overflow-x-auto no-scrollbar">
+                         {['15m', '1h', '4h', '1d', '1w'].map((tf) => (
+                           <button
+                             key={tf}
+                             onClick={() => setSearchTimeframe(tf)}
+                             className={cn(
+                               "flex-1 min-w-[50px] py-1.5 md:py-2 text-[10px] font-black rounded-lg transition-all uppercase",
+                               searchTimeframe === tf 
+                                 ? "bg-white/10 text-primary shadow-lg" 
+                                 : "text-white/20 hover:text-white/40"
+                             )}
+                           >
+                             {tf.replace('d', 'D').replace('w', 'S')}
+                           </button>
+                         ))}
+                       </div>
+                       <div className="flex gap-3 md:gap-4">
+                         <Input 
+                           placeholder={t("search_placeholder")} 
+                           value={searchQuery} 
+                           onChange={(e) => setSearchQuery(e.target.value)} 
+                           onKeyDown={(e) => e.key === "Enter" && !isSearching && handleSearch()} 
+                           className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30" 
+                         />
+                         <Button 
+                           onClick={handleSearch} 
+                           disabled={isSearching || !searchQuery.trim()} 
+                           className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
+                         >
+                           {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
+                         </Button>
+                       </div>
                     </div>
                  </div>
               </div>

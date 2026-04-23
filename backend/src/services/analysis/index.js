@@ -7,52 +7,50 @@ import { macroService } from './macroService.js';
 import { generateDetailedReasoning } from './detailedReasoning.js';
 import { fp } from '../../utils/formatter.js';
 
-export async function analyzeAsset(symbol, data, exchange = "binance", marketType = "spot", mode = "safe") {
+export async function analyzeAsset(symbol, data, exchange = "binance", marketType = "spot", targetTimeframe = "1h") {
   const { 
     ticker, 
-    klines5m, klines15m, klines1h, klines4h, klines1d, 
+    klines5m, klines15m, klines1h, klines4h, klines1d, klines1w,
     derivatives 
   } = data;
 
   const currentPrice = ticker.lastPrice || (klines1h[klines1h.length - 1].close);
-  const macro = macroService.getMacroData();
   
-  // Anti-Repainting: Isolar apenas velas fechadas
+  // Seleção dinâmica do Timeframe Principal para a Engine
+  let mainKlines;
+  switch (targetTimeframe) {
+    case '15m': mainKlines = klines15m; break;
+    case '1h':  mainKlines = klines1h; break;
+    case '4h':  mainKlines = klines4h; break;
+    case '1d':  mainKlines = klines1d; break;
+    case '1w':  mainKlines = klines1w || klines1d; break; // Fallback para 1d se 1w não disponível
+    default:    mainKlines = klines1h;
+  }
+
+  // Anti-Repainting: Apenas velas fechadas do timeframe alvo
+  const closedMain = mainKlines.slice(0, -1);
   const closed1d = klines1d.slice(0, -1);
   const closed4h = klines4h.slice(0, -1);
-  const closed1h = klines1h.slice(0, -1);
-  const closed15m = klines15m.slice(0, -1);
-  const closed5m = klines5m.slice(0, -1);
 
-  // 1. Cálculos de Indicadores Clássicos (Para a UI e Gatilhos)
-  const closes1h = closed1h.map(k => k.close);
-  const rsi1h = indicators.calcRSI(closes1h);
-  const macdData = indicators.calcMACD(closes1h);
-  const adxData = indicators.calcADX(closed1h);
-  const bbData = indicators.calcBollingerBands(closes1h);
-  const atr = indicators.calcATR(closed1h);
-  
-  // 2. Detecção de Reversão e Confluência (Lógica Anterior)
-  const rsiArray = indicators.calcRSI(closes1h, 14, true);
-  const macdArrays = indicators.calcMACD(closes1h, true);
-  const reversal = detectReversal(closed5m, closed15m, closed1h, closed4h, {
-    rsi: rsiArray,
-    macdHistogram: macdArrays?.histogram
-  });
-  const multiTF = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
+  // 1. Cálculos de Indicadores Clássicos
+  const closesMain = closedMain.map(k => k.close);
+  const rsiMain = indicators.calcRSI(closesMain);
+  const adxData = indicators.calcADX(closedMain);
+  const macdData = indicators.calcMACD(closesMain);
 
-  // 3. ─── PIPELINE SMART MONEY RADAR (A NOVA ESPECIFICAÇÃO) ─────────────────
+  // 3. ─── PIPELINE SMART MONEY RADAR (DINÂMICO) ─────────────────
+  // A estrutura agora é detectada no timeframe que o usuário escolheu
+  const stage1_target = smartMoney.detectStructure(closedMain, targetTimeframe);
   const stage1_1d = smartMoney.detectStructure(closed1d, '1d');
-  const stage1_4h = smartMoney.detectStructure(closed4h, '4h');
-  const stage1_1h = smartMoney.detectStructure(closed1h, '1h');
-  const stage2 = smartMoney.detectLiquidity(closed1h) || { liquidityZones: [], stopHuntDetected: false, nearestLiquidityAbove: currentPrice * 1.05, nearestLiquidityBelow: currentPrice * 0.95 };
-  const stage3 = smartMoney.detectSmartMoneyZones(closed1h) || { orderBlocks: [], fairValueGaps: [] };
-  const stage4 = smartMoney.detectDerivativesAndVolume(closed1h, ticker, derivatives);
-  const stage5 = smartMoney.detectPatterns(closed1h, stage1_1h);
+  
+  const stage2 = smartMoney.detectLiquidity(closedMain) || { liquidityZones: [], stopHuntDetected: false, nearestLiquidityAbove: currentPrice * 1.05, nearestLiquidityBelow: currentPrice * 0.95 };
+  const stage3 = smartMoney.detectSmartMoneyZones(closedMain) || { orderBlocks: [], fairValueGaps: [] };
+  const stage4 = smartMoney.detectDerivativesAndVolume(closedMain, ticker, derivatives);
+  const stage5 = smartMoney.detectPatterns(closedMain, stage1_target);
 
-  const stages = { stage1: stage1_4h, stage2, stage3, stage4, stage5 };
+  const stages = { stage1: stage1_target, stage2, stage3, stage4, stage5 };
   const smcScore = smartMoney.calculateFinalScore(stages);
-  const aiResult = smartMoney.getAiSignal(closed1h, smcScore, stages);
+  const aiResult = smartMoney.getAiSignal(closedMain, smcScore, stages);
 
   // 4. Mapeamento Final (Híbrido)
   const baseSymbol = symbol.includes('/') ? symbol.split('/')[0] : symbol.replace("USDT", "");
@@ -77,13 +75,13 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     
     // UI: Cenário e Estratégia
     marketScenario: {
-      trend: stage1_4h.trend === 'bullish' ? 'Alta' : stage1_4h.trend === 'bearish' ? 'Baixa' : 'Lateral',
-      situation: stage1_4h.structure,
-      description: `Estrutura dominante (SMC) em 4H está ${stage1_4h.trend}. Alvos institucionais em ${aiResult.takeProfit1.toFixed(2)}.`
+      trend: stage1_target.trend === 'bullish' ? 'Alta' : stage1_target.trend === 'bearish' ? 'Baixa' : 'Lateral',
+      situation: stage1_target.structure,
+      description: `Estrutura dominante (SMC) em ${targetTimeframe} está ${stage1_target.trend}. Alvos institucionais em ${aiResult.takeProfit1.toFixed(2)}.`
     },
     
     tradeStrategy: {
-      entry: aiResult.entry > 0 ? `Entrada em ${aiResult.entry.toFixed(2)} (Midpoint OB)` : `Aguardar confirmação`,
+      entry: aiResult.entry > 0 ? `Entrada em ${aiResult.entry.toFixed(2)} (Preço Atual)` : `Aguardar confirmação`,
       takeProfit: aiResult.takeProfit1,
       stopLoss: aiResult.stopLoss,
       riskReward: aiResult.riskRewardRatio.toFixed(2),
@@ -94,7 +92,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
 
     // UI: Indicadores Detalhados (Restaurados)
     indicators: [
-      { name: 'RSI (14)', value: rsi1h?.toFixed(2) || '50.00', signal: rsi1h > 60 ? 'Long' : rsi1h < 40 ? 'Short' : 'Neutral', interpretation: rsi1h > 70 ? 'Sobrecompra' : rsi1h < 30 ? 'Sobrecompra' : 'Normal' },
+      { name: `RSI (${targetTimeframe})`, value: rsiMain?.toFixed(2) || '50.00', signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal' },
       { name: 'ADX Trend', value: adxData?.value.toFixed(2) || '20.00', signal: 'Neutral', interpretation: adxData?.interpretation || 'Lateral' },
       { name: 'Vol. Strength', value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
       { name: 'OI Conf.', value: stage4.oiConfirmation, signal: stage4.oiConfirmation.includes('BULLISH') ? 'Long' : 'Neutral' }
@@ -132,8 +130,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       symbol: baseSymbol,
       price: currentPrice,
       trend1d: stage1_1d.trend.toUpperCase(),
-      trend4h: stage1_4h.trend.toUpperCase(),
-      indicators: { rsi: rsi1h, macdHistogram: macdData?.histogram },
+      trend4h: stage1_target.trend.toUpperCase(), // Usa o target como tendência dominante para o texto
+      indicators: { rsi: rsiMain, macdHistogram: macdData?.histogram },
       trade: { entry: aiResult.entry, tp1: aiResult.takeProfit1, tp2: aiResult.takeProfit2, stopLoss: aiResult.stopLoss },
       structure: {
         supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),

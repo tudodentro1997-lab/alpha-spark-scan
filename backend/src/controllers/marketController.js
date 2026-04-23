@@ -123,22 +123,30 @@ export const getAnalyze = async (req, res) => {
       }
     }
 
-    // Fetch historical data
+    const { timeframe = '1h' } = req.query;
+    logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType} | TF: ${timeframe}`);
 
-    const cacheKey = `${symbol}_${marketType}`;
+    // Fetch historical data
+    const cacheKey = `${symbol}_${marketType}_${timeframe}`;
     const cachedResult = analysisCache.get(cacheKey);
     if (cachedResult) {
-      logger.info(`⚡ [CACHE] Servindo análise de ${symbol} via cache.`);
+      logger.info(`⚡ [CACHE] Servindo análise de ${symbol} (${timeframe}) via cache.`);
       return sendSuccess(res, { ...cachedResult, isCached: true });
     }
 
-    const [k5m, k15m, k1h, k4h, k1d] = await Promise.all([
+    const promises = [
       exchange.fetchOHLCV(symbol, '5m', 50, activeExchange, marketType),
       exchange.fetchOHLCV(symbol, '15m', 50, activeExchange, marketType),
       exchange.fetchOHLCV(symbol, '1h', 100, activeExchange, marketType),
       exchange.fetchOHLCV(symbol, '4h', 100, activeExchange, marketType),
       exchange.fetchOHLCV(symbol, '1d', 200, activeExchange, marketType)
-    ]);
+    ];
+
+    if (timeframe === '1w') {
+      promises.push(exchange.fetchOHLCV(symbol, '1w', 50, activeExchange, marketType));
+    }
+
+    const [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all(promises);
 
     let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
     try {
@@ -159,10 +167,11 @@ export const getAnalyze = async (req, res) => {
       klines1h: k1h,
       klines4h: k4h,
       klines1d: k1d,
+      klines1w: k1w,
       derivatives
     };
 
-    const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType);
+    const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType, timeframe);
     
     // Enrich with backtest and sentiment
     analysis.backtestStats = getBacktestStats(symbol);

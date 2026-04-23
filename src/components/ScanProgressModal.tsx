@@ -102,9 +102,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1 relative overflow-hidden group">
                     <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Qualidade Alpha</p>
                     {(() => {
-                      const rawQual = parseFloat(String(logs.find(l => l.type === 'PROGRESSO')?.stats?.avgQuality || 0));
-                      // Se for entre 0 e 1, converte para 100%. Se já for > 1, assume que é escala 100.
-                      const qual = rawQual <= 1 && rawQual > 0 ? rawQual * 100 : rawQual;
+                      const qual = parseFloat(String(logs.find(l => l.type === 'PROGRESSO')?.stats?.avgQuality || 0));
                       let color = "text-slate-400";
                       let label = "Fraca";
                       if (qual >= 70) { color = "text-emerald-400"; label = "Elite"; }
@@ -139,7 +137,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="bg-slate-900/80 px-3 py-1.5 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Terminal size={12} className="text-slate-500" />
-                      <span className="text-[10px] text-slate-500 font-mono tracking-tighter">ELITE_SCANNER_CORE_V2</span>
+                      <span className="text-[10px] text-slate-500 font-mono tracking-tighter">Alpha Engine Terminal</span>
                     </div>
                     <div className="flex gap-1.5">
                       <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />

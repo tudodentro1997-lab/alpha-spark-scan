@@ -140,3 +140,30 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
 
   return result;
 }
+
+/**
+ * ESTÁGIO 1: Screening Rápido (Triagem para Varredura)
+ * Usado pelo ScanningService para filtrar ativos antes da análise completa.
+ */
+export function stageOneQuickScan(asset, klines, options = {}) {
+  if (!klines || klines.length < 20) return { pass: false, reason: "Dados insuficientes" };
+  
+  const mode = options.mode || 'safe';
+  const structure = smartMoney.detectStructure(klines, '1h');
+  
+  // Filtro de Tendência (Modo Seguro)
+  if (mode === 'safe' && structure.trend === 'ranging') {
+    return { pass: false, reason: "Mercado lateral (SMC Neutral)" };
+  }
+
+  // Filtro de Volatilidade Mínima
+  const lastCandle = klines[klines.length - 1];
+  const avgRange = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+  const minVolThreshold = lastCandle.close * 0.001; // 0.1% de range médio
+
+  if (avgRange < minVolThreshold) {
+    return { pass: false, reason: "Baixa volatilidade institucional" };
+  }
+
+  return { pass: true, reason: "Estrutura de mercado válida" };
+}

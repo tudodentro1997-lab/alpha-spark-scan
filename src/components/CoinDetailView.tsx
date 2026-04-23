@@ -90,7 +90,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         </div>
 
         {/* Central Graphic Element - Focused in Quick Trade */}
-        <div className={cn("flex-1 min-h-0 relative bg-black/20", isQuickTrade ? "h-[75%]" : "h-[65%]")}>
+        <div className="flex-1 min-h-0 relative w-full bg-black/20">
           <TradingChart
             symbol={chartSymbol}
             market={asset.marketType}
@@ -138,7 +138,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           </div>
         ) : (
           /* Scrollable Modular Cards (Bottom Sheet Style) */
-          <div className="h-[40%] bg-[#0B0F14] border-t border-white/10 rounded-t-[32px] shadow-[0_-20px_40px_rgba(0,0,0,0.6)] z-10 overflow-hidden flex flex-col">
+          <div className="h-[45%] bg-[#0B0F14] border-t border-white/10 rounded-t-[32px] shadow-[0_-20px_40px_rgba(0,0,0,0.6)] z-10 overflow-hidden flex flex-col shrink-0">
             <div className="w-12 h-1 bg-white/10 rounded-full mx-auto my-3 shrink-0" />
             
             <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">

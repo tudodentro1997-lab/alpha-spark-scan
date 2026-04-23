@@ -78,33 +78,28 @@ class ExchangeService {
    * Isola as corretoras para que um bloqueio de IP na Bybit não trave a Binance.
    */
   async initExchange() {
-    if (this.marketsLoaded) return;
+    if (this.marketsLoaded) return true;
     
     logger.info('🔄 [ENGINE] Iniciando conexão com as exchanges (Spot & Futures)...');
     
-    // Tentar carregar cada mercado individualmente para evitar falhas em cascata
-    const results = await Promise.allSettled([
-      this.binanceSpot.loadMarkets(),
-      this.binanceFutures.loadMarkets(),
-      this.bybitSpot.loadMarkets(),
-      this.bybitFutures.loadMarkets()
-    ]);
+    try {
+      const results = await Promise.allSettled([
+        this.binanceSpot.loadMarkets(),
+        this.binanceFutures.loadMarkets(),
+        this.bybitSpot.loadMarkets(),
+        this.bybitFutures.loadMarkets()
+      ]);
 
-    const bSpotOk = results[0].status === 'fulfilled';
-    const bFutOk = results[1].status === 'fulfilled';
-    const bySpotOk = results[2].status === 'fulfilled';
-    const byFutOk = results[3].status === 'fulfilled';
-
-    if (bSpotOk) logger.info('✅ [ENGINE] Binance Spot: OK.');
-    if (bFutOk) logger.info('✅ [ENGINE] Binance Futures: OK.');
-    if (bySpotOk) logger.info('✅ [ENGINE] ByBit Spot: OK.');
-    if (byFutOk) logger.info('✅ [ENGINE] ByBit Futures: OK.');
-
-    if (!bSpotOk && !bFutOk && !bySpotOk && !byFutOk) {
-      logger.error('❌ [ENGINE] Nenhuma conexão de exchange foi estabelecida!');
+      const successCount = results.filter(r => r.status === 'fulfilled').length;
+      if (successCount > 0) {
+        this.marketsLoaded = true;
+        logger.info(`✅ [ENGINE] ${successCount} mercados carregados.`);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      return false;
     }
-
-    this.marketsLoaded = true;
   }
 
   /**

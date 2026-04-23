@@ -1,9 +1,12 @@
 /**
- * Detailed Strategic Reasoning Engine
- * Generates descriptive text for market movements and scenarios.
+ * Detailed Strategic Reasoning Engine - Smart Money Edition
+ * Generates descriptive text based on SMC (Order Blocks, FVG, Liquidity)
  */
 
-const fp = (price) => price >= 1 ? `$${price.toFixed(2)}` : `$${price.toFixed(6)}`;
+const fp = (price) => {
+  if (!price || price === Infinity) return "n/a";
+  return price >= 1 ? `$${price.toLocaleString()}` : `$${price.toFixed(6)}`;
+};
 
 export function generateDetailedReasoning(data) {
   const { 
@@ -12,11 +15,9 @@ export function generateDetailedReasoning(data) {
     trend1d, 
     trend4h, 
     indicators, 
-    patterns, 
     structure, 
     trade, 
-    manipulation,
-    scoreData
+    scoreData 
   } = data;
 
   const reasoning = {
@@ -27,78 +28,65 @@ export function generateDetailedReasoning(data) {
     continuationConditions: ""
   };
 
+  const isBullish = trend4h === "BULLISH";
+
   // 1. Movement Reasoning
-  let moveText = `O ativo ${symbol} está atualmente em uma fase de `;
-  if (trend1d === "BULL") {
-    moveText += "tendência de alta no gráfico diário, ";
-  } else if (trend1d === "BEAR") {
-    moveText += "tendência de baixa no gráfico diário, ";
+  let moveText = `O par ${symbol} apresenta uma configuração de `;
+  if (isBullish) {
+    moveText += `tendência de ALTA em 4H, com o preço sendo negociado acima de zonas de demanda importantes. `;
   } else {
-    moveText += "lateralização (acumulação/distribuição), ";
+    moveText += `tendência de BAIXA em 4H, indicando pressão vendedora dominante e busca por liquidez inferior. `;
   }
 
-  if (trend4h === "BULL") {
-    moveText += "com força compradora dominante no curto prazo (4H). ";
-  } else {
-    moveText += "com pressão vendedora no curto prazo (4H). ";
+  if (scoreData.score >= 8) {
+    moveText += `A confluência institucional é ALTA (Score ${scoreData.score}/10), sugerindo uma janela de oportunidade premium. `;
+  } else if (scoreData.score >= 6) {
+    moveText += `Existe confluência moderada, mas recomenda-se cautela com a volatilidade local. `;
   }
 
-  if (indicators.rsi > 60) {
-    moveText += "O RSI indica que o momentum está forte, aproximando-se de zonas de sobrecompra. ";
-  } else if (indicators.rsi < 40) {
-    moveText += "O RSI mostra fraqueza no momentum, aproximando-se de zonas de sobrevenda. ";
-  } else {
-    moveText += "O momentum (RSI) está equilibrado em zona neutra. ";
-  }
-
-  if (manipulation && manipulation.detected) {
-    moveText += `Atenção: Detectamos um padrão de "${manipulation.type}", o que sugere que grandes players (Smart Money) podem estar induzindo o varejo ao erro. `;
-  }
+  if (indicators.rsi > 70) moveText += "O momentum (RSI) está em zona de exaustão de compra. ";
+  else if (indicators.rsi < 30) moveText += "O momentum (RSI) indica exaustão de venda. ";
 
   reasoning.movementReasoning = moveText;
 
   // 2. Target Explanation
   if (trade && trade.tp1) {
-    let targetText = `Nossos alvos foram calculados com base na volatilidade atual (ATR) e níveis institucionais de oferta e demanda. `;
-    targetText += `O primeiro alvo (TP1) em ${fp(trade.tp1)} representa uma zona de resistência imediata onde esperamos realização de lucros. `;
-    if (trade.tp2) {
-      targetText += `O segundo alvo (TP2) em ${fp(trade.tp2)} projeta uma expansão do movimento caso a tendência se mantenha forte. `;
-    }
-    targetText += `O Stop Loss em ${fp(trade.stopLoss)} foi posicionado abaixo de suportes técnicos para proteger o capital contra reversões inesperadas.`;
+    let targetText = `Nossos alvos são projetados em zonas de liquidez externa. `;
+    targetText += `O Alvo Principal (TP1) em ${fp(trade.tp1)} coincide com uma zona de interesse institucional onde esperamos realização de lucros. `;
+    targetText += `O Stop Loss em ${fp(trade.stopLoss)} está estrategicamente posicionado além da zona de invalidação da estrutura (Order Block).`;
     reasoning.targetExplanation = targetText;
-  } else {
-    reasoning.targetExplanation = "Aguardando definição de níveis claros de suporte e resistência para projetar alvos seguros.";
   }
 
-  // 3. What needs to happen?
+  // 3. What needs to happen? (Specific Prices)
+  const mainRes = structure?.resistances?.[0];
+  const mainSup = structure?.supports?.[0];
+
   // BULLISH
-  let bullText = "Para iniciar ou confirmar um movimento de ALTA, o preço precisa: ";
-  if (structure && structure.resistances && structure.resistances[0]) {
-    bullText += `1. Romper e sustentar acima da resistência de ${fp(structure.resistances[0])}. `;
+  let bullText = "CENÁRIO DE ALTA: Para confirmar a força compradora, o preço deve: ";
+  if (mainRes) {
+    bullText += `1. Romper e fechar candle acima da Order Block de resistência em ${fp(mainRes)}. `;
   } else {
-    bullText += `1. Romper a máxima recente com volume crescente. `;
+    bullText += `1. Superar a máxima recente com volume institucional. `;
   }
-  bullText += "2. Manter o RSI acima de 50 e as médias móveis (EMA 9/21) alinhadas para cima.";
+  bullText += `2. Manter o RSI acima de 50 e respeitar a zona de demanda em ${fp(mainSup || price * 0.98)}.`;
   reasoning.bullishConditions = bullText;
 
   // BEARISH
-  let bearText = "Para uma queda ou correção de BAIXA, é necessário: ";
-  if (structure && structure.supports && structure.supports[0]) {
-    bearText += `1. Perder o suporte crítico de ${fp(structure.supports[0])} com candle de corpo cheio. `;
+  let bearText = "CENÁRIO DE BAIXA: Para uma correção ou reversão, é necessário: ";
+  if (mainSup) {
+    bearText += `1. Perder o suporte institucional (Order Block) em ${fp(mainSup)} com volume vendedor. `;
   } else {
-    bearText += `1. Perder a mínima recente com aumento de volume vendedor. `;
+    bearText += `1. Perder a mínima de proteção recente. `;
   }
-  bearText += "2. Cruzamento das médias rápidas para baixo e RSI caindo abaixo de 40.";
+  bearText += `2. O RSI deve cair abaixo de 40, confirmando a perda de momentum dos compradores.`;
   reasoning.bearishConditions = bearText;
 
   // CONTINUATION
-  let contText = "Para continuar a TENDÊNCIA ATUAL, o preço deve: ";
-  if (trend1d === "BULL") {
-    contText += "Respeitar a EMA 50 como suporte e continuar fazendo topos e fundos ascendentes.";
-  } else if (trend1d === "BEAR") {
-    contText += "Continuar abaixo das médias principais e não romper a última resistência de topo descendente.";
+  let contText = "CONTINUIDADE: Para manter a tendência atual, o preço precisa: ";
+  if (isBullish) {
+    contText += `Respeitar os recuos até a zona de suporte em ${fp(mainSup)} e continuar rompendo estruturas de topo (BOS).`;
   } else {
-    contText += "Romper as extremidades do canal lateral com volume institucional confirmado.";
+    contText += `Não romper a barreira de resistência em ${fp(mainRes)} e buscar as zonas de liquidez inferior.`;
   }
   reasoning.continuationConditions = contText;
 

@@ -135,6 +135,10 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       trend4h: stage1_4h.trend.toUpperCase(),
       indicators: { rsi: rsi1h, macdHistogram: macdData?.histogram },
       trade: { entry: aiResult.entry, tp1: aiResult.takeProfit1, tp2: aiResult.takeProfit2, stopLoss: aiResult.stopLoss },
+      structure: {
+        supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
+        resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top)
+      },
       scoreData: { score: smcScore }
     })
   };

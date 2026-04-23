@@ -6,10 +6,12 @@ import { SmartSummary } from "./SmartSummary";
 import { MarketScoreGaugeCard, MarketScoreCompositionCard } from "./MarketScore";
 import { MacroTrendCard } from "./MacroTrendCard";
 import { GainerLoserList } from "./GainerLoserList";
-import { Briefcase, X, TrendingUp, ShieldCheck, Target, AlertTriangle } from "lucide-react";
+import { 
+  Briefcase, X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
+  Lightbulb, ArrowRight, Layers 
+} from "lucide-react";
 import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
-import * as LucideIcons from "lucide-react";
 
 export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, onAnalyze, ...props }, ref) => {
@@ -64,7 +66,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 px-1">
             <div>
               <div className="flex items-center gap-2 mb-3">
-                <LucideIcons.TrendingUp size={14} className="text-primary" />
+                <TrendingUp size={14} className="text-primary" />
                 <span className="text-[10px] font-black text-primary uppercase tracking-[0.3em] font-heading">VISÃO GLOBAL</span>
               </div>
               <h1 className="text-6xl font-black tracking-tightest text-white leading-none">
@@ -104,7 +106,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
             <div className="glass-premium p-6 flex flex-col justify-center h-full group hover:border-primary/40 transition-all">
               <div className="flex items-center gap-3 mb-4">
-                <LucideIcons.Lightbulb size={18} className="text-[#F1C40F]" />
+                <Lightbulb size={18} className="text-[#F1C40F]" />
                 <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-widest">PRÓXIMA AÇÃO RECOMENDADA</p>
               </div>
               <p className="text-[13px] text-white/90 font-bold leading-relaxed mb-6">
@@ -114,7 +116,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
                 onClick={() => setShowAnalysis(true)}
                 className="w-full py-4 bg-primary text-black font-black text-[11px] rounded-xl flex items-center justify-center gap-3 hover:opacity-90 active:scale-[0.98] transition-all uppercase tracking-widest shadow-[0_0_20px_rgba(0,255,156,0.15)]"
               >
-                VER ANÁLISE <LucideIcons.ArrowRight size={16} />
+                VER ANÁLISE <ArrowRight size={16} />
               </button>
             </div>
           </div>
@@ -122,7 +124,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
           {/* MARKET ANALYSIS GRID */}
           <div className="space-y-6">
             <div className="flex items-center gap-3 px-1">
-              <LucideIcons.Layers size={18} className="text-primary" />
+              <Layers size={18} className="text-primary" />
               <h3 className="text-[12px] font-black text-white/40 uppercase tracking-[0.2em] font-heading">Análise de Mercado</h3>
             </div>
             <MetricsGrid

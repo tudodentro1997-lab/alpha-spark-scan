@@ -17,7 +17,8 @@ import {
   BarChart3, LayoutDashboard, History, Wallet, 
   Globe, Info, MessageSquare, Newspaper, 
   Maximize2, ChevronRight, Menu, X, Filter,
-  ArrowRight, Download, Share2, Eye, EyeOff
+  ArrowRight, Download, Share2, Eye, EyeOff,
+  RefreshCw, Bell, Radar, Loader2, ShieldCheck
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -280,7 +281,7 @@ const Index = () => {
           {/* Logo & Status Left Section */}
           <div className="flex items-center gap-3 md:gap-6">
             <div className="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-secondary border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-transform hover:scale-105 active:scale-95 cursor-pointer">
-              <LucideIcons.Zap size={isMobile ? 20 : 24} className="text-primary drop-shadow-[0_0_8px_rgba(0,255,156,0.4)]" />
+              <Zap size={isMobile ? 20 : 24} className="text-primary drop-shadow-[0_0_8px_rgba(0,255,156,0.4)]" />
             </div>
             <div className="space-y-0.5 md:space-y-1">
               <h1 className="text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
@@ -310,10 +311,10 @@ const Index = () => {
                     </div>
                   )}
                   <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
-                     <LucideIcons.RefreshCw size={isMobile ? 16 : 18} />
+                     <RefreshCw size={isMobile ? 16 : 18} />
                   </button>
                   <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white relative">
-                     <LucideIcons.Bell size={isMobile ? 16 : 18} />
+                     <Bell size={isMobile ? 16 : 18} />
                      <div className="absolute top-2 md:top-2.5 right-2 md:right-2.5 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0B0F14]" />
                   </button>
                </div>
@@ -341,12 +342,12 @@ const Index = () => {
               <div className="absolute -inset-10 bg-primary/10 blur-[60px] rounded-full opacity-50 pointer-events-none" />
               <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl relative z-10">
                 {[
-                  { id: 'overview', label: 'Mercado Macro', icon: LucideIcons.Eye },
-                  { id: 'signals', label: 'Sinais Alpha', icon: LucideIcons.TrendingUp },
-                  { id: 'live', label: 'Live Pro', icon: LucideIcons.Zap },
-                  { id: 'analysis', label: 'Análise Deep', icon: LucideIcons.BarChart3 },
-                  { id: 'ico', label: 'ICOs & Gems', icon: LucideIcons.ShieldCheck },
-                  { id: 'news', label: 'Notícias IA', icon: LucideIcons.Newspaper },
+                  { id: 'overview', label: 'Mercado Macro', icon: Eye },
+                  { id: 'signals', label: 'Sinais Alpha', icon: TrendingUp },
+                  { id: 'live', label: 'Live Pro', icon: Zap },
+                  { id: 'analysis', label: 'Análise Deep', icon: BarChart3 },
+                  { id: 'ico', label: 'ICOs & Gems', icon: ShieldCheck },
+                  { id: 'news', label: 'Notícias IA', icon: Newspaper },
                 ].map((tab) => (
                   <TabsTrigger 
                     key={tab.id}
@@ -371,7 +372,7 @@ const Index = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8">
                  <div className="glass-premium p-4 md:p-8">
                     <div className="flex items-center gap-3 mb-4 md:mb-6">
-                      <LucideIcons.Radar size={18} className="text-primary" />
+                      <Radar size={18} className="text-primary" />
                       <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em]">{t("auto_scan")}</h3>
                     </div>
                     <div className="flex gap-3 md:gap-4">
@@ -402,7 +403,7 @@ const Index = () => {
                         disabled={isSearching || !searchQuery.trim()} 
                         className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
                       >
-                        {isSearching ? <LucideIcons.Loader2 size={18} className="animate-spin" /> : <LucideIcons.Search size={isMobile ? 20 : 24} />}
+                        {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
                       </Button>
                     </div>
                  </div>
@@ -411,7 +412,7 @@ const Index = () => {
               {scanResults && scanResults.length > 0 && (
                  <div className="space-y-4">
                    <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
-                     <LucideIcons.Zap size={14} className="text-primary" />
+                     <Zap size={14} className="text-primary" />
                      {scanResults.length} Sinais Alpha Encontrados
                    </h3>
                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-8">
@@ -424,7 +425,7 @@ const Index = () => {
 
               {scanResults && scanResults.length === 0 && !isScanning && (
                 <div className="glass-premium p-6 md:p-10 text-center space-y-3">
-                  <LucideIcons.BarChart3 size={32} md={36} className="text-amber-400 mx-auto" />
+                  <BarChart3 size={32} md={36} className="text-amber-400 mx-auto" />
                   <h4 className="text-xs md:text-sm font-bold text-amber-400 font-black uppercase tracking-widest">Mercado em Calmaria</h4>
                   <p className="text-[10px] md:text-[11px] text-white/30 max-w-md mx-auto leading-relaxed">
                     Os filtros institucionais não identificaram nenhum ativo com confluência suficiente. Tente o modo Agressivo ou aguarde maior volatilidade.

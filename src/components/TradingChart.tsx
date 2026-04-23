@@ -125,7 +125,6 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
-  const [currentIndValues, setCurrentIndValues] = useState<any>(null);
 
   // Drawing state helpers
   const getSnapPoint = useCallback((time: number, price: number) => {

@@ -136,7 +136,7 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     stepByStep: [
       `1. Verifique se o preço respeita a Order Block em ${aiResult.entry.toFixed(2)}`,
       `2. Confirme se o Open Interest (${stage4.oiConfirmation}) corrobora o movimento`,
-      `3. Monitore o RSI (${rsi1h?.toFixed(1)}) para evitar entradas esticadas`,
+      `3. Monitore o RSI (${rsiMain?.toFixed(1)}) para evitar entradas esticadas`,
       `4. Alvo principal na Liquidez HTF em ${aiResult.takeProfit1.toFixed(2)}`
     ],
 

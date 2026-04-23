@@ -104,33 +104,42 @@ export const getAnalyze = async (req, res) => {
 
     logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType}`);
 
-    // Fallback Inteligente: Tenta Binance, se falhar, tenta Bybit automaticamente
+    // Estratégia de Busca Multi-Formato (Binance & Bybit)
+    let ticker = null;
     let activeExchange = 'binance';
-    let ticker;
     
-    try {
-      const client = exchange.getClient('binance', marketType);
-      try {
-        ticker = await client.fetchTicker(symbol);
-      } catch (e) {
-        // Tenta um fallback desesperado: sem a barra (BTCUSDT)
-        const rawSymbol = symbol.replace('/', '');
-        logger.info(`⚠️ [ENGINE] ${symbol} falhou na Binance. Tentando fallback raw: ${rawSymbol}`);
-        ticker = await client.fetchTicker(rawSymbol);
-        symbol = rawSymbol; // Atualiza o símbolo se funcionar
+    // Lista de formatos para testar (do mais provável para o menos provável)
+    const symbolFormats = [
+      symbol,                             // Formato normalizado (ex: BTC/USDT)
+      symbol.replace('/', ''),            // Formato raw (ex: BTCUSDT)
+      symbol.includes(':') ? symbol.split(':')[0] : symbol, // Sem sufixo swap
+      `${symbol.split(':')[0]}:USDT`      // Formato swap unificado
+    ];
+
+    logger.info(`🔄 [ENGINE] Iniciando busca multi-formato para ${symbol}...`);
+
+    for (const exchangeId of ['binance', 'bybit']) {
+      const client = exchange.getClient(exchangeId, marketType);
+      for (const format of symbolFormats) {
+        try {
+          logger.info(`   - Tentando ${exchangeId}: ${format}`);
+          ticker = await client.fetchTicker(format);
+          if (ticker) {
+            activeExchange = exchangeId;
+            symbol = format; // Fixa o formato que funcionou
+            logger.info(`   ✅ Ativo encontrado! [${exchangeId}] format: ${format}`);
+            break;
+          }
+        } catch (e) {
+          continue; // Tenta o próximo formato
+        }
       }
-    } catch (errBinance) {
-      try {
-        activeExchange = 'bybit';
-        const client = exchange.getClient('bybit', marketType);
-        ticker = await client.fetchTicker(symbol);
-        logger.info(`💡 [ENGINE] ${symbol} não encontrado na Binance. Encontrado na Bybit!`);
-      } catch (errBybit) {
-         logger.error(`❌ [ENGINE] Par ${symbol} (${marketType}) não encontrado em lugar nenhum.`);
-         logger.error(`   - Erro Binance: ${errBinance.message}`);
-         logger.error(`   - Erro Bybit: ${errBybit.message}`);
-         return sendError(res, `Ativo ${symbol} não encontrado ou indisponível em modo ${marketType.toUpperCase()}. Verifique se o nome está correto (ex: BTC, SOL, ETH).`, 404);
-      }
+      if (ticker) break;
+    }
+
+    if (!ticker) {
+      logger.error(`❌ [ENGINE] Ativo ${symbol} não encontrado após ${symbolFormats.length * 2} tentativas.`);
+      return sendError(res, `Ativo não encontrado. Certifique-se de que o símbolo existe na Binance ou Bybit e que você selecionou o mercado correto (${marketType.toUpperCase()}).`, 404);
     }
 
     const { timeframe = '1h' } = req.query;

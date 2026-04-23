@@ -6,7 +6,7 @@ import {
   ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
   XCircle, Clock, ListChecks, Zap, Eye, Layers, Compass, BookOpen,
-  Play, ArrowLeft
+  Play, ArrowLeft, Box
 } from "lucide-react";
 import { TradingChart } from "./TradingChart";
 import { Button } from "@/components/ui/button";
@@ -192,6 +192,33 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     </div>
                   </AccordionContent>
                 </AccordionItem>
+
+                {/* NOVO: FUNDAMENTOS (MOBILE) */}
+                {asset.fundamentals && (
+                  <AccordionItem value="fundamentals" className="border-none bg-white/5 rounded-2xl px-4 py-1">
+                    <AccordionTrigger className="hover:no-underline py-3">
+                      <div className="flex items-center gap-2">
+                        <BookOpen size={16} className="text-accent" />
+                        <span className="text-xs font-black uppercase tracking-widest text-white">Perfil & Fundamentos</span>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="pb-4 space-y-3">
+                      <p className="text-[11px] text-white/60 leading-relaxed italic line-clamp-3">
+                        {asset.fundamentals.descricao}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="bg-black/20 p-2 rounded-lg">
+                          <p className="text-[8px] font-bold text-white/40 uppercase">Market Cap</p>
+                          <p className="text-[10px] font-black text-white">${(asset.fundamentals.tokenomics.marketCap / 1_000_000_000).toFixed(2)}B</p>
+                        </div>
+                        <div className="bg-black/20 p-2 rounded-lg">
+                          <p className="text-[8px] font-bold text-white/40 uppercase">Supply Circ.</p>
+                          <p className="text-[10px] font-black text-white">{(asset.fundamentals.tokenomics.circulatingSupply / 1_000_000).toFixed(1)}M</p>
+                        </div>
+                      </div>
+                    </AccordionContent>
+                  </AccordionItem>
+                )}
 
                 <AccordionItem value="analysis" className="border-none bg-white/5 rounded-2xl px-4 py-1">
                   <AccordionTrigger className="hover:no-underline py-3">
@@ -660,6 +687,76 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* 💎 NOVO: PERFIL DO PROJETO & FUNDAMENTOS (DESKTOP) */}
+      {asset.fundamentals && (
+        <div className="glass-card p-0 overflow-hidden border border-white/5 bg-secondary/5">
+          <div className="bg-white/5 px-6 py-4 border-b border-white/5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Compass size={22} className="text-accent" />
+              <div>
+                <h3 className="font-black text-base uppercase tracking-widest text-white">Perfil Fundamentalista</h3>
+                <p className="text-[10px] text-white/40 font-bold uppercase">{asset.fundamentals.setor[0] || 'Blockchain Asset'}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="text-right">
+                <p className="text-[9px] font-bold text-white/40 uppercase tracking-tighter">Blockchain</p>
+                <p className="text-xs font-black text-white uppercase">{asset.fundamentals.blockchain}</p>
+              </div>
+              <a href={asset.fundamentals.website} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors">
+                <Zap size={18} className="text-primary" />
+              </a>
+            </div>
+          </div>
+          
+          <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="lg:col-span-2 space-y-4">
+              <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">Sobre o Projeto</h4>
+              <p className="text-sm text-white/70 leading-relaxed">
+                {asset.fundamentals.descricao}
+              </p>
+            </div>
+            
+            <div className="space-y-6">
+              <div className="space-y-3">
+                <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">Tokenomics</h4>
+                <div className="space-y-2">
+                  <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
+                    <span className="text-xs text-white/40">Market Cap</span>
+                    <span className="text-xs font-black text-white number-mono">
+                      ${asset.fundamentals.tokenomics.marketCap ? (asset.fundamentals.tokenomics.marketCap > 1_000_000_000 
+                        ? (asset.fundamentals.tokenomics.marketCap / 1_000_000_000).toFixed(2) + 'B' 
+                        : (asset.fundamentals.tokenomics.marketCap / 1_000_000).toFixed(2) + 'M') : 'N/A'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
+                    <span className="text-xs text-white/40">Supply Circulante</span>
+                    <span className="text-xs font-black text-white number-mono">
+                      {asset.fundamentals.tokenomics.circulatingSupply ? (asset.fundamentals.tokenomics.circulatingSupply / 1_000_000).toFixed(1) + 'M' : 'N/A'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
+                    <span className="text-xs text-white/40">Supply Máximo</span>
+                    <span className="text-xs font-black text-white number-mono">
+                      {asset.fundamentals.tokenomics.maxSupply ? (asset.fundamentals.tokenomics.maxSupply / 1_000_000).toFixed(1) + 'M' : '∞'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-primary/20 bg-primary/5">
+                <div className="flex items-center gap-2 mb-2">
+                  <Activity size={14} className="text-primary" />
+                  <span className="text-[10px] font-black text-white uppercase">Sentimento IA Fundamental</span>
+                </div>
+                <p className="text-xs font-bold text-primary">{asset.fundamentals.marketSentiment.label} ({asset.fundamentals.marketSentiment.score} pts)</p>
+                <p className="text-[10px] text-white/40 mt-1">Baseado em OI, Funding e Performance Relativa.</p>
+              </div>
+            </div>
           </div>
         </div>
       )}

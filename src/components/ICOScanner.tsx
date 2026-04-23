@@ -81,6 +81,7 @@ export function ICOScanner() {
                   ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "border-destructive/30 hover:border-destructive/60" :
                   ico.verdict === "EVITAR" ? "border-destructive/30 hover:border-destructive/60" :
                   ico.verdict === "CAUTELA" ? "border-warning/30 hover:border-warning/60" :
+                  ico.verdict === "OPORTUNIDADE" ? "border-accent/40 hover:border-accent/70" :
                   "border-success/30 hover:border-success/60"
                 }`}
                 onClick={() => setSelectedICO(ico)}
@@ -92,6 +93,7 @@ export function ICOScanner() {
                   </div>
                   <div className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${
                     ico.verdict === "ENTRAR FORTE" ? "bg-success/20 text-success" :
+                    ico.verdict === "OPORTUNIDADE" ? "bg-accent/20 text-accent" :
                     ico.verdict === "CAUTELA" ? "bg-warning/20 text-warning" :
                     "bg-destructive/20 text-destructive"
                   }`}>

@@ -108,10 +108,24 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
     })),
     
     smartMoneyData: {
-      orderBlocks: stage3.orderBlocks,
-      fairValueGaps: stage3.fairValueGaps,
-      liquidityZones: stage2.liquidityZones,
-      structure: stage1_1h
+      trend: stage1_target.trend,
+      structure: stage1_target.structure,
+      bosDetected: stage1_target.bos,
+      chochDetected: stage1_target.choch,
+      orderBlocks: stage3.orderBlocks.map(ob => ({
+        type: ob.type,
+        price: ob.midpoint.toFixed(2),
+        range: `${ob.bottom.toFixed(2)} - ${ob.top.toFixed(2)}`,
+        strength: ob.volume > 1.5 ? 'Forte' : 'Moderada'
+      })),
+      fvgs: stage3.fairValueGaps.map(fvg => ({
+        type: fvg.type,
+        gap: `${fvg.bottom.toFixed(2)} - ${fvg.top.toFixed(2)}`
+      })),
+      liquidityZones: stage2.liquidityZones.map(liq => ({
+        price: liq.price.toFixed(2),
+        type: liq.type
+      }))
     },
 
     supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),

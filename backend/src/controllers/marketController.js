@@ -110,16 +110,26 @@ export const getAnalyze = async (req, res) => {
     
     try {
       const client = exchange.getClient('binance', marketType);
-      ticker = await client.fetchTicker(symbol);
+      try {
+        ticker = await client.fetchTicker(symbol);
+      } catch (e) {
+        // Tenta um fallback desesperado: sem a barra (BTCUSDT)
+        const rawSymbol = symbol.replace('/', '');
+        logger.info(`⚠️ [ENGINE] ${symbol} falhou na Binance. Tentando fallback raw: ${rawSymbol}`);
+        ticker = await client.fetchTicker(rawSymbol);
+        symbol = rawSymbol; // Atualiza o símbolo se funcionar
+      }
     } catch (errBinance) {
       try {
+        activeExchange = 'bybit';
         const client = exchange.getClient('bybit', marketType);
         ticker = await client.fetchTicker(symbol);
-        activeExchange = 'bybit';
         logger.info(`💡 [ENGINE] ${symbol} não encontrado na Binance. Encontrado na Bybit!`);
       } catch (errBybit) {
-         logger.warn(`❌ [ENGINE] Par ${symbol} (${marketType}) não encontrado: ${errBybit.message}`);
-         return sendError(res, `Par ${symbol} não encontrado na Binance nem na ByBit em modo ${marketType.toUpperCase()}.`, 404);
+         logger.error(`❌ [ENGINE] Par ${symbol} (${marketType}) não encontrado em lugar nenhum.`);
+         logger.error(`   - Erro Binance: ${errBinance.message}`);
+         logger.error(`   - Erro Bybit: ${errBybit.message}`);
+         return sendError(res, `Ativo ${symbol} não encontrado ou indisponível em modo ${marketType.toUpperCase()}. Verifique se o nome está correto (ex: BTC, SOL, ETH).`, 404);
       }
     }
 

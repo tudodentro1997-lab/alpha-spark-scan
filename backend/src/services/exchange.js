@@ -137,9 +137,14 @@ class ExchangeService {
       }
     }
 
-    // 5. Ajuste fino para Futuros (Padrão CCXT Binace/Bybit)
-    // Para Binance Futures, o par BTC/USDT já é suficiente.
-    // O sufixo :USDT só é usado em casos específicos de contratos perpétuos se falhar.
+    // 5. Ajuste fino para Futuros (Padrão CCXT Unificado para Swaps)
+    if (marketType === 'futures' && !normalized.includes(':')) {
+      const parts = normalized.split('/');
+      const base = parts[0];
+      const quote = parts[1] || 'USDT';
+      return `${base}/${quote}:${quote}`;
+    }
+
     return normalized;
   }
 

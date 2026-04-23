@@ -247,8 +247,13 @@ class ICOService {
     const pairs = results
       .filter(r => r.status === 'fulfilled')
       .flatMap(r => r.value.data?.pairs || [])
-      .filter(p => p?.baseToken && parseFloat(p.liquidity?.usd || 0) > 50_000)
-      .slice(0, 25);
+      .filter(p => {
+        const liq = parseFloat(p.liquidity?.usd || 0);
+        const vol = parseFloat(p.volume?.h24 || 0);
+        // Filtro Anti-Scam: Liquidez mínima de $100k e volume real
+        return p?.baseToken && liq > 100_000 && vol > 50_000;
+      })
+      .slice(0, 50);
 
     return pairs.map(p => {
       const liq = parseFloat(p.liquidity?.usd || 0);
@@ -341,27 +346,30 @@ class ICOService {
     return items
       .map(item => {
         const m = item.metrics;
-        const raw = (m.fundamentals * 2 + m.tokenomics * 2 + m.team * 2 + m.engagement * 1 + m.securityAndAudit * 3) / 10;
+        // Peso maior para Segurança (4x) e Engajamento (2x)
+        const raw = (m.fundamentals * 2 + m.tokenomics * 2 + m.team * 1 + m.engagement * 2 + m.securityAndAudit * 4) / 11;
         const score = parseFloat(raw.toFixed(1));
         const rug = item.security?.rugPullRisk;
+        const isAudited = item.security?.audited;
 
         let verdict = 'CAUTELA';
-        if (rug === 'ALTO') verdict = 'EVITAR';
-        else if (score >= 7.5 && item.security?.audited) verdict = 'ENTRAR FORTE';
-        else if (score >= 5) verdict = 'CAUTELA';
-        else verdict = 'EVITAR';
+        if (rug === 'ALTO' || score < 4) verdict = 'EVITAR';
+        else if (score >= 7.5 && isAudited) verdict = 'ENTRAR FORTE';
+        else if (score >= 5.5) verdict = 'OPORTUNIDADE';
+        else verdict = 'CAUTELA';
 
         return {
           ...item,
           score,
           verdict,
           missingLinks: [],
-          isScamSuspicion: rug === 'ALTO',
+          isScamSuspicion: rug === 'ALTO' || score < 3,
           _sourceCount: item._sourceCount || 1,
           _sources: item._sources || [item.source],
           _consensusLevel: item._consensusLevel || 'BAIXA',
         };
       })
+      .filter(item => item.verdict !== 'EVITAR' || item.score > 3.5) // Remove lixo total
       .sort((a, b) => b.score - a.score);
   }
 

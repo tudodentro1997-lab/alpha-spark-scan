@@ -5,6 +5,7 @@ import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
 import { generateDetailedReasoning } from './detailedReasoning.js';
+import { fundamentalService } from '../fundamentalService.js';
 import { fp } from '../../utils/formatter.js';
 
 export async function analyzeAsset(symbol, data, exchange = "binance", marketType = "spot", targetTimeframe = "1h") {
@@ -139,6 +140,12 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       `3. Monitore o RSI (${rsiMain?.toFixed(1)}) para evitar entradas esticadas`,
       `4. Alvo principal na Liquidez HTF em ${aiResult.takeProfit1.toFixed(2)}`
     ],
+
+    // 5. Enriquecimento Fundamentalista (Deep Analysis)
+    fundamentals: await fundamentalService.analyze(baseSymbol).catch(err => {
+      logger.warn(`[FUNDAMENTAL] Falha ao buscar fundamentos para ${baseSymbol}: ${err.message}`);
+      return null;
+    }),
 
     detailedAnalysis: generateDetailedReasoning({
       symbol: baseSymbol,

@@ -2,26 +2,21 @@ import { mockSentiment, normalizeCryptoAsset } from "./crypto-data";
 import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
-  // URL OFICIAL DE PRODUÇÃO (Render - Novo Servidor em Singapore)
-  const CLOUD_URL = "https://alpha-spark-scan-1.onrender.com/api"; 
-  
   // 1. Prioridade absoluta: Variável de Ambiente
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   const protocol = typeof window !== 'undefined' ? window.location.protocol : '';
-  const isLocal = host === 'localhost' || host === '127.0.0.1';
-  const isPreview = host.includes('lovable') || host.includes('preview') || host.includes('webcontainer') || host.includes('stackblitz');
-
-  // 2. Se o site está em HTTPS (Produção/Preview), o backend DEVE ser HTTPS (Render)
-  // Isso evita erros de 'Mixed Content' e 'Connection Refused' no lançamento.
-  if (protocol === 'https:' || isPreview || !isLocal) {
-    return CLOUD_URL;
+  
+  // FORÇAR LOCALHOST DURANTE TESTES LOCAIS (mesmo em IP de rede local)
+  if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.')) {
+    return `http://${host}:3001/api`;
   }
 
-  // 3. Fallback apenas se estiver rodando explicitamente em HTTP://localhost (Ambiente Dev puro)
-  return "http://localhost:3001/api";
+  // URL OFICIAL DE PRODUÇÃO (Render)
+  return "https://alpha-spark-scan-1.onrender.com/api"; 
 };
+
 
 export const getWsUrl = () => {
   const apiBase = getApiBaseUrl();

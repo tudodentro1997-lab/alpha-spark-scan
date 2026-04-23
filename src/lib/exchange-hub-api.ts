@@ -176,7 +176,7 @@ export async function fetchMarketScan() {
 /**
  * Fetch deep analysis for a single asset from HUB
  */
-export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot') {
+export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot', timeframe = '1h') {
   try {
     const user = auth.currentUser;
     // Sem token em desenvolvimento ou bypass local
@@ -187,7 +187,7 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     if (!normalized.endsWith('USDT') && !normalized.endsWith('USDC') && !normalized.endsWith('BUSD') && !normalized.endsWith('DAI')) {
        normalized += 'USDT';
     }
-    const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}`;
+    const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}&timeframe=${timeframe}`;
     
     const response = await fetch(url, {
       headers: { 

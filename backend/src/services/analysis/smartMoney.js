@@ -394,22 +394,43 @@ export function getAiSignal(klines, score, stages) {
   let takeProfit2 = 0;
 
   if (signal === 'LONG') {
-    const ob = stage3.orderBlocks.find(ob => ob.type === 'bullish') || { midpoint: lastPrice, bottom: lastPrice * 0.99 };
-    entry = ob.midpoint;
-    stopLoss = ob.bottom * 0.997; // 0.3% below
-    takeProfit1 = stage2.nearestLiquidityAbove;
-    takeProfit2 = takeProfit1 * 1.5;
-    reason = `BOS bullish + Stop Hunt detectado. OI e Volume confirmam entrada institucional.`;
+    // Busca a OB Bullish mais RECENTE (última detectada)
+    const validOBs = stage3.orderBlocks.filter(ob => ob.type === 'bullish');
+    const ob = validOBs.length > 0 ? validOBs[validOBs.length - 1] : { bottom: lastPrice * 0.99, midpoint: lastPrice * 0.995 };
+    
+    entry = lastPrice; 
+    // Stop Loss técnico na mínima da OB, com pequena folga
+    let technicalSL = ob.bottom * 0.998;
+    
+    // Filtro de Sanidade: Se o stop técnico for absurdamente longe (> 7% ou > 4x ATR), ajusta para algo mais viável
+    const slDist = (entry - technicalSL) / entry;
+    if (slDist > 0.07) technicalSL = entry * 0.95; // Cap máximo de pânico em 5%
+    
+    stopLoss = technicalSL;
+    takeProfit1 = (stage2.nearestLiquidityAbove > lastPrice) ? stage2.nearestLiquidityAbove : lastPrice * 1.03;
+    takeProfit2 = takeProfit1 * 1.05;
+    reason = `BOS bullish detectado. Stop Loss posicionado na base da Order Block mais recente em ${fp(ob.bottom)}.`;
   } else if (signal === 'SHORT') {
-    const ob = stage3.orderBlocks.find(ob => ob.type === 'bearish') || { midpoint: lastPrice, top: lastPrice * 1.01 };
-    entry = ob.midpoint;
-    stopLoss = ob.top * 1.003; // 0.3% above
-    takeProfit1 = stage2.nearestLiquidityBelow;
-    takeProfit2 = takeProfit1 * 0.67;
-    reason = `Estrutura bearish confirmada com exaustão de compradores. Alvo em zonas de liquidez inferior.`;
+    // Busca a OB Bearish mais RECENTE
+    const validOBs = stage3.orderBlocks.filter(ob => ob.type === 'bearish');
+    const ob = validOBs.length > 0 ? validOBs[validOBs.length - 1] : { top: lastPrice * 1.01, midpoint: lastPrice * 1.005 };
+    
+    entry = lastPrice;
+    let technicalSL = ob.top * 1.002;
+    
+    const slDist = (technicalSL - entry) / entry;
+    if (slDist > 0.07) technicalSL = entry * 1.05;
+    
+    stopLoss = technicalSL;
+    takeProfit1 = (stage2.nearestLiquidityBelow > 0 && stage2.nearestLiquidityBelow < lastPrice) ? stage2.nearestLiquidityBelow : lastPrice * 0.97;
+    takeProfit2 = takeProfit1 * 0.95;
+    reason = `Estrutura de baixa confirmada. Proteção técnica acima da zona de oferta (OB) em ${fp(ob.top)}.`;
   }
 
-  const riskRewardRatio = signal !== 'NO_TRADE' ? Math.abs(takeProfit1 - entry) / Math.abs(entry - stopLoss) : 0;
+  // Cálculo de Risco/Retorno Seguro
+  const risk = Math.abs(entry - stopLoss);
+  const reward = Math.abs(takeProfit1 - entry);
+  const riskRewardRatio = (signal !== 'NO_TRADE' && risk > 0) ? (reward / risk) : 0;
 
   return {
     signal,
@@ -417,8 +438,8 @@ export function getAiSignal(klines, score, stages) {
     stopLoss,
     takeProfit1,
     takeProfit2,
-    riskRewardRatio,
+    riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
     probability_pct: (score / 10) * 100,
-    reason: reason || 'Aguardando confluência institucional clara.'
+    reason: reason || 'Aguardando confirmação de fluxo institucional.'
   };
 }

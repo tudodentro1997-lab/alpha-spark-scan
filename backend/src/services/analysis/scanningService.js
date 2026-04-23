@@ -5,6 +5,16 @@ import logger from '../../utils/logger.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let isStopRequested = false;
+let isScanning = false;
+let lastScanResults = [];
+
+export function isScannerRunning() {
+  return isScanning;
+}
+
+export function getLastScanResults() {
+  return lastScanResults;
+}
 
 export function stopStreamingScan() {
   isStopRequested = true;
@@ -15,6 +25,13 @@ export function stopStreamingScan() {
  * Motor de Varredura Institucional de 2 Estágios
  */
 export async function runStreamingScan(options = {}) {
+  if (isScanning) {
+    logger.info('⚠️ [SCAN] Tentativa de novo escaneamento ignorada: Já existe um radar ativo.');
+    return;
+  }
+
+  isScanning = true;
+  lastScanResults = [];
   isStopRequested = false; // Reset flag at start
   const marketType = options.market || 'spot';
   const mode = options.mode || 'safe'; // 'safe' ou 'aggressive'
@@ -56,7 +73,7 @@ export async function runStreamingScan(options = {}) {
   let totalScoreSum = 0;
 
   // 2. Processamento em Bateladas (Parallel Chunking)
-  const CHUNK_SIZE = 8;
+  const CHUNK_SIZE = 3;
   for (let i = 0; i < masterList.length; i += CHUNK_SIZE) {
     if (isStopRequested) {
       logger.warn('🛑 [SCAN] Varredura abortada antes do fim.');
@@ -75,18 +92,15 @@ export async function runStreamingScan(options = {}) {
         
         // --- ESTÁGIO 1: Screening Rápido (Volume + Lateralidade) ---
         // Buscamos apenas 1h para triagem rápida
-        const k1h_fast = await exchange.fetchOHLCV(symbolFormatted, '1h', 50, exchangeSource);
+        const k1h_fast = await exchange.fetchOHLCV(symbolFormatted, '1h', 50, exchangeSource, marketType);
         const screen = analysisService.stageOneQuickScan(assetObj, k1h_fast, { mode });
         
         analyzedCount++;
 
-        // Telemetria frequente para não parecer travado (cada 2 moedas)
-        if (analyzedCount % 2 === 0 || analyzedCount === 1) {
-          broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
-        }
+        // Telemetria frequente para não parecer travado
+        broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
 
         if (!screen.pass) {
-          // logger.debug(`[SCAN] ${assetObj.base} reprovado no Stage 1: ${screen.reason}`);
           return;
         }
 
@@ -97,16 +111,16 @@ export async function runStreamingScan(options = {}) {
         
         const [ticker, k5m, k15m, k4h, k1d] = await Promise.all([
           client.fetchTicker(symbolFormatted),
-          exchange.fetchOHLCV(symbolFormatted, '5m', 50, exchangeSource),
-          exchange.fetchOHLCV(symbolFormatted, '15m', 50, exchangeSource),
-          exchange.fetchOHLCV(symbolFormatted, '4h', 100, exchangeSource),
-          exchange.fetchOHLCV(symbolFormatted, '1d', 150, exchangeSource)
+          exchange.fetchOHLCV(symbolFormatted, '5m', 50, exchangeSource, marketType),
+          exchange.fetchOHLCV(symbolFormatted, '15m', 50, exchangeSource, marketType),
+          exchange.fetchOHLCV(symbolFormatted, '4h', 100, exchangeSource, marketType),
+          exchange.fetchOHLCV(symbolFormatted, '1d', 150, exchangeSource, marketType)
         ]);
 
         let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
         if (marketType === 'futures') {
           try {
-            const funding = await exchange.fetchFundingRate(symbolFormatted, exchangeSource);
+            const funding = await exchange.fetchFundingRate(symbolFormatted, exchangeSource, marketType);
             if (funding) derivatives.fundingRate = funding.fundingRate;
           } catch (err) {}
         }
@@ -121,26 +135,28 @@ export async function runStreamingScan(options = {}) {
         
         totalScoreSum += analysis.confidenceScore / 10;
 
-        // Apenas envia como "Sinal" se atingir o critério mínimo de 6.0 (Pre-movimento)
-        if (analysis.confidenceScore >= 60 || analysis.signal === "PRE_REVERSAL") {
+        if (analysis.confidenceScore >= 60) {
           signalsFoundCount++;
+          lastScanResults.push(analysis);
           webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
-          logger.info(`[SIGNAL] 🚀 ${assetObj.base} atingiu score ${analysis.confidenceScore/10} (${analysis.signal})`);
+          logger.info(`[SIGNAL] 🚀 ${assetObj.base} atingiu score ${analysis.confidenceScore/10}`);
         }
 
         broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
         
       } catch (error) {
-        logger.error(`❌ [SCAN] Erro crítico ao analisar ${assetObj.base}: ${error.message}`);
-        // console.error(error);
+        analyzedCount++; // Garante que o progresso continue mesmo em erro
+        logger.error(`❌ [SCAN] Erro ao analisar ${assetObj.base}: ${error.message}`);
+        broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
       }
     }));
     
     // Backpressure para respeitar limites de API
-    await sleep(200);
+    await sleep(500);
   }
 
   // Finalização
+  isScanning = false;
   const completionDetail = signalsFoundCount > 0 
     ? `Varredura finalizada. ${signalsFoundCount} oportunidades de elite identificadas.` 
     : "Varredura concluída. Filtros institucionais ativos: Nenhuma oportunidade atingiu o padrão de qualidade Alpha no momento.";
@@ -148,9 +164,10 @@ export async function runStreamingScan(options = {}) {
   webSocketService.broadcast('SCAN_COMPLETE', { 
     analyzed: analyzedCount, 
     signals: signalsFoundCount,
-    detail: completionDetail
+    detail: completionDetail,
+    results: lastScanResults
   }, 'scans');
-  
+
   logger.info(`✨ [WS Scan] ${completionDetail}`);
 }
 

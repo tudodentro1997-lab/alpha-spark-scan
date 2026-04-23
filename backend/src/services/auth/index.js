@@ -82,8 +82,8 @@ class AuthService {
 
   generateTokens(user) {
     const payload = { userId: user._id, email: user.email };
-    const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '1h' });
-    const refreshToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '7d' });
+    const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '30d' });
+    const refreshToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '90d' });
     return { accessToken, refreshToken };
   }
 

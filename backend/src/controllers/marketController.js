@@ -5,6 +5,7 @@ import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { analysisCache } from '../utils/cache.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
 
@@ -124,6 +125,13 @@ export const getAnalyze = async (req, res) => {
 
     // Fetch historical data
 
+    const cacheKey = `${symbol}_${marketType}`;
+    const cachedResult = analysisCache.get(cacheKey);
+    if (cachedResult) {
+      logger.info(`⚡ [CACHE] Servindo análise de ${symbol} via cache.`);
+      return sendSuccess(res, { ...cachedResult, isCached: true });
+    }
+
     const [k5m, k15m, k1h, k4h, k1d] = await Promise.all([
       exchange.fetchOHLCV(symbol, '5m', 50, activeExchange, marketType),
       exchange.fetchOHLCV(symbol, '15m', 50, activeExchange, marketType),
@@ -159,6 +167,9 @@ export const getAnalyze = async (req, res) => {
     // Enrich with backtest and sentiment
     analysis.backtestStats = getBacktestStats(symbol);
     analysis.socialSentiment = await getSocialSentiment(symbol);
+
+    // Guardar no cache por 1 minuto
+    analysisCache.set(cacheKey, analysis);
 
     sendSuccess(res, analysis);
   } catch (error) {

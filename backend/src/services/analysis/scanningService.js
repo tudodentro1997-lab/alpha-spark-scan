@@ -126,12 +126,17 @@ export async function runStreamingScan(options = {}) {
         }
 
         const analysisData = {
-          ticker: { lastPrice: ticker.last, change24h: ticker.percentage, quoteVolume: ticker.quoteVolume || assetObj.volume24h },
+          ticker: {
+            lastPrice:          ticker.last,
+            priceChangePercent: ticker.percentage,
+            quoteVolume:        ticker.quoteVolume || assetObj.volume24h
+          },
           klines5m: k5m, klines15m: k15m, klines1h: k1h_fast, klines4h: k4h, klines1d: k1d,
           derivatives
         };
 
-        const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, exchangeSource, marketType, mode);
+        // Scanner always uses 1h for execution (fast scan — multi-TF is for manual analysis)
+        const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, exchangeSource, marketType, '1h');
         
         totalScoreSum += analysis.confidenceScore / 10;
 

@@ -253,6 +253,26 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                       </div>
                     </AccordionTrigger>
                     <AccordionContent className="pb-4 space-y-4">
+                       {asset.detailedAnalysis.tradeContextLabel && (
+                         <div className={cn(
+                           "p-2 rounded-lg border text-[10px] font-black text-center uppercase tracking-widest",
+                           asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
+                            ? "bg-success/20 text-success border-success/30"
+                            : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
+                         )}>
+                           {asset.detailedAnalysis.tradeContextLabel}
+                         </div>
+                       )}
+
+                       {asset.detailedAnalysis.tradeContextWarning && (
+                         <div className="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2">
+                           <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                           <p className="text-[10px] font-bold text-amber-400/90 leading-tight uppercase">
+                             {asset.detailedAnalysis.tradeContextWarning}
+                           </p>
+                         </div>
+                       )}
+
                        <div className="space-y-1">
                          <p className="text-[10px] font-black text-primary uppercase">Por que está se movendo?</p>
                          <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
@@ -515,10 +535,30 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       {asset.detailedAnalysis && (
         <div className="space-y-6">
           <div className="glass-card p-0 overflow-hidden border-2 border-primary/20">
-            <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center gap-2">
-               <BookOpen size={18} className="text-primary" />
-               <h3 className="font-black text-sm uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
+            <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center justify-between gap-2">
+               <div className="flex items-center gap-2">
+                 <BookOpen size={18} className="text-primary" />
+                 <h3 className="font-black text-sm uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
+               </div>
+               {asset.detailedAnalysis.tradeContextLabel && (
+                 <span className={cn(
+                   "text-[10px] font-black px-2 py-0.5 rounded-full border",
+                   asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
+                    ? "bg-success/20 text-success border-success/30"
+                    : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
+                 )}>
+                   {asset.detailedAnalysis.tradeContextLabel}
+                 </span>
+               )}
             </div>
+            {asset.detailedAnalysis.tradeContextWarning && (
+              <div className="px-6 py-2 bg-amber-500/5 border-b border-amber-500/10 flex items-center gap-2">
+                <AlertTriangle size={12} className="text-amber-400 shrink-0" />
+                <p className="text-[10px] font-bold text-amber-400/90 uppercase tracking-tight">
+                  {asset.detailedAnalysis.tradeContextWarning}
+                </p>
+              </div>
+            )}
             <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-6">
                 <div>

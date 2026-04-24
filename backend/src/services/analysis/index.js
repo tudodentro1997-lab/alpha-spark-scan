@@ -165,7 +165,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
         supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
         resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top)
       },
-      scoreData: { score: smcScore }
+      scoreData: { score: smcScore },
+      tradeContext: aiResult.tradeContext
     })
   };
 

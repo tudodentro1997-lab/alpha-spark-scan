@@ -36,10 +36,10 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-black text-white">{asset.symbol}</h3>
             <span className={cn(
-              "text-[9px] font-black px-1.5 py-0.5 rounded uppercase leading-none border",
-              asset.marketType === "futures" ? "bg-accent/10 text-accent border-accent/20" : "bg-primary/10 text-primary border-primary/20"
+              "text-[8px] font-black px-1.5 py-0.5 rounded uppercase leading-none border tracking-tighter",
+              asset.marketType === "futures" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" : "bg-sky-500/10 text-sky-500 border-sky-500/20"
             )}>
-              {asset.marketType === "futures" ? "F" : "S"}
+              {asset.marketType === "futures" ? "FUTUROS" : "SPOT"}
             </span>
             <SignalBadge signal={asset.signal} size="sm" />
           </div>
@@ -91,13 +91,15 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
             Pré-Movimento
           </span>
         ) : null}
-        <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded flex items-center gap-1 ${
+        <span className={`text-[10px] font-black uppercase px-2 py-1 rounded flex items-center gap-1.5 ${
           asset.marketType === "futures" 
-            ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" 
-            : "bg-sky-500/20 text-sky-400 border border-sky-500/30"
+            ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" 
+            : "bg-sky-500/10 text-sky-400 border border-sky-500/20"
         }`}>
           {asset.fallbackActive && <AlertTriangle size={10} className="text-warning animate-pulse" />}
-          {asset.exchangeSource || (asset.marketType === "futures" ? "Binance - Futuros" : "Binance - Spot")}
+          <span className="opacity-60">{asset.exchangeSource || "BINANCE"}</span>
+          <span className="w-1 h-1 rounded-full bg-current opacity-30" />
+          <span>{asset.marketType === "futures" ? "FUTUROS" : "SPOT"}</span>
         </span>
       </div>
 

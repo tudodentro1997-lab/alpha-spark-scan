@@ -779,31 +779,21 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
              </span>
            </div>
            
-           <div className="flex items-center gap-2">
-             <div className="flex gap-1">
-               {["15m", "1h", "4h", "1d"].map((tf) => (
-                 <button
-                   key={tf}
-                   onClick={() => setInterval(tf as ChartInterval)}
-                   className={cn(
-                     "px-2 py-0.5 rounded text-[8px] font-black uppercase transition-all",
-                     interval === tf ? "bg-primary text-black" : "text-white/40"
-                   )}
-                 >
-                   {tf}
-                 </button>
-               ))}
-             </div>
-             <button 
-               onClick={() => setIsFullscreen(!isFullscreen)}
-               className="p-1.5 text-white/40 hover:text-primary transition-all bg-white/5 rounded-md"
-             >
-               {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-             </button>
-           </div>
         </div>
 
         <div className="flex-1 relative">
+          {/* Floating Expand Button - Highly Visible */}
+          <button 
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            className={cn(
+              "absolute top-4 right-4 z-[60] flex items-center gap-2 px-3 py-2 rounded-xl transition-all shadow-2xl",
+              "bg-primary/20 border border-primary/40 text-primary backdrop-blur-md hover:bg-primary hover:text-black",
+              isFullscreen ? "fixed top-6 right-6" : ""
+            )}
+          >
+            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          </button>
+
            {chartData.isLoading && (
               <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0d1117]/80">
                 <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />

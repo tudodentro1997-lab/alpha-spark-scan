@@ -424,14 +424,6 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         <div className="flex items-center gap-2">
           <button onClick={() => setIsMagnetActive(!isMagnetActive)} className={cn("p-1.5 transition-all", isMagnetActive ? "text-primary" : "text-white/10")}><Sparkles size={14} /></button>
           <button onClick={() => setDrawings([])} className="p-1.5 text-white/20 hover:text-destructive transition-all"><Trash2 size={14} /></button>
-          <div className="w-px h-4 bg-gray-800 mx-1" />
-          <button 
-            onClick={() => setIsFullscreen(!isFullscreen)} 
-            className="p-1.5 text-white/40 hover:text-primary transition-all bg-white/5 rounded-md flex items-center justify-center"
-            title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"}
-          >
-            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          </button>
         </div>
       </div>
 
@@ -460,6 +452,21 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         </div>
 
         <div className="flex-1 relative">
+          {/* Floating Expand Button - Highly Visible */}
+          <button 
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            className={cn(
+              "absolute top-4 right-4 z-[60] flex items-center gap-2 px-3 py-2 rounded-xl transition-all shadow-2xl",
+              "bg-primary/20 border border-primary/40 text-primary backdrop-blur-md hover:bg-primary hover:text-black",
+              isFullscreen ? "fixed top-6 right-6" : ""
+            )}
+          >
+            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">
+              {isFullscreen ? "Sair" : "Tela Cheia"}
+            </span>
+          </button>
+
           {/* Dynamic Trend Glow */}
           <div className={`absolute inset-0 pointer-events-none transition-opacity duration-1000 ${
             trend === 'bullish' ? 'opacity-[0.03] bg-emerald-500' : 

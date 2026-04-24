@@ -247,29 +247,4 @@ export const MarketScore = () => {
     );
 };
 
-// ─── Main Export for compatibility ───────────────────────────────────────────
-export const MarketScore = () => {
-    const [data, setData] = useState<MarketScoreData | null>(null);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        const fetchScore = async () => {
-            try {
-                const res = await fetch(`${API_BASE}/market/score`);
-                const json = await res.json();
-                if (json.success) setData(json.data);
-            } catch (e) {} finally {
-                setLoading(false);
-            }
-        };
-        fetchScore();
-    }, []);
-
-    return (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <MarketScoreGaugeCard data={data} loading={loading} />
-            <MarketScoreCompositionCard data={data} />
-        </div>
-    );
-};
 

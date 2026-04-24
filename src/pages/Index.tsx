@@ -291,12 +291,12 @@ const Index = () => {
               </h1>
               {!isMobile && (
                 <div className="flex items-center gap-2">
-                   <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">HUB ONLINE</span>
+                   <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">{t("hub_online")}</span>
                    <div className="w-1 h-1 rounded-full bg-[#8B9CAD]/30" />
                    <div className="flex items-center gap-1.5">
                       <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
                       <span className={`text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
-                        {isLive ? 'IA ATIVA' : 'MODO HTTP'}
+                        {isLive ? t("ai_active_status") : t("http_mode")}
                       </span>
                    </div>
                 </div>
@@ -322,8 +322,8 @@ const Index = () => {
                <button onClick={() => logout()} className="flex items-center gap-2 md:gap-4 group transition-all">
                   {!isMobile && (
                     <div className="flex flex-col items-end">
-                       <span className="text-[12px] font-black text-white leading-none">Admin Spark</span>
-                       <span className="text-[10px] font-bold text-primary opacity-60">PRO Trader</span>
+                       <span className="text-[12px] font-black text-white leading-none">{t("admin_spark")}</span>
+                       <span className="text-[10px] font-bold text-primary opacity-60">{t("pro_trader")}</span>
                     </div>
                   )}
                   <div className="w-9 h-9 md:w-11 md:h-11 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-[11px] md:text-[13px] font-black text-primary group-hover:bg-primary group-hover:text-black transition-all shadow-[0_0_15px_rgba(0,255,156,0.1)]">
@@ -380,15 +380,15 @@ const Index = () => {
                          {isScanning ? `${t("scanning")}...` : t("scan_button")}
                       </Button>
                       <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={cn("w-28 md:w-36 h-12 md:h-14 rounded-xl md:rounded-2xl border-white/10 font-black text-[9px] md:text-[10px] uppercase tracking-widest transition-all", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/20' : 'bg-white/5 text-[#8B9CAD]')}>
-                         {scanMode === 'aggressive' ? '🔥 Agressivo' : '🛡️ Seguro'}
+                         {scanMode === 'aggressive' ? `🔥 ${t("aggressive")}` : `🛡️ ${t("safe")}`}
                       </Button>
                     </div>
                  </div>
 
                  <div className="glass-premium p-4 md:p-8">
                     <div className="flex items-center gap-1 p-1 bg-white/5 rounded-xl md:rounded-2xl mb-4 md:mb-6">
-                      <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>💧 SPOT</button>
-                      <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ FUTUROS</button>
+                      <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>💧 {t("spot")}</button>
+                      <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ {t("futures")}</button>
                     </div>
                     <div className="flex flex-col gap-3 md:gap-4 w-full">
                        <div className="flex gap-2 p-1 bg-white/5 rounded-xl border border-white/5 overflow-x-auto no-scrollbar">
@@ -431,7 +431,7 @@ const Index = () => {
                  <div className="space-y-4">
                    <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
                      <Zap size={14} className="text-primary" />
-                     {scanResults.length} Sinais Alpha Encontrados
+                     {scanResults.length} {t("signals_found")}
                    </h3>
                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-8">
                       {scanResults.map((asset) => (
@@ -444,9 +444,9 @@ const Index = () => {
               {scanResults && scanResults.length === 0 && !isScanning && (
                 <div className="glass-premium p-6 md:p-10 text-center space-y-3">
                   <BarChart3 size={32} md={36} className="text-amber-400 mx-auto" />
-                  <h4 className="text-xs md:text-sm font-bold text-amber-400 font-black uppercase tracking-widest">Mercado em Calmaria</h4>
+                  <h4 className="text-xs md:text-sm font-bold text-amber-400 font-black uppercase tracking-widest">{t("calm_market")}</h4>
                   <p className="text-[10px] md:text-[11px] text-white/30 max-w-md mx-auto leading-relaxed">
-                    Os filtros institucionais não identificaram nenhum ativo com confluência suficiente. Tente o modo Agressivo ou aguarde maior volatilidade.
+                    {t("calm_market_desc")}
                   </p>
                 </div>
               )}

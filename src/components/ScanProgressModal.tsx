@@ -9,12 +9,19 @@ import {
 import { Radar, Terminal, ShieldCheck, Activity, Search, BarChart3, ChevronRight, XCircle } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useI18n } from "@/lib/i18n";
 
 interface LogEntry {
   id: string;
   type: string;
   message: string;
   timestamp: string;
+  stats?: {
+    analyzed: number;
+    total: number;
+    signals: number;
+    avgQuality: number;
+  };
 }
 
 interface ScanProgressModalProps {
@@ -30,6 +37,7 @@ interface ScanProgressModalProps {
 export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressModalProps>(
   ({ isOpen, onClose, onCancel, logs, progress, currentSymbol, foundCount }, ref) => {
     const scrollRef = useRef<HTMLDivElement>(null);
+    const { t } = useI18n();
 
     useEffect(() => {
       if (scrollRef.current) {
@@ -58,11 +66,11 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   </div>
                   <div>
                     <DialogTitle className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                      Análise Institucional Alpha
+                      {t("institutional_analysis_alpha")}
                       <span className="text-[10px] bg-primary/20 text-primary border border-primary/30 px-1.5 py-0.5 rounded uppercase tracking-widest animate-pulse">Live</span>
                     </DialogTitle>
                     <DialogDescription className="text-slate-400 text-xs">
-                      O motor está varrendo a liquidez global em busca de janelas de oportunidade.
+                      {t("scanning_liquidity_desc")}
                     </DialogDescription>
                   </div>
                 </div>
@@ -74,10 +82,9 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     <ShieldCheck size={14} className="text-destructive" />
                   </div>
                   <div className="space-y-1">
-                    <h5 className="text-[10px] font-bold text-destructive uppercase tracking-widest">Aviso de Risco Crítico</h5>
+                    <h5 className="text-[10px] font-bold text-destructive uppercase tracking-widest">{t("critical_risk_warning")}</h5>
                     <p className="text-[10px] text-destructive/80 leading-relaxed font-medium">
-                      Modo Agressivo Ativo. Detectando alta volatilidade em ativos de menor liquidez ($1M - $5M). 
-                      Risco de slippage e manipulação aumentado. Recomenda-se cautela máxima.
+                      {t("aggressive_mode_warning")}
                     </p>
                   </div>
                 </div>
@@ -87,26 +94,26 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                 {/* Institutional Stats Dashboard */}
                 <div className="grid grid-cols-3 gap-3">
                   <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1">
-                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Analizados</p>
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">{t("analyzed_label")}</p>
                     <h4 className="text-lg font-mono font-bold text-slate-200">
                        {logs.find(l => l.type === 'PROGRESSO')?.stats?.analyzed || 0}
                        <span className="text-slate-600 text-[10px] ml-1">/ {logs.find(l => l.type === 'PROGRESSO')?.stats?.total || "..."}</span>
                     </h4>
                   </div>
                   <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1">
-                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Sinais Alpha</p>
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">{t("signals_found")}</p>
                     <h4 className="text-lg font-mono font-bold text-success text-glow">
                       {logs.find(l => l.type === 'PROGRESSO')?.stats?.signals || 0}
                     </h4>
                   </div>
                   <div className="glass-card bg-slate-900/40 p-3 border-slate-800/60 rounded-xl space-y-1 relative overflow-hidden group">
-                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">Qualidade Alpha</p>
+                    <p className="text-[9px] uppercase font-bold text-slate-500 overflow-hidden whitespace-nowrap">{t("alpha_quality")}</p>
                     {(() => {
                       const qual = parseFloat(String(logs.find(l => l.type === 'PROGRESSO')?.stats?.avgQuality || 0));
                       let color = "text-slate-400";
-                      let label = "Fraca";
-                      if (qual >= 70) { color = "text-emerald-400"; label = "Elite"; }
-                      else if (qual >= 40) { color = "text-primary"; label = "Média"; }
+                      let label = t("weak");
+                      if (qual >= 70) { color = "text-emerald-400"; label = t("elite"); }
+                      else if (qual >= 40) { color = "text-primary"; label = t("average"); }
                       
                       return (
                         <>
@@ -126,7 +133,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="flex justify-between text-[11px] font-mono">
                     <span className="text-slate-400 flex items-center gap-1.5">
                        <Activity size={10} className="text-primary animate-pulse" />
-                       {currentSymbol ? `VARRENDO: ${currentSymbol}` : 'INICIALIZANDO MOTOR...'}
+                       {currentSymbol ? t("scanning_symbol", { symbol: currentSymbol }) : t("initializing_engine")}
                     </span>
                     <span className="text-primary font-bold">{progress}%</span>
                   </div>
@@ -137,7 +144,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="bg-slate-900/80 px-3 py-1.5 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Terminal size={12} className="text-slate-500" />
-                      <span className="text-[10px] text-slate-500 font-mono tracking-tighter">Alpha Engine Terminal</span>
+                      <span className="text-[10px] text-slate-500 font-mono tracking-tighter">{t("alpha_engine_terminal")}</span>
                     </div>
                     <div className="flex gap-1.5">
                       <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
@@ -157,7 +164,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                             log.type === 'PROGRESSO' ? 'hidden' :
                             'bg-slate-500/20 text-slate-400'
                           }`}>
-                            {log.type === 'ALPHA' ? 'OPORTUNIDADE' : log.type}
+                            {log.type === 'ALPHA' ? t("opportunities_detected").toUpperCase() : log.type}
                           </span>
                           {log.type !== 'PROGRESSO' && (
                             <span className="text-slate-400 group-hover:text-slate-200 transition-colors">
@@ -169,7 +176,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                       {isOpen && progress < 100 && (
                         <div className="flex gap-2 items-center opacity-40">
                           <div className="w-1 h-3 bg-primary animate-pulse" />
-                          <span className="text-[9px] italic">Processando pacotes de dados...</span>
+                          <span className="text-[9px] italic">{t("processing_data_packets")}</span>
                         </div>
                       )}
                     </div>
@@ -183,10 +190,10 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                       <div className="p-2 rounded-lg bg-amber-500/10">
                         <BarChart3 size={18} className="text-amber-500" />
                       </div>
-                      <h4 className="text-sm font-bold text-amber-500">Varredura Concluída: Mercado em Calmaria</h4>
+                      <h4 className="text-sm font-bold text-amber-500">{t("scan_complete_calm_market")}</h4>
                     </div>
                     <p className="text-[11px] text-slate-400 leading-relaxed italic">
-                      "O motor Alpha varreu todo o repertório de liquidez, mas os filtros institucionais barraram todas as moedas por falta de confluência ou baixa movimentação. No trading profissional, **não operar também é operar.** Aguarde a volatilidade retornar."
+                      {t("calm_market_quote")}
                     </p>
                   </div>
                 )}
@@ -198,7 +205,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     onClick={onClose}
                     className="bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 px-6 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2"
                   >
-                    Ver Sinais Alpha <ChevronRight size={14} />
+                    {t("view_alpha_signals")} <ChevronRight size={14} />
                   </button>
                 ) : (
                   <div className="w-full flex items-center justify-between">
@@ -207,11 +214,11 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                       className="text-[10px] text-red-500 hover:text-red-400 font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors"
                     >
                       <XCircle size={14} />
-                      Interromper Varredura
+                      {t("stop_scan")}
                     </button>
                     <div className="text-[10px] text-slate-500 italic flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-primary animate-ping" />
-                      Modo {localStorage.getItem('alpha_scan_mode') === 'aggressive' ? 'Agressivo Detalhado' : 'Seguro Institucional'}
+                      {localStorage.getItem('alpha_scan_mode') === 'aggressive' ? t("detailed_aggressive_mode") : t("safe_institutional_mode")}
                     </div>
                   </div>
                 )}
@@ -224,4 +231,4 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
   }
 );
 
-ScanProgressModal.displayName = "ScanProgressModal";
+ScanProgressModal.displayName = "ScanProgressModal";nProgressModal";

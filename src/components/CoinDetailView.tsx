@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { useI18n } from "@/lib/i18n";
 
 interface CoinDetailViewProps {
   asset: CryptoAsset;
@@ -22,7 +23,9 @@ interface CoinDetailViewProps {
 }
 
 export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProps) {
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["decision", "indicators", "setup"]));
+  const isMobile = useIsMobile();
+  const { t } = useI18n();
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
 
   // Derive the trading symbol (append USDT if needed)
@@ -38,7 +41,6 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
     });
   };
 
-  const isMobile = useIsMobile();
   const signalEmoji = asset?.signal === "Long" ? "🟢" : asset?.signal === "Short" ? "🔴" : "🟡";
   const actionEmoji = asset?.decisionFilter?.action === "Entrar" ? "✅" : asset?.decisionFilter?.action === "Esperar" ? "⏳" : "🚫";
   const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
@@ -47,11 +49,11 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   
   const tpSourceBadge = asset?.tradeStrategy?.tpSource === 'trend_fallback' ? (
     <span className="text-[8px] px-1 py-0.5 rounded bg-warning/20 text-warning border border-warning/30 ml-1" title="Projeção por Tendência">
-      Tendência
+      {t('trend')}
     </span>
   ) : (
     <span className="text-[8px] px-1 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 ml-1" title="Nível Estrutural">
-      Estrutural
+      {t('structural')}
     </span>
   );
 
@@ -74,7 +76,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     isQuickTrade ? "bg-primary text-black border-primary" : "text-white/20 border-white/10"
                   )}
                 >
-                  QUICK TRADE
+                  {t('quick_trade')}
                 </button>
               </div>
               <p className="text-[10px] font-bold text-white/40 leading-none">{asset.name}</p>
@@ -95,7 +97,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="w-1 h-1 rounded-full bg-white/10" />
               <div className="flex items-center gap-1">
                 <Zap size={12} className="text-primary" />
-                <span className="text-[11px] font-black uppercase text-white">Confidência: {asset.confidenceScore}%</span>
+                <span className="text-[11px] font-black uppercase text-white">{t('confidence')}: {asset.confidenceScore}%</span>
               </div>
            </div>
            <RiskIndicator level={asset.riskLevel} />
@@ -120,8 +122,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     <Zap size={20} className="text-primary" />
                   </div>
                   <div>
-                    <h4 className="text-[9px] font-black text-white/40 uppercase tracking-widest">Sinal de Entrada</h4>
-                    <p className="text-sm font-black text-white">{(asset.signal || "Aguardar").toUpperCase()}</p>
+                    <h4 className="text-[9px] font-black text-white/40 uppercase tracking-widest">{t('entry_signal')}</h4>
+                    <p className="text-sm font-black text-white">{(asset.signal || t('wait')).toUpperCase()}</p>
                   </div>
                </div>
             </div>
@@ -133,19 +135,19 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           <div className="p-6 bg-[#0B0F14] border-t border-white/5 flex flex-col gap-4 shadow-2xl">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">Confidência</h4>
+                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">{t('confidence')}</h4>
                   <p className="text-lg font-black text-primary">{asset.confidenceScore}%</p>
                 </div>
                 <div className="text-right">
-                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">Ação</h4>
+                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">{t('action')}</h4>
                   <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
                 </div>
               </div>
               <Button size="lg" className="w-full h-16 rounded-2xl gradient-bg-primary text-black font-black text-base shadow-[0_10px_30px_rgba(0,255,156,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all">
-                ABRIR OPERAÇÃO AGORA
+                {t('open_trade_now')}
               </Button>
               <button onClick={() => setIsQuickTrade(false)} className="text-[10px] font-black text-white/20 uppercase tracking-widest">
-                Voltar para análise completa
+                {t('back_to_analysis')}
               </button>
           </div>
         ) : (
@@ -160,11 +162,11 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 asset.decisionFilter.action === "Entrar" ? "bg-success/5 border-success/20" : "bg-warning/5 border-warning/20"
               )}>
                  <div className="space-y-1">
-                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">Recomendação</h4>
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('recommendation')}</h4>
                     <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
                  </div>
                  <div className="text-right">
-                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">Potencial</h4>
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('potential')}</h4>
                     <p className="text-sm font-black text-primary">↑{asset.potentialMove}%</p>
                  </div>
               </div>
@@ -175,7 +177,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <AccordionTrigger className="hover:no-underline py-3">
                     <div className="flex items-center gap-2">
                       <Target size={16} className="text-accent" />
-                      <span className="text-xs font-black uppercase tracking-widest text-white">Setup do Trade</span>
+                      <span className="text-xs font-black uppercase tracking-widest text-white">{t('trade_setup')}</span>
                     </div>
                   </AccordionTrigger>
                   <AccordionContent className="text-xs text-white/60 leading-relaxed pb-4">
@@ -188,17 +190,17 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <AccordionTrigger className="hover:no-underline py-3">
                     <div className="flex items-center gap-2">
                       <Shield size={16} className="text-primary" />
-                      <span className="text-xs font-black uppercase tracking-widest text-white">Estratégia (SL/TP)</span>
+                      <span className="text-xs font-black uppercase tracking-widest text-white">{t('strategy_sl_tp')}</span>
                     </div>
                   </AccordionTrigger>
                   <AccordionContent className="pb-4">
                     <div className="grid grid-cols-2 gap-2">
                       <div className="bg-success/10 p-2 rounded-xl text-center">
-                        <p className="text-[9px] font-bold text-success uppercase flex items-center justify-center gap-1">Take Profit {tpSourceBadge}</p>
+                        <p className="text-[9px] font-bold text-success uppercase flex items-center justify-center gap-1">{t('take_profit')} {tpSourceBadge}</p>
                         <p className="text-[11px] font-black text-white number-mono">{renderPrice(asset.tradeStrategy.takeProfit)}</p>
                       </div>
                       <div className="bg-destructive/10 p-2 rounded-xl text-center">
-                        <p className="text-[9px] font-bold text-destructive uppercase flex items-center justify-center gap-1">Stop Loss {tpSourceBadge}</p>
+                        <p className="text-[9px] font-bold text-destructive uppercase flex items-center justify-center gap-1">{t('stop_loss')} {tpSourceBadge}</p>
                         <p className="text-[11px] font-black text-white number-mono">{renderPrice(asset.tradeStrategy.stopLoss)}</p>
                       </div>
                     </div>
@@ -211,7 +213,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     <AccordionTrigger className="hover:no-underline py-3">
                       <div className="flex items-center gap-2">
                         <BookOpen size={16} className="text-accent" />
-                        <span className="text-xs font-black uppercase tracking-widest text-white">Perfil & Fundamentos</span>
+                        <span className="text-xs font-black uppercase tracking-widest text-white">{t('project_profile')}</span>
                       </div>
                     </AccordionTrigger>
                     <AccordionContent className="pb-4 space-y-3">
@@ -220,11 +222,11 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="bg-black/20 p-2 rounded-lg">
-                          <p className="text-[8px] font-bold text-white/40 uppercase">Market Cap</p>
+                          <p className="text-[8px] font-bold text-white/40 uppercase">{t('market_cap')}</p>
                           <p className="text-[10px] font-black text-white">${(asset.fundamentals.tokenomics.marketCap / 1_000_000_000).toFixed(2)}B</p>
                         </div>
                         <div className="bg-black/20 p-2 rounded-lg">
-                          <p className="text-[8px] font-bold text-white/40 uppercase">Supply Circ.</p>
+                          <p className="text-[8px] font-bold text-white/40 uppercase">{t('circulating_supply')}</p>
                           <p className="text-[10px] font-black text-white">{(asset.fundamentals.tokenomics.circulatingSupply / 1_000_000).toFixed(1)}M</p>
                         </div>
                       </div>
@@ -236,7 +238,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <AccordionTrigger className="hover:no-underline py-3">
                     <div className="flex items-center gap-2">
                       <Activity size={16} className="text-primary" />
-                      <span className="text-xs font-black uppercase tracking-widest text-white">Leitura Técnica</span>
+                      <span className="text-xs font-black uppercase tracking-widest text-white">{t('technical_reading')}</span>
                     </div>
                   </AccordionTrigger>
                   <AccordionContent className="text-xs text-white/60 leading-relaxed pb-4">
@@ -249,7 +251,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     <AccordionTrigger className="hover:no-underline py-3">
                       <div className="flex items-center gap-2">
                         <BookOpen size={16} className="text-primary" />
-                        <span className="text-xs font-black uppercase tracking-widest text-white">Análise Estratégica</span>
+                        <span className="text-xs font-black uppercase tracking-widest text-white">{t('strategic_analysis')}</span>
                       </div>
                     </AccordionTrigger>
                     <AccordionContent className="pb-4 space-y-4">
@@ -274,26 +276,26 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                        )}
 
                        <div className="space-y-1">
-                         <p className="text-[10px] font-black text-primary uppercase">Por que está se movendo?</p>
+                         <p className="text-[10px] font-black text-primary uppercase">{t('why_moving')}</p>
                          <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
                        </div>
                        
                        <div className="space-y-1">
-                         <p className="text-[10px] font-black text-primary uppercase">Explicação dos Alvos</p>
+                         <p className="text-[10px] font-black text-primary uppercase">{t('target_explanation')}</p>
                          <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
                        </div>
 
                        <div className="p-3 bg-black/40 rounded-xl space-y-3">
                          <div className="space-y-1">
-                           <p className="text-[9px] font-black text-success uppercase">Cenário de Alta</p>
+                           <p className="text-[9px] font-black text-success uppercase">{t('bullish_scenario')}</p>
                            <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bullishConditions}</p>
                          </div>
                          <div className="space-y-1">
-                           <p className="text-[9px] font-black text-destructive uppercase">Cenário de Baixa</p>
+                           <p className="text-[9px] font-black text-destructive uppercase">{t('bearish_scenario')}</p>
                            <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bearishConditions}</p>
                          </div>
                          <div className="space-y-1">
-                           <p className="text-[9px] font-black text-accent uppercase">Continuidade</p>
+                           <p className="text-[9px] font-black text-accent uppercase">{t('continuation')}</p>
                            <p className="text-[10px] text-white/70">{asset.detailedAnalysis.continuationConditions}</p>
                          </div>
                        </div>
@@ -303,20 +305,21 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               </Accordion>
 
               <div className="grid grid-cols-2 gap-3 mb-6">
-                <button 
+                <Button 
                   onClick={onBack}
+                  variant="outline"
                   className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-black uppercase tracking-widest text-[10px] hover:bg-white/10 transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
                   <ArrowLeft size={14} />
-                  Voltar
-                </button>
-                <button 
+                  {t('back')}
+                </Button>
+                <Button 
                   onClick={onSimulate}
                   className="w-full py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-[10px] hover:shadow-[0_0_20px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
                   <Play size={14} fill="currentColor" />
-                  Simular Trade
-                </button>
+                  {t('simulate_trade')}
+                </Button>
               </div>
             </div>
           </div>
@@ -328,7 +331,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   return (
     <div className="space-y-4">
       <button onClick={onBack} className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
-        ← Voltar
+        ← {t('back')}
       </button>
 
       {/* AVISO DE NORMALIZAÇÃO DE ATIVO */}
@@ -363,7 +366,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="flex items-center gap-1.5 text-warning mb-3">
                 <AlertTriangle size={12} className="animate-pulse" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">
-                  Dados via {asset.exchangeSource || 'Bybit'} (Fonte Alternativa)
+                  {t('data_fallback', { source: asset.exchangeSource || 'Bybit' })}
                 </span>
               </div>
             )}
@@ -371,20 +374,22 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <div className="flex flex-wrap items-center gap-3 mb-4">
               <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-secondary/50">
                 <span className="text-2xl">{signalEmoji}</span>
-                <span className="text-xl font-bold text-foreground">{(asset?.signal || "Aguardar").toUpperCase()}</span>
+                <span className="text-xl font-bold text-foreground">{(asset?.signal || t('wait')).toUpperCase()}</span>
               </div>
-              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary/10">
-                <Zap size={16} className="text-primary" />
-                <span className="text-sm font-semibold text-foreground">Score: {asset?.confidenceScore || 0}/100</span>
+              <div className="flex items-center gap-3">
+                   <div className="px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 flex items-center gap-2">
+                      <Zap size={14} className="text-primary" />
+                      <span className="text-[11px] font-black text-white uppercase tracking-widest">{t('confidence_score')}: {asset?.confidenceScore || 0}/100</span>
+                   </div>
+                   <RiskIndicator level={asset.riskLevel} />
               </div>
-              <RiskIndicator level={asset?.riskLevel || "Médio"} />
               
               {/* ALERTA DE BAIXA CONFLUÊNCIA (GATEKEEPER) */}
               {asset.gatekeeperRejected && (
                 <div className="bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg flex items-center gap-2 animate-pulse">
                   <AlertTriangle size={14} className="text-amber-400" />
                   <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                    Confluência Insuficiente para Entrada
+                    {t('insufficient_confluence')}
                   </span>
                 </div>
               )}
@@ -392,18 +397,18 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
 
             <div className={`flex items-center gap-2 text-sm ${asset.change24h >= 0 ? "text-success" : "text-destructive"}`}>
               <span className="number-mono">{asset.change24h >= 0 ? "+" : ""}{asset.change24h.toFixed(2)}%</span>
-              <span className="text-muted-foreground">24h</span>
+              <span className="text-muted-foreground">{t('24h')}</span>
               <span className="text-muted-foreground">•</span>
-              <span className="gradient-text-primary font-semibold number-mono">↑{asset.potentialMove}% potencial</span>
+              <span className="gradient-text-primary font-semibold number-mono">↑{asset.potentialMove}% {t('potential')}</span>
             </div>
           </div>
           <div className="md:text-right text-sm space-y-1">
-            <div className="flex justify-between md:justify-end gap-4"><span className="text-muted-foreground">Vol. 24h</span><span className="number-mono text-foreground">{formatCurrency(asset.volume24h)}</span></div>
+            <div className="flex justify-between md:justify-end gap-4"><span className="text-muted-foreground">{t('volume_24h')}</span><span className="number-mono text-foreground">{formatCurrency(asset.volume24h)}</span></div>
           </div>
         </div>
 
         <div className="mt-4 p-4 rounded-lg bg-secondary/50">
-          <p className="text-sm font-medium text-foreground mb-1">📊 Resumo da Análise</p>
+          <p className="text-sm font-medium text-foreground mb-1">📊 {t('analysis_summary')}</p>
           <p className="text-sm text-muted-foreground leading-relaxed">{asset.signalReason}</p>
         </div>
       </div>
@@ -425,14 +430,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   asset.signalJustification.confidenceLevel === "Ignorado" ? "bg-muted/20 text-muted-foreground border border-muted/30" :
                   "bg-destructive/20 text-destructive border border-destructive/30"
                 }`}>
-                  {asset.signalJustification.confidenceLevel === "Alta" ? "🔥 Alta Confiança" :
-                   asset.signalJustification.confidenceLevel === "Média" ? "⚡ Média Confiança" :
-                   asset.signalJustification.confidenceLevel === "Ignorado" ? "⏸️ Sinal Ignorado" :
-                   "⚠️ Baixa Confiança"}
+                  {asset.signalJustification.confidenceLevel === "Alta" ? t('high_confidence') :
+                   asset.signalJustification.confidenceLevel === "Média" ? t('medium_confidence') :
+                   asset.signalJustification.confidenceLevel === "Ignorado" ? t('signal_ignored') :
+                   t('low_confidence')}
                 </span>
                 {asset.signalJustification.probability > 0 && (
                   <span className="text-xs font-semibold text-muted-foreground">
-                    Probabilidade Est.: <span className={`font-bold ${
+                    {t('estimated_probability')}: <span className={`font-bold ${
                       asset.signalJustification.probability >= 80 ? "text-success" :
                       asset.signalJustification.probability >= 60 ? "text-warning" : "text-muted-foreground"
                     }`}>{asset.signalJustification.probability}%</span>
@@ -448,7 +453,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           {/* Indicadores Confirmados */}
           {asset.signalJustification.indicators.length > 0 && (
             <div className="mb-3">
-              <p className="text-[10px] uppercase font-semibold text-muted-foreground mb-2 tracking-wider">Indicadores Confirmados</p>
+              <p className="text-[10px] uppercase font-semibold text-muted-foreground mb-2 tracking-wider">{t('confirmed_indicators')}</p>
               <div className="space-y-1.5">
                 {asset.signalJustification.indicators.map((ind, i) => (
                   <div key={i} className="flex items-start gap-2">
@@ -463,7 +468,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           {/* Razões de Filtro (se houver) */}
           {asset.signalJustification.filteredReasons && asset.signalJustification.filteredReasons.length > 0 && (
             <div className="mb-3 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <p className="text-[10px] uppercase font-semibold text-destructive mb-1.5 tracking-wider">⚠️ Filtros Aplicados</p>
+              <p className="text-[10px] uppercase font-semibold text-destructive mb-1.5 tracking-wider">⚠️ {t('applied_filters')}</p>
               <div className="space-y-1">
                 {asset.signalJustification.filteredReasons.map((r, i) => (
                   <div key={i} className="flex items-start gap-2">
@@ -494,9 +499,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           <span className="text-3xl">{actionEmoji}</span>
           <div>
             <h3 className={`text-xl font-bold ${actionColor}`}>
-              {asset.decisionFilter.action === "Entrar" ? "ENTRAR" : asset.decisionFilter.action === "Esperar" ? "ESPERAR" : "EVITAR"}
+              {asset.decisionFilter.action === "Entrar" ? t('enter') : asset.decisionFilter.action === "Esperar" ? t('wait') : t('avoid')}
             </h3>
-            <p className="text-xs text-muted-foreground">Filtro de decisão</p>
+            <p className="text-xs text-muted-foreground">{t('decision_filter')}</p>
           </div>
         </div>
         <ul className="space-y-2">
@@ -517,12 +522,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           <div className="flex items-center gap-3 mb-3">
             <AlertTriangle className="text-destructive w-8 h-8" />
             <div>
-              <h3 className="font-bold text-destructive text-lg uppercase tracking-wider">Alerta de Manipulação</h3>
-              <p className="text-xs font-semibold text-destructive/80">Identificado: {asset.manipulationDetection.type}</p>
+              <h3 className="font-bold text-destructive text-lg uppercase tracking-wider">{t('manipulation_alert')}</h3>
+              <p className="text-xs font-semibold text-destructive/80">{t('identified')}: {asset.manipulationDetection.type}</p>
             </div>
             <div className="ml-auto text-right">
               <span className="text-2xl font-black text-destructive">{asset.manipulationDetection.probability}%</span>
-              <p className="text-[10px] uppercase text-destructive/70">Probabilidade</p>
+              <p className="text-[10px] uppercase text-destructive/70">{t('probability')}</p>
             </div>
           </div>
           <p className="text-sm text-foreground/90 mt-2 p-3 bg-background/50 rounded-lg">
@@ -538,7 +543,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center justify-between gap-2">
                <div className="flex items-center gap-2">
                  <BookOpen size={18} className="text-primary" />
-                 <h3 className="font-black text-sm uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
+                 <h3 className="font-black text-sm uppercase tracking-widest text-white">{t('strategic_analysis_alpha')}</h3>
                </div>
                {asset.detailedAnalysis.tradeContextLabel && (
                  <span className={cn(
@@ -562,22 +567,22 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-6">
                 <div>
-                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Por que o preço está se movendo?</h4>
+                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('why_moving')}</h4>
                   <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
                 </div>
                 <div>
-                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">Lógica dos Alvos (TP/SL)</h4>
+                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('target_explanation')}</h4>
                   <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
                 </div>
               </div>
               
               <div className="space-y-4">
                 <div className="p-4 rounded-xl bg-success/5 border border-success/20">
-                  <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">Cenário de Alta</h4>
+                  <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">{t('bullish_scenario')}</h4>
                   <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
-                  <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">Cenário de Baixa</h4>
+                  <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">{t('bearish_scenario')}</h4>
                   <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
                 </div>
               </div>
@@ -589,11 +594,11 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <div className="bg-white/5 px-6 py-3 border-b border-white/10 flex items-center justify-between">
                <div className="flex items-center gap-2">
                  <Layers size={18} className="text-primary" />
-                 <h3 className="font-black text-sm uppercase tracking-widest text-white">Dados Técnicos SMC</h3>
+                 <h3 className="font-black text-sm uppercase tracking-widest text-white">{t('technical_data_smc')}</h3>
                </div>
                {asset.smartMoneyData?.bosDetected && (
                  <span className="bg-success/20 text-success text-[10px] font-black px-2 py-0.5 rounded-full border border-success/30">
-                   BOS DETECTADO
+                   {t('bos_detected')}
                  </span>
                )}
             </div>
@@ -608,12 +613,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     asset.smartMoneyData.orderBlocks.map((ob: any, i: number) => (
                       <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
                         <span className={cn("text-[10px] font-black uppercase", ob.type === 'bullish' ? 'text-success' : 'text-destructive')}>
-                          {ob.type === 'bullish' ? 'Compra' : 'Venda'}
+                          {ob.type === 'bullish' ? t('buy') : t('sell')}
                         </span>
                         <span className="text-[10px] font-bold text-white number-mono">{ob.price}</span>
                       </div>
                     ))
-                  ) : <p className="text-[10px] text-white/20 italic">Nenhum OB relevante no range atual.</p>}
+                  ) : <p className="text-[10px] text-white/20 italic">{t('no_relevant_ob')}</p>}
                 </div>
               </div>
 
@@ -626,18 +631,18 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   {asset.smartMoneyData?.fvgs?.length > 0 ? (
                     asset.smartMoneyData.fvgs.map((fvg: any, i: number) => (
                       <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
-                        <span className="text-[10px] font-black text-accent uppercase">{fvg.type === 'bullish' ? 'Alta' : 'Baixa'}</span>
+                        <span className="text-[10px] font-black text-accent uppercase">{fvg.type === 'bullish' ? t('bullish') : t('bearish')}</span>
                         <span className="text-[10px] font-bold text-white/70 number-mono">{fvg.gap}</span>
                       </div>
                     ))
-                  ) : <p className="text-[10px] text-white/20 italic">Sem gaps de liquidez (FVG).</p>}
+                  ) : <p className="text-[10px] text-white/20 italic">{t('no_liquidity_gaps')}</p>}
                 </div>
               </div>
 
               {/* Liquidez */}
               <div className="space-y-3">
                 <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Zap size={12} className="text-primary" /> Zonas de Liquidez
+                  <Zap size={12} className="text-primary" /> {t('liquidity_zones')}
                 </h4>
                 <div className="space-y-2">
                   {asset.smartMoneyData?.liquidityZones?.length > 0 ? (
@@ -647,7 +652,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                         <span className="text-[10px] font-bold text-white number-mono">{liq.price}</span>
                       </div>
                     ))
-                  ) : <p className="text-[10px] text-white/20 italic">Liquidez capturada/ausente.</p>}
+                  ) : <p className="text-[10px] text-white/20 italic">{t('liquidity_captured')}</p>}
                 </div>
               </div>
             </div>
@@ -659,15 +664,15 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       <div className="glass-card p-5">
         <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
           <Eye size={18} className="text-primary" />
-          Cenário do Mercado
+          {t('market_scenario')}
         </h3>
         <div className="grid grid-cols-2 gap-3">
           <div className="p-3 rounded-lg bg-secondary/30">
-            <p className="text-xs text-muted-foreground mb-1">Tendência Principal</p>
+            <p className="text-xs text-muted-foreground mb-1">{t('main_trend')}</p>
             <p className="text-sm font-semibold text-foreground">{asset.marketScenario.trend === "Alta" ? "📈" : asset.marketScenario.trend === "Baixa" ? "📉" : "↔️"} {asset.marketScenario.trend}</p>
           </div>
           <div className="p-3 rounded-lg bg-secondary/30">
-            <p className="text-xs text-muted-foreground mb-1">Situação Atual</p>
+            <p className="text-xs text-muted-foreground mb-1">{t('current_situation')}</p>
             <p className="text-sm font-semibold text-foreground">{asset.marketScenario.situation}</p>
           </div>
         </div>
@@ -678,15 +683,15 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       <div className="glass-card p-5">
         <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
           <Crosshair size={18} className="text-accent" />
-          Condições de Entrada
+          {t('entry_conditions')}
         </h3>
         <div className="space-y-3">
           <div className="p-3 rounded-lg bg-success/5 border border-success/20">
-            <p className="text-xs font-medium text-success mb-1">📍 Quando entrar:</p>
+            <p className="text-xs font-medium text-success mb-1">📍 {t('when_to_enter')}:</p>
             <p className="text-sm text-muted-foreground">{asset.entryConditions.whenToEnter}</p>
           </div>
           <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/20">
-            <p className="text-xs font-medium text-destructive mb-1">📍 Quando NÃO entrar:</p>
+            <p className="text-xs font-medium text-destructive mb-1">📍 {t('when_not_to_enter')}:</p>
             <p className="text-sm text-muted-foreground">{asset.entryConditions.whenNotToEnter}</p>
           </div>
         </div>
@@ -696,27 +701,27 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       <div className="glass-card p-5">
         <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
           <Target size={18} className="text-primary" />
-          Estratégia de Trade
+          {t('trade_strategy')}
         </h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
           <div className="p-3 rounded-lg bg-primary/10 text-center">
-            <p className="text-xs text-muted-foreground mb-1">Entrada</p>
+            <p className="text-xs text-muted-foreground mb-1">{t('entry')}</p>
             <p className="text-sm font-bold number-mono text-primary">{formatCurrency(asset.entryPrice!)}</p>
           </div>
           <div className="p-3 rounded-lg bg-success/10 text-center">
-            <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">Take Profit {tpSourceBadge}</p>
+            <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">{t('take_profit')} {tpSourceBadge}</p>
             <p className="text-sm font-bold number-mono text-success">{renderPrice(asset.tradeStrategy.takeProfit)}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5">{asset.tradeStrategy.takeProfitReason}</p>
           </div>
           <div className="p-3 rounded-lg bg-destructive/10 text-center">
-            <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">Stop Loss {tpSourceBadge}</p>
+            <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">{t('stop_loss')} {tpSourceBadge}</p>
             <p className="text-sm font-bold number-mono text-destructive">{renderPrice(asset.tradeStrategy.stopLoss)}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5">{asset.tradeStrategy.stopLossReason}</p>
           </div>
           <div className="p-3 rounded-lg bg-secondary/50 text-center">
-            <p className="text-xs text-muted-foreground mb-1">Risco/Retorno</p>
+            <p className="text-xs text-muted-foreground mb-1">{t('risk_reward')}</p>
             <p className="text-sm font-bold number-mono text-foreground">{asset.tradeStrategy.riskReward}</p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">Risco: {asset.tradeStrategy.riskLevel}</p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">{t('risk')}: {asset.tradeStrategy.riskLevel}</p>
           </div>
         </div>
         <p className="text-xs text-muted-foreground italic">{asset.tradeStrategy.entry}</p>
@@ -727,7 +732,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         <div className="glass-card p-5 border border-warning/30">
           <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
             <AlertTriangle size={18} className="text-warning" />
-            Detecção de Armadilhas
+            {t('trap_detection')}
           </h3>
           <div className="space-y-2">
             {asset.traps.map((trap, i) => (
@@ -750,13 +755,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <div className="flex items-center gap-3">
               <Compass size={22} className="text-accent" />
               <div>
-                <h3 className="font-black text-base uppercase tracking-widest text-white">Perfil Fundamentalista</h3>
+                <h3 className="font-black text-base uppercase tracking-widest text-white">{t('fundamental_profile')}</h3>
                 <p className="text-[10px] text-white/40 font-bold uppercase">{asset.fundamentals.setor[0] || 'Blockchain Asset'}</p>
               </div>
             </div>
             <div className="flex items-center gap-4">
               <div className="text-right">
-                <p className="text-[9px] font-bold text-white/40 uppercase tracking-tighter">Blockchain</p>
+                <p className="text-[9px] font-bold text-white/40 uppercase tracking-tighter">{t('blockchain')}</p>
                 <p className="text-xs font-black text-white uppercase">{asset.fundamentals.blockchain}</p>
               </div>
               <a href={asset.fundamentals.website} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors">
@@ -767,7 +772,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           
           <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-4">
-              <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">Sobre o Projeto</h4>
+              <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">{t('about_project')}</h4>
               <p className="text-sm text-white/70 leading-relaxed">
                 {asset.fundamentals.descricao}
               </p>
@@ -775,10 +780,10 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             
             <div className="space-y-6">
               <div className="space-y-3">
-                <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">Tokenomics</h4>
+                <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">{t('tokenomics')}</h4>
                 <div className="space-y-2">
                   <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                    <span className="text-xs text-white/40">Market Cap</span>
+                    <span className="text-xs text-white/40">{t('market_cap')}</span>
                     <span className="text-xs font-black text-white number-mono">
                       ${asset.fundamentals.tokenomics.marketCap ? (asset.fundamentals.tokenomics.marketCap > 1_000_000_000 
                         ? (asset.fundamentals.tokenomics.marketCap / 1_000_000_000).toFixed(2) + 'B' 
@@ -786,13 +791,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     </span>
                   </div>
                   <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                    <span className="text-xs text-white/40">Supply Circulante</span>
+                    <span className="text-xs text-white/40">{t('circulating_supply')}</span>
                     <span className="text-xs font-black text-white number-mono">
                       {asset.fundamentals.tokenomics.circulatingSupply ? (asset.fundamentals.tokenomics.circulatingSupply / 1_000_000).toFixed(1) + 'M' : 'N/A'}
                     </span>
                   </div>
                   <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                    <span className="text-xs text-white/40">Supply Máximo</span>
+                    <span className="text-xs text-white/40">{t('max_supply')}</span>
                     <span className="text-xs font-black text-white number-mono">
                       {asset.fundamentals.tokenomics.maxSupply ? (asset.fundamentals.tokenomics.maxSupply / 1_000_000).toFixed(1) + 'M' : '∞'}
                     </span>
@@ -803,10 +808,10 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="p-4 rounded-xl border border-primary/20 bg-primary/5">
                 <div className="flex items-center gap-2 mb-2">
                   <Activity size={14} className="text-primary" />
-                  <span className="text-[10px] font-black text-white uppercase">Sentimento IA Fundamental</span>
+                  <span className="text-[10px] font-black text-white uppercase">{t('ai_sentiment')}</span>
                 </div>
                 <p className="text-xs font-bold text-primary">{asset.fundamentals.marketSentiment.label} ({asset.fundamentals.marketSentiment.score} pts)</p>
-                <p className="text-[10px] text-white/40 mt-1">Baseado em OI, Funding e Performance Relativa.</p>
+                <p className="text-[10px] text-white/40 mt-1">{t('sentiment_basis')}</p>
               </div>
             </div>
           </div>
@@ -818,25 +823,25 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         <div className="glass-card p-5 border-2 border-success/40">
           <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
             <TrendingUp size={18} className="text-success" />
-            <span className="text-success">🚀 MOVIMENTO CONFIRMADO</span>
+            <span className="text-success">🚀 {t('confirmed_movement')}</span>
           </h3>
           <div className="grid grid-cols-3 gap-3 mb-3">
             <div className="p-3 rounded-lg bg-success/10 text-center">
-              <p className="text-xs text-muted-foreground mb-1">Força</p>
+              <p className="text-xs text-muted-foreground mb-1">{t('strength')}</p>
               <p className={`text-sm font-bold ${asset.confirmedMovement.forca === "FORTE" ? "text-success" : asset.confirmedMovement.forca === "MÉDIO" ? "text-warning" : "text-muted-foreground"}`}>
                 {asset.confirmedMovement.forca}
               </p>
-              <p className="text-xs text-muted-foreground mt-0.5">Score: {asset.confirmedMovement.score}/100</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{t('score')}: {asset.confirmedMovement.score}/100</p>
             </div>
             <div className="p-3 rounded-lg bg-success/10 text-center">
-              <p className="text-xs text-muted-foreground mb-1">Direção</p>
+              <p className="text-xs text-muted-foreground mb-1">{t('direction')}</p>
               <p className={`text-sm font-bold ${asset.confirmedMovement.direcao === "LONG" ? "text-success" : "text-destructive"}`}>
                 {asset.confirmedMovement.direcao === "LONG" ? "🟢" : "🔴"} {asset.confirmedMovement.direcao}
               </p>
             </div>
             <div className="p-3 rounded-lg bg-success/10 text-center">
-              <p className="text-xs text-muted-foreground mb-1">Status</p>
-              <p className="text-xs font-medium text-foreground">Em andamento</p>
+              <p className="text-xs text-muted-foreground mb-1">{t('status')}</p>
+              <p className="text-xs font-medium text-foreground">{t('in_progress')}</p>
             </div>
           </div>
           <p className="text-xs text-muted-foreground mb-2">{asset.confirmedMovement.status}</p>
@@ -856,25 +861,25 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         <div className="glass-card p-5 border-2 border-primary/40 glow-primary">
           <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
             <Zap size={18} className="text-primary" />
-            <span className="gradient-text-primary">⚡ PRÉ-MOVIMENTO DETECTADO</span>
+            <span className="gradient-text-primary">⚡ {t('pre_movement_detected')}</span>
           </h3>
           <div className="grid grid-cols-3 gap-3 mb-3">
             <div className="p-3 rounded-lg bg-primary/10 text-center">
-              <p className="text-xs text-muted-foreground mb-1">Probabilidade</p>
-              <p className={`text-sm font-bold ${asset.preMovimento.intensidade === "ALTA" ? "text-success" : asset.preMovimento.intensidade === "MÉDIA" ? "text-warning" : "text-muted-foreground"}`}>
+              <p className="text-xs text-muted-foreground mb-1">{t('probability')}</p>
+              <p className={`text-sm font-bold ${asset.preMovimento.intensidade === "ALTA" ? "text-success" : asset.preMovimento.intensidade === "MÉDIO" ? "text-warning" : "text-muted-foreground"}`}>
                 {asset.preMovimento.intensidade}
               </p>
-              <p className="text-xs text-muted-foreground mt-0.5">Score: {asset.preMovimento.score}/100</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{t('score')}: {asset.preMovimento.score}/100</p>
             </div>
             <div className="p-3 rounded-lg bg-primary/10 text-center">
-              <p className="text-xs text-muted-foreground mb-1">Direção Provável</p>
+              <p className="text-xs text-muted-foreground mb-1">{t('likely_direction')}</p>
               <p className={`text-sm font-bold ${asset.preMovimento.direcaoProvavel === "LONG" ? "text-success" : "text-destructive"}`}>
                 {asset.preMovimento.direcaoProvavel === "LONG" ? "🟢" : "🔴"} {asset.preMovimento.direcaoProvavel}
               </p>
             </div>
             <div className="p-3 rounded-lg bg-primary/10 text-center">
-              <p className="text-xs text-muted-foreground mb-1">Status</p>
-              <p className="text-xs font-medium text-foreground">Aguardando rompimento</p>
+              <p className="text-xs text-muted-foreground mb-1">{t('status')}</p>
+              <p className="text-xs font-medium text-foreground">{t('waiting_breakout')}</p>
             </div>
           </div>
           <p className="text-xs text-muted-foreground mb-2">{asset.preMovimento.status}</p>
@@ -887,7 +892,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             ))}
           </div>
           <div className="mt-3 p-2 rounded bg-warning/10 border border-warning/20">
-            <p className="text-[10px] text-warning">⚠️ Este módulo é complementar e NÃO substitui a análise principal. Não gera entrada automática.</p>
+            <p className="text-[10px] text-warning">⚠️ {t('warning_complementary')}</p>
           </div>
         </div>
       )}
@@ -897,7 +902,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         <div className="glass-card p-5">
           <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
             <MessageSquareText size={18} className="text-primary" />
-            Leitura do Gráfico
+            {t('chart_reading')}
           </h3>
           <p className="text-sm text-muted-foreground leading-relaxed">{asset.chartAnalysis}</p>
         </div>
@@ -907,7 +912,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       <div className="glass-card overflow-hidden p-0">
         <div className="flex items-center gap-2 px-5 py-3 border-b border-border/40">
           <BarChart3 size={18} className="text-primary" />
-          <h3 className="text-base font-semibold text-foreground">Gráfico Profissional</h3>
+          <h3 className="text-base font-semibold text-foreground">{t('professional_chart')}</h3>
           <span className="text-xs text-muted-foreground ml-1">· powered by lightweight-charts</span>
         </div>
         <TradingChart
@@ -922,7 +927,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       </div>
 
       {/* 7️⃣ SETUP IDENTIFICADO */}
-      <CollapsibleSection title="Setup Identificado" icon={<Zap size={18} className="text-accent" />} isOpen={expandedSections.has("setup")} onToggle={() => toggle("setup")}>
+      <CollapsibleSection title={t('setup_identified')} icon={<Zap size={18} className="text-accent" />} isOpen={expandedSections.has("setup")} onToggle={() => toggle("setup")}>
         <div className="p-4 rounded-lg bg-secondary/30">
           <div className="flex items-center justify-between mb-2">
             <span className="font-medium text-foreground">{asset.setup.name}</span>

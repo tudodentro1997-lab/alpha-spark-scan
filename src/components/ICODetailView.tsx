@@ -1,6 +1,7 @@
 import { ArrowLeft, ShieldAlert, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, ExternalLink, Activity, Lock, Files, Users, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ICOAnalysisResult } from "@/lib/ico-analyzer";
+import { useI18n } from "@/lib/i18n";
 
 interface ICODetailViewProps {
   ico: ICOAnalysisResult;
@@ -8,6 +9,8 @@ interface ICODetailViewProps {
 }
 
 export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
+  const { t } = useI18n();
+
   // Helpers
   const renderLink = (label: string, url: string | null, isRequired: boolean = true) => {
     if (!url) {
@@ -15,7 +18,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
         <div className="flex items-center justify-between p-3 bg-card/40 rounded-lg border border-border/50">
           <span className="text-sm font-medium text-foreground">{label}</span>
           <span className="flex items-center gap-1.5 text-xs font-bold text-destructive bg-destructive/10 px-2 py-1 rounded">
-            <XCircle size={14} /> AUSENTE {isRequired && "(OBRIGATÓRIO)"}
+            <XCircle size={14} /> {t("absent")} {isRequired && `(${t("mandatory")})`}
           </span>
         </div>
       );
@@ -29,7 +32,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
           rel="noopener noreferrer"
           className="flex items-center gap-1.5 text-xs font-bold text-success hover:underline"
         >
-          <CheckCircle2 size={14} /> VERIFICADO <ExternalLink size={12} className="ml-1 opacity-50" />
+          <CheckCircle2 size={14} /> {t("verified")} <ExternalLink size={12} className="ml-1 opacity-50" />
         </a>
       </div>
     );
@@ -75,13 +78,13 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
           
           {/* VEREDITO GIGANTE */}
           <div className={`glass-card p-8 border-2 bg-gradient-to-br ${getVerdictGradient(ico.verdict)} text-center`}>
-            <h3 className="text-sm font-bold uppercase tracking-widest opacity-80 mb-2">VEREDITO FINAL DA ANÁLISE</h3>
+            <h3 className="text-sm font-bold uppercase tracking-widest opacity-80 mb-2">{t("final_verdict_analysis")}</h3>
             <div className="text-4xl md:text-5xl font-black mb-4 drop-shadow-md tracking-tight">
-              {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "SCAM / DESCARTADO" : ico.verdict}
+              {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? t("scam_discarded") : ico.verdict}
             </div>
             <div className="flex items-center justify-center gap-6">
               <div className="text-center">
-                <span className="block text-xs uppercase font-bold opacity-70 mb-1">Score do Sistema</span>
+                <span className="block text-xs uppercase font-bold opacity-70 mb-1">{t("system_score")}</span>
                 <span className="text-3xl font-black number-mono">{ico.score.toFixed(1)}<span className="text-lg opacity-50">/10</span></span>
               </div>
             </div>
@@ -92,13 +95,13 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             <div className="glass-card p-6 border-l-4 border-l-destructive bg-destructive/5">
               <h3 className="text-lg font-bold text-destructive flex items-center gap-2 mb-4">
                 <AlertTriangle size={20} />
-                ALERTAS CRÍTICOS & RED FLAGS
+                {t("critical_alerts_redflags")}
               </h3>
               <ul className="space-y-3">
                 {ico.missingLinks.length > 0 && (
                   <li className="flex items-start gap-2 text-sm text-destructive font-medium">
                     <XCircle size={16} className="shrink-0 mt-0.5" />
-                    Falta de Transparência: {ico.missingLinks.join(", ")} ausentes. A grande maioria dos projetos sem links oficiais válidos são golpes (scams).
+                    {t("transparency_risk_desc", { count: ico.missingLinks.length.toString() })}
                   </li>
                 )}
                 {ico.risks.map((risk, i) => (
@@ -113,18 +116,18 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
 
           {/* DESCRIÇÃO E ANÁLISE PONDERADA */}
           <div className="glass-card p-6">
-            <h3 className="text-lg font-semibold text-foreground mb-4">Análise Completa</h3>
+            <h3 className="text-lg font-semibold text-foreground mb-4">{t("full_analysis")}</h3>
             <p className="text-muted-foreground text-sm leading-relaxed mb-6">
               {ico.description}
             </p>
             
             <div className="space-y-4">
-              <h4 className="text-sm font-bold uppercase tracking-wider text-foreground/50 border-b border-border/50 pb-2 mb-4">Métricas Ponderadas</h4>
+              <h4 className="text-sm font-bold uppercase tracking-wider text-foreground/50 border-b border-border/50 pb-2 mb-4">{t("weighted_metrics")}</h4>
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><Lock size={14}/> Segurança & Auditoria (Peso 3)</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><Lock size={14}/> {t("security_audit")} (Peso 3)</span>
                     <span className={ico.metrics.securityAndAudit >= 7 ? "text-success" : "text-warning"}>{ico.metrics.securityAndAudit}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
@@ -134,7 +137,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
 
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><Activity size={14}/> Fundamentos (Peso 2)</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><Activity size={14}/> {t("fundamentals")} (Peso 2)</span>
                     <span className="text-primary">{ico.metrics.fundamentals}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
@@ -154,7 +157,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
 
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><Users size={14}/> Equipe (Peso 2)</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><Users size={14}/> {t("team")} (Peso 2)</span>
                     <span className={ico.metrics.team >= 7 ? "text-primary" : "text-destructive"}>{ico.metrics.team}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
@@ -171,10 +174,10 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
           {/* LINKS OBRIGATÓRIOS */}
           <div className="glass-card p-6 border-t-4 border-t-primary">
             <h3 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-              <Files size={18} /> Links Obrigatórios
+              <Files size={18} /> {t("mandatory_links")}
             </h3>
             <div className="space-y-2">
-              {renderLink("Website Oficial", ico.links.website)}
+              {renderLink(t("website") || "Website Oficial", ico.links.website)}
               {renderLink("Whitepaper", ico.links.whitepaper)}
               {renderLink("Twitter (X)", ico.links.twitter)}
               {renderLink("Telegram", ico.links.telegram)}
@@ -183,8 +186,8 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             
             {ico.missingLinks.length > 0 && (
                <div className="mt-4 text-xs text-destructive bg-destructive/10 p-3 rounded leading-relaxed">
-                 <strong className="block mb-1">REGRA CRÍTICA:</strong>
-                 Projetos com links ausentes são 95% mais propensos a serem golpes. O sistema marcou como ALTO RISCO.
+                 <strong className="block mb-1">{t("critical_rule")}:</strong>
+                 {t("missing_links_risk_desc")}
                </div>
             )}
           </div>
@@ -192,16 +195,16 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
           {/* SEGURANÇA E CONTRATO */}
           <div className="glass-card p-6">
             <h3 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-              <ShieldCheck size={18} /> Auditoria & Contrato
+              <ShieldCheck size={18} /> {t("audit_contract")}
             </h3>
             
             <div className="space-y-4">
               <div>
-                <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Status de Auditoria</span>
+                <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">{t("audit_status")}</span>
                 {ico.security.audited ? (
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-sm text-success bg-success/10 px-3 py-2 rounded font-medium">
-                      <CheckCircle2 size={16} /> Verificado: {ico.security.auditorList.join(", ")}
+                      <CheckCircle2 size={16} /> {t("verified")}: {ico.security.auditorList.join(", ")}
                     </div>
                     
                     {/* Direct Audit Links */}
@@ -215,7 +218,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                       >
                         <span className="flex items-center gap-2">
                           <CheckCircle2 size={14} className="group-hover:scale-110 transition-transform" />
-                          VER LAUDO {auditor}
+                          {t("view_report")} {auditor}
                         </span>
                         <ExternalLink size={12} />
                       </a>
@@ -223,26 +226,26 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 px-3 py-2 rounded font-bold">
-                    <ShieldAlert size={16} /> NÃO AUDITADO (RED FLAG)
+                    <ShieldAlert size={16} /> {t("not_audited_redflag")}
                   </div>
                 )}
               </div>
 
               <div>
-                <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Risco de Rug Pull</span>
+                <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">{t("rugpull_risk")}</span>
                 <div className={`text-sm px-3 py-2 rounded font-bold flex items-center gap-2 ${
                   ico.security.rugPullRisk === "ALTO" ? "bg-destructive/20 text-destructive" :
                   ico.security.rugPullRisk === "MÉDIO" ? "bg-warning/20 text-warning" :
                   "bg-success/20 text-success"
                 }`}>
                   {ico.security.rugPullRisk === "ALTO" && <AlertTriangle size={16}/>}
-                  RISCO {ico.security.rugPullRisk}
+                  {t("risk_level").toUpperCase()} {ico.security.rugPullRisk}
                 </div>
               </div>
 
               {ico.security.anomaliesFound.length > 0 && (
                 <div>
-                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Anomalias no Contrato</span>
+                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">{t("contract_anomalies")}</span>
                   <ul className="text-xs text-warning bg-warning/10 p-3 rounded space-y-1 border border-warning/20">
                     {ico.security.anomaliesFound.map((anomaly, idx) => (
                       <li key={idx}>• {anomaly}</li>
@@ -257,8 +260,8 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
       {/* ISENÇÃO DE RESPONSABILIDADE */}
       <div className="mt-8 p-4 rounded-lg bg-secondary/20 border border-border/40 text-center">
         <p className="text-[10px] text-muted-foreground max-w-3xl mx-auto leading-relaxed">
-          <strong className="block mb-1 text-foreground/70">Aviso de Isenção de Responsabilidade (Disclaimer):</strong>
-          As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e checagens manuais e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra/venda. O mercado de criptomoedas, em especial ICOs e pré-vendas, é extremamente volátil e apresenta riscos altíssimos de perda total de capital e golpes (scams). Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Alpha Spark Scan não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.
+          <strong className="block mb-1 text-foreground/70">{t("disclaimer_title")}:</strong>
+          {t("disclaimer_text")}
         </p>
       </div>
     </div>

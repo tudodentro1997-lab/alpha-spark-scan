@@ -8,6 +8,7 @@ import {
   Zap, Chrome, Facebook, ArrowRight, Shield,
   Star, Crown, X, TrendingUp, Lock, Sparkles, Settings,
 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 // ─── Design Tokens ────────────────────────────────────────────────────────────
 const BG     = "#080c14";
@@ -146,6 +147,7 @@ function EyeBtn({ show, toggle }: { show: boolean; toggle: () => void }) {
 }
 
 function SubmitBtn({ isLoading, children }: { isLoading: boolean; children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
     <button type="submit" disabled={isLoading} style={{
       width: "100%", padding: "13px", borderRadius: "10px",
@@ -157,16 +159,17 @@ function SubmitBtn({ isLoading, children }: { isLoading: boolean; children: Reac
       fontFamily: "'Inter', sans-serif",
       transition: "opacity 0.2s",
     }}>
-      {isLoading ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Aguarde...</> : children}
+      {isLoading ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> {t("wait_please")}</> : children}
     </button>
   );
 }
 
 function Divider() {
+  const { t } = useI18n();
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "18px 0" }}>
       <div style={{ flex: 1, height: "1px", background: BORDER }} />
-      <span style={{ fontSize: "11px", color: MUTED, letterSpacing: "0.5px" }}>OU</span>
+      <span style={{ fontSize: "11px", color: MUTED, letterSpacing: "0.5px" }}>{t("or")}</span>
       <div style={{ flex: 1, height: "1px", background: BORDER }} />
     </div>
   );
@@ -175,15 +178,16 @@ function Divider() {
 // ─── Setup Required Banner ───────────────────────────────────────────────────
 
 function SetupBanner({ provider }: { provider: string }) {
+  const { t } = useI18n();
   return (
     <div style={{ padding: "10px 14px", background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.2)", borderRadius: "8px", marginBottom: "12px", display: "flex", gap: "8px", alignItems: "flex-start" }}>
       <Settings size={13} color={GOLD} style={{ flexShrink: 0, marginTop: "2px" }} />
       <div>
-        <p style={{ margin: "0 0 2px", fontSize: "11px", fontWeight: 700, color: GOLD }}>{provider} não configurado</p>
+        <p style={{ margin: "0 0 2px", fontSize: "11px", fontWeight: 700, color: GOLD }}>{t("not_configured", { provider })}</p>
         <p style={{ margin: 0, fontSize: "10px", color: MUTED }}>
-          Adicione o Client ID no arquivo <code style={{ color: GOLD }}>.env.local</code> para ativar.{" "}
+          {t("configure_social_desc")}{" "}
           <a href={provider === "Google" ? "https://console.cloud.google.com/" : "https://developers.facebook.com/"} target="_blank" rel="noopener noreferrer" style={{ color: BLUE }}>
-            Obter ID →
+            {t("get_id")}
           </a>
         </p>
       </div>
@@ -221,7 +225,7 @@ function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: PublicUser) 
       });
       window.google.accounts.id.prompt();
     } catch {
-      onError("Erro ao carregar Google Sign-In. Verifique sua conexão.");
+      onError(t("google_error"));
     } finally {
       setLoading(false);
     }
@@ -351,8 +355,8 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   if (done) return (
     <div style={{ textAlign: "center", padding: "30px 0" }}>
       <CheckCircle2 size={52} color={SUCCESS} style={{ marginBottom: "14px" }} />
-      <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "18px", fontWeight: 700 }}>Bem-vindo de volta!</h3>
-      <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Carregando seu painel...</p>
+      <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "18px", fontWeight: 700 }}>{t("welcome_back")}</h3>
+      <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>{t("loading_dashboard")}</p>
     </div>
   );
 
@@ -362,7 +366,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
       <Divider />
       <form onSubmit={handleSubmit} noValidate>
         <InputField label="Email" type="email" value={email} onChange={setEmail} error={errors.email} placeholder="seu@email.com" autoComplete="email" />
-        <InputField label="Senha" type={showPw ? "text" : "password"} value={password} onChange={setPassword} error={errors.password} placeholder="Sua senha" autoComplete="current-password" rightAdorn={<EyeBtn show={showPw} toggle={() => setShowPw(v => !v)} />} />
+        <InputField label="Senha" type={showPw ? "text" : "password"} value={password} onChange={setPassword} error={errors.password} placeholder={t("password")} autoComplete="current-password" rightAdorn={<EyeBtn show={showPw} toggle={() => setShowPw(v => !v)} />} />
 
         {globalError && (
           <div style={{ padding: "10px 14px", background: `${ERROR}12`, border: `1px solid ${ERROR}35`, borderRadius: "8px", marginBottom: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
@@ -370,12 +374,12 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
             <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
           </div>
         )}
-        <SubmitBtn isLoading={isLoading}><span>Entrar</span> <ArrowRight size={15} /></SubmitBtn>
+        <SubmitBtn isLoading={isLoading}><span>{t("do_login")}</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
       <p style={{ textAlign: "center", marginTop: "16px", fontSize: "12px", color: MUTED }}>
-        Não tem conta?{" "}
+        {t("no_account")}{" "}
         <button type="button" onClick={onSwitch} style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, fontWeight: 600, fontSize: "12px" }}>
-          Criar conta grátis
+          {t("create_free_account")}
         </button>
       </p>
     </>
@@ -430,8 +434,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   if (done) return (
     <div style={{ textAlign: "center", padding: "30px 0" }}>
       <CheckCircle2 size={52} color={SUCCESS} style={{ marginBottom: "14px" }} />
-      <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "18px", fontWeight: 700 }}>Conta criada! 🎉</h3>
-      <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Bem-vindo ao Alpha Spark, {nome}!</p>
+      <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "18px", fontWeight: 700 }}>{t("account_created")}</h3>
+      <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>{t("welcome_to_alpha")}, {nome}!</p>
     </div>
   );
 
@@ -442,8 +446,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
       <form onSubmit={handleSubmit} noValidate>
         <InputField label="Nome" value={nome} onChange={setNome} error={errors.nome} placeholder="Seu nome" autoComplete="name" />
         <InputField label="Email" type="email" value={email} onChange={setEmail} error={errors.email} placeholder="seu@email.com" autoComplete="email" />
-        <InputField label="Senha" type={showPw ? "text" : "password"} value={password} onChange={setPassword} error={errors.password} placeholder="Mínimo 6 caracteres" autoComplete="new-password" rightAdorn={<EyeBtn show={showPw} toggle={() => setShowPw(v => !v)} />} />
-        <InputField label="Confirmar Senha" type={showCf ? "text" : "password"} value={confirm} onChange={setConfirm} error={errors.confirm} placeholder="Repita sua senha" autoComplete="new-password" rightAdorn={<EyeBtn show={showCf} toggle={() => setShowCf(v => !v)} />} />
+        <InputField label="Senha" type={showPw ? "text" : "password"} value={password} onChange={setPassword} error={errors.password} placeholder={t("min_6_chars")} autoComplete="new-password" rightAdorn={<EyeBtn show={showPw} toggle={() => setShowPw(v => !v)} />} />
+        <InputField label="Confirmar Senha" type={showCf ? "text" : "password"} value={confirm} onChange={setConfirm} error={errors.confirm} placeholder={t("repeat_password")} autoComplete="new-password" rightAdorn={<EyeBtn show={showCf} toggle={() => setShowCf(v => !v)} />} />
 
         {globalError && (
           <div style={{ padding: "10px 14px", background: `${ERROR}12`, border: `1px solid ${ERROR}35`, borderRadius: "8px", marginBottom: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
@@ -451,12 +455,12 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
             <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
           </div>
         )}
-        <SubmitBtn isLoading={isLoading}><span>Criar conta grátis</span> <ArrowRight size={15} /></SubmitBtn>
+        <SubmitBtn isLoading={isLoading}><span>{t("create_free_account")}</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
       <p style={{ textAlign: "center", marginTop: "16px", fontSize: "12px", color: MUTED }}>
-        Já tem conta?{" "}
+        {t("already_have_account")}{" "}
         <button type="button" onClick={onSwitch} style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, fontWeight: 600, fontSize: "12px" }}>
-          Fazer login
+          {t("do_login")}
         </button>
       </p>
     </>
@@ -472,6 +476,7 @@ interface AuthModalProps {
 
 export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
   const [mode, setMode] = useState<"login" | "register">(defaultMode);
+  const { t } = useI18n();
 
   return (
     <div style={{
@@ -490,18 +495,16 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
           <span style={{ fontSize: "20px", fontWeight: 800, color: TEXT }}>Alpha Spark Scan</span>
         </div>
         <h2 style={{ margin: "0 0 16px", fontSize: "36px", fontWeight: 800, color: TEXT, lineHeight: 1.2 }}>
-          Análise técnica<br />
-          <GradientText>profissional</GradientText><br />
-          de criptomoedas
+          {t("auth_panel_title")}
         </h2>
         <p style={{ margin: "0 0 48px", fontSize: "16px", color: MUTED, lineHeight: 1.7 }}>
-          Cérebro IA, indicadores avançados, análise fundamental e muito mais.
+          {t("auth_panel_desc")}
         </p>
         {[
-          { icon: <TrendingUp size={16} />, text: "Sinais técnicos em tempo real" },
-          { icon: <Shield size={16} />, text: "Score de risco fundamental" },
-          { icon: <Sparkles size={16} />, text: "Cérebro IA com análise de imagem" },
-          { icon: <Lock size={16} />, text: "Seguro e privado — dados locais" },
+          { icon: <TrendingUp size={16} />, text: t("feature_realtime_signals") },
+          { icon: <Shield size={16} />, text: t("feature_fundamental_score") },
+          { icon: <Sparkles size={16} />, text: t("feature_ai_brain") },
+          { icon: <Lock size={16} />, text: t("feature_safe_private") },
         ].map((f) => (
           <div key={f.text} style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "14px" }}>
             <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(59,130,246,0.12)", border: "1px solid rgba(59,130,246,0.2)", display: "flex", alignItems: "center", justifyContent: "center", color: BLUE, flexShrink: 0 }}>{f.icon}</div>
@@ -531,16 +534,16 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
                 cursor: "pointer", transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
                 boxShadow: mode === tab ? "0 2px 8px rgba(0,0,0,0.3)" : "none",
               }}>
-                {tab === "login" ? "Entrar" : "Criar conta"}
+                {tab === "login" ? t("do_login") : t("create_account")}
               </button>
             ))}
           </div>
 
           <h3 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 700, color: TEXT }}>
-            {mode === "login" ? "Bem-vindo de volta" : "Comece agora"}
+            {mode === "login" ? t("welcome_back") : t("start_now")}
           </h3>
           <p style={{ margin: "0 0 18px", fontSize: "13px", color: MUTED }}>
-            {mode === "login" ? "Acesse sua conta" : "Crie sua conta gratuita"}
+            {mode === "login" ? t("access_your_account") : t("create_free_account")}
           </p>
 
           {mode === "login"
@@ -593,6 +596,7 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
   const [simulating, setSimulating] = useState(false);
   const [done, setDone] = useState(false);
   const { user, setUser } = useAuth();
+  const { t } = useI18n();
 
   const handleUpgrade = () => {
     setSimulating(true);
@@ -607,27 +611,27 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", padding: "16px", fontFamily: "'Inter', sans-serif" }}>
+    <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyCenter: "center", background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", padding: "16px", fontFamily: "'Inter', sans-serif" }}>
       <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "20px", padding: "36px 32px", maxWidth: "420px", width: "100%", position: "relative" }}>
         <button onClick={onClose} style={{ position: "absolute", top: "16px", right: "16px", background: "none", border: "none", cursor: "pointer", color: MUTED }}><X size={18} /></button>
         {done ? (
           <div style={{ textAlign: "center", padding: "20px 0" }}>
             <Crown size={52} color={GOLD} style={{ marginBottom: "14px" }} />
-            <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Upgrade realizado! 🎉</h3>
-            <p style={{ margin: "0 0 20px", color: MUTED }}>Bem-vindo ao plano Premium.</p>
-            <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700 }}>Continuar →</button>
+            <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade_done")}</h3>
+            <p style={{ margin: "0 0 20px", color: MUTED }}>{t("welcome_premium")}</p>
+            <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700 }}>{t("continue")}</button>
           </div>
         ) : (
           <>
             <div style={{ textAlign: "center", marginBottom: "24px" }}>
               <Crown size={40} color={GOLD} style={{ marginBottom: "12px" }} />
-              <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Upgrade para Premium</h3>
-              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Análises ilimitadas e recursos avançados</p>
+              <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade")} Premium</h3>
+              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>{t("upgrade_desc")}</p>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
               {[
-                { plan: "Free", color: MUTED, features: ["10 análises/dia", "Mercado Ativo", "Notícias"] },
-                { plan: "Premium", color: GOLD, features: ["Ilimitado", "Análise Fundamental", "ICO Scanner"] },
+                { plan: "Free", color: MUTED, features: [t("limit_10_daily"), t("active_market"), t("news")] },
+                { plan: "Premium", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), t("ico_scanner")] },
               ].map((p) => (
                 <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "10px" }}>
                   <p style={{ margin: "0 0 8px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
@@ -636,10 +640,10 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <div style={{ padding: "10px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "16px", textAlign: "center" }}>
-              <span style={{ fontSize: "10px", color: GOLD }}>⚠ Modo demo — integração com Stripe/Pix em breve</span>
+              <span style={{ fontSize: "10px", color: GOLD }}>{t("demo_mode_notice")}</span>
             </div>
             <button onClick={handleUpgrade} disabled={simulating} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: simulating ? "#1e2d47" : `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: simulating ? "not-allowed" : "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", fontFamily: "'Inter', sans-serif" }}>
-              {simulating ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Processando...</> : <><Crown size={16} /> Fazer Upgrade (Demo)</>}
+              {simulating ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> {t("processing")}</> : <><Crown size={16} /> {t("do_upgrade_demo")}</>}
             </button>
           </>
         )}
@@ -653,6 +657,7 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
 
 export function LoginWall({ feature }: { feature: string }) {
   const [mode, setMode] = useState<"login" | "register">("login");
+  const { t } = useI18n();
   return (
     <div style={{ padding: "40px 16px", fontFamily: "'Inter', sans-serif" }}>
       <div style={{ maxWidth: "420px", margin: "0 auto" }}>
@@ -660,16 +665,16 @@ export function LoginWall({ feature }: { feature: string }) {
           <div style={{ width: "52px", height: "52px", borderRadius: "14px", background: "linear-gradient(135deg, #3b82f6, #8b5cf6)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px", boxShadow: "0 8px 24px rgba(59,130,246,0.3)" }}>
             <Lock size={22} color="white" />
           </div>
-          <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>Acesso restrito</h3>
+          <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>{t("restricted_access")}</h3>
           <p style={{ margin: 0, fontSize: "13px", color: MUTED, lineHeight: 1.6 }}>
-            <strong style={{ color: BLUE }}>{feature}</strong> requer login.
+            <strong style={{ color: BLUE }}>{feature}</strong> {t("requires_login")}
           </p>
         </div>
         <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "16px", padding: "24px" }}>
           <div style={{ display: "flex", background: "rgba(255,255,255,0.04)", borderRadius: "10px", padding: "4px", marginBottom: "18px" }}>
             {(["login", "register"] as const).map((tab) => (
               <button key={tab} type="button" onClick={() => setMode(tab)} style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "none", background: mode === tab ? "rgba(59,130,246,0.2)" : "transparent", color: mode === tab ? TEXT : MUTED, fontSize: "12px", fontWeight: 600, cursor: "pointer", fontFamily: "'Inter', sans-serif" }}>
-                {tab === "login" ? "Entrar" : "Criar conta"}
+                {tab === "login" ? t("do_login") : t("create_account")}
               </button>
             ))}
           </div>

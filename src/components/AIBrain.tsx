@@ -10,7 +10,7 @@ import { Brain, TrendingUp, TrendingDown, RefreshCw,
 import { simulateAIResponse } from "@/lib/ai-mock";
 import { analyzeImageLocally, analyzeImageByText, analysisResultToImageReading, extractRichImageData } from "@/lib/image-analyzer";
 import { PaperTradingPanel } from "./PaperTradingPanel";
-
+import { useI18n } from "@/lib/i18n";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface AIBrainProps {
@@ -184,6 +184,7 @@ function getChipColor(type: string, value: string): string {
 export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
   ({ asset: assetProp }, ref) => {
   const asset = assetProp ?? DEFAULT_ASSET;
+  const { t } = useI18n();
   const isDefaultMode = !assetProp; // true quando nenhuma moeda foi pesquisada
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>(isDefaultMode ? "oracle" : "analise");
@@ -443,12 +444,12 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
           </div>
           <div>
             <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#e6edf3" }}>
-              Cérebro IA
+              {t("ai_brain")}
             </h3>
             <p style={{ margin: 0, fontSize: "11px", color: "#6e7681" }}>
               {isDefaultMode
-                ? "Modo Imagem · Envie um print para analisar"
-                : `Análise multi-camada · ${asset.symbol}`}
+                ? t("oracle_tab")
+                : `${t("analysis")} multi-camada · ${asset.symbol}`}
             </p>
           </div>
           <div style={{ marginLeft: "auto", display: "flex", gap: "8px", alignItems: "center" }}>
@@ -456,9 +457,9 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
               onClick={runAnalysis}
               disabled={isAnalyzing}
               style={{ background: "transparent", border: "1px solid #21262d", borderRadius: "6px", padding: "5px 8px", cursor: "pointer", color: "#8b949e", display: "flex", alignItems: "center", gap: "4px", fontSize: "11px" }}
-              title="Atualizar análise"
+              title={t("refresh_analysis")}
             >
-              <RefreshCw size={13} style={{ animation: isAnalyzing ? "spin 0.8s linear infinite" : "none" }} /> Atualizar
+              <RefreshCw size={13} style={{ animation: isAnalyzing ? "spin 0.8s linear infinite" : "none" }} /> {t("refresh")}
             </button>
             <button onClick={() => setIsOpen(false)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "#6e7681", padding: "4px" }}>
               <X size={18} />
@@ -481,9 +482,9 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
             .tabs-wrapper::-webkit-scrollbar { display: none; }
           `}</style>
           {([
-            { id: "analise", label: "🧠 Análise", icon: null },
-            { id: "simulador", label: "💰 Simulador", icon: null },
-            { id: "oracle", label: "💬 Oracle", icon: null },
+            { id: "analise", label: `🧠 ${t("analysis_tab")}`, icon: null },
+            { id: "simulador", label: `💰 ${t("simulator_tab")}`, icon: null },
+            { id: "oracle", label: `💬 ${t("oracle_tab")}`, icon: null },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -517,7 +518,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
               {isAnalyzing ? (
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "40px 0", gap: "12px" }}>
                   <div style={{ width: "36px", height: "36px", border: "3px solid #1f6feb", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-                  <span style={{ color: "#8b949e", fontSize: "13px" }}>Computando análise institucional...</span>
+                  <span style={{ color: "#8b949e", fontSize: "13px" }}>{t("computing_analysis")}</span>
                 </div>
               ) : brainOutput ? (
                 <>
@@ -529,12 +530,12 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                   }}>
                     <div style={{ color: decisaoColor }}>{getDecisaoIcon(brainOutput.decisao)}</div>
                     <div>
-                      <p style={{ margin: 0, fontSize: "10px", color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>Decisão Final</p>
+                      <p style={{ margin: 0, fontSize: "10px", color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>{t("final_decision")}</p>
                       <p style={{ margin: 0, fontSize: "20px", fontWeight: 800, color: decisaoColor }}>{brainOutput.decisao}</p>
                     </div>
                     <div style={{ marginLeft: "auto", textAlign: "right" }}>
                       <p style={{ margin: 0, fontSize: "22px", fontWeight: 800, color: decisaoColor }}>{brainOutput.score.total.toFixed(1)}</p>
-                      <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>de 10.0</p>
+                      <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>{t("of_10")}</p>
                     </div>
                   </div>
 
@@ -542,17 +543,17 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                   <div style={{ display: "flex", gap: "8px" }}>
                      <div style={{ flex: 1, padding: "8px", borderRadius: "8px", background: "#26a69a10", border: "1px solid #26a69a20", display: "flex", alignItems: "center", gap: "6px" }}>
                         <CheckCircle2 size={12} color="#26a69a" />
-                        <span style={{ fontSize: "10px", fontWeight: 700, color: "#26a69a" }}>{brainOutput.confluencias.length} CONFLUÊNCIAS</span>
+                        <span style={{ fontSize: "10px", fontWeight: 700, color: "#26a69a" }}>{brainOutput.confluencias.length} {t("confluences")}</span>
                      </div>
                      <div style={{ flex: 1, padding: "8px", borderRadius: "8px", background: "#f7c94810", border: "1px solid #f7c94820", display: "flex", alignItems: "center", gap: "6px" }}>
                         <AlertTriangle size={12} color="#f7c948" />
-                        <span style={{ fontSize: "10px", fontWeight: 700, color: "#f7c948" }}>{brainOutput.alertas.length} ALERTAS</span>
+                        <span style={{ fontSize: "10px", fontWeight: 700, color: "#f7c948" }}>{brainOutput.alertas.length} {t("alerts")}</span>
                      </div>
                   </div>
 
                   {/* Score Bars */}
                   <div style={{ background: "#161b22", borderRadius: "8px", padding: "14px", border: `1px solid ${BORDER}` }}>
-                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>Score por Categoria</p>
+                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>{t("score_by_category")}</p>
                     <ScoreBar label="Técnica (RSI, MACD, EMAs, Estrutura)" value={brainOutput.score.tecnica} max={4} color="#4a90e2" />
                     <ScoreBar label="Volume (OBV + Vol. 24h)" value={brainOutput.score.volume} max={2} color="#26a69a" />
                     <ScoreBar label="Sentimento / Notícias" value={brainOutput.score.sentimento} max={2} color="#f7c948" />
@@ -561,39 +562,39 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
 
                   {/* Insights / Backtest Section */}
                   <div style={{ background: "#161b22", borderRadius: "8px", padding: "14px", border: `1px solid ${BORDER}` }}>
-                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>📊 Performance Estratégica</p>
+                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>📊 {t("strategic_performance")}</p>
                     {asset.backtestStats ? (
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px" }}>
                         <div>
                           <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: "#26a69a" }}>{asset.backtestStats.winRate}%</p>
-                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Win Rate Geral</p>
+                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>{t("win_rate")}</p>
                         </div>
                         <div style={{ textAlign: "right" }}>
                           <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: "#4a90e2" }}>{asset.backtestStats.alphaEliteWinRate}%</p>
-                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Win Rate Elite</p>
+                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>{t("elite_win_rate")}</p>
                         </div>
                       </div>
                     ) : (
-                      <p style={{ fontSize: "11px", color: "#6e7681" }}>Estatísticas não disponíveis para este par.</p>
+                      <p style={{ fontSize: "11px", color: "#6e7681" }}>{t("no_stats_available")}</p>
                     )}
                   </div>
 
                    {/* Justificativa */}
                   <div style={{ padding: "12px", background: "#1f6feb08", borderRadius: "8px", border: `1px solid #1f6feb20`, borderLeft: "3px solid #1f6feb" }}>
-                    <p style={{ margin: "0 0 6px", fontSize: "10px", fontWeight: 700, color: "#4a90e2", textTransform: "uppercase" }}>Veredito do Cérebro</p>
+                    <p style={{ margin: "0 0 6px", fontSize: "10px", fontWeight: 700, color: "#4a90e2", textTransform: "uppercase" }}>{t("brain_verdict")}</p>
                     <p style={{ margin: 0, fontSize: "12px", color: "#8b949e", lineHeight: 1.6 }}>{brainOutput.justificativa}</p>
                   </div>
 
                   {/* Liquidação em Tempo Real (Resumo) */}
                   <div style={{ background: "#161b22", borderRadius: "8px", padding: "14px", border: `1px solid ${BORDER}`, borderLeft: "3px solid #ef5350" }}>
-                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#ef5350", textTransform: "uppercase", letterSpacing: "1px" }}>🔥 Mapa de Liquidação (Real-Time)</p>
+                    <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#ef5350", textTransform: "uppercase", letterSpacing: "1px" }}>🔥 {t("liquidation_map_rt")}</p>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                        <div>
-                          <p style={{ margin: 0, fontSize: "16px", fontBold: 800, color: "#e6edf3" }}>Clusters Detectados</p>
-                          <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>Monitorando ordens forçadas...</p>
+                          <p style={{ margin: 0, fontSize: "16px", fontBold: 800, color: "#e6edf3" }}>{t("clusters_detected")}</p>
+                          <p style={{ margin: 0, fontSize: "10px", color: "#6e7681" }}>{t("monitoring_forced_orders")}</p>
                        </div>
                        <div style={{ textAlign: "right" }}>
-                          <p style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#ef5350" }}>Alt. Volatilidade</p>
+                          <p style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#ef5350" }}>{t("high_volatility")}</p>
                           <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Binance Futures</p>
                        </div>
                     </div>
@@ -604,7 +605,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
 
                   {/* Notícias Integradas */}
                   <div>
-                    <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase" }}>📰 Notícias Relevantes</p>
+                    <p style={{ margin: "0 0 10px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase" }}>📰 {t("relevant_news")}</p>
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                       {news.slice(0, 3).map((item) => (
                         <a key={item.id} href={item.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
@@ -620,7 +621,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
               ) : (
                 <div style={{ textAlign: "center", padding: "40px 0", color: "#6e7681" }}>
                   <AlertTriangle size={32} style={{ marginBottom: "12px", opacity: 0.4 }} />
-                  <p style={{ fontSize: "13px" }}>Nenhuma análise disponível. Tente atualizar.</p>
+                  <p style={{ fontSize: "13px" }}>{t("no_analysis_available")}</p>
                 </div>
               )}
             </div>
@@ -647,21 +648,21 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                     onClick={() => fileInputRef.current?.click()}
                     style={{ width: "100%", padding: "10px", borderRadius: "8px", background: "#1f6feb10", border: "1px dashed #1f6feb40", color: "#4a90e2", fontSize: "11px", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}
                   >
-                    <Upload size={14} /> Analisar Print do Gráfico
+                    <Upload size={14} /> {t("analyze_chart_print")}
                   </button>
                 ) : (
                   <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                     <img src={imagePreview} style={{ width: "40px", height: "40px", borderRadius: "6px", objectFit: "cover" }} />
                     <div style={{ flex: 1 }}>
-                      <p style={{ margin: 0, fontSize: "11px", color: "#c9d1d9", fontWeight: 700 }}>Imagem carregada</p>
-                      <button onClick={() => setImagePreview(null)} style={{ background: "transparent", border: "none", color: "#ef5350", fontSize: "10px", padding: 0, cursor: "pointer" }}>Remover</button>
+                      <p style={{ margin: 0, fontSize: "11px", color: "#c9d1d9", fontWeight: 700 }}>{t("image_loaded")}</p>
+                      <button onClick={() => setImagePreview(null)} style={{ background: "transparent", border: "none", color: "#ef5350", fontSize: "10px", padding: 0, cursor: "pointer" }}>{t("remove")}</button>
                     </div>
                     <button 
                       onClick={analyzeImage}
                       disabled={isProcessingImage}
                       style={{ padding: "6px 12px", borderRadius: "6px", background: "#1f6feb", border: "none", color: "#fff", fontSize: "11px", fontWeight: 700 }}
                     >
-                      {isProcessingImage ? "..." : "Analisar"}
+                      {isProcessingImage ? "..." : t("analyze")}
                     </button>
                   </div>
                 )}
@@ -708,7 +709,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                   <input
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Pergunte ou envie um print..."
+                    placeholder={t("ask_or_send_print")}
                     style={{ flex: 1, background: "#0d1117", border: `1px solid ${BORDER}`, borderRadius: "8px", padding: "10px 14px", color: "#c9d1d9", fontSize: "12px", outline: "none" }}
                   />
                   <button type="submit" disabled={!chatInput.trim() || isTyping} style={{ width: "38px", height: "38px", borderRadius: "8px", background: "#1f6feb", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>

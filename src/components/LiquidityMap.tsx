@@ -42,13 +42,14 @@ function LiquidityBar({ longPct, shortPct }: { longPct: number; shortPct: number
 }
 
 function ScoreBreakdown({ breakdown }: { breakdown: FullMarketAnalysis["tradeScore"]["breakdown"] }) {
+  const { t } = useI18n();
   const items = [
-    { label: "Tendência", value: breakdown.trend, max: 20, icon: TrendingUp },
-    { label: "RSI", value: breakdown.rsi, max: 15, icon: BarChart3 },
-    { label: "Volume", value: breakdown.volume, max: 15, icon: BarChart3 },
-    { label: "Liquidez", value: breakdown.liquidity, max: 20, icon: Droplets },
-    { label: "Funding", value: breakdown.fundingRate, max: 15, icon: Zap },
-    { label: "Sweep", value: breakdown.sweep, max: 15, icon: AlertTriangle },
+    { label: t("trend"), value: breakdown.trend, max: 20, icon: TrendingUp },
+    { label: t("rsi"), value: breakdown.rsi, max: 15, icon: BarChart3 },
+    { label: t("volume"), value: breakdown.volume, max: 15, icon: BarChart3 },
+    { label: t("liquidity"), value: breakdown.liquidity, max: 20, icon: Droplets },
+    { label: t("funding"), value: breakdown.fundingRate, max: 15, icon: Zap },
+    { label: t("sweep"), value: breakdown.sweep, max: 15, icon: AlertTriangle },
   ];
 
   return (
@@ -97,11 +98,11 @@ export function LiquidityMap() {
       setAnalysis(result);
     } catch (err) {
       console.error("Analysis error:", err);
-      toast.error("Erro ao analisar mercado");
+      toast.error(t("no_analysis_available"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     analyze(symbol);
@@ -146,7 +147,7 @@ export function LiquidityMap() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Target size={15} className="text-primary" />
-                <h3 className="text-sm font-semibold text-foreground">Trade Score</h3>
+                <h3 className="text-sm font-semibold text-foreground">{t("trade_score")}</h3>
               </div>
               <ScoreBadge score={analysis.tradeScore.total} label={analysis.tradeScore.label} />
             </div>
@@ -157,7 +158,7 @@ export function LiquidityMap() {
           <div className="glass-card p-4 space-y-3">
             <div className="flex items-center gap-2">
               <Droplets size={15} className="text-accent" />
-              <h3 className="text-sm font-semibold text-foreground">{t("liquidity_map") || "Mapa de Liquidez"}</h3>
+              <h3 className="text-sm font-semibold text-foreground">{t("liquidity_map")}</h3>
             </div>
             <LiquidityBar longPct={analysis.liquidity.longRatio} shortPct={analysis.liquidity.shortRatio} />
             <p className="text-[11px] text-muted-foreground leading-relaxed">{analysis.liquidity.interpretation}</p>
@@ -166,7 +167,7 @@ export function LiquidityMap() {
             <div className="grid grid-cols-3 gap-2">
               {analysis.fundingRate !== null && (
                 <div className="bg-secondary/30 rounded-lg p-2 text-center">
-                  <span className="text-[9px] text-muted-foreground block">Funding</span>
+                  <span className="text-[9px] text-muted-foreground block">{t("funding")}</span>
                   <span className={`text-xs font-bold ${analysis.fundingRate > 0 ? "text-success" : "text-destructive"}`}>
                     {analysis.fundingRate.toFixed(4)}%
                   </span>
@@ -195,10 +196,10 @@ export function LiquidityMap() {
           <div className="glass-card p-4 space-y-2">
             <div className="flex items-center gap-2">
               <Zap size={15} className={analysis.sweep.detected ? "text-warning" : "text-muted-foreground"} />
-              <h3 className="text-sm font-semibold text-foreground">Sweep Detection</h3>
+              <h3 className="text-sm font-semibold text-foreground">{t("sweep_detection")}</h3>
               {analysis.sweep.detected && (
                 <span className="text-[9px] px-2 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/30 font-bold">
-                  DETECTADO
+                  {t("detected")}
                 </span>
               )}
             </div>
@@ -219,19 +220,19 @@ export function LiquidityMap() {
           <div className="glass-card p-4 space-y-3 border-l-2 border-primary">
             <div className="flex items-center gap-2">
               <ActionIcon type={analysis.interpretation.actionType} />
-              <h3 className="text-sm font-semibold text-foreground">Interpretação</h3>
+              <h3 className="text-sm font-semibold text-foreground">{t("interpretation")}</h3>
             </div>
             <div className="space-y-2 text-[11px] leading-relaxed">
               <div>
-                <span className="text-muted-foreground">📊 Cenário: </span>
+                <span className="text-muted-foreground">{t("scenario_label")}</span>
                 <span className="text-foreground">{analysis.interpretation.scenario}</span>
               </div>
               <div>
-                <span className="text-muted-foreground">📈 Direção: </span>
+                <span className="text-muted-foreground">{t("direction_label")}</span>
                 <span className="text-foreground">{analysis.interpretation.direction}</span>
               </div>
               <div>
-                <span className="text-muted-foreground">⚠️ Risco: </span>
+                <span className="text-muted-foreground">{t("risk_label")}</span>
                 <span className="text-foreground">{analysis.interpretation.risk}</span>
               </div>
               <div className={`p-2 rounded-lg ${
@@ -240,7 +241,7 @@ export function LiquidityMap() {
                 analysis.interpretation.actionType === "AVOID" ? "bg-destructive/10 border border-destructive/20" :
                 "bg-warning/10 border border-warning/20"
               }`}>
-                <span className="text-muted-foreground">🎯 Ação: </span>
+                <span className="text-muted-foreground">{t("action_label")}</span>
                 <span className="font-semibold text-foreground">{analysis.interpretation.action}</span>
               </div>
             </div>

@@ -197,6 +197,6 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     return data ? normalizeCryptoAsset(data) : null;
   } catch (error) {
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
-    return null;
+    throw error; // Re-lança para que o Index.tsx possa mostrar o erro real no toast
   }
 }

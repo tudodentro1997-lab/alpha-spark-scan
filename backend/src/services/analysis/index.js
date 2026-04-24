@@ -94,7 +94,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       riskLevel: smcScore >= 8 ? 'Conservador' : 'Agressivo',
       takeProfitReason: "Liquidez Institucional HTF",
       stopLossReason: "Abaixo da Estrutura de OB",
-      tpSource: aiResult.tpSource
+      tpSource: aiResult.tpSource,
+      lifecycle: aiResult.lifecycle || null
     },
 
     // UI: Indicadores Detalhados (Restaurados)

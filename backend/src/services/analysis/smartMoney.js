@@ -1,5 +1,6 @@
 import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
 import { fp } from '../../utils/formatter.js';
+import { initTrade } from '../lifecycle/tradeLifecycle.js';
 
 // ─── ATR ─────────────────────────────────────────────────────
 // Average True Range — mede volatilidade real do ativo
@@ -486,6 +487,22 @@ export function getAiSignal(klines, score, stages) {
     reason = `Sinal descartado pelo Gate de Qualidade: Risco/Retorno muito baixo (${riskRewardRatio.toFixed(2)} < 1.5).`;
   }
 
+  let lifecycle = null;
+  if (signal !== 'NO_TRADE') {
+    try {
+      lifecycle = initTrade({
+        direction: signal, // LONG or SHORT
+        entry,
+        stopLoss,
+        takeProfits: [takeProfit1, takeProfit2].filter(Boolean),
+        tpSource
+      });
+    } catch (err) {
+      // Caso dê algum erro de validação (ex: risk <= 0)
+      lifecycle = null;
+    }
+  }
+
   return {
     signal,
     entry,
@@ -495,6 +512,7 @@ export function getAiSignal(klines, score, stages) {
     riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
     probability_pct: (score / 10) * 100,
     reason: reason || 'Aguardando confirmação de fluxo institucional.',
-    tpSource
+    tpSource,
+    lifecycle
   };
 }

@@ -47,11 +47,11 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const stage2 = smartMoney.detectLiquidity(closedMain) || { liquidityZones: [], stopHuntDetected: false, nearestLiquidityAbove: currentPrice * 1.05, nearestLiquidityBelow: currentPrice * 0.95 };
   const stage3 = smartMoney.detectSmartMoneyZones(closedMain) || { orderBlocks: [], fairValueGaps: [] };
   const stage4 = smartMoney.detectDerivativesAndVolume(closedMain, ticker, derivatives);
-  const stage5 = smartMoney.detectPatterns(closedMain, stage1_target);
+  const stage5 = smartMoney.detectPatterns(closedMain, stage1_target, targetTimeframe);
 
   const stages = { stage1: stage1_target, stage2, stage3, stage4, stage5 };
   const smcScore = smartMoney.calculateFinalScore(stages);
-  const aiResult = smartMoney.getAiSignal(closedMain, smcScore, stages);
+  const aiResult = smartMoney.getAiSignal(closedMain, smcScore, stages, targetTimeframe);
 
   // [GUARD CLAUSE] Prevenção contra vazamento silencioso de risco
   if (!aiResult.takeProfit1 || !aiResult.stopLoss) {
@@ -111,8 +111,11 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       name: p.name,
       type: p.type,
       direction: p.direction,
-      confidence: 85,
-      description: `Padrão detectado via motor Smart Money Radar.`
+      confidence: p.confidence,
+      confirmed: p.confirmed,
+      description: p.confirmed 
+        ? `Padrão ${p.name} confirmado via rompimento estrutural.` 
+        : `Formação de ${p.name} detectada. Aguardando confirmação.`
     })),
     
     smartMoneyData: {

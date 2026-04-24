@@ -14,7 +14,7 @@ import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline } from "lucide-react";
+import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -98,6 +98,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [isAutoReading, setIsAutoReading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string[]>([]);
   const [currentIndValues, setCurrentIndValues] = useState<any>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Chart container refs
   const mainRef = useRef<HTMLDivElement>(null);
@@ -443,6 +444,24 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // mount only
 
+  // Handle manual resize on fullscreen toggle
+  useEffect(() => {
+    if (mainChartRef.current && mainRef.current) {
+      const handleResize = () => {
+        const width = mainRef.current?.clientWidth || 0;
+        const height = mainRef.current?.clientHeight || 0;
+        mainChartRef.current?.applyOptions({ width, height });
+        
+        if (rsiChartRef.current && rsiRef.current) rsiChartRef.current.applyOptions({ width: rsiRef.current.clientWidth });
+        if (macdChartRef.current && macdRef.current) macdChartRef.current.applyOptions({ width: macdRef.current.clientWidth });
+        if (volChartRef.current && volRef.current) volChartRef.current.applyOptions({ width: volRef.current.clientWidth });
+      };
+      window.addEventListener('resize', handleResize);
+      setTimeout(handleResize, 100);
+      return () => window.removeEventListener('resize', handleResize);
+    }
+  }, [isFullscreen]);
+
   // ── Update data when chartData changes ──────────────────────────────────
 
   useEffect(() => {
@@ -746,7 +765,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   if (isMobile) {
     return (
-      <div className="flex flex-col w-full h-full" style={{ background: CHART_THEME.background }}>
+      <div className={cn(
+        "flex flex-col w-full transition-all duration-300",
+        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f]" : "h-full min-h-[350px]"
+      )} style={{ background: CHART_THEME.background }}>
         {/* Compact Mobile Top Bar */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-white/5">
            <div className="flex items-center gap-2">
@@ -757,19 +779,27 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
              </span>
            </div>
            
-           <div className="flex gap-1">
-             {["15m", "1h", "4h", "1d"].map((tf) => (
-               <button
-                 key={tf}
-                 onClick={() => setInterval(tf as ChartInterval)}
-                 className={cn(
-                   "px-2 py-0.5 rounded text-[8px] font-black uppercase transition-all",
-                   interval === tf ? "bg-primary text-black" : "text-white/40"
-                 )}
-               >
-                 {tf}
-               </button>
-             ))}
+           <div className="flex items-center gap-2">
+             <div className="flex gap-1">
+               {["15m", "1h", "4h", "1d"].map((tf) => (
+                 <button
+                   key={tf}
+                   onClick={() => setInterval(tf as ChartInterval)}
+                   className={cn(
+                     "px-2 py-0.5 rounded text-[8px] font-black uppercase transition-all",
+                     interval === tf ? "bg-primary text-black" : "text-white/40"
+                   )}
+                 >
+                   {tf}
+                 </button>
+               ))}
+             </div>
+             <button 
+               onClick={() => setIsFullscreen(!isFullscreen)}
+               className="p-1.5 text-white/40 hover:text-primary transition-all bg-white/5 rounded-md"
+             >
+               {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+             </button>
            </div>
         </div>
 
@@ -788,7 +818,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   }
 
   return (
-    <div className="flex flex-col w-full" style={{ background: CHART_THEME.background, borderRadius: "8px", overflow: "hidden", border: `1px solid ${CHART_THEME.border}` }}>
+    <div className={cn(
+      "flex flex-col w-full transition-all duration-300",
+      isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] rounded-none" : "rounded-lg overflow-hidden border"
+    )} style={{ background: CHART_THEME.background, border: isFullscreen ? 'none' : `1px solid ${CHART_THEME.border}` }}>
 
       {/* ── Top Bar ─────────────────────────────────────────────────────────── */}
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "10px 14px", borderBottom: `1px solid ${CHART_THEME.border}`, background: "#0d1117" }}>
@@ -930,7 +963,15 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           >
             <Sparkles size={14} />
           </button>
-          <button onClick={() => setDrawings([])} className="p-1.5 text-white/20 hover:text-destructive transition-all"><Trash2 size={14} /></button>
+          <div style={{ display: "flex", gap: "4px" }}>
+            <button onClick={() => setDrawings([])} title="Limpar Desenhos" style={{ background: "transparent", border: "none", color: "#8b949e", cursor: "pointer", padding: "4px" }}>
+              <Trash2 size={16} />
+            </button>
+            <button onClick={() => setIsFullscreen(!isFullscreen)} title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"} style={{ background: "#21262d", border: "1px solid #30363d", borderRadius: "6px", color: "#e6edf3", cursor: "pointer", padding: "4px 8px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
+              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              {isFullscreen ? "Sair" : "Expandir"}
+            </button>
+          </div>
         </div>
 
         {/* OHLC Hover display - Travado para não empurrar layout */}

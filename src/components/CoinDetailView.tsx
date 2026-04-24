@@ -28,10 +28,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
 
-  // Derive the trading symbol (append USDT if needed)
-  const chartSymbol = asset?.symbol?.endsWith("USDT")
-    ? asset.symbol
-    : (asset?.symbol ? asset.symbol + "USDT" : "BTCUSDT");
+  // Derive the trading symbol (clean RAW format for charts ex: BTCUSDT)
+  const baseRaw = asset?.symbol ? asset.symbol.split(':')[0].replace('/', '').toUpperCase() : "BTC";
+  const chartSymbol = baseRaw.endsWith("USDT") ? baseRaw : `${baseRaw}USDT`;
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {

@@ -741,7 +741,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   // ─── Render ───────────────────────────────────────────────────────────────
 
-  const displaySymbol = symbol.replace("USDT", "") + "/USDT";
+  const displaySymbol = symbol.includes("/") ? symbol : symbol.replace(/USDT$/, "") + "/USDT";
   const priceColor = (chartData.lastChange ?? 0) >= 0 ? "#26a69a" : "#ef5350";
 
   if (isMobile) {

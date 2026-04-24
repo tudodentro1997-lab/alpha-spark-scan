@@ -61,7 +61,7 @@ const Index = () => {
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
-  const [searchTimeframe, setSearchTimeframe] = useState("1h");
+  const [searchTimeframe, setSearchTimeframe] = useState("multi");
   const aiBrainRef = useRef<any>(null);
   const isMobile = useIsMobile();
 
@@ -391,22 +391,36 @@ const Index = () => {
                       <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ {t("futures")}</button>
                     </div>
                     <div className="flex flex-col gap-3 md:gap-4 w-full">
-                       <div className="flex gap-2 p-1 bg-white/5 rounded-xl border border-white/5 overflow-x-auto no-scrollbar">
-                         {['15m', '1h', '4h', '1d', '1w'].map((tf) => (
-                           <button
-                             key={tf}
-                             onClick={() => setSearchTimeframe(tf)}
-                             className={cn(
-                               "flex-1 min-w-[50px] py-1.5 md:py-2 text-[10px] font-black rounded-lg transition-all uppercase",
-                               searchTimeframe === tf 
-                                 ? "bg-white/10 text-primary shadow-lg" 
-                                 : "text-white/20 hover:text-white/40"
-                             )}
-                           >
-                             {tf.replace('d', 'D').replace('w', 'S')}
-                           </button>
-                         ))}
-                       </div>
+                       <div className="flex gap-1.5 p-1 bg-white/5 rounded-xl border border-white/5 overflow-x-auto no-scrollbar">
+                          {/* Multi-TF button (default, special styling) */}
+                          <button
+                            onClick={() => setSearchTimeframe('multi')}
+                            className={cn(
+                              "flex-shrink-0 px-3 py-1.5 md:py-2 text-[10px] font-black rounded-lg transition-all uppercase flex items-center gap-1",
+                              searchTimeframe === 'multi'
+                                ? "bg-gradient-to-r from-primary/30 to-accent/20 text-primary border border-primary/40 shadow-lg shadow-primary/10"
+                                : "text-white/30 hover:text-white/60 border border-transparent"
+                            )}
+                          >
+                            <span>⚡</span> Multi
+                          </button>
+                          <div className="w-px bg-white/10 my-1 flex-shrink-0" />
+                          {/* Individual TF options */}
+                          {['15m', '1h', '4h', '1d', '1w'].map((tf) => (
+                            <button
+                              key={tf}
+                              onClick={() => setSearchTimeframe(tf)}
+                              className={cn(
+                                "flex-1 min-w-[40px] py-1.5 md:py-2 text-[10px] font-black rounded-lg transition-all uppercase",
+                                searchTimeframe === tf
+                                  ? "bg-white/10 text-white shadow-lg"
+                                  : "text-white/20 hover:text-white/40"
+                              )}
+                            >
+                              {tf === '1d' ? '1D' : tf === '1w' ? '1S' : tf}
+                            </button>
+                          ))}
+                        </div>
                        <div className="flex gap-3 md:gap-4">
                          <Input 
                            placeholder={t("search_placeholder")} 

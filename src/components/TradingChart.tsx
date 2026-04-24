@@ -718,10 +718,16 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     candleSeriesRef.current.setMarkers(markers);
   }, [chartData.liquidations, showLiquidations]);
 
-  // ── Reset first-load flag on interval change (triggers full reload + fitContent) ──
+  // ── Reset first-load flag on interval or symbol change (triggers full reload + fitContent) ──
   useEffect(() => {
     isFirstLoad.current = true;
-  }, [interval]);
+    // Trigger a resize to ensure container is ready
+    if (mainChartRef.current) {
+      setTimeout(() => {
+        mainChartRef.current?.timeScale().fitContent();
+      }, 100);
+    }
+  }, [interval, symbol]);
 
   // ── Drawing tools helpers ────────────────────────────────────────────────
 

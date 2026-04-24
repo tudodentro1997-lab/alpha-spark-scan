@@ -8,24 +8,15 @@ const fp = (price) => {
   return price >= 1 ? `$${price.toLocaleString()}` : `$${price.toFixed(6)}`;
 };
 
-export function generateDetailedReasoning(data) {
-  const { 
-    symbol, 
-    price, 
-    trend1d, 
-    trend4h, 
-    indicators, 
-    structure, 
-    trade, 
-    scoreData 
-  } = data;
-
+export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, indicators, trade, structure, scoreData, tradeContext }) {
   const reasoning = {
     movementReasoning: "",
     targetExplanation: "",
     bullishConditions: "",
     bearishConditions: "",
-    continuationConditions: ""
+    continuationConditions: "",
+    tradeContextLabel: "",
+    tradeContextWarning: ""
   };
 
   const isBullish = trend4h === "BULLISH";
@@ -107,7 +98,28 @@ export function generateDetailedReasoning(data) {
   }
   reasoning.continuationConditions = contText;
 
-  return reasoning;
+  // 4. Trade Contextualization
+  switch (tradeContext) {
+    case 'COUNTER_TREND_BOUNCE':
+      reasoning.tradeContextLabel = "POSSÍVEL REPIQUE (CONTRA-TENDÊNCIA)";
+      reasoning.tradeContextWarning = "CUIDADO: Tendência macro de baixa. Esta é uma operação de risco; o ideal é fechar a posição ou realizar lucro assim que a operação ficar positiva.";
+      break;
+    case 'COUNTER_TREND_CORRECTION':
+      reasoning.tradeContextLabel = "CORREÇÃO TÉCNICA (CONTRA-TENDÊNCIA)";
+      reasoning.tradeContextWarning = "CUIDADO: Tendência macro de alta. Operação de risco; feche a posição ou realize lucros parciais assim que atingir o primeiro alvo.";
+      break;
+    case 'FOLLOW_TREND':
+      reasoning.tradeContextLabel = "A FAVOR DA TENDÊNCIA";
+      reasoning.tradeContextWarning = "Fluxo institucional alinhado com a tendência macro. Operação de maior probabilidade estatística.";
+      break;
+    case 'RANGE_PLAY':
+      reasoning.tradeContextLabel = "OPERAÇÃO EM LATERALIZAÇÃO";
+      reasoning.tradeContextWarning = "Mercado sem direção clara. Operação baseada em extremidades de range (Liquidez de Topos/Fundos).";
+      break;
+    default:
+      reasoning.tradeContextLabel = "ANÁLISE DE FLUXO";
+      reasoning.tradeContextWarning = "Consulte os indicadores técnicos para confirmar a confluência.";
+  }
 
   return reasoning;
 }

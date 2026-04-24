@@ -342,87 +342,96 @@ export function useTradingChart(
     const wsSymbol = symbol.toLowerCase().replace('/', '');
     const wsUrl = `${wsBase(market)}/${wsSymbol}@kline_${interval}`;
 
-    // Close previous WS
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
+    let reconnectTimeout: any;
 
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      setData((prev) => ({ ...prev, isConnected: true }));
-    };
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        const k = msg.k;
-        if (!k) return;
-
-        const bar: OHLCBar = {
-          time: Math.floor(k.t / 1000),
-          open: parseFloat(k.o),
-          high: parseFloat(k.h),
-          low: parseFloat(k.l),
-          close: parseFloat(k.c),
-          volume: parseFloat(k.v),
-        };
-
-        const volBar: VolumeBar = {
-          time: Math.floor(k.t / 1000),
-          value: parseFloat(k.v),
-          color: parseFloat(k.c) >= parseFloat(k.o) ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
-        };
-
-        // Update candles array
-        const candles = [...candlesRef.current];
-        const lastIdx = candles.length - 1;
-        if (lastIdx >= 0 && candles[lastIdx].time === bar.time) {
-          candles[lastIdx] = bar;
-        } else {
-          candles.push(bar);
-          if (candles.length > 1000) candles.shift();
-        }
-        candlesRef.current = candles;
-
-        const computed = recompute(candles);
-
-        // Update volume for last bar
-        setData((prev) => {
-          const vol = [...prev.volume];
-          const vLast = vol.length - 1;
-          if (vLast >= 0 && vol[vLast].time === volBar.time) {
-            vol[vLast] = volBar;
-          } else {
-            vol.push(volBar);
-            if (vol.length > 1000) vol.shift();
-          }
-          return {
-            ...prev,
-            candles,
-            volume: vol,
-            ...computed,
-            isConnected: true,
-          };
-        });
-      } catch (err) {
-        console.error("WS parse error:", err);
+    const connect = () => {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
       }
+
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        console.log(`🔌 Chart WS Connected: ${wsSymbol} @ ${interval}`);
+        setData((prev) => ({ ...prev, isConnected: true }));
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          const k = msg.k;
+          if (!k) return;
+
+          const bar: OHLCBar = {
+            time: Math.floor(k.t / 1000),
+            open: parseFloat(k.o),
+            high: parseFloat(k.h),
+            low: parseFloat(k.l),
+            close: parseFloat(k.c),
+            volume: parseFloat(k.v),
+          };
+
+          const volBar: VolumeBar = {
+            time: Math.floor(k.t / 1000),
+            value: parseFloat(k.v),
+            color: parseFloat(k.c) >= parseFloat(k.o) ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
+          };
+
+          const candles = [...candlesRef.current];
+          const lastIdx = candles.length - 1;
+          if (lastIdx >= 0 && candles[lastIdx].time === bar.time) {
+            candles[lastIdx] = bar;
+          } else {
+            candles.push(bar);
+            if (candles.length > 1000) candles.shift();
+          }
+          candlesRef.current = candles;
+
+          const computed = recompute(candles);
+
+          setData((prev) => {
+            const vol = [...prev.volume];
+            const vLast = vol.length - 1;
+            if (vLast >= 0 && vol[vLast].time === volBar.time) {
+              vol[vLast] = volBar;
+            } else {
+              vol.push(volBar);
+              if (vol.length > 1000) vol.shift();
+            }
+            return {
+              ...prev,
+              candles,
+              volume: vol,
+              ...computed,
+              isConnected: true,
+            };
+          });
+        } catch (err) {
+          console.error("WS parse error:", err);
+        }
+      };
+
+      ws.onclose = (e) => {
+        setData((prev) => ({ ...prev, isConnected: false }));
+        if (e.code !== 1000 && !reconnectTimeout) {
+          console.warn("WS disconnected. Reconnecting in 3s...");
+          reconnectTimeout = setTimeout(connect, 3000);
+        }
+      };
+
+      ws.onerror = (err) => {
+        console.error("WS error:", err);
+        setData((prev) => ({ ...prev, isConnected: false }));
+      };
     };
 
-    ws.onclose = () => {
-      setData((prev) => ({ ...prev, isConnected: false }));
-    };
-
-    ws.onerror = (err) => {
-      console.error("WS error:", err);
-      setData((prev) => ({ ...prev, isConnected: false }));
-    };
+    connect();
 
     return () => {
-      ws.close();
+      if (reconnectTimeout) clearTimeout(reconnectTimeout);
+      if (wsRef.current) wsRef.current.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.isLoading, symbol, interval, market]);

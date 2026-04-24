@@ -425,6 +425,13 @@ export function getAiSignal(klines, score, stages) {
       calcDirection = (klines[klines.length - 1].close > klines[0].close) ? 'LONG' : 'SHORT';
     }
   }
+  
+  // Detecção de Contexto (A favor ou Contra tendência)
+  let tradeContext = 'FOLLOW_TREND';
+  if (calcDirection === 'LONG' && stage1.trend === 'bearish') tradeContext = 'COUNTER_TREND_BOUNCE';
+  else if (calcDirection === 'SHORT' && stage1.trend === 'bullish') tradeContext = 'COUNTER_TREND_CORRECTION';
+  else if (stage1.trend === 'ranging') tradeContext = 'RANGE_PLAY';
+
   const tpSource = signal !== 'NO_TRADE' ? 'structural' : 'trend_fallback';
 
   if (calcDirection === 'LONG') {
@@ -451,9 +458,19 @@ export function getAiSignal(klines, score, stages) {
     const maxLoss = entry * 0.05;
     stopLoss = Math.max(rawSL, entry - maxLoss);
     
-    // Take Profit Técnico: Liquidez ou projeção de ATR (2.5x)
-    takeProfit1 = (stage2.nearestLiquidityAbove > lastPrice) ? stage2.nearestLiquidityAbove : entry + (atr * 2.5);
-    takeProfit2 = entry + (atr * 5);
+    // TAKE PROFIT DINÂMICO (SMC): 
+    // Em vez de multiplicadores fixos, buscamos o POI (Order Block) OPOSTO mais próximo.
+    const nearestBearishOB = stage3.orderBlocks
+      .filter(ob => ob.type === 'bearish' && ob.bottom > lastPrice)
+      .sort((a, b) => a.bottom - b.bottom)[0];
+
+    const targetRes = nearestBearishOB ? nearestBearishOB.bottom : 
+                     ((stage2.nearestLiquidityAbove > lastPrice) ? stage2.nearestLiquidityAbove : entry + (atr * 2.5));
+    
+    const reward = Math.max(0, targetRes - entry);
+    
+    takeProfit1 = entry + (reward * 0.45); // Primeiro alvo parcial antes do POI
+    takeProfit2 = targetRes;               // Alvo final no POI institucional
     
     if (signal === 'LONG') reason = `BOS bullish. SL dinâmico com buffer ATR acima do suporte estrutural em ${fp(stopLoss)}.`;
   } else if (calcDirection === 'SHORT') {
@@ -480,9 +497,19 @@ export function getAiSignal(klines, score, stages) {
     const maxLoss = entry * 0.05;
     stopLoss = Math.min(rawSL, entry + maxLoss);
     
-    // Take Profit Técnico: Liquidez ou projeção de ATR (2.5x)
-    takeProfit1 = (stage2.nearestLiquidityBelow > 0 && stage2.nearestLiquidityBelow < lastPrice) ? stage2.nearestLiquidityBelow : entry - (atr * 2.5);
-    takeProfit2 = entry - (atr * 5);
+    // TAKE PROFIT DINÂMICO (SMC):
+    // Buscamos o POI (Order Block de Compra) mais próximo abaixo do preço.
+    const nearestBullishOB = stage3.orderBlocks
+      .filter(ob => ob.type === 'bullish' && ob.top < lastPrice)
+      .sort((a, b) => b.top - a.top)[0];
+
+    const targetSup = nearestBullishOB ? nearestBullishOB.top : 
+                     ((stage2.nearestLiquidityBelow > 0 && stage2.nearestLiquidityBelow < lastPrice) ? stage2.nearestLiquidityBelow : entry - (atr * 2.5));
+    
+    const reward = Math.max(0, entry - targetSup);
+    
+    takeProfit1 = entry - (reward * 0.45); // Alvo parcial antes da zona de demanda
+    takeProfit2 = targetSup;               // Alvo final na zona institucional
     
     if (signal === 'SHORT') reason = `Estrutura de baixa. SL dinâmico com buffer ATR acima da resistência estrutural em ${fp(stopLoss)}.`;
   }
@@ -524,6 +551,7 @@ export function getAiSignal(klines, score, stages) {
     probability_pct: (score / 10) * 100,
     reason: reason || 'Aguardando confirmação de fluxo institucional.',
     tpSource,
+    tradeContext,
     lifecycle
   };
 }

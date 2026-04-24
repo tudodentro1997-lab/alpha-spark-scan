@@ -329,7 +329,7 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   let reason    = '';
 
   // ── Entry ──────────────────────────────────────────────
-  const nearestOB   = stage3.orderBlocks.at(-1);
+  const nearestOB   = stage3.orderBlocks[stage3.orderBlocks.length - 1];
   const avgVol      = klines.slice(-20).reduce((a, b) => a + b.volume, 0) / 20;
   const volumeStrong = klines[klines.length - 1].volume > avgVol * 1.3;
   let entry = lastPrice;
@@ -359,6 +359,7 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
     const structSL  = anchors.length > 0 ? Math.min(...anchors) : entry * 1.03;
     stopLoss = structSL + buffer;
   }
+  const rewardRange = Math.abs(entry - stopLoss);
 
   // ── Layered TPs (1h → 4h → 1d) ────────────────────────
   // Use wider ATR window so TP1 is not too tight
@@ -370,7 +371,6 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   const nearLow  = internalLows.length  > 0 ? Math.max(...internalLows)  : entry - tp1Distance;
 
   let takeProfit1 = 0, takeProfit2 = 0, takeProfit3 = 0;
-  const rewardRange = Math.abs(entry - stopLoss);
 
   if (direction === 'LONG') {
     // TP1: nearest 1h internal high, minimum 2x ATR above entry

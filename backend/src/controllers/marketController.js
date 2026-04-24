@@ -89,8 +89,7 @@ export const getCandles = async (req, res) => {
 
 export const getAnalyze = async (req, res) => {
   try {
-    let { symbol } = req.query; // Mudado de params para query conforme pedido
-    const marketType = req.query.market || 'spot';
+    let { symbol, market: marketType = 'spot', timeframe = '1h' } = req.query;
 
     if (!symbol) {
       return res.status(400).json({ success: false, error: "Symbol é obrigatório" });
@@ -108,6 +107,7 @@ export const getAnalyze = async (req, res) => {
     // Estratégia de Busca Multi-Formato (Binance & Bybit)
     let ticker = null;
     let activeExchange = 'binance';
+    let finalSymbol = symbol;
     
     // Lista de formatos para testar (do mais provável para o menos provável)
     const symbolFormats = [
@@ -119,23 +119,23 @@ export const getAnalyze = async (req, res) => {
 
     logger.info(`🔄 [ENGINE] Iniciando busca multi-formato para ${symbol}...`);
 
-    for (const exchangeId of ['binance', 'bybit']) {
+    tickerSearch: for (const exchangeId of ['binance', 'bybit']) {
       const client = exchange.getClient(exchangeId, marketType);
       for (const format of symbolFormats) {
         try {
           logger.info(`   - Tentando ${exchangeId}: ${format}`);
-          ticker = await client.fetchTicker(format);
-          if (ticker) {
+          const foundTicker = await client.fetchTicker(format);
+          if (foundTicker && foundTicker.last) {
+            ticker = foundTicker;
             activeExchange = exchangeId;
-            symbol = format; // Fixa o formato que funcionou
-            logger.info(`   ✅ Ativo encontrado! [${exchangeId}] format: ${format}`);
-            break;
+            finalSymbol = foundTicker.symbol || format; // Usa o símbolo oficial da CCXT
+            logger.info(`   ✅ Ativo encontrado! [${exchangeId}] format: ${format} -> symbol: ${finalSymbol}`);
+            break tickerSearch; // Encontrou? Para tudo e usa o que funcionou.
           }
         } catch (e) {
-          continue; // Tenta o próximo formato
+          continue; 
         }
       }
-      if (ticker) break;
     }
 
     if (!ticker) {
@@ -143,41 +143,49 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, `Ativo não encontrado. Certifique-se de que o símbolo existe na Binance ou Bybit e que você selecionou o mercado correto (${marketType.toUpperCase()}).`, 404);
     }
 
-    const { timeframe = '1h' } = req.query;
-    // Validate timeframe — 'multi' is valid, unknown values default to '1h'
     const validTFs = ['15m', '1h', '4h', '1d', '1w', 'multi'];
     const resolvedTF = validTFs.includes(timeframe) ? timeframe : '1h';
-    logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType} | TF: ${resolvedTF}`);
+    logger.info(`🔍 [ENGINE] Analisando: ${finalSymbol} | Exchange: ${activeExchange} | Mercado: ${marketType} | TF: ${resolvedTF}`);
 
     // Fetch historical data
-    const cacheKey = `${symbol}_${marketType}_${resolvedTF}`;
+    const cacheKey = `${finalSymbol}_${marketType}_${resolvedTF}`;
     const cachedResult = analysisCache.get(cacheKey);
     if (cachedResult) {
-      logger.info(`⚡ [CACHE] Servindo análise de ${symbol} (${resolvedTF}) via cache.`);
+      logger.info(`⚡ [CACHE] Servindo análise de ${finalSymbol} (${resolvedTF}) via cache.`);
       return sendSuccess(res, { ...cachedResult, isCached: true });
     }
 
     // Always fetch all TFs — multi mode and HTF bias need 4h/1d/1w
-    const [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
-      exchange.fetchOHLCV(symbol, '5m',  50,  activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '15m', 50,  activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '1h',  150, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '4h',  150, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '1d',  200, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '1w',  52,  activeExchange, marketType).catch(() => []),
-    ]);
+    let k5m, k15m, k1h, k4h, k1d, k1w;
+    try {
+      [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
+        exchange.fetchOHLCV(finalSymbol, '5m',  50,  activeExchange, marketType),
+        exchange.fetchOHLCV(finalSymbol, '15m', 50,  activeExchange, marketType),
+        exchange.fetchOHLCV(finalSymbol, '1h',  150, activeExchange, marketType),
+        exchange.fetchOHLCV(finalSymbol, '4h',  150, activeExchange, marketType),
+        exchange.fetchOHLCV(finalSymbol, '1d',  200, activeExchange, marketType),
+        exchange.fetchOHLCV(finalSymbol, '1w',  52,  activeExchange, marketType).catch(() => []),
+      ]);
+    } catch (e) {
+      logger.error(`❌ [ENGINE] Falha ao coletar OHLCV para ${finalSymbol}: ${e.message}`);
+      return sendError(res, "Falha ao coletar dados históricos da exchange.", 500);
+    }
 
     let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
     try {
-      const funding = await exchange.fetchFundingRate(symbol, activeExchange, marketType);
-      if (funding) derivatives.fundingRate = funding.fundingRate;
+      const funding = await exchange.fetchFundingRate(finalSymbol, activeExchange, marketType);
+      if (funding) {
+        derivatives.fundingRate = funding.fundingRate;
+        // Tenta extrair OI Change se disponível em info (Binance/Bybit específica)
+        derivatives.oiChange24h = funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0;
+      }
     } catch (err) {}
 
     const analysisData = {
       ticker: {
         lastPrice:          ticker.last,
-        priceChangePercent: ticker.percentage,  // % change 24h
-        quoteVolume:        ticker.quoteVolume, // volume in USDT
+        priceChangePercent: ticker.percentage,
+        quoteVolume:        ticker.quoteVolume || 0,
         high:               ticker.high,
         low:                ticker.low
       },
@@ -190,20 +198,28 @@ export const getAnalyze = async (req, res) => {
       derivatives
     };
 
-    const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType, resolvedTF);
-    
-    // Enrich with backtest and sentiment
-    analysis.backtestStats = getBacktestStats(symbol);
-    analysis.socialSentiment = await getSocialSentiment(symbol);
+    try {
+      const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, resolvedTF);
+      
+      // Enrich with backtest and sentiment
+      analysis.backtestStats = getBacktestStats(finalSymbol);
+      analysis.socialSentiment = await getSocialSentiment(finalSymbol);
 
-    // Guardar no cache por 1 minuto
-    analysisCache.set(cacheKey, analysis);
+      // Guardar no cache por 1 minuto
+      analysisCache.set(cacheKey, analysis);
 
-    sendSuccess(res, analysis);
+      logger.info(`✅ [ENGINE] Análise concluída: ${finalSymbol} (Signal: ${analysis.signal})`);
+      sendSuccess(res, analysis);
+    } catch (error) {
+      logger.error(`❌ [ENGINE] Erro no processamento de ${finalSymbol}: ${error.message}`);
+      if (error.message.includes('Dados insuficientes')) {
+        return res.status(422).json({ success: false, message: error.message });
+      }
+      sendError(res, error, 500);
+    }
   } catch (error) {
-    logger.error(`❌ [ENGINE] Erro ao analisar: ${error.message}`);
-    const status = error.message.includes('não existe') || error.message.includes('Você quis dizer') ? 400 : 500;
-    sendError(res, error, status);
+    logger.error(`❌ [ENGINE] Erro crítico no getAnalyze: ${error.message}`);
+    sendError(res, error, 500);
   }
 };
 

@@ -210,11 +210,13 @@ const Index = () => {
         setPendingManualResult(found);
       } else {
         setIsManualAnalysisOpen(false);
-        toast.error(`Ativo "${symbol.toUpperCase()}" não encontrado.`);
+        // fetchAssetAnalysis already logs, but we can show a clearer toast
+        toast.error(`Ativo "${symbol.toUpperCase()}" não pôde ser analisado no momento.`);
       }
     } catch (err: any) {
       setIsManualAnalysisOpen(false);
-      toast.error(`Falha na análise: ${err.message}`);
+      const errorMsg = err.message || "Erro desconhecido";
+      toast.error(`Falha na análise: ${errorMsg}`);
     } finally {
       setIsSearching(false);
     }

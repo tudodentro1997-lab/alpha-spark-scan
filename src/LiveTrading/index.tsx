@@ -256,22 +256,25 @@ export const LiveTradingEngine: React.FC = () => {
         setLastClose(tick.close);
         setStats(prev => ({ ...prev, price: tick.close }));
       });
+    };
 
-      // Background sync for OI every 60s
-      const oiInterval = setInterval(async () => {
-        const oi = await e.feed.fetchOpenInterest(selectedSymbol);
-        if (oi && stateRef.current.lastOI) {
-           if (oi > stateRef.current.lastOI * 1.02) setOpenInterestStatus('rising');
-           else if (oi < stateRef.current.lastOI * 0.98) setOpenInterestStatus('falling');
-           else setOpenInterestStatus('stable');
-        }
-        stateRef.current.lastOI = oi;
-      }, 60000);
+    init();
 
-      return () => { 
-        engines.current.feed.unsubscribe();
-        clearInterval(oiInterval);
-      };
+    // Background sync for OI every 60s
+    const oiInterval = setInterval(async () => {
+      const oi = await e.feed.fetchOpenInterest(selectedSymbol);
+      if (oi && stateRef.current.lastOI) {
+         if (oi > stateRef.current.lastOI * 1.02) setOpenInterestStatus('rising');
+         else if (oi < stateRef.current.lastOI * 0.98) setOpenInterestStatus('falling');
+         else setOpenInterestStatus('stable');
+      }
+      stateRef.current.lastOI = oi;
+    }, 60000);
+
+    return () => { 
+      engines.current.feed.unsubscribe();
+      clearInterval(oiInterval);
+    };
   }, [addNotification, selectedSymbol, selectedInterval]);
 
   const isMobile = useIsMobile();

@@ -589,71 +589,112 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             </div>
           </div>
 
-          {/* 🔍 NOVO: PAINEL TÉCNICO SMART MONEY (SMC) */}
+          {/* 🔍 PAINEL TÉCNICO SMART MONEY (SMC) — Compact */}
           <div className="glass-card p-0 overflow-hidden border border-white/10 bg-black/40">
-            <div className="bg-white/5 px-6 py-3 border-b border-white/10 flex items-center justify-between">
-               <div className="flex items-center gap-2">
-                 <Layers size={18} className="text-primary" />
-                 <h3 className="font-black text-sm uppercase tracking-widest text-white">{t('technical_data_smc')}</h3>
-               </div>
-               {asset.smartMoneyData?.bosDetected && (
-                 <span className="bg-success/20 text-success text-[10px] font-black px-2 py-0.5 rounded-full border border-success/30">
-                   {t('bos_detected')}
-                 </span>
-               )}
+            <div className="bg-white/5 px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Layers size={15} className="text-primary" />
+                <h3 className="font-black text-[11px] uppercase tracking-widest text-white">{t('technical_data_smc')}</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {asset.smartMoneyData?.bosDetected && (
+                  <span className="bg-success/20 text-success text-[9px] font-black px-2 py-0.5 rounded-full border border-success/30">BOS ✓</span>
+                )}
+                {asset.smartMoneyData?.chochDetected && (
+                  <span className="bg-accent/20 text-accent text-[9px] font-black px-2 py-0.5 rounded-full border border-accent/30">CHoCH ✓</span>
+                )}
+              </div>
             </div>
-            <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-              {/* Order Blocks */}
-              <div className="space-y-3">
-                <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Box size={12} className="text-primary" /> Order Blocks
-                </h4>
-                <div className="space-y-2">
-                  {asset.smartMoneyData?.orderBlocks?.length > 0 ? (
-                    asset.smartMoneyData.orderBlocks.map((ob: any, i: number) => (
-                      <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
-                        <span className={cn("text-[10px] font-black uppercase", ob.type === 'bullish' ? 'text-success' : 'text-destructive')}>
-                          {ob.type === 'bullish' ? t('buy') : t('sell')}
+
+            <div className="p-4 grid grid-cols-3 gap-4">
+              {/* ── Order Blocks ── */}
+              <div className="space-y-2">
+                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
+                  <Box size={10} className="text-primary" /> OBs
+                </p>
+                {asset.smartMoneyData?.orderBlocks?.length > 0 ? (
+                  asset.smartMoneyData.orderBlocks.slice(0, 3).map((ob: any, i: number) => (
+                    <div key={i} className={cn(
+                      "flex items-center justify-between px-2 py-1.5 rounded-lg border",
+                      ob.type === 'bullish'
+                        ? "bg-success/5 border-success/20"
+                        : "bg-destructive/5 border-destructive/20"
+                    )}>
+                      <span className={cn("text-[9px] font-black uppercase", ob.type === 'bullish' ? 'text-success' : 'text-destructive')}>
+                        {ob.type === 'bullish' ? '▲' : '▼'} {ob.strength === 'Forte' ? '●●' : '●○'}
+                      </span>
+                      <span className="text-[10px] font-bold text-white number-mono">{ob.price}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-[9px] text-white/20 italic pt-1">{t('no_relevant_ob')}</p>
+                )}
+              </div>
+
+              {/* ── Fair Value Gaps ── */}
+              <div className="space-y-2">
+                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
+                  <Activity size={10} className="text-accent" /> FVGs
+                </p>
+                {asset.smartMoneyData?.fvgs?.length > 0 ? (
+                  asset.smartMoneyData.fvgs.slice(0, 4).map((fvg: any, i: number) => (
+                    <div key={i} className={cn(
+                      "px-2 py-1.5 rounded-lg border",
+                      fvg.type === 'bullish'
+                        ? "bg-success/5 border-success/20"
+                        : "bg-destructive/5 border-destructive/20"
+                    )}>
+                      <div className="flex items-center justify-between">
+                        <span className={cn("text-[9px] font-black", fvg.type === 'bullish' ? 'text-success' : 'text-destructive')}>
+                          {fvg.type === 'bullish' ? '▲' : '▼'}
                         </span>
-                        <span className="text-[10px] font-bold text-white number-mono">{ob.price}</span>
+                        <span className="text-[9px] font-bold text-white/70 number-mono">{fvg.gap}</span>
                       </div>
-                    ))
-                  ) : <p className="text-[10px] text-white/20 italic">{t('no_relevant_ob')}</p>}
-                </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-[9px] text-white/20 italic pt-1">{t('no_liquidity_gaps')}</p>
+                )}
+                {(asset.smartMoneyData?.fvgs?.length ?? 0) > 4 && (
+                  <p className="text-[9px] text-white/20 text-center">+{asset.smartMoneyData.fvgs.length - 4} mais</p>
+                )}
               </div>
 
-              {/* FVGs */}
-              <div className="space-y-3">
-                <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Activity size={12} className="text-accent" /> Fair Value Gaps
-                </h4>
-                <div className="space-y-2">
-                  {asset.smartMoneyData?.fvgs?.length > 0 ? (
-                    asset.smartMoneyData.fvgs.map((fvg: any, i: number) => (
-                      <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
-                        <span className="text-[10px] font-black text-accent uppercase">{fvg.type === 'bullish' ? t('bullish') : t('bearish')}</span>
-                        <span className="text-[10px] font-bold text-white/70 number-mono">{fvg.gap}</span>
-                      </div>
-                    ))
-                  ) : <p className="text-[10px] text-white/20 italic">{t('no_liquidity_gaps')}</p>}
-                </div>
-              </div>
-
-              {/* Liquidez */}
-              <div className="space-y-3">
-                <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Zap size={12} className="text-primary" /> {t('liquidity_zones')}
-                </h4>
-                <div className="space-y-2">
-                  {asset.smartMoneyData?.liquidityZones?.length > 0 ? (
-                    asset.smartMoneyData.liquidityZones.map((liq: any, i: number) => (
-                      <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-white/5">
-                        <span className="text-[10px] font-black text-white/60 uppercase">{liq.type}</span>
-                        <span className="text-[10px] font-bold text-white number-mono">{liq.price}</span>
-                      </div>
-                    ))
-                  ) : <p className="text-[10px] text-white/20 italic">{t('liquidity_captured')}</p>}
-                </div>
+              {/* ── Liquidity Zones ── */}
+              <div className="space-y-2">
+                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
+                  <Zap size={10} className="text-yellow-400" /> Liquidez
+                </p>
+                {asset.smartMoneyData?.liquidityZones?.length > 0 ? (() => {
+                  const price = asset.price;
+                  const above = asset.smartMoneyData.liquidityZones
+                    .filter((z: any) => parseFloat(z.price) > price)
+                    .sort((a: any, b: any) => parseFloat(a.price) - parseFloat(b.price))
+                    .slice(0, 3);
+                  const below = asset.smartMoneyData.liquidityZones
+                    .filter((z: any) => parseFloat(z.price) < price)
+                    .sort((a: any, b: any) => parseFloat(b.price) - parseFloat(a.price))
+                    .slice(0, 3);
+                  return (
+                    <div className="space-y-1.5">
+                      {above.map((liq: any, i: number) => (
+                        <div key={`a${i}`} className="flex items-center justify-between px-2 py-1 rounded bg-destructive/5 border border-destructive/10">
+                          <span className="text-[9px] text-red-400 font-black">↑ R</span>
+                          <span className="text-[9px] font-bold text-white/70 number-mono">{liq.price}</span>
+                        </div>
+                      ))}
+                      <div className="border-t border-white/10 my-1" />
+                      {below.map((liq: any, i: number) => (
+                        <div key={`b${i}`} className="flex items-center justify-between px-2 py-1 rounded bg-success/5 border border-success/10">
+                          <span className="text-[9px] text-green-400 font-black">↓ S</span>
+                          <span className="text-[9px] font-bold text-white/70 number-mono">{liq.price}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })() : (
+                  <p className="text-[9px] text-white/20 italic pt-1">{t('liquidity_captured')}</p>
+                )}
               </div>
             </div>
           </div>

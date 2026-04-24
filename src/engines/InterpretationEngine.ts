@@ -66,4 +66,17 @@ export class InterpretationEngine {
     if (histogram < 0) return { status: "NEGATIVO", description: "Momentum vendedor em controle.", color: "text-red-400" };
     return { status: "NEUTRO", description: "Ausência de momentum direcional.", color: "text-gray-400" };
   }
+
+  public static getInstitutionalInterpretation(indicators: IndicatorData, price: number): Interpretation {
+    const emaAligned = indicators.ema9 > indicators.ema21 && indicators.ema21 > indicators.ema50;
+    const bearishAligned = indicators.ema9 < indicators.ema21 && indicators.ema21 < indicators.ema50;
+    
+    if (emaAligned && price > indicators.ema200) {
+      return { status: "ALTA INSTITUCIONAL", description: "Estrutura de médias perfeita. Instituições defendendo a tendência.", color: "text-primary" };
+    }
+    if (bearishAligned && price < indicators.ema200) {
+      return { status: "BAIXA INSTITUCIONAL", description: "Varejo sendo liquidado. Pressão vendedora de grandes players.", color: "text-red-500" };
+    }
+    return { status: "ACUMULAÇÃO", description: "Mercado em fase de briga institucional. Aguarde rompimento.", color: "text-gray-400" };
+  }
 }

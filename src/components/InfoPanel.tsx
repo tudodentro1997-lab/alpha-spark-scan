@@ -63,7 +63,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   const getConfluenceItem = (label: string, icon: React.ReactNode, interp: any) => (
     <div className="bg-black/20 border border-gray-800/50 p-3 rounded-xl space-y-2">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-gray-500 text-[10px] font-bold uppercase tracking-wider">
+        <div className="flex items-center gap-2 text-gray-400 text-[10px] font-black uppercase tracking-wider">
           {icon}
           {label}
         </div>
@@ -71,7 +71,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           {interp.status}
         </span>
       </div>
-      <p className="text-[11px] text-gray-400 font-medium leading-tight">
+      <p className="text-[11px] text-gray-500 font-medium leading-tight">
         {interp.description}
       </p>
     </div>
@@ -83,12 +83,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
       isMobile ? "w-full h-full rounded-none" : "w-[360px] h-full rounded-2xl"
     )}>
       
-      {/* GLOW EFFECT FOR ELITE */}
-      {isElite && (
-        <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#D4AF37]/10 to-transparent pointer-events-none" />
-      )}
-
-      {/* HEADER SECTION */}
+      {/* HEADER SECTION - SCORE */}
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="relative">
           <CircularScore score={score} />
@@ -100,41 +95,61 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
         </div>
       </div>
 
-      <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-gray-800 to-transparent" />
-
-      {/* CONFLUENCE LIST */}
+      {/* INSTITUTIONAL CHECKLIST */}
       <div className="space-y-3">
-        <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-[0.2em] mb-4">Market Confluence</h3>
-        
-        {getConfluenceItem("Trend Analysis", <TrendingUp size={12} />, trendInterp)}
-        {getConfluenceItem("Momentum (MACD)", <Zap size={12} />, macdInterp)}
-        {getConfluenceItem("Relative Strength", <Activity size={12} />, rsiInterp)}
-        {getConfluenceItem("Volume Integrity", <BarChart3 size={12} />, volumeInterp)}
-
-        <div className="bg-black/20 border border-gray-800/50 p-3 rounded-xl flex items-center justify-between">
-          <div className="flex items-center gap-2 text-gray-500 text-[10px] font-bold uppercase tracking-wider">
-            <ShieldCheck size={12} />
-            Regime
-          </div>
-          <span className={`text-[10px] font-black uppercase tracking-widest ${marketRegime === 'ranging' ? 'text-red-400' : 'text-emerald-400'}`}>
-            {marketRegime === 'ranging' ? 'BLOQUEADO' : 'TRENDING'}
-          </span>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-[0.2em]">Checklist Institucional</h3>
+          <ShieldCheck size={14} className="text-primary" />
         </div>
+        
+        <div className="grid grid-cols-1 gap-2">
+          {[
+            { label: "Alinhamento EMA 9/21", ok: Math.abs(indicators.ema9 - indicators.ema21) / indicators.ema21 < 0.005 },
+            { label: "Momentum de Volume", ok: indicators.avgVolume20 > 0 },
+            { label: "Suporte EMA 200", ok: currentClose > indicators.ema200 },
+            { label: "RSI em Zona de Força", ok: indicators.rsi > 45 && indicators.rsi < 65 },
+          ].map((item, i) => (
+            <div key={i} className="flex items-center justify-between bg-black/40 px-3 py-2 rounded-lg border border-white/5">
+              <span className="text-[10px] font-bold text-gray-400 uppercase">{item.label}</span>
+              {item.ok ? <Zap size={10} className="text-primary" /> : <Minus size={10} className="text-gray-600" />}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* MARKET CONFLUENCE */}
+      <div className="space-y-3">
+        <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-[0.2em]">Auditoria Técnica</h3>
+        {getConfluenceItem("Tendência Macro", <TrendingUp size={12} />, trendInterp)}
+        {getConfluenceItem("Fluxo de Ordens", <Activity size={12} />, macdInterp)}
+        {getConfluenceItem("Força Relativa", <Zap size={12} />, rsiInterp)}
       </div>
 
       {/* MARKET INSIGHT BOX */}
       <div className="bg-primary/5 border border-primary/20 p-4 rounded-xl space-y-2 relative overflow-hidden group">
         <div className="flex items-center gap-2 text-primary">
           <MessageSquare size={14} />
-          <h4 className="text-[10px] font-black uppercase tracking-[0.1em]">Insight do Mercado</h4>
+          <h4 className="text-[10px] font-black uppercase tracking-[0.1em]">Análise Alpha IA</h4>
         </div>
-        <p className="text-xs text-gray-300 italic leading-relaxed font-serif">
-          "{currentSignal 
-            ? `${symbol} apresenta confluência de ${score}% para ${currentSignal.type}. A barreira de ${indicators.ema200.toFixed(2)} é o pivô crítico agora.` 
-            : `Aguarde confirmação nas EMAs curtas. O volume atual em ${symbol} sugere acumulação silenciosa antes de um rompimento.`}"
-        </p>
-        <div className="absolute top-0 right-0 p-1 opacity-10 group-hover:opacity-30 transition-opacity">
-          <ArrowRight size={40} className="-rotate-45" />
+        <div className="space-y-3">
+          <p className="text-xs text-gray-300 italic leading-relaxed font-serif">
+            "{currentSignal 
+              ? `${symbol} apresenta confluência de ${score}% para ${currentSignal.type}. A barreira de ${indicators.ema200.toFixed(2)} é o pivô crítico agora.` 
+              : `Aguarde confirmação nas EMAs curtas. O volume atual em ${symbol} sugere acumulação silenciosa antes de um rompimento.`}"
+          </p>
+          
+          <div className="pt-2 border-t border-white/5 space-y-1.5">
+            <div className="flex justify-between items-center">
+              <span className="text-[9px] text-gray-500 uppercase font-black">OI Status:</span>
+              <span className="text-[9px] text-primary font-black uppercase">{openInterestStatus || 'ESTÁVEL'}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-[9px] text-gray-500 uppercase font-black">Alinhamento Estrutural:</span>
+              <span className={cn("text-[9px] font-black uppercase", trend1h === 'bullish' ? 'text-emerald-400' : trend1h === 'bearish' ? 'text-red-400' : 'text-gray-400')}>
+                {trend1h}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -148,11 +163,11 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           {score >= 80 ? <Trophy className={isElite ? 'text-[#D4AF37]' : 'text-emerald-400'} size={20} /> : <AlertCircle className="text-gray-400" size={20} />}
         </div>
         <div className="space-y-0.5">
-          <h5 className={`text-[10px] font-black uppercase tracking-widest ${score >= 80 ? 'text-white' : 'text-gray-500'}`}>RECOMENDAÇÃO FINAL</h5>
+          <h5 className={`text-[10px] font-black uppercase tracking-widest ${score >= 80 ? 'text-white' : 'text-gray-500'}`}>VEREDITO ALPHA</h5>
           <p className="text-[11px] font-bold text-gray-300">
-            {score >= 90 ? "EXECUÇÃO ELITE: Alavancagem institucional recomendada." : 
-             score >= 80 ? "ENTRADA VÁLIDA: Siga os alvos calculados." :
-             "AGUARDAR: Mercado lateral ou confluência fraca."}
+            {score >= 90 ? "EXECUÇÃO ELITE: Setup Sniper detectado." : 
+             score >= 80 ? "ENTRADA VÁLIDA: Confluência confirmada." :
+             "AGUARDAR: Falta confirmação institucional."}
           </p>
         </div>
       </div>
@@ -164,16 +179,18 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           <p className="text-xs font-mono text-white">${indicators.ema9.toFixed(2)}</p>
         </div>
         <div className="bg-black/40 p-2 rounded-lg border border-gray-800/50">
-          <p className="text-[8px] text-gray-500 font-bold uppercase">ATR</p>
+          <p className="text-[8px] text-gray-500 font-bold uppercase">ATR (Volatility)</p>
           <p className="text-xs font-mono text-white">{indicators.atr.toFixed(4)}</p>
         </div>
         <div className="bg-black/40 p-2 rounded-lg border border-gray-800/50">
-          <p className="text-[8px] text-gray-500 font-bold uppercase">Volatility</p>
+          <p className="text-[8px] text-gray-500 font-bold uppercase">Regime</p>
           <p className="text-xs font-mono text-white capitalize">{volatility}</p>
         </div>
         <div className="bg-black/40 p-2 rounded-lg border border-gray-800/50">
-          <p className="text-[8px] text-gray-500 font-bold uppercase">Movement</p>
-          <p className="text-xs font-mono text-emerald-400">{score > 70 ? 'STRONG' : 'MODERATE'}</p>
+          <p className="text-[8px] text-gray-500 font-bold uppercase">Market State</p>
+          <span className={`text-[10px] font-black uppercase tracking-widest ${marketRegime === 'ranging' ? 'text-red-400' : 'text-emerald-400'}`}>
+            {marketRegime === 'ranging' ? 'RANGING' : 'TRENDING'}
+          </span>
         </div>
       </div>
     </div>

@@ -231,4 +231,4 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
   }
 );
 
-ScanProgressModal.displayName = "ScanProgressModal";nProgressModal";
+ScanProgressModal.displayName = "ScanProgressModal";

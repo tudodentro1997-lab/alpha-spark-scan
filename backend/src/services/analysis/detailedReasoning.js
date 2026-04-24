@@ -64,29 +64,35 @@ export function generateDetailedReasoning(data) {
   // BULLISH
   let bullText = "CENÁRIO DE ALTA: Para confirmar a força compradora, o preço deve: ";
   if (mainRes) {
-    bullText += `1. Romper e fechar candle acima da Order Block de resistência em ${fp(mainRes)}. `;
+    bullText += `1. Romper e fechar candle acima da resistência institucional em ${fp(mainRes)}. `;
   } else {
-    bullText += `1. Superar a máxima recente com volume institucional. `;
+    const maxima = isBullish ? trade?.tp1 : trade?.stopLoss;
+    bullText += `1. Superar a máxima recente de resistência em ${fp(maxima || price * 1.02)} com volume institucional. `;
   }
-  bullText += `2. Manter o RSI acima de 50 e respeitar a zona de demanda em ${fp(mainSup || price * 0.98)}.`;
+  const supRefBull = mainSup || (isBullish ? trade?.stopLoss : trade?.tp1) || (price * 0.98);
+  bullText += `2. Manter o RSI acima de 50 e respeitar a zona de demanda em ${fp(supRefBull)}.`;
   reasoning.bullishConditions = bullText;
 
   // BEARISH
   let bearText = "CENÁRIO DE BAIXA: Para uma correção ou reversão, é necessário: ";
   if (mainSup) {
-    bearText += `1. Perder o suporte institucional (Order Block) em ${fp(mainSup)} com volume vendedor. `;
+    bearText += `1. Perder o suporte institucional em ${fp(mainSup)} com volume vendedor. `;
   } else {
-    bearText += `1. Perder a mínima de proteção recente. `;
+    const minima = isBullish ? trade?.stopLoss : trade?.tp1;
+    bearText += `1. Perder a mínima de proteção recente em ${fp(minima || price * 0.98)}. `;
   }
   bearText += `2. O RSI deve cair abaixo de 40, confirmando a perda de momentum dos compradores.`;
   reasoning.bearishConditions = bearText;
 
   // CONTINUATION
-  let contText = "CONTINUIDADE: Para manter a tendência atual, o preço precisa: ";
+  const direcaoAtual = isBullish ? 'ALTA' : 'BAIXA';
+  let contText = `CENÁRIO ATUAL (${direcaoAtual}): Para manter a tendência atual, o preço precisa: `;
   if (isBullish) {
-    contText += `Respeitar os recuos até a zona de suporte em ${fp(mainSup)} e continuar rompendo estruturas de topo (BOS).`;
+    const suporteCont = mainSup || trade?.stopLoss || (price * 0.98);
+    contText += `Respeitar os recuos até a zona de suporte em ${fp(suporteCont)} e continuar rompendo estruturas de topo (BOS).`;
   } else {
-    contText += `Não romper a barreira de resistência em ${fp(mainRes)} e buscar as zonas de liquidez inferior.`;
+    const resCont = mainRes || trade?.stopLoss || (price * 1.02);
+    contText += `Não romper a barreira de resistência em ${fp(resCont)} e buscar as zonas de liquidez inferior.`;
   }
   reasoning.continuationConditions = contText;
 

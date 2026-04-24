@@ -665,37 +665,35 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
                   <Zap size={10} className="text-yellow-400" /> Liquidez
                 </p>
-                {asset.smartMoneyData?.liquidityZones?.length > 0 ? (() => {
-                  const price = asset.price;
-                  const above = asset.smartMoneyData.liquidityZones
-                    .filter((z: any) => parseFloat(z.price) > price)
-                    .sort((a: any, b: any) => parseFloat(a.price) - parseFloat(b.price))
-                    .slice(0, 3);
-                  const below = asset.smartMoneyData.liquidityZones
-                    .filter((z: any) => parseFloat(z.price) < price)
-                    .sort((a: any, b: any) => parseFloat(b.price) - parseFloat(a.price))
-                    .slice(0, 3);
-                  return (
-                    <div className="space-y-1.5">
-                      {above.map((liq: any, i: number) => (
+                {(asset.smartMoneyData?.liquidityZones?.length ?? 0) > 0 ? (
+                  <div className="space-y-1.5">
+                    {asset.smartMoneyData.liquidityZones
+                      .filter((z: any) => parseFloat(z.price) > asset.price)
+                      .sort((a: any, b: any) => parseFloat(a.price) - parseFloat(b.price))
+                      .slice(0, 3)
+                      .map((liq: any, i: number) => (
                         <div key={`a${i}`} className="flex items-center justify-between px-2 py-1 rounded bg-destructive/5 border border-destructive/10">
                           <span className="text-[9px] text-red-400 font-black">↑ R</span>
                           <span className="text-[9px] font-bold text-white/70 number-mono">{liq.price}</span>
                         </div>
                       ))}
-                      <div className="border-t border-white/10 my-1" />
-                      {below.map((liq: any, i: number) => (
+                    <div className="border-t border-white/10 my-1" />
+                    {asset.smartMoneyData.liquidityZones
+                      .filter((z: any) => parseFloat(z.price) < asset.price)
+                      .sort((a: any, b: any) => parseFloat(b.price) - parseFloat(a.price))
+                      .slice(0, 3)
+                      .map((liq: any, i: number) => (
                         <div key={`b${i}`} className="flex items-center justify-between px-2 py-1 rounded bg-success/5 border border-success/10">
                           <span className="text-[9px] text-green-400 font-black">↓ S</span>
                           <span className="text-[9px] font-bold text-white/70 number-mono">{liq.price}</span>
                         </div>
                       ))}
-                    </div>
-                  );
-                })() : (
+                  </div>
+                ) : (
                   <p className="text-[9px] text-white/20 italic pt-1">{t('liquidity_captured')}</p>
                 )}
               </div>
+
             </div>
           </div>
         </div>

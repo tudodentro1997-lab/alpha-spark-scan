@@ -1,4 +1,5 @@
 import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
+import { fp } from '../../utils/formatter.js';
 
 // ─── ATR ─────────────────────────────────────────────────────
 // Average True Range — mede volatilidade real do ativo
@@ -410,9 +411,17 @@ export function getAiSignal(klines, score, stages) {
   let takeProfit1 = 0;
   let takeProfit2 = 0;
 
-  if (signal === 'LONG') {
+  // Sempre calcula níveis estruturais para exibição na UI, mesmo se o sinal for aguardar
+  const calcDirection = signal !== 'NO_TRADE' ? signal : (stage1.trend === 'bearish' ? 'SHORT' : 'LONG');
+  const tpSource = signal !== 'NO_TRADE' ? 'structural' : 'trend_fallback';
+
+  if (calcDirection === 'LONG') {
     const atr = calculateATR(klines, 14);
-    const buffer = atr * 0.2; // 20% do ATR como folga
+    const atrPercent = (atr / lastPrice) * 100;
+    let atrMultiplier = 1.5;
+    if (atrPercent >= 2 && atrPercent < 5) atrMultiplier = 2.0;
+    else if (atrPercent >= 5) atrMultiplier = 2.5;
+    const buffer = atr * atrMultiplier;
     
     // BUSCA TÉCNICA: Mínima dos últimos 20 candles (Swing Low)
     const recentKlines = klines.slice(-20);
@@ -434,10 +443,14 @@ export function getAiSignal(klines, score, stages) {
     takeProfit1 = (stage2.nearestLiquidityAbove > lastPrice) ? stage2.nearestLiquidityAbove : entry + (atr * 2.5);
     takeProfit2 = entry + (atr * 5);
     
-    reason = `BOS bullish. SL dinâmico com buffer ATR acima do suporte estrutural em ${fp(stopLoss)}.`;
-  } else if (signal === 'SHORT') {
+    if (signal === 'LONG') reason = `BOS bullish. SL dinâmico com buffer ATR acima do suporte estrutural em ${fp(stopLoss)}.`;
+  } else if (calcDirection === 'SHORT') {
     const atr = calculateATR(klines, 14);
-    const buffer = atr * 0.2; // 20% do ATR como folga
+    const atrPercent = (atr / lastPrice) * 100;
+    let atrMultiplier = 1.5;
+    if (atrPercent >= 2 && atrPercent < 5) atrMultiplier = 2.0;
+    else if (atrPercent >= 5) atrMultiplier = 2.5;
+    const buffer = atr * atrMultiplier;
     
     // BUSCA TÉCNICA: Máxima dos últimos 20 candles (Swing High)
     const recentKlines = klines.slice(-20);
@@ -459,13 +472,13 @@ export function getAiSignal(klines, score, stages) {
     takeProfit1 = (stage2.nearestLiquidityBelow > 0 && stage2.nearestLiquidityBelow < lastPrice) ? stage2.nearestLiquidityBelow : entry - (atr * 2.5);
     takeProfit2 = entry - (atr * 5);
     
-    reason = `Estrutura de baixa. SL dinâmico com buffer ATR acima da resistência estrutural em ${fp(stopLoss)}.`;
+    if (signal === 'SHORT') reason = `Estrutura de baixa. SL dinâmico com buffer ATR acima da resistência estrutural em ${fp(stopLoss)}.`;
   }
 
   // Cálculo de Risco/Retorno Seguro
   const risk = Math.abs(entry - stopLoss);
   const reward = Math.abs(takeProfit1 - entry);
-  const riskRewardRatio = (signal !== 'NO_TRADE' && risk > 0) ? (reward / risk) : 0;
+  const riskRewardRatio = (risk > 0) ? (reward / risk) : 0;
 
   // Gate de Qualidade: Descarta sinais ruins
   if (signal !== 'NO_TRADE' && riskRewardRatio < 1.5) {
@@ -481,6 +494,7 @@ export function getAiSignal(klines, score, stages) {
     takeProfit2,
     riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
     probability_pct: (score / 10) * 100,
-    reason: reason || 'Aguardando confirmação de fluxo institucional.'
+    reason: reason || 'Aguardando confirmação de fluxo institucional.',
+    tpSource
   };
 }

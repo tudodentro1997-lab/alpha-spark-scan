@@ -43,6 +43,18 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   const actionEmoji = asset?.decisionFilter?.action === "Entrar" ? "✅" : asset?.decisionFilter?.action === "Esperar" ? "⏳" : "🚫";
   const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
 
+  const renderPrice = (val: number | null | undefined) => (val !== null && val !== undefined) ? formatCurrency(val) : "N/D";
+  
+  const tpSourceBadge = asset?.tradeStrategy?.tpSource === 'trend_fallback' ? (
+    <span className="text-[8px] px-1 py-0.5 rounded bg-warning/20 text-warning border border-warning/30 ml-1" title="Projeção por Tendência">
+      Tendência
+    </span>
+  ) : (
+    <span className="text-[8px] px-1 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 ml-1" title="Nível Estrutural">
+      Estrutural
+    </span>
+  );
+
   if (isMobile) {
     return (
       <div className="w-full h-full bg-[#0B0F14] flex flex-col overflow-hidden relative">
@@ -96,8 +108,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             market={asset.marketType}
             initialPrice={asset.price}
             entryPrice={asset.entryPrice}
-            takeProfit={asset.tradeStrategy.takeProfit}
-            stopLoss={asset.tradeStrategy.stopLoss}
+            takeProfit={asset.tradeStrategy.takeProfit ?? undefined}
+            stopLoss={asset.tradeStrategy.stopLoss ?? undefined}
             analysis={asset.detailedAnalysis}
           />
           
@@ -182,12 +194,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <AccordionContent className="pb-4">
                     <div className="grid grid-cols-2 gap-2">
                       <div className="bg-success/10 p-2 rounded-xl text-center">
-                        <p className="text-[9px] font-bold text-success uppercase">Take Profit</p>
-                        <p className="text-[11px] font-black text-white number-mono">{formatCurrency(asset.tradeStrategy.takeProfit)}</p>
+                        <p className="text-[9px] font-bold text-success uppercase flex items-center justify-center gap-1">Take Profit {tpSourceBadge}</p>
+                        <p className="text-[11px] font-black text-white number-mono">{renderPrice(asset.tradeStrategy.takeProfit)}</p>
                       </div>
                       <div className="bg-destructive/10 p-2 rounded-xl text-center">
-                        <p className="text-[9px] font-bold text-destructive uppercase">Stop Loss</p>
-                        <p className="text-[11px] font-black text-white number-mono">{formatCurrency(asset.tradeStrategy.stopLoss)}</p>
+                        <p className="text-[9px] font-bold text-destructive uppercase flex items-center justify-center gap-1">Stop Loss {tpSourceBadge}</p>
+                        <p className="text-[11px] font-black text-white number-mono">{renderPrice(asset.tradeStrategy.stopLoss)}</p>
                       </div>
                     </div>
                   </AccordionContent>
@@ -652,13 +664,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <p className="text-sm font-bold number-mono text-primary">{formatCurrency(asset.entryPrice!)}</p>
           </div>
           <div className="p-3 rounded-lg bg-success/10 text-center">
-            <p className="text-xs text-muted-foreground mb-1">Take Profit</p>
-            <p className="text-sm font-bold number-mono text-success">{formatCurrency(asset.tradeStrategy.takeProfit)}</p>
+            <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">Take Profit {tpSourceBadge}</p>
+            <p className="text-sm font-bold number-mono text-success">{renderPrice(asset.tradeStrategy.takeProfit)}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5">{asset.tradeStrategy.takeProfitReason}</p>
           </div>
           <div className="p-3 rounded-lg bg-destructive/10 text-center">
-            <p className="text-xs text-muted-foreground mb-1">Stop Loss</p>
-            <p className="text-sm font-bold number-mono text-destructive">{formatCurrency(asset.tradeStrategy.stopLoss)}</p>
+            <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">Stop Loss {tpSourceBadge}</p>
+            <p className="text-sm font-bold number-mono text-destructive">{renderPrice(asset.tradeStrategy.stopLoss)}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5">{asset.tradeStrategy.stopLossReason}</p>
           </div>
           <div className="p-3 rounded-lg bg-secondary/50 text-center">

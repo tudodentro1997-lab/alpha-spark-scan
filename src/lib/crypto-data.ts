@@ -42,12 +42,13 @@ export interface EntryConditions {
 
 export interface TradeStrategy {
   entry: string;
-  stopLoss: number;
+  stopLoss: number | null;
   stopLossReason: string;
-  takeProfit: number;
+  takeProfit: number | null;
   takeProfitReason: string;
   riskLevel: RiskLevel;
   riskReward: string;
+  tpSource?: 'structural' | 'trend_fallback';
 }
 
 export interface TrapDetection {
@@ -229,7 +230,7 @@ export const DEFAULT_ASSET: CryptoAsset = {
   marketStructure: { topsBottoms: "", bos: "", choch: "" },
   setup: { name: "Nenhum", status: "Aguardando", description: "" },
   entryConditions: { whenToEnter: "", whenNotToEnter: "" },
-  tradeStrategy: { entry: "", stopLoss: 0, stopLossReason: "", takeProfit: 0, takeProfitReason: "", riskLevel: "Médio", riskReward: "" },
+  tradeStrategy: { entry: "", stopLoss: null, stopLossReason: "", takeProfit: null, takeProfitReason: "", riskLevel: "Médio", riskReward: "" },
   traps: [],
   decisionFilter: { action: "Esperar", reasons: [] },
   manipulationDetection: { manipulationDetected: false, type: "Nenhuma", signal: "Aguardar", probability: 0, justification: "", score: 0 },
@@ -331,24 +332,18 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
   const isLong = base.signal === "Long";
   if (!base.entryPrice || base.entryPrice === 0) base.entryPrice = currentPrice;
   
-  if (base.tradeStrategy.stopLoss === 0 || base.tradeStrategy.takeProfit === 0) {
-    const potential = base.potentialMove || 5;
-    const entry = base.entryPrice || currentPrice;
-    if (base.tradeStrategy.takeProfit === 0) {
-      base.tradeStrategy.takeProfit = isLong ? entry * (1 + (potential / 100)) : entry * (1 - (potential / 100));
-    }
-    if (base.tradeStrategy.stopLoss === 0) {
-      const tpDiff = Math.abs(base.tradeStrategy.takeProfit - entry);
-      const slDiff = tpDiff / 1.5;
-      base.tradeStrategy.stopLoss = isLong ? entry - slDiff : entry + slDiff;
-    }
+  if (!base.tradeStrategy.takeProfit || base.tradeStrategy.takeProfit === 0) {
+    base.tradeStrategy.takeProfit = null;
+  }
+  if (!base.tradeStrategy.stopLoss || base.tradeStrategy.stopLoss === 0) {
+    base.tradeStrategy.stopLoss = null;
   }
 
   if (!base.detailedAnalysis) base.detailedAnalysis = { ...DEFAULT_ASSET.detailedAnalysis };
   const resVal = base.resistances?.[0] ? formatCurrency(base.resistances[0]) : null;
   const supVal = base.supports?.[0] ? formatCurrency(base.supports[0]) : null;
-  const tpText = formatCurrency(base.tradeStrategy.takeProfit);
-  const slText = formatCurrency(base.tradeStrategy.stopLoss);
+  const tpText = base.tradeStrategy.takeProfit !== null ? formatCurrency(base.tradeStrategy.takeProfit) : "N/D";
+  const slText = base.tradeStrategy.stopLoss !== null ? formatCurrency(base.tradeStrategy.stopLoss) : "N/D";
 
   if (!base.detailedAnalysis.bullishConditions || base.detailedAnalysis.bullishConditions.includes("Aguardando")) {
     base.detailedAnalysis.bullishConditions = `Alvo projetado em ${tpText}. Resistência chave em ${resVal || 'nível técnico'}.`;

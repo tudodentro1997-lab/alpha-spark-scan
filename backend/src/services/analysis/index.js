@@ -53,6 +53,11 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
   const smcScore = smartMoney.calculateFinalScore(stages);
   const aiResult = smartMoney.getAiSignal(closedMain, smcScore, stages);
 
+  // [GUARD CLAUSE] Prevenção contra vazamento silencioso de risco
+  if (!aiResult.takeProfit1 || !aiResult.stopLoss) {
+    logger.warn(`[RISK WARNING] VAZAMENTO SILENCIOSO DETECTADO - Asset: ${symbol}, Signal: ${aiResult.signal}, Trend: ${stage1_target.trend}, TP: ${aiResult.takeProfit1}, SL: ${aiResult.stopLoss}`);
+  }
+
   // 4. Mapeamento Final (Híbrido)
   const baseSymbol = symbol.includes('/') ? symbol.split('/')[0] : symbol.replace("USDT", "");
   
@@ -88,7 +93,8 @@ export async function analyzeAsset(symbol, data, exchange = "binance", marketTyp
       riskReward: aiResult.riskRewardRatio.toFixed(2),
       riskLevel: smcScore >= 8 ? 'Conservador' : 'Agressivo',
       takeProfitReason: "Liquidez Institucional HTF",
-      stopLossReason: "Abaixo da Estrutura de OB"
+      stopLossReason: "Abaixo da Estrutura de OB",
+      tpSource: aiResult.tpSource
     },
 
     // UI: Indicadores Detalhados (Restaurados)

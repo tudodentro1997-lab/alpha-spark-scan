@@ -7,25 +7,27 @@ import {
 } from "@/components/ui/dialog";
 import { Search, ShieldAlert, Cpu, Database, Binary, ChevronRight, BarChart3, Fingerprint } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-
+import { useI18n } from "@/lib/i18n";
 interface ManualAnalysisModalProps {
   isOpen: boolean;
   symbol: string;
   onComplete: () => void;
 }
 
-const ANALYSIS_STEPS = [
-  { id: 1, text: "Iniciando conexão com Exchange Hub...", icon: Database },
-  { id: 2, text: "Coletando OHLCV (1D, 4H, 1H, 5M)...", icon: BarChart3 },
-  { id: 3, text: "Calculando indicadores Alpha (RSI, MACD, ADX)...", icon: Binary },
-  { id: 4, text: "Mapeando suportes e resistências institucionais...", icon: Search },
-  { id: 5, text: "Varrendo motor de manipulação Alpha Spark...", icon: Fingerprint },
-  { id: 6, text: "Finalizando score institucional...", icon: ShieldAlert },
+const ANALYSIS_STEPS = (t: any) => [
+  { id: 1, text: t("analysis_step_1"), icon: Database },
+  { id: 2, text: t("analysis_step_2"), icon: BarChart3 },
+  { id: 3, text: t("analysis_step_3"), icon: Binary },
+  { id: 4, text: t("analysis_step_4"), icon: Search },
+  { id: 5, text: t("analysis_step_5"), icon: Fingerprint },
+  { id: 6, text: t("analysis_step_6"), icon: ShieldAlert },
 ];
 
 export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete }) => {
   const [currentStep, setCurrentStep] = useState(0);
   const [progress, setProgress] = useState(0);
+  const { t } = useI18n();
+  const steps = ANALYSIS_STEPS(t);
 
   useEffect(() => {
     if (isOpen) {
@@ -33,7 +35,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
       setProgress(0);
       
       const stepDuration = 800; // Total ~5 seconds
-      const totalSteps = ANALYSIS_STEPS.length;
+      const totalSteps = steps.length;
       
       const interval = setInterval(() => {
         setCurrentStep(prev => {
@@ -81,7 +83,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
               </div>
               <div>
                 <DialogTitle className="text-lg font-bold tracking-tight text-white flex items-center gap-2">
-                  Análise Profunda: <span className="text-primary">{symbol.toUpperCase()}</span>
+                  {t("deep_analysis")}: <span className="text-primary">{symbol.toUpperCase()}</span>
                 </DialogTitle>
                 <p className="text-slate-500 text-[10px] uppercase tracking-widest font-mono">
                   Advanced Data Extraction in progress
@@ -93,7 +95,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
           <div className="space-y-5 relative z-10">
             {/* Step List */}
             <div className="space-y-3">
-              {ANALYSIS_STEPS.map((step, index) => {
+              {steps.map((step, index) => {
                 const Icon = step.icon;
                 const isActive = index === currentStep;
                 const isCompleted = index < currentStep;
@@ -136,9 +138,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
             <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800/50">
               <p className="text-[9px] text-slate-500 font-mono leading-relaxed">
                 <span className="text-primary mr-1">{">"}</span> 
-                {currentStep === ANALYSIS_STEPS.length - 1 
-                  ? "ANALYSIS_COMPLETE: Matriz de dados estabilizada. Sincronizando com interface..."
-                  : `ANALYZING_${symbol.toUpperCase()}: Aplicando filtros institucionais de alta fidelidade para garantir score real.`
+                {currentStep === steps.length - 1 
+                  ? t("analysis_complete_msg")
+                  : t("analyzing_msg", { symbol: symbol.toUpperCase() })
                 }
               </p>
             </div>

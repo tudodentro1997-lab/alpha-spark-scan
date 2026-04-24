@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { useI18n } from "@/lib/i18n";
 
 // ---------- Sub-components ----------
 
@@ -61,6 +62,7 @@ function ImpactBar({ score }: { score: number }) {
 }
 
 function AlertCard({ alert }: { alert: NewsAlert }) {
+  const { t } = useI18n();
   const borderColor =
     alert.level === "CRITICAL"
       ? "border-destructive/60 bg-destructive/10"
@@ -93,10 +95,10 @@ function AlertCard({ alert }: { alert: NewsAlert }) {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                 {alert.level === "CRITICAL"
-                  ? "🚨 ALERTA CRÍTICO"
+                  ? t("critical_alert")
                   : alert.level === "HIGH"
-                  ? "⚠️ ALERTA ALTO"
-                  : "📢 ALERTA MÉDIO"}
+                  ? t("high_alert")
+                  : t("medium_alert")}
               </span>
               <Badge
                 variant="outline"
@@ -122,7 +124,8 @@ function AlertCard({ alert }: { alert: NewsAlert }) {
 }
 
 function NewsCard({ item }: { item: NewsItem }) {
-  const timeAgo = getTimeAgo(item.publishedAt);
+  const { t, locale } = useI18n();
+  const timeAgo = getTimeAgo(item.publishedAt, t);
 
   return (
     <a
@@ -152,7 +155,7 @@ function NewsCard({ item }: { item: NewsItem }) {
                 variant="outline"
                 className="text-[9px] px-1.5 py-0 border-warning/30 text-warning"
               >
-                ⚡ ALTO IMPACTO
+                {t("high_impact")}
               </Badge>
             )}
             {item._confirmedBy > 1 && (
@@ -160,7 +163,7 @@ function NewsCard({ item }: { item: NewsItem }) {
                 variant="outline"
                 className="text-[9px] px-1.5 py-0 border-primary/30 text-primary"
               >
-                ✓ {item._confirmedBy} fontes
+                ✓ {t("sources_count", { count: item._confirmedBy.toString() })}
               </Badge>
             )}
           </div>
@@ -201,15 +204,15 @@ function NewsCard({ item }: { item: NewsItem }) {
 
 // ---------- Helpers ----------
 
-function getTimeAgo(dateStr: string): string {
+function getTimeAgo(dateStr: string, t: any): string {
   const diff = Date.now() - new Date(dateStr).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "agora";
-  if (mins < 60) return `${mins}m`;
+  if (mins < 1) return t("now");
+  if (mins < 60) return `${mins}${t("minute_short")}`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
+  if (hrs < 24) return `${hrs}${t("hour_short")}`;
   const days = Math.floor(hrs / 24);
-  return `${days}d`;
+  return `${days}${t("day_short")}`;
 }
 
 // ---------- Filter Types ----------
@@ -226,6 +229,7 @@ export function NewsMonitor() {
   const [sentimentFilter, setSentimentFilter] = useState<SentimentFilter>("ALL");
   const [impactFilter, setImpactFilter] = useState<ImpactFilter>("ALL");
   const [showAlertsOnly, setShowAlertsOnly] = useState(false);
+  const { t, locale } = useI18n();
 
   useEffect(() => {
     setIsLoading(true);
@@ -240,14 +244,14 @@ export function NewsMonitor() {
       );
       if (criticals.length > 0) {
         toast.error(
-          `🚨 ${criticals.length} alerta(s) crítico(s) detectado(s)!`,
+          `🚨 ${t("alerts_count", { count: criticals.length.toString() })}`,
           { duration: 8000 }
         );
       }
     }, 30_000);
 
     return stop;
-  }, []);
+  }, [t]);
 
   const filteredNews = news.filter((n) => {
     if (sentimentFilter !== "ALL" && n.sentiment !== sentimentFilter) return false;
@@ -274,14 +278,14 @@ export function NewsMonitor() {
           <Newspaper size={16} className="text-primary mx-auto mb-1" />
           <div className="text-lg font-bold text-foreground">{news.length}</div>
           <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Notícias
+            {t("news")}
           </div>
         </div>
         <div className="glass-card p-3 text-center">
           <Bell size={16} className="text-warning mx-auto mb-1" />
           <div className="text-lg font-bold text-warning">{alerts.length}</div>
           <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Alertas
+            {t("alerts")}
           </div>
         </div>
         <div className="glass-card p-3 text-center">
@@ -290,7 +294,7 @@ export function NewsMonitor() {
             {Object.keys(sourceStats).length}
           </div>
           <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Fontes
+            {t("sources")}
           </div>
         </div>
         <div className="glass-card p-3 text-center">
@@ -299,7 +303,7 @@ export function NewsMonitor() {
             {news.filter((n) => n.impactScore >= 7).length}
           </div>
           <div className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Alto Impacto
+            {t("high_impact")}
           </div>
         </div>
       </div>
@@ -309,12 +313,12 @@ export function NewsMonitor() {
         <div className="flex items-center gap-2 mb-3">
           <Zap size={14} className="text-primary" />
           <span className="text-xs font-semibold text-foreground uppercase tracking-wider">
-            Sentimento Geral
+            {t("general_sentiment")}
           </span>
           {lastUpdated && (
             <span className="text-[10px] text-muted-foreground ml-auto flex items-center gap-1">
               <RefreshCw size={9} className={isLoading ? "animate-spin" : ""} />
-              {lastUpdated.toLocaleTimeString("pt-BR")}
+              {lastUpdated.toLocaleTimeString(locale === "pt" ? "pt-BR" : "en-US")}
             </span>
           )}
         </div>
@@ -346,7 +350,7 @@ export function NewsMonitor() {
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} className="text-warning" />
             <span className="text-xs font-semibold text-foreground uppercase tracking-wider">
-              Alertas Ativos ({alerts.length})
+              {t("alerts_count", { count: alerts.length.toString() })}
             </span>
           </div>
           <div className="space-y-2 max-h-[300px] overflow-y-auto">
@@ -366,7 +370,7 @@ export function NewsMonitor() {
           className="h-6 text-[10px] px-2"
           onClick={() => setSentimentFilter("ALL")}
         >
-          Todos
+          {t("all")}
         </Button>
         <Button
           variant={sentimentFilter === "BULLISH" ? "default" : "outline"}
@@ -393,7 +397,7 @@ export function NewsMonitor() {
           className="h-6 text-[10px] px-2"
           onClick={() => setImpactFilter("ALL")}
         >
-          Todos
+          {t("all")}
         </Button>
         <Button
           variant={impactFilter === "HIGH" ? "default" : "outline"}
@@ -401,7 +405,7 @@ export function NewsMonitor() {
           className="h-6 text-[10px] px-2"
           onClick={() => setImpactFilter("HIGH")}
         >
-          ⚡ Alto
+          ⚡ {t("high")}
         </Button>
         <Button
           variant={showAlertsOnly ? "default" : "outline"}
@@ -409,7 +413,7 @@ export function NewsMonitor() {
           className="h-6 text-[10px] px-2"
           onClick={() => setShowAlertsOnly(!showAlertsOnly)}
         >
-          🔔 Só Alertas
+          🔔 {t("only_alerts")}
         </Button>
       </div>
 
@@ -418,20 +422,20 @@ export function NewsMonitor() {
         <div className="glass-card p-12 text-center">
           <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm text-muted-foreground">
-            Buscando notícias de múltiplas fontes...
+            {t("fetching_news")}
           </p>
         </div>
       ) : filteredNews.length === 0 ? (
         <div className="glass-card p-8 text-center">
           <p className="text-sm text-muted-foreground">
-            Nenhuma notícia encontrada com os filtros atuais.
+            {t("no_news_found")}
           </p>
         </div>
       ) : (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted-foreground">
-              {filteredNews.length} notícia(s)
+              {t("news_count", { count: filteredNews.length.toString() })}
             </span>
           </div>
           <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
@@ -447,7 +451,7 @@ export function NewsMonitor() {
         <div className="flex items-center gap-2 mb-2">
           <Globe size={12} className="text-muted-foreground" />
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Fontes Ativas
+            {t("active_sources")}
           </span>
         </div>
         <div className="flex gap-2 flex-wrap">

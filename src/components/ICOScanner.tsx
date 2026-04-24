@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { scanICOs, ICOAnalysisResult } from "@/lib/ico-analyzer";
 import { ICODetailView } from "./ICODetailView";
+import { useI18n } from "@/lib/i18n";
 
 export function ICOScanner() {
   const [isScanning, setIsScanning] = useState(false);
   const [results, setResults] = useState<ICOAnalysisResult[] | null>(null);
   const [selectedICO, setSelectedICO] = useState<ICOAnalysisResult | null>(null);
+  const { t } = useI18n();
 
   const handleScan = useCallback(async () => {
     setIsScanning(true);
@@ -17,13 +19,13 @@ export function ICOScanner() {
     try {
       const resp = await scanICOs();
       setResults(resp);
-      toast.success(`${resp.length} ICOs analisados rigorosamente!`);
+      toast.success(t("signals_found", { count: resp.length.toString() }));
     } catch (error) {
-      toast.error("Erro ao scanear ICOs.");
+      toast.error("Error scanning ICOs.");
     } finally {
       setIsScanning(false);
     }
-  }, []);
+  }, [t]);
 
   if (selectedICO) {
     return <ICODetailView ico={selectedICO} onBack={() => setSelectedICO(null)} />;
@@ -35,11 +37,10 @@ export function ICOScanner() {
         <div>
           <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
             <ShieldCheck size={20} className="text-primary" />
-            Scanner Rigoroso de ICO / Pré-Venda
+            {t("ico_scanner_title")}
           </h3>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl">
-            Sistema anti-scam com regras rígidas. Exige links oficiais, presença de auditoria e avalia contrato.
-            Qualquer item faltante rebaixa ou descarta automaticamente o projeto.
+            {t("ico_scanner_desc")}
           </p>
         </div>
         <Button
@@ -51,12 +52,12 @@ export function ICOScanner() {
           {isScanning ? (
             <span className="flex items-center gap-2">
               <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-              Analisando...
+              {t("scanning")}
             </span>
           ) : (
             <span className="flex items-center gap-2">
               <Search size={18} />
-              Encontrar ICOs (Rigoroso)
+              {t("find_icos")}
             </span>
           )}
         </Button>
@@ -66,9 +67,9 @@ export function ICOScanner() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h4 className="text-base font-semibold text-foreground flex items-center gap-2">
-              Resultados da Análise
+              {t("analysis_results")}
               <span className="text-xs font-normal text-muted-foreground bg-secondary/50 px-2 py-0.5 rounded-full">
-                {results.length} processados
+                {t("processed", { count: results.length.toString() })}
               </span>
             </h4>
           </div>
@@ -102,24 +103,24 @@ export function ICOScanner() {
                     ico.verdict === "CAUTELA" ? "bg-warning/20 text-warning" :
                     "bg-destructive/20 text-destructive"
                   }`}>
-                    {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "🚩 SCAM / DESCARTADO" : ico.verdict}
+                    {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? t("scam_discarded") : ico.verdict}
                   </div>
                 </div>
 
                 <div className="space-y-2 mb-4">
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground text-xs">Score Ajustado:</span>
+                    <span className="text-muted-foreground text-xs">{t("adjusted_score")}:</span>
                     <span className="font-bold text-foreground">{ico.score.toFixed(1)}/10</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground text-xs">Auditoria:</span>
+                    <span className="text-muted-foreground text-xs">{t("audit")}:</span>
                     {ico.security.audited ? (
                       <span className="text-success text-xs font-medium flex items-center gap-1">
                         <ShieldCheck size={12} /> OK ({ico.security.auditorList.join(", ")})
                       </span>
                     ) : (
                       <span className="text-destructive text-xs font-medium flex items-center gap-1">
-                        <ShieldAlert size={12} /> AUSENTE
+                        <ShieldAlert size={12} /> {t("absent")}
                       </span>
                     )}
                   </div>
@@ -128,14 +129,14 @@ export function ICOScanner() {
                 {ico.missingLinks.length > 0 && (
                   <div className="bg-destructive/10 border border-destructive/20 rounded p-2 text-xs text-destructive flex items-start gap-1.5 mt-2">
                     <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                    <p>Faltam {ico.missingLinks.length} links obrigatórios.</p>
+                    <p>{t("missing_links", { count: ico.missingLinks.length.toString() })}</p>
                   </div>
                 )}
                 
                 {ico.missingLinks.length === 0 && !ico.isScamSuspicion && (
                   <div className="bg-success/10 border border-success/20 rounded p-2 text-xs text-success flex items-start gap-1.5 mt-2">
                     <ShieldCheck size={14} className="shrink-0 mt-0.5" />
-                    <p>Verificações básicas de segurança aprovadas.</p>
+                    <p>{t("security_checks_passed")}</p>
                   </div>
                 )}
 
@@ -146,7 +147,7 @@ export function ICOScanner() {
                     'bg-muted/30 border border-border/50 text-muted-foreground'
                   }`}>
                     <ShieldCheck size={14} className="shrink-0 mt-0.5" />
-                    <p>Consenso {ico._consensusLevel} — {ico._sourceCount} fonte{ico._sourceCount > 1 ? 's' : ''}: {ico._sources?.join(', ')}</p>
+                    <p>{t("consensus_level", { level: ico._consensusLevel })} — {t("sources_count", { count: ico._sourceCount.toString() })}: {ico._sources?.join(', ')}</p>
                   </div>
                 )}
               </div>
@@ -158,7 +159,7 @@ export function ICOScanner() {
       {!results && !isScanning && (
         <div className="text-center py-12 border border-dashed border-border/50 rounded-xl bg-card/20 text-muted-foreground">
           <ShieldAlert size={36} className="mx-auto mb-3 opacity-20" />
-          <p className="text-sm">Clique em encontrar ICOs para rodar o filtro anti-scam nas pré-vendas listadas.</p>
+          <p className="text-sm">{t("ico_scanner_desc")}</p>
         </div>
       )}
     </div>

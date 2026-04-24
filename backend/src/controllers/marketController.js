@@ -144,29 +144,28 @@ export const getAnalyze = async (req, res) => {
     }
 
     const { timeframe = '1h' } = req.query;
-    logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType} | TF: ${timeframe}`);
+    // Validate timeframe — 'multi' is valid, unknown values default to '1h'
+    const validTFs = ['15m', '1h', '4h', '1d', '1w', 'multi'];
+    const resolvedTF = validTFs.includes(timeframe) ? timeframe : '1h';
+    logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType} | TF: ${resolvedTF}`);
 
     // Fetch historical data
-    const cacheKey = `${symbol}_${marketType}_${timeframe}`;
+    const cacheKey = `${symbol}_${marketType}_${resolvedTF}`;
     const cachedResult = analysisCache.get(cacheKey);
     if (cachedResult) {
-      logger.info(`⚡ [CACHE] Servindo análise de ${symbol} (${timeframe}) via cache.`);
+      logger.info(`⚡ [CACHE] Servindo análise de ${symbol} (${resolvedTF}) via cache.`);
       return sendSuccess(res, { ...cachedResult, isCached: true });
     }
 
-    const promises = [
-      exchange.fetchOHLCV(symbol, '5m', 50, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '15m', 50, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '1h', 100, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '4h', 100, activeExchange, marketType),
-      exchange.fetchOHLCV(symbol, '1d', 200, activeExchange, marketType)
-    ];
-
-    if (timeframe === '1w') {
-      promises.push(exchange.fetchOHLCV(symbol, '1w', 50, activeExchange, marketType));
-    }
-
-    const [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all(promises);
+    // Always fetch all TFs — multi mode and HTF bias need 4h/1d/1w
+    const [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
+      exchange.fetchOHLCV(symbol, '5m',  50,  activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '15m', 50,  activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '1h',  150, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '4h',  150, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '1d',  200, activeExchange, marketType),
+      exchange.fetchOHLCV(symbol, '1w',  52,  activeExchange, marketType).catch(() => []),
+    ]);
 
     let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
     try {
@@ -176,22 +175,22 @@ export const getAnalyze = async (req, res) => {
 
     const analysisData = {
       ticker: {
-        lastPrice: ticker.last,
-        change24h: ticker.percentage,
-        volume: ticker.quoteVolume,
-        high: ticker.high,
-        low: ticker.low
+        lastPrice:          ticker.last,
+        priceChangePercent: ticker.percentage,  // % change 24h
+        quoteVolume:        ticker.quoteVolume, // volume in USDT
+        high:               ticker.high,
+        low:                ticker.low
       },
-      klines5m: k5m,
+      klines5m:  k5m,
       klines15m: k15m,
-      klines1h: k1h,
-      klines4h: k4h,
-      klines1d: k1d,
-      klines1w: k1w,
+      klines1h:  k1h,
+      klines4h:  k4h,
+      klines1d:  k1d,
+      klines1w:  k1w,
       derivatives
     };
 
-    const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType, timeframe);
+    const analysis = await analyzeAsset(symbol, analysisData, activeExchange, marketType, resolvedTF);
     
     // Enrich with backtest and sentiment
     analysis.backtestStats = getBacktestStats(symbol);

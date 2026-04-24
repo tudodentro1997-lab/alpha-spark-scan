@@ -361,49 +361,65 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   }
 
   // ── Layered TPs (1h → 4h → 1d) ────────────────────────
-  const internalHighs = recent.map(k => k.high).filter(h => h > entry && h < entry + atr * 3);
-  const internalLows  = recent.map(k => k.low).filter(l => l < entry && l > entry - atr * 3);
-  const nearHigh = internalHighs.length > 0 ? Math.min(...internalHighs) : entry + atr * 1.5;
-  const nearLow  = internalLows.length  > 0 ? Math.max(...internalLows)  : entry - atr * 1.5;
+  // Use wider ATR window so TP1 is not too tight
+  const tp1Distance = Math.max(atr * 2, rewardRange * 0.6); // at least 2x ATR or 0.6R
+
+  const internalHighs = recent.map(k => k.high).filter(h => h > entry && h < entry + atr * 4);
+  const internalLows  = recent.map(k => k.low).filter(l => l < entry && l > entry - atr * 4);
+  const nearHigh = internalHighs.length > 0 ? Math.min(...internalHighs) : entry + tp1Distance;
+  const nearLow  = internalLows.length  > 0 ? Math.max(...internalLows)  : entry - tp1Distance;
 
   let takeProfit1 = 0, takeProfit2 = 0, takeProfit3 = 0;
   const rewardRange = Math.abs(entry - stopLoss);
 
   if (direction === 'LONG') {
-    // TP1: nearest 1h internal high (quick exit)
-    takeProfit1 = Math.min(nearHigh, entry + atr * 1.5);
+    // TP1: nearest 1h internal high, minimum 2x ATR above entry
+    takeProfit1 = Math.min(nearHigh, entry + tp1Distance);
+    // Ensure TP1 > entry (LONG guard)
+    if (takeProfit1 <= entry) takeProfit1 = entry + tp1Distance;
 
     // TP2: 4h institutional liquidity
-    const liq4h   = stage2_4h?.nearestLiquidityAbove;
-    const dist4h  = liq4h ? liq4h - entry : Infinity;
-    if (dist4h > 0 && dist4h > atr * 1.5) {
+    const liq4h  = stage2_4h?.nearestLiquidityAbove;
+    const dist4h = liq4h ? liq4h - entry : Infinity;
+    if (dist4h > atr * 1.5 && liq4h > takeProfit1) {
       takeProfit2 = liq4h;
     } else {
       takeProfit2 = entry + rewardRange * 2.5;
-      if (signal !== 'NO_TRADE' && dist4h < atr * 1.5)
-        reason = 'Liquidez 4h muito próxima — espaço reduzido.';
     }
+    // Ensure TP2 > TP1 > entry
+    if (takeProfit2 <= takeProfit1) takeProfit2 = takeProfit1 + atr * 2;
 
-    // TP3: 1d extreme or extension
-    const liq1d  = stage2_1d?.nearestLiquidityAbove;
-    takeProfit3  = (liq1d && liq1d > takeProfit2) ? liq1d : takeProfit2 + atr * 3;
+    // TP3: 1d extreme
+    const liq1d = stage2_1d?.nearestLiquidityAbove;
+    takeProfit3 = (liq1d && liq1d > takeProfit2) ? liq1d : takeProfit2 + atr * 3;
 
   } else {
-    takeProfit1 = Math.max(nearLow, entry - atr * 1.5);
+    // TP1: nearest 1h internal low, minimum 2x ATR below entry
+    takeProfit1 = Math.max(nearLow, entry - tp1Distance);
+    // Ensure TP1 < entry (SHORT guard)
+    if (takeProfit1 >= entry) takeProfit1 = entry - tp1Distance;
 
-    const liq4h   = stage2_4h?.nearestLiquidityBelow;
-    const dist4h  = liq4h ? entry - liq4h : Infinity;
-    if (dist4h > 0 && dist4h > atr * 1.5) {
+    // TP2: 4h institutional liquidity below
+    const liq4h  = stage2_4h?.nearestLiquidityBelow;
+    const dist4h = liq4h ? entry - liq4h : Infinity;
+    if (dist4h > atr * 1.5 && liq4h < takeProfit1) {
       takeProfit2 = liq4h;
     } else {
       takeProfit2 = entry - rewardRange * 2.5;
-      if (signal !== 'NO_TRADE' && dist4h < atr * 1.5)
-        reason = 'Liquidez 4h muito próxima — espaço reduzido.';
     }
+    // Ensure TP2 < TP1 < entry
+    if (takeProfit2 >= takeProfit1) takeProfit2 = takeProfit1 - atr * 2;
 
-    const liq1d  = stage2_1d?.nearestLiquidityBelow;
-    takeProfit3  = (liq1d && liq1d < takeProfit2) ? liq1d : takeProfit2 - atr * 3;
+    // TP3: 1d extreme
+    const liq1d = stage2_1d?.nearestLiquidityBelow;
+    takeProfit3 = (liq1d && liq1d < takeProfit2) ? liq1d : takeProfit2 - atr * 3;
   }
+
+  // ── SL Sanity Check ─────────────────────────────────────
+  // SL must never cross entry (prevents inverted risk scenarios)
+  if (direction === 'LONG' && stopLoss >= entry)  stopLoss = entry - atr * 1.5;
+  if (direction === 'SHORT' && stopLoss <= entry) stopLoss = entry + atr * 1.5;
+
 
   // ── Trailing SL Markers ────────────────────────────────
   const trailMarkers = {

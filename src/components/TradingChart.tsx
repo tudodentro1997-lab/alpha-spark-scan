@@ -129,6 +129,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const obSeriesRefs = useRef<any[]>([]);
   const liqSeriesRefs = useRef<any[]>([]);
   const fvgSeriesRefs = useRef<any[]>([]);
+  
+  const entryLineRef = useRef<any>(null);
+  const tpLineRef = useRef<any>(null);
+  const slLineRef = useRef<any>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
@@ -657,11 +661,12 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   useEffect(() => {
     if (!candleSeriesRef.current) return;
 
-    // Clear existing price lines (not easily possible with current API, usually we store them)
-    // For simplicity, we just add them once or when they change.
+    if (entryLineRef.current) { candleSeriesRef.current.removePriceLine(entryLineRef.current); entryLineRef.current = null; }
+    if (tpLineRef.current) { candleSeriesRef.current.removePriceLine(tpLineRef.current); tpLineRef.current = null; }
+    if (slLineRef.current) { candleSeriesRef.current.removePriceLine(slLineRef.current); slLineRef.current = null; }
     
-    if (entryPrice) {
-      candleSeriesRef.current.createPriceLine({
+    if (entryPrice && entryPrice > 0) {
+      entryLineRef.current = candleSeriesRef.current.createPriceLine({
         price: entryPrice,
         color: "#1f6feb",
         lineWidth: 2,
@@ -671,8 +676,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       });
     }
 
-    if (takeProfit) {
-      candleSeriesRef.current.createPriceLine({
+    if (takeProfit && takeProfit > 0) {
+      tpLineRef.current = candleSeriesRef.current.createPriceLine({
         price: takeProfit,
         color: "#26a69a",
         lineWidth: 2,
@@ -682,8 +687,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       });
     }
 
-    if (stopLoss) {
-      candleSeriesRef.current.createPriceLine({
+    if (stopLoss && stopLoss > 0) {
+      slLineRef.current = candleSeriesRef.current.createPriceLine({
         price: stopLoss,
         color: "#ef5350",
         lineWidth: 2,

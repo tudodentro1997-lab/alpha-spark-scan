@@ -103,7 +103,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const mtfConfluence = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
 
   // ── Score + Signal ────────────────────────────────────────
-  const stages = { stage1: stage1_exec, stage2: stage2_exec, stage3, stage4, stage5, stage6 };
+  const stages = { stage1: stage1_exec, stage1_4h, stage1_1d, stage2: stage2_exec, stage3, stage4, stage5, stage6 };
 
   const smcScore = smartMoney.calculateFinalScore(
     stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null

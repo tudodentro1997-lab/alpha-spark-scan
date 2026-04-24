@@ -421,7 +421,7 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
 
   // ── Trade Contextualization (HTF Awareness) ──────────
   // Compare 1H signal with 4H trend
-  const htfTrend = stage2_4h?.trend || 'ranging';
+  const htfTrend = stages.stage1_4h?.trend || 'ranging';
   let tradeContext = 'FOLLOW_TREND';
   
   if (direction === 'LONG' && htfTrend === 'bearish') tradeContext = 'COUNTER_TREND_BOUNCE';

@@ -180,10 +180,10 @@ class ExchangeService {
   async fetchTopMovers(exchangeName = "binance", limit = 5) {
     try {
       const client = this.getClient(exchangeName);
-      const tickers = await client.fetchTickers();
-      const list = Object.values(tickers)
-        .filter(t => t.symbol.endsWith('/USDT'))
-        .map(t => ({
+    const tickers = await client.fetchTickers();
+    const list = Object.values(tickers)
+      .filter(t => t.symbol.includes('/USDT'))
+      .map(t => ({
           symbol: t.symbol.split('/')[0],
           change: t.percentage,
           price: t.last,
@@ -204,10 +204,10 @@ class ExchangeService {
   async fetchMarketOverview(exchangeName = "binance", marketType = "spot") {
     try {
       const client = this.getClient(exchangeName, marketType);
-      const tickers = await client.fetchTickers();
-      return Object.values(tickers)
-        .filter(t => t.symbol.endsWith('/USDT'))
-        .map(t => ({
+    const tickers = await client.fetchTickers();
+    return Object.values(tickers)
+      .filter(t => t.symbol.includes('/USDT'))
+      .map(t => ({
           symbol: t.symbol,
           base: t.symbol.split('/')[0],
           price: t.last,

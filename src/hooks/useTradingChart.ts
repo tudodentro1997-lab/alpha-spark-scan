@@ -339,7 +339,7 @@ export function useTradingChart(
   useEffect(() => {
     if (data.isLoading) return; // wait for history first
 
-    const wsSymbol = symbol.toLowerCase().replace('/', '');
+    const wsSymbol = symbol.split(':')[0].toLowerCase().replace('/', '');
     const wsUrl = `${wsBase(market)}/${wsSymbol}@kline_${interval}`;
 
     let reconnectTimeout: any;
@@ -440,7 +440,7 @@ export function useTradingChart(
   useEffect(() => {
     if (data.isLoading || market !== "futures") return;
 
-    const currentSymbolClean = symbol.toUpperCase().replace('/', '');
+    const currentSymbolClean = symbol.split(':')[0].toUpperCase().replace('/', '');
     
     // 1. Fetch Historical Liquidations (API)
     const fetchRecentLiqs = async () => {

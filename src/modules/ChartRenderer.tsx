@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState, us
 import { createChart, IChartApi, ISeriesApi, Time, CandlestickData, LineData, SeriesMarker, HistogramData } from 'lightweight-charts';
 import { TradeSignal } from '../engines/SignalEngine';
 import { Kline } from '../engines/utils';
-import { Brain, Sparkles, Eye, EyeOff, Trash2, MousePointer2, Type, Pencil, Box, GitCommit, MoveHorizontal, Baseline } from 'lucide-react';
+import { Brain, Sparkles, Eye, EyeOff, Trash2, MousePointer2, Type, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface ChartRendererProps {
@@ -64,6 +64,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [isAutoReading, setIsAutoReading] = useState(false);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [aiInsights, setAiInsights] = useState<string[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number } | null>(null);
   const [currentIndValues, setCurrentIndValues] = useState<any>(null);
@@ -190,6 +191,20 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       chart.remove();
     };
   }, []);
+
+  // Handle manual resize on fullscreen toggle or mount
+  useEffect(() => {
+    if (chartRef.current && chartContainerRef.current) {
+      const handleResize = () => {
+        const width = chartContainerRef.current?.clientWidth || 0;
+        const height = chartContainerRef.current?.clientHeight || 0;
+        chartRef.current?.applyOptions({ width, height });
+      };
+      window.addEventListener('resize', handleResize);
+      setTimeout(handleResize, 100); // Give it a moment to settle
+      return () => window.removeEventListener('resize', handleResize);
+    }
+  }, [isFullscreen]);
 
   // ── Drawing Interactions ────────────────────────────────────────────────
   const isDrawing = useRef(false);
@@ -377,7 +392,10 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   }));
 
   return (
-    <div className="relative w-full h-full min-h-[350px] md:min-h-[500px] border border-gray-800 rounded-2xl overflow-hidden bg-[#0B0F14] flex flex-col">
+    <div className={cn(
+      "relative w-full border border-gray-800 bg-[#0B0F14] flex flex-col transition-all duration-300",
+      isFullscreen ? "fixed inset-0 z-[9999] rounded-none border-none h-[100dvh]" : "h-full min-h-[350px] md:min-h-[500px] rounded-2xl overflow-hidden shadow-2xl"
+    )}>
       {/* PROFESSIONAL TOP BAR */}
       <div className="flex items-center justify-between px-4 py-2 bg-black/40 border-b border-gray-800 z-40">
         <div className="flex items-center gap-3">
@@ -406,6 +424,14 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         <div className="flex items-center gap-2">
           <button onClick={() => setIsMagnetActive(!isMagnetActive)} className={cn("p-1.5 transition-all", isMagnetActive ? "text-primary" : "text-white/10")}><Sparkles size={14} /></button>
           <button onClick={() => setDrawings([])} className="p-1.5 text-white/20 hover:text-destructive transition-all"><Trash2 size={14} /></button>
+          <div className="w-px h-4 bg-gray-800 mx-1" />
+          <button 
+            onClick={() => setIsFullscreen(!isFullscreen)} 
+            className="p-1.5 text-white/40 hover:text-primary transition-all bg-white/5 rounded-md flex items-center justify-center"
+            title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
         </div>
       </div>
 

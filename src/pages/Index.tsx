@@ -308,9 +308,7 @@ const Index = () => {
           <div className="flex items-center gap-3 md:gap-6">
                <div className="flex items-center gap-2 md:gap-3 pr-2 md:pr-6 md:border-r border-white/5">
                   {!isMobile && (
-                    <div className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-black text-[#8B9CAD] cursor-pointer hover:text-white transition-colors uppercase tracking-widest">
-                       pt-BR
-                    </div>
+                    <LanguageSelector />
                   )}
                   <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
                      <RefreshCw size={isMobile ? 16 : 18} />
@@ -344,12 +342,12 @@ const Index = () => {
               <div className="absolute -inset-10 bg-primary/10 blur-[60px] rounded-full opacity-50 pointer-events-none" />
               <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl relative z-10">
                 {[
-                  { id: 'overview', label: 'Mercado Macro', icon: Eye },
-                  { id: 'signals', label: 'Sinais Alpha', icon: TrendingUp },
-                  { id: 'live', label: 'Live Pro', icon: Zap },
-                  { id: 'analysis', label: 'Análise Deep', icon: BarChart3 },
-                  { id: 'ico', label: 'ICOs & Gems', icon: ShieldCheck },
-                  { id: 'news', label: 'Notícias IA', icon: Newspaper },
+                  { id: 'overview', label: t("overview"), icon: Eye },
+                  { id: 'signals', label: t("signals"), icon: TrendingUp },
+                  { id: 'live', label: t("live_pro"), icon: Zap },
+                  { id: 'analysis', label: t("analysis"), icon: BarChart3 },
+                  { id: 'ico', label: t("ico_analysis"), icon: ShieldCheck },
+                  { id: 'news', label: t("news"), icon: Newspaper },
                 ].map((tab) => (
                   <TabsTrigger 
                     key={tab.id}

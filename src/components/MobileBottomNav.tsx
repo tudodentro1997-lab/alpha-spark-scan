@@ -1,6 +1,7 @@
 import React from "react";
 import { Home, TrendingUp, BarChart3, Zap, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 interface MobileBottomNavProps {
   activeTab: string;
@@ -8,12 +9,13 @@ interface MobileBottomNavProps {
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onTabChange }) => {
+  const { t } = useI18n();
   const navItems = [
-    { id: "overview", label: "Home", icon: Home },
-    { id: "signals", label: "Mercado", icon: TrendingUp },
-    { id: "analysis", label: "Análise", icon: BarChart3 },
-    { id: "live", label: "Live", icon: Zap },
-    { id: "ico", label: "Gems", icon: ShieldCheck },
+    { id: "overview", label: t("home"), icon: Home },
+    { id: "signals", label: t("market"), icon: TrendingUp },
+    { id: "analysis", label: t("analysis"), icon: BarChart3 },
+    { id: "live", label: t("live_pro"), icon: Zap },
+    { id: "ico", label: t("gems"), icon: ShieldCheck },
   ];
 
   return (

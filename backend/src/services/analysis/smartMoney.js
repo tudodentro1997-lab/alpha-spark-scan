@@ -412,8 +412,19 @@ export function getAiSignal(klines, score, stages) {
   let takeProfit1 = 0;
   let takeProfit2 = 0;
 
-  // Sempre calcula níveis estruturais para exibição na UI, mesmo se o sinal for aguardar
-  const calcDirection = signal !== 'NO_TRADE' ? signal : (stage1.trend === 'bearish' ? 'SHORT' : 'LONG');
+  // Determina a direção para cálculo de níveis (se signal for NO_TRADE, usamos a tendência dominante)
+  let calcDirection = 'LONG'; 
+  if (signal !== 'NO_TRADE') {
+    calcDirection = signal;
+  } else {
+    if (stage1.trend === 'bearish') calcDirection = 'SHORT';
+    else if (stage1.trend === 'bullish') calcDirection = 'LONG';
+    else {
+      // Se lateral, a direção do setup depende de onde o preço está no range
+      // Mas para simplificar o fallback e evitar confusão, vamos seguir a tendência do RSI ou 1D
+      calcDirection = (klines[klines.length - 1].close > klines[0].close) ? 'LONG' : 'SHORT';
+    }
+  }
   const tpSource = signal !== 'NO_TRADE' ? 'structural' : 'trend_fallback';
 
   if (calcDirection === 'LONG') {

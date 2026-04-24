@@ -324,14 +324,20 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   const lastPrice = klines[klines.length - 1].close;
   const pattern   = stage5?.dominantPattern || null;
 
+  // 1. Determine direction based on Execution TF (1h)
   let direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-  let signal    = score >= 6 ? direction : 'NO_TRADE';
-  let reason    = '';
+  if (stage1.trend === 'ranging') {
+    // In ranging markets, we look at Stage 6 (reversal) or Pattern
+    if (pattern?.direction) direction = pattern.direction;
+    else direction = 'LONG'; // default to long bias for crypto if ranging
+  }
+
+  let signal = score >= 6 ? direction : 'NO_TRADE';
+  let reason = '';
 
   // ── Entry ──────────────────────────────────────────────
   const nearestOB   = stage3.orderBlocks[stage3.orderBlocks.length - 1];
   const avgVol      = klines.slice(-20).reduce((a, b) => a + b.volume, 0) / 20;
-  const volumeStrong = klines[klines.length - 1].volume > avgVol * 1.3;
   let entry = lastPrice;
   if (nearestOB && Math.abs(lastPrice - nearestOB.midpoint) / lastPrice < 0.01)
     entry = nearestOB.midpoint;
@@ -339,7 +345,6 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   // ── Adaptive SL (1h execution) ─────────────────────────
   const atr    = calculateATR(klines, 14);
   const atrPct = atr / (lastPrice || 1);
-  // Volatile assets (ATR > 4% of price) get wider buffer
   const buffer = atr * (atrPct > 0.04 ? 0.7 : 0.4);
   const recent = klines.slice(-20);
 
@@ -347,135 +352,96 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   if (direction === 'LONG') {
     const obSL      = nearestOB?.bottom || 0;
     const swingSL   = Math.min(...recent.map(k => k.low));
-    const patternSL = pattern?.details?.consolidationLow || pattern?.details?.support || 0;
-    const anchors   = [obSL, swingSL, patternSL].filter(a => a > 0 && a < entry);
-    const structSL  = anchors.length > 0 ? Math.max(...anchors) : entry * 0.97;
+    const anchors   = [obSL, swingSL].filter(a => a > 0 && a < entry);
+    const structSL  = anchors.length > 0 ? Math.max(...anchors) : entry * 0.98;
     stopLoss = structSL - buffer;
+    if (stopLoss >= entry) stopLoss = entry - atr * 1.5;
   } else {
     const obSL      = nearestOB?.top || 0;
     const swingSL   = Math.max(...recent.map(k => k.high));
-    const patternSL = pattern?.details?.consolidationHigh || pattern?.details?.resistance || 0;
-    const anchors   = [obSL, swingSL, patternSL].filter(a => a > entry);
-    const structSL  = anchors.length > 0 ? Math.min(...anchors) : entry * 1.03;
+    const anchors   = [obSL, swingSL].filter(a => a > entry);
+    const structSL  = anchors.length > 0 ? Math.min(...anchors) : entry * 1.02;
     stopLoss = structSL + buffer;
+    if (stopLoss <= entry) stopLoss = entry + atr * 1.5;
   }
+
   const rewardRange = Math.abs(entry - stopLoss);
+  const tp1Distance = Math.max(atr * 2, rewardRange * 0.6);
 
-  // ── Layered TPs (1h → 4h → 1d) ────────────────────────
-  // Use wider ATR window so TP1 is not too tight
-  const tp1Distance = Math.max(atr * 2, rewardRange * 0.6); // at least 2x ATR or 0.6R
-
-  const internalHighs = recent.map(k => k.high).filter(h => h > entry && h < entry + atr * 4);
-  const internalLows  = recent.map(k => k.low).filter(l => l < entry && l > entry - atr * 4);
-  const nearHigh = internalHighs.length > 0 ? Math.min(...internalHighs) : entry + tp1Distance;
-  const nearLow  = internalLows.length  > 0 ? Math.max(...internalLows)  : entry - tp1Distance;
-
+  // ── Layered TPs (Execution 1h → Liquidity 4h → Extreme 1d) ──
   let takeProfit1 = 0, takeProfit2 = 0, takeProfit3 = 0;
 
   if (direction === 'LONG') {
-    // TP1: nearest 1h internal high, minimum 2x ATR above entry
-    takeProfit1 = Math.min(nearHigh, entry + tp1Distance);
-    // Ensure TP1 > entry (LONG guard)
-    if (takeProfit1 <= entry) takeProfit1 = entry + tp1Distance;
+    // TP1: Internal 1H High
+    const internalHighs = recent.map(k => k.high).filter(h => h > entry && h < entry + atr * 4);
+    const nearHigh = internalHighs.length > 0 ? Math.min(...internalHighs) : entry + tp1Distance;
+    takeProfit1 = Math.max(nearHigh, entry + tp1Distance);
 
-    // TP2: 4h institutional liquidity
-    const liq4h  = stage2_4h?.nearestLiquidityAbove;
-    const dist4h = liq4h ? liq4h - entry : Infinity;
-    if (dist4h > atr * 1.5 && liq4h > takeProfit1) {
-      takeProfit2 = liq4h;
-    } else {
-      takeProfit2 = entry + rewardRange * 2.5;
-    }
-    // Ensure TP2 > TP1 > entry
-    if (takeProfit2 <= takeProfit1) takeProfit2 = takeProfit1 + atr * 2;
+    // TP2: 4H Liquidity
+    const liq4h = stage2_4h?.nearestLiquidityAbove;
+    takeProfit2 = (liq4h && liq4h > takeProfit1) ? liq4h : takeProfit1 + rewardRange * 1.5;
 
-    // TP3: 1d extreme
+    // TP3: 1D Extreme
     const liq1d = stage2_1d?.nearestLiquidityAbove;
     takeProfit3 = (liq1d && liq1d > takeProfit2) ? liq1d : takeProfit2 + atr * 3;
 
+    // Final LONG Guards
+    if (takeProfit1 <= entry) takeProfit1 = entry + atr * 2;
+    if (takeProfit2 <= takeProfit1) takeProfit2 = takeProfit1 + atr * 2;
+    if (takeProfit3 <= takeProfit2) takeProfit3 = takeProfit2 + atr * 3;
   } else {
-    // TP1: nearest 1h internal low, minimum 2x ATR below entry
-    takeProfit1 = Math.max(nearLow, entry - tp1Distance);
-    // Ensure TP1 < entry (SHORT guard)
-    if (takeProfit1 >= entry) takeProfit1 = entry - tp1Distance;
+    // TP1: Internal 1H Low
+    const internalLows = recent.map(k => k.low).filter(l => l < entry && l > entry - atr * 4);
+    const nearLow = internalLows.length > 0 ? Math.max(...internalLows) : entry - tp1Distance;
+    takeProfit1 = Math.min(nearLow, entry - tp1Distance);
 
-    // TP2: 4h institutional liquidity below
-    const liq4h  = stage2_4h?.nearestLiquidityBelow;
-    const dist4h = liq4h ? entry - liq4h : Infinity;
-    if (dist4h > atr * 1.5 && liq4h < takeProfit1) {
-      takeProfit2 = liq4h;
-    } else {
-      takeProfit2 = entry - rewardRange * 2.5;
-    }
-    // Ensure TP2 < TP1 < entry
-    if (takeProfit2 >= takeProfit1) takeProfit2 = takeProfit1 - atr * 2;
+    // TP2: 4H Liquidity
+    const liq4h = stage2_4h?.nearestLiquidityBelow;
+    takeProfit2 = (liq4h && liq4h < takeProfit1) ? liq4h : takeProfit1 - rewardRange * 1.5;
 
-    // TP3: 1d extreme
+    // TP3: 1D Extreme
     const liq1d = stage2_1d?.nearestLiquidityBelow;
     takeProfit3 = (liq1d && liq1d < takeProfit2) ? liq1d : takeProfit2 - atr * 3;
+
+    // Final SHORT Guards
+    if (takeProfit1 >= entry) takeProfit1 = entry - atr * 2;
+    if (takeProfit2 >= takeProfit1) takeProfit2 = takeProfit1 - atr * 2;
+    if (takeProfit3 >= takeProfit2) takeProfit3 = takeProfit2 - atr * 3;
   }
 
-  // ── SL Sanity Check ─────────────────────────────────────
-  // SL must never cross entry (prevents inverted risk scenarios)
-  if (direction === 'LONG' && stopLoss >= entry)  stopLoss = entry - atr * 1.5;
-  if (direction === 'SHORT' && stopLoss <= entry) stopLoss = entry + atr * 1.5;
-
-
-  // ── Trailing SL Markers ────────────────────────────────
-  const trailMarkers = {
-    breakeven_at: takeProfit1,  // move SL to entry after TP1 hit
-    trail_start:  takeProfit2,  // start trailing after TP2 hit
-    trail_step:   atr * 0.5,   // trail increment
-  };
-
-  // ── R:R Gate (Adaptive) ────────────────────────────────
+  // ── R:R Gate ──────────────────────────────────────────
   const risk   = Math.abs(entry - stopLoss);
   const reward = Math.abs(takeProfit2 - entry);
   const riskRewardRatio = risk > 0 ? reward / risk : 0;
-  const minRR = atrPct > 0.04 ? 1.2 : 1.5; // volatile assets: 1.2R minimum
-
-  if (signal !== 'NO_TRADE' && riskRewardRatio < minRR) {
+  
+  if (signal !== 'NO_TRADE' && riskRewardRatio < 1.1) {
     signal = 'NO_TRADE';
-    reason = `R:R insuficiente (${riskRewardRatio.toFixed(2)} < ${minRR}). Aguardando setup melhor.`;
+    reason = `R:R desfavorável (${riskRewardRatio.toFixed(2)}). Aguardando melhor posicionamento.`;
   }
 
-  // ── Probability ────────────────────────────────────────
-  let probability = 45 + score * 5;
-  if (pattern?.confirmed) probability += 5;
-  if (stage1.trend !== 'ranging') probability += 5;
-  if (pattern && pattern.direction !== direction) probability -= 10;
-  const probabilityClamped = Math.max(40, Math.min(95, probability));
-
-  // ── Lifecycle ──────────────────────────────────────────
-  let lifecycle = null;
-  if (signal !== 'NO_TRADE') {
-    try {
-      lifecycle = initTrade({
-        direction: signal, entry, stopLoss,
-        takeProfits: [takeProfit1, takeProfit2, takeProfit3].filter(v => v > 0),
-        tpSource: 'hybrid_1h_4h'
-      });
-    } catch (_) { lifecycle = null; }
-  }
+  // ── Trade Contextualization (HTF Awareness) ──────────
+  // Compare 1H signal with 4H trend
+  const htfTrend = stage2_4h?.trend || 'ranging';
+  let tradeContext = 'FOLLOW_TREND';
+  
+  if (direction === 'LONG' && htfTrend === 'bearish') tradeContext = 'COUNTER_TREND_BOUNCE';
+  if (direction === 'SHORT' && htfTrend === 'bullish') tradeContext = 'COUNTER_TREND_CORRECTION';
+  if (htfTrend === 'ranging') tradeContext = 'RANGE_PLAY';
 
   return {
     signal,
-    strength: score >= 8 ? 'STRONG' : 'NORMAL',
     score,
-    probability_pct: probabilityClamped,
     entry,
     stopLoss,
     takeProfit1,
     takeProfit2,
     takeProfit3,
-    trailMarkers,
     riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
     reason: reason || generateReason(signal, score, pattern, stage1),
     tpSource: 'hybrid_1h_4h',
-    tradeContext: direction === (stage1.trend === 'bearish' ? 'SHORT' : 'LONG') ? 'FOLLOW_TREND' : 'COUNTER_TREND',
-    pattern: pattern ? { name: pattern.name, type: pattern.type, confidence: pattern.confidence, confirmed: pattern.confirmed } : null,
-    conflicts: (pattern && pattern.direction !== direction) ? ['Pattern vs SMC'] : [],
-    lifecycle,
+    tradeContext,
+    probability_pct: Math.min(95, 45 + score * 5),
+    pattern: pattern ? { name: pattern.name, type: pattern.type } : null,
   };
 }
 

@@ -101,20 +101,20 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
   // 4. Trade Contextualization
   switch (tradeContext) {
     case 'COUNTER_TREND_BOUNCE':
-      reasoning.tradeContextLabel = "POSSÍVEL REPIQUE (CONTRA-TENDÊNCIA)";
-      reasoning.tradeContextWarning = "CUIDADO: Tendência macro de baixa. Esta é uma operação de risco; o ideal é fechar a posição ou realizar lucro assim que a operação ficar positiva.";
+      reasoning.tradeContextLabel = "REPIQUE (CONTRA-TENDÊNCIA 4H)";
+      reasoning.tradeContextWarning = "CUIDADO: Tendência macro de baixa. Esta é uma operação de risco baseada em exaustão de venda. Alvos curtos.";
       break;
     case 'COUNTER_TREND_CORRECTION':
-      reasoning.tradeContextLabel = "CORREÇÃO TÉCNICA (CONTRA-TENDÊNCIA)";
-      reasoning.tradeContextWarning = "CUIDADO: Tendência macro de alta. Operação de risco; feche a posição ou realize lucros parciais assim que atingir o primeiro alvo.";
+      reasoning.tradeContextLabel = "CORREÇÃO TÉCNICA (CONTRA-TENDÊNCIA 4H)";
+      reasoning.tradeContextWarning = "CUIDADO: Tendência macro de alta no 4H. Operação baseada em correção local do 1H. Recomenda-se realizar lucros parciais no TP1.";
       break;
     case 'FOLLOW_TREND':
-      reasoning.tradeContextLabel = "A FAVOR DA TENDÊNCIA";
-      reasoning.tradeContextWarning = "Fluxo institucional alinhado com a tendência macro. Operação de maior probabilidade estatística.";
+      reasoning.tradeContextLabel = "ALINHADO COM TENDÊNCIA";
+      reasoning.tradeContextWarning = "Fluxo institucional 1H alinhado com a estrutura 4H. Operação de maior probabilidade estatística.";
       break;
     case 'RANGE_PLAY':
       reasoning.tradeContextLabel = "OPERAÇÃO EM LATERALIZAÇÃO";
-      reasoning.tradeContextWarning = "Mercado sem direção clara. Operação baseada em extremidades de range (Liquidez de Topos/Fundos).";
+      reasoning.tradeContextWarning = "Mercado sem direção clara no 4H. Operação baseada em extremidades de range e liquidez local.";
       break;
     default:
       reasoning.tradeContextLabel = "ANÁLISE DE FLUXO";

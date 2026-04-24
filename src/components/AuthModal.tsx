@@ -199,6 +199,7 @@ function SetupBanner({ provider }: { provider: string }) {
 
 function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: PublicUser) => void; onError: (msg: string) => void }) {
   const [loading, setLoading] = useState(false);
+  const { t } = useI18n();
 
   if (!IS_GOOGLE_CONFIGURED) return <SetupBanner provider="Google" />;
 
@@ -322,6 +323,7 @@ function SocialSection({ onSuccess }: { onSuccess: (user: PublicUser) => void })
 
 function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   const { setUser } = useAuth();
+  const { t } = useI18n();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -390,6 +392,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
 
 function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   const { setUser } = useAuth();
+  const { t } = useI18n();
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

@@ -184,11 +184,15 @@ export interface CryptoAsset {
   backtestStats?: BacktestStats;
   socialSentiment?: SocialSentiment;
   stepByStep: string[];
-  fallbackActive?: boolean;
-  gatekeeperRejected?: boolean;
-  exchangeSource?: string;
   normalizationNote?: string;
   isUnconfirmedScalp?: boolean;
+  management?: {
+    tp1_weight: number;
+    tp2_weight: number;
+    tp3_weight: number;
+    break_even_at: string;
+    description: string;
+  };
 }
 
 /**
@@ -236,8 +240,6 @@ export const DEFAULT_ASSET: CryptoAsset = {
   manipulationDetection: { manipulationDetected: false, type: "Nenhuma", signal: "Aguardar", probability: 0, justification: "", score: 0 },
   preMovimento: { ativo: false, score: 0, direcaoProvavel: "LONG", intensidade: "BAIXA", status: "", detalhes: [] },
   confirmedMovement: { ativo: false, score: 0, direcao: "LONG", forca: "FRACO", status: "", detalhes: [] },
-  scanClassification: "IGNORAR",
-  finalConclusion: "",
   detailedAnalysis: {
     movementReasoning: "",
     targetExplanation: "",
@@ -350,6 +352,10 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
   }
   if (!base.detailedAnalysis.bearishConditions || base.detailedAnalysis.bearishConditions.includes("Aguardando")) {
     base.detailedAnalysis.bearishConditions = `Suporte crítico em ${supVal || 'nível técnico'}. Stop Loss sugerido em ${slText}.`;
+  }
+
+  if (data.management) {
+    base.management = data.management;
   }
 
   return base as CryptoAsset;

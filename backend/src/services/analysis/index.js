@@ -144,6 +144,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     confidenceScore: smcScore * 10,
     riskLevel:       smcScore >= 8 ? 'Baixo' : smcScore >= 6 ? 'Médio' : 'Alto',
     potentialMove:   parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)),
+    management:      aiResult.management,
 
     // MTF Confluence (always present)
     multiTFConfluence: {

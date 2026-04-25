@@ -245,8 +245,6 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const { stage1, stage2, stage3, stage4, stage5, stage6 } = stages;
 
   const last = klines[klines.length - 1];
-  const volumes = klines.slice(-20).map(k => k.volume);
-  const avgVol  = volumes.reduce((a, b) => a + b, 0) / (volumes.length || 1);
   let score = 0;
 
   // ── Stage 1: Structure ──────────────────────────────────
@@ -258,6 +256,20 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
 
   // ── Stage 3: OB + FVG ──────────────────────────────────
   if (stage3.orderBlocks.length > 0 || stage3.fairValueGaps.length > 0) score += 2;
+
+  // ── NOVO: FILTRO SNIPER - PREMIUM / DISCOUNT (Fibo 50%) ──
+  const recentHigh = Math.max(...klines.slice(-20).map(k => k.high));
+  const recentLow  = Math.min(...klines.slice(-20).map(k => k.low));
+  const midPoint   = (recentHigh + recentLow) / 2;
+  const theoreticalDir = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
+  
+  if (theoreticalDir === 'LONG' && last.close > midPoint) score -= 1.5;
+  if (theoreticalDir === 'SHORT' && last.close < midPoint) score -= 1.5;
+
+  // ── NOVO: CONFIRMAÇÃO DE COR DE CANDLE (MOMENTUM) ────────
+  const isGreen = last.close > last.open;
+  if (theoreticalDir === 'LONG' && !isGreen) score -= 2.0;
+  if (theoreticalDir === 'SHORT' && isGreen) score -= 2.0;
 
   // ── Stage 4: Derivatives (NOW INTEGRATED) ──────────────
   score += Math.min(2, stage4.derivativesScore); // cap at 2pts
@@ -366,7 +378,8 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   }
 
   const rewardRange = Math.abs(entry - stopLoss);
-  const tp1Distance = Math.max(atr * 2, rewardRange * 0.6);
+  // TP1 mais conservador para garantir o Break-even rápido (Sniper Mode)
+  const tp1Distance = Math.max(atr * 1.5, rewardRange * 0.8);
 
   // ── Layered TPs (Execution 1h → Liquidity 4h → Extreme 1d) ──
   let takeProfit1 = 0, takeProfit2 = 0, takeProfit3 = 0;
@@ -442,6 +455,14 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
     tradeContext,
     probability_pct: Math.min(95, 45 + score * 5),
     pattern: pattern ? { name: pattern.name, type: pattern.type } : null,
+    // Sugestão de Gestão Sniper (migrada do backtest vitorioso)
+    management: {
+      tp1_weight: 0.25,
+      tp2_weight: 0.50,
+      tp3_weight: 0.25,
+      break_even_at: 'TP1',
+      description: 'Realizar 25% no TP1 e mover Stop Loss para a Entrada (BE).'
+    }
   };
 }
 

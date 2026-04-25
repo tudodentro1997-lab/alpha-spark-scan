@@ -206,6 +206,36 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   </AccordionContent>
                 </AccordionItem>
 
+                {asset.management && (
+                  <AccordionItem value="management" className="border-none bg-primary/10 rounded-2xl px-4 py-1 border border-primary/20">
+                    <AccordionTrigger className="hover:no-underline py-3">
+                      <div className="flex items-center gap-2">
+                        <Shield size={16} className="text-primary animate-pulse" />
+                        <span className="text-xs font-black uppercase tracking-widest text-white">Gestão Sniper</span>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="pb-4 space-y-3">
+                       <div className="grid grid-cols-3 gap-2">
+                          <div className="bg-black/40 p-2 rounded-lg text-center">
+                             <p className="text-[8px] text-white/40 font-bold uppercase">TP1</p>
+                             <p className="text-[10px] font-black text-white">{(asset.management.tp1_weight * 100)}%</p>
+                          </div>
+                          <div className="bg-black/40 p-2 rounded-lg text-center">
+                             <p className="text-[8px] text-white/40 font-bold uppercase">TP2</p>
+                             <p className="text-[10px] font-black text-white">{(asset.management.tp2_weight * 100)}%</p>
+                          </div>
+                          <div className="bg-black/40 p-2 rounded-lg text-center">
+                             <p className="text-[8px] text-white/40 font-bold uppercase">TP3</p>
+                             <p className="text-[10px] font-black text-white">{(asset.management.tp3_weight * 100)}%</p>
+                          </div>
+                       </div>
+                       <p className="text-[10px] font-bold text-success leading-tight">
+                          {asset.management.description}
+                       </p>
+                    </AccordionContent>
+                  </AccordionItem>
+                )}
+
                 {/* NOVO: FUNDAMENTOS (MOBILE) */}
                 {asset.fundamentals && (
                   <AccordionItem value="fundamentals" className="border-none bg-white/5 rounded-2xl px-4 py-1">
@@ -764,6 +794,41 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         </div>
         <p className="text-xs text-muted-foreground italic">{asset.tradeStrategy.entry}</p>
       </div>
+
+      {/* 🚀 NOVO: GESTÃO SNIPER (Vindo do Motor Oficial) */}
+      {asset.management && (
+        <div className="glass-card p-5 border-2 border-primary/30 bg-primary/5">
+          <div className="flex items-center gap-3 mb-4">
+            <Shield size={22} className="text-primary" />
+            <div>
+              <h3 className="text-base font-bold text-white uppercase tracking-widest">{t('sniper_risk_management') || 'Gestão de Risco Alpha'}</h3>
+              <p className="text-[10px] text-primary font-black uppercase tracking-tighter">Proteção de Capital Ativada</p>
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-3 gap-3 mb-4">
+            <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-center">
+              <p className="text-[9px] font-bold text-white/40 uppercase mb-1">TP1 Parcial</p>
+              <p className="text-sm font-black text-white">{(asset.management.tp1_weight * 100)}%</p>
+            </div>
+            <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-center">
+              <p className="text-[9px] font-bold text-white/40 uppercase mb-1">TP2 Parcial</p>
+              <p className="text-sm font-black text-white">{(asset.management.tp2_weight * 100)}%</p>
+            </div>
+            <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-center">
+              <p className="text-[9px] font-bold text-white/40 uppercase mb-1">TP3 Final</p>
+              <p className="text-sm font-black text-white">{(asset.management.tp3_weight * 100)}%</p>
+            </div>
+          </div>
+          
+          <div className="p-3 rounded-xl bg-success/10 border border-success/20 flex items-start gap-3">
+            <CheckCircle2 size={16} className="text-success shrink-0 mt-0.5" />
+            <p className="text-xs font-bold text-white/90 leading-tight">
+              {asset.management.description}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* 🔟 DETECÇÃO DE ARMADILHAS */}
       {asset.traps.length > 0 && (

@@ -245,6 +245,8 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const { stage1, stage2, stage3, stage4, stage5, stage6 } = stages;
 
   const last = klines[klines.length - 1];
+  const volumes = klines.slice(-20).map(k => k.volume);
+  const avgVol  = volumes.reduce((a, b) => a + b, 0) / (volumes.length || 1);
   let score = 0;
 
   // ── Stage 1: Structure ──────────────────────────────────

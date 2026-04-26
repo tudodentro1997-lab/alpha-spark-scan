@@ -120,6 +120,12 @@ export async function runStreamingScan(options = {}) {
             signalsFoundCount++;
             lastScanResults.push(analysis);
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+
+            // 🤖 [AUTOMAÇÃO] Execução Automática em Sinais de Elite (Score >= 80)
+            if (analysis.confidenceScore >= 80) {
+              const { binanceExecutor } = await import('../binanceExecutor.js');
+              binanceExecutor.executeTrade(analysis);
+            }
           }
 
           broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);

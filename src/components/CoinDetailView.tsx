@@ -625,13 +625,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <Shield size={16} className="text-primary" />
                 <h3 className="font-black text-[11px] uppercase tracking-widest text-white">Auditoria Institucional (Adaptive v2.1)</h3>
               </div>
-              {asset.institutionalFlow?.adx && (
+              {asset.institutionalFlow?.adx?.value !== undefined && (
                 <div className="flex items-center gap-2">
                   <span className={cn(
                     "text-[9px] font-black px-2 py-0.5 rounded-full border",
-                    asset.institutionalFlow.adx.value > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
+                    (asset.institutionalFlow.adx.value || 0) > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
                   )}>
-                    ADX: {asset.institutionalFlow.adx.value.toFixed(1)} {asset.institutionalFlow.adx.prevValue < asset.institutionalFlow.adx.value ? "↑" : "↓"}
+                    ADX: {(asset.institutionalFlow.adx.value || 0).toFixed(1)} {(asset.institutionalFlow.adx.prevValue || 0) < (asset.institutionalFlow.adx.value || 0) ? "↑" : "↓"}
                   </span>
                 </div>
               )}
@@ -641,12 +641,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="space-y-1">
                 <p className="text-[9px] font-black text-white/40 uppercase">Momentum Trend</p>
                 <div className="flex items-center gap-2">
-                   {asset.institutionalFlow?.adx?.value > 20 ? (
+                   {(asset.institutionalFlow?.adx?.value || 0) > 20 ? (
                      <CheckCircle2 size={14} className="text-success" />
                    ) : (
                      <XCircle size={14} className="text-white/20" />
                    )}
-                   <span className="text-xs font-bold text-white">ADX {asset.institutionalFlow?.adx?.value > 20 ? "Confirmado" : "Fraco"}</span>
+                   <span className="text-xs font-bold text-white">ADX {(asset.institutionalFlow?.adx?.value || 0) > 20 ? "Confirmado" : "Fraco"}</span>
                 </div>
               </div>
 
@@ -668,7 +668,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="space-y-1">
                 <p className="text-[9px] font-black text-white/40 uppercase">Squeeze Risk</p>
                 <div className="flex items-center gap-2">
-                   {asset.institutionalFlow?.long?.shortSqueeze || asset.institutionalFlow?.short?.longSqueeze ? (
+                   {(asset.institutionalFlow?.long?.shortSqueeze || asset.institutionalFlow?.short?.longSqueeze) ? (
                      <Zap size={14} className="text-accent animate-bounce" />
                    ) : (
                      <Activity size={14} className="text-white/20" />

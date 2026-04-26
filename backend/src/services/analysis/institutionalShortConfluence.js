@@ -119,19 +119,22 @@ export function institutionalShortConfluence({
   // ─────────────────────────────
   // 🚀 RESULTADO FINAL
   // ─────────────────────────────
+  const confluences = [];
+  if (oiExpansion) confluences.push("OI Confirmado");
+  if (longSqueeze) confluences.push("Long Squeeze");
+  if (volumeExpanding) confluences.push("Expansão de Volume");
+  if (breakdown) confluences.push("Perda de Suporte");
+  if (rsiFalling) confluences.push("Queda no RSI");
+  if (cvdBearish) confluences.push("CVD Bearish");
+
   const isStrongSignal = score >= 7;
 
   return {
     signal: isStrongSignal ? 'STRONG_SHORT' : 'WEAK',
     score,
-    confluences: {
-      oiExpansion,
-      longSqueeze,
-      volumeExpanding,
-      breakdown,
-      rsiFalling,
-      cvdBearish
-    },
+    cvdBearish,
+    longSqueeze,
+    confluences,
     debug: {
       oiDelta,
       priceChange,

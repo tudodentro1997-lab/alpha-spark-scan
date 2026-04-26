@@ -304,7 +304,8 @@ function executarTrade(allCandles, entryIdx, sinal) {
 
   const maxHold = (sinal.adx < 25) ? 48 : 24;
 
-  for (let j = entryIdx + 1; j <= entryIdx + maxHold && j < allCandles.length; j++) {
+  let j = entryIdx + 1;
+  for (; j <= entryIdx + maxHold && j < allCandles.length; j++) {
     const c = allCandles[j];
 
     // 1. Check if filled (pullback hit)
@@ -393,8 +394,16 @@ function executarTrade(allCandles, entryIdx, sinal) {
     totalPnlR += expiredR;
   }
 
-  const resultado = totalPnlR >= 0 ? 'WIN' : 'LOSS';
-  return { resultado, pnlR: parseFloat(totalPnlR.toFixed(4)), parcialHit, entrada };
+  const duracao = (j < allCandles.length) ? (j - entryIdx) : maxHold;
+  const resultado = totalPnlR > 0 ? 'WIN' : (totalPnlR < 0 ? 'LOSS' : 'BE');
+  
+  return { 
+    resultado: (parcialHit < parciais.length && !stopHit) ? 'EXPIRED' : resultado, 
+    pnlR: parseFloat(totalPnlR.toFixed(4)), 
+    parcialHit, 
+    entrada, 
+    duracao 
+  };
 }
 
 // ─── Backtest por ativo ───────────────────────────────────────────
@@ -600,10 +609,18 @@ async function runDailySim(nome, startTs, endTs, assets) {
   let capital = CAPITAL_INIT;
   let history = [];
   
-  // Passo de 4h (Equilíbrio entre Precisão e Velocidade)
-  const STEP_MS = 4 * 60 * 60 * 1000;
+  // Passo de 1h (Precisão Máxima)
+  const STEP_MS = 1 * 60 * 60 * 1000;
   
+  const totalSteps = (endTs - startTs) / STEP_MS;
+  let currentStep = 0;
+
   for (let currentTs = startTs + (WARMUP * 60 * 60 * 1000); currentTs < endTs - (48 * 60 * 60 * 1000); currentTs += STEP_MS) {
+    currentStep++;
+    if (currentStep % Math.floor(totalSteps / 10) === 0) {
+      const pct = Math.round((currentStep / totalSteps) * 100);
+      console.log(`  [PROCESSO] ${pct}% concluído...`);
+    }
     for (const sym of assets) {
       const allCandles = candlesMap[sym];
       const entryIdx = allCandles.findIndex(c => c.time >= currentTs);
@@ -612,49 +629,86 @@ async function runDailySim(nome, startTs, endTs, assets) {
       const janela = allCandles.slice(0, entryIdx + 1);
       const sinal = analyzeWindow(janela);
 
-      if (sinal && (sinal.tipo === 'LONG' || sinal.tipo === 'SHORT') && sinal.score >= 6.8) {
-        const res = executarTrade(allCandles, entryIdx, sinal);
+      if (sinal && (sinal.tipo === 'LONG' || sinal.tipo === 'SHORT')) {
+        if (sinal.score >= 6.0) { 
+          const res = executarTrade(allCandles, entryIdx, sinal);
         
-        // Simulação de capital
-        const feePerSide = 0.001; 
-        const riskAmount = capital * RISK_PCT;
-        const profit = (res.pnlR * riskAmount) - (capital * RISK_PCT * 2 * feePerSide);
-        
-        capital += profit;
-        
-        history.push({
-          data: new Date(currentTs).toISOString().split('T')[0],
-          ativo: sym,
-          tipo: sinal.tipo,
-          score: sinal.score,
-          entrada: sinal.entrada,
-          resultado: res.resultado,
-          pnl: profit
-        });
+          // Simulação de capital Realista (com Taxas e Slippage)
+          const feeInR = 0.12; // Média de 0.12R por trade (entrada + saída + spread)
+          const netPnlR = res.pnlR - feeInR;
+          
+          const riskAmount = capital * RISK_PCT;
+          const profit = (netPnlR * riskAmount);
+          
+          capital += profit;
+          
+          history.push({
+            data: new Date(currentTs).toISOString().split('T')[0],
+            ativo: sym,
+            tipo: sinal.tipo,
+            score: sinal.score,
+            entrada: sinal.entrada,
+            resultado: res.resultado,
+            pnl: profit,
+            duracao: res.duracao
+          });
+        }
       }
     }
   }
 
   const wins = history.filter(h => h.pnl > 0).length;
-  const winrate = (wins / history.length * 100).toFixed(1);
+  const totalTrades = history.filter(h => h.resultado !== 'NOT_FILLED').length;
+  const winrate = totalTrades > 0 ? (wins / totalTrades * 100).toFixed(1) : 0;
+
+  let peak = CAPITAL_INIT;
+  let maxDD = 0;
+  let totalWinR = 0;
+  let totalLossR = 0;
+  let durations = [];
+  
+  history.forEach(h => {
+    if (h.pnl > 0) totalWinR += (h.pnl / (capital * RISK_PCT)); // Aprox em R
+    else if (h.pnl < 0) totalLossR += Math.abs(h.pnl / (capital * RISK_PCT));
+    
+    if (h.duracao) durations.push(h.duracao);
+    if (capital > peak) peak = capital;
+    const dd = (peak - capital) / peak * 100;
+    if (dd > maxDD) maxDD = dd;
+  });
+
+  const profitFactor = totalLossR > 0 ? (totalWinR / totalLossR).toFixed(2) : '∞';
+  const totalValidos = history.filter(h => h.resultado !== 'NOT_FILLED').length;
+  const expectancy = totalValidos > 0 ? ((totalWinR - totalLossR) / totalValidos).toFixed(2) : 0;
+  const avgDuration = durations.length > 0 ? (durations.reduce((a,b)=>a+b,0)/durations.length).toFixed(1) : 0;
+  const expiredCount = history.filter(h => h.resultado === 'EXPIRED').length;
 
   console.log(`\n════════════════════════════════════════════════════════════`);
-  console.log(`  RESULTADO SIMULAÇÃO REALISTA (2024-2025)`);
+  console.log(`  AUDITORIA ALPHA SPARK v2.1 (2024-2025)`);
   console.log(`════════════════════════════════════════════════════════════`);
-  console.log(`  💰 Capital Inicial: R$ ${CAPITAL_INIT.toFixed(2)}`);
-  console.log(`  💰 Capital Final  : R$ ${capital.toFixed(2)} (${((capital/CAPITAL_INIT - 1)*100).toFixed(2)}%)`);
-  console.log(`  📊 Total Trades   : ${history.length}`);
-  console.log(`  ✅ Winrate        : ${winrate}%`);
+  console.log(`  💰 Capital Inicial : R$ ${CAPITAL_INIT.toFixed(2)}`);
+  console.log(`  💰 Capital Final   : R$ ${capital.toFixed(2)} (${((capital/CAPITAL_INIT - 1)*100).toFixed(2)}%)`);
+  console.log(`  🎯 Winrate         : ${winrate}% (${wins}W / ${history.length - wins}L)`);
+  console.log(`  📈 Profit Factor   : ${profitFactor}`);
+  console.log(`  🧠 Expectancy      : ${expectancy} R por trade`);
+  console.log(`  📉 Max Drawdown    : ${maxDD.toFixed(2)}%`);
+  console.log(`  ⏱️ Tempo Médio     : ${avgDuration} horas`);
+  console.log(`  ⌛ Expirados       : ${expiredCount} trades`);
   console.log(`════════════════════════════════════════════════════════════\n`);
 
-  // Gerar relatório
-  let report = "=== RELATÓRIO SIMULAÇÃO REALISTA (DIÁRIA) 2024-2025 ===\n\n";
-  report += "Data | Ativo | Direção | Score | P&L\n";
-  report += "-------------------------------------------\n";
+  // Gerar relatório detalhado
+  let report = "=== RELATÓRIO DE AUDITORIA ALPHA SPARK v2.1 (2024-2025) ===\n\n";
+  report += `Métricas de Performance:\n`;
+  report += `- Profit Factor: ${profitFactor}\n`;
+  report += `- Expectancy: ${expectancy} R\n`;
+  report += `- Max Drawdown: ${maxDD.toFixed(2)}%\n`;
+  report += `- Tempo Médio: ${avgDuration}h\n\n`;
+  report += "Data | Ativo | Direção | Score | Resultado | P&L\n";
+  report += "--------------------------------------------------------\n";
   history.forEach(h => {
-    report += `${h.data} | ${h.ativo} | ${h.tipo} | ${h.score.toFixed(1)} | R$ ${h.pnl.toFixed(2)}\n`;
+    report += `${h.data} | ${h.ativo} | ${h.tipo} | ${h.score.toFixed(1)} | ${h.resultado} | R$ ${h.pnl.toFixed(2)}\n`;
   });
-  fs.writeFileSync('relatorio_simulacao_realista.txt', report);
+  fs.writeFileSync('relatorio_auditoria_final.txt', report);
 }
 
 function filterRandomManual(trades) {

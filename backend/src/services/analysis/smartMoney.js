@@ -256,31 +256,44 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const adxRising = adxValue > adxPrev;
 
   const atrRatio = calculateATR(klines, 14) / last.close;
-
-  // 1. Bloqueio de Mercado Morto (Filtro de ATR Mínimo)
-  if (atrRatio < 0.003) return 0;
-
-  // 2. Tendência com Momentum (ADX 20 subindo é melhor que 25 caindo)
-  const isTrending = adxValue > 20 && adxRising;
-  if (!isTrending) return 0;
+  if (atrRatio < 0.0015) return 0;
 
   let score = 0;
 
+  // 2. Momentum (ADX) - PESO (Não é mais bloqueio rígido)
+  const isAdxStrong = adxValue > 25;
+  const isStartingTrend = adxValue > 20 && adxRising;
+  
+  if (isAdxStrong || isStartingTrend) {
+    score += 2.5;
+  }
+
   // 3. Alinhamento de Tendência (Peso Estatístico)
   if (trend1h !== 'ranging' && trend4h !== 'ranging') {
-    if (trend1h === trend4h) score += 2.5;
+    if (trend1h === trend4h) score += 2.0;
     else score -= 1.5;
   }
 
+  // 4. Fluxo Institucional (Peso Decisivo)
+  if (stages.institutionalFlow) {
+    const inst = stages.institutionalFlow;
+    if (inst.long?.cvdBullish || inst.short?.cvdBearish) score += 2.0;
+    if (inst.long?.shortSqueeze || inst.short?.longSqueeze) score += 1.5;
+  }
+
   // ── Stage 1: Structure ──────────────────────────────────
-  if (stage1.trend !== 'ranging') score += 2;
-  if (stage1.lastBOS || stage1.lastCHoCH) score += 1;
+  if (stage1.trend !== 'ranging') score += 1.5;
+  if (stage1.lastBOS) score += 1.5;
+  if (stage1.lastCHoCH) score += 2.0;
 
   // ── Stage 2: Liquidity ──────────────────────────────────
-  if (stage2.stopHuntDetected) score += 1;
+  if (stage2.stopHuntDetected) score += 1.5;
 
   // ── Stage 3: OB + FVG ──────────────────────────────────
-  if (stage3.orderBlocks.length > 0 || stage3.fairValueGaps.length > 0) score += 2;
+  const hasOB = stage3.orderBlocks.length > 0;
+  const hasFVG = stage3.fairValueGaps.length > 0;
+  if (hasOB) score += 2.0;
+  if (hasFVG) score += 1.5;
 
   // ── NOVO: FILTRO DE EXPANSÃO INTELIGENTE (ANTI-FOMO) ──────
   const lookback20 = klines.slice(-20);

@@ -1,0 +1,150 @@
+/**
+ * ═══════════════════════════════════════════════════════
+ *   INSTITUTIONAL CONFLUENCE MODULE (Alpha Spark)
+ *   Detecta:
+ *   - OI Expansion
+ *   - Short Squeeze
+ *   - Volume Expansion
+ *   - Breakout (Neckline)
+ *   - RSI Expansion
+ *   - CVD Trend
+ * ═══════════════════════════════════════════════════════
+ */
+
+export function institutionalConfluence({
+  candles,
+  oiData,
+  rsiArray,
+  volumeArray
+}) {
+  if (!candles || candles.length < 50) return null;
+
+  const last = candles[candles.length - 1];
+
+  // ─────────────────────────────
+  // 📊 1. VOLUME EXPANSION
+  // ─────────────────────────────
+  const avgVolume = average(volumeArray.slice(-20));
+  const volumeExpanding = last.volume > avgVolume * 1.3;
+  const volumeSpike     = last.volume > avgVolume * 2;
+
+  // ─────────────────────────────
+  // 📈 2. OI EXPANSION
+  // ─────────────────────────────
+  let oiExpansion = false;
+  let oiDelta = 0;
+
+  if (oiData && oiData.length > 5) {
+    const currentOI = oiData[oiData.length - 1];
+    const prevOI    = oiData[oiData.length - 5];
+    oiDelta = currentOI - prevOI;
+
+    if (oiDelta > 0) oiExpansion = true;
+  }
+
+  // ─────────────────────────────
+  // 💥 3. SHORT SQUEEZE DETECTION
+  // ─────────────────────────────
+  const priceChange = ((last.close - last.open) / last.open) * 100;
+
+  const shortSqueeze =
+    priceChange > 1.2 &&
+    volumeExpanding &&
+    oiExpansion;
+
+  // ─────────────────────────────
+  // 🔓 4. BREAKOUT (NECKLINE)
+  // ─────────────────────────────
+  const highs = candles.slice(-20).map(c => c.high);
+  const resistance = Math.max(...highs);
+
+  const body = Math.abs(last.close - last.open);
+  const avgBody = average(
+    candles.slice(-20).map(c => Math.abs(c.close - c.open))
+  );
+
+  const breakout =
+    last.close > resistance &&
+    body > avgBody;
+
+  // ─────────────────────────────
+  // ⚡ 5. RSI EXPANSION
+  // ─────────────────────────────
+  let rsiExpanding = false;
+
+  if (rsiArray && rsiArray.length > 5) {
+    const rsiNow  = rsiArray[rsiArray.length - 1];
+    const rsiPrev = rsiArray[rsiArray.length - 3];
+
+    if (rsiNow - rsiPrev > 5) {
+      rsiExpanding = true;
+    }
+  }
+
+  // ─────────────────────────────
+  // 🟢 6. CVD (DELTA SIMPLIFICADO)
+  // ─────────────────────────────
+  let cvd = 0;
+  let cvdPrev = 0;
+
+  for (let i = candles.length - 20; i < candles.length; i++) {
+    if (i < 0) continue;
+    const c = candles[i];
+    const delta = c.close > c.open ? c.volume : -c.volume;
+
+    if (i === candles.length - 2) cvdPrev = cvd;
+    cvd += delta;
+  }
+
+  const cvdBullish = cvd > cvdPrev;
+
+  // ─────────────────────────────
+  // 🎯 SCORE FINAL
+  // ─────────────────────────────
+  let score = 0;
+
+  if (oiExpansion) score += 2;
+  if (shortSqueeze) score += 2;
+  if (volumeExpanding) score += 1.5;
+  if (breakout) score += 2;
+  if (rsiExpanding) score += 1;
+  if (cvdBullish) score += 2;
+
+  // ─────────────────────────────
+  // 🚫 FILTROS ANTI FAKE
+  // ─────────────────────────────
+  if (!volumeExpanding) return null;
+  // Nota: o breakout é o gatilho, mas se quisermos ser menos rígidos podemos relaxar
+  if (!breakout) return null;
+
+  // ─────────────────────────────
+  // 🚀 RESULTADO FINAL
+  // ─────────────────────────────
+  const isStrongSignal = score >= 7;
+
+  return {
+    signal: isStrongSignal ? 'STRONG_LONG' : 'WEAK',
+    score,
+    confluences: {
+      oiExpansion,
+      shortSqueeze,
+      volumeExpanding,
+      breakout,
+      rsiExpanding,
+      cvdBullish
+    },
+    debug: {
+      oiDelta,
+      priceChange,
+      volume: last.volume
+    }
+  };
+}
+
+// ─────────────────────────────
+// 🧩 HELPERS
+// ─────────────────────────────
+function average(arr) {
+  if (!arr || arr.length === 0) return 0;
+  return arr.reduce((a, b) => a + b, 0) / arr.length;
+}

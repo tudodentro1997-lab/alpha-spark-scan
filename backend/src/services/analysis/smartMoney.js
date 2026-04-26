@@ -2,6 +2,7 @@ import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
 import { fp } from '../../utils/formatter.js';
 import { initTrade } from '../lifecycle/tradeLifecycle.js';
 import { detectPatterns as runPatternEngine } from './patternEngine.js';
+import * as indicators from './indicators.js';
 
 // ─── ATR ─────────────────────────────────────────────────────
 function calculateATR(candles, period = 14) {
@@ -247,6 +248,20 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const last = klines[klines.length - 1];
   const volumes = klines.slice(-20).map(k => k.volume);
   const avgVol  = volumes.reduce((a, b) => a + b, 0) / (volumes.length || 1);
+  // ── FILTRO DE CONTEXTO GLOBAL (Alpha Spark v2) ──────────
+  const trend1h = stage1.trend;
+  const trend4h = stages.stage1_4h?.trend;
+  const adxValue = (typeof stages.adx?.value === 'number') ? stages.adx.value : 20;
+
+  // 1. Tendência forte apenas
+  const isTrending = adxValue > 25;
+  if (!isTrending) return 0; // Mata o score se estiver lateral
+
+  // 2. Direção alinhada com HTF (1H e 4H devem concordar)
+  if (trend1h !== 'ranging' && trend4h !== 'ranging' && trend1h !== trend4h) {
+    return 0; // Mata o score se estiverem em direções opostas
+  }
+
   let score = 0;
 
   // ── Stage 1: Structure ──────────────────────────────────
@@ -259,14 +274,25 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   // ── Stage 3: OB + FVG ──────────────────────────────────
   if (stage3.orderBlocks.length > 0 || stage3.fairValueGaps.length > 0) score += 2;
 
-  // ── NOVO: FILTRO SNIPER - PREMIUM / DISCOUNT (Fibo 50%) ──
-  const recentHigh = Math.max(...klines.slice(-20).map(k => k.high));
-  const recentLow  = Math.min(...klines.slice(-20).map(k => k.low));
-  const midPoint   = (recentHigh + recentLow) / 2;
+  // ── NOVO: FILTRO DE EXPANSÃO INTELIGENTE (ANTI-FOMO) ──────
+  const lookback20 = klines.slice(-20);
+  const min20 = Math.min(...lookback20.map(k => k.low));
+  const max20 = Math.max(...lookback20.map(k => k.high));
+  const expansionFromLow = (last.close - min20) / min20 * 100;
+  const expansionFromHigh = (max20 - last.close) / max20 * 100;
+
   const theoreticalDir = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-  
-  if (theoreticalDir === 'LONG' && last.close > midPoint) score -= 1.5;
-  if (theoreticalDir === 'SHORT' && last.close < midPoint) score -= 1.5;
+
+  // Se a tendência for forte (ADX > 25) ou houve rompimento (BOS), permitimos a continuação
+  const isStrongTrend = macdData && (Math.abs(macdData.histogram) > Math.abs(macdData.histogramPrev || 0));
+  const hasStructure = stage1.lastBOS || stage1.lastCHoCH;
+
+  if (theoreticalDir === 'LONG' && expansionFromLow > 3.5) {
+    if (adxValue < 25 && !hasStructure) score -= 3.0; // Só penaliza se for trend fraca e sem BOS
+  }
+  if (theoreticalDir === 'SHORT' && expansionFromHigh > 4.5) { // Shorts permitidos até 4.5% sem penalidade pesada
+    if (adxValue < 25 && !hasStructure) score -= 3.0;
+  }
 
   // ── NOVO: CONFIRMAÇÃO DE COR DE CANDLE (MOMENTUM) ────────
   const isGreen = last.close > last.open;
@@ -283,6 +309,10 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
 
   // ── Stage 6: Reversal Detector ──────────────────────────
   if (stage6 && stage6.score > 60) score += 1;
+
+  // ── NOVO: COMPRESSÃO DE VOLATILIDADE (SQUEEZE) ──────────
+  const isSqueezed = stage6?.exhaustion?.atrCompression > 0 || stage6?.absorption?.bbSqueeze > 0;
+  if (isSqueezed) score += 2.0;
 
   // ── Volume ──────────────────────────────────────────────
   if (last.volume > avgVol * 1.3) score += 1;
@@ -318,6 +348,14 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
     if (pattern.direction !== direction) score -= 2;
   }
 
+  // ── NOVO: CONFIRMAÇÃO INSTITUCIONAL (FLOW BOOST) ────────
+  if (stages.institutional && stages.institutional.signal === 'STRONG_LONG' && stage1.trend === 'bullish') {
+    score += 2.5;
+  }
+  if (stages.institutionalShort && stages.institutionalShort.signal === 'STRONG_SHORT' && stage1.trend === 'bearish') {
+    score += 2.5;
+  }
+
   return Math.max(0, Math.min(10, score));
 }
 
@@ -346,90 +384,84 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
     else direction = 'LONG'; // default to long bias for crypto if ranging
   }
 
-  let signal = score >= 6 ? direction : 'NO_TRADE';
+  let signal = score >= 7 ? direction : 'NO_TRADE';
   let reason = '';
 
-  // ── Entry ──────────────────────────────────────────────
-  const nearestOB   = stage3.orderBlocks[stage3.orderBlocks.length - 1];
-  const avgVol      = klines.slice(-20).reduce((a, b) => a + b.volume, 0) / 20;
-  let entry = lastPrice;
-  if (nearestOB && Math.abs(lastPrice - nearestOB.midpoint) / lastPrice < 0.01)
-    entry = nearestOB.midpoint;
+  // ── NOVO: BLOQUEIO DE ENTRADA TARDIA (EXPANSÃO) ─────────
+  const min20 = Math.min(...klines.slice(-20).map(k => k.low));
+  const max20 = Math.max(...klines.slice(-20).map(k => k.high));
+  const expansionFromLow = (lastPrice - min20) / min20 * 100;
+  const expansionFromHigh = (max20 - lastPrice) / max20 * 100;
+  
+  const hasRecentBOS = stage1.lastBOS || stage1.lastCHoCH;
 
-  // ── Adaptive SL (1h execution) ─────────────────────────
-  const atr    = calculateATR(klines, 14);
-  const atrPct = atr / (lastPrice || 1);
-  const buffer = atr * (atrPct > 0.04 ? 0.7 : 0.4);
+  if (direction === 'LONG' && expansionFromLow > 3.5 && !hasRecentBOS) {
+    signal = 'NO_TRADE';
+    reason = 'Preço esticado (>3.5%) sem rompimento de estrutura recente.';
+  }
+  if (direction === 'SHORT' && expansionFromHigh > 5.5 && !hasRecentBOS) {
+    signal = 'NO_TRADE';
+    reason = 'Preço esticado (>5.5%) sem rompimento de estrutura recente.';
+  }
+
+  const lastCandle = klines[klines.length - 1];
+
+  // ── NOVA LÓGICA DE ENTRADA: PULLBACK + CONFIRMAÇÃO (ANTI-FOMO) ──
+  const atrLast = calculateATR(klines, 14);
+  const pullbackLevel = (direction === 'LONG')
+    ? lastPrice - (atrLast * 0.5)
+    : lastPrice + (atrLast * 0.5);
+
+  const isGreen = lastCandle.close > lastCandle.open;
+  const confirm = (direction === 'LONG') ? isGreen : !isGreen;
+
+  if (!confirm) {
+    return { signal: 'NO_TRADE', score, reason: 'Aguardando confirmação de momentum (cor do candle).' };
+  }
+
+  // ── FILTRO FINAL: ANTI-ENTRADA BURRA (OVEREXTENDED) ─────
+  const closes = klines.map(k => k.close);
+  const ema50Arr = indicators.calcEMA(closes, 50);
+  const ema50 = ema50Arr ? ema50Arr[ema50Arr.length - 1] : lastPrice;
+  const distanceFromEMA = Math.abs(lastPrice - ema50);
+  
+  if (distanceFromEMA > atrLast * 2.2) {
+    return { signal: 'NO_TRADE', score, reason: 'Preço muito esticado em relação à média (Risco de Reversão).' };
+  }
+
+  let entry = pullbackLevel;
+
+  // ── NOVO STOP: BASEADO EM LIQUIDEZ REAL (SWEEP) ─────────
+  let stopLoss;
   const recent = klines.slice(-20);
-
-  let stopLoss = 0;
+  
   if (direction === 'LONG') {
-    const obSL      = nearestOB?.bottom || 0;
-    const swingSL   = Math.min(...recent.map(k => k.low));
-    const anchors   = [obSL, swingSL].filter(a => a > 0 && a < entry);
-    const structSL  = anchors.length > 0 ? Math.max(...anchors) : entry * 0.98;
-    stopLoss = structSL - buffer;
-    if (stopLoss >= entry) stopLoss = entry - atr * 1.5;
+    const sweepLow = Math.min(...recent.map(c => c.low));
+    stopLoss = sweepLow - (atrLast * 0.3);
   } else {
-    const obSL      = nearestOB?.top || 0;
-    const swingSL   = Math.max(...recent.map(k => k.high));
-    const anchors   = [obSL, swingSL].filter(a => a > entry);
-    const structSL  = anchors.length > 0 ? Math.min(...anchors) : entry * 1.02;
-    stopLoss = structSL + buffer;
-    if (stopLoss <= entry) stopLoss = entry + atr * 1.5;
+    const sweepHigh = Math.max(...recent.map(c => c.high));
+    stopLoss = sweepHigh + (atrLast * 0.3);
   }
 
-  const rewardRange = Math.abs(entry - stopLoss);
-  // TP1 mais conservador para garantir o Break-even rápido (Sniper Mode)
-  const tp1Distance = Math.max(atr * 1.5, rewardRange * 0.8);
+  // ── TAKE PROFIT AJUSTADO (WINRATE OPTIMIZED) ────────────
+  const risk = Math.abs(entry - stopLoss);
+  if (risk === 0) return { signal: 'NO_TRADE', score, reason: 'Risco inválido (SL na Entrada).' };
 
-  // ── Layered TPs (Execution 1h → Liquidity 4h → Extreme 1d) ──
-  let takeProfit1 = 0, takeProfit2 = 0, takeProfit3 = 0;
-
+  let takeProfit1, takeProfit2, takeProfit3;
   if (direction === 'LONG') {
-    // TP1: Internal 1H High
-    const internalHighs = recent.map(k => k.high).filter(h => h > entry && h < entry + atr * 4);
-    const nearHigh = internalHighs.length > 0 ? Math.min(...internalHighs) : entry + tp1Distance;
-    takeProfit1 = Math.max(nearHigh, entry + tp1Distance);
-
-    // TP2: 4H Liquidity
-    const liq4h = stage2_4h?.nearestLiquidityAbove;
-    takeProfit2 = (liq4h && liq4h > takeProfit1) ? liq4h : takeProfit1 + rewardRange * 1.5;
-
-    // TP3: 1D Extreme
-    const liq1d = stage2_1d?.nearestLiquidityAbove;
-    takeProfit3 = (liq1d && liq1d > takeProfit2) ? liq1d : takeProfit2 + atr * 3;
-
-    // Final LONG Guards
-    if (takeProfit1 <= entry) takeProfit1 = entry + atr * 2;
-    if (takeProfit2 <= takeProfit1) takeProfit2 = takeProfit1 + atr * 2;
-    if (takeProfit3 <= takeProfit2) takeProfit3 = takeProfit2 + atr * 3;
+    takeProfit1 = entry + (risk * 0.85);
+    takeProfit2 = entry + (risk * 1.6);
+    takeProfit3 = entry + (risk * 2.8);
   } else {
-    // TP1: Internal 1H Low
-    const internalLows = recent.map(k => k.low).filter(l => l < entry && l > entry - atr * 4);
-    const nearLow = internalLows.length > 0 ? Math.max(...internalLows) : entry - tp1Distance;
-    takeProfit1 = Math.min(nearLow, entry - tp1Distance);
-
-    // TP2: 4H Liquidity
-    const liq4h = stage2_4h?.nearestLiquidityBelow;
-    takeProfit2 = (liq4h && liq4h < takeProfit1) ? liq4h : takeProfit1 - rewardRange * 1.5;
-
-    // TP3: 1D Extreme
-    const liq1d = stage2_1d?.nearestLiquidityBelow;
-    takeProfit3 = (liq1d && liq1d < takeProfit2) ? liq1d : takeProfit2 - atr * 3;
-
-    // Final SHORT Guards
-    if (takeProfit1 >= entry) takeProfit1 = entry - atr * 2;
-    if (takeProfit2 >= takeProfit1) takeProfit2 = takeProfit1 - atr * 2;
-    if (takeProfit3 >= takeProfit2) takeProfit3 = takeProfit2 - atr * 3;
+    takeProfit1 = entry - (risk * 0.85);
+    takeProfit2 = entry - (risk * 1.6);
+    takeProfit3 = entry - (risk * 2.8);
   }
-
   // ── R:R Gate ──────────────────────────────────────────
-  const risk   = Math.abs(entry - stopLoss);
   const reward = Math.abs(takeProfit2 - entry);
   const riskRewardRatio = risk > 0 ? reward / risk : 0;
   
-  if (signal !== 'NO_TRADE' && riskRewardRatio < 1.1) {
+  if (signal !== 'NO_TRADE' && riskRewardRatio < 1.0) {
     signal = 'NO_TRADE';
     reason = `R:R desfavorável (${riskRewardRatio.toFixed(2)}). Aguardando melhor posicionamento.`;
   }

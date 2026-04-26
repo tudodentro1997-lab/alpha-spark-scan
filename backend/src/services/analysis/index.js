@@ -4,6 +4,8 @@ import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
 import { generateDetailedReasoning } from './detailedReasoning.js';
+import { institutionalConfluence } from './institutionalConfluence.js';
+import { institutionalShortConfluence } from './institutionalShortConfluence.js';
 import { fundamentalService } from '../fundamentalService.js';
 import logger from '../../utils/logger.js';
 
@@ -102,8 +104,29 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   // ── Multi-TF Confluence (now active) ─────────────────────
   const mtfConfluence = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
 
+  // ── Stage: Institutional Confluence (FLOW) ────────────────
+  const stageInst = institutionalConfluence({
+    candles: execKlines,
+    oiData: derivatives?.oiHistory || [],
+    rsiArray: rsiArray,
+    volumeArray: execKlines.map(k => k.volume)
+  });
+
+  const stageInstShort = institutionalShortConfluence({
+    candles: execKlines,
+    oiData: derivatives?.oiHistory || [],
+    rsiArray: rsiArray,
+    volumeArray: execKlines.map(k => k.volume)
+  });
+
   // ── Score + Signal ────────────────────────────────────────
-  const stages = { stage1: stage1_exec, stage1_4h, stage1_1d, stage2: stage2_exec, stage3, stage4, stage5, stage6 };
+  const stages = { 
+    stage1: stage1_exec, stage1_4h, stage1_1d, 
+    stage2: stage2_exec, stage3, stage4, stage5, stage6, 
+    institutional: stageInst, 
+    institutionalShort: stageInstShort,
+    adx: adxData 
+  };
 
   const smcScore = smartMoney.calculateFinalScore(
     stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null
@@ -259,5 +282,12 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   const lastCandle = klines[klines.length - 1];
   const avgRange   = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
   if (avgRange < lastCandle.close * 0.001) return { pass: false, reason: 'Baixa volatilidade institucional' };
+
+  // FILTRO ANTI-FOMO: Se já esticou demais nas últimas 20h, não é mais "início de movimento"
+  const low20 = Math.min(...klines.slice(-20).map(k => k.low));
+  const high20 = Math.max(...klines.slice(-20).map(k => k.high));
+  const maxExpansion = (high20 - low20) / low20 * 100;
+  if (maxExpansion > 10.0) return { pass: false, reason: 'Movimento exaurido (Anti-FOMO)' };
+
   return { pass: true, reason: 'Estrutura de mercado válida' };
 }

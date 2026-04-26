@@ -18,6 +18,8 @@ import * as indicators  from './backend/src/services/analysis/indicators.js';
 import * as smartMoney  from './backend/src/services/analysis/smartMoney.js';
 import { detectReversal } from './backend/src/services/analysis/reversalDetector.js';
 import { getMultiTFReversalConfluence } from './backend/src/services/analysis/multiTFConfluence.js';
+import { institutionalConfluence } from './backend/src/services/analysis/institutionalConfluence.js';
+import { institutionalShortConfluence } from './backend/src/services/analysis/institutionalShortConfluence.js';
 
 // ─── Configuração ────────────────────────────────────────────────
 const BINANCE_BASE  = 'https://api.binance.com/api/v3/klines';
@@ -26,8 +28,8 @@ const MAX_HOLD      = 24;           // candles antes de expirar trade
 const CAPITAL_INIT  = 100;          // R$ inicial
 const RISK_PCT      = 0.01;         // 1% por trade
 // Períodos de teste
-const START_2024_NOV  = new Date('2024-11-01T00:00:00Z').getTime();
-const END_2024_DEC    = new Date('2024-12-31T23:59:59Z').getTime();
+const START_2024_FULL = new Date('2024-01-01T00:00:00Z').getTime();
+const END_2024_FULL   = new Date('2024-12-31T23:59:59Z').getTime();
 const START_2025_FULL = new Date('2025-01-01T00:00:00Z').getTime();
 const END_2025_FULL   = new Date('2025-12-31T23:59:59Z').getTime();
 const START_2026      = new Date('2026-01-01T00:00:00Z').getTime();
@@ -172,7 +174,28 @@ function analyzeWindow(janela) {
 
   const htfBias      = { stage1_4h, stage1_1d };
   const mtfConfluence = getMultiTFReversalConfluence([], [], closed, closed4h, closed1d);
-  const stages       = { stage1: stage1_1h, stage1_4h, stage1_1d, stage2: stage2_1h, stage3, stage4, stage5, stage6 };
+
+  const inst = institutionalConfluence({
+    candles: closed,
+    oiData: [], // Mock OI
+    rsiArray: rsiArr,
+    volumeArray: closed.map(c => c.volume)
+  });
+
+  const instShort = institutionalShortConfluence({
+    candles: closed,
+    oiData: [], // Mock OI
+    rsiArray: rsiArr,
+    volumeArray: closed.map(c => c.volume)
+  });
+
+  const stages       = { 
+    stage1: stage1_1h, stage1_4h, stage1_1d, 
+    stage2: stage2_1h, stage3, stage4, stage5, stage6, 
+    institutional: inst, 
+    institutionalShort: instShort,
+    adx: adxData 
+  };
 
   const score = smartMoney.calculateFinalScore(stages, closed, htfBias, macdData, mtfConfluence);
 
@@ -257,6 +280,10 @@ function analyzeWindow(janela) {
  */
 function executarTrade(allCandles, entryIdx, sinal) {
   const { tipo, entrada, stopLoss, takeProfit1, takeProfit2, takeProfit3 } = sinal;
+
+  if (tipo !== 'LONG' && tipo !== 'SHORT') {
+    return { resultado: 'IGNORADO', pnlR: 0 };
+  }
 
   // Pesos das parciais (Teste 1: 50% no TP1)
   const parciais = [
@@ -543,6 +570,78 @@ async function runBacktest(label, startMs, endMs, assets) {
   }
 }
 
+  // ─── Simulação Realista Diária (2024-2025) ───────────────────────
+async function runDailySim(nome, startTs, endTs, assets) {
+  console.log(`\n iniciando ${nome}...`);
+  const candlesMap = {};
+  for (const sym of assets) {
+    try {
+      candlesMap[sym] = await fetchKlines(sym, startTs, endTs);
+    } catch(e) {
+      console.warn(`  ⚠️  Falha ao baixar ${sym}: ${e.message}`);
+    }
+  }
+
+  let capital = CAPITAL_INIT;
+  let history = [];
+  
+  // Passo de 1h (Precisão Máxima - como o Robô Real trabalha)
+  const STEP_MS = 1 * 60 * 60 * 1000;
+  
+  for (let currentTs = startTs + (WARMUP * 60 * 60 * 1000); currentTs < endTs - (MAX_HOLD * 60 * 60 * 1000); currentTs += STEP_MS) {
+    for (const sym of assets) {
+      const allCandles = candlesMap[sym];
+      const entryIdx = allCandles.findIndex(c => c.time >= currentTs);
+      if (entryIdx < WARMUP) continue;
+
+      const janela = allCandles.slice(0, entryIdx + 1);
+      const sinal = analyzeWindow(janela);
+
+      if (sinal && (sinal.tipo === 'LONG' || sinal.tipo === 'SHORT') && sinal.score >= 7.0) {
+        const res = executarTrade(allCandles, entryIdx, sinal);
+        
+        // Simulação de capital
+        const feePerSide = 0.001; 
+        const riskAmount = capital * RISK_PCT;
+        const profit = (res.pnlR * riskAmount) - (capital * RISK_PCT * 2 * feePerSide);
+        
+        capital += profit;
+        
+        history.push({
+          data: new Date(currentTs).toISOString().split('T')[0],
+          ativo: sym,
+          tipo: sinal.tipo,
+          score: sinal.score,
+          entrada: sinal.entrada,
+          resultado: res.resultado,
+          pnl: profit
+        });
+      }
+    }
+  }
+
+  const wins = history.filter(h => h.pnl > 0).length;
+  const winrate = (wins / history.length * 100).toFixed(1);
+
+  console.log(`\n════════════════════════════════════════════════════════════`);
+  console.log(`  RESULTADO SIMULAÇÃO REALISTA (2024-2025)`);
+  console.log(`════════════════════════════════════════════════════════════`);
+  console.log(`  💰 Capital Inicial: R$ ${CAPITAL_INIT.toFixed(2)}`);
+  console.log(`  💰 Capital Final  : R$ ${capital.toFixed(2)} (${((capital/CAPITAL_INIT - 1)*100).toFixed(2)}%)`);
+  console.log(`  📊 Total Trades   : ${history.length}`);
+  console.log(`  ✅ Winrate        : ${winrate}%`);
+  console.log(`════════════════════════════════════════════════════════════\n`);
+
+  // Gerar relatório
+  let report = "=== RELATÓRIO SIMULAÇÃO REALISTA (DIÁRIA) 2024-2025 ===\n\n";
+  report += "Data | Ativo | Direção | Score | P&L\n";
+  report += "-------------------------------------------\n";
+  history.forEach(h => {
+    report += `${h.data} | ${h.ativo} | ${h.tipo} | ${h.score.toFixed(1)} | R$ ${h.pnl.toFixed(2)}\n`;
+  });
+  fs.writeFileSync('relatorio_simulacao_realista.txt', report);
+}
+
 function filterRandomManual(trades) {
   const shuffled = [...trades].sort(() => Math.random() - 0.5);
   return shuffled.slice(0, 100).sort((a, b) => a.sinal.dataHora - b.sinal.dataHora);
@@ -597,22 +696,18 @@ async function salvarLogDetalhado(trades) {
   console.log('📄 Arquivo "relatorio_sniper_100.txt" gerado com sucesso!');
 }
 
-// ─── MAIN ─────────────────────────────────────────────────────────
+// ─── Main ────────────────────────────────────────────────────────
 async function main() {
-  const today    = new Date().toISOString().slice(0,10);
-  const assets   = selectAssets();
+  const assets = selectAssets();
 
-  console.log('\n╔══════════════════════════════════════════════════════════╗');
-  console.log('║      ALPHA SPARK — BACKTEST INTELIGENTE                 ║');
-  console.log('║      Motor SMC | Sliding Window | Anti-Lookahead        ║');
-  console.log(`║      Período: ANO 2025 COMPLETO (AMOSTRA 300+)          ║`);
-  console.log(`║      Ativos selecionados: ${assets.length}                           ║`);
+  console.log('╔══════════════════════════════════════════════════════════╗');
+  console.log('║      ALPHA SPARK — SIMULAÇÃO REALISTA                   ║');
+  console.log('║      Período: 2024-2025 (Diário)                        ║');
   console.log('╚══════════════════════════════════════════════════════════╝');
 
-  // ── Teste: Análise Manual Aleatória (100 Trades) ─────────────
-  await runBacktest('SIMULAÇÃO ANÁLISE MANUAL (100 TRADES)', START_2025_FULL, END_2025_FULL, assets);
+  await runDailySim('VARREDURA DIÁRIA (2024 + 2025)', START_2024_FULL, END_2025_FULL, assets);
 
-  console.log('\n✅ Backtest concluído.\n');
+  console.log('\n✅ Simulação concluída. Relatório gerado em relatorio_simulacao_realista.txt\n');
 }
 
 main().catch(e => {

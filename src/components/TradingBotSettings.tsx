@@ -66,13 +66,25 @@ export const TradingBotSettings = () => {
     }
   };
 
-  const saveConfig = () => {
-    localStorage.setItem('alpha_bot_mode', tradingMode);
-    localStorage.setItem('alpha_bot_risk', riskPerTrade.toString());
-    // Nota: Em um sistema real, API Keys seriam enviadas criptografadas para o backend
-    // Aqui estamos simulando a configuração.
-    toast.success('Configurações salvas com sucesso!');
-    setStatus('CONNECTED');
+  const saveConfig = async () => {
+    try {
+      const response = await fetch(`${window.location.origin}/api/bot/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: tradingMode, risk: riskPerTrade })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        localStorage.setItem('alpha_bot_mode', tradingMode);
+        localStorage.setItem('alpha_bot_risk', riskPerTrade.toString());
+        toast.success(`Setup aplicado: Modo ${tradingMode === 'REAL' ? 'AO VIVO' : 'SIMULADO'} Ativo!`);
+        setStatus('CONNECTED');
+      }
+    } catch (err) {
+      toast.error("Erro ao sincronizar com o servidor.");
+    }
   };
 
   return (

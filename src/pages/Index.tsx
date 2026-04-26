@@ -31,6 +31,7 @@ import { LiquidityMap } from "@/components/LiquidityMap";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
+import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -312,6 +313,7 @@ const Index = () => {
                   {!isMobile && (
                     <LanguageSelector />
                   )}
+                  <TradingBotSettings />
                   <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
                      <RefreshCw size={isMobile ? 16 : 18} />
                   </button>

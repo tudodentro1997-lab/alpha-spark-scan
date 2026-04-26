@@ -80,8 +80,9 @@ class BinanceExecutor {
       const balance = await this.exchange.fetchBalance({ type: 'future' });
       const usdtBalance = balance.total.USDT || 0;
       
-      // 3. Cálculo de Tamanho (2% do capital com alavancagem 3x)
-      const riskPct = 0.02; 
+      // 3. Cálculo de Tamanho (Risco parametrizado pelo usuário)
+      const riskFromEnv = parseFloat(process.env.RISK_PER_TRADE || '2');
+      const riskPct = riskFromEnv / 100; 
       const leverage = 3;
       const amountInUsdt = usdtBalance * riskPct * leverage;
       

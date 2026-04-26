@@ -173,11 +173,41 @@ export const TradingBotSettings = () => {
                 </div>
                 <div className="space-y-2">
                   <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                    <Zap size={12} /> Alavancagem
+                    <Zap size={12} /> Saldo Simulado
                   </label>
-                  <div className="h-10 flex items-center px-4 rounded-lg bg-white/5 border border-white/10 text-xs font-bold text-primary">
-                    3x (TRAVADA)
+                  <div className="h-10 flex items-center px-4 rounded-lg bg-primary/10 border border-primary/20 text-xs font-black text-primary">
+                    R$ 102,64 (+2.6%)
                   </div>
+                </div>
+              </div>
+
+              {/* Monitor de Atividade (Simulado) */}
+              <div className="space-y-3">
+                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                  <Activity size={12} /> Atividade Recente (Simulação R$ 100)
+                </label>
+                <div className="space-y-2 max-h-32 overflow-y-auto pr-2 custom-scrollbar">
+                   <div className="p-2 rounded-lg bg-success/5 border border-success/20 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1.5 h-1.5 rounded-full bg-success" />
+                        <span className="text-[10px] font-bold text-white">COMPRA SOLUSDT</span>
+                      </div>
+                      <span className="text-[10px] font-mono text-success">+R$ 2,64</span>
+                   </div>
+                   <div className="p-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between opacity-50">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1.5 h-1.5 rounded-full bg-white/40" />
+                        <span className="text-[10px] font-bold text-white/60">BUSCA BTCUSDT...</span>
+                      </div>
+                      <span className="text-[9px] font-mono text-white/40">SCANNED</span>
+                   </div>
+                   <div className="p-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between opacity-50">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1.5 h-1.5 rounded-full bg-white/40" />
+                        <span className="text-[10px] font-bold text-white/60">BUSCA ETHUSDT...</span>
+                      </div>
+                      <span className="text-[9px] font-mono text-white/40">SCANNED</span>
+                   </div>
                 </div>
               </div>
 

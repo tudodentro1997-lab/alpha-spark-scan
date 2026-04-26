@@ -149,10 +149,15 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
                 </div>
               </div>
-              <Button size="lg" className="w-full h-16 rounded-2xl gradient-bg-primary text-black font-black text-base shadow-[0_10px_30px_rgba(0,255,156,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all">
-                {t('open_trade_now')}
+              <Button 
+                onClick={() => aiBrainRef?.current?.setTab("simulador")}
+                size="lg" 
+                className="w-full h-16 rounded-2xl bg-white text-black font-black text-base shadow-[0_10px_30px_rgba(255,255,255,0.1)] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3"
+              >
+                <Play size={20} fill="currentColor" />
+                SIMULAR OPERAÇÃO
               </Button>
-              <button onClick={() => setIsQuickTrade(false)} className="text-[10px] font-black text-white/20 uppercase tracking-widest">
+              <button onClick={() => setIsQuickTrade(false)} className="text-[10px] font-black text-white/20 uppercase tracking-widest mt-2">
                 {t('back_to_analysis')}
               </button>
           </div>
@@ -201,6 +206,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                    </div>
                 </div>
               </div>
+
+              <Button 
+                onClick={() => aiBrainRef?.current?.setTab("simulador")}
+                className="w-full py-4 rounded-2xl bg-white text-black font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all"
+              >
+                <Play size={16} fill="currentColor" />
+                Simular Operação
+              </Button>
 
               {/* Accordion Modules */}
               <Accordion type="multiple" className="space-y-3" defaultValue={["setup", "strategy"]}>

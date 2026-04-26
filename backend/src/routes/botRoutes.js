@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import logger from '../../utils/logger.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,8 +42,28 @@ router.get('/logs', (req, res) => {
     res.json({
       balance,
       profit: 2.64,
-      logs: formattedLogs
+      logs: formattedLogs,
+      mode: process.env.TRADING_MODE || 'TEST',
+      risk: process.env.RISK_PER_TRADE || '2'
     });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/settings', (req, res) => {
+  try {
+    const { mode, risk } = req.body;
+    
+    if (mode) process.env.TRADING_MODE = mode;
+    if (risk) process.env.RISK_PER_TRADE = risk.toString();
+
+    // Em um sistema real, aqui atualizaríamos o arquivo .env permanentemente
+    // Para este ambiente, estamos atualizando o processo em memória.
+    
+    logger.info(`⚙️ [BOT] Configurações atualizadas via App: MODO=${mode}, RISCO=${risk}%`);
+    
+    res.json({ success: true, message: 'Configurações aplicadas com sucesso!' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

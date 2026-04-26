@@ -5,6 +5,7 @@ import compression from 'compression';
 import { config } from './config/env.js';
 import authRoutes from './routes/authRoutes.js';
 import marketRoutes from './routes/marketRoutes.js';
+import botRoutes from './routes/botRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -27,6 +28,7 @@ app.set('trust proxy', 1);
 // --- ROUTES ---
 app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
+app.use('/api/bot', botRoutes);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---
 const distPath = path.join(__dirname, '../../dist');

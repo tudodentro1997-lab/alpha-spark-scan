@@ -17,8 +17,11 @@ export const TradingBotSettings = () => {
   const [apiKey, setApiKey] = useState('');
   const [apiSecret, setApiSecret] = useState('');
   const [status, setStatus] = useState<'DISCONNECTED' | 'CONNECTED' | 'ERROR'>('DISCONNECTED');
+  const [botLogs, setBotLogs] = useState<any[]>([]);
+  const [simBalance, setSimBalance] = useState(100.00);
+  const [simProfit, setSimProfit] = useState(0.00);
 
-  // Carregar configurações salvas
+  // Carregar configurações salvas e buscar logs reais
   useEffect(() => {
     const savedBotState = localStorage.getItem('alpha_bot_active') === 'true';
     const savedMode = localStorage.getItem('alpha_bot_mode') as 'TEST' | 'REAL' || 'TEST';
@@ -27,6 +30,24 @@ export const TradingBotSettings = () => {
     setIsBotActive(savedBotState);
     setTradingMode(savedMode);
     setRiskPerTrade(savedRisk);
+
+    // Função para buscar logs reais do servidor
+    const fetchLogs = async () => {
+      try {
+        const response = await fetch(`${window.location.origin}/api/bot/logs`);
+        const data = await response.json();
+        if (data.logs) setBotLogs(data.logs);
+        if (data.balance) setSimBalance(data.balance);
+        if (data.profit) setSimProfit(data.profit);
+        setStatus('CONNECTED');
+      } catch (err) {
+        console.error("Erro ao buscar logs do robô:", err);
+      }
+    };
+
+    fetchLogs();
+    const interval = setInterval(fetchLogs, 10000); // Atualiza a cada 10s
+    return () => clearInterval(interval);
   }, []);
 
   const handleToggleBot = () => {
@@ -176,7 +197,7 @@ export const TradingBotSettings = () => {
                     <Zap size={12} /> Saldo Simulado
                   </label>
                   <div className="h-10 flex items-center px-4 rounded-lg bg-primary/10 border border-primary/20 text-xs font-black text-primary">
-                    R$ 102,64 (+2.6%)
+                    R$ {simBalance.toFixed(2)} (+{simProfit.toFixed(1)}%)
                   </div>
                 </div>
               </div>
@@ -184,30 +205,32 @@ export const TradingBotSettings = () => {
               {/* Monitor de Atividade (Simulado) */}
               <div className="space-y-3">
                 <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Activity size={12} /> Atividade Recente (Simulação R$ 100)
+                  <Activity size={12} /> Atividade Recente (Tempo Real)
                 </label>
                 <div className="space-y-2 max-h-32 overflow-y-auto pr-2 custom-scrollbar">
-                   <div className="p-2 rounded-lg bg-success/5 border border-success/20 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-1.5 h-1.5 rounded-full bg-success" />
-                        <span className="text-[10px] font-bold text-white">COMPRA SOLUSDT</span>
-                      </div>
-                      <span className="text-[10px] font-mono text-success">+R$ 2,64</span>
-                   </div>
-                   <div className="p-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between opacity-50">
-                      <div className="flex items-center gap-2">
-                        <div className="w-1.5 h-1.5 rounded-full bg-white/40" />
-                        <span className="text-[10px] font-bold text-white/60">BUSCA BTCUSDT...</span>
-                      </div>
-                      <span className="text-[9px] font-mono text-white/40">SCANNED</span>
-                   </div>
-                   <div className="p-2 rounded-lg bg-white/5 border border-white/10 flex items-center justify-between opacity-50">
-                      <div className="flex items-center gap-2">
-                        <div className="w-1.5 h-1.5 rounded-full bg-white/40" />
-                        <span className="text-[10px] font-bold text-white/60">BUSCA ETHUSDT...</span>
-                      </div>
-                      <span className="text-[9px] font-mono text-white/40">SCANNED</span>
-                   </div>
+                   {botLogs.length > 0 ? botLogs.map((log) => (
+                     <div key={log.id} className={cn(
+                       "p-2 rounded-lg border flex items-center justify-between",
+                       log.type === 'BUY' ? "bg-success/5 border-success/20" : 
+                       log.type === 'SELL' ? "bg-accent/5 border-accent/20" : 
+                       "bg-white/5 border-white/10 opacity-60"
+                     )}>
+                        <div className="flex items-center gap-2 overflow-hidden">
+                          <div className={cn(
+                            "w-1.5 h-1.5 rounded-full shrink-0",
+                            log.type === 'BUY' ? "bg-success" : 
+                            log.type === 'SELL' ? "bg-accent" : 
+                            "bg-white/40"
+                          )} />
+                          <span className="text-[10px] font-bold text-white truncate">{log.message}</span>
+                        </div>
+                        <span className="text-[8px] font-mono text-white/40 ml-2">{log.timestamp}</span>
+                     </div>
+                   )) : (
+                     <div className="p-4 text-center border border-dashed border-white/10 rounded-xl">
+                        <p className="text-[10px] text-white/20 font-black uppercase tracking-widest">Aguardando atividade...</p>
+                     </div>
+                   )}
                 </div>
               </div>
 

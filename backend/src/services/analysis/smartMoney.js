@@ -248,21 +248,29 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const last = klines[klines.length - 1];
   const volumes = klines.slice(-20).map(k => k.volume);
   const avgVol  = volumes.reduce((a, b) => a + b, 0) / (volumes.length || 1);
-  // ── FILTRO DE CONTEXTO GLOBAL (Alpha Spark v2) ──────────
+  // ── FILTRO DE CONTEXTO ADAPTATIVO (Alpha Spark v2.1) ────
   const trend1h = stage1.trend;
   const trend4h = stages.stage1_4h?.trend;
   const adxValue = (typeof stages.adx?.value === 'number') ? stages.adx.value : 20;
+  const adxPrev  = (typeof stages.adx?.prevValue === 'number') ? stages.adx.prevValue : 20;
+  const adxRising = adxValue > adxPrev;
 
-  // 1. Tendência forte apenas
-  const isTrending = adxValue > 25;
-  if (!isTrending) return 0; // Mata o score se estiver lateral
+  const atrRatio = calculateATR(klines, 14) / last.close;
 
-  // 2. Direção alinhada com HTF (1H e 4H devem concordar)
-  if (trend1h !== 'ranging' && trend4h !== 'ranging' && trend1h !== trend4h) {
-    return 0; // Mata o score se estiverem em direções opostas
-  }
+  // 1. Bloqueio de Mercado Morto (Filtro de ATR Mínimo)
+  if (atrRatio < 0.003) return 0;
+
+  // 2. Tendência com Momentum (ADX 20 subindo é melhor que 25 caindo)
+  const isTrending = adxValue > 20 && adxRising;
+  if (!isTrending) return 0;
 
   let score = 0;
+
+  // 3. Alinhamento de Tendência (Peso Estatístico)
+  if (trend1h !== 'ranging' && trend4h !== 'ranging') {
+    if (trend1h === trend4h) score += 2.5;
+    else score -= 1.5;
+  }
 
   // ── Stage 1: Structure ──────────────────────────────────
   if (stage1.trend !== 'ranging') score += 2;
@@ -443,17 +451,24 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
     stopLoss = sweepHigh + (atrLast * 0.3);
   }
 
-  // ── TAKE PROFIT AJUSTADO (WINRATE OPTIMIZED) ────────────
+  // ── TAKE PROFIT DINÂMICO (Alpha Spark v2.1) ──────────────
   const risk = Math.abs(entry - stopLoss);
   if (risk === 0) return { signal: 'NO_TRADE', score, reason: 'Risco inválido (SL na Entrada).' };
 
+  const atrRatio = atrLast / lastPrice;
+  let tpFactor = 0.6; // Padrão
+
+  if (atrRatio < 0.005) tpFactor = 0.5;
+  else if (atrRatio < 0.01) tpFactor = 0.75;
+  else tpFactor = 1.1; // Alta volatilidade permite buscar mais
+
   let takeProfit1, takeProfit2, takeProfit3;
   if (direction === 'LONG') {
-    takeProfit1 = entry + (risk * 0.85);
+    takeProfit1 = entry + (risk * tpFactor);
     takeProfit2 = entry + (risk * 1.6);
     takeProfit3 = entry + (risk * 2.8);
   } else {
-    takeProfit1 = entry - (risk * 0.85);
+    takeProfit1 = entry - (risk * tpFactor);
     takeProfit2 = entry - (risk * 1.6);
     takeProfit3 = entry - (risk * 2.8);
   }

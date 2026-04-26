@@ -157,6 +157,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
     marketType,
     exchangeSource: exchange,
+    institutionalFlow: {
+      long: stageInst,
+      short: stageInstShort,
+      adx: adxData
+    },
 
     // Meta
     analysisMode: isMulti ? 'multi' : execTF,

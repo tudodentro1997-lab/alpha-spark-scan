@@ -618,6 +618,93 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             </div>
           </div>
 
+          {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
+          <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-6">
+            <div className="bg-primary/20 px-4 py-2 border-b border-primary/30 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Shield size={16} className="text-primary" />
+                <h3 className="font-black text-[11px] uppercase tracking-widest text-white">Auditoria Institucional (Adaptive v2.1)</h3>
+              </div>
+              {asset.institutionalFlow?.adx && (
+                <div className="flex items-center gap-2">
+                  <span className={cn(
+                    "text-[9px] font-black px-2 py-0.5 rounded-full border",
+                    asset.institutionalFlow.adx.value > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
+                  )}>
+                    ADX: {asset.institutionalFlow.adx.value.toFixed(1)} {asset.institutionalFlow.adx.prevValue < asset.institutionalFlow.adx.value ? "↑" : "↓"}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+              {/* Momentum Check */}
+              <div className="space-y-1">
+                <p className="text-[9px] font-black text-white/40 uppercase">Momentum Trend</p>
+                <div className="flex items-center gap-2">
+                   {asset.institutionalFlow?.adx?.value > 20 ? (
+                     <CheckCircle2 size={14} className="text-success" />
+                   ) : (
+                     <XCircle size={14} className="text-white/20" />
+                   )}
+                   <span className="text-xs font-bold text-white">ADX {asset.institutionalFlow?.adx?.value > 20 ? "Confirmado" : "Fraco"}</span>
+                </div>
+              </div>
+
+              {/* CVD Bias */}
+              <div className="space-y-1">
+                <p className="text-[9px] font-black text-white/40 uppercase">Agressão (CVD)</p>
+                <div className="flex items-center gap-2">
+                   <div className={cn(
+                     "w-2 h-2 rounded-full",
+                     (asset.institutionalFlow?.long?.cvdBullish || asset.institutionalFlow?.short?.cvdBearish) ? "bg-primary animate-pulse" : "bg-white/10"
+                   )} />
+                   <span className="text-xs font-bold text-white">
+                     {asset.institutionalFlow?.long?.cvdBullish ? "CVD Bullish" : asset.institutionalFlow?.short?.cvdBearish ? "CVD Bearish" : "CVD Neutro"}
+                   </span>
+                </div>
+              </div>
+
+              {/* Squeeze Alert */}
+              <div className="space-y-1">
+                <p className="text-[9px] font-black text-white/40 uppercase">Squeeze Risk</p>
+                <div className="flex items-center gap-2">
+                   {asset.institutionalFlow?.long?.shortSqueeze || asset.institutionalFlow?.short?.longSqueeze ? (
+                     <Zap size={14} className="text-accent animate-bounce" />
+                   ) : (
+                     <Activity size={14} className="text-white/20" />
+                   )}
+                   <span className="text-xs font-bold text-white">
+                     {asset.institutionalFlow?.long?.shortSqueeze ? "Short Squeeze!" : asset.institutionalFlow?.short?.longSqueeze ? "Long Squeeze!" : "Normal"}
+                   </span>
+                </div>
+              </div>
+
+              {/* Entry Type */}
+              <div className="space-y-1">
+                <p className="text-[9px] font-black text-white/40 uppercase">Modo de Execução</p>
+                <div className="flex items-center gap-2">
+                   <Target size={14} className="text-primary" />
+                   <span className="text-xs font-bold text-white">Pullback ATR (0.5x)</span>
+                </div>
+              </div>
+            </div>
+            
+            {/* Detailed Confluences */}
+            <div className="px-4 pb-4">
+               <div className="p-3 bg-black/40 rounded-xl flex flex-wrap gap-2">
+                  {asset.institutionalFlow?.long?.confluences?.map((c: string, i: number) => (
+                    <span key={i} className="text-[10px] font-bold text-success bg-success/10 px-2 py-0.5 rounded-md border border-success/20">✓ {c}</span>
+                  ))}
+                  {asset.institutionalFlow?.short?.confluences?.map((c: string, i: number) => (
+                    <span key={i} className="text-[10px] font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-md border border-destructive/20">✓ {c}</span>
+                  ))}
+                  {(!asset.institutionalFlow?.long?.confluences?.length && !asset.institutionalFlow?.short?.confluences?.length) && (
+                    <span className="text-[10px] font-bold text-white/20 italic">Aguardando gatilho de agressão institucional...</span>
+                  )}
+               </div>
+            </div>
+          </div>
+
           {/* 🔍 PAINEL TÉCNICO SMART MONEY (SMC) — Compact */}
           <div className="glass-card p-0 overflow-hidden border border-white/10 bg-black/40">
             <div className="bg-white/5 px-4 py-2.5 border-b border-white/10 flex items-center justify-between">

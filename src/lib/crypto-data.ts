@@ -137,7 +137,14 @@ export interface SocialSentiment {
   sources: SocialSentimentSource[];
 }
 
+export interface InstitutionalFlow {
+  long: any;
+  short: any;
+  adx: any;
+}
+
 export interface CryptoAsset {
+  institutionalFlow?: InstitutionalFlow;
   marketType: MarketType;
   symbol: string;
   name: string;

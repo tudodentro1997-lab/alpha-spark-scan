@@ -1,0 +1,127 @@
+import ccxt from 'ccxt';
+import dotenv from 'dotenv';
+import logger from '../utils/logger.js';
+
+dotenv.config();
+
+/**
+ * ═══════════════════════════════════════════════════════
+ *   ALPHA SPARK — BINANCE EXECUTION ENGINE (v2.1)
+ *   Responsável por converter sinais em ordens REAIS.
+ * ═══════════════════════════════════════════════════════
+ */
+
+class BinanceExecutor {
+  constructor() {
+    this.exchange = null;
+    this.isTestMode = process.env.TRADING_MODE !== 'REAL';
+    this.init();
+  }
+
+  init() {
+    try {
+      const apiKey = process.env.BINANCE_API_KEY;
+      const secret = process.env.BINANCE_API_SECRET;
+
+      if (!apiKey || !secret) {
+        logger.warn('[EXECUTOR] API Keys ausentes. O robô funcionará apenas em modo SIMULAÇÃO.');
+        return;
+      }
+
+      this.exchange = new ccxt.binance({
+        apiKey: apiKey,
+        secret: secret,
+        enableRateLimit: true,
+        options: {
+          defaultType: 'future' // HABILITADO: Futuros para Long e Short
+        }
+      });
+
+      logger.info(`[EXECUTOR] Conectado à Binance FUTURES. Modo: ${this.isTestMode ? 'TESTE' : 'REAL'}`);
+    } catch (error) {
+      logger.error(`[EXECUTOR] Falha na inicialização: ${error.message}`);
+    }
+  }
+
+  /**
+   * Executa um trade baseado no sinal do Alpha Spark
+   * @param {object} signal — O objeto de sinal do scanner
+   */
+  async executeTrade(signal) {
+    if (!signal || signal.signal === 'Aguardar') return;
+
+    logger.info(`[EXECUTOR] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
+
+    // Se estiver em modo teste, apenas logamos a intenção
+    if (this.isTestMode) {
+      logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
+      logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit1}`);
+      return { success: true, mode: 'simulation' };
+    }
+
+    if (!this.exchange) {
+      logger.error('[EXECUTOR] Exchange não inicializada. Verifique as chaves API.');
+      return { success: false, error: 'API_MISSING' };
+    }
+
+    try {
+      const symbol = `${signal.symbol}USDT`.replace('USDTUSDT', 'USDT');
+      const side = signal.signal.toLowerCase() === 'long' ? 'buy' : 'sell';
+      
+      // 1. Configurar Alavancagem (Trava de Segurança 3x)
+      try {
+        await this.exchange.setLeverage(3, symbol);
+        logger.info(`[EXECUTOR] Alavancagem ajustada para 3x em ${symbol}`);
+      } catch (e) {
+        logger.warn(`[EXECUTOR] Não foi possível ajustar alavancagem: ${e.message}`);
+      }
+
+      // 2. Obter saldo Futuros
+      const balance = await this.exchange.fetchBalance({ type: 'future' });
+      const usdtBalance = balance.total.USDT || 0;
+      
+      // 3. Cálculo de Tamanho (2% do capital com alavancagem 3x)
+      const riskPct = 0.02; 
+      const leverage = 3;
+      const amountInUsdt = usdtBalance * riskPct * leverage;
+      
+      if (amountInUsdt < 11) {
+        logger.warn(`[EXECUTOR] Saldo insuficiente para trade mínimo em Futuros (USDT: ${amountInUsdt.toFixed(2)})`);
+        return { success: false, error: 'LOW_BALANCE' };
+      }
+
+      const ticker = await this.exchange.fetchTicker(symbol);
+      const rawAmount = amountInUsdt / ticker.last;
+      const amount = this.exchange.amountToPrecision(symbol, rawAmount);
+
+      logger.info(`[EXECUTOR] 🚀 [FUTUROS] Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount}`);
+
+      // 4. Ordem de Entrada (Market para garantir execução no sinal)
+      const order = await this.exchange.createOrder(symbol, 'market', side, amount);
+      
+      logger.info(`[EXECUTOR] ✅ Ordem de FUTUROS executada ID: ${order.id}`);
+
+      // 5. Ordem de Stop Loss (Essencial em Futuros)
+      if (signal.tradeStrategy?.stopLoss) {
+        const stopSide = side === 'buy' ? 'sell' : 'buy';
+        const stopPrice = this.exchange.priceToPrecision(symbol, signal.tradeStrategy.stopLoss);
+        try {
+          await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, amount, null, {
+            stopPrice: stopPrice,
+            reduceOnly: true
+          });
+          logger.info(`[EXECUTOR] 🛑 Stop Loss posicionado em ${stopPrice}`);
+        } catch (e) {
+          logger.error(`[EXECUTOR] Erro ao colocar Stop Loss: ${e.message}`);
+        }
+      }
+
+      return { success: true, orderId: order.id };
+    } catch (error) {
+      logger.error(`[EXECUTOR] ERRO NA EXECUÇÃO: ${error.message}`);
+      return { success: false, error: error.message };
+    }
+  }
+}
+
+export const binanceExecutor = new BinanceExecutor();

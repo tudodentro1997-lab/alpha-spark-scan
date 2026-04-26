@@ -106,8 +106,8 @@ export const TradingBotSettings = () => {
 
       {/* Modal de Configuração */}
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="glass-premium w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/95 backdrop-blur-sm">
+          <div className="bg-[#0B0F14] border border-white/10 w-full max-w-md rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,1)] overflow-hidden animate-in fade-in zoom-in duration-200">
             {/* Header */}
             <div className="p-6 border-b border-white/10 flex items-center justify-between bg-white/5">
               <div className="flex items-center gap-3">
@@ -127,7 +127,7 @@ export const TradingBotSettings = () => {
             {/* Body */}
             <div className="p-6 space-y-6">
               {/* Status & Power */}
-              <div className="flex items-center justify-between p-4 rounded-2xl bg-black/40 border border-white/5">
+              <div className="flex items-center justify-between p-4 rounded-2xl bg-black/80 border border-white/5">
                 <div className="flex items-center gap-3">
                   <div className={cn(
                     "w-3 h-3 rounded-full animate-pulse",
@@ -158,7 +158,7 @@ export const TradingBotSettings = () => {
                 <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
                   <Activity size={12} /> Modo de Execução
                 </label>
-                <div className="flex gap-2 p-1 bg-black/40 rounded-xl border border-white/5">
+                <div className="flex gap-2 p-1 bg-black/80 rounded-xl border border-white/5">
                   <button 
                     onClick={() => setTradingMode('TEST')}
                     className={cn(
@@ -199,7 +199,7 @@ export const TradingBotSettings = () => {
                       type="number" 
                       value={riskPerTrade} 
                       onChange={(e) => setRiskPerTrade(parseInt(e.target.value))}
-                      className="bg-black/40 border-white/10 h-10 text-xs font-bold pl-3 pr-8"
+                      className="bg-black/80 border-white/10 h-10 text-xs font-bold pl-3 pr-8"
                     />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-white/20">%</span>
                   </div>
@@ -257,7 +257,7 @@ export const TradingBotSettings = () => {
                       placeholder="Coloque sua Key aqui..."
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
-                      className="bg-black/40 border-white/10 h-10 text-xs font-mono"
+                      className="bg-black/80 border-white/10 h-10 text-xs font-mono"
                     />
                  </div>
                  <div className="space-y-2">
@@ -269,7 +269,7 @@ export const TradingBotSettings = () => {
                       placeholder="Coloque seu Secret aqui..."
                       value={apiSecret}
                       onChange={(e) => setApiSecret(e.target.value)}
-                      className="bg-black/40 border-white/10 h-10 text-xs font-mono"
+                      className="bg-black/80 border-white/10 h-10 text-xs font-mono"
                     />
                  </div>
               </div>

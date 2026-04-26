@@ -193,11 +193,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     tradeStrategy: {
       entry:    aiResult.entry > 0 ? `${aiResult.entry.toFixed(2)}` : 'Aguardar confirmação',
-      takeProfit:  aiResult.takeProfit1,
-      takeProfit2: aiResult.takeProfit2,
-      takeProfit3: aiResult.takeProfit3,
-      stopLoss:    aiResult.stopLoss,
-      riskReward:  aiResult.riskRewardRatio.toFixed(2),
+      takeProfit:  aiResult.takeProfit1 || 0,
+      takeProfit2: aiResult.takeProfit2 || 0,
+      takeProfit3: aiResult.takeProfit3 || 0,
+      stopLoss:    aiResult.stopLoss || 0,
+      riskReward:  (aiResult.riskRewardRatio || 0).toFixed(2),
       riskLevel:   smcScore >= 8 ? 'Conservador' : 'Agressivo',
       takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
@@ -207,9 +207,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     },
 
     indicators: [
-      { name: `RSI (${execTF})`,    value: rsiMain?.toFixed(2) || '50.00', signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal' },
-      { name: 'ADX Trend',          value: adxData?.value.toFixed(2) || '20.00', signal: 'Neutral', interpretation: adxData?.interpretation || 'Lateral' },
-      { name: 'MACD Histograma',    value: macdData?.histogram?.toFixed(4) || '0', signal: (macdData?.histogram || 0) > 0 ? 'Long' : 'Short', interpretation: (macdData?.histogram || 0) > 0 ? 'Momentum positivo' : 'Momentum negativo' },
+      { name: `RSI (${execTF})`,    value: (rsiMain || 50).toFixed(2), signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal' },
+      { name: 'ADX Trend',          value: (adxData?.value || 20).toFixed(2), signal: 'Neutral', interpretation: adxData?.interpretation || 'Lateral' },
+      { name: 'MACD Histograma',    value: (macdData?.histogram || 0).toFixed(4), signal: (macdData?.histogram || 0) > 0 ? 'Long' : 'Short', interpretation: (macdData?.histogram || 0) > 0 ? 'Momentum positivo' : 'Momentum negativo' },
       { name: 'Vol. Strength',      value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
       { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: stage4.oiConfirmation.includes('BULLISH') ? 'Long' : 'Neutral' },
       { name: 'Reversal Score',     value: `${stage6?.score || 0}%`, signal: stage6?.score > 60 ? (stage6.direction?.includes('bullish') ? 'Long' : 'Short') : 'Neutral', interpretation: stage6?.activeCount ? `${stage6.activeCount} sinais ativos` : 'Sem sinal de reversão' },

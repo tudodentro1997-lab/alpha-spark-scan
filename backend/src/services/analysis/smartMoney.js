@@ -275,11 +275,11 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   }
 
   // 4. Fluxo Institucional (Peso Decisivo)
-  if (stages.institutionalFlow) {
-    const inst = stages.institutionalFlow;
-    if (inst.long?.cvdBullish || inst.short?.cvdBearish) score += 2.0;
-    if (inst.long?.shortSqueeze || inst.short?.longSqueeze) score += 1.5;
-  }
+  if (stages.institutionalFlow?.cvdBullish) score += 2.0;
+  if (stages.institutionalFlowShort?.cvdBearish) score += 2.0;
+  
+  if (stages.institutionalFlow?.shortSqueeze) score += 1.5;
+  if (stages.institutionalFlowShort?.longSqueeze) score += 1.5;
 
   // ── Stage 1: Structure ──────────────────────────────────
   if (stage1.trend !== 'ranging') score += 1.5;

@@ -123,8 +123,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const stages = { 
     stage1: stage1_exec, stage1_4h, stage1_1d, 
     stage2: stage2_exec, stage3, stage4, stage5, stage6, 
-    institutional: stageInst, 
-    institutionalShort: stageInstShort,
+    institutionalFlow: stageInst, 
+    institutionalFlowShort: stageInstShort,
     adx: adxData 
   };
 

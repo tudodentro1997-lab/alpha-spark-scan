@@ -31,6 +31,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   // Derive the trading symbol (clean RAW format for charts ex: BTCUSDT)
   const baseRaw = asset?.symbol ? asset.symbol.split(':')[0].replace('/', '').toUpperCase() : "BTC";
   const chartSymbol = baseRaw.endsWith("USDT") ? baseRaw : `${baseRaw}USDT`;
+  
+  // 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1)
+  const instFlow = asset.institutionalFlow || {
+    long: { confluences: [], cvdBullish: false, shortSqueeze: false },
+    short: { confluences: [], cvdBearish: false, longSqueeze: false },
+    adx: { value: 0, prevValue: 0 }
+  };
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {
@@ -168,6 +175,31 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('potential')}</h4>
                     <p className="text-sm font-black text-primary">↑{asset.potentialMove}%</p>
                  </div>
+              </div>
+
+              {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
+              <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-4">
+                <div className="bg-primary/20 px-3 py-1.5 border-b border-primary/30 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Shield size={14} className="text-primary" />
+                    <h3 className="font-black text-[10px] uppercase tracking-widest text-white">Auditoria Institucional</h3>
+                  </div>
+                  {instFlow.adx?.value !== undefined && (
+                    <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-white/10 text-white/60">
+                      ADX: {instFlow.adx.value.toFixed(1)}
+                    </span>
+                  )}
+                </div>
+                <div className="p-3 grid grid-cols-2 gap-3">
+                   <div className="flex items-center gap-2">
+                      <div className={cn("w-1.5 h-1.5 rounded-full", (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish) ? "bg-primary animate-pulse" : "bg-white/10")} />
+                      <span className="text-[10px] font-bold text-white/80">CVD {instFlow.long?.cvdBullish ? "Bull" : instFlow.short?.cvdBearish ? "Bear" : "Neutro"}</span>
+                   </div>
+                   <div className="flex items-center gap-2">
+                      {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? <Zap size={12} className="text-accent" /> : <Activity size={12} className="text-white/20" />}
+                      <span className="text-[10px] font-bold text-white/80">Squeeze: {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? "Alto" : "Baixo"}</span>
+                   </div>
+                </div>
               </div>
 
               {/* Accordion Modules */}
@@ -618,20 +650,23 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             </div>
           </div>
 
-          {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
-          <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-6">
+        </div>
+      )}
+
+      {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
+      <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-6">
             <div className="bg-primary/20 px-4 py-2 border-b border-primary/30 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Shield size={16} className="text-primary" />
                 <h3 className="font-black text-[11px] uppercase tracking-widest text-white">Auditoria Institucional (Adaptive v2.1)</h3>
               </div>
-              {asset.institutionalFlow?.adx?.value !== undefined && (
+              {instFlow.adx?.value !== undefined && (
                 <div className="flex items-center gap-2">
                   <span className={cn(
                     "text-[9px] font-black px-2 py-0.5 rounded-full border",
-                    (asset.institutionalFlow.adx.value || 0) > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
+                    instFlow.adx.value > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
                   )}>
-                    ADX: {(asset.institutionalFlow.adx.value || 0).toFixed(1)} {(asset.institutionalFlow.adx.prevValue || 0) < (asset.institutionalFlow.adx.value || 0) ? "↑" : "↓"}
+                    ADX: {instFlow.adx.value.toFixed(1)} {instFlow.adx.prevValue < instFlow.adx.value ? "↑" : "↓"}
                   </span>
                 </div>
               )}
@@ -641,12 +676,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="space-y-1">
                 <p className="text-[9px] font-black text-white/40 uppercase">Momentum Trend</p>
                 <div className="flex items-center gap-2">
-                   {(asset.institutionalFlow?.adx?.value || 0) > 20 ? (
+                   {instFlow.adx?.value > 20 ? (
                      <CheckCircle2 size={14} className="text-success" />
                    ) : (
                      <XCircle size={14} className="text-white/20" />
                    )}
-                   <span className="text-xs font-bold text-white">ADX {(asset.institutionalFlow?.adx?.value || 0) > 20 ? "Confirmado" : "Fraco"}</span>
+                   <span className="text-xs font-bold text-white">ADX {instFlow.adx?.value > 20 ? "Confirmado" : "Fraco"}</span>
                 </div>
               </div>
 
@@ -656,10 +691,10 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <div className="flex items-center gap-2">
                    <div className={cn(
                      "w-2 h-2 rounded-full",
-                     (asset.institutionalFlow?.long?.cvdBullish || asset.institutionalFlow?.short?.cvdBearish) ? "bg-primary animate-pulse" : "bg-white/10"
+                     (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish) ? "bg-primary animate-pulse" : "bg-white/10"
                    )} />
                    <span className="text-xs font-bold text-white">
-                     {asset.institutionalFlow?.long?.cvdBullish ? "CVD Bullish" : asset.institutionalFlow?.short?.cvdBearish ? "CVD Bearish" : "CVD Neutro"}
+                     {instFlow.long?.cvdBullish ? "CVD Bullish" : instFlow.short?.cvdBearish ? "CVD Bearish" : "CVD Neutro"}
                    </span>
                 </div>
               </div>
@@ -668,13 +703,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="space-y-1">
                 <p className="text-[9px] font-black text-white/40 uppercase">Squeeze Risk</p>
                 <div className="flex items-center gap-2">
-                   {(asset.institutionalFlow?.long?.shortSqueeze || asset.institutionalFlow?.short?.longSqueeze) ? (
+                   {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? (
                      <Zap size={14} className="text-accent animate-bounce" />
                    ) : (
                      <Activity size={14} className="text-white/20" />
                    )}
                    <span className="text-xs font-bold text-white">
-                     {asset.institutionalFlow?.long?.shortSqueeze ? "Short Squeeze!" : asset.institutionalFlow?.short?.longSqueeze ? "Long Squeeze!" : "Normal"}
+                     {instFlow.long?.shortSqueeze ? "Short Squeeze!" : instFlow.short?.longSqueeze ? "Long Squeeze!" : "Normal"}
                    </span>
                 </div>
               </div>
@@ -692,13 +727,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             {/* Detailed Confluences */}
             <div className="px-4 pb-4">
                <div className="p-3 bg-black/40 rounded-xl flex flex-wrap gap-2">
-                  {asset.institutionalFlow?.long?.confluences?.map((c: string, i: number) => (
-                    <span key={i} className="text-[10px] font-bold text-success bg-success/10 px-2 py-0.5 rounded-md border border-success/20">✓ {c}</span>
+                  {instFlow.long?.confluences?.map((c: any, i: number) => (
+                    <span key={`l-${i}`} className="text-[10px] font-bold text-success bg-success/10 px-2 py-0.5 rounded-md border border-success/20">✓ {c}</span>
                   ))}
-                  {asset.institutionalFlow?.short?.confluences?.map((c: string, i: number) => (
-                    <span key={i} className="text-[10px] font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-md border border-destructive/20">✓ {c}</span>
+                  {instFlow.short?.confluences?.map((c: any, i: number) => (
+                    <span key={`s-${i}`} className="text-[10px] font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-md border border-destructive/20">✓ {c}</span>
                   ))}
-                  {(!asset.institutionalFlow?.long?.confluences?.length && !asset.institutionalFlow?.short?.confluences?.length) && (
+                  {(!instFlow.long?.confluences?.length && !instFlow.short?.confluences?.length) && (
                     <span className="text-[10px] font-bold text-white/20 italic">Aguardando gatilho de agressão institucional...</span>
                   )}
                </div>

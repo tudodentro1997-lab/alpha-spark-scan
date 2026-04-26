@@ -650,11 +650,10 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             </div>
           </div>
 
-        </div>
-      )}
+          </div>
 
-      {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
-      <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-6">
+          {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
+          <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-6">
             <div className="bg-primary/20 px-4 py-2 border-b border-primary/30 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Shield size={16} className="text-primary" />
@@ -1317,7 +1316,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       </div>
     </div>
   );
-};
+}
 
 function CollapsibleSection({ title, icon, isOpen, onToggle, children }: {
   title: string; icon: React.ReactNode; isOpen: boolean; onToggle: () => void; children: React.ReactNode;

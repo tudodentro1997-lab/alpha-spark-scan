@@ -121,10 +121,17 @@ export async function runStreamingScan(options = {}) {
             lastScanResults.push(analysis);
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
-            // 🤖 [AUTOMAÇÃO] Execução Automática em Sinais de Elite (Score >= 80)
-            if (analysis.confidenceScore >= 80) {
+            // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva em Sinais "TOP" (Score >= 85 + Fluxo Confirmado)
+            const isTopFlow = analysis.detailedAnalysis?.institutionalFlow?.adx?.value > 25 || 
+                             analysis.detailedAnalysis?.institutionalFlow?.long?.cvdBullish ||
+                             analysis.detailedAnalysis?.institutionalFlow?.short?.cvdBearish;
+
+            if (analysis.confidenceScore >= 85 && isTopFlow) {
               const { binanceExecutor } = await import('../binanceExecutor.js');
               binanceExecutor.executeTrade(analysis);
+              logger.info(`🤖 [BOT] Ordem enviada para ${analysis.symbol} - Sinal de Elite detectado!`);
+            } else if (analysis.confidenceScore >= 80) {
+              logger.info(`📡 [BOT] Sinal de ${analysis.symbol} ignorado pelo filtro de seletividade (Score: ${analysis.confidenceScore}).`);
             }
           }
 

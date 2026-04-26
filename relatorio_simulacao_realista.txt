@@ -1,0 +1,4 @@
+=== RELATÓRIO SIMULAÇÃO REALISTA (DIÁRIA) 2024-2025 ===
+
+Data | Ativo | Direção | Score | P&L
+-------------------------------------------

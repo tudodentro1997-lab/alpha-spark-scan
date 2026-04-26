@@ -270,6 +270,7 @@ function analyzeWindow(janela) {
     takeProfit2: aiResult.takeProfit2,
     takeProfit3: aiResult.takeProfit3,
     score,
+    adx:        stages.adx.value,
   };
 }
 
@@ -299,9 +300,19 @@ function executarTrade(allCandles, entryIdx, sinal) {
   let parcialHit = 0;    // quantas parciais já atingiram TP
   let stopHit    = false;
   let currentStopLoss = stopLoss; // SL dinâmico para Break-even
+  let filled     = false;
 
-  for (let j = entryIdx + 1; j <= entryIdx + MAX_HOLD && j < allCandles.length; j++) {
+  const maxHold = (sinal.adx < 25) ? 48 : 24;
+
+  for (let j = entryIdx + 1; j <= entryIdx + maxHold && j < allCandles.length; j++) {
     const c = allCandles[j];
+
+    // 1. Check if filled (pullback hit)
+    if (!filled) {
+      if (tipo === 'LONG' && c.low <= entrada) filled = true;
+      if (tipo === 'SHORT' && c.high >= entrada) filled = true;
+      if (!filled) continue; // Continua esperando preenchimento
+    }
 
     // ── GATILHO DE BREAK-EVEN ─────────────────────
     // Se bateu no TP1, movemos o SL para a entrada
@@ -354,6 +365,10 @@ function executarTrade(allCandles, entryIdx, sinal) {
     }
   }
 
+  if (!filled) {
+    return { resultado: 'NOT_FILLED', pnlR: 0, detalhes: 'Entrada pullback não atingida.' };
+  }
+
   // ── Expiração ou Stop ───────────────────────────────
   if (stopHit) {
     // Se já teve parciais, o capital restante sai no currentStopLoss
@@ -369,7 +384,7 @@ function executarTrade(allCandles, entryIdx, sinal) {
     totalPnlR += rrStop * remainPeso;
   } else if (parcialHit < parciais.length) {
     // Expiração (time-out)
-    const lastIdx   = Math.min(entryIdx + MAX_HOLD, allCandles.length - 1);
+    const lastIdx   = Math.min(entryIdx + maxHold, allCandles.length - 1);
     const closePrice = allCandles[lastIdx].close;
     const remainPeso = parciais.slice(parcialHit).reduce((s,p) => s+p.peso, 0);
     const expiredR   = (tipo === 'LONG')
@@ -585,10 +600,10 @@ async function runDailySim(nome, startTs, endTs, assets) {
   let capital = CAPITAL_INIT;
   let history = [];
   
-  // Passo de 1h (Precisão Máxima - como o Robô Real trabalha)
-  const STEP_MS = 1 * 60 * 60 * 1000;
+  // Passo de 4h (Equilíbrio entre Precisão e Velocidade)
+  const STEP_MS = 4 * 60 * 60 * 1000;
   
-  for (let currentTs = startTs + (WARMUP * 60 * 60 * 1000); currentTs < endTs - (MAX_HOLD * 60 * 60 * 1000); currentTs += STEP_MS) {
+  for (let currentTs = startTs + (WARMUP * 60 * 60 * 1000); currentTs < endTs - (48 * 60 * 60 * 1000); currentTs += STEP_MS) {
     for (const sym of assets) {
       const allCandles = candlesMap[sym];
       const entryIdx = allCandles.findIndex(c => c.time >= currentTs);
@@ -597,7 +612,7 @@ async function runDailySim(nome, startTs, endTs, assets) {
       const janela = allCandles.slice(0, entryIdx + 1);
       const sinal = analyzeWindow(janela);
 
-      if (sinal && (sinal.tipo === 'LONG' || sinal.tipo === 'SHORT') && sinal.score >= 7.0) {
+      if (sinal && (sinal.tipo === 'LONG' || sinal.tipo === 'SHORT') && sinal.score >= 6.8) {
         const res = executarTrade(allCandles, entryIdx, sinal);
         
         // Simulação de capital

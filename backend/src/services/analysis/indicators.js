@@ -143,43 +143,31 @@ export function calcMACD(closes, returnArrays = false) {
 // ADX — null se dados insuficientes
 // ─────────────────────────────────────────────
 export function calcADX(klines, period = 14) {
-  // Precisamos de pelo menos period*2 velas para o ADX ser estável
-  if (!assertKlines(klines, period * 2)) return null;
+  if (!assertKlines(klines, period * 2 + 1)) return null;
 
-  let atrSum = 0, pDM = 0, nDM = 0;
-  for (let i = klines.length - period; i < klines.length; i++) {
-    const pClose   = klines[i-1].close;
-
-    atrSum += Math.max(
-      klines[i].high - klines[i].low,
-      Math.abs(klines[i].high - pClose),
-      Math.abs(klines[i].low  - pClose)
-    );
-
-    const prevHigh = klines[i-1].high;
-    const prevLow  = klines[i-1].low;
-    const upMove   = klines[i].high - prevHigh;
-    const downMove = prevLow - klines[i].low;
-    if (upMove   > downMove && upMove   > 0) pDM += upMove;
-    if (downMove > upMove   && downMove > 0) nDM += downMove;
+  function getADXAt(endIdx) {
+    let atrSum = 0, pDM = 0, nDM = 0;
+    for (let i = endIdx - period + 1; i <= endIdx; i++) {
+      const pClose = klines[i - 1].close;
+      atrSum += Math.max(klines[i].high - klines[i].low, Math.abs(klines[i].high - pClose), Math.abs(klines[i].low - pClose));
+      const upMove = klines[i].high - klines[i - 1].high;
+      const downMove = klines[i - 1].low - klines[i].low;
+      if (upMove > downMove && upMove > 0) pDM += upMove;
+      if (downMove > upMove && downMove > 0) nDM += downMove;
+    }
+    const atrAvg = atrSum / period;
+    if (atrAvg === 0) return 0;
+    const pDI = (pDM / period / atrAvg) * 100;
+    const nDI = (nDM / period / atrAvg) * 100;
+    const sum = pDI + nDI;
+    return sum === 0 ? 0 : (Math.abs(pDI - nDI) / sum * 100);
   }
 
-  const atrAvg = atrSum / period;
-  if (atrAvg === 0) return null; // ATR zero → dados inválidos
+  const adxVal = getADXAt(klines.length - 1);
+  const prevAdx = getADXAt(klines.length - 2);
 
-  const pDI  = (pDM / period / atrAvg) * 100;
-  const nDI  = (nDM / period / atrAvg) * 100;
-  const sum  = pDI + nDI;
-  if (sum === 0) return null;
-
-  const adxVal = Math.abs(pDI - nDI) / sum * 100;
-
-  const interpretation =
-    adxVal > 40 ? "Tendência forte" :
-    adxVal > 20 ? "Tendência" :
-                  "Lateral";
-
-  return { value: adxVal, interpretation };
+  const interpretation = adxVal > 40 ? "Tendência forte" : adxVal > 20 ? "Tendência" : "Lateral";
+  return { value: adxVal, prevValue: prevAdx, interpretation };
 }
 
 // ─────────────────────────────────────────────

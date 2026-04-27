@@ -31,19 +31,25 @@ router.get('/logs', (req, res) => {
       const profitMatch = saldoLine.match(/Lucro Total: R\$ ([\d.-]+)/);
       if (balanceMatch) balance = parseFloat(balanceMatch[1]);
       if (profitMatch) profit = parseFloat(profitMatch[1]);
+    } else {
+        // Fallback: se não achar a linha de saldo, tenta calcular do histórico se possível
+        // Mas por enquanto, vamos apenas manter o default de 100.00
     }
     
-    const formattedLogs = lines.slice(-20).reverse().map((line, index) => {
+    const formattedLogs = lines.slice(-50).reverse().map((line, index) => {
       let type = 'INFO';
       if (line.includes('[ENTRADA]')) type = 'BUY';
       if (line.includes('[SAIDA]')) type = 'SELL';
       if (line.includes('[SALDO]')) type = 'BALANCE';
       if (line.includes('[ERRO]')) type = 'ERROR';
 
+      // Limpa caracteres especiais do log (emojis, etc) para evitar quebra no JSON
+      const cleanMessage = line.replace(/[^\x20-\x7E\u00A0-\uFFFF]/g, '').trim();
+
       return {
         id: index.toString(),
         type,
-        message: line.replace(/[^\x20-\x7E\u00A0-\uFFFF]/g, '').trim(),
+        message: cleanMessage,
         timestamp: new Date().toLocaleTimeString()
       };
     });

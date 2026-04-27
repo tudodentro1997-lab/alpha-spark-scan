@@ -370,11 +370,16 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   }
 
   // ── NOVO: CONFIRMAÇÃO INSTITUCIONAL (FLOW BOOST) ────────
-  if (stages.institutional && stages.institutional.signal === 'STRONG_LONG' && stage1.trend === 'bullish') {
+  if (stages.institutional && (stages.institutional.signal === 'STRONG_LONG' || stages.institutional.signal === 'LONG') && stage1.trend === 'bullish') {
     score += 2.5;
   }
-  if (stages.institutionalShort && stages.institutionalShort.signal === 'STRONG_SHORT' && stage1.trend === 'bearish') {
+  if (stages.institutionalShort && (stages.institutionalShort.signal === 'STRONG_SHORT' || stages.institutionalShort.signal === 'SHORT') && stage1.trend === 'bearish') {
     score += 2.5;
+  }
+
+  // Se o fundamental estiver offline (Rate Limit), não penalizamos o score técnico
+  if (stages.fundamental?.error) {
+    score += 1.0; 
   }
 
   return Math.max(0, Math.min(10, score));

@@ -106,44 +106,56 @@ async function updateOpenTrades(currentPrices) {
         
         if (!currentPrice) continue;
 
+        let partialClosed = false;
         let closed = false;
         let pnl = 0;
         let reason = '';
 
         if (trade.side === 'Long' || trade.side === 'BUY') {
-            if (currentPrice >= trade.tp1) {
-                closed = true;
-                pnl = (trade.tp1 - trade.entryPrice) / trade.entryPrice * trade.amount;
-                reason = 'TP1 Atingido';
-            } else if (currentPrice <= trade.stopLoss) {
+            // Check for TP1 (Partial)
+            if (currentPrice >= trade.tp1 && !trade.isBreakEven) {
+                partialClosed = true;
+                pnl = (trade.tp1 - trade.entryPrice) / trade.entryPrice * (trade.amount / 2);
+                trade.amount /= 2; // Keep half
+                trade.stopLoss = trade.entryPrice; // Move SL to Entry
+                trade.isBreakEven = true;
+                reason = 'TP1 Atingido (Parcial 50% + Break Even)';
+            } 
+            // Check for Full Exit (Final SL or already at BE)
+            else if (currentPrice <= trade.stopLoss) {
                 closed = true;
                 pnl = (trade.stopLoss - trade.entryPrice) / trade.entryPrice * trade.amount;
-                reason = 'Stop Loss Atingido';
+                reason = trade.isBreakEven ? 'Stop Loss no Zero (BE) Atingido' : 'Stop Loss Atingido';
             }
         } else if (trade.side === 'Short' || trade.side === 'SELL') {
-            if (currentPrice <= trade.tp1) {
-                closed = true;
-                pnl = (trade.entryPrice - trade.tp1) / trade.entryPrice * trade.amount;
-                reason = 'TP1 Atingido (Short)';
-            } else if (currentPrice >= trade.stopLoss) {
+            // Check for TP1 (Partial)
+            if (currentPrice <= trade.tp1 && !trade.isBreakEven) {
+                partialClosed = true;
+                pnl = (trade.entryPrice - trade.tp1) / trade.entryPrice * (trade.amount / 2);
+                trade.amount /= 2;
+                trade.stopLoss = trade.entryPrice;
+                trade.isBreakEven = true;
+                reason = 'TP1 Atingido (Short Parcial 50% + Break Even)';
+            } 
+            else if (currentPrice >= trade.stopLoss) {
                 closed = true;
                 pnl = (trade.entryPrice - trade.stopLoss) / trade.entryPrice * trade.amount;
-                reason = 'Stop Loss Atingido (Short)';
+                reason = trade.isBreakEven ? 'Stop Loss no Zero (BE) Atingido' : 'Stop Loss Atingido';
             }
         }
 
-        if (closed) {
+        if (partialClosed || closed) {
             balance += pnl;
             totalProfit += pnl;
-            const msg = `🏁 [SAIDA] ${trade.symbol} @ R$ ${currentPrice.toFixed(4)} | PNL: R$ ${pnl.toFixed(2)} | Motivo: ${reason}\n💰 [SALDO] R$ ${balance.toFixed(2)} | Lucro Total: R$ ${totalProfit.toFixed(2)}\n`;
+            const msg = `🏁 [${partialClosed ? 'PARCIAL' : 'SAIDA'}] ${trade.symbol} @ R$ ${currentPrice.toFixed(4)} | PNL: R$ ${pnl.toFixed(2)} | Motivo: ${reason}\n💰 [SALDO] R$ ${balance.toFixed(2)} | Lucro Total: R$ ${totalProfit.toFixed(2)}\n`;
             fs.appendFileSync(LOG_FILE, msg);
             console.log(msg);
 
             // Telegram
             const emoji = pnl >= 0 ? "✅" : "❌";
-            await sendTelegramMessage(`${emoji} *Alpha Spark: Trade Encerrado*\n\n💰 *${trade.symbol}* — ${trade.side}\n📊 Saída: \`$${currentPrice.toFixed(4)}\`\n📈 P&L: *R$ ${pnl.toFixed(2)}*\n📉 Motivo: ${reason}\n\n💵 *Saldo Atual: R$ ${balance.toFixed(2)}*`);
+            await sendTelegramMessage(`${emoji} *Alpha Spark: ${partialClosed ? 'Saída Parcial' : 'Trade Encerrado'}*\n\n💰 *${trade.symbol}* — ${trade.side}\n📊 Preço: \`$${currentPrice.toFixed(4)}\`\n📈 P&L: *R$ ${pnl.toFixed(2)}*\n📉 Motivo: ${reason}\n\n💵 *Saldo Atual: R$ ${balance.toFixed(2)}*`);
 
-            openTrades.splice(i, 1);
+            if (closed) openTrades.splice(i, 1);
         }
     }
 }

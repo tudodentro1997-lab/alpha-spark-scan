@@ -75,13 +75,13 @@ async function runLiveStep() {
 
 function executeEntry(analysis) {
     const risk = balance * 0.10; // Arrisca 10% do saldo por trade (Simulado)
-    const entryPrice = analysis.price;
-    const stopLoss = analysis.tradeStrategy.stopLoss;
-    const tp1 = analysis.tradeStrategy.takeProfit;
+    const entryPrice = analysis.price || 0;
+    const stopLoss = analysis.tradeStrategy?.stopLoss || (entryPrice * 0.95);
+    const tp1 = analysis.tradeStrategy?.takeProfit || (entryPrice * 1.05);
 
     const trade = {
-        symbol: analysis.symbol + 'USDT',
-        side: analysis.signal,
+        symbol: (analysis.symbol || 'UNKNOWN').replace('USDT', '') + 'USDT',
+        side: analysis.signal || 'Long',
         entryPrice,
         stopLoss,
         tp1,
@@ -90,7 +90,7 @@ function executeEntry(analysis) {
     };
 
     openTrades.push(trade);
-    const msg = `🚀 [ENTRADA] ${analysis.signal} em ${trade.symbol} @ R$ ${entryPrice.toFixed(4)} | Alvo: ${tp1} | SL: ${stopLoss}\n`;
+    const msg = `🚀 [ENTRADA] ${trade.side} em ${trade.symbol} @ R$ ${entryPrice.toFixed(4)} | Alvo: ${trade.tp1.toFixed(4)} | SL: ${trade.stopLoss.toFixed(4)}\n`;
     fs.appendFileSync(LOG_FILE, msg);
     console.log(msg);
 }

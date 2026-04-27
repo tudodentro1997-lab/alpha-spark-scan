@@ -1,6 +1,7 @@
 import axios from 'axios';
 import * as analysisService from './backend/src/services/analysis/index.js';
 import { exchange } from './backend/src/services/exchange.js';
+import { sendTelegramMessage } from './src/infrastructure/messaging/telegram.ts';
 import fs from 'fs';
 
 /**
@@ -73,7 +74,7 @@ async function runLiveStep() {
     updateOpenTrades(currentPrices);
 }
 
-function executeEntry(analysis) {
+async function executeEntry(analysis) {
     const risk = balance * 0.10; // Arrisca 10% do saldo por trade (Simulado)
     const entryPrice = analysis.price || 0;
     const stopLoss = analysis.tradeStrategy?.stopLoss || (entryPrice * 0.95);
@@ -93,6 +94,9 @@ function executeEntry(analysis) {
     const msg = `🚀 [ENTRADA] ${trade.side} em ${trade.symbol} @ R$ ${entryPrice.toFixed(4)} | Alvo: ${trade.tp1.toFixed(4)} | SL: ${trade.stopLoss.toFixed(4)}\n`;
     fs.appendFileSync(LOG_FILE, msg);
     console.log(msg);
+
+    // Telegram
+    await sendTelegramMessage(`🚀 *Alpha Spark: Nova Entrada*\n\n💰 *${trade.symbol}* — ${trade.side}\n📊 Entrada: \`$${entryPrice.toFixed(4)}\`\n🎯 Alvo: \`$${trade.tp1.toFixed(4)}\`\n🛑 SL: \`$${trade.stopLoss.toFixed(4)}\``);
 }
 
 async function updateOpenTrades(currentPrices) {
@@ -106,7 +110,7 @@ async function updateOpenTrades(currentPrices) {
         let pnl = 0;
         let reason = '';
 
-        if (trade.side === 'Long') {
+        if (trade.side === 'Long' || trade.side === 'BUY') {
             if (currentPrice >= trade.tp1) {
                 closed = true;
                 pnl = (trade.tp1 - trade.entryPrice) / trade.entryPrice * trade.amount;
@@ -116,7 +120,7 @@ async function updateOpenTrades(currentPrices) {
                 pnl = (trade.stopLoss - trade.entryPrice) / trade.entryPrice * trade.amount;
                 reason = 'Stop Loss Atingido';
             }
-        } else if (trade.side === 'Short') {
+        } else if (trade.side === 'Short' || trade.side === 'SELL') {
             if (currentPrice <= trade.tp1) {
                 closed = true;
                 pnl = (trade.entryPrice - trade.tp1) / trade.entryPrice * trade.amount;
@@ -134,6 +138,11 @@ async function updateOpenTrades(currentPrices) {
             const msg = `🏁 [SAIDA] ${trade.symbol} @ R$ ${currentPrice.toFixed(4)} | PNL: R$ ${pnl.toFixed(2)} | Motivo: ${reason}\n💰 [SALDO] R$ ${balance.toFixed(2)} | Lucro Total: R$ ${totalProfit.toFixed(2)}\n`;
             fs.appendFileSync(LOG_FILE, msg);
             console.log(msg);
+
+            // Telegram
+            const emoji = pnl >= 0 ? "✅" : "❌";
+            await sendTelegramMessage(`${emoji} *Alpha Spark: Trade Encerrado*\n\n💰 *${trade.symbol}* — ${trade.side}\n📊 Saída: \`$${currentPrice.toFixed(4)}\`\n📈 P&L: *R$ ${pnl.toFixed(2)}*\n📉 Motivo: ${reason}\n\n💵 *Saldo Atual: R$ ${balance.toFixed(2)}*`);
+
             openTrades.splice(i, 1);
         }
     }
@@ -154,6 +163,8 @@ async function fetchKlines(symbol, interval) {
 
 // Rodar o loop
 console.log("Iniciando Radar Alpha Spark v2.1...");
+sendTelegramMessage(`📡 *Alpha Spark Bot Online*\n\nIniciando monitoramento de mercado...\nSaldo: R$ ${balance.toFixed(2)}\nAtivos: ${SYMBOLS.join(', ')}`);
 runLiveStep();
 setInterval(runLiveStep, 1000 * 60 * 5); // A cada 5 minutos
+
 

@@ -19,29 +19,38 @@ router.get('/logs', (req, res) => {
     }
 
     const content = fs.readFileSync(LOG_PATH, 'utf8');
-    const lines = content.split('\n').filter(l => l.trim() !== '').slice(-20).reverse();
+    const lines = content.split('\n').filter(l => l.trim() !== '');
     
-    // Tenta extrair o saldo (simplificado para o exemplo)
-    // Em um sistema real, leríamos do banco ou de um estado global
-    let balance = 102.64; // Mock balance based on last backtest
+    // Tenta extrair o saldo e lucro do log real
+    let balance = 100.00;
+    let profit = 0.00;
+
+    const saldoLine = [...lines].reverse().find(l => l.includes('[SALDO]'));
+    if (saldoLine) {
+      const balanceMatch = saldoLine.match(/\[SALDO\] R\$ ([\d.]+)/);
+      const profitMatch = saldoLine.match(/Lucro Total: R\$ ([\d.-]+)/);
+      if (balanceMatch) balance = parseFloat(balanceMatch[1]);
+      if (profitMatch) profit = parseFloat(profitMatch[1]);
+    }
     
-    const formattedLogs = lines.map((line, index) => {
+    const formattedLogs = lines.slice(-20).reverse().map((line, index) => {
       let type = 'INFO';
       if (line.includes('[ENTRADA]')) type = 'BUY';
       if (line.includes('[SAIDA]')) type = 'SELL';
+      if (line.includes('[SALDO]')) type = 'BALANCE';
       if (line.includes('[ERRO]')) type = 'ERROR';
 
       return {
         id: index.toString(),
         type,
-        message: line.replace(/[^\x20-\x7E]/g, '').trim(),
+        message: line.replace(/[^\x20-\x7E\u00A0-\uFFFF]/g, '').trim(),
         timestamp: new Date().toLocaleTimeString()
       };
     });
 
     res.json({
       balance,
-      profit: 2.64,
+      profit,
       logs: formattedLogs,
       mode: process.env.TRADING_MODE || 'TEST',
       risk: process.env.RISK_PER_TRADE || '2'

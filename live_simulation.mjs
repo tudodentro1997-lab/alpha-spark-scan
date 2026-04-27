@@ -11,6 +11,7 @@ import fs from 'fs';
  */
 
 let balance = 100.00;
+let totalProfit = 0;
 let openTrades = [];
 const SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'ADAUSDT', 'AVAXUSDT'];
 const LOG_FILE = 'simulacao_ao_vivo.txt';
@@ -20,12 +21,12 @@ fs.writeFileSync(LOG_FILE, `=== SIMULAÇÃO AO VIVO ALPHA SPARK (Paper Trading) 
 
 async function runLiveStep() {
     console.log(`\n[${new Date().toLocaleTimeString()}] 🔍 Varrendo mercado em tempo real...`);
+    const currentPrices = {};
     
     for (const symbol of SYMBOLS) {
         try {
             // 1. Coletar dados reais da Binance
             const base = symbol.replace('USDT', '');
-            const assetObj = { base, source: 'binance', volume24h: 0 };
             
             // Simulamos o fetch de dados reais
             const [k5m, k15m, k1h, k4h, k1d] = await Promise.all([
@@ -37,6 +38,8 @@ async function runLiveStep() {
             ]);
 
             const ticker = k1h[k1h.length - 1];
+            currentPrices[symbol] = ticker.close;
+
             const analysisData = {
                 ticker: { lastPrice: ticker.close, priceChangePercent: 0 },
                 klines5m: k5m, klines15m: k15m, klines1h: k1h, klines4h: k4h, klines1d: k1d,
@@ -67,17 +70,17 @@ async function runLiveStep() {
     }
 
     // 4. Gerenciar Trades Abertos
-    updateOpenTrades();
+    updateOpenTrades(currentPrices);
 }
 
 function executeEntry(analysis) {
     const risk = balance * 0.10; // Arrisca 10% do saldo por trade (Simulado)
     const entryPrice = analysis.price;
     const stopLoss = analysis.tradeStrategy.stopLoss;
-    const tp1 = analysis.tradeStrategy.takeProfit1;
+    const tp1 = analysis.tradeStrategy.takeProfit;
 
     const trade = {
-        symbol: analysis.symbol,
+        symbol: analysis.symbol + 'USDT',
         side: analysis.signal,
         entryPrice,
         stopLoss,
@@ -87,14 +90,53 @@ function executeEntry(analysis) {
     };
 
     openTrades.push(trade);
-    const msg = `🚀 [ENTRADA] ${analysis.signal} em ${analysis.symbol} @ R$ ${entryPrice.toFixed(4)} | Alvo: ${tp1} | SL: ${stopLoss}\n`;
+    const msg = `🚀 [ENTRADA] ${analysis.signal} em ${trade.symbol} @ R$ ${entryPrice.toFixed(4)} | Alvo: ${tp1} | SL: ${stopLoss}\n`;
     fs.appendFileSync(LOG_FILE, msg);
     console.log(msg);
 }
 
-async function updateOpenTrades() {
-    // Em uma simulação de 1 rodada, apenas verificamos o preço atual contra TP/SL
-    // Como estamos rodando "agora", vamos apenas manter os trades abertos para a próxima rodada
+async function updateOpenTrades(currentPrices) {
+    for (let i = openTrades.length - 1; i >= 0; i--) {
+        const trade = openTrades[i];
+        const currentPrice = currentPrices[trade.symbol];
+        
+        if (!currentPrice) continue;
+
+        let closed = false;
+        let pnl = 0;
+        let reason = '';
+
+        if (trade.side === 'Long') {
+            if (currentPrice >= trade.tp1) {
+                closed = true;
+                pnl = (trade.tp1 - trade.entryPrice) / trade.entryPrice * trade.amount;
+                reason = 'TP1 Atingido';
+            } else if (currentPrice <= trade.stopLoss) {
+                closed = true;
+                pnl = (trade.stopLoss - trade.entryPrice) / trade.entryPrice * trade.amount;
+                reason = 'Stop Loss Atingido';
+            }
+        } else if (trade.side === 'Short') {
+            if (currentPrice <= trade.tp1) {
+                closed = true;
+                pnl = (trade.entryPrice - trade.tp1) / trade.entryPrice * trade.amount;
+                reason = 'TP1 Atingido (Short)';
+            } else if (currentPrice >= trade.stopLoss) {
+                closed = true;
+                pnl = (trade.entryPrice - trade.stopLoss) / trade.entryPrice * trade.amount;
+                reason = 'Stop Loss Atingido (Short)';
+            }
+        }
+
+        if (closed) {
+            balance += pnl;
+            totalProfit += pnl;
+            const msg = `🏁 [SAIDA] ${trade.symbol} @ R$ ${currentPrice.toFixed(4)} | PNL: R$ ${pnl.toFixed(2)} | Motivo: ${reason}\n💰 [SALDO] R$ ${balance.toFixed(2)} | Lucro Total: R$ ${totalProfit.toFixed(2)}\n`;
+            fs.appendFileSync(LOG_FILE, msg);
+            console.log(msg);
+            openTrades.splice(i, 1);
+        }
+    }
 }
 
 async function fetchKlines(symbol, interval) {
@@ -114,3 +156,4 @@ async function fetchKlines(symbol, interval) {
 console.log("Iniciando Radar Alpha Spark v2.1...");
 runLiveStep();
 setInterval(runLiveStep, 1000 * 60 * 5); // A cada 5 minutos
+

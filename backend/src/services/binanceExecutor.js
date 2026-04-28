@@ -64,6 +64,28 @@ class BinanceExecutor {
       // CCXT espera o formato base/quote, ex: BTC/USDT.
       const symbol = signal.symbol.includes('/') ? signal.symbol : `${signal.symbol}/USDT`;
       const side = signal.signal.toLowerCase() === 'long' ? 'buy' : 'sell';
+
+      // ── TRAVAS DE SEGURANÇA (RISK MANAGEMENT) ──────────────
+      
+      // 1. Verificar se já existe posição aberta neste símbolo
+      const positions = await this.exchange.fetchPositions([symbol]);
+      const hasPosition = positions.some(p => parseFloat(p.contracts || p.size) !== 0);
+      
+      if (hasPosition) {
+        logger.warn(`[EXECUTOR] Já existe uma posição aberta para ${symbol}. Ignorando novo sinal.`);
+        return { success: false, error: 'ALREADY_OPEN' };
+      }
+
+      // 2. Limite de Posições Simultâneas (Evitar que o bot compre "tudo")
+      const allPositions = await this.exchange.fetchPositions();
+      const activePositionsCount = allPositions.filter(p => parseFloat(p.contracts || p.size) !== 0).length;
+      const maxPositions = parseInt(process.env.MAX_CONCURRENT_TRADES || '3');
+
+      if (activePositionsCount >= maxPositions) {
+        logger.warn(`[EXECUTOR] Limite de ${maxPositions} posições atingido. Ignorando sinal em ${symbol}.`);
+        return { success: false, error: 'MAX_POSITIONS_REACHED' };
+      }
+
       
       // 1. Configurar Alavancagem (Trava de Segurança 3x)
       try {

@@ -7,7 +7,7 @@ dotenv.config();
 
 /**
  * ═══════════════════════════════════════════════════════
- *   ALPHA SPARK — BINANCE EXECUTION ENGINE (v2.1)
+ *   BEBEL — BINANCE EXECUTION ENGINE (v2.1)
  *   Responsável por converter sinais em ordens REAIS.
  * ═══════════════════════════════════════════════════════
  */
@@ -38,7 +38,7 @@ class BinanceExecutor {
         }
       });
 
-      logger.info(`[EXECUTOR] Conectado à Binance FUTURES. Modo: ${this.isTestMode ? 'TESTE' : 'REAL'}`);
+      logger.info(`[BEBEL] Conectado à Binance FUTURES. Modo: ${this.isTestMode ? 'TESTE' : 'REAL'}`);
     } catch (error) {
       logger.error(`[EXECUTOR] Falha na inicialização: ${error.message}`);
     }
@@ -47,7 +47,7 @@ class BinanceExecutor {
   async executeTrade(signal) {
     if (!signal || signal.signal === 'NO_TRADE') return;
 
-    logger.info(`[EXECUTOR] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
+    logger.info(`[BEBEL] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
 
     // Se estiver em modo teste, apenas logamos a intenção
     if (this.isTestMode) {
@@ -98,7 +98,7 @@ class BinanceExecutor {
       // 1. Configurar Alavancagem (Trava de Segurança 3x)
       try {
         await this.exchange.setLeverage(3, symbol);
-        logger.info(`[EXECUTOR] Alavancagem ajustada para 3x em ${symbol}`);
+        logger.info(`[BEBEL] Alavancagem ajustada para 3x em ${symbol}`);
       } catch (e) {
         logger.warn(`[EXECUTOR] Não foi possível ajustar alavancagem: ${e.message}`);
       }
@@ -127,7 +127,7 @@ class BinanceExecutor {
       // 4. Ordem de Entrada (Market para garantir execução no sinal)
       const order = await this.exchange.createOrder(symbol, 'market', side, amount);
       
-      logger.info(`[EXECUTOR] ✅ Ordem de FUTUROS executada ID: ${order.id}`);
+      logger.info(`[BEBEL] ✅ Ordem de FUTUROS executada ID: ${order.id}`);
 
       // 5. Ordem de Stop Loss (Essencial em Futuros)
       if (signal.tradeStrategy?.stopLoss) {
@@ -138,7 +138,7 @@ class BinanceExecutor {
             stopPrice: stopPrice,
             reduceOnly: true
           });
-          logger.info(`[EXECUTOR] 🛑 Stop Loss posicionado em ${stopPrice}`);
+          logger.info(`[BEBEL] 🛑 Stop Loss posicionado em ${stopPrice}`);
         } catch (e) {
           logger.error(`[EXECUTOR] Erro ao colocar Stop Loss: ${e.message}`);
         }
@@ -153,7 +153,7 @@ class BinanceExecutor {
             stopPrice: tpPrice,
             reduceOnly: true
           });
-          logger.info(`[EXECUTOR] 🎯 Take Profit posicionado em ${tpPrice}`);
+          logger.info(`[BEBEL] 🎯 Take Profit posicionado em ${tpPrice}`);
         } catch (e) {
           logger.error(`[EXECUTOR] Erro ao colocar Take Profit: ${e.message}`);
         }
@@ -177,7 +177,7 @@ class BinanceExecutor {
           status: 'OPEN'
         });
         await tradeRecord.save();
-        logger.info(`[EXECUTOR] 📊 Trade registrado no histórico do banco de dados.`);
+        logger.info(`[BEBEL] 📊 Trade registrado no histórico do banco de dados.`);
       } catch (dbErr) {
         logger.error(`[EXECUTOR] Erro ao salvar histórico: ${dbErr.message}`);
       }

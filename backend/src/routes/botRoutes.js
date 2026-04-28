@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
+import { Settings } from '../models/Settings.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -76,6 +77,35 @@ router.get('/history', async (req, res) => {
       count: trades.length,
       trades: trades
     });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// 🟢 Rota para obter o status atual do bot (Ligado/Desligado)
+router.get('/status', async (req, res) => {
+  try {
+    let status = await Settings.findOne({ key: 'bot_active' });
+    if (!status) {
+      status = await Settings.create({ key: 'bot_active', value: false });
+    }
+    res.json({ success: true, active: status.value });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// 🔴 Rota para Ligar/Desligar o bot
+router.post('/status', async (req, res) => {
+  try {
+    const { active } = req.body;
+    await Settings.findOneAndUpdate(
+      { key: 'bot_active' },
+      { value: active, updatedAt: new Date() },
+      { upsert: true }
+    );
+    logger.info(`⚙️ [BEBEL] Status alterado para: ${active ? 'LIGADO' : 'DESLIGADO'}`);
+    res.json({ success: true, active });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

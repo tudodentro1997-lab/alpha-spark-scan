@@ -132,7 +132,18 @@ class BinanceExecutor {
       // 5. Ordem de Stop Loss (Essencial em Futuros)
       if (signal.tradeStrategy?.stopLoss) {
         const stopSide = side === 'buy' ? 'sell' : 'buy';
-        const stopPrice = this.exchange.priceToPrecision(symbol, signal.tradeStrategy.stopLoss);
+        let rawStopPrice = signal.tradeStrategy.stopLoss;
+
+        // Proteção extra: Garantir que o SL não esteja colado no preço de entrada (mínimo 0.3% de distância)
+        const entryPrice = ticker.last;
+        const dist = Math.abs(entryPrice - rawStopPrice) / entryPrice;
+        if (dist < 0.003) {
+          rawStopPrice = side === 'buy' ? entryPrice * 0.995 : entryPrice * 1.005;
+          logger.warn(`[BEBEL] SL muito próximo da entrada. Ajustando para margem de segurança de 0.5% em ${symbol}`);
+        }
+
+        const stopPrice = this.exchange.priceToPrecision(symbol, rawStopPrice);
+
         try {
           await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, amount, null, {
             stopPrice: stopPrice,
@@ -140,7 +151,15 @@ class BinanceExecutor {
           });
           logger.info(`[BEBEL] 🛑 Stop Loss posicionado em ${stopPrice}`);
         } catch (e) {
-          logger.error(`[EXECUTOR] Erro ao colocar Stop Loss: ${e.message}`);
+          logger.error(`[BEBEL] Erro crítico ao colocar Stop Loss: ${e.message}`);
+          // Fallback: Tenta uma segunda vez com preço mais "limpo" (menos casas decimais)
+          try {
+             const fallbackStop = parseFloat(stopPrice).toFixed(4);
+             await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, amount, null, { stopPrice: fallbackStop, reduceOnly: true });
+             logger.info(`[BEBEL] 🛑 Stop Loss posicionado via Fallback em ${fallbackStop}`);
+          } catch (e2) {
+             logger.error(`[BEBEL] Falha total no Stop Loss para ${symbol}. Acompanhe manualmente.`);
+          }
         }
       }
 
@@ -155,7 +174,7 @@ class BinanceExecutor {
           });
           logger.info(`[BEBEL] 🎯 Take Profit posicionado em ${tpPrice}`);
         } catch (e) {
-          logger.error(`[EXECUTOR] Erro ao colocar Take Profit: ${e.message}`);
+          logger.error(`[BEBEL] Erro ao colocar Take Profit: ${e.message}`);
         }
       }
       

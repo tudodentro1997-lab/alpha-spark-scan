@@ -39,26 +39,36 @@ export function detectStructure(klines, timeframe) {
   }
 
   const lastClose = klines[klines.length - 1].close;
+  
+  // ── BUSCA POR BOS/CHoCH RECENTE (últimos 15 candles) ──────
   let lastBOS = null;
-  if (trend === 'bullish' && lastClose > lastHigh.price)
-    lastBOS = { direction: 'bullish', price: lastHigh.price, candle_index: klines.length - 1 };
-  else if (trend === 'bearish' && lastClose < lastLow.price)
-    lastBOS = { direction: 'bearish', price: lastLow.price, candle_index: klines.length - 1 };
-
   let lastCHoCH = null;
-  const recentCloses = klines.slice(-CONFIG.bosConfirmation_candles).map(k => k.close);
+  const lookbackSMC = Math.min(klines.length - 1, 15);
   const atr = calculateATR(klines, 14);
   const minChochSize = atr * CONFIG.choch_atrMultiplier;
-  const lastCandle = klines[klines.length - 1];
-  const isStrongDisplacement = Math.abs(lastCandle.close - lastCandle.open) > (atr * 0.8);
 
-  if (trend === 'bullish' && recentCloses.every(c => c < lastLow.price)) {
-    const displacement = Math.abs(lastLow.price - lastClose);
-    if (displacement >= minChochSize && isStrongDisplacement)
+  for (let i = klines.length - 1; i >= klines.length - lookbackSMC; i--) {
+    const c = klines[i];
+    const prevC = klines[i-1];
+    
+    // BOS: Rompimento do topo/fundo anterior na direção da tendência
+    if (trend === 'bullish' && c.close > lastHigh.price && prevC.close <= lastHigh.price) {
+      lastBOS = { direction: 'bullish', price: lastHigh.price, candle_index: i };
+      break;
+    }
+    if (trend === 'bearish' && c.close < lastLow.price && prevC.close >= lastLow.price) {
+      lastBOS = { direction: 'bearish', price: lastLow.price, candle_index: i };
+      break;
+    }
+  }
+
+  // CHoCH: Quebra da estrutura anterior (mudança de caráter)
+  const isStrongDisplacement = Math.abs(lastClose - klines[klines.length-1].open) > (atr * 0.8);
+  if (trend === 'bullish' && lastClose < lastLow.price) {
+    if (Math.abs(lastLow.price - lastClose) >= minChochSize && isStrongDisplacement)
       lastCHoCH = { direction: 'bearish', price: lastLow.price, candle_index: klines.length - 1 };
-  } else if (trend === 'bearish' && recentCloses.every(c => c > lastHigh.price)) {
-    const displacement = Math.abs(lastClose - lastHigh.price);
-    if (displacement >= minChochSize && isStrongDisplacement)
+  } else if (trend === 'bearish' && lastClose > lastHigh.price) {
+    if (Math.abs(lastClose - lastHigh.price) >= minChochSize && isStrongDisplacement)
       lastCHoCH = { direction: 'bullish', price: lastHigh.price, candle_index: klines.length - 1 };
   }
 
@@ -248,16 +258,16 @@ export function detectPatterns(klines, structure, timeframe = '1h') {
  */
 export function calculateFinalScore(stages, klines, htfBias = null, macdData = null, mtfConfluence = null) {
   if (!klines || klines.length === 0) return { confidence: 'none', rawScore: 0, reason: 'Sem dados' };
-  const { stage1, stage2, stage3, stage4 } = stages;
+  const { stage1, stage2, stage3, stage4, stage5, institutionalFlow } = stages;
 
-  // 1. GATEKEEPER: Estrutura Obrigatória
+  // 1. GATEKEEPER: Estrutura Obrigatória (BOS ou CHoCH recente)
   const hasStructure = stage1.lastBOS || stage1.lastCHoCH;
   if (!hasStructure) {
-    return { confidence: 'none', rawScore: 0, reason: 'Sem quebra de estrutura (BOS/CHoCH).' };
+    return { confidence: 'none', rawScore: 0, reason: 'Aguardando quebra de estrutura institucional (BOS/CHoCH).' };
   }
 
   const direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-  let confidenceScore = 5; // Base para ter estrutura
+  let confidenceScore = 5.0; // Base por ter estrutura confirmada
   let reasonTokens = [];
 
   // 2. PREMIUM / DISCOUNT (Filtro de Localização)
@@ -267,64 +277,62 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const lastPrice = klines[klines.length - 1].close;
   
   const range = swingHigh - swingLow || 0.0001;
-  const positionInZone = (lastPrice - swingLow) / range; // 0 = fundo, 1 = topo
-  
+  const positionInZone = (lastPrice - swingLow) / range;
   const fib = CONFIG.premium_discount_fib || 0.62;
   
   if (direction === 'LONG') {
-    if (positionInZone > fib) {
-      return { confidence: 'none', rawScore: 0, reason: `Preço em zona Premium (${(positionInZone*100).toFixed(0)}%). Proibido comprar no topo.` };
-    }
-    confidenceScore += positionInZone < (1 - fib) ? 2 : 1;
-    reasonTokens.push('Zona Discount');
+    if (positionInZone > fib) return { confidence: 'none', rawScore: 0, reason: 'Zona Premium (Caro para Long)' };
+    confidenceScore += positionInZone < 0.38 ? 1.5 : 0.5;
+    reasonTokens.push('Discount Zone');
   } else {
-    if (positionInZone < (1 - fib)) {
-      return { confidence: 'none', rawScore: 0, reason: `Preço em zona Discount (${(positionInZone*100).toFixed(0)}%). Proibido vender no fundo.` };
+    if (positionInZone < (1 - fib)) return { confidence: 'none', rawScore: 0, reason: 'Zona Discount (Barato para Short)' };
+    confidenceScore += positionInZone > 0.62 ? 1.5 : 0.5;
+    reasonTokens.push('Premium Zone');
+  }
+
+  // 3. ALINHAMENTO HTF (4H / 1D)
+  if (htfBias) {
+    const trend4h = htfBias.stage1_4h?.trend;
+    const trend1d = htfBias.stage1_1d?.trend;
+    
+    if (direction === 'LONG') {
+      if (trend4h === 'bullish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 4H'); }
+      if (trend1d === 'bullish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 1D'); }
+      if (trend4h === 'bearish') { confidenceScore -= 2.0; reasonTokens.push('HTF Contra (4H)'); }
+    } else {
+      if (trend4h === 'bearish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 4H'); }
+      if (trend1d === 'bearish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 1D'); }
+      if (trend4h === 'bullish') { confidenceScore -= 2.0; reasonTokens.push('HTF Contra (4H)'); }
     }
-    confidenceScore += positionInZone > fib ? 2 : 1;
-    reasonTokens.push('Zona Premium');
   }
 
-  // 3. EVENTO DE LIQUIDEZ (Stop Hunt / Sweep)
-  const hasLiquidityEvent = stage2.stopHuntDetected;
-  if (hasLiquidityEvent) {
-    confidenceScore += 2.5;
-    reasonTokens.push('Sweep de Liquidez');
-  } else if (CONFIG.require_liquidity_event === 'true') {
-    return { confidence: 'none', rawScore: 0, reason: 'Nenhum evento de liquidez detectado.' };
-  } else if (CONFIG.require_liquidity_event === 'preferred') {
-    confidenceScore -= 1; // Penalidade leve
-  }
+  // 4. CONFLUÊNCIA INSTITUCIONAL (OB + FVG + LIQUIDEZ)
+  if (stage2.stopHuntDetected) { confidenceScore += 2.0; reasonTokens.push('Liquidity Sweep'); }
+  if (stage3.orderBlocks.length > 0) { confidenceScore += 1.0; reasonTokens.push('OB Zone'); }
+  if (stage3.fairValueGaps.length > 0) { confidenceScore += 0.5; reasonTokens.push('FVG'); }
 
-  // 4. ZONAS INSTITUCIONAIS (OB / FVG)
-  const hasOB = stage3.orderBlocks.length > 0;
-  const hasFVG = stage3.fairValueGaps.length > 0;
-  if (hasOB) { confidenceScore += 1.5; reasonTokens.push('Order Block'); }
-  if (hasFVG) { confidenceScore += 1; reasonTokens.push('FVG'); }
+  // 5. PADRÕES E FLUXO (Stage 4 & 5)
+  if (stage5.score > 0) { confidenceScore += 1.0; reasonTokens.push('Pattern Confirmed'); }
+  if (stage4.volumeStrength === 'STRONG') confidenceScore += 1.0;
+  
+  if (stages.adx?.value > 25) confidenceScore += 0.5;
 
-  // 5. PENALIDADE DE FUNDING RATE
+  // 6. FUNDING RATE
   const fr = stage4.fundingRate;
-  if (direction === 'LONG' && fr > CONFIG.fundingRate_high) {
-    confidenceScore -= 1.5;
-    reasonTokens.push('Funding Alto (Risco)');
-  }
-  if (direction === 'SHORT' && fr < CONFIG.fundingRate_low) {
-    confidenceScore -= 1.5;
-    reasonTokens.push('Funding Baixo (Risco)');
-  }
-
-  // 6. VOLUME / MOMENTUM CONFIRMATION
-  if (stage4.volumeStrength === 'STRONG') confidenceScore += 1;
+  if (direction === 'LONG' && fr > (CONFIG.fundingRate_high || 0.0003)) confidenceScore -= 1.5;
+  if (direction === 'SHORT' && fr < (CONFIG.fundingRate_low || -0.0003)) confidenceScore -= 1.5;
 
   // Converter para Confidence Level
   let confidence = 'low';
-  if (confidenceScore >= (CONFIG.score_strongEntry || 7.0)) confidence = 'high';
-  else if (confidenceScore >= (CONFIG.score_minEntry || 5.0)) confidence = 'medium';
+  const finalScore = Math.max(0, Math.min(10, confidenceScore));
+  
+  if (finalScore >= 8.0) confidence = 'high';
+  else if (finalScore >= 6.0) confidence = 'medium';
 
   return {
     confidence,
-    rawScore: Math.max(0, Math.min(10, confidenceScore)),
-    reason: reasonTokens.join(' + ')
+    rawScore: finalScore,
+    reason: reasonTokens.length > 0 ? reasonTokens.join(' + ') : 'Estrutura Base'
   };
 }
 

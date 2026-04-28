@@ -169,6 +169,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // Core Signals
     signal:         finalSignal,
+    rawSignal:      aiResult.signal, // Adicionado para uso interno do robô (LONG, SHORT, NO_TRADE)
     confidenceScore: rawScore * 10,
     riskLevel:       smcScoreObj.confidence === 'high' ? 'Baixo' : smcScoreObj.confidence === 'medium' ? 'Médio' : 'Alto',
     potentialMove:   parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)),

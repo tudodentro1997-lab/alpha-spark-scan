@@ -45,17 +45,20 @@ export function detectStructure(klines, timeframe) {
   else if (trend === 'bearish' && lastClose < lastLow.price)
     lastBOS = { direction: 'bearish', price: lastLow.price, candle_index: klines.length - 1 };
 
-  // CHoCH — Fixed: use Math.abs to ensure positive moveSize
   let lastCHoCH = null;
   const recentCloses = klines.slice(-CONFIG.bosConfirmation_candles).map(k => k.close);
+  const atr = calculateATR(klines, 14);
+  const minChochSize = atr * CONFIG.choch_atrMultiplier;
+  const lastCandle = klines[klines.length - 1];
+  const isStrongDisplacement = Math.abs(lastCandle.close - lastCandle.open) > (atr * 0.8);
 
   if (trend === 'bullish' && recentCloses.every(c => c < lastLow.price)) {
-    const moveSize = Math.abs(lastLow.price - lastClose) / lastLow.price;
-    if (moveSize >= CONFIG.choch_minSwing)
+    const displacement = Math.abs(lastLow.price - lastClose);
+    if (displacement >= minChochSize && isStrongDisplacement)
       lastCHoCH = { direction: 'bearish', price: lastLow.price, candle_index: klines.length - 1 };
   } else if (trend === 'bearish' && recentCloses.every(c => c > lastHigh.price)) {
-    const moveSize = Math.abs(lastClose - lastHigh.price) / lastHigh.price;
-    if (moveSize >= CONFIG.choch_minSwing)
+    const displacement = Math.abs(lastClose - lastHigh.price);
+    if (displacement >= minChochSize && isStrongDisplacement)
       lastCHoCH = { direction: 'bullish', price: lastHigh.price, candle_index: klines.length - 1 };
   }
 
@@ -168,17 +171,19 @@ export function detectSmartMoneyZones(klines) {
     }
   }
 
+  const atr = calculateATR(klines, 14);
+  const minFvgSize = atr * CONFIG.fvg_atrMultiplier;
+
   for (let i = 1; i < lookback.length - 1; i++) {
     const prev = lookback[i - 1], curr = lookback[i], next = lookback[i + 1];
-    const price = curr.close;
     if (prev.high < next.low) {
-      const size = (next.low - prev.high) / (price || 1);
-      if (size >= CONFIG.fvg_minSize)
+      const size = next.low - prev.high;
+      if (size >= minFvgSize)
         fairValueGaps.push({ type: 'bullish', top: next.low, bottom: prev.high, status: 'open' });
     }
     if (prev.low > next.high) {
-      const size = (prev.low - next.high) / (price || 1);
-      if (size >= CONFIG.fvg_minSize)
+      const size = prev.low - next.high;
+      if (size >= minFvgSize)
         fairValueGaps.push({ type: 'bearish', top: prev.low, bottom: next.high, status: 'open' });
     }
   }
@@ -234,7 +239,7 @@ export function detectPatterns(klines, structure, timeframe = '1h') {
 }
 
 /**
- * Final Score — Institutional Weighted (0–10)
+ * Final Score — Hierarchical SMC Engine
  * @param {object} stages
  * @param {array}  klines        — execution TF klines
  * @param {object} htfBias       — { stage1_4h, stage1_1d }
@@ -242,148 +247,87 @@ export function detectPatterns(klines, structure, timeframe = '1h') {
  * @param {object} mtfConfluence — { score, reasons } from multiTFConfluence (null if single-TF)
  */
 export function calculateFinalScore(stages, klines, htfBias = null, macdData = null, mtfConfluence = null) {
-  if (!klines || klines.length === 0) return 0;
-  const { stage1, stage2, stage3, stage4, stage5, stage6 } = stages;
+  if (!klines || klines.length === 0) return { confidence: 'none', rawScore: 0, reason: 'Sem dados' };
+  const { stage1, stage2, stage3, stage4 } = stages;
 
-  const last = klines[klines.length - 1];
-  const volumes = klines.slice(-20).map(k => k.volume);
-  const avgVol  = volumes.reduce((a, b) => a + b, 0) / (volumes.length || 1);
-  // ── FILTRO DE CONTEXTO ADAPTATIVO (Alpha Spark v2.1) ────
-  const trend1h = stage1.trend;
-  const trend4h = stages.stage1_4h?.trend;
-  const adxValue = (typeof stages.adx?.value === 'number') ? stages.adx.value : 20;
-  const adxPrev  = (typeof stages.adx?.prevValue === 'number') ? stages.adx.prevValue : 20;
-  const adxRising = adxValue > adxPrev;
-
-  const atrRatio = calculateATR(klines, 14) / last.close;
-  if (atrRatio < 0.0015) return 0;
-
-  let score = 0;
-
-  // 2. Momentum (ADX) - PESO (Não é mais bloqueio rígido)
-  const isAdxStrong = adxValue > 25;
-  const isStartingTrend = adxValue > 20 && adxRising;
-  
-  if (isAdxStrong || isStartingTrend) {
-    score += 2.5;
+  // 1. GATEKEEPER: Estrutura Obrigatória
+  const hasStructure = stage1.lastBOS || stage1.lastCHoCH;
+  if (!hasStructure) {
+    return { confidence: 'none', rawScore: 0, reason: 'Sem quebra de estrutura (BOS/CHoCH).' };
   }
 
-  // 3. Alinhamento de Tendência (Peso Estatístico)
-  if (trend1h !== 'ranging' && trend4h !== 'ranging') {
-    if (trend1h === trend4h) score += 2.0;
-    else score -= 1.5;
+  const direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
+  let confidenceScore = 5; // Base para ter estrutura
+  let reasonTokens = [];
+
+  // 2. PREMIUM / DISCOUNT (Filtro de Localização)
+  const lookback = klines.slice(-Math.min(klines.length, 100));
+  const swingHigh = Math.max(...lookback.map(k => k.high));
+  const swingLow = Math.min(...lookback.map(k => k.low));
+  const lastPrice = klines[klines.length - 1].close;
+  
+  const range = swingHigh - swingLow || 0.0001;
+  const positionInZone = (lastPrice - swingLow) / range; // 0 = fundo, 1 = topo
+  
+  const fib = CONFIG.premium_discount_fib || 0.62;
+  
+  if (direction === 'LONG') {
+    if (positionInZone > fib) {
+      return { confidence: 'none', rawScore: 0, reason: `Preço em zona Premium (${(positionInZone*100).toFixed(0)}%). Proibido comprar no topo.` };
+    }
+    confidenceScore += positionInZone < (1 - fib) ? 2 : 1;
+    reasonTokens.push('Zona Discount');
+  } else {
+    if (positionInZone < (1 - fib)) {
+      return { confidence: 'none', rawScore: 0, reason: `Preço em zona Discount (${(positionInZone*100).toFixed(0)}%). Proibido vender no fundo.` };
+    }
+    confidenceScore += positionInZone > fib ? 2 : 1;
+    reasonTokens.push('Zona Premium');
   }
 
-  // 4. Fluxo Institucional (Peso Decisivo)
-  if (stages.institutionalFlow?.cvdBullish) score += 2.0;
-  if (stages.institutionalFlowShort?.cvdBearish) score += 2.0;
-  
-  if (stages.institutionalFlow?.shortSqueeze) score += 1.5;
-  if (stages.institutionalFlowShort?.longSqueeze) score += 1.5;
+  // 3. EVENTO DE LIQUIDEZ (Stop Hunt / Sweep)
+  const hasLiquidityEvent = stage2.stopHuntDetected;
+  if (hasLiquidityEvent) {
+    confidenceScore += 2.5;
+    reasonTokens.push('Sweep de Liquidez');
+  } else if (CONFIG.require_liquidity_event === 'true') {
+    return { confidence: 'none', rawScore: 0, reason: 'Nenhum evento de liquidez detectado.' };
+  } else if (CONFIG.require_liquidity_event === 'preferred') {
+    confidenceScore -= 1; // Penalidade leve
+  }
 
-  // ── Stage 1: Structure ──────────────────────────────────
-  if (stage1.trend !== 'ranging') score += 1.5;
-  if (stage1.lastBOS) score += 1.5;
-  if (stage1.lastCHoCH) score += 2.0;
-
-  // ── Stage 2: Liquidity ──────────────────────────────────
-  if (stage2.stopHuntDetected) score += 1.5;
-
-  // ── Stage 3: OB + FVG ──────────────────────────────────
+  // 4. ZONAS INSTITUCIONAIS (OB / FVG)
   const hasOB = stage3.orderBlocks.length > 0;
   const hasFVG = stage3.fairValueGaps.length > 0;
-  if (hasOB) score += 2.0;
-  if (hasFVG) score += 1.5;
+  if (hasOB) { confidenceScore += 1.5; reasonTokens.push('Order Block'); }
+  if (hasFVG) { confidenceScore += 1; reasonTokens.push('FVG'); }
 
-  // ── NOVO: FILTRO DE EXPANSÃO INTELIGENTE (ANTI-FOMO) ──────
-  const lookback20 = klines.slice(-20);
-  const min20 = Math.min(...lookback20.map(k => k.low));
-  const max20 = Math.max(...lookback20.map(k => k.high));
-  const expansionFromLow = (last.close - min20) / min20 * 100;
-  const expansionFromHigh = (max20 - last.close) / max20 * 100;
-
-  const theoreticalDir = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-
-  // Se a tendência for forte (ADX > 25) ou houve rompimento (BOS), permitimos a continuação
-  const isStrongTrend = macdData && (Math.abs(macdData.histogram) > Math.abs(macdData.histogramPrev || 0));
-  const hasStructure = stage1.lastBOS || stage1.lastCHoCH;
-
-  if (theoreticalDir === 'LONG' && expansionFromLow > 3.5) {
-    if (adxValue < 25 && !hasStructure) score -= 3.0; // Só penaliza se for trend fraca e sem BOS
+  // 5. PENALIDADE DE FUNDING RATE
+  const fr = stage4.fundingRate;
+  if (direction === 'LONG' && fr > CONFIG.fundingRate_high) {
+    confidenceScore -= 1.5;
+    reasonTokens.push('Funding Alto (Risco)');
   }
-  if (theoreticalDir === 'SHORT' && expansionFromHigh > 4.5) { // Shorts permitidos até 4.5% sem penalidade pesada
-    if (adxValue < 25 && !hasStructure) score -= 3.0;
+  if (direction === 'SHORT' && fr < CONFIG.fundingRate_low) {
+    confidenceScore -= 1.5;
+    reasonTokens.push('Funding Baixo (Risco)');
   }
 
-  // ── NOVO: CONFIRMAÇÃO DE COR DE CANDLE (MOMENTUM) ────────
-  const isGreen = last.close > last.open;
-  if (theoreticalDir === 'LONG' && !isGreen) score -= 2.0;
-  if (theoreticalDir === 'SHORT' && isGreen) score -= 2.0;
+  // 6. VOLUME / MOMENTUM CONFIRMATION
+  if (stage4.volumeStrength === 'STRONG') confidenceScore += 1;
 
-  // ── Stage 4: Derivatives (NOW INTEGRATED) ──────────────
-  score += Math.min(2, stage4.derivativesScore); // cap at 2pts
+  // Converter para Confidence Level
+  let confidence = 'low';
+  if (confidenceScore >= (CONFIG.score_strongEntry || 7.0)) confidence = 'high';
+  else if (confidenceScore >= (CONFIG.score_minEntry || 5.0)) confidence = 'medium';
 
-  // ── Stage 5: Pattern ────────────────────────────────────
-  const pattern = stage5?.dominantPattern;
-  if (pattern?.confirmed) score += 2;
-  else if (pattern) score += 1;
-
-  // ── Stage 6: Reversal Detector ──────────────────────────
-  if (stage6 && stage6.score > 60) score += 1;
-
-  // ── NOVO: COMPRESSÃO DE VOLATILIDADE (SQUEEZE) ──────────
-  const isSqueezed = stage6?.exhaustion?.atrCompression > 0 || stage6?.absorption?.bbSqueeze > 0;
-  if (isSqueezed) score += 2.0;
-
-  // ── Volume ──────────────────────────────────────────────
-  if (last.volume > avgVol * 1.3) score += 1;
-
-  // ── MACD Direction Filter ───────────────────────────────
-  if (macdData) {
-    const direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-    const macdAligned = (direction === 'LONG'  && macdData.histogram > 0) ||
-                        (direction === 'SHORT' && macdData.histogram < 0);
-    if (!macdAligned) score -= 1;
-  }
-
-  // ── HTF Bias (4h + 1d) ─────────────────────────────────
-  if (htfBias) {
-    const { stage1_4h, stage1_1d } = htfBias;
-    if (stage1_4h && stage1_4h.trend !== 'ranging') {
-      if (stage1_4h.trend === stage1.trend) score += 1;   // aligned with 4h
-      else score -= 2;                                     // counter-trend penalty
-    }
-    if (stage1_1d && stage1_1d.trend !== 'ranging') {
-      if (stage1_1d.trend === stage1.trend) score += 1;   // aligned with 1d
-      else score -= 2;                                     // counter-trend 1d (heavy penalty)
-    }
-  }
-
-  // ── Multi-TF Confluence Bonus ────────────────────────────
-  if (mtfConfluence && mtfConfluence.score >= 60) score += 2;
-  else if (mtfConfluence && mtfConfluence.score >= 40) score += 1;
-
-  // ── Pattern vs SMC Conflict ─────────────────────────────
-  if (pattern) {
-    const direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-    if (pattern.direction !== direction) score -= 2;
-  }
-
-  // ── NOVO: CONFIRMAÇÃO INSTITUCIONAL (FLOW BOOST) ────────
-  if (stages.institutional && (stages.institutional.signal === 'STRONG_LONG' || stages.institutional.signal === 'LONG') && stage1.trend === 'bullish') {
-    score += 2.5;
-  }
-  if (stages.institutionalShort && (stages.institutionalShort.signal === 'STRONG_SHORT' || stages.institutionalShort.signal === 'SHORT') && stage1.trend === 'bearish') {
-    score += 2.5;
-  }
-
-  // Se o fundamental estiver offline (Rate Limit), não penalizamos o score técnico
-  if (stages.fundamental?.error) {
-    score += 1.0; 
-  }
-
-  return Math.max(0, Math.min(10, score));
+  return {
+    confidence,
+    rawScore: Math.max(0, Math.min(10, confidenceScore)),
+    reason: reasonTokens.join(' + ')
+  };
 }
+
 
 /**
  * AI Signal — Institutional Desk (Hybrid SL/TP Model)
@@ -392,48 +336,46 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
  * @param {object} stage2_exec — 1h liquidity → TP1
  * @param {object} stage2_4h   — 4h liquidity → TP2
  * @param {object} stage2_1d   — 1d liquidity → TP3
- * @param {number} score       — final SMC score
+ * @param {object} scoreObj    — final SMC score object { confidence, rawScore, reason }
  * @param {object} stages      — all stage results
  * @param {string} timeframe   — execution timeframe
  * @param {object} macdData    — { histogram } for context
  */
-export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, stages, timeframe = '1h', macdData = null) {
+export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj, stages, timeframe = '1h', macdData = null) {
   const { stage1, stage3, stage4, stage5 } = stages;
   const lastPrice = klines[klines.length - 1].close;
   const pattern   = stage5?.dominantPattern || null;
+  const { confidence, rawScore: score, reason: confReason } = scoreObj;
 
   // 1. Determine direction based on Execution TF (1h)
   let direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
   if (stage1.trend === 'ranging') {
-    // In ranging markets, we look at Stage 6 (reversal) or Pattern
     if (pattern?.direction) direction = pattern.direction;
-    else direction = 'LONG'; // default to long bias for crypto if ranging
+    else direction = 'LONG';
   }
 
-  let signal = score >= 7 ? direction : 'NO_TRADE';
-  let reason = '';
-
-  // ── NOVO: BLOQUEIO DE ENTRADA TARDIA (EXPANSÃO) ─────────
-  const min20 = Math.min(...klines.slice(-20).map(k => k.low));
-  const max20 = Math.max(...klines.slice(-20).map(k => k.high));
-  const expansionFromLow = (lastPrice - min20) / min20 * 100;
-  const expansionFromHigh = (max20 - lastPrice) / max20 * 100;
-  
-  const hasRecentBOS = stage1.lastBOS || stage1.lastCHoCH;
-
-  if (direction === 'LONG' && expansionFromLow > 3.5 && !hasRecentBOS) {
-    signal = 'NO_TRADE';
-    reason = 'Preço esticado (>3.5%) sem rompimento de estrutura recente.';
+  if (confidence === 'none') {
+    return { signal: 'NO_TRADE', score, reason: confReason, confidence };
   }
-  if (direction === 'SHORT' && expansionFromHigh > 5.5 && !hasRecentBOS) {
-    signal = 'NO_TRADE';
-    reason = 'Preço esticado (>5.5%) sem rompimento de estrutura recente.';
-  }
+
+  let signal = (confidence === 'high' || confidence === 'medium') ? direction : 'NO_TRADE';
+  let reason = confReason;
 
   const lastCandle = klines[klines.length - 1];
 
-  // ── NOVA LÓGICA DE ENTRADA: PULLBACK + CONFIRMAÇÃO (ANTI-FOMO) ──
+  // ── FILTRO FINAL: ANTI-ENTRADA BURRA (OVEREXTENDED) ─────
   const atrLast = calculateATR(klines, 14);
+  const closes = klines.map(k => k.close);
+  const ema50Arr = indicators.calcEMA(closes, 50);
+  const ema50 = ema50Arr ? ema50Arr[ema50Arr.length - 1] : lastPrice;
+  const distanceFromEMA = Math.abs(lastPrice - ema50);
+  const maxDist = CONFIG.maxDistanceFromEMA || 1.5;
+  
+  if (distanceFromEMA > atrLast * maxDist) {
+    return { signal: 'NO_TRADE', score, reason: `Preço muito esticado em relação à média (>${maxDist}x ATR). Risco de Reversão.`, confidence: 'none' };
+  }
+
+  // ── NOVA LÓGICA DE ENTRADA: PULLBACK + CONFIRMAÇÃO (ANTI-FOMO) ──
   const pullbackLevel = (direction === 'LONG')
     ? lastPrice - (atrLast * 0.5)
     : lastPrice + (atrLast * 0.5);
@@ -442,17 +384,7 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, score, st
   const confirm = (direction === 'LONG') ? isGreen : !isGreen;
 
   if (!confirm) {
-    return { signal: 'NO_TRADE', score, reason: 'Aguardando confirmação de momentum (cor do candle).' };
-  }
-
-  // ── FILTRO FINAL: ANTI-ENTRADA BURRA (OVEREXTENDED) ─────
-  const closes = klines.map(k => k.close);
-  const ema50Arr = indicators.calcEMA(closes, 50);
-  const ema50 = ema50Arr ? ema50Arr[ema50Arr.length - 1] : lastPrice;
-  const distanceFromEMA = Math.abs(lastPrice - ema50);
-  
-  if (distanceFromEMA > atrLast * 2.2) {
-    return { signal: 'NO_TRADE', score, reason: 'Preço muito esticado em relação à média (Risco de Reversão).' };
+    return { signal: 'NO_TRADE', score, reason: 'Aguardando confirmação de momentum (cor do candle).', confidence: 'low' };
   }
 
   let entry = pullbackLevel;

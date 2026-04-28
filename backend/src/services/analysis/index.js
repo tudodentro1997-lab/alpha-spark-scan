@@ -128,7 +128,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     adx: adxData 
   };
 
-  const smcScore = smartMoney.calculateFinalScore(
+  const smcScoreObj = smartMoney.calculateFinalScore(
     stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null
   );
 
@@ -137,8 +137,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     stage2_exec,  // 1h liquidity    → TP1
     stage2_4h,    // 4h liquidity    → TP2
     stage2_1d,    // 1d liquidity    → TP3
-    smcScore, stages, execTF, macdData
+    smcScoreObj, stages, execTF, macdData
   );
+
+  const rawScore = smcScoreObj.rawScore || 0;
 
   // ── Guard: log if SL/TP missing ──────────────────────────
   if (!aiResult.takeProfit1 || !aiResult.stopLoss) {
@@ -169,8 +171,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // Core Signals
     signal:         finalSignal,
-    confidenceScore: smcScore * 10,
-    riskLevel:       smcScore >= 8 ? 'Baixo' : smcScore >= 6 ? 'Médio' : 'Alto',
+    confidenceScore: rawScore * 10,
+    riskLevel:       smcScoreObj.confidence === 'high' ? 'Baixo' : smcScoreObj.confidence === 'medium' ? 'Médio' : 'Alto',
     potentialMove:   parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)),
     management:      aiResult.management,
 
@@ -198,7 +200,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       takeProfit3: aiResult.takeProfit3 || 0,
       stopLoss:    aiResult.stopLoss || 0,
       riskReward:  (aiResult.riskRewardRatio || 0).toFixed(2),
-      riskLevel:   smcScore >= 8 ? 'Conservador' : 'Agressivo',
+      riskLevel:   smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
       takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
       tpSource:         aiResult.tpSource,
@@ -212,7 +214,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       { name: 'MACD Histograma',    value: (macdData?.histogram || 0).toFixed(4), signal: (macdData?.histogram || 0) > 0 ? 'Long' : 'Short', interpretation: (macdData?.histogram || 0) > 0 ? 'Momentum positivo' : 'Momentum negativo' },
       { name: 'Vol. Strength',      value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
       { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: stage4.oiConfirmation.includes('BULLISH') ? 'Long' : 'Neutral' },
-      { name: 'Reversal Score',     value: `${stage6?.score || 0}%`, signal: stage6?.score > 60 ? (stage6.direction?.includes('bullish') ? 'Long' : 'Short') : 'Neutral', interpretation: stage6?.activeCount ? `${stage6.activeCount} sinais ativos` : 'Sem sinal de reversão' },
+      { name: 'Momentum Loss',      value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
     ],
 
     patterns: (stage5.patterns || []).map(p => ({

@@ -43,19 +43,15 @@ class BinanceExecutor {
     }
   }
 
-  /**
-   * Executa um trade baseado no sinal do Alpha Spark
-   * @param {object} signal — O objeto de sinal do scanner
-   */
   async executeTrade(signal) {
-    if (!signal || signal.signal === 'Aguardar') return;
+    if (!signal || signal.signal === 'NO_TRADE') return;
 
     logger.info(`[EXECUTOR] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
 
     // Se estiver em modo teste, apenas logamos a intenção
     if (this.isTestMode) {
       logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
-      logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit1}`);
+      logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit}`);
       return { success: true, mode: 'simulation' };
     }
 
@@ -65,7 +61,8 @@ class BinanceExecutor {
     }
 
     try {
-      const symbol = `${signal.symbol}USDT`.replace('USDTUSDT', 'USDT');
+      // CCXT espera o formato base/quote, ex: BTC/USDT.
+      const symbol = signal.symbol.includes('/') ? signal.symbol : `${signal.symbol}/USDT`;
       const side = signal.signal.toLowerCase() === 'long' ? 'buy' : 'sell';
       
       // 1. Configurar Alavancagem (Trava de Segurança 3x)
@@ -114,6 +111,21 @@ class BinanceExecutor {
           logger.info(`[EXECUTOR] 🛑 Stop Loss posicionado em ${stopPrice}`);
         } catch (e) {
           logger.error(`[EXECUTOR] Erro ao colocar Stop Loss: ${e.message}`);
+        }
+      }
+
+      // 6. Ordem de Take Profit
+      if (signal.tradeStrategy?.takeProfit) {
+        const tpSide = side === 'buy' ? 'sell' : 'buy';
+        const tpPrice = this.exchange.priceToPrecision(symbol, signal.tradeStrategy.takeProfit);
+        try {
+          await this.exchange.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, amount, null, {
+            stopPrice: tpPrice,
+            reduceOnly: true
+          });
+          logger.info(`[EXECUTOR] 🎯 Take Profit posicionado em ${tpPrice}`);
+        } catch (e) {
+          logger.error(`[EXECUTOR] Erro ao colocar Take Profit: ${e.message}`);
         }
       }
 

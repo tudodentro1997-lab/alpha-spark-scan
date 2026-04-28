@@ -122,9 +122,9 @@ export async function runStreamingScan(options = {}) {
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva em Sinais "TOP" (Score >= 85 + Fluxo Confirmado)
-            const isTopFlow = analysis.detailedAnalysis?.institutionalFlow?.adx?.value > 25 || 
-                             analysis.detailedAnalysis?.institutionalFlow?.long?.cvdBullish ||
-                             analysis.detailedAnalysis?.institutionalFlow?.short?.cvdBearish;
+            const isTopFlow = analysis.institutionalFlow?.adx?.value > 25 || 
+                             analysis.institutionalFlow?.long?.cvdBullish ||
+                             analysis.institutionalFlow?.short?.cvdBearish;
 
             if (analysis.confidenceScore >= 85 && isTopFlow) {
               const { binanceExecutor } = await import('../binanceExecutor.js');

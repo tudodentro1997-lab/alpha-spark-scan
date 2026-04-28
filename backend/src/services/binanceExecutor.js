@@ -1,6 +1,7 @@
 import ccxt from 'ccxt';
 import dotenv from 'dotenv';
 import logger from '../utils/logger.js';
+import { Trade } from '../models/Trade.js';
 
 dotenv.config();
 
@@ -156,6 +157,29 @@ class BinanceExecutor {
         } catch (e) {
           logger.error(`[EXECUTOR] Erro ao colocar Take Profit: ${e.message}`);
         }
+      }
+      
+      // 7. Salvar no Histórico (MongoDB) para visualização no App
+      try {
+        const tradeRecord = new Trade({
+          symbol: symbol,
+          type: signalType,
+          side: side,
+          amount: parseFloat(amount),
+          entryPrice: ticker.last,
+          stopLoss: signal.tradeStrategy?.stopLoss,
+          takeProfit: signal.tradeStrategy?.takeProfit,
+          score: signal.confidenceScore,
+          reason: signal.detailedAnalysis?.reasoning?.summary || signal.reason || 'Sinal institucional SMC',
+          riskLevel: signal.riskLevel,
+          mode: this.isTestMode ? 'TEST' : 'REAL',
+          orderId: order.id,
+          status: 'OPEN'
+        });
+        await tradeRecord.save();
+        logger.info(`[EXECUTOR] 📊 Trade registrado no histórico do banco de dados.`);
+      } catch (dbErr) {
+        logger.error(`[EXECUTOR] Erro ao salvar histórico: ${dbErr.message}`);
       }
 
       return { success: true, orderId: order.id };

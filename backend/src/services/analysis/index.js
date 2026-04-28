@@ -67,7 +67,6 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const macdArrays  = indicators.calcMACD(closesExec, true);
   const atrArray    = indicators.calcATR(execKlines, 14, true);
   const obvData     = indicators.calcOBV(execKlines);
-  const stochRsiArr = indicators.calcStochRSI(closesExec);
   const bbArrays    = indicators.calcBollingerBands(closesExec, 20, true);
 
   // ── Stage 1: Structure ────────────────────────────────────
@@ -97,7 +96,6 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     macdHistogram: macdArrays?.histogram,
     atr: atrArray,
     obv: obvData?.values,
-    stochRsi: stochRsiArr,
     bollingerBands: bbArrays,
   });
 

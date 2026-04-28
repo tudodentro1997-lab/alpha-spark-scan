@@ -333,7 +333,7 @@ export const getScan = async (req, res) => {
         logger.warn(`[SCAN] Falha em ${symbol}: ${err.message}`);
       }
     }
-    sendSuccess(res, results.sort((a, b) => b.signal.score - a.signal.score));
+    sendSuccess(res, results.sort((a, b) => b.confidenceScore - a.confidenceScore));
   } catch (error) {
     sendError(res, error);
   }

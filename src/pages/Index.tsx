@@ -32,6 +32,7 @@ import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
+import { BebelHistory } from "@/components/BebelHistory";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -349,6 +350,7 @@ const Index = () => {
                   { id: 'overview', label: t("overview"), icon: Eye },
                   { id: 'signals', label: t("signals"), icon: TrendingUp },
                   { id: 'live', label: t("live_pro"), icon: Zap },
+                  { id: 'bebel_history', label: "Bebel History", icon: History },
                   { id: 'analysis', label: t("analysis"), icon: BarChart3 },
                   { id: 'ico', label: t("ico_analysis"), icon: ShieldCheck },
                   { id: 'news', label: t("news"), icon: Newspaper },
@@ -471,6 +473,7 @@ const Index = () => {
             </div>
           )}
           {activeTab === 'live' && <LiveTradingEngine />}
+          {activeTab === 'bebel_history' && <BebelHistory />}
           {activeTab === 'analysis' && (
             <div className="space-y-6 md:space-y-8">
               {isAuthenticated ? (

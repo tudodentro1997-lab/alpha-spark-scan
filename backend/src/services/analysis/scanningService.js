@@ -1,6 +1,7 @@
 import { webSocketService } from '../websocket/index.js';
 import { exchange } from '../exchange.js';
 import * as analysisService from './index.js';
+import { Settings } from '../../models/Settings.js';
 import logger from '../../utils/logger.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -127,9 +128,14 @@ export async function runStreamingScan(options = {}) {
                              analysis.institutionalFlow?.short?.cvdBearish;
 
             if (analysis.confidenceScore >= 85 && isTopFlow) {
-              const { binanceExecutor } = await import('../binanceExecutor.js');
-              binanceExecutor.executeTrade(analysis);
-              logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite detectado!`);
+              const botStatus = await Settings.findOne({ key: 'bot_active' });
+              if (botStatus && botStatus.value === true) {
+                const { binanceExecutor } = await import('../binanceExecutor.js');
+                binanceExecutor.executeTrade(analysis);
+                logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite detectado!`);
+              } else {
+                logger.info(`📡 [BEBEL] Sinal de elite detectado em ${analysis.symbol}, mas a execução está DESLIGADA no painel.`);
+              }
             } else if (analysis.confidenceScore >= 80) {
               logger.info(`📡 [BEBEL] Sinal de ${analysis.symbol} ignorado pelo filtro de seletividade (Score: ${analysis.confidenceScore}).`);
             }

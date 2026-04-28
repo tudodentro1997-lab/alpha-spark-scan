@@ -23,11 +23,19 @@ export const TradingBotSettings = () => {
 
   // Carregar configurações salvas e buscar logs reais
   useEffect(() => {
-    const savedBotState = localStorage.getItem('alpha_bot_active') === 'true';
+    const fetchInitialStatus = async () => {
+      try {
+        const res = await fetch(`${window.location.origin}/api/bot/status`);
+        const data = await res.json();
+        if (data.success) setIsBotActive(data.active);
+      } catch (e) { console.error("Erro ao carregar status do bot", e); }
+    };
+
+    fetchInitialStatus();
+    
     const savedMode = localStorage.getItem('alpha_bot_mode') as 'TEST' | 'REAL' || 'TEST';
     const savedRisk = parseInt(localStorage.getItem('alpha_bot_risk') || '2');
     
-    setIsBotActive(savedBotState);
     setTradingMode(savedMode);
     setRiskPerTrade(savedRisk);
 
@@ -50,19 +58,29 @@ export const TradingBotSettings = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const handleToggleBot = () => {
+  const handleToggleBot = async () => {
     const newState = !isBotActive;
-    setIsBotActive(newState);
-    localStorage.setItem('alpha_bot_active', newState.toString());
-    
-    if (newState) {
-      toast.success('🤖 Automação BEBEL ATIVADA!', {
-        description: `A Bebel agora está vigiando o mercado em modo ${tradingMode}.`,
+    try {
+      const res = await fetch(`${window.location.origin}/api/bot/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: newState })
       });
-    } else {
-      toast.info('🤖 Automação desativada.', {
-        description: 'O robô não executará novos trades.',
-      });
+      const data = await res.json();
+      if (data.success) {
+        setIsBotActive(newState);
+        if (newState) {
+          toast.success('🤖 Automação BEBEL ATIVADA!', {
+            description: `A Bebel agora está vigiando o mercado em modo ${tradingMode}.`,
+          });
+        } else {
+          toast.info('🤖 Automação desativada.', {
+            description: 'A Bebel não executará novos trades.',
+          });
+        }
+      }
+    } catch (e) {
+      toast.error("Erro ao alterar status do bot no servidor.");
     }
   };
 

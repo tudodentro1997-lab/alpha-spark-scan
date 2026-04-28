@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
+import { Trade } from '../models/Trade.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +64,20 @@ router.get('/logs', (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// 📊 Rota para obter o histórico de trades do MongoDB
+router.get('/history', async (req, res) => {
+  try {
+    const trades = await Trade.find().sort({ timestamp: -1 }).limit(100);
+    res.json({
+      success: true,
+      count: trades.length,
+      trades: trades
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 

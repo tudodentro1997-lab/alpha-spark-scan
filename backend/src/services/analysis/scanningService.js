@@ -129,9 +129,9 @@ export async function runStreamingScan(options = {}) {
             if (analysis.confidenceScore >= 85 && isTopFlow) {
               const { binanceExecutor } = await import('../binanceExecutor.js');
               binanceExecutor.executeTrade(analysis);
-              logger.info(`🤖 [BOT] Ordem enviada para ${analysis.symbol} - Sinal de Elite detectado!`);
+              logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite detectado!`);
             } else if (analysis.confidenceScore >= 80) {
-              logger.info(`📡 [BOT] Sinal de ${analysis.symbol} ignorado pelo filtro de seletividade (Score: ${analysis.confidenceScore}).`);
+              logger.info(`📡 [BEBEL] Sinal de ${analysis.symbol} ignorado pelo filtro de seletividade (Score: ${analysis.confidenceScore}).`);
             }
           }
 

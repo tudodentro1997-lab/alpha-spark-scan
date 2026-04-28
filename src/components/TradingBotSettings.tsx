@@ -56,8 +56,8 @@ export const TradingBotSettings = () => {
     localStorage.setItem('alpha_bot_active', newState.toString());
     
     if (newState) {
-      toast.success('🤖 Automação Alpha Spark ATIVADA!', {
-        description: `O robô agora está vigiando o mercado em modo ${tradingMode}.`,
+      toast.success('🤖 Automação BEBEL ATIVADA!', {
+        description: `A Bebel agora está vigiando o mercado em modo ${tradingMode}.`,
       });
     } else {
       toast.info('🤖 Automação desativada.', {
@@ -100,7 +100,7 @@ export const TradingBotSettings = () => {
         )}
       >
         <Bot size={18} className={isBotActive ? "animate-pulse" : ""} />
-        {isBotActive && <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Bot ON</span>}
+        {isBotActive && <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Bebel ON</span>}
         {isBotActive && <div className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-primary rounded-full border-2 border-[#0B0F14]" />}
       </button>
 
@@ -115,8 +115,8 @@ export const TradingBotSettings = () => {
                   <Bot size={20} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-black uppercase tracking-widest">Controle do Robô</h2>
-                  <p className="text-[10px] text-white/40 font-bold uppercase tracking-tight">Estratégia Institucional v2.1</p>
+                  <h2 className="text-lg font-black uppercase tracking-widest">Painel da BEBEL</h2>
+                  <p className="text-[10px] text-white/40 font-bold uppercase tracking-tight">Cérebro Automático v2.1</p>
                 </div>
               </div>
               <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-white/5 rounded-lg transition-all">
@@ -182,7 +182,7 @@ export const TradingBotSettings = () => {
                   <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 flex items-start gap-2">
                     <AlertTriangle size={14} className="text-destructive shrink-0 mt-0.5" />
                     <p className="text-[10px] text-destructive leading-relaxed">
-                      <b>ATENÇÃO:</b> No modo REAL, o robô executará ordens reais na sua conta Binance. Certifique-se de que sua gestão de risco está correta.
+                      <b>ATENÇÃO:</b> No modo REAL, a Bebel executará ordens reais na sua conta Binance. Certifique-se de que sua gestão de risco está correta.
                     </p>
                   </div>
                 )}

@@ -116,7 +116,7 @@ export async function runStreamingScan(options = {}) {
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, assetObj.source, marketType, '1h');
           totalScoreSum += analysis.confidenceScore / 10;
 
-          if (analysis.confidenceScore >= 70 && analysis.signal !== 'NO_TRADE') {
+          if (analysis.confidenceScore >= 70 && analysis.rawSignal !== 'NO_TRADE') {
             signalsFoundCount++;
             lastScanResults.push(analysis);
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');

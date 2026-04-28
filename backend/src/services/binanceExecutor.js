@@ -63,7 +63,14 @@ class BinanceExecutor {
     try {
       // CCXT espera o formato base/quote, ex: BTC/USDT.
       const symbol = signal.symbol.includes('/') ? signal.symbol : `${signal.symbol}/USDT`;
-      const side = signal.signal.toLowerCase() === 'long' ? 'buy' : 'sell';
+      const signalType = signal.rawSignal || signal.signal; // Fallback para retrocompatibilidade
+      
+      if (signalType !== 'LONG' && signalType !== 'SHORT') {
+        logger.warn(`[EXECUTOR] Sinal inválido para execução real: ${signalType}. Cancelando.`);
+        return { success: false, error: 'INVALID_SIGNAL_TYPE' };
+      }
+
+      const side = signalType === 'LONG' ? 'buy' : 'sell';
 
       // ── TRAVAS DE SEGURANÇA (RISK MANAGEMENT) ──────────────
       

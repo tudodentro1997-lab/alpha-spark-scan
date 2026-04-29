@@ -1,0 +1,75 @@
+import { runStreamingScan } from './analysis/scanningService.js';
+import { Settings } from '../models/Settings.js';
+import logger from '../utils/logger.js';
+
+class SchedulerService {
+  constructor() {
+    this.timer = null;
+    this.syncTimer = null;
+    this.nextRunTime = null;
+    this.intervalMinutes = 15;
+  }
+
+  async init() {
+    try {
+      const setting = await Settings.findOne({ key: 'scan_interval' });
+      if (setting) {
+        this.intervalMinutes = parseInt(setting.value);
+      } else {
+        await Settings.create({ key: 'scan_interval', value: 15 });
+      }
+      logger.info(`⏰ [SCHEDULER] Inicializado com intervalo de ${this.intervalMinutes} minutos.`);
+      this.start();
+    } catch (err) {
+      logger.error(`[SCHEDULER] Erro na inicialização: ${err.message}`);
+      this.start(); // Start with default
+    }
+  }
+
+  start() {
+    this.scheduleNext();
+  }
+
+  scheduleNext() {
+    if (this.timer) clearTimeout(this.timer);
+    
+    const ms = this.intervalMinutes * 60 * 1000;
+    this.nextRunTime = Date.now() + ms;
+    
+    this.timer = setTimeout(async () => {
+      logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada...');
+      try {
+        await runStreamingScan({ mode: 'safe', market: 'future' });
+      } catch (err) {
+        logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
+      }
+      this.scheduleNext();
+    }, ms);
+
+    // 🔄 Iniciar Sincronizador de Posições (Check a cada 30s)
+    if (!this.syncTimer) {
+      this.syncTimer = setInterval(async () => {
+        const { binanceExecutor } = await import('./binanceExecutor.js');
+        await binanceExecutor.syncPositions();
+      }, 30000);
+    }
+  }
+
+  async updateInterval(minutes) {
+    if (minutes < 1) minutes = 1;
+    this.intervalMinutes = minutes;
+    await Settings.findOneAndUpdate({ key: 'scan_interval' }, { value: minutes, updatedAt: new Date() }, { upsert: true });
+    logger.info(`⚙️ [SCHEDULER] Intervalo atualizado para ${minutes} minutos. Reiniciando contagem...`);
+    this.start();
+  }
+
+  getStatus() {
+    return {
+      interval: this.intervalMinutes,
+      nextRunTime: this.nextRunTime,
+      remainingMs: Math.max(0, this.nextRunTime - Date.now())
+    };
+  }
+}
+
+export const schedulerService = new SchedulerService();

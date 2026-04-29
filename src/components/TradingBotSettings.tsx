@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Bot, Settings, Shield, Zap, Power, Activity, 
   RefreshCw, TrendingUp, Database, Cpu, Globe, Key, Lock,
-  ChevronRight, LayoutDashboard, SlidersHorizontal
+  ChevronRight, LayoutDashboard, SlidersHorizontal, Clock
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,14 +31,33 @@ export const TradingBotSettings = () => {
   const [simBalance, setSimBalance] = useState(100.00);
   const [simProfit, setSimProfit] = useState(0.00);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [scanInterval, setScanInterval] = useState(15);
+  const [nextRunTime, setNextRunTime] = useState<number | null>(null);
+  const [remainingTime, setRemainingTime] = useState<string>("00:00");
 
   // Carregar configurações salvas e buscar logs reais
   useEffect(() => {
     const fetchInitialStatus = async () => {
       try {
-        const res = await fetch('/api/bot/status');
-        const data = await res.json();
-        if (data.success) setIsBotActive(data.active);
+        const [statusRes, schedRes] = await Promise.all([
+          fetch('/api/bot/status'),
+          fetch('/api/bot/scheduler')
+        ]);
+        const statusData = await statusRes.json();
+        const schedData = await schedRes.json();
+        
+        if (statusData.success) {
+          setIsBotActive(statusData.active);
+          if (statusData.hasApiKey) {
+            setApiKey('****************');
+            setStatus('CONNECTED');
+          }
+          if (statusData.hasApiSecret) setApiSecret('****************');
+        }
+        if (schedData.success) {
+          setScanInterval(schedData.interval);
+          setNextRunTime(schedData.nextRunTime);
+        }
       } catch (e) { console.error("Erro ao carregar status do bot", e); }
     };
 
@@ -68,8 +87,28 @@ export const TradingBotSettings = () => {
 
     fetchLogs();
     const interval = setInterval(fetchLogs, 10000); 
-    return () => clearInterval(interval);
-  }, []);
+    
+    // Timer para o cronômetro regressivo
+    const countdownTimer = setInterval(() => {
+      if (nextRunTime) {
+        const diff = nextRunTime - Date.now();
+        if (diff <= 0) {
+          setRemainingTime("EXECUTANDO...");
+          // Opcional: Re-fetch status após alguns segundos para pegar o novo tempo
+          setTimeout(fetchInitialStatus, 5000);
+        } else {
+          const mins = Math.floor(diff / 60000);
+          const secs = Math.floor((diff % 60000) / 1000);
+          setRemainingTime(`${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
+        }
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(countdownTimer);
+    };
+  }, [nextRunTime]);
 
   const handleToggleBot = async (checked: boolean) => {
     setIsPending(true);
@@ -116,7 +155,8 @@ export const TradingBotSettings = () => {
           mode: tradingMode, 
           risk: riskPerTrade,
           apiKey: apiKey,
-          apiSecret: apiSecret
+          apiSecret: apiSecret,
+          scanInterval: scanInterval
         })
       });
       
@@ -245,7 +285,7 @@ export const TradingBotSettings = () => {
               {activeTab === 'monitor' ? (
                 <div className="space-y-6 md:space-y-8 animate-in fade-in duration-300">
                   {/* Stats Grid */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                     <div className="p-4 md:p-6 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-primary/20 transition-all">
                       <div className="flex items-center justify-between mb-2">
                         <TrendingUp size={14} className="text-primary" />
@@ -268,6 +308,18 @@ export const TradingBotSettings = () => {
                       </p>
                       <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
                         {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Disponível'}
+                      </p>
+                    </div>
+                    <div className="p-4 md:p-6 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-blue-500/20 transition-all col-span-2 lg:col-span-1">
+                      <div className="flex items-center justify-between mb-2">
+                        <Clock size={14} className="text-blue-500" />
+                        <span className="text-[8px] font-black text-white/30 uppercase">Próxima Varredura</span>
+                      </div>
+                      <p className="text-xl md:text-2xl font-black number-mono text-blue-500">
+                        {remainingTime}
+                      </p>
+                      <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                        Frequência: {scanInterval}m
                       </p>
                     </div>
                   </div>
@@ -338,23 +390,45 @@ export const TradingBotSettings = () => {
                   </div>
 
                   {/* Risco */}
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center px-2">
-                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                        <Shield size={12} /> Gestão de Risco
-                      </label>
-                      <span className="text-xs font-black text-primary">{riskPerTrade}% por Trade</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Shield size={12} /> Gestão de Risco
+                        </label>
+                        <span className="text-xs font-black text-primary">{riskPerTrade}% por Trade</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="0.5" 
+                          max="10" 
+                          step="0.5"
+                          value={riskPerTrade}
+                          onChange={(e) => setRiskPerTrade(parseFloat(e.target.value))}
+                          className="w-full accent-primary bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
                     </div>
-                    <div className="px-2">
-                      <input 
-                        type="range" 
-                        min="0.5" 
-                        max="10" 
-                        step="0.5"
-                        value={riskPerTrade}
-                        onChange={(e) => setRiskPerTrade(parseFloat(e.target.value))}
-                        className="w-full accent-primary bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                      />
+
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Clock size={12} /> Frequência de Scan
+                        </label>
+                        <span className="text-xs font-black text-blue-500">{scanInterval} min</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="5" 
+                          max="120" 
+                          step="5"
+                          value={scanInterval}
+                          onChange={(e) => setScanInterval(parseInt(e.target.value))}
+                          className="w-full accent-blue-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
                     </div>
                   </div>
 

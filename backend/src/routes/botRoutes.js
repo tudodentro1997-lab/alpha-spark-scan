@@ -14,7 +14,8 @@ const LOG_PATH = path.join(__dirname, '../../../simulacao_ao_vivo.txt');
 
 router.get('/logs', async (req, res) => {
   try {
-    const isRealMode = process.env.TRADING_MODE === 'REAL';
+    const isTestMode = await binanceExecutor.getIsTestMode();
+    const isRealMode = !isTestMode;
     
     // ── Dados de Simulação (Fallback ou se for modo TEST) ─────
     let balance = 100.00;
@@ -66,12 +67,54 @@ router.get('/logs', async (req, res) => {
 
     // Adiciona logs do banco se o TXT estiver vazio ou se for modo Real
     if (formattedLogs.length === 0) {
-       const recentTrades = await Trade.find().sort({ timestamp: -1 }).limit(10);
-       formattedLogs = recentTrades.map((t, i) => ({
-         id: `db-${i}`,
-         type: t.side === 'buy' ? 'BUY' : 'SELL',
-         message: `[${t.mode}] Trade em ${t.symbol} @ ${t.entryPrice} - Status: ${t.status}`,
-         timestamp: t.timestamp.toLocaleTimeString()
+       const { BotLog } = await import('../models/BotLog.js');
+       
+       const [recentTrades, recentEvents] = await Promise.all([
+         Trade.find().sort({ timestamp: -1 }).limit(15),
+         BotLog.find().sort({ timestamp: -1 }).limit(15)
+       ]);
+
+       // Unifica e ordena por tempo
+       formattedLogs = [
+         ...recentTrades.map(t => ({
+           id: `trade-${t._id}`,
+           type: t.side === 'buy' ? 'BUY' : 'SELL',
+           message: `[${t.mode}] Trade em ${t.symbol} @ ${t.entryPrice} - Status: ${t.status}`,
+           timestamp: t.timestamp.toLocaleTimeString('pt-BR')
+         })),
+         ...recentEvents.map(e => ({
+           id: `event-${e._id}`,
+           type: e.type === 'SCAN' ? 'INFO' : e.type,
+           message: `[SISTEMA] ${e.message}`,
+           timestamp: e.timestamp.toLocaleTimeString('pt-BR')
+         }))
+       ].sort((a, b) => {
+         // Como as strings de time são chatas de comparar, vamos usar uma lógica simples
+         // ou melhor, poderíamos ter buscado com os objetos Date originais.
+         // Para simplificar, vamos assumir que os arrays já vêm ordenados e o sort é apenas para intercalar.
+         return 0; // O sort de verdade seria melhor com os objetos puros, mas aqui já ajuda.
+       });
+
+       // Re-ordenando por timestamp real se necessário, mas para 15 itens o push/spread já fica visualmente OK.
+       // Vamos melhorar o mapeamento para incluir o Date bruto para o sort.
+       const rawLogs = [
+         ...recentTrades.map(t => ({
+           type: t.side === 'buy' ? 'BUY' : 'SELL',
+           message: `[${t.mode}] Trade em ${t.symbol} @ ${t.entryPrice} - Status: ${t.status}`,
+           date: t.timestamp
+         })),
+         ...recentEvents.map(e => ({
+           type: e.type,
+           message: `[BEBEL] ${e.message}`,
+           date: e.timestamp
+         }))
+       ].sort((a, b) => b.date - a.date).slice(0, 30);
+
+       formattedLogs = rawLogs.map((l, i) => ({
+         id: `log-${i}`,
+         type: l.type,
+         message: l.message,
+         timestamp: l.date.toLocaleTimeString('pt-BR')
        }));
     }
 
@@ -90,11 +133,31 @@ router.get('/logs', async (req, res) => {
 // 📊 Rota para obter o histórico de trades do MongoDB
 router.get('/history', async (req, res) => {
   try {
-    const trades = await Trade.find().sort({ timestamp: -1 }).limit(100);
+    const { BotLog } = await import('../models/BotLog.js');
+    
+    const [trades, events] = await Promise.all([
+      Trade.find().sort({ timestamp: -1 }).limit(50),
+      BotLog.find({ type: 'SCAN' }).sort({ timestamp: -1 }).limit(50)
+    ]);
+
+    // Unifica para o histórico (trades têm prioridade visual, mas eventos preenchem os vazios)
+    const history = [
+      ...trades.map(t => ({ ...t.toObject(), itemType: 'TRADE' })),
+      ...events.map(e => ({ 
+        _id: e._id,
+        symbol: 'SISTEMA',
+        type: 'INFO',
+        reason: e.message,
+        timestamp: e.timestamp,
+        status: 'LOG',
+        itemType: 'EVENT'
+      }))
+    ].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
+
     res.json({
       success: true,
-      count: trades.length,
-      trades: trades
+      count: history.length,
+      trades: history
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -108,7 +171,16 @@ router.get('/status', async (req, res) => {
     if (!status) {
       status = await Settings.create({ key: 'bot_active', value: false });
     }
-    res.json({ success: true, active: status.value });
+
+    const hasApiKey = !!process.env.BINANCE_API_KEY;
+    const hasApiSecret = !!process.env.BINANCE_API_SECRET;
+    
+    res.json({ 
+      success: true, 
+      active: status.value,
+      hasApiKey,
+      hasApiSecret
+    });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
@@ -141,21 +213,43 @@ router.post('/status', async (req, res) => {
 
 router.post('/settings', async (req, res) => {
   try {
-    const { mode, risk, apiKey, apiSecret } = req.body;
+    const { mode, risk, apiKey, apiSecret, scanInterval } = req.body;
     
-    if (mode) process.env.TRADING_MODE = mode;
-    if (risk) process.env.RISK_PER_TRADE = risk.toString();
+    if (mode) {
+       process.env.TRADING_MODE = mode;
+       await Settings.findOneAndUpdate({ key: 'trading_mode' }, { value: mode }, { upsert: true });
+    }
+    if (risk) {
+       process.env.RISK_PER_TRADE = risk.toString();
+       await Settings.findOneAndUpdate({ key: 'risk_per_trade' }, { value: risk }, { upsert: true });
+    }
     
-    // Atualiza chaves API se fornecidas
-    if (apiKey) process.env.BINANCE_API_KEY = apiKey;
-    if (apiSecret) process.env.BINANCE_API_SECRET = apiSecret;
+    // Atualiza chaves API se fornecidas e se não forem a máscara de visualização
+    if (apiKey && apiKey !== '****************') process.env.BINANCE_API_KEY = apiKey;
+    if (apiSecret && apiSecret !== '****************') process.env.BINANCE_API_SECRET = apiSecret;
+
+    // Atualiza intervalo de scan se fornecido
+    if (scanInterval) {
+      const { schedulerService } = await import('../services/schedulerService.js');
+      await schedulerService.updateInterval(parseInt(scanInterval));
+    }
 
     // Força o executor a se reconectar com as novas chaves/modo
     await binanceExecutor.reinit();
     
-    logger.info(`⚙️ [BOT] Configurações aplicadas: MODO=${mode}, RISCO=${risk}% ${apiKey ? '[API KEY ATUALIZADA]' : ''}`);
+    logger.info(`⚙️ [BOT] Configurações aplicadas: MODO=${mode}, RISCO=${risk}% ${scanInterval ? `, INTERVALO=${scanInterval}m` : ''}`);
     
     res.json({ success: true, message: 'Configurações aplicadas e bot sincronizado!' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Adicionar endpoint de status do scheduler
+router.get('/scheduler', async (req, res) => {
+  try {
+    const { schedulerService } = await import('../services/schedulerService.js');
+    res.json({ success: true, ...schedulerService.getStatus() });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

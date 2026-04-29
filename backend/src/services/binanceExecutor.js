@@ -19,11 +19,17 @@ class BinanceExecutor {
   }
 
   // Getter dinâmico para garantir que o modo mude instantaneamente via App
-  get isTestMode() {
-    return process.env.TRADING_MODE !== 'REAL';
+  async getIsTestMode() {
+    try {
+      const { Settings } = await import('../models/Settings.js');
+      const mode = await Settings.findOne({ key: 'trading_mode' });
+      return (mode?.value || process.env.TRADING_MODE) !== 'REAL';
+    } catch (e) {
+      return process.env.TRADING_MODE !== 'REAL';
+    }
   }
 
-  init() {
+  async init() {
     try {
       const apiKey = process.env.BINANCE_API_KEY;
       const secret = process.env.BINANCE_API_SECRET;
@@ -43,7 +49,8 @@ class BinanceExecutor {
         }
       });
 
-      logger.info(`[BEBEL] Conector inicializado. Modo: ${this.isTestMode ? 'TESTE' : 'REAL'}`);
+      const isTestMode = await this.getIsTestMode();
+      logger.info(`[BEBEL] Conector inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
     } catch (error) {
       logger.error(`[BEBEL] Falha crítica na inicialização: ${error.message}`);
     }
@@ -62,8 +69,9 @@ class BinanceExecutor {
 
     logger.info(`[BEBEL] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
 
+    const isTestMode = await this.getIsTestMode();
     // Se estiver em modo teste, apenas logamos a intenção
-    if (this.isTestMode) {
+    if (isTestMode) {
       logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
       logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit}`);
       return { success: true, mode: 'simulation' };
@@ -204,7 +212,7 @@ class BinanceExecutor {
           score: signal.confidenceScore,
           reason: signal.reason || 'Sinal institucional SMC',
           riskLevel: signal.riskLevel,
-          mode: this.isTestMode ? 'TEST' : 'REAL',
+          mode: isTestMode ? 'TEST' : 'REAL',
           orderId: order.id,
           status: 'OPEN'
         });
@@ -222,26 +230,115 @@ class BinanceExecutor {
   }
 
   /**
-   * Obtém informações reais da conta (Saldo Futuros)
+   * Sincroniza posições abertas no banco com a realidade da exchange
    */
+  async syncPositions() {
+    try {
+      const openTrades = await Trade.find({ status: 'OPEN' });
+      if (openTrades.length === 0) return;
+
+      const isTestMode = await this.getIsTestMode();
+      
+      for (const trade of openTrades) {
+        try {
+          if (trade.mode === 'REAL' && this.exchange) {
+            // Verificar posição real na Binance
+            const symbol = trade.symbol;
+            const positions = await this.exchange.fetchPositions([symbol]);
+            const pos = positions.find(p => p.symbol === symbol || p.info.symbol === symbol.replace('/', ''));
+            
+            const contracts = parseFloat(pos?.contracts || pos?.size || 0);
+            
+            if (contracts === 0) {
+              // Posição fechada na Binance!
+              logger.info(`[BEBEL] Detectado fechamento de posição real: ${symbol}`);
+              
+              // Tentar buscar o PnL real nas ordens recentes ou trades
+              const trades = await this.exchange.fetchMyTrades(symbol, undefined, 5);
+              const lastTrade = trades[trades.length - 1];
+              
+              trade.status = 'CLOSED';
+              trade.pnl = lastTrade ? parseFloat(lastTrade.fee?.cost || 0) : 0; // Simplificado
+              await trade.save();
+            }
+          } else if (trade.mode === 'TEST') {
+            // Simulação de fechamento por preço
+            const ticker = await this.exchange?.fetchTicker(trade.symbol).catch(() => null);
+            if (!ticker) continue;
+
+            const currentPrice = ticker.last;
+            let shouldClose = false;
+            let pnl = 0;
+
+            if (trade.type === 'LONG') {
+              if (trade.takeProfit && currentPrice >= trade.takeProfit) {
+                shouldClose = true;
+                pnl = (trade.takeProfit - trade.entryPrice) * trade.amount;
+              } else if (trade.stopLoss && currentPrice <= trade.stopLoss) {
+                shouldClose = true;
+                pnl = (trade.stopLoss - trade.entryPrice) * trade.amount;
+              }
+            } else {
+              if (trade.takeProfit && currentPrice <= trade.takeProfit) {
+                shouldClose = true;
+                pnl = (trade.entryPrice - trade.takeProfit) * trade.amount;
+              } else if (trade.stopLoss && currentPrice >= trade.stopLoss) {
+                shouldClose = true;
+                pnl = (trade.entryPrice - trade.stopLoss) * trade.amount;
+              }
+            }
+
+            if (shouldClose) {
+              trade.status = 'CLOSED';
+              trade.pnl = pnl;
+              await trade.save();
+              logger.info(`[BEBEL] [SIM] Trade em ${trade.symbol} fechado @ ${currentPrice}. PnL: ${pnl.toFixed(2)}`);
+            }
+          }
+        } catch (innerErr) {
+          logger.error(`[SYNC] Erro ao sincronizar ${trade.symbol}: ${innerErr.message}`);
+        }
+      }
+    } catch (err) {
+      logger.error(`[SYNC] Erro fatal na sincronização: ${err.message}`);
+    }
+  }
+
   async getAccountInfo() {
-    if (!this.exchange || this.isTestMode) {
-      return { success: false, mode: 'simulation' };
+    const isTestMode = await this.getIsTestMode();
+    if (!this.exchange) {
+      return { success: false, mode: 'simulation', reason: 'Exchange não inicializada' };
+    }
+
+    if (isTestMode) {
+      return { success: false, mode: 'simulation', reason: 'Bot em modo TESTE' };
     }
 
     try {
       const balance = await this.exchange.fetchBalance({ type: 'future' });
-      const usdtBalance = balance.total.USDT || 0;
       
-      // Também podemos buscar posições abertas para mostrar no painel futuramente
-      const positions = await this.exchange.fetchPositions();
-      const activePositions = positions.filter(p => parseFloat(p.contracts || p.size) !== 0);
+      // No CCXT para Binance, balance.total.USDT é o saldo da carteira (Wallet Balance)
+      // balance.free.USDT é o saldo disponível (Available Margin)
+      const walletBalance = balance.total?.USDT || 0;
+      const availableBalance = balance.free?.USDT || 0;
+      
+      // Se balance.total.USDT for 0, tentamos pegar do 'info' bruto que a Binance retorna
+      let finalBalance = walletBalance;
+      if (finalBalance === 0 && balance.info && balance.info.assets) {
+        const usdtAsset = balance.info.assets.find(a => a.asset === 'USDT');
+        if (usdtAsset) {
+          finalBalance = parseFloat(usdtAsset.walletBalance || usdtAsset.marginBalance || 0);
+        }
+      }
+
+      logger.info(`[BEBEL] Saldo real recuperado: Wallet=$${finalBalance.toFixed(2)} | Disponível=$${availableBalance.toFixed(2)}`);
 
       return {
         success: true,
-        balance: usdtBalance,
-        activePositionsCount: activePositions.length,
-        mode: 'real'
+        balance: finalBalance,
+        available: availableBalance,
+        mode: 'real',
+        timestamp: Date.now()
       };
     } catch (error) {
       logger.error(`[EXECUTOR] Erro ao buscar info da conta: ${error.message}`);

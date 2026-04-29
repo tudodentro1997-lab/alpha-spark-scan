@@ -579,6 +579,20 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                     )}
                   </div>
 
+                   {/* Visão Institucional IA (Gemini) */}
+                   {asset.aiAnalysis && (
+                     <div style={{ padding: "14px", background: "linear-gradient(135deg, #7c3aed15, #1f6feb15)", borderRadius: "8px", border: "1px solid #7c3aed40", marginBottom: "16px" }}>
+                       <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+                         <Brain size={16} color="#a78bfa" />
+                         <span style={{ fontSize: "11px", fontWeight: 800, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "1px" }}>Visão Institucional IA</span>
+                         <div style={{ marginLeft: "auto", background: "#7c3aed33", color: "#a78bfa", fontSize: "9px", padding: "2px 6px", borderRadius: "4px", fontWeight: 700 }}>GEMINI 1.5</div>
+                       </div>
+                       <p style={{ margin: 0, fontSize: "12px", color: "#e6edf3", lineHeight: 1.6, fontStyle: "italic" }}>
+                         "{asset.aiAnalysis}"
+                       </p>
+                     </div>
+                   )}
+
                    {/* Justificativa */}
                   <div style={{ padding: "12px", background: "#1f6feb08", borderRadius: "8px", border: `1px solid #1f6feb20`, borderLeft: "3px solid #1f6feb" }}>
                     <p style={{ margin: "0 0 6px", fontSize: "10px", fontWeight: 700, color: "#4a90e2", textTransform: "uppercase" }}>{t("brain_verdict")}</p>

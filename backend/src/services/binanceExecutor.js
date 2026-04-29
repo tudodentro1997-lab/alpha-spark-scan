@@ -250,13 +250,47 @@ class BinanceExecutor {
               // Posição fechada na Binance!
               logger.info(`[BEBEL] Detectado fechamento de posição real: ${symbol}`);
               
-              // Tentar buscar o PnL real nas ordens recentes ou trades
               const trades = await this.exchange.fetchMyTrades(symbol, undefined, 5);
               const lastTrade = trades[trades.length - 1];
               
               trade.status = 'CLOSED';
-              trade.pnl = lastTrade ? parseFloat(lastTrade.fee?.cost || 0) : 0; // Simplificado
+              trade.pnl = lastTrade ? parseFloat(lastTrade.fee?.cost || 0) : 0;
               await trade.save();
+            } else {
+              // Lógica de Breakeven Automático (Proteção de Lucro)
+              const ticker = await this.exchange.getClient('binance', 'futures').fetchTicker(trade.symbol);
+              if (!trade.breakevenApplied && trade.takeProfit && trade.stopLoss) {
+                const progress = trade.type === 'LONG' 
+                  ? (ticker.last - trade.entryPrice) / (trade.takeProfit - trade.entryPrice)
+                  : (trade.entryPrice - ticker.last) / (trade.entryPrice - trade.takeProfit);
+
+                if (progress >= 0.5) { 
+                  logger.info(`[BEBEL] 🛡️ 50% do alvo atingido em ${trade.symbol}. Movendo Stop para Breakeven.`);
+                  
+                  // No modo REAL, atualiza a ordem na Binance
+                  try {
+                    const side = trade.side === 'buy' ? 'sell' : 'buy';
+                    // Cancelar stops anteriores
+                    await this.exchange.getClient('binance', 'futures').cancelAllOrders(trade.symbol, { params: { stopPrice: trade.stopLoss } });
+                    
+                    // Novo Stop no preço de entrada (ajustado para taxas)
+                    const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
+                    const precisionPrice = this.exchange.priceToPrecision(trade.symbol, bePrice);
+                    
+                    await this.exchange.getClient('binance', 'futures').createOrder(trade.symbol, 'STOP_MARKET', side, trade.amount, null, {
+                      stopPrice: precisionPrice,
+                      reduceOnly: true
+                    });
+                    
+                    trade.breakevenApplied = true;
+                    trade.stopLoss = bePrice;
+                    await trade.save();
+                    logger.info(`[BEBEL] ✅ Stop movido para Breakeven em ${precisionPrice}`);
+                  } catch (beErr) {
+                    logger.error(`[BEBEL] Falha ao mover para Breakeven: ${beErr.message}`);
+                  }
+                }
+              }
             }
           } else if (trade.mode === 'TEST') {
             // Simulação de fechamento por preço
@@ -275,6 +309,14 @@ class BinanceExecutor {
                 shouldClose = true;
                 pnl = (trade.stopLoss - trade.entryPrice) * trade.amount;
               }
+              
+              // Breakeven Simulado
+              if (!trade.breakevenApplied && trade.takeProfit && currentPrice >= (trade.entryPrice + (trade.takeProfit - trade.entryPrice) * 0.5)) {
+                trade.stopLoss = trade.entryPrice;
+                trade.breakevenApplied = true;
+                await trade.save();
+                logger.info(`[BEBEL] [SIM] 🛡️ Breakeven aplicado em ${trade.symbol}`);
+              }
             } else {
               if (trade.takeProfit && currentPrice <= trade.takeProfit) {
                 shouldClose = true;
@@ -282,6 +324,14 @@ class BinanceExecutor {
               } else if (trade.stopLoss && currentPrice >= trade.stopLoss) {
                 shouldClose = true;
                 pnl = (trade.entryPrice - trade.stopLoss) * trade.amount;
+              }
+
+              // Breakeven Simulado
+              if (!trade.breakevenApplied && trade.takeProfit && currentPrice <= (trade.entryPrice - (trade.entryPrice - trade.takeProfit) * 0.5)) {
+                trade.stopLoss = trade.entryPrice;
+                trade.breakevenApplied = true;
+                await trade.save();
+                logger.info(`[BEBEL] [SIM] 🛡️ Breakeven aplicado em ${trade.symbol}`);
               }
             }
 

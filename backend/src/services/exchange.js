@@ -80,24 +80,28 @@ class ExchangeService {
   async initExchange() {
     if (this.marketsLoaded) return true;
     
-    logger.info('🔄 [ENGINE] Iniciando conexão com as exchanges (Spot & Futures)...');
+    logger.info('🔄 [ENGINE] Iniciando conexão seletiva com as exchanges...');
     
     try {
-      const results = await Promise.allSettled([
+      const tasks = [
         this.binanceSpot.loadMarkets(),
-        this.binanceFutures.loadMarkets(),
-        this.bybitSpot.loadMarkets(),
-        this.bybitFutures.loadMarkets()
-      ]);
+        this.binanceFutures.loadMarkets()
+      ];
 
-      const successCount = results.filter(r => r.status === 'fulfilled').length;
-      if (successCount > 0) {
-        this.marketsLoaded = true;
-        logger.info(`✅ [ENGINE] ${successCount} mercados carregados.`);
-        return true;
+      // Só carregar Bybit se houver chaves para economizar RAM
+      if (process.env.BYBIT_API_KEY && process.env.BYBIT_API_SECRET) {
+        tasks.push(this.bybitSpot.loadMarkets());
+        tasks.push(this.bybitFutures.loadMarkets());
+      } else {
+        logger.info('ℹ️ [ENGINE] Bybit ignorada (sem chaves) para economizar memória.');
       }
-      return false;
+
+      await Promise.allSettled(tasks);
+      this.marketsLoaded = true;
+      logger.info('✅ [ENGINE] Mercados carregados.');
+      return true;
     } catch (error) {
+      logger.error('❌ [ENGINE] Erro na inicialização:', error.message);
       return false;
     }
   }
@@ -204,17 +208,22 @@ class ExchangeService {
   async fetchMarketOverview(exchangeName = "binance", marketType = "spot") {
     try {
       const client = this.getClient(exchangeName, marketType);
-    const tickers = await client.fetchTickers();
-    return Object.values(tickers)
-      .filter(t => t.symbol.includes('/USDT'))
-      .map(t => ({
+      const tickers = await client.fetchTickers();
+      
+      const minVolume = 1_000_000; // Filtro de liquidez: Moedas com menos de 1M de volume são ignoradas
+      
+      return Object.values(tickers)
+        .filter(t => t.symbol.includes('/USDT') && (t.quoteVolume || 0) >= minVolume)
+        .map(t => ({
           symbol: t.symbol,
           base: t.symbol.split('/')[0],
           price: t.last,
           change24h: t.percentage,
           volume24h: t.quoteVolume || 0,
           source: exchangeName
-        }));
+        }))
+        .sort((a, b) => b.volume24h - a.volume24h)
+        .slice(0, 150); // Limite rígido de 150 moedas para evitar OOM no servidor
     } catch (e) {
       logger.error(`[EXCHANGE] Falha ao buscar overview de ${exchangeName}:`, e.message);
       return [];

@@ -239,7 +239,7 @@ class ExchangeService {
           source: exchangeName
         }))
         .sort((a, b) => b.volume24h - a.volume24h)
-        .slice(0, 150); // Limite rígido de 150 moedas para evitar OOM no servidor
+        .slice(0, 350); // Limite aumentado para cobrir quase todo o mercado de Futuros (~350 moedas)
     } catch (e) {
       logger.error(`[EXCHANGE] Falha ao buscar overview de ${exchangeName}:`, e.message);
       return [];

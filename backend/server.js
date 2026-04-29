@@ -34,6 +34,11 @@ const startServer = async () => {
     const { schedulerService } = await import('./src/services/schedulerService.js');
     await schedulerService.init();
 
+    if (global.gc) {
+      logger.info('🧹 [SYSTEM] Executando limpeza de memória pós-boot...');
+      global.gc();
+    }
+
     // Handle Graceful Shutdown
 
     // Handle Graceful Shutdown

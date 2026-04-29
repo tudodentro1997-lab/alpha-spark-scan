@@ -97,8 +97,21 @@ class ExchangeService {
       }
 
       await Promise.allSettled(tasks);
+      // Limpeza agressiva em Spot e Futuros para economizar RAM
+      [this.binanceSpot, this.binanceFutures].forEach(client => {
+        const allSymbols = Object.keys(client.markets || {});
+        allSymbols.forEach(s => {
+          if (!s.includes('USDT')) {
+            delete client.markets[s];
+            const symIdx = client.symbols.indexOf(s);
+            if (symIdx > -1) client.symbols.splice(symIdx, 1);
+          }
+        });
+      });
+
       this.marketsLoaded = true;
-      logger.info('✅ [ENGINE] Mercados carregados.');
+      if (global.gc) global.gc(); 
+      logger.info('✅ [ENGINE] Mercados carregados (Apenas USDT - Modo Econômico).');
       return true;
     } catch (error) {
       logger.error('❌ [ENGINE] Erro na inicialização:', error.message);

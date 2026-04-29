@@ -109,6 +109,7 @@ export interface DetailedAnalysis {
   bullishConditions: string;
   bearishConditions: string;
   continuationConditions: string;
+  indicatorExplanations?: string[];
 }
 
 export interface BacktestStats {

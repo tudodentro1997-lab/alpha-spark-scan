@@ -6,6 +6,7 @@ import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
 import { Settings } from '../models/Settings.js';
 import { binanceExecutor } from '../services/binanceExecutor.js';
+import { runStreamingScan } from '../services/analysis/scanningService.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -122,28 +123,41 @@ router.post('/status', async (req, res) => {
       { value: active, updatedAt: new Date() },
       { upsert: true }
     );
+    
     logger.info(`⚙️ [BEBEL] Status alterado para: ${active ? 'LIGADO' : 'DESLIGADO'}`);
+    
+    // Se ligar, dispara uma varredura imediata para não precisar esperar os 15 min
+    if (active) {
+      runStreamingScan({ mode: 'safe', market: 'future' }).catch(err => {
+        logger.error(`[BEBEL] Erro ao disparar scan inicial: ${err.message}`);
+      });
+    }
+
     res.json({ success: true, active });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
 });
 
-router.post('/settings', (req, res) => {
+router.post('/settings', async (req, res) => {
   try {
-    const { mode, risk } = req.body;
+    const { mode, risk, apiKey, apiSecret } = req.body;
     
     if (mode) process.env.TRADING_MODE = mode;
     if (risk) process.env.RISK_PER_TRADE = risk.toString();
+    
+    // Atualiza chaves API se fornecidas
+    if (apiKey) process.env.BINANCE_API_KEY = apiKey;
+    if (apiSecret) process.env.BINANCE_API_SECRET = apiSecret;
 
-    // Em um sistema real, aqui atualizaríamos o arquivo .env permanentemente
-    // Para este ambiente, estamos atualizando o processo em memória.
+    // Força o executor a se reconectar com as novas chaves/modo
+    await binanceExecutor.reinit();
     
-    logger.info(`⚙️ [BOT] Configurações atualizadas via App: MODO=${mode}, RISCO=${risk}%`);
+    logger.info(`⚙️ [BOT] Configurações aplicadas: MODO=${mode}, RISCO=${risk}% ${apiKey ? '[API KEY ATUALIZADA]' : ''}`);
     
-    res.json({ success: true, message: 'Configurações aplicadas com sucesso!' });
+    res.json({ success: true, message: 'Configurações aplicadas e bot sincronizado!' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 

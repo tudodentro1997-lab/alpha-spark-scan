@@ -112,7 +112,12 @@ export const TradingBotSettings = () => {
       const response = await fetch('/api/bot/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: tradingMode, risk: riskPerTrade })
+        body: JSON.stringify({ 
+          mode: tradingMode, 
+          risk: riskPerTrade,
+          apiKey: apiKey,
+          apiSecret: apiSecret
+        })
       });
       
       const data = await response.json();

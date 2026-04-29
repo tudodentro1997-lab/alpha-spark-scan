@@ -14,6 +14,8 @@ const startServer = async () => {
 
     // 2. Initialize Services
     await exchange.initExchange();
+    const { binanceExecutor } = await import('./src/services/binanceExecutor.js');
+    await binanceExecutor.init();
 
     // 3. Setup HTTP & WebSocket
     const server = http.createServer(app);

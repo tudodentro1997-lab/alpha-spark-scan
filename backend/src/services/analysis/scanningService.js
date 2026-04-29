@@ -76,8 +76,9 @@ export async function runStreamingScan(options = {}) {
     let signalsFoundCount = 0;
     let totalScoreSum = 0;
 
-    const CHUNK_SIZE = 3;
+    const CHUNK_SIZE = 1; // Processamento sequencial para economia máxima de RAM
     for (let i = 0; i < masterList.length; i += CHUNK_SIZE) {
+      if (global.gc) global.gc(); // Limpeza agressiva no início de cada análise
       if (isStopRequested) {
         logger.warn('🛑 [SCAN] Varredura abortada.');
         webSocketService.broadcast('SCAN_UPDATE', { status: 'CANCELADO', detail: 'Varredura interrompida pelo usuário.' }, 'scans');

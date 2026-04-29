@@ -118,11 +118,13 @@ router.get('/logs', async (req, res) => {
        }));
     }
 
+    logger.info(`[API] Enviando status para UI: Saldo=$${balance.toFixed(2)} | Modo=${isRealMode ? 'REAL' : 'TEST'}`);
+
     res.json({
       balance,
       profit,
       logs: formattedLogs,
-      mode: process.env.TRADING_MODE || 'TEST',
+      mode: isRealMode ? 'REAL' : 'TEST',
       risk: process.env.RISK_PER_TRADE || '2'
     });
   } catch (error) {

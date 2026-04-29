@@ -1,9 +1,7 @@
 import ccxt from 'ccxt';
-import dotenv from 'dotenv';
+// As variáveis de ambiente são carregadas globalmente no server.js
 import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
-
-dotenv.config();
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -15,7 +13,6 @@ dotenv.config();
 class BinanceExecutor {
   constructor() {
     this.exchange = null;
-    this.init();
   }
 
   // Getter dinâmico para garantir que o modo mude instantaneamente via App

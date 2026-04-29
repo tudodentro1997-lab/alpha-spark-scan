@@ -90,7 +90,8 @@ class FundamentalService {
     if (!coinRef) throw new Error(`Moeda "${query}" não encontrada no CoinGecko.`);
 
     const [detail, dexPairs, btcHistory, ethHistory, futuresData] = await Promise.all([
-      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=true&tickers=true&market_data=true&community_data=true&developer_data=true`),
+      // Otimização Crítica: Desativar tickers e community_data que consomem MUITA memória
+      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false`),
       this.fetchDexScreener(coinRef.symbol),
       this.fetchPriceHistory("bitcoin", 7),
       this.fetchPriceHistory("ethereum", 7),

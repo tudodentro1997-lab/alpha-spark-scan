@@ -16,9 +16,23 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
     bearishConditions: "",
     continuationConditions: "",
     tradeContextLabel: "",
-    tradeContextWarning: ""
+    tradeContextWarning: "",
+    indicatorExplanations: []
   };
 
+  // 1. Indicator Breakdown (Didático)
+  if (indicators.rsi) {
+    if (indicators.rsi > 70) reasoning.indicatorExplanations.push(`RSI (${indicators.rsi.toFixed(1)}): O ativo está em zona de sobrecompra. Instituições podem começar a realizar lucros em breve.`);
+    else if (indicators.rsi < 30) reasoning.indicatorExplanations.push(`RSI (${indicators.rsi.toFixed(1)}): O ativo está em zona de sobrevenda. Exaustão vendedora detectada, busque por sinais de reversão.`);
+    else reasoning.indicatorExplanations.push(`RSI (${indicators.rsi.toFixed(1)}): O momentum está neutro, indicando equilíbrio saudável entre compradores e vendedores.`);
+  }
+
+  if (indicators.macdHistogram !== undefined) {
+    if (indicators.macdHistogram > 0) reasoning.indicatorExplanations.push("MACD: O histograma está positivo e em expansão, confirmando o aumento do volume comprador.");
+    else reasoning.indicatorExplanations.push("MACD: O histograma está negativo, sugerindo que a força vendedora ainda domina o curto prazo.");
+  }
+
+  // 1. Movement Reasoning
   const isBullish = trend4h === "BULLISH";
   const isBearish = trend4h === "BEARISH";
   const isRanging = !isBullish && !isBearish;

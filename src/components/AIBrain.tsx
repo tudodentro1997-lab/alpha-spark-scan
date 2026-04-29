@@ -579,6 +579,21 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                     )}
                   </div>
 
+                   {/* Explicação dos Indicadores (Novo) */}
+                   {asset.detailedAnalysis?.indicatorExplanations && asset.detailedAnalysis.indicatorExplanations.length > 0 && (
+                     <div style={{ background: "#161b22", borderRadius: "8px", padding: "14px", border: `1px solid ${BORDER}`, marginBottom: "16px" }}>
+                       <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>📊 {t("indicators_explanation") || "O QUE OS INDICADORES DIZEM?"}</p>
+                       <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                         {asset.detailedAnalysis.indicatorExplanations.map((exp, idx) => (
+                           <div key={idx} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+                             <div style={{ marginTop: "2px", width: "6px", height: "6px", borderRadius: "50%", background: "#1f6feb", flexShrink: 0 }} />
+                             <p style={{ margin: 0, fontSize: "11px", color: "#8b949e", lineHeight: 1.5 }}>{exp}</p>
+                           </div>
+                         ))}
+                       </div>
+                     </div>
+                   )}
+
                    {/* Visão Institucional IA (Gemini) */}
                    {asset.aiAnalysis && (
                      <div style={{ padding: "14px", background: "linear-gradient(135deg, #7c3aed15, #1f6feb15)", borderRadius: "8px", border: "1px solid #7c3aed40", marginBottom: "16px" }}>

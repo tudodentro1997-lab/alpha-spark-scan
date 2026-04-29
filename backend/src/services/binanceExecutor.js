@@ -1,11 +1,10 @@
-import ccxt from 'ccxt';
-// As variáveis de ambiente são carregadas globalmente no server.js
+import { exchange } from './exchange.js';
 import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   BEBEL — BINANCE EXECUTION ENGINE (v2.1)
+ *   BEBEL — BINANCE EXECUTION ENGINE (v2.2)
  *   Responsável por converter sinais em ordens REAIS.
  * ═══════════════════════════════════════════════════════
  */
@@ -28,31 +27,14 @@ class BinanceExecutor {
 
   async init() {
     try {
-      const apiKey = process.env.BINANCE_API_KEY;
-      const secret = process.env.BINANCE_API_SECRET;
-
-      if (!apiKey || !secret) {
-        logger.warn('[BEBEL] API Keys ausentes ou incompletas. Operando em modo SIMULAÇÃO.');
-        this.exchange = null;
-        return;
-      }
-
-      this.exchange = new ccxt.binance({
-        apiKey: apiKey,
-        secret: secret,
-        enableRateLimit: true,
-        options: {
-          defaultType: 'future'
-        }
-      });
-
-      // Carregar mercados é CRÍTICO para priceToPrecision funcionar
-      await this.exchange.loadMarkets();
+      // Usamos a instância centralizada já inicializada no ExchangeService
+      // Isso economiza MUITA RAM pois não carregamos os mercados duas vezes.
+      this.exchange = exchange.binanceFutures;
 
       const isTestMode = await this.getIsTestMode();
-      logger.info(`[BEBEL] Conector inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
+      logger.info(`[BEBEL] Conector unificado inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
     } catch (error) {
-      logger.error(`[BEBEL] Falha crítica na inicialização: ${error.message}`);
+      logger.error(`[BEBEL] Falha na unificação do conector: ${error.message}`);
     }
   }
 

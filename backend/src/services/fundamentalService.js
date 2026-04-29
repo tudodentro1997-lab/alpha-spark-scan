@@ -78,6 +78,7 @@ class FundamentalService {
   }
 
   async analyze(query) {
+    this.checkCacheSize();
     const cacheKey = query.toLowerCase();
     const cached = this.cache.get(cacheKey);
     if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
@@ -218,9 +219,9 @@ class FundamentalService {
     return {
       token: coinRef.name,
       simbolo: coinRef.symbol.toUpperCase(),
-      descricao: desc,
-      setor: categories.slice(0, 5),
-      logoUrl: detail?.image?.large ?? coinRef.thumb ?? "",
+      descricao: desc.slice(0, 500), // Reduzido para economizar memória
+      setor: categories.slice(0, 3),  // Apenas top 3 categorias
+      logoUrl: detail?.image?.small ?? coinRef.thumb ?? "",
       website: links?.homepage?.[0] ?? "desconhecido",
       whitepaper: links?.whitepaper ?? "desconhecido",
       blockchain,
@@ -236,11 +237,17 @@ class FundamentalService {
       marketSentiment,
       relativePerformance,
       projectAge,
-      // Passar dados brutos mínimos
-      tickers: detail?.tickers || [],
-      devData: detail?.developer_data || null,
+      // Removido 'tickers' e 'devData' que são muito pesados e raramente usados no dashboard
       timestamp: Date.now()
     };
+  }
+
+  // Limpeza preventiva de cache para evitar memory leak
+  checkCacheSize() {
+    if (this.cache.size > 100) {
+      logger.info('🧹 [Fundamental] Limpando cache para liberar memória...');
+      this.cache.clear();
+    }
   }
 }
 

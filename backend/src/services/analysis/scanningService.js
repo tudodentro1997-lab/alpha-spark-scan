@@ -120,6 +120,7 @@ export async function runStreamingScan(options = {}) {
           if (analysis.confidenceScore >= 70 && analysis.rawSignal !== 'NO_TRADE') {
             signalsFoundCount++;
             lastScanResults.push(analysis);
+            if (lastScanResults.length > 50) lastScanResults.shift(); // Manter apenas as 50 mais recentes
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva em Sinais "TOP" (Score >= 85 + Fluxo Confirmado)
@@ -149,6 +150,7 @@ export async function runStreamingScan(options = {}) {
       }));
       
       await sleep(500);
+      if (global.gc) global.gc(); // Forçar coleta de lixo se disponível para liberar memória dos chunks passados
     }
 
     const completionDetail = signalsFoundCount > 0 

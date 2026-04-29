@@ -34,7 +34,9 @@ export async function runStreamingScan(options = {}) {
   isScanning = true;
   lastScanResults = [];
   isStopRequested = false;
-  const marketType = options.market || 'spot';
+  let marketType = options.market || 'spot';
+  if (marketType === 'future') marketType = 'futures'; // Normalização institucional
+
   const mode = options.mode || 'safe';
   
   try {
@@ -76,7 +78,7 @@ export async function runStreamingScan(options = {}) {
     let signalsFoundCount = 0;
     let totalScoreSum = 0;
 
-    const CHUNK_SIZE = 1; // Processamento sequencial para economia máxima de RAM
+    const CHUNK_SIZE = 2; // Otimizado: 2 ativos por vez para equilibrar velocidade e RAM
     for (let i = 0; i < masterList.length; i += CHUNK_SIZE) {
       if (global.gc) global.gc(); // Limpeza agressiva no início de cada análise
       if (isStopRequested) {
@@ -144,6 +146,7 @@ export async function runStreamingScan(options = {}) {
           broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
         } catch (err) {
           analyzedCount++;
+          logger.error(`⚠️ [SCAN] Erro ao analisar ${assetObj.base}: ${err.message}`);
           broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
         }
       }));

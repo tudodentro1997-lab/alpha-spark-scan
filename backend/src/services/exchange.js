@@ -67,10 +67,12 @@ class ExchangeService {
   // Seletor de motor aprimorado
   getClient(exchangeName = "binance", marketType = 'spot') {
     const name = exchangeName.toLowerCase();
+    const type = (marketType === 'future' || marketType === 'futures') ? 'futures' : marketType;
+    
     if (name === "bybit") {
-      return marketType === 'futures' ? this.bybitFutures : this.bybitSpot;
+      return type === 'futures' ? this.bybitFutures : this.bybitSpot;
     }
-    return marketType === 'futures' ? this.binanceFutures : this.binanceSpot;
+    return type === 'futures' ? this.binanceFutures : this.binanceSpot;
   }
 
   /**
@@ -150,7 +152,8 @@ class ExchangeService {
     }
 
     // 5. Ajuste fino para Futuros (Padrão CCXT Unificado para Swaps)
-    if (marketType === 'futures' && !normalized.includes(':')) {
+    const isFutures = marketType === 'futures' || marketType === 'future';
+    if (isFutures && !normalized.includes(':')) {
       const parts = normalized.split('/');
       const base = parts[0];
       const quote = parts[1] || 'USDT';

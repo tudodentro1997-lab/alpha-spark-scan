@@ -39,7 +39,7 @@ class SchedulerService {
     this.timer = setTimeout(async () => {
       logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada...');
       try {
-        await runStreamingScan({ mode: 'safe', market: 'future' });
+        await runStreamingScan({ mode: 'safe', market: 'futures' });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       }

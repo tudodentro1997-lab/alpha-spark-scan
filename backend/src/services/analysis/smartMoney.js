@@ -269,6 +269,7 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   const direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
   let confidenceScore = 5.0; // Base por ter estrutura confirmada
   let reasonTokens = [];
+  let detailedConfluences = [];
 
   // 2. PREMIUM / DISCOUNT (Filtro de Localização)
   const lookback = klines.slice(-Math.min(klines.length, 100));
@@ -283,11 +284,11 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   if (direction === 'LONG') {
     if (positionInZone > fib) return { confidence: 'none', rawScore: 0, reason: 'Zona Premium (Caro para Long)' };
     confidenceScore += positionInZone < 0.38 ? 1.5 : 0.5;
-    reasonTokens.push('Discount Zone');
+    detailedConfluences.push('Preço em zona de DESCONTO (acumulação)');
   } else {
     if (positionInZone < (1 - fib)) return { confidence: 'none', rawScore: 0, reason: 'Zona Discount (Barato para Short)' };
     confidenceScore += positionInZone > 0.62 ? 1.5 : 0.5;
-    reasonTokens.push('Premium Zone');
+    detailedConfluences.push('Preço em zona PREMIUM (distribuição)');
   }
 
   // 3. ALINHAMENTO HTF (4H / 1D)
@@ -296,31 +297,31 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
     const trend1d = htfBias.stage1_1d?.trend;
     
     if (direction === 'LONG') {
-      if (trend4h === 'bullish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 4H'); }
-      if (trend1d === 'bullish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 1D'); }
-      if (trend4h === 'bearish') { confidenceScore -= 2.0; reasonTokens.push('HTF Contra (4H)'); }
+      if (trend4h === 'bullish') { confidenceScore += 1.0; detailedConfluences.push('Tendência de ALTA no 4H'); }
+      if (trend1d === 'bullish') { confidenceScore += 1.0; detailedConfluences.push('Tendência de ALTA no 1D'); }
+      if (trend4h === 'bearish') { confidenceScore -= 2.0; detailedConfluences.push('⚠️ Contra-tendência no 4H'); }
     } else {
-      if (trend4h === 'bearish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 4H'); }
-      if (trend1d === 'bearish') { confidenceScore += 1.0; reasonTokens.push('Alinhado 1D'); }
-      if (trend4h === 'bullish') { confidenceScore -= 2.0; reasonTokens.push('HTF Contra (4H)'); }
+      if (trend4h === 'bearish') { confidenceScore += 1.0; detailedConfluences.push('Tendência de BAIXA no 4H'); }
+      if (trend1d === 'bearish') { confidenceScore += 1.0; detailedConfluences.push('Tendência de BAIXA no 1D'); }
+      if (trend4h === 'bullish') { confidenceScore -= 2.0; detailedConfluences.push('⚠️ Contra-tendência no 4H'); }
     }
   }
 
   // 4. CONFLUÊNCIA INSTITUCIONAL (OB + FVG + LIQUIDEZ)
-  if (stage2.stopHuntDetected) { confidenceScore += 2.0; reasonTokens.push('Liquidity Sweep'); }
-  if (stage3.orderBlocks.length > 0) { confidenceScore += 1.0; reasonTokens.push('OB Zone'); }
-  if (stage3.fairValueGaps.length > 0) { confidenceScore += 0.5; reasonTokens.push('FVG'); }
+  if (stage2.stopHuntDetected) { confidenceScore += 2.0; detailedConfluences.push('Captura de Liquidez (Stop Hunt) detectada'); }
+  if (stage3.orderBlocks.length > 0) { confidenceScore += 1.0; detailedConfluences.push(`Interesse em Order Block (${stage3.orderBlocks[0].type})`); }
+  if (stage3.fairValueGaps.length > 0) { confidenceScore += 0.5; detailedConfluences.push('Presença de FVG (Imbalanço)'); }
 
   // 5. PADRÕES E FLUXO (Stage 4 & 5)
-  if (stage5.score > 0) { confidenceScore += 1.0; reasonTokens.push('Pattern Confirmed'); }
-  if (stage4.volumeStrength === 'STRONG') confidenceScore += 1.0;
+  if (stage5.score > 0) { confidenceScore += 1.0; detailedConfluences.push(`Padrão gráfico ${stage5.dominantPattern.name} confirmado`); }
+  if (stage4.volumeStrength === 'STRONG') { confidenceScore += 1.0; detailedConfluences.push('Volume Institucional Acima da Média'); }
   
-  if (stages.adx?.value > 25) confidenceScore += 0.5;
+  if (stages.adx?.value > 25) detailedConfluences.push('Tendência com Forte Momentum (ADX)');
 
   // 6. FUNDING RATE
   const fr = stage4.fundingRate;
-  if (direction === 'LONG' && fr > (CONFIG.fundingRate_high || 0.0003)) confidenceScore -= 1.5;
-  if (direction === 'SHORT' && fr < (CONFIG.fundingRate_low || -0.0003)) confidenceScore -= 1.5;
+  if (direction === 'LONG' && fr > (CONFIG.fundingRate_high || 0.0003)) { confidenceScore -= 1.5; detailedConfluences.push('Taxa de Funding muito alta (Risco de Long Squeeze)'); }
+  if (direction === 'SHORT' && fr < (CONFIG.fundingRate_low || -0.0003)) { confidenceScore -= 1.5; detailedConfluences.push('Taxa de Funding muito negativa (Risco de Short Squeeze)'); }
 
   // Converter para Confidence Level
   let confidence = 'low';
@@ -332,7 +333,8 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   return {
     confidence,
     rawScore: finalScore,
-    reason: reasonTokens.length > 0 ? reasonTokens.join(' + ') : 'Estrutura Base'
+    reason: detailedConfluences.length > 0 ? detailedConfluences.join(' + ') : 'Estrutura Base Confirmada',
+    detailedConfluences
   };
 }
 
@@ -353,7 +355,7 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
   const { stage1, stage3, stage4, stage5 } = stages;
   const lastPrice = klines[klines.length - 1].close;
   const pattern   = stage5?.dominantPattern || null;
-  const { confidence, rawScore: score, reason: confReason } = scoreObj;
+  const { confidence, rawScore: score, reason: confReason, detailedConfluences } = scoreObj;
 
   // 1. Determine direction based on Execution TF (1h)
   let direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
@@ -385,17 +387,17 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
 
   // ── NOVA LÓGICA DE ENTRADA: PULLBACK + CONFIRMAÇÃO (ANTI-FOMO) ──
   const pullbackLevel = (direction === 'LONG')
-    ? lastPrice - (atrLast * 0.5)
-    : lastPrice + (atrLast * 0.5);
+    ? lastPrice - (atrLast * 0.2) // Menor recuo para não perder o bonde se o momentum for forte
+    : lastPrice + (atrLast * 0.2);
 
   const isGreen = lastCandle.close > lastCandle.open;
   const confirm = (direction === 'LONG') ? isGreen : !isGreen;
 
   if (!confirm) {
-    return { signal: 'NO_TRADE', score, reason: 'Aguardando confirmação de momentum (cor do candle).', confidence: 'low' };
+    return { signal: 'NO_TRADE', score, reason: 'Aguardando confirmação de momentum no candle atual.', confidence: 'low' };
   }
 
-  let entry = pullbackLevel;
+  let entry = lastPrice; // Entrada a mercado após confirmação de momentum
 
   // ── NOVO STOP: BASEADO EM LIQUIDEZ REAL (SWEEP) ─────────
   let stopLoss;
@@ -440,7 +442,6 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
   }
 
   // ── Trade Contextualization (HTF Awareness) ──────────
-  // Compare 1H signal with 4H trend
   const htfTrend = stages.stage1_4h?.trend || 'ranging';
   let tradeContext = 'FOLLOW_TREND';
   
@@ -457,12 +458,11 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     takeProfit2,
     takeProfit3,
     riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
-    reason: reason || generateReason(signal, score, pattern, stage1),
+    reason: generateDetailedReason(signal, score, detailedConfluences, stage1),
     tpSource: 'hybrid_1h_4h',
     tradeContext,
     probability_pct: Math.min(95, 45 + score * 5),
     pattern: pattern ? { name: pattern.name, type: pattern.type } : null,
-    // Sugestão de Gestão Sniper (migrada do backtest vitorioso)
     management: {
       tp1_weight: 0.25,
       tp2_weight: 0.50,
@@ -473,10 +473,17 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
   };
 }
 
-function generateReason(signal, score, pattern, stage1) {
-  if (signal === 'NO_TRADE') return 'Aguardando confluência institucional (SMC + Volume + Padrão).';
-  let text = `Sinal ${signal} — estrutura ${stage1.trend}. `;
-  if (pattern?.confirmed) text += `Padrão ${pattern.name} confirmado. `;
-  if (score >= 8) text += 'Alta confluência SMC (OB + Liquidez + Volume).';
-  return text;
+function generateDetailedReason(signal, score, confluences, stage1) {
+  if (signal === 'NO_TRADE') return 'Aguardando confluência institucional de alta probabilidade.';
+  
+  let header = `🚀 ENTRADA ${signal}: `;
+  if (score >= 8) header = `🔥 ELITE ${signal} (${score}/10): `;
+  
+  const structureMsg = `Baseado em quebra de estrutura (BOS) e tendência ${stage1.trend.toUpperCase()}. `;
+  const confluencesMsg = confluences && confluences.length > 0 
+    ? `Confluências: ${confluences.slice(0, 3).join(', ')}.` 
+    : 'Confirmado por fluxo institucional SMC.';
+    
+  return `${header}${structureMsg}${confluencesMsg}`;
 }
+

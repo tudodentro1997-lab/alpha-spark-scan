@@ -272,6 +272,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreData:    { score: rawScore },
       tradeContext: aiResult.tradeContext,
     }),
+    reason: aiResult.reason || 'Confluência institucional detectada.',
   };
 
   return result;

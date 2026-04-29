@@ -247,7 +247,7 @@ class BinanceExecutor {
               await trade.save();
             } else {
               // Lógica de Breakeven Automático (Proteção de Lucro)
-              const ticker = await this.exchange.getClient('binance', 'futures').fetchTicker(trade.symbol);
+              const ticker = await this.exchange.fetchTicker(trade.symbol);
               if (!trade.breakevenApplied && trade.takeProfit && trade.stopLoss) {
                 const progress = trade.type === 'LONG' 
                   ? (ticker.last - trade.entryPrice) / (trade.takeProfit - trade.entryPrice)
@@ -260,13 +260,13 @@ class BinanceExecutor {
                   try {
                     const side = trade.side === 'buy' ? 'sell' : 'buy';
                     // Cancelar stops anteriores
-                    await this.exchange.getClient('binance', 'futures').cancelAllOrders(trade.symbol, { params: { stopPrice: trade.stopLoss } });
+                    await this.exchange.cancelAllOrders(trade.symbol, { params: { stopPrice: trade.stopLoss } });
                     
                     // Novo Stop no preço de entrada (ajustado para taxas)
                     const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
                     const precisionPrice = this.exchange.priceToPrecision(trade.symbol, bePrice);
                     
-                    await this.exchange.getClient('binance', 'futures').createOrder(trade.symbol, 'STOP_MARKET', side, null, null, {
+                    await this.exchange.createOrder(trade.symbol, 'STOP_MARKET', side, null, null, {
                       stopPrice: precisionPrice,
                       reduceOnly: true,
                       closePosition: true,

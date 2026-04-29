@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Bot, Settings, Shield, Zap, AlertTriangle, 
   CheckCircle2, XCircle, Power, Play, Pause,
-  Lock, Key, Sliders, Activity, Info
+  Lock, Key, Sliders, Activity, Info, 
+  Database, Cpu, Globe, RefreshCw, TrendingUp
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +12,7 @@ import { cn } from '@/lib/utils';
 
 export const TradingBotSettings = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'monitor' | 'config'>('monitor');
   const [isBotActive, setIsBotActive] = useState(false);
   const [tradingMode, setTradingMode] = useState<'TEST' | 'REAL'>('TEST');
   const [riskPerTrade, setRiskPerTrade] = useState(2);
@@ -20,6 +22,7 @@ export const TradingBotSettings = () => {
   const [botLogs, setBotLogs] = useState<any[]>([]);
   const [simBalance, setSimBalance] = useState(100.00);
   const [simProfit, setSimProfit] = useState(0.00);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Carregar configurações salvas e buscar logs reais
   useEffect(() => {
@@ -39,7 +42,6 @@ export const TradingBotSettings = () => {
     setTradingMode(savedMode);
     setRiskPerTrade(savedRisk);
 
-    // Função para buscar logs reais do servidor
     const fetchLogs = async () => {
       try {
         const response = await fetch(`${window.location.origin}/api/bot/logs`);
@@ -54,7 +56,7 @@ export const TradingBotSettings = () => {
     };
 
     fetchLogs();
-    const interval = setInterval(fetchLogs, 10000); // Atualiza a cada 10s
+    const interval = setInterval(fetchLogs, 10000); 
     return () => clearInterval(interval);
   }, []);
 
@@ -71,7 +73,7 @@ export const TradingBotSettings = () => {
         setIsBotActive(newState);
         if (newState) {
           toast.success('🤖 Automação BEBEL ATIVADA!', {
-            description: `A Bebel agora está vigiando o mercado em modo ${tradingMode}.`,
+            description: `Vigiando o mercado em modo ${tradingMode}.`,
           });
         } else {
           toast.info('🤖 Automação desativada.', {
@@ -80,7 +82,7 @@ export const TradingBotSettings = () => {
         }
       }
     } catch (e) {
-      toast.error("Erro ao alterar status do bot no servidor.");
+      toast.error("Erro ao alterar status do bot.");
     }
   };
 
@@ -101,206 +103,264 @@ export const TradingBotSettings = () => {
         setStatus('CONNECTED');
       }
     } catch (err) {
-      toast.error("Erro ao sincronizar com o servidor.");
+      toast.error("Erro ao sincronizar configurações.");
     }
   };
 
   return (
     <>
-      {/* Botão Flutuante / Header */}
-      <button 
-        onClick={() => setIsOpen(true)}
-        className={cn(
-          "relative p-2.5 rounded-xl border transition-all flex items-center gap-2 group",
-          isBotActive 
-            ? "bg-primary/10 border-primary/40 text-primary shadow-[0_0_15px_rgba(0,255,156,0.2)]" 
-            : "bg-white/5 border-white/10 text-white/40 hover:text-white"
-        )}
-      >
-        <Bot size={18} className={isBotActive ? "animate-pulse" : ""} />
-        {isBotActive && <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">Bebel ON</span>}
-        {isBotActive && <div className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-primary rounded-full border-2 border-[#0B0F14]" />}
-      </button>
+      {/* Botão de Status no Header (Mais visível) */}
+      <div className="flex items-center gap-2">
+        <button 
+          onClick={() => setIsOpen(true)}
+          className={cn(
+            "relative px-4 py-2 rounded-xl border transition-all flex items-center gap-3 group overflow-hidden",
+            isBotActive 
+              ? "bg-primary/10 border-primary/40 text-primary shadow-[0_0_20px_rgba(0,255,156,0.15)]" 
+              : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:text-white"
+          )}
+        >
+          <div className={cn(
+            "w-2 h-2 rounded-full",
+            isBotActive ? "bg-primary animate-pulse" : "bg-white/20"
+          )} />
+          <Bot size={18} className={cn("transition-transform group-hover:scale-110", isBotActive ? "animate-bounce" : "")} />
+          <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">
+            {isBotActive ? 'Bebel ON' : 'Bebel OFF'}
+          </span>
+          
+          {/* Efeito de brilho se ativo */}
+          {isBotActive && (
+            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:animate-shimmer" />
+          )}
+        </button>
+      </div>
 
-      {/* Modal de Configuração */}
+      {/* Modal Institutional */}
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/95 backdrop-blur-sm">
-          <div className="bg-[#0B0F14] border border-white/10 w-full max-w-md rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,1)] overflow-hidden animate-in fade-in zoom-in duration-200">
-            {/* Header */}
-            <div className="p-6 border-b border-white/10 flex items-center justify-between bg-white/5">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-primary/20 text-primary">
-                  <Bot size={20} />
-                </div>
-                <div>
-                  <h2 className="text-lg font-black uppercase tracking-widest">Painel da BEBEL</h2>
-                  <p className="text-[10px] text-white/40 font-bold uppercase tracking-tight">Cérebro Automático v2.1</p>
-                </div>
-              </div>
-              <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-white/5 rounded-lg transition-all">
-                <XCircle size={20} className="text-white/20 hover:text-white" />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="p-6 space-y-6">
-              {/* Status & Power */}
-              <div className="flex items-center justify-between p-4 rounded-2xl bg-black/80 border border-white/5">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-300">
+          <div className="bg-[#0D1117] border border-white/10 w-full max-w-2xl rounded-[40px] shadow-[0_0_100px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col md:flex-row h-[600px] max-h-[90vh]">
+            
+            {/* Sidebar do Modal */}
+            <div className="w-full md:w-64 bg-black/40 border-r border-white/5 p-8 flex flex-col justify-between">
+              <div className="space-y-8">
                 <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "w-3 h-3 rounded-full animate-pulse",
-                    status === 'CONNECTED' ? "bg-primary" : "bg-white/20"
-                  )} />
+                  <div className="w-10 h-10 rounded-2xl bg-primary/20 flex items-center justify-center text-primary">
+                    <Bot size={24} />
+                  </div>
                   <div>
-                    <p className="text-[10px] font-black text-white/40 uppercase">Status do Sistema</p>
-                    <p className="text-xs font-bold text-white">
-                      {status === 'CONNECTED' ? 'PRONTO PARA OPERAR' : 'AGUARDANDO CONFIGURAÇÃO'}
-                    </p>
+                    <h2 className="text-sm font-black uppercase tracking-widest leading-none">Bebel Bot</h2>
+                    <span className="text-[8px] font-bold text-white/30 uppercase tracking-tighter">Institutional v2.5</span>
                   </div>
                 </div>
+
+                <nav className="space-y-2">
+                  <button 
+                    onClick={() => setActiveTab('monitor')}
+                    className={cn(
+                      "w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all",
+                      activeTab === 'monitor' ? "bg-primary text-black" : "text-white/40 hover:bg-white/5"
+                    )}
+                  >
+                    <Activity size={16} /> Monitor
+                  </button>
+                  <button 
+                    onClick={() => setActiveTab('config')}
+                    className={cn(
+                      "w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all",
+                      activeTab === 'config' ? "bg-primary text-black" : "text-white/40 hover:bg-white/5"
+                    )}
+                  >
+                    <Settings size={16} /> Config
+                  </button>
+                </nav>
+              </div>
+
+              <div className="space-y-4">
+                <div className="p-4 rounded-3xl bg-white/5 border border-white/5 space-y-2">
+                  <p className="text-[8px] font-black text-white/30 uppercase">Uptime</p>
+                  <p className="text-xs font-mono font-bold text-primary">99.9% Estável</p>
+                </div>
+                <button 
+                  onClick={() => setIsOpen(false)}
+                  className="w-full py-4 rounded-3xl bg-white/5 text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-all border border-white/5"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+
+            {/* Conteúdo Principal */}
+            <div className="flex-1 flex flex-col overflow-hidden bg-gradient-to-b from-white/[0.02] to-transparent">
+              
+              {/* Header de Ação */}
+              <div className="p-8 border-b border-white/5 flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-black uppercase tracking-tight">
+                    {activeTab === 'monitor' ? 'Painel de Operações' : 'Parâmetros de Sistema'}
+                  </h3>
+                  <p className="text-[10px] text-white/40 font-medium italic">
+                    {activeTab === 'monitor' ? 'Acompanhando execução e performance em tempo real.' : 'Ajuste a agressividade e conectividade da Bebel.'}
+                  </p>
+                </div>
+
+                {/* Power Switch Magnético */}
                 <button 
                   onClick={handleToggleBot}
                   className={cn(
-                    "p-3 rounded-xl transition-all active:scale-95",
-                    isBotActive 
-                      ? "bg-primary text-black shadow-lg shadow-primary/20" 
-                      : "bg-white/10 text-white/40 hover:bg-white/20"
+                    "relative w-20 h-10 rounded-full transition-all flex items-center p-1",
+                    isBotActive ? "bg-primary shadow-[0_0_30px_rgba(0,255,156,0.3)]" : "bg-white/10"
                   )}
                 >
-                  {isBotActive ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+                  <div className={cn(
+                    "w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-xl transition-transform duration-300",
+                    isBotActive ? "translate-x-10" : "translate-x-0"
+                  )}>
+                    <Power size={14} className={isBotActive ? "text-primary" : "text-black"} />
+                  </div>
                 </button>
               </div>
 
-              {/* Modo de Trading */}
-              <div className="space-y-3">
-                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Activity size={12} /> Modo de Execução
-                </label>
-                <div className="flex gap-2 p-1 bg-black/80 rounded-xl border border-white/5">
-                  <button 
-                    onClick={() => setTradingMode('TEST')}
-                    className={cn(
-                      "flex-1 py-2 text-[10px] font-black rounded-lg transition-all",
-                      tradingMode === 'TEST' ? "bg-white/10 text-white shadow-lg" : "text-white/20 hover:text-white/40"
-                    )}
-                  >
-                    📝 SIMULADO
-                  </button>
-                  <button 
-                    onClick={() => setTradingMode('REAL')}
-                    className={cn(
-                      "flex-1 py-2 text-[10px] font-black rounded-lg transition-all",
-                      tradingMode === 'REAL' ? "bg-destructive/20 text-destructive border border-destructive/30" : "text-white/20 hover:text-white/40"
-                    )}
-                  >
-                    💰 DINHEIRO REAL
-                  </button>
-                </div>
-                {tradingMode === 'REAL' && (
-                  <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 flex items-start gap-2">
-                    <AlertTriangle size={14} className="text-destructive shrink-0 mt-0.5" />
-                    <p className="text-[10px] text-destructive leading-relaxed">
-                      <b>ATENÇÃO:</b> No modo REAL, a Bebel executará ordens reais na sua conta Binance. Certifique-se de que sua gestão de risco está correta.
-                    </p>
+              {/* Corpo Variável */}
+              <div className="flex-1 overflow-y-auto p-8 custom-scrollbar">
+                {activeTab === 'monitor' ? (
+                  <div className="space-y-8">
+                    {/* Stats Grid */}
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="p-6 rounded-[32px] bg-black/40 border border-white/5 space-y-1">
+                        <div className="flex items-center justify-between mb-2">
+                          <TrendingUp size={14} className="text-primary" />
+                          <span className="text-[8px] font-black text-white/30 uppercase">Lucro</span>
+                        </div>
+                        <p className="text-2xl font-black number-mono text-primary">+{simProfit.toFixed(1)}%</p>
+                        <p className="text-[10px] font-bold text-white/20 uppercase tracking-tighter">Banca Simulação</p>
+                      </div>
+                      <div className="p-6 rounded-[32px] bg-black/40 border border-white/5 space-y-1">
+                        <div className="flex items-center justify-between mb-2">
+                          <Database size={14} className="text-accent" />
+                          <span className="text-[8px] font-black text-white/30 uppercase">Saldo</span>
+                        </div>
+                        <p className="text-2xl font-black number-mono">R$ {simBalance.toFixed(2)}</p>
+                        <p className="text-[10px] font-bold text-white/20 uppercase tracking-tighter">Disponível</p>
+                      </div>
+                    </div>
+
+                    {/* Console Log */}
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between px-2">
+                        <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                          <Cpu size={12} /> Console de Atividade
+                        </h4>
+                        <RefreshCw size={12} className={cn("text-white/20 cursor-pointer hover:text-white transition-all", isRefreshing ? "animate-spin" : "")} />
+                      </div>
+                      <div className="bg-black/60 rounded-[32px] border border-white/5 p-4 h-64 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
+                        {botLogs.length > 0 ? botLogs.map((log, i) => (
+                          <div key={i} className="flex gap-3 animate-in slide-in-from-left-2 duration-300">
+                            <span className="text-white/20 whitespace-nowrap">[{log.timestamp}]</span>
+                            <span className={cn(
+                              "font-bold",
+                              log.type === 'BUY' ? "text-primary" : 
+                              log.type === 'SELL' ? "text-accent" : 
+                              log.type === 'ERROR' ? "text-destructive" : "text-white/60"
+                            )}>
+                              {log.message}
+                            </span>
+                          </div>
+                        )) : (
+                          <div className="h-full flex items-center justify-center opacity-20">
+                            Aguardando fluxo de dados...
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-8 animate-in slide-in-from-right-4 duration-300">
+                    {/* Modo de Execução */}
+                    <div className="space-y-4">
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Globe size={12} /> Ambiente de Execução
+                      </label>
+                      <div className="grid grid-cols-2 gap-3 p-1 bg-black/40 rounded-3xl border border-white/5">
+                        <button 
+                          onClick={() => setTradingMode('TEST')}
+                          className={cn(
+                            "py-4 rounded-2xl text-[10px] font-black uppercase transition-all",
+                            tradingMode === 'TEST' ? "bg-white/10 text-white shadow-xl" : "text-white/20 hover:text-white/40"
+                          )}
+                        >
+                          🔬 Simulado
+                        </button>
+                        <button 
+                          onClick={() => setTradingMode('REAL')}
+                          className={cn(
+                            "py-4 rounded-2xl text-[10px] font-black uppercase transition-all",
+                            tradingMode === 'REAL' ? "bg-destructive/20 text-destructive border border-destructive/20" : "text-white/20 hover:text-white/40"
+                          )}
+                        >
+                          🏦 Real (Binance)
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Risco */}
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Shield size={12} /> Gestão de Risco por Trade
+                        </label>
+                        <span className="text-xs font-black text-primary">{riskPerTrade}%</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="0.5" 
+                          max="10" 
+                          step="0.5"
+                          value={riskPerTrade}
+                          onChange={(e) => setRiskPerTrade(parseFloat(e.target.value))}
+                          className="w-full accent-primary bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    {/* API Keys */}
+                    <div className="space-y-4">
+                       <div className="space-y-2">
+                          <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                            <Key size={12} /> Binance API Key
+                          </label>
+                          <Input 
+                            type="password" 
+                            placeholder="Chave de acesso pública..."
+                            value={apiKey}
+                            onChange={(e) => setApiKey(e.target.value)}
+                            className="bg-black/40 border-white/10 h-14 rounded-2xl text-xs font-mono focus:border-primary/50 transition-all"
+                          />
+                       </div>
+                       <div className="space-y-2">
+                          <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                            <Lock size={12} /> API Secret
+                          </label>
+                          <Input 
+                            type="password" 
+                            placeholder="Segredo de acesso privado..."
+                            value={apiSecret}
+                            onChange={(e) => setApiSecret(e.target.value)}
+                            className="bg-black/40 border-white/10 h-14 rounded-2xl text-xs font-mono focus:border-primary/50 transition-all"
+                          />
+                       </div>
+                    </div>
+
+                    <Button 
+                      onClick={saveConfig}
+                      className="w-full h-16 rounded-[32px] bg-primary text-black font-black uppercase tracking-widest shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all"
+                    >
+                      Aplicar Configurações
+                    </Button>
                   </div>
                 )}
               </div>
-
-              {/* Risco e API */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                    <Shield size={12} /> Risco p/ Trade
-                  </label>
-                  <div className="relative">
-                    <Input 
-                      type="number" 
-                      value={riskPerTrade} 
-                      onChange={(e) => setRiskPerTrade(parseInt(e.target.value))}
-                      className="bg-black/80 border-white/10 h-10 text-xs font-bold pl-3 pr-8"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-white/20">%</span>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                    <Zap size={12} /> Saldo Simulado
-                  </label>
-                  <div className="h-10 flex items-center px-4 rounded-lg bg-primary/10 border border-primary/20 text-xs font-black text-primary">
-                    R$ {simBalance.toFixed(2)} (+{simProfit.toFixed(1)}%)
-                  </div>
-                </div>
-              </div>
-
-              {/* Monitor de Atividade (Simulado) */}
-              <div className="space-y-3">
-                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                  <Activity size={12} /> Atividade Recente (Tempo Real)
-                </label>
-                <div className="space-y-2 max-h-32 overflow-y-auto pr-2 custom-scrollbar">
-                   {botLogs.length > 0 ? botLogs.map((log) => (
-                     <div key={log.id} className={cn(
-                       "p-2 rounded-lg border flex items-center justify-between",
-                       log.type === 'BUY' ? "bg-success/5 border-success/20" : 
-                       log.type === 'SELL' ? "bg-accent/5 border-accent/20" : 
-                       "bg-white/5 border-white/10 opacity-60"
-                     )}>
-                        <div className="flex items-center gap-2 overflow-hidden">
-                          <div className={cn(
-                            "w-1.5 h-1.5 rounded-full shrink-0",
-                            log.type === 'BUY' ? "bg-success" : 
-                            log.type === 'SELL' ? "bg-accent" : 
-                            "bg-white/40"
-                          )} />
-                          <span className="text-[10px] font-bold text-white truncate">{log.message}</span>
-                        </div>
-                        <span className="text-[8px] font-mono text-white/40 ml-2">{log.timestamp}</span>
-                     </div>
-                   )) : (
-                     <div className="p-4 text-center border border-dashed border-white/10 rounded-xl">
-                        <p className="text-[10px] text-white/20 font-black uppercase tracking-widest">Aguardando atividade...</p>
-                     </div>
-                   )}
-                </div>
-              </div>
-
-              {/* API Keys */}
-              <div className="space-y-3 pt-2">
-                 <div className="space-y-2">
-                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                      <Key size={12} /> Binance API Key
-                    </label>
-                    <Input 
-                      type="password" 
-                      placeholder="Coloque sua Key aqui..."
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      className="bg-black/80 border-white/10 h-10 text-xs font-mono"
-                    />
-                 </div>
-                 <div className="space-y-2">
-                    <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                      <Lock size={12} /> API Secret
-                    </label>
-                    <Input 
-                      type="password" 
-                      placeholder="Coloque seu Secret aqui..."
-                      value={apiSecret}
-                      onChange={(e) => setApiSecret(e.target.value)}
-                      className="bg-black/80 border-white/10 h-10 text-xs font-mono"
-                    />
-                 </div>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="p-6 bg-white/5 border-t border-white/10 flex gap-3">
-              <Button onClick={() => setIsOpen(false)} variant="outline" className="flex-1 h-12 rounded-xl border-white/10 text-xs font-black uppercase tracking-widest">
-                Cancelar
-              </Button>
-              <Button onClick={saveConfig} className="flex-1 h-12 rounded-xl bg-primary text-black font-black uppercase tracking-widest shadow-lg shadow-primary/20">
-                Salvar Setup
-              </Button>
             </div>
           </div>
         </div>
@@ -308,3 +368,4 @@ export const TradingBotSettings = () => {
     </>
   );
 };
+

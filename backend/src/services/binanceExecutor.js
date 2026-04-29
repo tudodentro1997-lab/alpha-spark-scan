@@ -189,7 +189,7 @@ class BinanceExecutor {
           stopLoss: signal.tradeStrategy?.stopLoss,
           takeProfit: signal.tradeStrategy?.takeProfit,
           score: signal.confidenceScore,
-          reason: signal.detailedAnalysis?.reasoning?.summary || signal.reason || 'Sinal institucional SMC',
+          reason: signal.reason || 'Sinal institucional SMC',
           riskLevel: signal.riskLevel,
           mode: this.isTestMode ? 'TEST' : 'REAL',
           orderId: order.id,

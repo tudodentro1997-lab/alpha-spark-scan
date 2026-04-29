@@ -15,8 +15,12 @@ dotenv.config();
 class BinanceExecutor {
   constructor() {
     this.exchange = null;
-    this.isTestMode = process.env.TRADING_MODE !== 'REAL';
     this.init();
+  }
+
+  // Getter dinâmico para garantir que o modo mude instantaneamente via App
+  get isTestMode() {
+    return process.env.TRADING_MODE !== 'REAL';
   }
 
   init() {
@@ -25,7 +29,8 @@ class BinanceExecutor {
       const secret = process.env.BINANCE_API_SECRET;
 
       if (!apiKey || !secret) {
-        logger.warn('[EXECUTOR] API Keys ausentes. O robô funcionará apenas em modo SIMULAÇÃO.');
+        logger.warn('[BEBEL] API Keys ausentes ou incompletas. Operando em modo SIMULAÇÃO.');
+        this.exchange = null;
         return;
       }
 
@@ -34,14 +39,22 @@ class BinanceExecutor {
         secret: secret,
         enableRateLimit: true,
         options: {
-          defaultType: 'future' // HABILITADO: Futuros para Long e Short
+          defaultType: 'future'
         }
       });
 
-      logger.info(`[BEBEL] Conectado à Binance FUTURES. Modo: ${this.isTestMode ? 'TESTE' : 'REAL'}`);
+      logger.info(`[BEBEL] Conector inicializado. Modo: ${this.isTestMode ? 'TESTE' : 'REAL'}`);
     } catch (error) {
-      logger.error(`[EXECUTOR] Falha na inicialização: ${error.message}`);
+      logger.error(`[BEBEL] Falha crítica na inicialização: ${error.message}`);
     }
+  }
+
+  /**
+   * Força a reinicialização das chaves API (chamado após salvar novas chaves)
+   */
+  async reinit() {
+    logger.info('[BEBEL] Atualizando credenciais da exchange...');
+    this.init();
   }
 
   async executeTrade(signal) {

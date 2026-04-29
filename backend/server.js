@@ -28,22 +28,11 @@ const startServer = async () => {
       logger.info(`🌍 [ENV] Modo: ${process.env.NODE_ENV || 'development'}`);
     });
 
-    // 5. Iniciar Auto-Scanner Institucional (A cada 15 min)
-    const scanIntervalMs = 15 * 60 * 1000;
-    
-    setInterval(() => {
-      logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada (15 min)...');
-      // Forçamos 'future' porque o robô BinanceExecutor foi configurado para operar Futuros
-      runStreamingScan({ mode: 'safe', market: 'future' }).catch(err => {
-        logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
-      });
-    }, scanIntervalMs);
+    // 5. Iniciar Agendador Dinâmico (Substitui o setInterval fixo)
+    const { schedulerService } = await import('./src/services/schedulerService.js');
+    await schedulerService.init();
 
-    // Dispara a primeira varredura 15 segundos após ligar o servidor (para dar tempo de estabilizar)
-    setTimeout(() => {
-      logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura autônoma...');
-      runStreamingScan({ mode: 'safe', market: 'future' }).catch(e => logger.error(`[AUTO-SCAN] Erro inicial: ${e.message}`));
-    }, 15000);
+    // Handle Graceful Shutdown
 
     // Handle Graceful Shutdown
     process.on('SIGTERM', () => {

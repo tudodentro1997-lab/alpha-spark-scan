@@ -202,8 +202,33 @@ class BinanceExecutor {
       }
 
       return { success: true, orderId: order.id };
+    }
+  }
+
+  /**
+   * Obtém informações reais da conta (Saldo Futuros)
+   */
+  async getAccountInfo() {
+    if (!this.exchange || this.isTestMode) {
+      return { success: false, mode: 'simulation' };
+    }
+
+    try {
+      const balance = await this.exchange.fetchBalance({ type: 'future' });
+      const usdtBalance = balance.total.USDT || 0;
+      
+      // Também podemos buscar posições abertas para mostrar no painel futuramente
+      const positions = await this.exchange.fetchPositions();
+      const activePositions = positions.filter(p => parseFloat(p.contracts || p.size) !== 0);
+
+      return {
+        success: true,
+        balance: usdtBalance,
+        activePositionsCount: activePositions.length,
+        mode: 'real'
+      };
     } catch (error) {
-      logger.error(`[EXECUTOR] ERRO NA EXECUÇÃO: ${error.message}`);
+      logger.error(`[EXECUTOR] Erro ao buscar info da conta: ${error.message}`);
       return { success: false, error: error.message };
     }
   }

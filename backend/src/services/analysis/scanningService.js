@@ -98,6 +98,9 @@ export async function runStreamingScan(options = {}) {
           const screen = analysisService.stageOneQuickScan(assetObj, k1h_fast, { mode });
           
           analyzedCount++;
+          if (analyzedCount % 20 === 0) {
+             logger.info(`[SCAN] Progresso: ${analyzedCount}/${totalToScan} ativos processados...`);
+          }
           broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
 
           if (!screen.pass) return;
@@ -121,6 +124,7 @@ export async function runStreamingScan(options = {}) {
           totalScoreSum += analysis.confidenceScore / 10;
 
           if (analysis.confidenceScore >= 70 && analysis.rawSignal !== 'NO_TRADE') {
+            logger.info(`🎯 [SCAN] Oportunidade encontrada: ${analysis.symbol} (${analysis.signal}) Score: ${analysis.confidenceScore}`);
             // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
             analysis.fundamentals = null;
             signalsFoundCount++;
@@ -158,6 +162,8 @@ export async function runStreamingScan(options = {}) {
     const completionDetail = signalsFoundCount > 0 
       ? `Varredura finalizada. ${signalsFoundCount} oportunidades identificadas.` 
       : "Varredura concluída. Nenhuma oportunidade encontrada por enquanto.";
+    
+    logger.info(`✅ [SCAN] ${completionDetail}`);
       
     // 🤖 Registrar log oficial da Bebel para o painel de histórico
     try {

@@ -46,6 +46,9 @@ class BinanceExecutor {
         }
       });
 
+      // Carregar mercados é CRÍTICO para priceToPrecision funcionar
+      await this.exchange.loadMarkets();
+
       const isTestMode = await this.getIsTestMode();
       logger.info(`[BEBEL] Conector inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
     } catch (error) {
@@ -58,7 +61,7 @@ class BinanceExecutor {
    */
   async reinit() {
     logger.info('[BEBEL] Atualizando credenciais da exchange...');
-    this.init();
+    await this.init();
   }
 
   async executeTrade(signal) {
@@ -163,9 +166,11 @@ class BinanceExecutor {
         const stopPrice = this.exchange.priceToPrecision(symbol, rawStopPrice);
 
         try {
-          await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, amount, null, {
+          await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
             stopPrice: stopPrice,
-            reduceOnly: true
+            reduceOnly: true,
+            closePosition: true,
+            workingType: 'MARK_PRICE'
           });
           logger.info(`[BEBEL] 🛑 Stop Loss posicionado em ${stopPrice}`);
         } catch (e) {
@@ -173,7 +178,7 @@ class BinanceExecutor {
           // Fallback: Tenta uma segunda vez com preço mais "limpo" (menos casas decimais)
           try {
              const fallbackStop = parseFloat(stopPrice).toFixed(4);
-             await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, amount, null, { stopPrice: fallbackStop, reduceOnly: true });
+             await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, { stopPrice: fallbackStop, reduceOnly: true, closePosition: true });
              logger.info(`[BEBEL] 🛑 Stop Loss posicionado via Fallback em ${fallbackStop}`);
           } catch (e2) {
              logger.error(`[BEBEL] Falha total no Stop Loss para ${symbol}. Acompanhe manualmente.`);
@@ -186,9 +191,11 @@ class BinanceExecutor {
         const tpSide = side === 'buy' ? 'sell' : 'buy';
         const tpPrice = this.exchange.priceToPrecision(symbol, signal.tradeStrategy.takeProfit);
         try {
-          await this.exchange.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, amount, null, {
+          await this.exchange.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, null, null, {
             stopPrice: tpPrice,
-            reduceOnly: true
+            reduceOnly: true,
+            closePosition: true,
+            workingType: 'MARK_PRICE'
           });
           logger.info(`[BEBEL] 🎯 Take Profit posicionado em ${tpPrice}`);
         } catch (e) {
@@ -277,9 +284,11 @@ class BinanceExecutor {
                     const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
                     const precisionPrice = this.exchange.priceToPrecision(trade.symbol, bePrice);
                     
-                    await this.exchange.getClient('binance', 'futures').createOrder(trade.symbol, 'STOP_MARKET', side, trade.amount, null, {
+                    await this.exchange.getClient('binance', 'futures').createOrder(trade.symbol, 'STOP_MARKET', side, null, null, {
                       stopPrice: precisionPrice,
-                      reduceOnly: true
+                      reduceOnly: true,
+                      closePosition: true,
+                      workingType: 'MARK_PRICE'
                     });
                     
                     trade.breakevenApplied = true;

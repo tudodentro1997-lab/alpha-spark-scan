@@ -15,6 +15,7 @@ const tradeSchema = new mongoose.Schema({
   mode: { type: String, enum: ['REAL', 'TEST'], default: 'TEST' },
   orderId: { type: String },
   pnl: { type: Number, default: 0 },
+  breakevenApplied: { type: Boolean, default: false },
   timestamp: { type: Date, default: Date.now }
 });
 

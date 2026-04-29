@@ -202,9 +202,16 @@ export const getAnalyze = async (req, res) => {
     try {
       const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, resolvedTF);
       
-      // Enrich with backtest and sentiment
+      // Enrich with backtest, sentiment and fundamentals (FUNDAMENTALS ONLY FOR MANUAL ANALYSIS)
       analysis.backtestStats = getBacktestStats(finalSymbol);
       analysis.socialSentiment = await getSocialSentiment(finalSymbol);
+      
+      try {
+        analysis.fundamentals = await fundamentalService.analyze(finalSymbol);
+      } catch (fErr) {
+        logger.warn(`[ANALYSIS] Falha ao obter dados fundamentais para ${finalSymbol}: ${fErr.message}`);
+        analysis.fundamentals = null;
+      }
 
       // Guardar no cache por 1 minuto
       analysisCache.set(cacheKey, analysis);

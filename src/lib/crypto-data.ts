@@ -200,6 +200,7 @@ export interface CryptoAsset {
     break_even_at: string;
     description: string;
   };
+  aiAnalysis?: string;
 }
 
 /**

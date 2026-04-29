@@ -119,12 +119,14 @@ export async function runStreamingScan(options = {}) {
           totalScoreSum += analysis.confidenceScore / 10;
 
           if (analysis.confidenceScore >= 70 && analysis.rawSignal !== 'NO_TRADE') {
+            // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
+            analysis.fundamentals = null;
             signalsFoundCount++;
             lastScanResults.push(analysis);
-            if (lastScanResults.length > 50) lastScanResults.shift(); // Manter apenas as 50 mais recentes
+            if (lastScanResults.length > 20) lastScanResults.shift();
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
-            // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva em Sinais "TOP" (Score >= 85 + Fluxo Confirmado)
+            // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva
             const isTopFlow = analysis.institutionalFlow?.adx?.value > 25 || 
                              analysis.institutionalFlow?.long?.cvdBullish ||
                              analysis.institutionalFlow?.short?.cvdBearish;
@@ -134,15 +136,11 @@ export async function runStreamingScan(options = {}) {
               if (botStatus && botStatus.value === true) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');
                 binanceExecutor.executeTrade(analysis);
-                logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite detectado!`);
-              } else {
-                logger.info(`📡 [BEBEL] Sinal de elite detectado em ${analysis.symbol}, mas a execução está DESLIGADA no painel.`);
+                logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite!`);
               }
-            } else if (analysis.confidenceScore >= 80) {
-              logger.info(`📡 [BEBEL] Sinal de ${analysis.symbol} ignorado pelo filtro de seletividade (Score: ${analysis.confidenceScore}).`);
             }
           }
-
+        
           broadcastProgress(analyzedCount, totalToScan, signalsFoundCount, totalScoreSum);
         } catch (err) {
           analyzedCount++;

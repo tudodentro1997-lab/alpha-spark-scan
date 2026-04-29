@@ -6,7 +6,7 @@ import { macroService } from './macroService.js';
 import { generateDetailedReasoning } from './detailedReasoning.js';
 import { institutionalConfluence } from './institutionalConfluence.js';
 import { institutionalShortConfluence } from './institutionalShortConfluence.js';
-import { fundamentalService } from '../fundamentalService.js';
+import { geminiService } from './geminiService.js';
 import logger from '../../utils/logger.js';
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -254,10 +254,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       `6. TP3 (1D Extremo): ${aiResult.takeProfit3?.toFixed(2) || 'N/A'}`,
     ],
 
-    fundamentals: await fundamentalService.analyze(baseSymbol).catch(err => {
-      logger.warn(`[FUNDAMENTAL] ${baseSymbol}: ${err.message}`);
-      return null;
-    }),
+    fundamentals: null, // Preenchido condicionalmente pelo ScanningService para economizar RAM
 
     detailedAnalysis: generateDetailedReasoning({
       symbol: baseSymbol, price: currentPrice,
@@ -271,6 +268,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       },
       scoreData:    { score: rawScore },
       tradeContext: aiResult.tradeContext,
+    }),
+    aiAnalysis: await geminiService.generateAnalysis(baseSymbol, {
+      ticker: analysisData.ticker,
+      trend: stage1_4h.trend,
+      rsi: rsiMain,
+      orderBlocks: stage3.orderBlocks,
+      score: rawScore,
+      signal: aiResult.signal
     }),
     reason: aiResult.reason || 'Confluência institucional detectada.',
   };

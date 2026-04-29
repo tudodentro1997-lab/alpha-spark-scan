@@ -27,8 +27,9 @@ const FALLBACK_STAGE2 = (price, mult = 1.05) => ({
  * @param {string} exchange
  * @param {string} marketType
  * @param {string} targetTimeframe — '15m'|'1h'|'4h'|'1d'|'1w'|'multi'
+ * @param {object} options         — { skipAI: true }
  */
-export async function analyzeAsset(symbol, data, exchange = 'binance', marketType = 'spot', targetTimeframe = '1h') {
+export async function analyzeAsset(symbol, data, exchange = 'binance', marketType = 'spot', targetTimeframe = '1h', options = {}) {
   const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
   const isMulti = targetTimeframe === 'multi';
@@ -274,18 +275,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   };
 
   // Chamada assíncrona da IA protegida por try/catch
-  try {
-    result.aiAnalysis = await geminiService.generateAnalysis(baseSymbol, {
-      ticker: data.ticker,
-      trend: stage1_4h.trend,
-      rsi: rsiMain,
-      orderBlocks: stage3.orderBlocks,
-      score: rawScore,
-      signal: aiResult.signal
-    });
-  } catch (err) {
-    logger.warn(`[ANALYSIS] Falha ao gerar análise IA para ${baseSymbol}: ${err.message}`);
-    result.aiAnalysis = null;
+  if (!options.skipAI) {
+    try {
+      result.aiAnalysis = await geminiService.generateAnalysis(baseSymbol, {
+        ticker: data.ticker,
+        trend: stage1_4h.trend,
+        rsi: rsiMain,
+        orderBlocks: stage3.orderBlocks,
+        score: rawScore,
+        signal: aiResult.signal
+      });
+    } catch (err) {
+      logger.warn(`[ANALYSIS] Falha ao gerar análise IA para ${baseSymbol}: ${err.message}`);
+      result.aiAnalysis = null;
+    }
   }
 
   return result;

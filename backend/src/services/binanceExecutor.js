@@ -65,8 +65,8 @@ class BinanceExecutor {
     }
 
     try {
-      // CCXT espera o formato base/quote, ex: BTC/USDT.
-      const symbol = signal.symbol.includes('/') ? signal.symbol : `${signal.symbol}/USDT`;
+      // Normalização institucional do símbolo para Futuros
+      const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
       const signalType = signal.rawSignal || signal.signal; // Fallback para retrocompatibilidade
       
       if (signalType !== 'LONG' && signalType !== 'SHORT') {

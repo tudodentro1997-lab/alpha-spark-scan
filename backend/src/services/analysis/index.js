@@ -269,16 +269,24 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreData:    { score: rawScore },
       tradeContext: aiResult.tradeContext,
     }),
-    aiAnalysis: await geminiService.generateAnalysis(baseSymbol, {
+    aiAnalysis: null,
+    reason: aiResult.reason || 'Confluência institucional detectada.',
+  };
+
+  // Chamada assíncrona da IA protegida por try/catch
+  try {
+    result.aiAnalysis = await geminiService.generateAnalysis(baseSymbol, {
       ticker: analysisData.ticker,
       trend: stage1_4h.trend,
       rsi: rsiMain,
       orderBlocks: stage3.orderBlocks,
       score: rawScore,
       signal: aiResult.signal
-    }),
-    reason: aiResult.reason || 'Confluência institucional detectada.',
-  };
+    });
+  } catch (err) {
+    logger.warn(`[ANALYSIS] Falha ao gerar análise IA para ${baseSymbol}: ${err.message}`);
+    result.aiAnalysis = null;
+  }
 
   return result;
 }

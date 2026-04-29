@@ -121,22 +121,87 @@ class MacroService {
       const btcDominance = gData?.market_cap_percentage?.btc || 52.4;
       const totalMarketCap = gData?.total_market_cap?.usd || 2600000000000;
 
+      // ─── Yahoo Finance Processing (S&P500 & DXY) ────────────────
+      let sp500Change = 0;
+      if (spRes.status === 'fulfilled' && spRes.value.data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close) {
+        const closes = spRes.value.data.chart.result[0].indicators.quote[0].close.filter(c => c !== null);
+        if (closes.length >= 2) {
+          const last = closes[closes.length - 1];
+          const prev = closes[closes.length - 2];
+          sp500Change = parseFloat(((last - prev) / prev * 100).toFixed(2));
+        }
+      }
+
+      let dxyChange = 0;
+      if (dxyRes.status === 'fulfilled' && dxyRes.value.data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close) {
+        const closes = dxyRes.value.data.chart.result[0].indicators.quote[0].close.filter(c => c !== null);
+        if (closes.length >= 2) {
+          const last = closes[closes.length - 1];
+          const prev = closes[closes.length - 2];
+          dxyChange = parseFloat(((last - prev) / prev * 100).toFixed(2));
+        }
+      }
+
+      // ─── BTC Correlation Calculation (BTC vs ETH/SOL) ─────────
+      let btcCorrelation = 85; // Fallback
+      try {
+        const [btcK, ethK] = await Promise.all([
+           axios.get('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=24'),
+           axios.get('https://api.binance.com/api/v3/klines?symbol=ETHUSDT&interval=1h&limit=24')
+        ]);
+        
+        if (btcK.data?.length >= 20 && ethK.data?.length >= 20) {
+          const btcCloses = btcK.data.map(k => parseFloat(k[4]));
+          const ethCloses = ethK.data.map(k => parseFloat(k[4]));
+          btcCorrelation = Math.round(this.calculateCorrelation(btcCloses, ethCloses) * 100);
+        }
+      } catch (err) {
+        logger.warn(`[Macro] Erro ao calcular correlação: ${err.message}`);
+      }
+
       const data = {
         fearGreed,
         fngClassification,
         btcDominance: parseFloat(btcDominance.toFixed(2)),
         totalMarketCap,
+        sp500Change,
+        dxyChange,
+        btcCorrelation: Math.max(10, Math.min(99, btcCorrelation)),
+        recommendedAction: this.generateRecommendedAction(fearGreed, sp500Change),
         marketPhase: this.determineMarketPhase(fearGreed, btcDominance),
         timestamp: Date.now()
       };
 
       this.cache = { data, timestamp: Date.now() };
-      logger.info(`✅ [Macro] Atualizado com sucesso (F&G: ${fearGreed})`);
+      logger.info(`✅ [Macro] Atualizado: F&G=${fearGreed}, Dominância=${btcDominance}%, S&P500=${sp500Change}%, Correlação=${btcCorrelation}%`);
     } catch (e) {
       logger.error(`❌ [Macro] Erro na atualização background: ${e.message}`);
     } finally {
       this.isUpdating = false;
     }
+  }
+
+  calculateCorrelation(x, y) {
+    const n = x.length;
+    const sumX = x.reduce((a, b) => a + b, 0);
+    const sumY = y.reduce((a, b) => a + b, 0);
+    const sumXY = x.reduce((a, b, i) => a + (b * y[i]), 0);
+    const sumX2 = x.reduce((a, b) => a + (b * b), 0);
+    const sumY2 = y.reduce((a, b) => a + (b * b), 0);
+    
+    const numerator = (n * sumXY) - (sumX * sumY);
+    const denominator = Math.sqrt(((n * sumX2) - (sumX * sumX)) * ((n * sumY2) - (sumY * sumY)));
+    
+    if (denominator === 0) return 0.85;
+    return numerator / denominator;
+  }
+
+  generateRecommendedAction(fng, sp) {
+    if (fng < 25) return "Acúmulo Estratégico em suportes HTF. O pânico gera janelas de valor institucional.";
+    if (fng > 75) return "Realização Parcial de Lucros. Evite FOMO em zonas de euforia extrema.";
+    if (sp < -1) return "Proteção de Capital (Hedge). Mercado acionário em queda pressiona cripto.";
+    if (sp > 1) return "Continuidade de Tendência. Otimismo macro favorece ativos de risco.";
+    return "Aguardar confirmação de volume acima de resistências imediatas.";
   }
 
   determineMarketPhase(fng, btcDom) {

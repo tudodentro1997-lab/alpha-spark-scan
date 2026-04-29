@@ -29,20 +29,13 @@ const API_BASE = getApiBaseUrl();
 // ─── SVG Gauge ──────────────────────────────────────────────────────────────
 export function ScoreGauge({ score, signal }: { score: number; signal: string }) {
   const { t } = useI18n();
-  const R = 54;
-  const CX = 64;
-  const CY = 64;
-  const circumference = 2 * Math.PI * R;
-  const fill = Math.max(0, Math.min(100, score));
-  const offset = circumference - (fill / 100) * circumference;
-
-  const arcColor =
-    signal === "LONG"  ? "#00FF9C" :
-    signal === "SHORT" ? "#FF4D4F" :
-                         "#00FF9C"; 
-
-  const displayColor = score > 60 ? "#00FF9C" : score > 30 ? "#00FF9C" : "#FF4D4F";
-
+  const radius = 80;
+  const strokeWidth = 12;
+  const normalizedScore = Math.max(0, Math.min(100, score));
+  
+  // Converter 0-100 para -90 a 90 graus (meia-lua)
+  const rotation = (normalizedScore / 100) * 180 - 90;
+  
   const getSignalLabel = (sig: string) => {
     switch (sig) {
       case "LONG": return t("bull").toUpperCase();
@@ -52,54 +45,86 @@ export function ScoreGauge({ score, signal }: { score: number; signal: string })
   };
 
   return (
-    <div className="relative flex flex-col items-center justify-center">
-      <svg viewBox="0 0 128 128" className="w-52 h-52">
+    <div className="relative flex flex-col items-center justify-center pt-8">
+      <svg width="240" height="140" viewBox="0 0 200 120" className="overflow-visible">
         <defs>
-          <linearGradient id="scoreGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={displayColor} stopOpacity="1" />
-            <stop offset="100%" stopColor={displayColor} stopOpacity="0.6" />
+          <linearGradient id="gaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FF4D4F" />
+            <stop offset="50%" stopColor="#F1C40F" />
+            <stop offset="100%" stopColor="#00FF9C" />
           </linearGradient>
-          <filter id="neonScoreBlur">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" />
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="coloredBlur" />
+            <feMerge>
+              <feMergeNode in="coloredBlur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
           </filter>
         </defs>
 
-        {/* Track */}
-        <circle
-          cx={CX} cy={CY} r={R}
+        {/* Track (Fundo) */}
+        <path
+          d="M 20,100 A 80,80 0 0 1 180,100"
           fill="none"
-          stroke="rgba(255,255,255,0.03)"
-          strokeWidth={6}
-        />
-
-        {/* Progress Arc */}
-        <circle
-          cx={CX} cy={CY} r={R}
-          fill="none"
-          stroke="url(#scoreGradient)"
-          strokeWidth={8}
+          stroke="rgba(255,255,255,0.05)"
+          strokeWidth={strokeWidth}
           strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="transition-all duration-1000 ease-out"
-          style={{
-            transform: `rotate(-90deg)`,
-            transformOrigin: `${CX}px ${CY}px`,
-          }}
         />
 
-        <text x={CX} y={CY - 4} textAnchor="middle" dominantBaseline="middle"
-          fill="white" fontSize="36" fontWeight="900" className="font-heading">
-          {score}
-        </text>
-        <text x={CX} y={CY + 18} textAnchor="middle" dominantBaseline="middle"
-          fill="rgba(139, 156, 173, 0.4)" fontSize="10" fontWeight="700" letterSpacing="1">
-          / 100
-        </text>
+        {/* Colored Arc */}
+        <path
+          d="M 20,100 A 80,80 0 0 1 180,100"
+          fill="none"
+          stroke="url(#gaugeGradient)"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray="251.32" 
+          strokeDashoffset="0"
+          opacity="0.8"
+        />
+
+        {/* Ponteiro (Needle) */}
+        <g 
+          style={{ 
+            transform: `rotate(${rotation}deg)`, 
+            transformOrigin: '100px 100px',
+            transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)'
+          }}
+        >
+          {/* Sombra do ponteiro */}
+          <line 
+            x1="100" y1="100" x2="100" y2="30" 
+            stroke="black" strokeWidth="4" strokeLinecap="round" opacity="0.3" 
+            transform="translate(2, 2)"
+          />
+          {/* Ponteiro real */}
+          <line 
+            x1="100" y1="100" x2="100" y2="30" 
+            stroke="white" strokeWidth="3" strokeLinecap="round"
+            filter="url(#glow)"
+          />
+          <circle cx="100" cy="100" r="6" fill="white" filter="url(#glow)" />
+          <circle cx="100" cy="100" r="3" fill="#1A1F26" />
+        </g>
+
+        {/* Labels numéricos */}
+        <text x="15" y="115" fontSize="8" fill="#8B9CAD" fontWeight="black">0</text>
+        <text x="95" y="15" fontSize="8" fill="#8B9CAD" fontWeight="black" textAnchor="middle">50</text>
+        <text x="180" y="115" fontSize="8" fill="#8B9CAD" fontWeight="black">100</text>
       </svg>
-      {/* Label "NEUTRO" like in the image */}
-      <div className="absolute bottom-6 px-4 py-0.5 rounded-full bg-[#F1C40F]/10 border border-[#F1C40F]/30 text-[#F1C40F] text-[9px] font-black tracking-widest uppercase shadow-[0_0_15px_rgba(241,196,15,0.1)]">
-         {getSignalLabel(signal)}
+
+      {/* Info Centralizada abaixo do ponteiro */}
+      <div className="absolute top-[105px] flex flex-col items-center">
+         <span className="text-4xl font-black text-white tracking-tighter leading-none mb-1">
+           {score}
+         </span>
+         <div className={`px-3 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase border ${
+           normalizedScore > 70 ? 'bg-primary/10 border-primary/20 text-primary' :
+           normalizedScore < 30 ? 'bg-destructive/10 border-destructive/20 text-destructive' :
+           'bg-[#F1C40F]/10 border-[#F1C40F]/20 text-[#F1C40F]'
+         }`}>
+           {getSignalLabel(signal)}
+         </div>
       </div>
     </div>
   );
@@ -183,13 +208,16 @@ export const MarketScoreGaugeCard = ({ data, loading }: { data: MarketScoreData 
 // ─── Main Component: Composition Card ────────────────────────────────────────
 export const MarketScoreCompositionCard = ({ data }: { data: MarketScoreData | null }) => {
   const { t } = useI18n();
-  const breakdownWithEmojis = [
-    { name: t("fear_greed"), pts: data?.breakdown[0]?.pts || 11, max: 10, emoji: "😀" },
-    { name: t("btc_dominance"), pts: data?.breakdown[1]?.pts || 8, max: 10, emoji: "₿" },
-    { name: t("btc_correlation_desc"), pts: data?.breakdown[2]?.pts || 2, max: 10, emoji: "📈" },
-    { name: "Macro (S&P/DXY)", pts: 3, max: 10, emoji: "🌐" },
-    { name: "Suporte / Resistência", pts: 4, max: 10, emoji: "🔗" },
-  ];
+  const rawData = data?.rawData || {};
+  const breakdown = data?.breakdown || [];
+  
+  const getEmoji = (name: string) => {
+    if (name.includes("Fear")) return "😀";
+    if (name.includes("Dominance")) return "₿";
+    if (name.includes("Tendência")) return "📈";
+    if (name.includes("Macro")) return "🌐";
+    return "🔗";
+  };
 
   return (
     <div className="glass-premium p-6 flex flex-col h-full min-h-[440px]">
@@ -198,18 +226,23 @@ export const MarketScoreCompositionCard = ({ data }: { data: MarketScoreData | n
       </h3>
       
       <div className="space-y-4 flex-1">
-        {breakdownWithEmojis.map((item: any) => (
-          <BreakdownRow key={item.name} item={item} />
-        ))}
+        {breakdown.length > 0 ? breakdown.map((item: any) => (
+          <BreakdownRow key={item.name} item={{ ...item, emoji: getEmoji(item.name) }} />
+        )) : (
+          <div className="flex flex-col items-center justify-center h-40 opacity-20">
+            <RefreshCw className="animate-spin mb-2" />
+            <span className="text-[10px] uppercase font-black">Carregando métricas...</span>
+          </div>
+        )}
       </div>
 
       <div className="mt-6 space-y-3">
         {[
-          { k: `BTC ${t("price_label")}`,    v: data?.rawData?.price ? `$ ${Number(data.rawData.price).toLocaleString()}` : "$ 76,861.32" },
-          { k: t("funding_rate").toUpperCase(),      v: "0.0100%" },
-          { k: "RSI (1H)",     v: "58.34" },
-          { k: t("long_short").toUpperCase(),    v: t("unavailable") },
-          { k: "OI %",         v: t("unavailable") },
+          { k: `BTC ${t("price_label")}`,    v: rawData.price ? `$ ${Number(rawData.price).toLocaleString()}` : "$ --" },
+          { k: t("funding_rate").toUpperCase(),      v: rawData.fundingRate ? `${(rawData.fundingRate * 100).toFixed(4)}%` : "0.0100%" },
+          { k: "SP500 (24h)",  v: rawData.sp500 ? `${rawData.sp500 > 0 ? '+' : ''}${rawData.sp500}%` : "--" },
+          { k: t("long_short").toUpperCase(),    v: rawData.longShortRatio ? rawData.longShortRatio.toFixed(2) : t("unavailable") },
+          { k: "OI",           v: rawData.openInterest ? `$ ${(rawData.openInterest / 1e9).toFixed(1)}B` : t("unavailable") },
         ].map(({ k, v }) => (
           <div key={k} className="flex justify-between items-center">
             <span className="text-[9px] font-black text-[#8B9CAD] tracking-widest uppercase">{k}</span>

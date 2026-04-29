@@ -15,18 +15,27 @@ import { useWebSocket } from "@/hooks/useWebSocket";
 
 export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, onAnalyze, ...props }, ref) => {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const [data, setData] = useState<MarketOverview | null>(null);
+    const [scoreData, setScoreData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [lastUpdate, setLastUpdate] = useState<string>("--:--:--");
     const [showAnalysis, setShowAnalysis] = useState(false);
 
     const loadData = async () => {
       try {
-        const res = await fetchMarketOverview();
-        setData(res);
+        const [overviewRes, scoreRes] = await Promise.all([
+          fetchMarketOverview(),
+          fetch(`${getApiBaseUrl()}/market/score`).then(r => r.json())
+        ]);
+        
+        setData(overviewRes);
+        if (scoreRes.success) setScoreData(scoreRes.data);
+        
         setLastUpdate(new Date().toLocaleTimeString('pt-BR'));
-      } catch (err) {} finally {
+      } catch (err) {
+        console.error("Erro ao carregar dados macro:", err);
+      } finally {
         setLoading(false);
       }
     };
@@ -93,9 +102,12 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
 
           {/* MACRO STATS GRID */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <MarketScoreGaugeCard data={null} loading={loading} />
-            <MarketScoreCompositionCard data={null} />
-            <MacroTrendCard trend="bullish" description="" />
+            <MarketScoreGaugeCard data={scoreData} loading={loading} />
+            <MarketScoreCompositionCard data={scoreData} />
+            <MacroTrendCard 
+              trend={data?.trend || 'neutral'} 
+              description={scoreData?.insight || t("macro_market_desc")} 
+            />
           </div>
 
           {/* SUMMARY & ACTION */}
@@ -109,7 +121,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
                 <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-widest">{t("next_recommended_action")}</p>
               </div>
               <p className="text-[13px] text-white/90 font-bold leading-relaxed mb-6">
-                {t("resistance_analysis_desc", { price: "$78,200" }).split('.')[0]}.
+                {data?.recommendedAction || t("resistance_analysis_desc", { price: "$78,200" }).split('.')[0]}.
               </p>
               <button
                 onClick={() => setShowAnalysis(true)}
@@ -146,12 +158,16 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
                 </div>
                 <div className="flex items-center justify-between relative z-10 pt-4">
                   <div className="space-y-2">
-                    <p className="text-6xl font-black text-white tracking-tightest">85%</p>
-                    <p className="text-[12px] text-[#00FF9C] font-black tracking-widest uppercase">{t("high_positive_correlation")}</p>
+                    <p className="text-6xl font-black text-white tracking-tightest">{data?.btcCorrelation || 85}%</p>
+                    <p className="text-[12px] text-[#00FF9C] font-black tracking-widest uppercase">
+                      {(data?.btcCorrelation || 85) > 70 ? t("high_positive_correlation") : t("neutral_correlation")}
+                    </p>
                   </div>
                   <div className="w-32 h-32 rounded-full border-[10px] border-white/5 flex items-center justify-center relative shadow-[0_0_30px_rgba(0,209,255,0.05)]">
                     <div className="absolute inset-0 rounded-full border-t-[10px] border-[#00D1FF] shadow-[0_0_25px_rgba(0,209,255,0.3)] animate-spin-slow" />
-                    <span className="text-[14px] font-black text-[#00D1FF] tracking-tighter">{t("high")}</span>
+                    <span className="text-[14px] font-black text-[#00D1FF] tracking-tighter">
+                      {(data?.btcCorrelation || 85) > 70 ? t("high") : t("medium")}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -213,7 +229,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
                     <span className="text-[10px] font-black text-[#F1C40F] uppercase tracking-widest">{t("critical_zone_identified")}</span>
                   </div>
                   <p className="text-xs text-white/80 leading-relaxed">
-                    {t("resistance_analysis_desc", { price: "$78,200" })}
+                    {t("resistance_analysis_desc", { price: data?.btcPrice ? `$ ${data.btcPrice.toLocaleString()}` : "$ 78,200" })}
                   </p>
                 </div>
 

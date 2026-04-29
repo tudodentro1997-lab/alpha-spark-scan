@@ -364,7 +364,9 @@ export const getOverview = async (req, res) => {
       oiIncreasing: true,
       derivativesFallback: false,
       topGainers: movers.filter(m => m.change > 0).slice(0, 30),
-      topLosers: movers.filter(m => m.change < 0).slice(0, 30)
+      topLosers: movers.filter(m => m.change < 0).slice(0, 30),
+      btcCorrelation: macro.btcCorrelation || 85,
+      recommendedAction: macro.recommendedAction || "Aguardar confirmação de volume."
     };
 
     sendSuccess(res, data);

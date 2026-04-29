@@ -215,6 +215,9 @@ class BinanceExecutor {
       }
 
       return { success: true, orderId: order.id };
+    } catch (error) {
+      logger.error(`[EXECUTOR] ERRO NA EXECUÇÃO: ${error.message}`);
+      return { success: false, error: error.message };
     }
   }
 

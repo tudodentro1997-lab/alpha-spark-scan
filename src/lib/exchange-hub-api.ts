@@ -76,6 +76,8 @@ export interface MarketOverview {
   derivativesFallback: boolean;
   topGainers: Array<{ symbol: string; change: number }>;
   topLosers: Array<{ symbol: string; change: number }>;
+  btcCorrelation?: number;
+  recommendedAction?: string;
 }
 
 /**

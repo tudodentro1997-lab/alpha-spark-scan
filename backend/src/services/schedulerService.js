@@ -28,6 +28,15 @@ class SchedulerService {
 
   start() {
     this.scheduleNext();
+    // Inicia a primeira varredura após 10 segundos do boot para não travar a inicialização
+    setTimeout(async () => {
+      logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura autônoma...');
+      try {
+        await runStreamingScan({ mode: 'safe', market: 'futures' });
+      } catch (err) {
+        logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
+      }
+    }, 10000);
   }
 
   scheduleNext() {

@@ -11,10 +11,9 @@ import NotFound from "./pages/NotFound.tsx";
 
 const queryClient = new QueryClient();
 
-// Componente para proteger rotas com loading global (BYPASSED FOR TESTING)
+// Componente para proteger rotas com loading global
 const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
-  const isAuthenticated = true; // Bypassed for testing
-  const isLoading = false;      // Bypassed for testing
+  const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
     return (

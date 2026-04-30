@@ -67,8 +67,8 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
 
     return (
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-w-4xl h-[85vh] bg-[#020617] border-slate-800 text-slate-100 shadow-[0_0_50px_rgba(0,255,156,0.15)] p-0 overflow-hidden sm:rounded-3xl border-opacity-50">
-          <div ref={ref} className="relative w-full h-full flex flex-col">
+        <DialogContent className="max-w-4xl h-[85vh] max-h-[85vh] flex flex-col bg-[#020617] border-slate-800 text-slate-100 shadow-[0_0_50px_rgba(0,255,156,0.15)] p-0 overflow-hidden sm:rounded-3xl border-opacity-50">
+          <div ref={ref} className="relative w-full flex-1 flex flex-col min-h-0">
             
             {/* Geometric Grid Background */}
             <div className="absolute inset-0 pointer-events-none opacity-[0.03]">
@@ -80,7 +80,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary to-transparent animate-scan-down opacity-50 z-20" />
 
             {/* Content Container */}
-            <div className="p-6 space-y-4 relative z-10 flex-1 flex flex-col min-h-0">
+            <div className="p-6 gap-4 relative z-10 flex-1 flex flex-col min-h-0 overflow-hidden">
               
               {/* Header */}
               <div className="flex flex-col space-y-1">
@@ -177,7 +177,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
               {/* Main Panels Grid */}
               <div className="grid grid-cols-5 gap-4 flex-1 min-h-0">
                 {/* Terminal Panel */}
-                <div className="col-span-3 flex flex-col rounded-2xl border border-slate-800 bg-black/80 overflow-hidden shadow-2xl min-h-0">
+                <div className="col-span-3 flex flex-col rounded-2xl border border-slate-800 bg-black/80 overflow-hidden shadow-2xl min-h-0 h-full">
                   <div className="bg-slate-900/80 px-4 py-2 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Terminal size={12} className="text-primary" />

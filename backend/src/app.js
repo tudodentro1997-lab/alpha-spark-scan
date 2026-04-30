@@ -16,7 +16,18 @@ const __dirname = path.dirname(__filename);
 const app = express();
 
 // --- SECURITY & MIDDLEWARES ---
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      "default-src": ["'self'"],
+      "script-src": ["'self'", "'unsafe-inline'", "https://apis.google.com", "https://www.gstatic.com"],
+      "connect-src": ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://alpha-spark-scan-1.onrender.com", "https://*.firebaseio.com"],
+      "frame-src": ["'self'", "https://alpha-spark-scan-1.firebaseapp.com", "https://*.firebaseapp.com"],
+      "img-src": ["'self'", "data:", "https://*.googleusercontent.com", "https://*.gstatic.com"],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+}));
 app.use(cors({ origin: '*' })); // Mobile APK compatibility
 app.use(compression());
 app.use(express.json({ limit: '10kb' }));

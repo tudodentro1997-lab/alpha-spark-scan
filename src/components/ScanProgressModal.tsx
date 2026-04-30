@@ -80,19 +80,19 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-primary to-transparent animate-scan-down opacity-50 z-20" />
 
             {/* Content Container */}
-            <div className="p-8 space-y-8 relative z-10 flex-1 flex flex-col">
+            <div className="p-6 space-y-4 relative z-10 flex-1 flex flex-col min-h-0">
               
               {/* Header */}
-              <div className="flex flex-col space-y-2">
+              <div className="flex flex-col space-y-1">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="relative">
-                      <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20">
+                      <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
                         <Radar className="w-5 h-5 text-primary animate-spin-slow" />
                       </div>
                       <div className="absolute -top-1 -right-1 w-3 h-3 bg-primary rounded-full animate-ping opacity-20" />
                     </div>
-                    <DialogTitle className="text-2xl font-black tracking-tight text-white uppercase font-heading">
+                    <DialogTitle className="text-xl font-black tracking-tight text-white uppercase font-heading">
                       Análise Institucional <span className="text-primary italic">Alpha</span>
                     </DialogTitle>
                   </div>
@@ -101,35 +101,35 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em]">Live</span>
                   </div>
                 </div>
-                <p className="text-slate-400 text-xs font-medium pl-1">
+                <p className="text-slate-400 text-[10px] font-medium pl-1">
                   O motor está varrendo a liquidez global em busca de janelas de oportunidade.
                 </p>
               </div>
 
               {/* Stats Cards */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="group bg-slate-900/40 hover:bg-slate-900/60 p-4 border border-slate-800/60 rounded-2xl transition-all duration-300">
-                  <p className="text-[10px] uppercase font-black text-slate-500 tracking-widest mb-2 flex items-center gap-2">
-                    <Search size={12} /> Analisados
+              <div className="grid grid-cols-3 gap-3">
+                <div className="group bg-slate-900/40 hover:bg-slate-900/60 p-3 border border-slate-800/60 rounded-2xl transition-all duration-300">
+                  <p className="text-[9px] uppercase font-black text-slate-500 tracking-widest mb-1 flex items-center gap-2">
+                    <Search size={10} /> Analisados
                   </p>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-2xl font-mono font-black text-white">{stats.analyzed}</span>
-                    <span className="text-slate-600 font-mono text-xs">/ {stats.total || "..."}</span>
+                    <span className="text-xl font-mono font-black text-white">{stats.analyzed}</span>
+                    <span className="text-slate-600 font-mono text-[10px]">/ {stats.total || "..."}</span>
                   </div>
                 </div>
 
-                <div className={`group p-4 border rounded-2xl transition-all duration-500 ${foundCount > 0 ? 'bg-primary/5 border-primary/30 shadow-[0_0_20px_rgba(0,255,156,0.05)]' : 'bg-slate-900/40 border-slate-800/60'}`}>
-                  <p className="text-[10px] uppercase font-black text-slate-500 tracking-widest mb-2 flex items-center gap-2">
-                    <TrendingUp size={12} className={foundCount > 0 ? 'text-primary' : ''} /> Sinais Encontrados
+                <div className={`group p-3 border rounded-2xl transition-all duration-500 ${foundCount > 0 ? 'bg-primary/5 border-primary/30 shadow-[0_0_20px_rgba(0,255,156,0.05)]' : 'bg-slate-900/40 border-slate-800/60'}`}>
+                  <p className="text-[9px] uppercase font-black text-slate-500 tracking-widest mb-1 flex items-center gap-2">
+                    <TrendingUp size={10} className={foundCount > 0 ? 'text-primary' : ''} /> Sinais
                   </p>
-                  <span className={`text-2xl font-mono font-black transition-colors ${foundCount > 0 ? 'text-primary text-glow' : 'text-white'}`}>
+                  <span className={`text-xl font-mono font-black transition-colors ${foundCount > 0 ? 'text-primary text-glow' : 'text-white'}`}>
                     {foundCount}
                   </span>
                 </div>
 
-                <div className="group bg-slate-900/40 hover:bg-slate-900/60 p-4 border border-slate-800/60 rounded-2xl transition-all duration-300 relative overflow-hidden">
-                  <p className="text-[10px] uppercase font-black text-slate-500 tracking-widest mb-2 flex items-center gap-2">
-                    <Zap size={12} /> Qualidade Alpha
+                <div className="group bg-slate-900/40 hover:bg-slate-900/60 p-3 border border-slate-800/60 rounded-2xl transition-all duration-300 relative overflow-hidden">
+                  <p className="text-[9px] uppercase font-black text-slate-500 tracking-widest mb-1 flex items-center gap-2">
+                    <Zap size={10} /> Qualidade
                   </p>
                   {(() => {
                     const qual = parseFloat(String(stats.avgQuality || 0));
@@ -141,10 +141,10 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     
                     return (
                       <div className="flex items-center justify-between">
-                        <span className={`text-2xl font-mono font-black ${color} text-glow`}>
+                        <span className={`text-xl font-mono font-black ${color} text-glow`}>
                           {qual.toFixed(1)}%
                         </span>
-                        <span className={`text-[8px] font-black px-2 py-0.5 rounded-sm border ${color.replace('text-', 'border-').replace('text-', 'bg-')}/20`}>
+                        <span className={`text-[7px] font-black px-1.5 py-0.5 rounded-sm border ${color.replace('text-', 'border-').replace('text-', 'bg-')}/20`}>
                           {label}
                         </span>
                       </div>
@@ -154,89 +154,70 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
               </div>
 
               {/* Progress Section */}
-              <div className="space-y-3">
+              <div className="space-y-2">
                 <div className="flex justify-between items-end">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                      <Cpu size={12} className="text-primary animate-pulse" />
-                      {currentSymbol ? `Analisando: ${currentSymbol}` : 'Sincronizando Engine...'}
-                    </div>
-                    <div className="text-[9px] text-slate-600 font-mono">
-                      Velocidade: {(stats.analyzed / (progress || 1) * 10).toFixed(1)} ativos/seg
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                      <Cpu size={10} className="text-primary animate-pulse" />
+                      {currentSymbol ? `Analisando: ${currentSymbol}` : 'Engine Ativa'}
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="text-xl font-mono font-black text-primary text-glow">{progress}%</span>
+                    <span className="text-lg font-mono font-black text-primary text-glow">{progress}%</span>
                   </div>
                 </div>
-                <div className="relative h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                <div className="relative h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
                   <div 
                     className="absolute top-0 left-0 h-full bg-gradient-to-r from-primary/50 via-primary to-accent transition-all duration-500 shadow-[0_0_15px_rgba(0,255,156,0.5)]" 
                     style={{ width: `${progress}%` }} 
                   />
-                  <div className="absolute inset-0 bg-[linear-gradient(45deg,rgba(255,255,255,0.1)_25%,transparent_25%,transparent_50%,rgba(255,255,255,0.1)_50%,rgba(255,255,255,0.1)_75%,transparent_75%,transparent)] bg-[size:20px_20px] animate-[scan-line_2s_linear_infinite]" />
                 </div>
               </div>
 
               {/* Main Panels Grid */}
-              <div className="grid grid-cols-5 gap-6 flex-1 min-h-0">
+              <div className="grid grid-cols-5 gap-4 flex-1 min-h-0">
                 {/* Terminal Panel */}
-                <div className="col-span-3 flex flex-col rounded-2xl border border-slate-800 bg-black/80 overflow-hidden shadow-2xl">
-                  <div className="bg-slate-900/80 px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                <div className="col-span-3 flex flex-col rounded-2xl border border-slate-800 bg-black/80 overflow-hidden shadow-2xl min-h-0">
+                  <div className="bg-slate-900/80 px-4 py-2 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Terminal size={14} className="text-primary" />
-                      <span className="text-[11px] text-white font-black uppercase tracking-widest">Alpha Engine Terminal</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <div className="w-2 h-2 rounded-full bg-slate-800" />
-                      <div className="w-2 h-2 rounded-full bg-slate-800" />
+                      <Terminal size={12} className="text-primary" />
+                      <span className="text-[10px] text-white font-black uppercase tracking-widest">Alpha Terminal</span>
                     </div>
                   </div>
-                  <ScrollArea className="flex-1 p-4 font-mono text-[11px]" ref={scrollRef}>
-                    <div className="space-y-2">
+                  <ScrollArea className="flex-1 p-3 font-mono text-[10px] overflow-hidden" ref={scrollRef}>
+                    <div className="space-y-1.5">
                       {logs.map((log) => (
-                        <div key={log.id} className="flex gap-3 items-start animate-in fade-in slide-in-from-left-2 duration-300">
+                        <div key={log.id} className="flex gap-2 items-start animate-in fade-in duration-200">
                           <span className="text-slate-600 shrink-0 select-none">[{log.timestamp}]</span>
                           <span className={cn(
-                            "text-slate-300",
+                            "text-slate-300 break-words",
                             log.type === 'ALPHA' || log.message.includes('OPORTUNIDADE') ? 'text-primary font-bold' : '',
                             log.message.includes('Rejeitado') || log.message.includes('ERRO') ? 'text-destructive' : '',
                             log.message.includes('validado') || log.message.includes('detectada') ? 'text-accent' : ''
                           )}>
-                            <span className="opacity-50 mr-2">»</span>
                             {log.message}
                           </span>
                         </div>
                       ))}
-                      {isOpen && progress < 100 && (
-                        <div className="flex gap-2 items-center text-primary/40 animate-pulse">
-                          <span className="animate-bounce">_</span>
-                          <span className="text-[10px] uppercase font-black tracking-widest">Aguardando dados institucionais...</span>
-                        </div>
-                      )}
                     </div>
                   </ScrollArea>
                 </div>
 
                 {/* Best Setup Panel */}
-                <div className="col-span-2 flex flex-col space-y-4">
-                  <div className="flex-1 bg-gradient-to-br from-slate-900/60 to-black/80 border border-slate-800 rounded-3xl p-6 flex flex-col justify-center relative overflow-hidden group">
-                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                      <TrendingUp size={80} />
-                    </div>
-                    
-                    <h3 className="text-[11px] font-black text-primary uppercase tracking-[0.3em] mb-6 flex items-center gap-2">
-                      <span className="animate-pulse">🔥</span> Melhor Setup Atual
+                <div className="col-span-2 flex flex-col min-h-0">
+                  <div className="flex-1 bg-gradient-to-br from-slate-900/60 to-black/80 border border-slate-800 rounded-2xl p-4 flex flex-col relative overflow-hidden group min-h-0">
+                    <h3 className="text-[9px] font-black text-primary uppercase tracking-[0.2em] mb-4 flex items-center gap-2 shrink-0">
+                      🔥 Melhor Setup
                     </h3>
 
                     {bestSetup ? (
-                      <div className="space-y-6">
+                      <div className="space-y-4 overflow-y-auto no-scrollbar flex-1 pr-1">
                         <div>
-                          <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Ativo / Direção</p>
-                          <div className="flex items-center gap-3">
-                            <span className="text-3xl font-black text-white">{bestSetup.symbol}</span>
+                          <p className="text-[8px] text-slate-500 uppercase font-black tracking-widest mb-0.5">Par / Direção</p>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xl font-black text-white">{bestSetup.symbol}</span>
                             <span className={cn(
-                              "px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest",
+                              "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest",
                               bestSetup.signal === 'LONG' ? 'bg-primary/20 text-primary' : 'bg-destructive/20 text-destructive'
                             )}>
                               {bestSetup.signal}
@@ -245,24 +226,24 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                         </div>
 
                         <div>
-                          <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Score de Confluência</p>
-                          <div className="flex items-center gap-2">
-                            <div className="text-4xl font-mono font-black text-white">{(bestSetup.confidenceScore / 10).toFixed(1)}</div>
-                            <div className="text-slate-600 font-black">/ 10</div>
+                          <p className="text-[8px] text-slate-500 uppercase font-black tracking-widest mb-0.5">Confiança</p>
+                          <div className="flex items-center gap-1">
+                            <div className="text-2xl font-mono font-black text-white">{(bestSetup.confidenceScore / 10).toFixed(1)}</div>
+                            <div className="text-slate-600 font-black text-[10px]">/ 10</div>
                           </div>
                         </div>
 
                         <div>
-                          <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-2">Motivo Institucional</p>
-                          <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                            {bestSetup.reason || "Sweep de Liquidez + Order Block validado com volume crescente."}
+                          <p className="text-[8px] text-slate-500 uppercase font-black tracking-widest mb-1">Motivo</p>
+                          <p className="text-[10px] text-slate-300 leading-snug font-medium italic">
+                            {bestSetup.reason || "Setup Institucional validado."}
                           </p>
                         </div>
                       </div>
                     ) : (
-                      <div className="flex-1 flex flex-col items-center justify-center text-center space-y-3 opacity-30">
-                        <Activity size={32} />
-                        <p className="text-[10px] font-black uppercase tracking-widest">Aguardando sinal de alta probabilidade...</p>
+                      <div className="flex-1 flex flex-col items-center justify-center text-center space-y-2 opacity-20">
+                        <Activity size={24} />
+                        <p className="text-[8px] font-black uppercase tracking-widest">Aguardando sinal...</p>
                       </div>
                     )}
                   </div>
@@ -270,31 +251,31 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
               </div>
 
               {/* Footer */}
-              <div className="flex items-center justify-between pt-4 border-t border-slate-800/50">
-                <div className="flex items-center gap-4">
+              <div className="flex items-center justify-between pt-2 border-t border-slate-800/50 shrink-0">
+                <div className="flex items-center gap-3">
                   {progress < 100 && (
                     <button
                       onClick={onCancel}
-                      className="group flex items-center gap-2 px-6 py-3 rounded-2xl bg-destructive/10 hover:bg-destructive/20 border border-destructive/20 text-destructive transition-all duration-300"
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-destructive/10 hover:bg-destructive/20 border border-destructive/20 text-destructive transition-all"
                     >
-                      <XCircle size={18} className="group-hover:rotate-90 transition-transform duration-500" />
-                      <span className="text-[11px] font-black uppercase tracking-widest">Interromper Varredura</span>
+                      <XCircle size={14} />
+                      <span className="text-[9px] font-black uppercase tracking-widest">Interromper</span>
                     </button>
                   )}
                   {progress === 100 && (
                     <button 
                       onClick={onClose}
-                      className="flex items-center gap-2 px-8 py-3 rounded-2xl bg-primary text-black font-black uppercase tracking-widest shadow-[0_10px_30px_rgba(0,255,156,0.3)] hover:scale-105 active:scale-95 transition-all"
+                      className="flex items-center gap-2 px-6 py-2 rounded-xl bg-primary text-black font-black uppercase tracking-widest shadow-lg hover:scale-105 transition-all text-[10px]"
                     >
-                      Visualizar Sinais Alpha <ChevronRight size={18} />
+                      Ver Sinais <ChevronRight size={14} />
                     </button>
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 px-5 py-2.5 rounded-2xl bg-slate-900/50 border border-slate-800">
-                  <ShieldCheck size={16} className="text-primary" />
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                    {localStorage.getItem('alpha_scan_mode') === 'aggressive' ? "Modo de Alta Volatilidade" : "Modo Seguro Institucional"}
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/50 border border-slate-800">
+                  <ShieldCheck size={12} className="text-primary" />
+                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">
+                    Alpha Secure Mode
                   </span>
                 </div>
               </div>

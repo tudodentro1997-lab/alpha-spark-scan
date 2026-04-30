@@ -6,8 +6,9 @@ import {
   ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
   XCircle, Clock, ListChecks, Zap, Eye, Layers, Compass, BookOpen,
-  Play, ArrowLeft, Box
+  Play, ArrowLeft, Box, Lock
 } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { TradingChart } from "./TradingChart";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -27,6 +28,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   const { t } = useI18n();
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
+  const { user } = useAuth();
+  const isFree = user?.plano === 'free';
 
   // Derive the trading symbol (clean RAW format for charts ex: BTCUSDT)
   const baseRaw = asset?.symbol ? asset.symbol.split(':')[0].replace('/', '').toUpperCase() : "BTC";
@@ -321,58 +324,69 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </AccordionItem>
                 
                 {asset.detailedAnalysis && (
-                  <AccordionItem value="strategic" className="border-none bg-primary/5 rounded-2xl px-4 py-1 border-l-4 border-l-primary">
+                  <AccordionItem value="strategic" className="border-none bg-primary/5 rounded-2xl px-4 py-1 border-l-4 border-l-primary relative overflow-hidden">
                     <AccordionTrigger className="hover:no-underline py-3">
                       <div className="flex items-center gap-2">
                         <BookOpen size={16} className="text-primary" />
                         <span className="text-xs font-black uppercase tracking-widest text-white">{t('strategic_analysis')}</span>
+                        {isFree && <Lock size={12} className="text-amber-500 ml-1" />}
                       </div>
                     </AccordionTrigger>
-                    <AccordionContent className="pb-4 space-y-4">
-                       {asset.detailedAnalysis.tradeContextLabel && (
-                         <div className={cn(
-                           "p-2 rounded-lg border text-[10px] font-black text-center uppercase tracking-widest",
-                           asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
-                            ? "bg-success/20 text-success border-success/30"
-                            : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
-                         )}>
-                           {asset.detailedAnalysis.tradeContextLabel}
-                         </div>
-                       )}
+                    <AccordionContent className="pb-4 relative">
+                      {isFree ? (
+                        <div className="flex flex-col items-center justify-center p-4 text-center mt-2 bg-black/40 rounded-xl border border-white/5">
+                          <Lock size={28} className="text-amber-500 mb-2 opacity-80" />
+                          <p className="text-[10px] font-black text-amber-500 uppercase tracking-widest mb-1">Acesso Premium</p>
+                          <p className="text-[10px] text-white/50 mb-3 leading-relaxed">A análise institucional detalhada e o mapeamento de alvos por Inteligência Artificial são exclusivos do plano Premium.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {asset.detailedAnalysis.tradeContextLabel && (
+                            <div className={cn(
+                              "p-2 rounded-lg border text-[10px] font-black text-center uppercase tracking-widest",
+                              asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
+                                ? "bg-success/20 text-success border-success/30"
+                                : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
+                            )}>
+                              {asset.detailedAnalysis.tradeContextLabel}
+                            </div>
+                          )}
 
-                       {asset.detailedAnalysis.tradeContextWarning && (
-                         <div className="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2">
-                           <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
-                           <p className="text-[10px] font-bold text-amber-400/90 leading-tight uppercase">
-                             {asset.detailedAnalysis.tradeContextWarning}
-                           </p>
-                         </div>
-                       )}
+                          {asset.detailedAnalysis.tradeContextWarning && (
+                            <div className="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2">
+                              <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                              <p className="text-[10px] font-bold text-amber-400/90 leading-tight uppercase">
+                                {asset.detailedAnalysis.tradeContextWarning}
+                              </p>
+                            </div>
+                          )}
 
-                       <div className="space-y-1">
-                         <p className="text-[10px] font-black text-primary uppercase">{t('why_moving')}</p>
-                         <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
-                       </div>
-                       
-                       <div className="space-y-1">
-                         <p className="text-[10px] font-black text-primary uppercase">{t('target_explanation')}</p>
-                         <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
-                       </div>
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-black text-primary uppercase">{t('why_moving')}</p>
+                            <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
+                          </div>
+                          
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-black text-primary uppercase">{t('target_explanation')}</p>
+                            <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+                          </div>
 
-                       <div className="p-3 bg-black/40 rounded-xl space-y-3">
-                         <div className="space-y-1">
-                           <p className="text-[9px] font-black text-success uppercase">{t('bullish_scenario')}</p>
-                           <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bullishConditions}</p>
-                         </div>
-                         <div className="space-y-1">
-                           <p className="text-[9px] font-black text-destructive uppercase">{t('bearish_scenario')}</p>
-                           <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bearishConditions}</p>
-                         </div>
-                         <div className="space-y-1">
-                           <p className="text-[9px] font-black text-accent uppercase">{t('continuation')}</p>
-                           <p className="text-[10px] text-white/70">{asset.detailedAnalysis.continuationConditions}</p>
-                         </div>
-                       </div>
+                          <div className="p-3 bg-black/40 rounded-xl space-y-3">
+                            <div className="space-y-1">
+                              <p className="text-[9px] font-black text-success uppercase">{t('bullish_scenario')}</p>
+                              <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bullishConditions}</p>
+                            </div>
+                            <div className="space-y-1">
+                              <p className="text-[9px] font-black text-destructive uppercase">{t('bearish_scenario')}</p>
+                              <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bearishConditions}</p>
+                            </div>
+                            <div className="space-y-1">
+                              <p className="text-[9px] font-black text-accent uppercase">{t('continuation')}</p>
+                              <p className="text-[10px] text-white/70">{asset.detailedAnalysis.continuationConditions}</p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </AccordionContent>
                   </AccordionItem>
                 )}
@@ -613,13 +627,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
       {asset.detailedAnalysis && (
         <div className="space-y-6">
-          <div className="glass-card p-0 overflow-hidden border-2 border-primary/20">
+          <div className="glass-card p-0 overflow-hidden border-2 border-primary/20 relative">
             <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center justify-between gap-2">
                <div className="flex items-center gap-2">
                  <BookOpen size={18} className="text-primary" />
                  <h3 className="font-black text-sm uppercase tracking-widest text-white">{t('strategic_analysis_alpha')}</h3>
+                 {isFree && <Lock size={14} className="text-amber-500 ml-2" />}
                </div>
-               {asset.detailedAnalysis.tradeContextLabel && (
+               {asset.detailedAnalysis.tradeContextLabel && !isFree && (
                  <span className={cn(
                    "text-[10px] font-black px-2 py-0.5 rounded-full border",
                    asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
@@ -630,37 +645,50 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                  </span>
                )}
             </div>
-            {asset.detailedAnalysis.tradeContextWarning && (
-              <div className="px-6 py-2 bg-amber-500/5 border-b border-amber-500/10 flex items-center gap-2">
-                <AlertTriangle size={12} className="text-amber-400 shrink-0" />
-                <p className="text-[10px] font-bold text-amber-400/90 uppercase tracking-tight">
-                  {asset.detailedAnalysis.tradeContextWarning}
-                </p>
+            {isFree ? (
+              <div className="p-12 flex flex-col items-center justify-center text-center bg-black/60 backdrop-blur-sm">
+                <Lock size={48} className="text-amber-500 mb-4 opacity-80" />
+                <p className="text-sm font-black text-amber-500 uppercase tracking-widest mb-2">Acesso Premium</p>
+                <p className="text-xs text-white/50 max-w-md mx-auto mb-6 leading-relaxed">A análise institucional detalhada e o mapeamento de alvos por Inteligência Artificial são exclusivos do plano Premium.</p>
+                <button onClick={() => {}} className="px-8 py-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black text-xs uppercase tracking-widest rounded-xl hover:scale-105 transition-transform shadow-lg shadow-amber-500/20">
+                  Assinar Premium
+                </button>
               </div>
+            ) : (
+              <>
+                {asset.detailedAnalysis.tradeContextWarning && (
+                  <div className="px-6 py-2 bg-amber-500/5 border-b border-amber-500/10 flex items-center gap-2">
+                    <AlertTriangle size={12} className="text-amber-400 shrink-0" />
+                    <p className="text-[10px] font-bold text-amber-400/90 uppercase tracking-tight">
+                      {asset.detailedAnalysis.tradeContextWarning}
+                    </p>
+                  </div>
+                )}
+                <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+                  <div className="space-y-6">
+                    <div>
+                      <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('why_moving')}</h4>
+                      <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
+                    </div>
+                    <div>
+                      <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('target_explanation')}</h4>
+                      <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-success/5 border border-success/20">
+                      <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">{t('bullish_scenario')}</h4>
+                      <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
+                    </div>
+                    <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
+                      <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">{t('bearish_scenario')}</h4>
+                      <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
-            <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-              <div className="space-y-6">
-                <div>
-                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('why_moving')}</h4>
-                  <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
-                </div>
-                <div>
-                  <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('target_explanation')}</h4>
-                  <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
-                </div>
-              </div>
-              
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-success/5 border border-success/20">
-                  <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">{t('bullish_scenario')}</h4>
-                  <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
-                </div>
-                <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
-                  <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">{t('bearish_scenario')}</h4>
-                  <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
-                </div>
-              </div>
-            </div>
           </div>
 
           {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}

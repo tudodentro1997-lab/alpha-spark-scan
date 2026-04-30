@@ -56,6 +56,24 @@ export const authApi = {
         return data;
     },
 
+    async forgotPassword(email) {
+        const response = await fetch(`${API_BASE_URL}/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+        return response.json();
+    },
+
+    async resetPassword(email, code, newPassword) {
+        const response = await fetch(`${API_BASE_URL}/reset-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, code, newPassword })
+        });
+        return response.json();
+    },
+
     logout() {
         localStorage.removeItem('auth_token');
         window.location.reload();

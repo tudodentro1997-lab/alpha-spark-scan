@@ -271,5 +271,23 @@ export function calcCVD(trades) {
   return cvd;
 }
 
-
-
+/**
+ * Aproxima o CVD baseado no Delta de Volume das Klines.
+ * Útil para evitar o ruído de HFT de milissegundos e usar 
+ * Klines curtos (ex: 5m, 1m) para estimar a agressão acumulada.
+ */
+export function calcCVDFromKlines(klines) {
+  if (!Array.isArray(klines) || klines.length === 0) return 0;
+  
+  let cvd = 0;
+  for (const k of klines) {
+    // Delta simplificado: Direção da vela determina o sinal do volume
+    const body = k.close - k.open;
+    if (body > 0) {
+      cvd += k.volume; // Velas compradoras somam volume
+    } else if (body < 0) {
+      cvd -= k.volume; // Velas vendedoras subtraem volume
+    }
+  }
+  return cvd;
+}

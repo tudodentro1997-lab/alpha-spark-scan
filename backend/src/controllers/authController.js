@@ -61,3 +61,13 @@ export const resetPassword = async (req, res) => {
     sendError(res, error, 400);
   }
 };
+
+export const googleLogin = async (req, res) => {
+  try {
+    const { email, name, photo } = req.body;
+    const result = await authService.googleLogin(email, name, photo);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};

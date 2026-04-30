@@ -197,36 +197,21 @@ function SetupBanner({ provider }: { provider: string }) {
 
 // ─── Google Login Button ─────────────────────────────────────────────────────
 
-function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: PublicUser) => void; onError: (msg: string) => void }) {
+function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: any) => void; onError: (msg: string) => void }) {
   const [loading, setLoading] = useState(false);
   const { t } = useI18n();
-
-  if (!IS_GOOGLE_CONFIGURED) return <SetupBanner provider="Google" />;
+  const { loginWithGoogle } = useAuth();
 
   const handleGoogle = async () => {
     setLoading(true);
     try {
-      await loadGoogleSDK();
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: (response) => {
-          // Decode JWT credential
-          const parts = response.credential.split(".");
-          const payload = JSON.parse(atob(parts[1]));
-          const user = createSocialUser({
-            id: payload.sub,
-            name: payload.name,
-            email: payload.email,
-            picture: payload.picture,
-          });
-          onSuccess(user);
-        },
-        auto_select: false,
-        cancel_on_tap_outside: true,
-      });
-      window.google.accounts.id.prompt();
-    } catch {
-      onError(t("google_error"));
+      await loginWithGoogle();
+      // O loginWithGoogle já faz o setUser no contexto. 
+      // Chamamos onSuccess para fechar o modal.
+      onSuccess(null as any); 
+    } catch (err: any) {
+      console.error("Google Login Error:", err);
+      onError(t("google_error") || "Falha ao entrar com Google");
     } finally {
       setLoading(false);
     }

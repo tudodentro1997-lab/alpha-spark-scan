@@ -51,6 +51,40 @@ class AuthService {
     return { requireOTP: true };
   }
 
+  async googleLogin(email, name, photo) {
+    let user = await User.findOne({ email });
+    
+    if (!user) {
+      // Cria usuário se não existir
+      user = await User.create({
+        email,
+        name,
+        photo,
+        isVerified: true, // Login social já é verificado
+        plano: email === config.adminEmail ? 'premium' : 'free'
+      });
+    } else {
+      // Atualiza nome/foto se necessário
+      if (name) user.name = name;
+      if (photo) user.photo = photo;
+      await user.save();
+    }
+
+    const tokens = this.generateTokens(user);
+    user.refreshToken = tokens.refreshToken;
+    await user.save();
+
+    return { 
+      token: tokens.accessToken, 
+      user: { 
+        email: user.email, 
+        name: user.name,
+        plano: user.plano,
+        photo: user.photo
+      } 
+    };
+  }
+
   async sendOTP(email) {
     const user = await User.findOne({ email });
     if (!user) throw new Error('Usuário não encontrado.');

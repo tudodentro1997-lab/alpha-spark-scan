@@ -1,0 +1,142 @@
+import { webSocketService } from '../websocket/index.js';
+import { exchange } from '../exchange.js';
+import * as analysisService from '../analysis/index.js';
+import { Settings } from '../../models/Settings.js';
+import logger from '../../utils/logger.js';
+
+import { tickerPrefilter, structurePrefilter } from './prefilter.js';
+import { batchFetchOHLCV } from './batchFetch.js';
+import { rankAssets, getEliteSignals } from './ranking.js';
+import { RotationEngine } from './rotation.js';
+
+let isScanning = false;
+let rotationEngine = null;
+
+/**
+ * Motor de Varredura V2 - Rotativo e Ultrarrápido
+ */
+export async function runRotatingScanner(options = {}) {
+  if (isScanning) {
+    logger.warn('⚠️ [SCAN-V2] Varredura já em curso. Abortando nova chamada.');
+    return;
+  }
+
+  isScanning = true;
+  const marketType = options.market || 'futures';
+  const mode = options.mode || 'safe';
+
+  try {
+    logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
+    webSocketService.broadcast('SCAN_UPDATE', { status: 'RADAR', detail: 'Iniciando Triagem Alpha V2...' }, 'scans');
+
+    await exchange.initExchange();
+    
+    // 1. Obter Lista Mestra (Apenas na primeira vez ou se estiver vazia)
+    if (!rotationEngine) {
+      const bncList = await exchange.fetchMarketOverview("binance", marketType);
+      const bbtList = await exchange.fetchMarketOverview("bybit", marketType);
+      
+      const masterList = [];
+      const seen = new Set();
+      [...bncList, ...bbtList].forEach(item => {
+        if (!seen.has(item.base)) {
+          seen.add(item.base);
+          masterList.push(item);
+        }
+      });
+      
+      rotationEngine = new RotationEngine(masterList, { batchSize: 50 });
+      logger.info(`🌐 [SCAN-V2] Motor de Rotação inicializado com ${masterList.length} ativos.`);
+    }
+
+    // 2. Selecionar Próximo Lote de Rotação
+    const batch = rotationEngine.getNextRotation();
+    
+    // 3. Estágio 0: Pré-Filtro de Ticker (Volume)
+    const candidates = batch.filter(asset => {
+      const result = tickerPrefilter(asset);
+      if (!result.pass) {
+        // logger.debug(`[SCAN-V2] Ignorado (Volume): ${asset.base}`);
+        return false;
+      }
+      return true;
+    });
+
+    logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos filtrados por volume.`);
+    webSocketService.broadcast('SCAN_UPDATE', { status: 'PROGRESSO', detail: `Analisando ${candidates.length} ativos de alta liquidez...` }, 'scans');
+
+    // 4. Estágio 1: Batch Fetch 1H e Filtro de Estrutura
+    const h1Data = await batchFetchOHLCV(candidates, '1h', 50, marketType);
+    const passedStage1 = [];
+
+    for (const item of h1Data) {
+      if (!item.success) continue;
+      const screen = structurePrefilter(item.asset, item.klines, { mode });
+      if (screen.pass) {
+        passedStage1.push({ asset: item.asset, klines1h: item.klines, structure: screen.structure });
+      }
+    }
+
+    logger.info(`🎯 [SCAN-V2] ${passedStage1.length} ativos passaram na triagem estrutural.`);
+
+    // 5. Estágio 2: Análise Profunda dos Finalistas
+    const finalSignals = [];
+    for (const finalist of passedStage1) {
+      try {
+        const symbolFormatted = exchange.normalizeSymbol(finalist.asset.base, marketType);
+        const client = exchange.getClient(finalist.asset.source, marketType);
+
+        // Fetch outros TFs em paralelo para o finalista + trades para CVD
+        const [ticker, k5m, k15m, k4h, k1d, trades] = await Promise.all([
+          client.fetchTicker(symbolFormatted),
+          exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
+          exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
+          exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
+          exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType),
+          client.fetchTrades(symbolFormatted, undefined, 100) // 100 últimos trades para CVD
+        ]);
+
+        const analysisData = {
+          ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage, quoteVolume: ticker.quoteVolume || finalist.asset.volume24h },
+          klines5m: k5m, klines15m: k15m, klines1h: finalist.klines1h, klines4h: k4h, klines1d: k1d,
+          trades,
+          derivatives: { fundingRate: "n/a", openInterest: "n/a" }
+        };
+
+        const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '1h', { skipAI: true });
+        
+        if (analysis.confidenceScore >= 70) {
+          finalSignals.push(analysis);
+          webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+        }
+      } catch (err) {
+        logger.error(`⚠️ [SCAN-V2] Erro na análise profunda de ${finalist.asset.base}: ${err.message}`);
+      }
+    }
+
+    // 6. Ranking e Execução Bebel
+    const ranked = rankAssets(finalSignals);
+    const elite = getEliteSignals(ranked);
+
+    if (elite.length > 0) {
+      const botStatus = await Settings.findOne({ key: 'bot_active' });
+      if (botStatus && botStatus.value === true) {
+        const { binanceExecutor } = await import('../binanceExecutor.js');
+        for (const signal of elite) {
+          logger.info(`🤖 [BEBEL] Executando sinal de elite: ${signal.symbol} (Score: ${signal.confidenceScore})`);
+          binanceExecutor.executeTrade(signal);
+        }
+      }
+    }
+
+    const detail = `Ciclo concluído. ${finalSignals.length} oportunidades. Proxima rota em breve.`;
+    logger.info(`✅ [SCAN-V2] ${detail}`);
+    webSocketService.broadcast('SCAN_COMPLETE', { analyzed: candidates.length, signals: finalSignals.length, detail }, 'scans');
+
+  } catch (err) {
+    logger.error(`❌ [SCAN-V2] Erro fatal: ${err.message}`);
+    webSocketService.broadcast('SCAN_UPDATE', { status: 'ERRO', detail: 'Erro interno no Scanner V2.' }, 'scans');
+  } finally {
+    isScanning = false;
+  }
+}

@@ -165,17 +165,8 @@ export async function runStreamingScan(options = {}) {
     
     logger.info(`✅ [SCAN] ${completionDetail}`);
       
-    // 🤖 Registrar log oficial da Bebel para o painel de histórico
-    try {
-      const { BotLog } = await import('../../models/BotLog.js');
-      await BotLog.create({
-        type: 'SCAN',
-        message: completionDetail,
-        timestamp: new Date()
-      });
-    } catch (logErr) {
-      logger.error(`[SCAN] Erro ao salvar log de conclusão: ${logErr.message}`);
-    }
+    // Análise fundamentalista e BotLog removidos para despoluir o histórico e priorizar velocidade
+
 
     webSocketService.broadcast('SCAN_COMPLETE', { analyzed: analyzedCount, signals: signalsFoundCount, detail: completionDetail, results: lastScanResults }, 'scans');
   } catch (error) {

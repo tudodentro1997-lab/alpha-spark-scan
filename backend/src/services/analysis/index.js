@@ -141,6 +141,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   const rawScore = smcScoreObj.rawScore || 0;
 
+  // ── CVD ANALYSIS (FASE 4) ────────────────────────────────
+  let cvd = 0;
+  if (data.trades) {
+    cvd = indicators.calcCVD(data.trades);
+  }
+
   // ── Guard: log if SL/TP missing (Only for real trades) ───
   if ((aiResult.signal === 'LONG' || aiResult.signal === 'SHORT') && (!aiResult.takeProfit1 || !aiResult.stopLoss)) {
     logger.warn(`[RISK] ⚠️ SL/TP vazio em trade ativo! — ${symbol} | signal: ${aiResult.signal} | trend: ${stage1_exec.trend}`);
@@ -161,7 +167,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     institutionalFlow: {
       long: stageInst,
       short: stageInstShort,
-      adx: adxData
+      adx: adxData,
+      cvd: cvd
     },
 
     // Meta

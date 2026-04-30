@@ -502,6 +502,7 @@ const Index = () => {
         logs={scanLogs}
         progress={scanProgress}
         currentSymbol={currentScanSymbol}
+        results={scanResults || []}
         foundCount={scanResults?.length || 0}
         onCancel={handleCancelScan}
       />

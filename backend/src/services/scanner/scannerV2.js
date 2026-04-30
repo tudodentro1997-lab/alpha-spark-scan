@@ -63,7 +63,12 @@ export async function runRotatingScanner(options = {}) {
     });
 
     logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos filtrados por volume.`);
-    webSocketService.broadcast('SCAN_UPDATE', { status: 'PROGRESSO', detail: `Analisando ${candidates.length} ativos de alta liquidez...` }, 'scans');
+    webSocketService.broadcast('SCAN_UPDATE', { 
+      status: 'PROGRESSO', 
+      detail: `Iniciando Varredura de Liquidez em ${candidates.length} ativos...`,
+      stats: { analyzed: 0, total: candidates.length, signals: 0, avgQuality: 0 }
+    }, 'scans');
+
 
     // 4. Estágio 1: Batch Fetch 1H e Filtro de Estrutura
     const h1Data = await batchFetchOHLCV(candidates, '1h', 50, marketType);
@@ -78,6 +83,11 @@ export async function runRotatingScanner(options = {}) {
     }
 
     logger.info(`🎯 [SCAN-V2] ${passedStage1.length} ativos passaram na triagem estrutural.`);
+    webSocketService.broadcast('SCAN_UPDATE', { 
+      status: 'INDICADORES', 
+      detail: `${passedStage1.length} estruturas institucionais validadas (Order Blocks/FVG).` 
+    }, 'scans');
+
 
     // 5. Estágio 2: Análise Profunda dos Finalistas
     const finalSignals = [];
@@ -103,16 +113,39 @@ export async function runRotatingScanner(options = {}) {
           derivatives: { fundingRate: "n/a", openInterest: "n/a" }
         };
 
+        // Emitir log detalhado para o terminal premium
+        const structureLabel = finalist.structure?.type || 'Estrutura';
+        webSocketService.broadcast('SCAN_UPDATE', { 
+          status: 'DADOS', 
+          symbol: finalist.asset.base,
+          detail: `Escaneando ${finalist.asset.base} (1H, 4H)... ${structureLabel} detectado.` 
+        }, 'scans');
+
         const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '1h', { skipAI: true });
         
         if (analysis.confidenceScore >= 70) {
           finalSignals.push(analysis);
+          const quality = analysis.confidenceScore;
+          const avgQuality = finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length;
+          
+          webSocketService.broadcast('SCAN_UPDATE', { 
+            status: 'ALPHA', 
+            detail: `🚀 OPORTUNIDADE: ${finalist.asset.base} - Score ${quality} (Setup Institucional Validado)`,
+            stats: { analyzed: passedStage1.indexOf(finalist) + 1, total: passedStage1.length, signals: finalSignals.length, avgQuality }
+          }, 'scans');
+          
           webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+        } else {
+          webSocketService.broadcast('SCAN_UPDATE', { 
+            status: 'DADOS', 
+            detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.` 
+          }, 'scans');
         }
       } catch (err) {
         logger.error(`⚠️ [SCAN-V2] Erro na análise profunda de ${finalist.asset.base}: ${err.message}`);
       }
     }
+
 
     // 6. Ranking e Execução Bebel
     const ranked = rankAssets(finalSignals);

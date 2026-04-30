@@ -191,6 +191,7 @@ const Login = () => {
                     <CardTitle className="text-2xl font-bold">Alpha Spark Scan</CardTitle>
                     <CardDescription className="text-gray-400">
                         {step === 'login' ? 'Acesse sua conta' : step === 'register' ? 'Crie sua conta gratuita' : step === 'forgot' ? 'Recuperação de Conta' : step === 'reset' ? 'Nova Senha' : 'Confirme sua identidade'}
+                    </CardDescription>
                 </CardHeader>
                 <CardContent>
                     {step === 'login' && (

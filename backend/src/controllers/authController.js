@@ -40,3 +40,24 @@ export const sendCode = async (req, res) => {
     sendError(res, error, 400);
   }
 };
+
+export const forgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+    await authService.forgotPassword(email);
+    // Sempre retorna sucesso genérico para evitar vazamento de e-mails cadastrados
+    sendSuccess(res, { message: 'Se o e-mail estiver cadastrado, enviaremos um código de recuperação em instantes.' });
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};
+
+export const resetPassword = async (req, res) => {
+  try {
+    const { email, code, newPassword } = req.body;
+    const result = await authService.resetPassword(email, code, newPassword);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};

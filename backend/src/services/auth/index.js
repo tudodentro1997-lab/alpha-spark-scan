@@ -80,6 +80,40 @@ class AuthService {
     return { tokens, user: { email: user.email, name: user.name } };
   }
 
+  async forgotPassword(email) {
+    const user = await User.findOne({ email });
+    if (!user) {
+      // Por segurança, não confirmamos se o e-mail existe na interface
+      return { success: true }; 
+    }
+
+    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    user.otpCode = otpCode;
+    user.otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutos
+    await user.save();
+
+    await this.sendOTPEmail(email, otpCode, true);
+    return { success: true };
+  }
+
+  async resetPassword(email, code, newPassword) {
+    const user = await User.findOne({ email });
+    if (!user || user.otpCode !== code || user.otpExpires < new Date()) {
+      throw new Error('Código de recuperação inválido ou expirado.');
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    user.password = hashedPassword;
+    user.otpCode = null;
+    user.otpExpires = null;
+    
+    // Desloga o usuário de outras sessões
+    user.refreshToken = null; 
+    
+    await user.save();
+    return { success: true };
+  }
+
   generateTokens(user) {
     const payload = { userId: user._id, email: user.email };
     const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '30d' });
@@ -87,18 +121,22 @@ class AuthService {
     return { accessToken, refreshToken };
   }
 
-  async sendOTPEmail(email, code) {
+  async sendOTPEmail(email, code, isRecovery = false) {
     logger.info(`[AUTH] Iniciando envio de e-mail para ${email}`);
+    
+    const subject = isRecovery ? 'Recuperação de Senha Alpha Spark' : 'Código de Acesso Alpha Spark';
+    const messageTitle = isRecovery ? 'Recuperação de Conta' : 'Seu código de acesso é:';
+    
     const mailOptions = {
       from: `"Alpha Spark" <${config.email.user}>`,
       to: email,
-      subject: 'Código de Acesso Alpha Spark',
+      subject: subject,
       html: `
         <div style="font-family: sans-serif; padding: 20px; background-color: #0d1117; color: white; border-radius: 10px;">
           <h2 style="color: #4CAF50;">Alpha Spark Scan</h2>
-          <p>Seu código de acesso é:</p>
+          <p>${messageTitle}</p>
           <h1 style="letter-spacing: 5px; font-size: 32px; background: #161b22; padding: 10px; display: inline-block; border-radius: 5px;">${code}</h1>
-          <p style="color: #8b949e; font-size: 12px; margin-top: 20px;">Válido por 5 minutos. Se você não solicitou este código, ignore este e-mail.</p>
+          <p style="color: #8b949e; font-size: 12px; margin-top: 20px;">Válido por ${isRecovery ? '10' : '5'} minutos. Se você não solicitou este código, ignore este e-mail por segurança.</p>
         </div>
       `
     };

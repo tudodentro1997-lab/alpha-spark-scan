@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { auth } from '@/lib/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, sendPasswordResetEmail } from 'firebase/auth';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,7 +17,7 @@ const Login = () => {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [name, setName] = useState('');
     const [otpCode, setOtpCode] = useState('');
-    const [step, setStep] = useState<'login' | 'otp' | 'register'>('login');
+    const [step, setStep] = useState<'login' | 'otp' | 'register' | 'forgot' | 'reset'>('login');
     const [isLoading, setIsLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -157,9 +157,29 @@ const Login = () => {
             });
         } finally {
             setIsLoading(false);
+    const handleForgotPassword = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isLoading) return;
+        if (!email) return toast({ variant: "destructive", title: "Erro", description: "Insira seu e-mail primeiro." });
+        
+        setIsLoading(true);
+        try {
+            await sendPasswordResetEmail(auth, email);
+            toast({ title: "E-mail enviado!", description: "Verifique sua caixa de entrada para redefinir sua senha." });
+            setStep('login');
+        } catch (err: any) {
+            let message = "Erro ao solicitar recuperação.";
+            if (err.code === 'auth/user-not-found') message = "Nenhuma conta encontrada com este e-mail.";
+            toast({ variant: "destructive", title: "Erro", description: message });
+        } finally {
+            setIsLoading(false);
         }
     };
 
+    const handleResetPassword = async (e: React.FormEvent) => {
+        // Obsoleto: O Firebase gerencia o reset através do link enviado no e-mail.
+        e.preventDefault();
+    };
 
     return (
         <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4 text-white">
@@ -170,8 +190,7 @@ const Login = () => {
                     </div>
                     <CardTitle className="text-2xl font-bold">Alpha Spark Scan</CardTitle>
                     <CardDescription className="text-gray-400">
-                        {step === 'login' ? 'Acesse sua conta' : step === 'register' ? 'Crie sua conta gratuita' : 'Confirme sua identidade'}
-                    </CardDescription>
+                        {step === 'login' ? 'Acesse sua conta' : step === 'register' ? 'Crie sua conta gratuita' : step === 'forgot' ? 'Recuperação de Conta' : step === 'reset' ? 'Nova Senha' : 'Confirme sua identidade'}
                 </CardHeader>
                 <CardContent>
                     {step === 'login' && (
@@ -226,6 +245,11 @@ const Login = () => {
                             <Button type="submit" className="w-full bg-[#4CAF50] hover:bg-[#45a049]" disabled={isLoading}>
                                 {isLoading ? 'Verificando...' : 'Entrar'} <LogIn className="ml-2 w-5 h-5" />
                             </Button>
+                            <div className="flex justify-between items-center text-sm mt-2">
+                                <button type="button" onClick={() => setStep('forgot')} className="text-gray-400 hover:text-white transition-colors">
+                                    Esqueci minha senha
+                                </button>
+                            </div>
                             <Button
                                 type="button"
                                 variant="link"
@@ -340,6 +364,41 @@ const Login = () => {
                             </div>
                         </form>
                     )}
+                    {step === 'forgot' && (
+                        <form onSubmit={handleForgotPassword} className="space-y-4">
+                            <div className="text-center space-y-2 mb-6">
+                                <ShieldCheck className="mx-auto w-12 h-12 text-blue-500" />
+                                <p className="text-sm text-gray-400">
+                                    Insira seu e-mail para receber um código de recuperação.
+                                </p>
+                            </div>
+                            <div className="relative text-white">
+                                <Mail className="absolute left-3 top-3 w-5 h-5 text-gray-500" />
+                                <Input
+                                    type="email"
+                                    placeholder="seu@email.com"
+                                    className="pl-10 bg-[#0d1117] border-[#30363d] text-white"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    required
+                                />
+                            </div>
+                            <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700" disabled={isLoading}>
+                                {isLoading ? 'Enviando...' : 'Enviar Código'}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full text-gray-400 mt-2"
+                                onClick={() => setStep('login')}
+                                disabled={isLoading}
+                            >
+                                <ArrowLeft className="mr-2 w-4 h-4" /> Voltar ao Login
+                            </Button>
+                        </form>
+                    )}
+
+
                 </CardContent>
                 <div className="p-4 border-t border-[#30363d] opacity-20 hover:opacity-100 transition-opacity">
                     <p className="text-[10px] text-center text-gray-500 font-mono">

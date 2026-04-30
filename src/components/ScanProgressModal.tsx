@@ -67,8 +67,8 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
 
     return (
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-w-2xl bg-[#020617] border-slate-800 text-slate-100 shadow-[0_0_50px_rgba(0,255,156,0.15)] p-0 overflow-hidden sm:rounded-3xl border-opacity-50">
-          <div ref={ref} className="relative w-full h-full min-h-[600px] flex flex-col">
+        <DialogContent className="max-w-4xl h-[85vh] bg-[#020617] border-slate-800 text-slate-100 shadow-[0_0_50px_rgba(0,255,156,0.15)] p-0 overflow-hidden sm:rounded-3xl border-opacity-50">
+          <div ref={ref} className="relative w-full h-full flex flex-col">
             
             {/* Geometric Grid Background */}
             <div className="absolute inset-0 pointer-events-none opacity-[0.03]">

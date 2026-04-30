@@ -143,8 +143,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   // ── CVD ANALYSIS (FASE 4) ────────────────────────────────
   let cvd = 0;
-  if (data.trades) {
-    cvd = indicators.calcCVD(data.trades);
+  if (data.klines5m && data.klines5m.length > 0) {
+    cvd = indicators.calcCVDFromKlines(data.klines5m);
   }
 
   // ── Guard: log if SL/TP missing (Only for real trades) ───

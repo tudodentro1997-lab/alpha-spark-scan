@@ -85,10 +85,29 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
     ? absorptionValues.reduce((a, b) => a + b, 0) / absorptionValues.length
     : 0;
 
+  // Extrair o divergenceType real para o motor de score
+  let divergenceType = 'none';
+  if (signals.exhaustion.rsiDivergence === 100) {
+    // Bullish divergence occurs at lows, Bearish at highs.
+    // O código anterior colocou 100 para ambos, vamos checar a estrutura
+    const prevLow = Math.min(...closes.slice(-10, -3));
+    const currLow = closes[lastIdx];
+    if (currLow < prevLow) {
+      divergenceType = 'bullish';
+    } else {
+      divergenceType = 'bearish';
+    }
+  }
+
+  // ExhaustionScore normalizado (0 a 1) para o motor SMC
+  const exhaustionScore = Math.min(1, Math.max(0, exhaustionLevel / 100));
+
   return {
     exhaustionLevel: Math.round(exhaustionLevel),
     absorptionLevel: Math.round(absorptionLevel),
     signals,
-    isWeakening: exhaustionLevel > 60 || absorptionLevel > 60
+    isWeakening: exhaustionLevel > 60 || absorptionLevel > 60,
+    divergenceType,
+    exhaustionScore
   };
 }

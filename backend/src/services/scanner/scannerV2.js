@@ -91,58 +91,67 @@ export async function runRotatingScanner(options = {}) {
 
     // 5. Estágio 2: Análise Profunda dos Finalistas
     const finalSignals = [];
-    for (const finalist of passedStage1) {
-      try {
-        const symbolFormatted = exchange.normalizeSymbol(finalist.asset.base, marketType);
-        const client = exchange.getClient(finalist.asset.source, marketType);
+    const chunkSize = 3; // Lotes de 3 moedas para paralelismo sem Rate Limit
+    
+    for (let i = 0; i < passedStage1.length; i += chunkSize) {
+      const chunk = passedStage1.slice(i, i + chunkSize);
+      
+      await Promise.all(chunk.map(async (finalist) => {
+        try {
+          const symbolFormatted = exchange.normalizeSymbol(finalist.asset.base, marketType);
+          const client = exchange.getClient(finalist.asset.source, marketType);
 
-        // Fetch outros TFs em paralelo para o finalista + trades para CVD
-        const [ticker, k5m, k15m, k4h, k1d, trades] = await Promise.all([
-          client.fetchTicker(symbolFormatted),
-          exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
-          exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
-          exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
-          exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType),
-          client.fetchTrades(symbolFormatted, undefined, 100) // 100 últimos trades para CVD
-        ]);
+          // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
+          const [ticker, k5m, k15m, k4h, k1d] = await Promise.all([
+            client.fetchTicker(symbolFormatted),
+            exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType)
+          ]);
 
-        const analysisData = {
-          ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage, quoteVolume: ticker.quoteVolume || finalist.asset.volume24h },
-          klines5m: k5m, klines15m: k15m, klines1h: finalist.klines1h, klines4h: k4h, klines1d: k1d,
-          trades,
-          derivatives: { fundingRate: "n/a", openInterest: "n/a" }
-        };
+          const analysisData = {
+            ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage, quoteVolume: ticker.quoteVolume || finalist.asset.volume24h },
+            klines5m: k5m, klines15m: k15m, klines1h: finalist.klines1h, klines4h: k4h, klines1d: k1d,
+            derivatives: { fundingRate: "n/a", openInterest: "n/a" }
+          };
 
-        // Emitir log detalhado para o terminal premium
-        const structureLabel = finalist.structure?.type || 'Estrutura';
-        webSocketService.broadcast('SCAN_UPDATE', { 
-          status: 'DADOS', 
-          symbol: finalist.asset.base,
-          detail: `Escaneando ${finalist.asset.base} (1H, 4H)... ${structureLabel} detectado.` 
-        }, 'scans');
-
-        const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '1h', { skipAI: true });
-        
-        if (analysis.confidenceScore >= 70) {
-          finalSignals.push(analysis);
-          const quality = analysis.confidenceScore;
-          const avgQuality = finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length;
-          
-          webSocketService.broadcast('SCAN_UPDATE', { 
-            status: 'ALPHA', 
-            detail: `🚀 OPORTUNIDADE: ${finalist.asset.base} - Score ${quality} (Setup Institucional Validado)`,
-            stats: { analyzed: passedStage1.indexOf(finalist) + 1, total: passedStage1.length, signals: finalSignals.length, avgQuality }
-          }, 'scans');
-          
-          webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
-        } else {
+          // Emitir log detalhado para o terminal premium
+          const structureLabel = finalist.structure?.type || 'Estrutura';
           webSocketService.broadcast('SCAN_UPDATE', { 
             status: 'DADOS', 
-            detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.` 
+            symbol: finalist.asset.base,
+            detail: `Escaneando ${finalist.asset.base} (1H, 4H)... ${structureLabel} detectado.` 
           }, 'scans');
+
+          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '1h', { skipAI: true });
+          
+          if (analysis.confidenceScore >= 70) {
+            finalSignals.push(analysis);
+            const quality = analysis.confidenceScore;
+            const avgQuality = finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length;
+            
+            webSocketService.broadcast('SCAN_UPDATE', { 
+              status: 'ALPHA', 
+              detail: `🚀 OPORTUNIDADE: ${finalist.asset.base} - Score ${quality} (Setup Institucional Validado)`,
+              stats: { analyzed: passedStage1.indexOf(finalist) + 1, total: passedStage1.length, signals: finalSignals.length, avgQuality }
+            }, 'scans');
+            
+            webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+          } else {
+            webSocketService.broadcast('SCAN_UPDATE', { 
+              status: 'DADOS', 
+              detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.` 
+            }, 'scans');
+          }
+        } catch (err) {
+          logger.error(`⚠️ [SCAN-V2] Erro na análise profunda de ${finalist.asset.base}: ${err.message}`);
         }
-      } catch (err) {
-        logger.error(`⚠️ [SCAN-V2] Erro na análise profunda de ${finalist.asset.base}: ${err.message}`);
+      }));
+
+      // Atraso de 300ms entre os lotes para imunidade contra o WAF da Binance
+      if (i + chunkSize < passedStage1.length) {
+        await new Promise(resolve => setTimeout(resolve, 300));
       }
     }
 

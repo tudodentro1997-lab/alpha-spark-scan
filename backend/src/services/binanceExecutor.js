@@ -102,6 +102,7 @@ class BinanceExecutor {
       await this.exchange.createOrder(symbol, 'market', stopSide, amount, null, { reduceOnly: true });
     } catch (e) {
       logger.error(`[BEBEL] 💀 ERRO NO FECHAMENTO DE EMERGÊNCIA: ${e.message}`);
+      logger.error(`[CRITICAL ALERT] 🚨 POSIÇÃO EM ${symbol} TOTALMENTE DESPROTEGIDA! INTERVENÇÃO MANUAL NECESSÁRIA IMEDIATAMENTE! 🚨`);
     }
     return false;
   }
@@ -180,16 +181,21 @@ class BinanceExecutor {
       const rawAmount = this.calculatePositionSize(usdtBalance, riskFromEnv, entryPrice, stopPriceSignal);
       const amount = this.exchange.amountToPrecision(symbol, rawAmount);
 
-      // Verificação de Slippage (FASE 3)
-      // Como estamos usando MARKET, o "slippage" é a diferença entre o ticker.last e o que esperamos
-      // Aqui simulamos um check de spread antes de entrar
+      // Verificação Rigorosa de Spread (Anti-Slippage Institucional)
       const book = await this.exchange.fetchOrderBook(symbol, 5);
-      const bestPrice = side === 'buy' ? book.asks[0][0] : book.bids[0][0];
-      const slippage = Math.abs(bestPrice - entryPrice) / entryPrice * 100;
-
-      if (slippage > 0.3) {
-        logger.warn(`[BEBEL] ⚠️ Slippage muito alto (${slippage.toFixed(2)}%). Cancelando entrada em ${symbol}`);
-        return { success: false, error: 'HIGH_SLIPPAGE' };
+      const bestAsk = book.asks[0]?.[0];
+      const bestBid = book.bids[0]?.[0];
+      
+      if (!bestAsk || !bestBid) {
+        logger.warn(`[BEBEL] ⚠️ Livro de ofertas vazio para ${symbol}. Cancelando entrada para evitar slippage.`);
+        return { success: false, error: 'EMPTY_ORDER_BOOK' };
+      }
+      
+      const spread = ((bestAsk - bestBid) / bestBid) * 100;
+      
+      if (spread > 0.3) {
+        logger.warn(`[BEBEL] ⚠️ Spread abusivo detectado no Order Book (${spread.toFixed(2)}%). Cancelando Market Order em ${symbol} para evitar slippage fatal.`);
+        return { success: false, error: 'HIGH_SPREAD' };
       }
 
       if (parseFloat(amount) <= 0 || (parseFloat(amount) * entryPrice) < 10) {

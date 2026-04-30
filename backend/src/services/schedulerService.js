@@ -30,9 +30,10 @@ class SchedulerService {
     this.scheduleNext();
     // Inicia a primeira varredura após 10 segundos do boot para não travar a inicialização
     setTimeout(async () => {
-      logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura autônoma...');
+      logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
-        await runStreamingScan({ mode: 'safe', market: 'futures' });
+        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+        await runRotatingScanner({ mode: 'safe', market: 'futures' });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
       }
@@ -46,9 +47,10 @@ class SchedulerService {
     this.nextRunTime = Date.now() + ms;
     
     this.timer = setTimeout(async () => {
-      logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada...');
+      logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada (V2)...');
       try {
-        await runStreamingScan({ mode: 'safe', market: 'futures' });
+        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+        await runRotatingScanner({ mode: 'safe', market: 'futures' });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       }

@@ -12,7 +12,13 @@ import { Trade } from '../models/Trade.js';
 class BinanceExecutor {
   constructor() {
     this.exchange = null;
+    this.activeMonitors = new Map(); // Para monitoramento de software (fallback)
   }
+
+  sleep(ms) {
+    return new Promise(r => setTimeout(r, ms));
+  }
+
 
   // Getter dinâmico para garantir que o modo mude instantaneamente via App
   async getIsTestMode() {
@@ -45,6 +51,61 @@ class BinanceExecutor {
     logger.info('[BEBEL] Atualizando credenciais da exchange...');
     await this.init();
   }
+
+  /**
+   * CÁLCULO DE LOTE POR RISCO REAL (FASE 3)
+   */
+  calculatePositionSize(usdtBalance, riskPercentage, entry, stop) {
+    const riskUSD = usdtBalance * (riskPercentage / 100);
+    const riskPerUnit = Math.abs(entry - stop);
+    if (riskPerUnit === 0) return 0;
+    return riskUSD / riskPerUnit;
+  }
+
+  /**
+   * BLINDAGEM DE STOP LOSS (FASE 2)
+   */
+  async ensureStopLoss(symbol, side, stopPrice, amount) {
+    let attempts = 0;
+    const stopSide = side === 'buy' ? 'sell' : 'buy';
+    const precisionStop = this.exchange.priceToPrecision(symbol, stopPrice);
+
+    while (attempts < 5) {
+      try {
+        // Verificar se já existe ordem de stop
+        const openOrders = await this.exchange.fetchOpenOrders(symbol);
+        const hasStop = openOrders.some(o => o.type.includes('STOP') && o.side === stopSide);
+        
+        if (hasStop) {
+          logger.info(`[BEBEL] ✅ Verificação: Stop Loss já posicionado para ${symbol}`);
+          return true;
+        }
+
+        logger.warn(`[BEBEL] 🛡️ Blindagem: Criando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
+        await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
+          stopPrice: precisionStop,
+          reduceOnly: true,
+          closePosition: true,
+          workingType: 'MARK_PRICE'
+        });
+        return true;
+      } catch (e) {
+        attempts++;
+        logger.error(`[BEBEL] Erro na blindagem de SL (${symbol}): ${e.message}`);
+        await this.sleep(2000);
+      }
+    }
+
+    // Fallback Extremo: Fechar posição se não conseguir colocar Stop
+    logger.error(`[BEBEL] 🚨 FALHA CRÍTICA: Não foi possível blindar o Stop Loss de ${symbol}. Executando FECHAMENTO DE EMERGÊNCIA.`);
+    try {
+      await this.exchange.createOrder(symbol, 'market', stopSide, amount, null, { reduceOnly: true });
+    } catch (e) {
+      logger.error(`[BEBEL] 💀 ERRO NO FECHAMENTO DE EMERGÊNCIA: ${e.message}`);
+    }
+    return false;
+  }
+
 
   async executeTrade(signal) {
     if (!signal || signal.signal === 'NO_TRADE') return;
@@ -110,80 +171,73 @@ class BinanceExecutor {
       const balance = await this.exchange.fetchBalance({ type: 'future' });
       const usdtBalance = balance.total.USDT || 0;
       
-      // 3. Cálculo de Tamanho (Risco parametrizado pelo usuário)
-      const riskFromEnv = parseFloat(process.env.RISK_PER_TRADE || '2');
-      const riskPct = riskFromEnv / 100; 
-      const leverage = 3;
-      const amountInUsdt = usdtBalance * riskPct * leverage;
+      // 3. Cálculo de Tamanho (FASE 3: Lote por Risco Real)
+      const ticker = await this.exchange.fetchTicker(symbol);
+      const entryPrice = ticker.last;
+      const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
       
-      if (amountInUsdt < 11) {
-        logger.warn(`[EXECUTOR] Saldo insuficiente para trade mínimo em Futuros (USDT: ${amountInUsdt.toFixed(2)})`);
+      const riskFromEnv = parseFloat(process.env.RISK_PER_TRADE || '2'); // 2% de risco
+      const rawAmount = this.calculatePositionSize(usdtBalance, riskFromEnv, entryPrice, stopPriceSignal);
+      const amount = this.exchange.amountToPrecision(symbol, rawAmount);
+
+      // Verificação de Slippage (FASE 3)
+      // Como estamos usando MARKET, o "slippage" é a diferença entre o ticker.last e o que esperamos
+      // Aqui simulamos um check de spread antes de entrar
+      const book = await this.exchange.fetchOrderBook(symbol, 5);
+      const bestPrice = side === 'buy' ? book.asks[0][0] : book.bids[0][0];
+      const slippage = Math.abs(bestPrice - entryPrice) / entryPrice * 100;
+
+      if (slippage > 0.3) {
+        logger.warn(`[BEBEL] ⚠️ Slippage muito alto (${slippage.toFixed(2)}%). Cancelando entrada em ${symbol}`);
+        return { success: false, error: 'HIGH_SLIPPAGE' };
+      }
+
+      if (parseFloat(amount) <= 0 || (parseFloat(amount) * entryPrice) < 10) {
+        logger.warn(`[EXECUTOR] Lote calculado insuficiente ($${(parseFloat(amount) * entryPrice).toFixed(2)})`);
         return { success: false, error: 'LOW_BALANCE' };
       }
 
-      const ticker = await this.exchange.fetchTicker(symbol);
-      const rawAmount = amountInUsdt / ticker.last;
-      const amount = this.exchange.amountToPrecision(symbol, rawAmount);
+      logger.info(`[EXECUTOR] 🚀 [PRO] Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${riskFromEnv}% ($${(usdtBalance * riskFromEnv / 100).toFixed(2)})`);
 
-      logger.info(`[EXECUTOR] 🚀 [FUTUROS] Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount}`);
-
-      // 4. Ordem de Entrada (Market para garantir execução no sinal)
+      // 4. Ordem de Entrada
       const order = await this.exchange.createOrder(symbol, 'market', side, amount);
-      
-      logger.info(`[BEBEL] ✅ Ordem de FUTUROS executada ID: ${order.id}`);
+      logger.info(`[BEBEL] ✅ Posição aberta ID: ${order.id}`);
 
-      // 5. Ordem de Stop Loss (Essencial em Futuros)
-      if (signal.tradeStrategy?.stopLoss) {
-        const stopSide = side === 'buy' ? 'sell' : 'buy';
-        let rawStopPrice = signal.tradeStrategy.stopLoss;
+      // 5. Blindagem de Stop Loss (FASE 2)
+      this.ensureStopLoss(symbol, side, stopPriceSignal, amount);
 
-        // Proteção extra: Garantir que o SL não esteja colado no preço de entrada (mínimo 0.3% de distância)
-        const entryPrice = ticker.last;
-        const dist = Math.abs(entryPrice - rawStopPrice) / entryPrice;
-        if (dist < 0.003) {
-          rawStopPrice = side === 'buy' ? entryPrice * 0.995 : entryPrice * 1.005;
-          logger.warn(`[BEBEL] SL muito próximo da entrada. Ajustando para margem de segurança de 0.5% em ${symbol}`);
-        }
+      // 6. Take Profit em Escada (FASE 3)
+      if (signal.tradeStrategy?.takeProfit) {
+        const tpSide = side === 'buy' ? 'sell' : 'buy';
+        const tp1 = signal.tradeStrategy.takeProfit;
+        const tp2 = signal.tradeStrategy.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
+        const tp3 = signal.tradeStrategy.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
 
-        const stopPrice = this.exchange.priceToPrecision(symbol, rawStopPrice);
+        const targets = [
+          { price: tp1, pct: 0.50, label: 'TP1 (50%)' },
+          { price: tp2, pct: 0.25, label: 'TP2 (25%)' },
+          { price: tp3, pct: 0.25, label: 'TP3 (Runner)' }
+        ];
 
-        try {
-          await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
-            stopPrice: stopPrice,
-            reduceOnly: true,
-            closePosition: true,
-            workingType: 'MARK_PRICE'
-          });
-          logger.info(`[BEBEL] 🛑 Stop Loss posicionado em ${stopPrice}`);
-        } catch (e) {
-          logger.error(`[BEBEL] Erro crítico ao colocar Stop Loss: ${e.message}`);
-          // Fallback: Tenta uma segunda vez com preço mais "limpo" (menos casas decimais)
+        for (const target of targets) {
           try {
-             const fallbackStop = parseFloat(stopPrice).toFixed(4);
-             await this.exchange.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, { stopPrice: fallbackStop, reduceOnly: true, closePosition: true });
-             logger.info(`[BEBEL] 🛑 Stop Loss posicionado via Fallback em ${fallbackStop}`);
-          } catch (e2) {
-             logger.error(`[BEBEL] Falha total no Stop Loss para ${symbol}. Acompanhe manualmente.`);
+            const targetPrice = this.exchange.priceToPrecision(symbol, target.price);
+            const targetAmount = this.exchange.amountToPrecision(symbol, parseFloat(amount) * target.pct);
+            
+            if (parseFloat(targetAmount) <= 0) continue;
+
+            await this.exchange.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, targetAmount, null, {
+              stopPrice: targetPrice,
+              reduceOnly: true,
+              workingType: 'MARK_PRICE'
+            });
+            logger.info(`[BEBEL] 🎯 Alvo ${target.label} posicionado em ${targetPrice}`);
+          } catch (e) {
+            logger.error(`[BEBEL] Erro ao colocar ${target.label}: ${e.message}`);
           }
         }
       }
 
-      // 6. Ordem de Take Profit
-      if (signal.tradeStrategy?.takeProfit) {
-        const tpSide = side === 'buy' ? 'sell' : 'buy';
-        const tpPrice = this.exchange.priceToPrecision(symbol, signal.tradeStrategy.takeProfit);
-        try {
-          await this.exchange.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, null, null, {
-            stopPrice: tpPrice,
-            reduceOnly: true,
-            closePosition: true,
-            workingType: 'MARK_PRICE'
-          });
-          logger.info(`[BEBEL] 🎯 Take Profit posicionado em ${tpPrice}`);
-        } catch (e) {
-          logger.error(`[BEBEL] Erro ao colocar Take Profit: ${e.message}`);
-        }
-      }
       
       // 7. Salvar no Histórico (MongoDB) para visualização no App
       try {
@@ -204,6 +258,18 @@ class BinanceExecutor {
         });
         await tradeRecord.save();
         logger.info(`[BEBEL] 📊 Trade registrado no histórico do banco de dados.`);
+
+        // 🤖 Registrar log oficial da Bebel (Filtro solicitado: Apenas Trades)
+        try {
+          const { BotLog } = await import('../models/BotLog.js');
+          await BotLog.create({
+            type: 'INFO',
+            message: `🤖 Ordem executada em ${symbol} (${signalType}) - Sinal de Elite!`,
+            timestamp: new Date()
+          });
+        } catch (logErr) {
+          logger.error(`[EXECUTOR] Erro ao salvar log de trade: ${logErr.message}`);
+        }
       } catch (dbErr) {
         logger.error(`[EXECUTOR] Erro ao salvar histórico: ${dbErr.message}`);
       }
@@ -246,43 +312,59 @@ class BinanceExecutor {
               trade.pnl = lastTrade ? parseFloat(lastTrade.fee?.cost || 0) : 0;
               await trade.save();
             } else {
-              // Lógica de Breakeven Automático (Proteção de Lucro)
+              // Lógica de Trailing Stop e Breakeven (FASE 3)
               const ticker = await this.exchange.fetchTicker(trade.symbol);
-              if (!trade.breakevenApplied && trade.takeProfit && trade.stopLoss) {
-                const progress = trade.type === 'LONG' 
-                  ? (ticker.last - trade.entryPrice) / (trade.takeProfit - trade.entryPrice)
-                  : (trade.entryPrice - ticker.last) / (trade.entryPrice - trade.takeProfit);
+              const currentPrice = ticker.last;
+              
+              const risk = Math.abs(trade.entryPrice - trade.stopLoss);
+              const move = trade.type === 'LONG' ? (currentPrice - trade.entryPrice) : (trade.entryPrice - currentPrice);
 
-                if (progress >= 0.5) { 
-                  logger.info(`[BEBEL] 🛡️ 50% do alvo atingido em ${trade.symbol}. Movendo Stop para Breakeven.`);
+              // 1. Mover para Breakeven após 1.5R de lucro
+              if (!trade.breakevenApplied && move > (risk * 1.5)) {
+                logger.info(`[BEBEL] 🛡️ 1.5R atingido em ${trade.symbol}. Movendo para Breakeven.`);
+                
+                try {
+                  const side = trade.side === 'buy' ? 'sell' : 'buy';
+                  await this.exchange.cancelAllOrders(trade.symbol, { params: { stopPrice: trade.stopLoss } });
                   
-                  // No modo REAL, atualiza a ordem na Binance
-                  try {
-                    const side = trade.side === 'buy' ? 'sell' : 'buy';
-                    // Cancelar stops anteriores
-                    await this.exchange.cancelAllOrders(trade.symbol, { params: { stopPrice: trade.stopLoss } });
-                    
-                    // Novo Stop no preço de entrada (ajustado para taxas)
-                    const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
-                    const precisionPrice = this.exchange.priceToPrecision(trade.symbol, bePrice);
-                    
-                    await this.exchange.createOrder(trade.symbol, 'STOP_MARKET', side, null, null, {
-                      stopPrice: precisionPrice,
-                      reduceOnly: true,
-                      closePosition: true,
-                      workingType: 'MARK_PRICE'
-                    });
-                    
-                    trade.breakevenApplied = true;
-                    trade.stopLoss = bePrice;
-                    await trade.save();
-                    logger.info(`[BEBEL] ✅ Stop movido para Breakeven em ${precisionPrice}`);
-                  } catch (beErr) {
-                    logger.error(`[BEBEL] Falha ao mover para Breakeven: ${beErr.message}`);
-                  }
+                  const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
+                  const precisionPrice = this.exchange.priceToPrecision(trade.symbol, bePrice);
+                  
+                  await this.exchange.createOrder(trade.symbol, 'STOP_MARKET', side, null, null, {
+                    stopPrice: precisionPrice,
+                    reduceOnly: true,
+                    closePosition: true,
+                    workingType: 'MARK_PRICE'
+                  });
+                  
+                  trade.breakevenApplied = true;
+                  trade.stopLoss = bePrice;
+                  await trade.save();
+                } catch (beErr) {
+                  logger.error(`[BEBEL] Falha ao mover para Breakeven: ${beErr.message}`);
                 }
               }
+
+              // 2. Trailing Stop após TP1 (Proteção de Lucro)
+              if (trade.breakevenApplied && move > (risk * 2.5)) {
+                 // Lógica simplificada de trail: manter 1R de distância do preço atual
+                 const newStop = trade.type === 'LONG' ? currentPrice - risk : currentPrice + risk;
+                 if ((trade.type === 'LONG' && newStop > trade.stopLoss) || (trade.type === 'SHORT' && newStop < trade.stopLoss)) {
+                    logger.info(`[BEBEL] 👣 Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)}`);
+                    try {
+                      const side = trade.side === 'buy' ? 'sell' : 'buy';
+                      await this.exchange.cancelAllOrders(trade.symbol, { params: { stopPrice: trade.stopLoss } });
+                      const precisionPrice = this.exchange.priceToPrecision(trade.symbol, newStop);
+                      await this.exchange.createOrder(trade.symbol, 'STOP_MARKET', side, null, null, { stopPrice: precisionPrice, reduceOnly: true, closePosition: true });
+                      trade.stopLoss = newStop;
+                      await trade.save();
+                    } catch (e) {
+                      logger.error(`[BEBEL] Erro no Trailing: ${e.message}`);
+                    }
+                 }
+              }
             }
+
           } else if (trade.mode === 'TEST') {
             // Simulação de fechamento por preço
             const ticker = await this.exchange?.fetchTicker(trade.symbol).catch(() => null);

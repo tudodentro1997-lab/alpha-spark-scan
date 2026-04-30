@@ -254,4 +254,22 @@ export function calcOBV(klines) {
   return { trend, slope, values: obvArr };
 }
 
+// ─────────────────────────────────────────────
+// CVD (Cumulative Volume Delta)
+// ─────────────────────────────────────────────
+/**
+ * Calcula o CVD real baseado em lista de trades.
+ */
+export function calcCVD(trades) {
+  if (!Array.isArray(trades) || trades.length === 0) return 0;
+
+  let cvd = 0;
+  for (const t of trades) {
+    if (t.side === 'buy') cvd += parseFloat(t.amount || t.qty || 0);
+    else cvd -= parseFloat(t.amount || t.qty || 0);
+  }
+  return cvd;
+}
+
+
 

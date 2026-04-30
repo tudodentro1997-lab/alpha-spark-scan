@@ -9,7 +9,7 @@ import { SmartSummary } from "@/components/SmartSummary";
 import { MetricsGrid } from "@/components/MetricsGrid";
 import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
-import { AuthModal, LoginWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
+import { AuthModal, LoginWall, UpgradeWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
 import { LanguageSelector } from "@/components/LanguageSelector";
 import { 
   Zap, Brain, Shield, Star, Crown, Settings, 
@@ -473,20 +473,28 @@ const Index = () => {
               )}
             </div>
           )}
-          {activeTab === 'live' && <LiveTradingEngine />}
+          {activeTab === 'live' && (
+            isAuthenticated ? (
+              user?.plano === 'free' ? <UpgradeWall feature="Live Pro (Tempo Real)" /> : <LiveTradingEngine />
+            ) : <LoginWall feature="Live Pro (Sinais em Tempo Real)" />
+          )}
           {isAdmin && activeTab === 'bebel_history' && <BebelHistory />}
           {activeTab === 'analysis' && (
             <div className="space-y-6 md:space-y-8">
               {isAuthenticated ? (
+                user?.plano === 'free' ? <UpgradeWall feature="Análise Institucional e Mapa de Liquidez" /> : (
                 <>
                   <LiquidityMap />
                   <FundamentalAnalysis />
                 </>
+                )
               ) : <LoginWall feature={t("analysis")} />}
             </div>
           )}
           {activeTab === 'ico' && (
-            isAuthenticated ? <ICOScanner /> : <LoginWall feature={t("ico_analysis")} />
+            isAuthenticated ? (
+              user?.plano === 'free' ? <UpgradeWall feature="ICO & Pre-Sales Scanner" /> : <ICOScanner />
+            ) : <LoginWall feature={t("ico_analysis")} />
           )}
           {activeTab === 'news' && <NewsMonitor />}
         </div>

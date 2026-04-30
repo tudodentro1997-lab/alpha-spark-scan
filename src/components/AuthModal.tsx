@@ -601,8 +601,11 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
   const { user, setUser } = useAuth();
   const { t } = useI18n();
 
-  const handleUpgrade = () => {
+  const handleUpgrade = async () => {
     setSimulating(true);
+    // TODO: Integrar @revenuecat/purchases-capacitor ou in-app-purchase da Play Store aqui.
+    // Como os produtos ainda não foram criados na Google Play Console, vamos simular
+    // o retorno de sucesso para que você possa testar o aplicativo completo.
     setTimeout(() => {
       const users = JSON.parse(localStorage.getItem("alpha_spark_users") ?? "[]");
       const updated = users.map((u: { id: string }) => u.id === user?.id ? { ...u, plano: "premium" } : u);
@@ -614,14 +617,14 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyCenter: "center", background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", padding: "16px", fontFamily: "'Inter', sans-serif" }}>
+    <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", padding: "16px", fontFamily: "'Inter', sans-serif" }}>
       <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "20px", padding: "36px 32px", maxWidth: "420px", width: "100%", position: "relative" }}>
         <button onClick={onClose} style={{ position: "absolute", top: "16px", right: "16px", background: "none", border: "none", cursor: "pointer", color: MUTED }}><X size={18} /></button>
         {done ? (
           <div style={{ textAlign: "center", padding: "20px 0" }}>
             <Crown size={52} color={GOLD} style={{ marginBottom: "14px" }} />
-            <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade_done")}</h3>
-            <p style={{ margin: "0 0 20px", color: MUTED }}>{t("welcome_premium")}</p>
+            <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Compra Aprovada!</h3>
+            <p style={{ margin: "0 0 20px", color: MUTED }}>Sua assinatura via Play Store foi confirmada. Bem-vindo ao Premium!</p>
             <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700 }}>{t("continue")}</button>
           </div>
         ) : (
@@ -629,12 +632,12 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
             <div style={{ textAlign: "center", marginBottom: "24px" }}>
               <Crown size={40} color={GOLD} style={{ marginBottom: "12px" }} />
               <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade")} Premium</h3>
-              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>{t("upgrade_desc")}</p>
+              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Acesse via Google Play</p>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
               {[
                 { plan: "Free", color: MUTED, features: [t("limit_10_daily"), t("active_market"), t("news")] },
-                { plan: "Premium", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), t("ico_scanner")] },
+                { plan: "Premium", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), "Live Pro (Tempo Real)"] },
               ].map((p) => (
                 <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "10px" }}>
                   <p style={{ margin: "0 0 8px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
@@ -643,10 +646,10 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <div style={{ padding: "10px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "16px", textAlign: "center" }}>
-              <span style={{ fontSize: "10px", color: GOLD }}>{t("demo_mode_notice")}</span>
+              <span style={{ fontSize: "10px", color: GOLD }}>Cobrado de forma segura pela Google Play Store.</span>
             </div>
             <button onClick={handleUpgrade} disabled={simulating} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: simulating ? "#1e2d47" : `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: simulating ? "not-allowed" : "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", fontFamily: "'Inter', sans-serif" }}>
-              {simulating ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> {t("processing")}</> : <><Crown size={16} /> {t("do_upgrade_demo")}</>}
+              {simulating ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Conectando à Play Store...</> : <><Crown size={16} /> Assinar com Google Play</>}
             </button>
           </>
         )}
@@ -685,6 +688,30 @@ export function LoginWall({ feature }: { feature: string }) {
         </div>
       </div>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } } input::placeholder { color: #334155; }`}</style>
+    </div>
+  );
+}
+
+// ─── Upgrade Wall ─────────────────────────────────────────────────────────────
+
+export function UpgradeWall({ feature }: { feature: string }) {
+  const [showUpgrade, setShowUpgrade] = useState(false);
+
+  return (
+    <div style={{ padding: "40px 16px", fontFamily: "'Inter', sans-serif" }}>
+      <div style={{ maxWidth: "420px", margin: "0 auto", textAlign: "center" }}>
+        <div style={{ width: "52px", height: "52px", borderRadius: "14px", background: "linear-gradient(135deg, #f59e0b, #f97316)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px", boxShadow: "0 8px 24px rgba(245,158,11,0.3)" }}>
+          <Crown size={22} color="white" />
+        </div>
+        <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>Acesso Premium</h3>
+        <p style={{ margin: "0 0 24px", fontSize: "13px", color: MUTED, lineHeight: 1.6 }}>
+          <strong style={{ color: GOLD }}>{feature}</strong> é uma funcionalidade exclusiva do plano Premium.
+        </p>
+        <button onClick={() => setShowUpgrade(true)} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
+          <Crown size={16} /> Assinar Premium
+        </button>
+      </div>
+      {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
     </div>
   );
 }

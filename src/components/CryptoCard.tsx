@@ -3,7 +3,8 @@ import { type CryptoAsset, formatCurrency } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";
 import { Sparkline } from "./Sparkline";
 import { RiskIndicator } from "./RiskIndicator";
-import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle, ChevronRight } from "lucide-react";
+import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle, ChevronRight, Lock } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,15 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const movementScore = isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score;
   const movementDir = isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel;
 
+  const { user } = useAuth();
+  const isFree = user?.plano === 'free';
+  
+  const displaySymbol = isFree ? (
+    asset.symbol.includes('/') 
+      ? `${asset.symbol.split('/')[0].charAt(0)}***${asset.symbol.split('/')[0].slice(-1)}/${asset.symbol.split('/')[1]}` 
+      : `${asset.symbol.charAt(0)}***${asset.symbol.slice(-1)}`
+  ) : asset.symbol;
+
   if (isMobile) {
     return (
       <div
@@ -34,7 +44,10 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       >
         <div className="flex-1 space-y-1">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-black text-white">{asset.symbol}</h3>
+            <h3 className="text-sm font-black text-white flex items-center gap-1">
+              {displaySymbol}
+              {isFree && <Lock size={10} className="text-amber-500" />}
+            </h3>
             <span className={cn(
               "text-[8px] font-black px-1.5 py-0.5 rounded uppercase leading-none border tracking-tighter",
               asset.marketType === "futures" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" : "bg-sky-500/10 text-sky-500 border-sky-500/20"
@@ -53,8 +66,8 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
         </div>
 
         <div className="flex flex-col items-end gap-1">
-          <span className="text-sm font-black number-mono text-white tracking-tight">
-            {formatCurrency(asset.price)}
+          <span className={cn("text-sm font-black number-mono tracking-tight", isFree ? "text-transparent bg-clip-text bg-gradient-to-r from-white/20 to-white/5 blur-[3px] select-none" : "text-white")}>
+            {isFree ? "$00.00" : formatCurrency(asset.price)}
           </span>
           <div className={cn(
             "px-2 py-0.5 rounded text-[9px] font-black uppercase text-black",
@@ -106,7 +119,10 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       <div className="flex items-start justify-between mb-3">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-lg font-bold text-foreground">{asset.symbol}</h3>
+            <h3 className="text-lg font-bold text-foreground flex items-center gap-1.5">
+              {displaySymbol}
+              {isFree && <Lock size={14} className="text-amber-500" />}
+            </h3>
             <SignalBadge 
               signal={asset.signal} 
               size="sm" 
@@ -116,7 +132,9 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           <p className="text-sm text-muted-foreground">{asset.name}</p>
         </div>
         <div className="text-right">
-          <p className="text-lg font-bold number-mono text-foreground">{formatCurrency(asset.price)}</p>
+          <p className={cn("text-lg font-bold number-mono", isFree ? "text-transparent bg-clip-text bg-gradient-to-r from-foreground/20 to-foreground/5 blur-[4px] select-none" : "text-foreground")}>
+            {isFree ? "$00.00" : formatCurrency(asset.price)}
+          </p>
           <div className={`flex items-center gap-1 text-sm number-mono justify-end ${isPositive ? "text-success" : "text-destructive"}`}>
             {isPositive ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
             <span>{isPositive ? "+" : ""}{asset.change24h.toFixed(2)}%</span>

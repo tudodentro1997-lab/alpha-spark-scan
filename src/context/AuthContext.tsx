@@ -67,15 +67,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           const res = await authApi.googleLogin(mapFirebaseToProfile(fbUser));
           if (res.success) {
-            setUser(res.user);
+            const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
+            setUser({
+                ...res.user,
+                plano: isAdmin ? "premium" : (res.user.plano || "free")
+            });
           } else {
             console.warn("Falha na sincronização do backend, usando dados do Firebase.");
+            const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
             setUser({
               id: fbUser.uid,
               nome: fbUser.displayName || "Usuário",
               email: fbUser.email || "",
               dataCriacao: new Date().toISOString(),
-              plano: "premium",
+              plano: isAdmin ? "premium" : "free",
               analisesHoje: 0,
               ultimaAnalise: null,
             });
@@ -83,12 +88,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           console.error("Erro ao sincronizar com backend:", err);
           // Fallback para dados locais se API estiver offline
+          const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
           setUser({
             id: fbUser.uid,
             nome: fbUser.displayName || "Usuário",
             email: fbUser.email || "",
             dataCriacao: new Date().toISOString(),
-            plano: "premium",
+            plano: isAdmin ? "premium" : "free",
             analisesHoje: 0,
             ultimaAnalise: null,
           });
@@ -106,7 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await authApi.login(email, pass);
     if (res.success && !res.requireOTP && res.token) {
       localStorage.setItem('auth_token', res.token);
-      setUser(res.user);
+      const isAdmin = email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
+      setUser({
+          ...res.user,
+          plano: isAdmin ? "premium" : (res.user.plano || "free")
+      });
     }
     return res;
   };
@@ -120,7 +130,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await authApi.verifyOTP(email, code);
     if (res.success && res.tokens?.accessToken) {
       localStorage.setItem('auth_token', res.tokens.accessToken);
-      setUser(res.user);
+      const isAdmin = email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
+      setUser({
+          ...res.user,
+          plano: isAdmin ? "premium" : (res.user.plano || "free")
+      });
     } else {
       throw new Error(res.error || "Código inválido");
     }

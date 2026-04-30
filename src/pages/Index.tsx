@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
+  const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState("overview");
@@ -314,7 +315,7 @@ const Index = () => {
                   {!isMobile && (
                     <LanguageSelector />
                   )}
-                  <TradingBotSettings />
+                  {isAdmin && <TradingBotSettings />}
                   <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
                      <RefreshCw size={isMobile ? 16 : 18} />
                   </button>
@@ -350,7 +351,7 @@ const Index = () => {
                   { id: 'overview', label: t("overview"), icon: Eye },
                   { id: 'signals', label: t("signals"), icon: TrendingUp },
                   { id: 'live', label: t("live_pro"), icon: Zap },
-                  { id: 'bebel_history', label: "Bebel History", icon: History },
+                  ...(isAdmin ? [{ id: 'bebel_history', label: "Bebel History", icon: History }] : []),
                   { id: 'analysis', label: t("analysis"), icon: BarChart3 },
                   { id: 'ico', label: t("ico_analysis"), icon: ShieldCheck },
                   { id: 'news', label: t("news"), icon: Newspaper },
@@ -473,7 +474,7 @@ const Index = () => {
             </div>
           )}
           {activeTab === 'live' && <LiveTradingEngine />}
-          {activeTab === 'bebel_history' && <BebelHistory />}
+          {isAdmin && activeTab === 'bebel_history' && <BebelHistory />}
           {activeTab === 'analysis' && (
             <div className="space-y-6 md:space-y-8">
               {isAuthenticated ? (

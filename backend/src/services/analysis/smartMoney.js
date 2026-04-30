@@ -323,34 +323,86 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   if (direction === 'LONG' && fr > (CONFIG.fundingRate_high || 0.0003)) { confidenceScore -= 1.5; detailedConfluences.push('Taxa de Funding muito alta (Risco de Long Squeeze)'); }
   if (direction === 'SHORT' && fr < (CONFIG.fundingRate_low || -0.0003)) { confidenceScore -= 1.5; detailedConfluences.push('Taxa de Funding muito negativa (Risco de Short Squeeze)'); }
 
+  // 7. EXAUSTÃO E DIVERGÊNCIA (Stage 6 - Penalidades)
+  let exhaustionPenalty = 0;
+  let blockedByExhaustion = false;
+  let scoreAdjustmentReason = null;
+
+  if (stages.stage6) {
+    const s6 = stages.stage6;
+    
+    if (s6.isWeakening) {
+      exhaustionPenalty -= 2.0;
+      detailedConfluences.push('⚠️ Perda de Momentum (Exaustão)');
+    }
+    
+    if (s6.divergenceType === 'bearish' && direction === 'LONG') {
+      exhaustionPenalty -= 3.0;
+      detailedConfluences.push('🚨 Divergência Bearish contra LONG');
+    } else if (s6.divergenceType === 'bullish' && direction === 'SHORT') {
+      exhaustionPenalty -= 3.0;
+      detailedConfluences.push('🚨 Divergência Bullish contra SHORT');
+    }
+    
+    if (s6.exhaustionScore > 0.7) {
+      exhaustionPenalty -= 1.5;
+      detailedConfluences.push('⚠️ Nível de Exaustão Crítico (>70%)');
+    }
+
+    // As penalidades são limitadas a -5.0 no total
+    exhaustionPenalty = Math.max(-5.0, exhaustionPenalty);
+    confidenceScore += exhaustionPenalty;
+
+    // Bloqueio de upgrade para 'high_confidence'
+    if (s6.isWeakening || s6.exhaustionScore > 0.6) {
+      blockedByExhaustion = true;
+    }
+  }
+
   // Converter para Confidence Level
   let confidence = 'low';
-  const finalScore = Math.max(0, Math.min(10, confidenceScore));
+  let finalScore = Math.max(0, Math.min(10, confidenceScore));
   
-  if (finalScore >= 8.0) confidence = 'high';
-  else if (finalScore >= 6.0) confidence = 'medium';
+  // 8. BLOQUEIO DE EXECUÇÃO ELITE (Rebaixamento)
+  if (finalScore >= 8.0 && stages.stage6) {
+    const s6 = stages.stage6;
+    if ((s6.divergenceType === 'bearish' && direction === 'LONG') || 
+        (s6.divergenceType === 'bullish' && direction === 'SHORT')) {
+      finalScore = 7.9;
+      scoreAdjustmentReason = 'Rebaixado de Elite (7.9) devido à divergência de reversão ativa.';
+      detailedConfluences.push(scoreAdjustmentReason);
+    }
+  }
+  
+  if (finalScore >= 8.0 && !blockedByExhaustion) {
+    confidence = 'high';
+  } else if (finalScore >= 6.0) {
+    confidence = 'medium';
+  }
 
   return {
     confidence,
     rawScore: finalScore,
     reason: detailedConfluences.length > 0 ? detailedConfluences.join(' + ') : 'Estrutura Base Confirmada',
-    detailedConfluences
+    detailedConfluences,
+    blockedByExhaustion,
+    scoreAdjustmentReason
   };
 }
 
 
-/**
- * AI Signal — Institutional Desk (Hybrid SL/TP Model)
- *
- * @param {array}  klines      — execution TF (1h) for SL/entry
- * @param {object} stage2_exec — 1h liquidity → TP1
- * @param {object} stage2_4h   — 4h liquidity → TP2
- * @param {object} stage2_1d   — 1d liquidity → TP3
- * @param {object} scoreObj    — final SMC score object { confidence, rawScore, reason }
- * @param {object} stages      — all stage results
- * @param {string} timeframe   — execution timeframe
- * @param {object} macdData    — { histogram } for context
- */
+function calculateBollingerBands(closes, period = 20, stdDev = 2) {
+  if (closes.length < period) return null;
+  const recent = closes.slice(-period);
+  const middle = recent.reduce((a, b) => a + b, 0) / period;
+  const variance = recent.reduce((a, b) => a + Math.pow(b - middle, 2), 0) / period;
+  const std = Math.sqrt(variance);
+  const upper = middle + (stdDev * std);
+  const lower = middle - (stdDev * std);
+  const width = middle > 0 ? (upper - lower) / middle : 0;
+  return { middle, upper, lower, width };
+}
+
 export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj, stages, timeframe = '1h', macdData = null) {
   const { stage1, stage3, stage4, stage5 } = stages;
   const lastPrice = klines[klines.length - 1].close;
@@ -373,16 +425,46 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
 
   const lastCandle = klines[klines.length - 1];
 
-  // ── FILTRO FINAL: ANTI-ENTRADA BURRA (OVEREXTENDED) ─────
+  // ── FILTRO FINAL: ANTI-ENTRADA BURRA (OVEREXTENDED VIA BOLLINGER BANDS) ─────
   const atrLast = calculateATR(klines, 14);
   const closes = klines.map(k => k.close);
-  const ema50Arr = indicators.calcEMA(closes, 50);
-  const ema50 = ema50Arr ? ema50Arr[ema50Arr.length - 1] : lastPrice;
-  const distanceFromEMA = Math.abs(lastPrice - ema50);
-  const maxDist = CONFIG.maxDistanceFromEMA || 1.5;
   
-  if (distanceFromEMA > atrLast * maxDist) {
-    return { signal: 'NO_TRADE', score, reason: `Preço muito esticado em relação à média (>${maxDist}x ATR). Risco de Reversão.`, confidence: 'none' };
+  const bb = calculateBollingerBands(closes, 20, 2);
+  let bbWidth = 0;
+  let bbPosition = 'inside';
+  let breakoutMode = false;
+
+  if (bb) {
+    bbWidth = parseFloat(bb.width.toFixed(4));
+    const isExpanding = bb.width >= 0.04;
+    
+    if (direction === 'LONG') {
+      if (lastPrice > bb.upper) {
+        bbPosition = 'above_upper';
+        if (lastPrice > bb.upper * 1.03) {
+          return { signal: 'NO_TRADE', score, reason: 'Extensão excessiva (>3% acima da Banda Superior).', confidence: 'none' };
+        }
+        if (!isExpanding) {
+          return { signal: 'NO_TRADE', score, reason: 'FOMO em banda estreita (Preço acima da Banda Superior sem expansão).', confidence: 'none' };
+        }
+        breakoutMode = true; // Breakout institucional válido
+      } else if (lastPrice < bb.lower) {
+        bbPosition = 'below_lower';
+      }
+    } else { // SHORT
+      if (lastPrice < bb.lower) {
+        bbPosition = 'below_lower';
+        if (lastPrice < bb.lower * 0.97) {
+          return { signal: 'NO_TRADE', score, reason: 'Extensão excessiva (>3% abaixo da Banda Inferior).', confidence: 'none' };
+        }
+        if (!isExpanding) {
+          return { signal: 'NO_TRADE', score, reason: 'FOMO em banda estreita (Preço abaixo da Banda Inferior sem expansão).', confidence: 'none' };
+        }
+        breakoutMode = true; // Breakdown institucional válido
+      } else if (lastPrice > bb.upper) {
+        bbPosition = 'above_upper';
+      }
+    }
   }
 
   // ── NOVA LÓGICA DE ENTRADA: PULLBACK + CONFIRMAÇÃO (ANTI-FOMO) ──
@@ -399,46 +481,149 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
 
   let entry = lastPrice; // Entrada a mercado após confirmação de momentum
 
-  // ── NOVO STOP: BASEADO EM LIQUIDEZ REAL (SWEEP) ─────────
+  // ── NOVO STOP: HIERARQUIA ESTRUTURAL (OB -> CHoCH -> SWEEP) ─────────
   let stopLoss;
-  const recent = klines.slice(-20);
-  
+  let slAnchor = 'swing_fallback';
+
+  const orderBlocks = stages.stage3?.orderBlocks || [];
+  const currentOB = orderBlocks.find(ob => ob.type === (direction === 'LONG' ? 'bullish' : 'bearish'));
+  const lastChoch = stages.stage1?.lastCHoCH;
+
   if (direction === 'LONG') {
-    const sweepLow = Math.min(...recent.map(c => c.low));
-    stopLoss = sweepLow - (atrLast * 0.3);
-  } else {
-    const sweepHigh = Math.max(...recent.map(c => c.high));
-    stopLoss = sweepHigh + (atrLast * 0.3);
+    // 1. Âncora Primária: Order Block
+    if (currentOB && (entry - currentOB.bottom) <= (atrLast * 3)) {
+      stopLoss = currentOB.bottom - (atrLast * 0.3);
+      slAnchor = 'order_block';
+    } 
+    // 2. Âncora Secundária: CHoCH
+    else if (lastChoch && (entry - lastChoch.price) <= (atrLast * 4)) {
+      stopLoss = lastChoch.price - (atrLast * 0.3);
+      slAnchor = 'choch';
+    } 
+    // 3. Âncora Terciária: Mínima das últimas 10 velas
+    else {
+      const recent10 = klines.slice(-10);
+      const sweepLow = Math.min(...recent10.map(c => c.low));
+      stopLoss = sweepLow - (atrLast * 0.3);
+      slAnchor = 'swing_fallback';
+    }
+  } else { // SHORT
+    // 1. Âncora Primária: Order Block
+    if (currentOB && (currentOB.top - entry) <= (atrLast * 3)) {
+      stopLoss = currentOB.top + (atrLast * 0.3);
+      slAnchor = 'order_block';
+    } 
+    // 2. Âncora Secundária: CHoCH
+    else if (lastChoch && (lastChoch.price - entry) <= (atrLast * 4)) {
+      stopLoss = lastChoch.price + (atrLast * 0.3);
+      slAnchor = 'choch';
+    } 
+    // 3. Âncora Terciária: Máxima das últimas 10 velas
+    else {
+      const recent10 = klines.slice(-10);
+      const sweepHigh = Math.max(...recent10.map(c => c.high));
+      stopLoss = sweepHigh + (atrLast * 0.3);
+      slAnchor = 'swing_fallback';
+    }
   }
 
-  // ── TAKE PROFIT DINÂMICO (Alpha Spark v2.1) ──────────────
-  const risk = Math.abs(entry - stopLoss);
+  // ── Validações Obrigatórias de Risco ─────────
+  let risk = Math.abs(entry - stopLoss);
+  
+  if (risk > atrLast * 5) {
+    return { signal: 'NO_TRADE', score, reason: `Risco excessivo no Stop Loss (> 5x ATR). Risco atual: ${(risk/atrLast).toFixed(1)}x ATR.`, confidence: 'none' };
+  }
+  
+  if (risk < atrLast * 0.5) {
+    risk = atrLast * 0.5;
+    stopLoss = direction === 'LONG' ? entry - risk : entry + risk;
+  }
+
   if (risk === 0) return { signal: 'NO_TRADE', score, reason: 'Risco inválido (SL na Entrada).' };
 
-  const atrRatio = atrLast / lastPrice;
-  let tpFactor = 0.6; // Padrão
+  // ── TAKE PROFIT DINÂMICO INSTITUCIONAL (Ancorado à Liquidez) ──
 
-  if (atrRatio < 0.005) tpFactor = 0.5;
-  else if (atrRatio < 0.01) tpFactor = 0.75;
-  else tpFactor = 1.1; // Alta volatilidade permite buscar mais
+  // 1. Calcular Fallbacks (Matemática Fixa)
+  const tp1_fb = direction === 'LONG' ? entry + (risk * 0.8) : entry - (risk * 0.8);
+  const tp2_fb = direction === 'LONG' ? entry + (risk * 1.8) : entry - (risk * 1.8);
+  const tp3_fb = direction === 'LONG' ? entry + (risk * 3.0) : entry - (risk * 3.0);
 
   let takeProfit1, takeProfit2, takeProfit3;
-  if (direction === 'LONG') {
-    takeProfit1 = entry + (risk * tpFactor);
-    takeProfit2 = entry + (risk * 1.6);
-    takeProfit3 = entry + (risk * 2.8);
-  } else {
-    takeProfit1 = entry - (risk * tpFactor);
-    takeProfit2 = entry - (risk * 1.6);
-    takeProfit3 = entry - (risk * 2.8);
+  let tpSource = 'liquidity'; // 'liquidity' ou 'atr_fallback'
+
+  // Helper para buscar a zona de liquidez mais próxima e válida (R:R mínimo)
+  const getValidZone = (zones, referencePrice, minRR) => {
+    if (!zones || !Array.isArray(zones)) return null;
+    const targetType = direction === 'LONG' ? 'high_liq' : 'low_liq';
+    const validZones = zones.filter(z => z.type === targetType);
+    
+    let bestPrice = null;
+    let closestDist = Infinity;
+
+    for (const z of validZones) {
+      if (direction === 'LONG' && z.price <= referencePrice) continue;
+      if (direction === 'SHORT' && z.price >= referencePrice) continue;
+
+      const rewardAmount = Math.abs(z.price - entry);
+      const rr = rewardAmount / risk;
+      if (rr < minRR) continue;
+
+      const dist = Math.abs(z.price - referencePrice);
+      if (dist < closestDist) {
+        closestDist = dist;
+        bestPrice = z.price;
+      }
+    }
+    return bestPrice;
+  };
+
+  // 2. Definir TP1 (Alvo: Liquidez 1H)
+  takeProfit1 = getValidZone(stage2_exec?.liquidityZones, entry, 0.8);
+  if (!takeProfit1) {
+    takeProfit1 = tp1_fb;
+    tpSource = 'atr_fallback';
   }
+
+  // 3. Definir TP2 (Alvo: Liquidez 4H)
+  takeProfit2 = getValidZone(stage2_4h?.liquidityZones, takeProfit1, 1.2);
+  if (!takeProfit2) {
+    // Garante que o TP2 fique acima/abaixo do TP1
+    takeProfit2 = direction === 'LONG' 
+      ? Math.max(tp2_fb, takeProfit1 + (risk * 0.5)) 
+      : Math.min(tp2_fb, takeProfit1 - (risk * 0.5));
+    tpSource = 'atr_fallback';
+  }
+
+  // 4. Definir TP3 (Alvo: Liquidez 1D)
+  takeProfit3 = getValidZone(stage2_1d?.liquidityZones, takeProfit2, 2.0);
+  if (!takeProfit3) {
+    // Busca FVGs extremos do 1H se 1D falhar (Stage 3)
+    const fvgs = stages.stage3?.fairValueGaps;
+    const validFvg = getValidZone(
+      fvgs?.map(f => ({ price: direction === 'LONG' ? f.bottom : f.top, type: direction === 'LONG' ? 'high_liq' : 'low_liq' })), 
+      takeProfit2, 
+      2.0
+    );
+    
+    if (validFvg) {
+      takeProfit3 = validFvg;
+    } else {
+      takeProfit3 = direction === 'LONG' 
+        ? Math.max(tp3_fb, takeProfit2 + (risk * 1.0)) 
+        : Math.min(tp3_fb, takeProfit2 - (risk * 1.0));
+      tpSource = 'atr_fallback';
+    }
+  }
+
   // ── R:R Gate ──────────────────────────────────────────
   const reward = Math.abs(takeProfit2 - entry);
   const riskRewardRatio = risk > 0 ? reward / risk : 0;
   
-  if (signal !== 'NO_TRADE' && riskRewardRatio < 1.0) {
+  const minRR = breakoutMode ? 0.8 : 1.0;
+  
+  if (signal !== 'NO_TRADE' && riskRewardRatio < minRR) {
     signal = 'NO_TRADE';
-    reason = `R:R desfavorável (${riskRewardRatio.toFixed(2)}). Aguardando melhor posicionamento.`;
+    reason = `R:R desfavorável (${riskRewardRatio.toFixed(2)} < ${minRR}). Aguardando melhor posicionamento.`;
   }
 
   // ── Trade Contextualization (HTF Awareness) ──────────
@@ -458,8 +643,14 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     takeProfit2,
     takeProfit3,
     riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
-    reason: generateDetailedReason(signal, score, detailedConfluences, stage1),
-    tpSource: 'hybrid_1h_4h',
+    reason: breakoutMode 
+      ? `🚀 [BREAKOUT INSTITUCIONAL] ${generateDetailedReason(signal, score, detailedConfluences, stage1)}`
+      : generateDetailedReason(signal, score, detailedConfluences, stage1),
+    tpSource: tpSource,
+    slAnchor: slAnchor,
+    bbWidth,
+    bbPosition,
+    breakoutMode,
     tradeContext,
     probability_pct: Math.min(95, 45 + score * 5),
     pattern: pattern ? { name: pattern.name, type: pattern.type } : null,

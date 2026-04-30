@@ -157,6 +157,9 @@ const Login = () => {
             });
         } finally {
             setIsLoading(false);
+        }
+    };
+
     const handleForgotPassword = async (e: React.FormEvent) => {
         e.preventDefault();
         if (isLoading) return;

@@ -6,11 +6,12 @@ import {
   DialogTitle, 
   DialogDescription 
 } from "@/components/ui/dialog";
-import { Radar, Terminal, ShieldCheck, Activity, BarChart3, ChevronRight, XCircle, Zap, TrendingUp, Cpu } from "lucide-react";
+import { Radar, Terminal, ShieldCheck, Activity, BarChart3, ChevronRight, XCircle, Zap, TrendingUp, Cpu, Search } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useI18n } from "@/lib/i18n";
 import { type CryptoAsset } from "@/lib/crypto-data";
+import { cn } from "@/lib/utils";
 
 interface LogEntry {
   id: string;

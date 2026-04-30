@@ -64,6 +64,20 @@ class SchedulerService {
         await binanceExecutor.syncPositions();
       }, 30000);
     }
+
+    // 💓 Heartbeat (Log de sobrevivência a cada 10 min)
+    if (!this.heartbeatTimer) {
+      this.heartbeatTimer = setInterval(async () => {
+        try {
+          const { BotLog } = await import('../models/BotLog.js');
+          await BotLog.create({
+            type: 'STATUS',
+            message: '💓 Bebel está operando em segundo plano e monitorando o mercado.',
+            timestamp: new Date()
+          });
+        } catch (e) {}
+      }, 600000);
+    }
   }
 
   async updateInterval(minutes) {

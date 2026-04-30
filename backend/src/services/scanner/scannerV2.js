@@ -173,6 +173,19 @@ export async function runRotatingScanner(options = {}) {
 
     const detail = `Ciclo concluído. ${finalSignals.length} oportunidades. Proxima rota em breve.`;
     logger.info(`✅ [SCAN-V2] ${detail}`);
+
+    // Registrar no banco para visibilidade no App
+    try {
+      const { BotLog } = await import('../../models/BotLog.js');
+      await BotLog.create({
+        type: 'SCAN',
+        message: `[V2] ${detail}`,
+        timestamp: new Date()
+      });
+    } catch (logErr) {
+      logger.error(`[SCAN-V2] Erro ao salvar log de conclusão: ${logErr.message}`);
+    }
+
     webSocketService.broadcast('SCAN_COMPLETE', { analyzed: candidates.length, signals: finalSignals.length, detail }, 'scans');
 
   } catch (err) {

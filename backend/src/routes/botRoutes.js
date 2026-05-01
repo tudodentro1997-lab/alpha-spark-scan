@@ -215,7 +215,7 @@ router.post('/status', async (req, res) => {
 
 router.post('/settings', async (req, res) => {
   try {
-    const { mode, risk, apiKey, apiSecret, scanInterval } = req.body;
+    const { mode, risk, apiKey, apiSecret, geminiKey, scanInterval } = req.body;
     
     if (mode) {
        process.env.TRADING_MODE = mode;
@@ -229,6 +229,7 @@ router.post('/settings', async (req, res) => {
     // Atualiza chaves API se fornecidas e se não forem a máscara de visualização
     if (apiKey && apiKey !== '****************') process.env.BINANCE_API_KEY = apiKey;
     if (apiSecret && apiSecret !== '****************') process.env.BINANCE_API_SECRET = apiSecret;
+    if (geminiKey && geminiKey !== '****************') process.env.GEMINI_API_KEY = geminiKey;
 
     // Atualiza intervalo de scan se fornecido
     if (scanInterval) {

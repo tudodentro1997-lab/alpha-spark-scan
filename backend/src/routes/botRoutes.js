@@ -135,26 +135,10 @@ router.get('/logs', async (req, res) => {
 // 📊 Rota para obter o histórico de trades do MongoDB
 router.get('/history', async (req, res) => {
   try {
-    const { BotLog } = await import('../models/BotLog.js');
+    const trades = await Trade.find().sort({ timestamp: -1 }).limit(50);
     
-    const [trades, events] = await Promise.all([
-      Trade.find().sort({ timestamp: -1 }).limit(50),
-      BotLog.find({ type: 'SCAN' }).sort({ timestamp: -1 }).limit(50)
-    ]);
-
-    // Unifica para o histórico (trades têm prioridade visual, mas eventos preenchem os vazios)
-    const history = [
-      ...trades.map(t => ({ ...t.toObject(), itemType: 'TRADE' })),
-      ...events.map(e => ({ 
-        _id: e._id,
-        symbol: 'SISTEMA',
-        type: 'INFO',
-        reason: e.message,
-        timestamp: e.timestamp,
-        status: 'LOG',
-        itemType: 'EVENT'
-      }))
-    ].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
+    // Agora o histórico retorna APENAS trades reais, como solicitado
+    const history = trades.map(t => ({ ...t.toObject(), itemType: 'TRADE' }));
 
     res.json({
       success: true,

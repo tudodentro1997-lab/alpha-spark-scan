@@ -143,7 +143,12 @@ export async function runStreamingScan(options = {}) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');
                 binanceExecutor.executeTrade(analysis);
                 logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite!`);
+              } else {
+                logger.info(`🤖 [BEBEL] Sinal de elite para ${analysis.symbol} ignorado (Bot DESLIGADO).`);
               }
+            } else if (analysis.confidenceScore >= 70) {
+              // Já logado como oportunidade normal no UI, mas para o bot bebel precisamos ser seletivos
+              // logger.debug(`[BEBEL] Sinal em ${analysis.symbol} (Score ${analysis.confidenceScore}) ignorado por não ser Elite.`);
             }
           }
         

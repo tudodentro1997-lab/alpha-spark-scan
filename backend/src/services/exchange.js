@@ -6,17 +6,21 @@ import logger from '../utils/logger.js';
  */
 class ExchangeService {
   constructor() {
-    // Configuração de Proxy (Opcional, para contornar bloqueios regionais como em Oregon/EUA)
+    this.marketsLoaded = false;
+    this.refreshClients();
+  }
+
+  refreshClients() {
+    // Configuração de Proxy
     const proxyUrl = process.env.PROXY_URL;
     const commonConfig = {
       enableRateLimit: true,
-      timeout: 15000, // Aumentado para lidar com latência de proxy
+      timeout: 15000,
       options: { defaultType: 'spot' }
     };
 
     if (proxyUrl) {
       commonConfig.proxy = proxyUrl;
-      logger.info(`🌐 [ENGINE] Usando Proxy para conexões: ${proxyUrl.split('@')[1] || proxyUrl}`);
     }
 
     // 1. Configuração da Binance Spot
@@ -49,7 +53,7 @@ class ExchangeService {
     // 4. Configuração da ByBit Futures
     const bybitFuturesConfig = { 
       ...commonConfig, 
-      options: { defaultType: 'swap' } // Bybit utiliza 'swap' ou 'future' dependendo do contrato
+      options: { defaultType: 'swap' }
     };
     if (process.env.BYBIT_API_KEY) {
       bybitFuturesConfig.apiKey = process.env.BYBIT_API_KEY;
@@ -57,11 +61,14 @@ class ExchangeService {
     }
     this.bybitFutures = new ccxt.bybit(bybitFuturesConfig);
 
-    // Alias legado (apontando para spot por padrão)
+    // Alias legado
     this.binance = this.binanceSpot;
     this.bybit = this.bybitSpot;
-    this.exchange = this.binanceSpot; 
+    this.exchange = this.binanceSpot;
+    
+    // Resetar flag de mercados para forçar recarregamento se chaves mudaram
     this.marketsLoaded = false;
+    logger.info('🔄 [ENGINE] Conectores de exchange atualizados com chaves do ambiente.');
   }
 
   // Seletor de motor aprimorado

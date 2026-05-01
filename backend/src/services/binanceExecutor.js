@@ -50,6 +50,14 @@ class BinanceExecutor {
   async reinit() {
     logger.info('[BEBEL] Atualizando credenciais da exchange...');
     exchange.refreshClients(); // Garante que o serviço de exchange recarregue as chaves do process.env
+    
+    try {
+      const { geminiService } = await import('./analysis/geminiService.js');
+      geminiService.reinit();
+    } catch (e) {
+      logger.warn(`[BEBEL] Não foi possível reiniciar GeminiService: ${e.message}`);
+    }
+
     await this.init();
   }
 

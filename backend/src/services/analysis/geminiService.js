@@ -7,9 +7,17 @@ import logger from '../../utils/logger.js';
  */
 class GeminiService {
   constructor() {
+    this.reinit();
+  }
+
+  reinit() {
     this.apiKey = process.env.GEMINI_API_KEY;
     this.genAI = this.apiKey ? new GoogleGenerativeAI(this.apiKey) : null;
     this.model = this.genAI ? this.genAI.getGenerativeModel({ model: "gemini-1.5-flash" }) : null;
+    
+    if (this.apiKey) {
+      logger.info('🤖 [GEMINI] Serviço re-inicializado com sucesso.');
+    }
   }
 
   /**

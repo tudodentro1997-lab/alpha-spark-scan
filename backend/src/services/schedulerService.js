@@ -65,17 +65,10 @@ class SchedulerService {
       }, 30000);
     }
 
-    // 💓 Heartbeat (Log de sobrevivência a cada 10 min)
+    // 💓 Heartbeat (Apenas Log de console para monitoramento básico, sem sujar o banco de dados)
     if (!this.heartbeatTimer) {
       this.heartbeatTimer = setInterval(async () => {
-        try {
-          const { BotLog } = await import('../models/BotLog.js');
-          await BotLog.create({
-            type: 'STATUS',
-            message: '💓 Bebel está operando em segundo plano e monitorando o mercado.',
-            timestamp: new Date()
-          });
-        } catch (e) {}
+        logger.debug('💓 Heartbeat: Bebel operando em segundo plano.');
       }, 600000);
     }
   }

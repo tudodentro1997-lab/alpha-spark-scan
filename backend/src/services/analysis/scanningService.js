@@ -169,18 +169,6 @@ export async function runStreamingScan(options = {}) {
       : "Varredura concluída. Nenhuma oportunidade encontrada por enquanto.";
     
     logger.info(`✅ [SCAN] ${completionDetail}`);
-      
-    // Registrar no banco para visibilidade no App
-    try {
-      const { BotLog } = await import('../../models/BotLog.js');
-      await BotLog.create({
-        type: 'SCAN',
-        message: completionDetail,
-        timestamp: new Date()
-      });
-    } catch (logErr) {
-      logger.error(`[SCAN] Erro ao salvar log de conclusão: ${logErr.message}`);
-    }
 
 
     webSocketService.broadcast('SCAN_COMPLETE', { analyzed: analyzedCount, signals: signalsFoundCount, detail: completionDetail, results: lastScanResults }, 'scans');

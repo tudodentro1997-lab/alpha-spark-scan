@@ -49,6 +49,7 @@ class BinanceExecutor {
    */
   async reinit() {
     logger.info('[BEBEL] Atualizando credenciais da exchange...');
+    exchange.refreshClients(); // Garante que o serviço de exchange recarregue as chaves do process.env
     await this.init();
   }
 
@@ -171,6 +172,7 @@ class BinanceExecutor {
       // 2. Obter saldo Futuros
       const balance = await this.exchange.fetchBalance({ type: 'future' });
       const usdtBalance = balance.total.USDT || 0;
+      const availableBalance = balance.free.USDT || 0;
       
       // 3. Cálculo de Tamanho (FASE 3: Lote por Risco Real)
       const ticker = await this.exchange.fetchTicker(symbol);
@@ -180,6 +182,13 @@ class BinanceExecutor {
       const riskFromEnv = parseFloat(process.env.RISK_PER_TRADE || '2'); // 2% de risco
       const rawAmount = this.calculatePositionSize(usdtBalance, riskFromEnv, entryPrice, stopPriceSignal);
       const amount = this.exchange.amountToPrecision(symbol, rawAmount);
+
+      // Verificação de Margem Disponível (Sanity Check)
+      const estimatedCost = parseFloat(amount) * entryPrice;
+      if (estimatedCost > availableBalance) {
+        logger.warn(`[BEBEL] ⚠️ Saldo disponível insuficiente ($${availableBalance.toFixed(2)}) para abrir posição de $${estimatedCost.toFixed(2)}. Reduzindo lote...`);
+        // Opcional: Poderíamos reduzir o lote aqui, mas por segurança vamos apenas avisar e tentar o que for possível se estiver acima do mínimo.
+      }
 
       // Verificação Rigorosa de Spread (Anti-Slippage Institucional)
       const book = await this.exchange.fetchOrderBook(symbol, 5);
@@ -199,8 +208,13 @@ class BinanceExecutor {
       }
 
       if (parseFloat(amount) <= 0 || (parseFloat(amount) * entryPrice) < 10) {
-        logger.warn(`[EXECUTOR] Lote calculado insuficiente ($${(parseFloat(amount) * entryPrice).toFixed(2)})`);
+        logger.warn(`[EXECUTOR] Lote calculado insuficiente ($${(parseFloat(amount) * entryPrice).toFixed(2)}) em ${symbol}. Saldo Wallet: $${usdtBalance.toFixed(2)}, Risco: ${riskFromEnv}%`);
         return { success: false, error: 'LOW_BALANCE' };
+      }
+
+      if (estimatedCost > availableBalance) {
+        logger.error(`[EXECUTOR] Bloqueio de Margem: Custo estimado $${estimatedCost.toFixed(2)} excede saldo disponível $${availableBalance.toFixed(2)}.`);
+        return { success: false, error: 'INSUFFICIENT_MARGIN' };
       }
 
       logger.info(`[EXECUTOR] 🚀 [PRO] Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${riskFromEnv}% ($${(usdtBalance * riskFromEnv / 100).toFixed(2)})`);

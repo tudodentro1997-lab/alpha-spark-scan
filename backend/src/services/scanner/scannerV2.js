@@ -160,14 +160,22 @@ export async function runRotatingScanner(options = {}) {
     const ranked = rankAssets(finalSignals);
     const elite = getEliteSignals(ranked);
 
+    const botStatus = await Settings.findOne({ key: 'bot_active' });
+    const isBotActive = botStatus && botStatus.value === true;
+
+    if (finalSignals.length > 0 && elite.length === 0) {
+      logger.info(`🤖 [BEBEL] ${finalSignals.length} oportunidades encontradas, mas nenhuma atingiu os critérios de ELITE (Score >= 85 + Flow).`);
+    }
+
     if (elite.length > 0) {
-      const botStatus = await Settings.findOne({ key: 'bot_active' });
-      if (botStatus && botStatus.value === true) {
+      if (isBotActive) {
         const { binanceExecutor } = await import('../binanceExecutor.js');
         for (const signal of elite) {
           logger.info(`🤖 [BEBEL] Executando sinal de elite: ${signal.symbol} (Score: ${signal.confidenceScore})`);
           binanceExecutor.executeTrade(signal);
         }
+      } else {
+        logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);
       }
     }
 

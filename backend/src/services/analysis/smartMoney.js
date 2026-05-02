@@ -309,14 +309,69 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
 
   // 4. CONFLUÊNCIA INSTITUCIONAL (OB + FVG + LIQUIDEZ)
   if (stage2.stopHuntDetected) { confidenceScore += 2.0; detailedConfluences.push('Captura de Liquidez (Stop Hunt) detectada'); }
-  if (stage3.orderBlocks.length > 0) { confidenceScore += 1.0; detailedConfluences.push(`Interesse em Order Block (${stage3.orderBlocks[0].type})`); }
+  
+  if (stage3.orderBlocks.length > 0) {
+    const atrForOB = calculateATR(klines, 14) || (lastPrice * 0.005);
+    const relevantOB = stage3.orderBlocks.find(ob => ob.type === (direction === 'LONG' ? 'bullish' : 'bearish'));
+    if (relevantOB) {
+      const distToOB = direction === 'LONG'
+        ? lastPrice - relevantOB.top   // preço acima do topo do OB bullish = longe
+        : relevantOB.bottom - lastPrice; // preço abaixo do fundo do OB bearish = longe
+      const isInsideOB = distToOB <= 0; // preço dentro do OB
+      const isNearOB   = Math.abs(distToOB) <= atrForOB * 1.5; // dentro de 1.5 ATR
+      
+      if (isInsideOB) {
+        confidenceScore += 2.5; // ✅ Entrada DENTRO do OB = máxima precisão
+        detailedConfluences.push(`✅ Preço DENTRO do Order Block (${relevantOB.type}) — entrada de alta precisão`);
+      } else if (isNearOB) {
+        confidenceScore += 1.5; // Próximo do OB = bom
+        detailedConfluences.push(`Order Block (${relevantOB.type}) próximo — boa zona de interesse`);
+      } else {
+        confidenceScore += 0.5; // OB existe mas está longe
+        detailedConfluences.push(`Order Block (${relevantOB.type}) distante — monitorar`);
+      }
+    } else {
+      confidenceScore += 0.5; // OB do lado oposto
+      detailedConfluences.push('Order Block detectado (lado oposto)');
+    }
+  }
   if (stage3.fairValueGaps.length > 0) { confidenceScore += 0.5; detailedConfluences.push('Presença de FVG (Imbalanço)'); }
 
   // 5. PADRÕES E FLUXO (Stage 4 & 5)
   if (stage5.score > 0) { confidenceScore += 1.0; detailedConfluences.push(`Padrão gráfico ${stage5.dominantPattern.name} confirmado`); }
   if (stage4.volumeStrength === 'STRONG') { confidenceScore += 1.0; detailedConfluences.push('Volume Institucional Acima da Média'); }
   
-  if (stages.adx?.value > 25) detailedConfluences.push('Tendência com Forte Momentum (ADX)');
+  if (stages.adx?.value > 25) {
+    const adxBonus = stages.adx.value > 40 ? 1.5 : 0.8;
+    confidenceScore += adxBonus;
+    detailedConfluences.push(`Tendência com Forte Momentum (ADX: ${stages.adx.value.toFixed(1)})`);
+  }
+
+  // ✅ NOVO: Bônus de fluxo institucional confirmado
+  const instFlow = stages.institutionalFlow;
+  if (instFlow) {
+    if (instFlow.signal === 'STRONG_LONG' && direction === 'LONG') {
+      confidenceScore += 1.5;
+      detailedConfluences.push('🔥 Fluxo Institucional FORTE confirmando LONG (CVD + Volume + Breakout)');
+    } else if (instFlow.signal === 'MODERATE_LONG' && direction === 'LONG') {
+      confidenceScore += 0.8;
+      detailedConfluences.push('📈 Fluxo Institucional moderado confirmando LONG');
+    }
+    if (instFlow.shortSqueeze) {
+      confidenceScore += 1.0;
+      detailedConfluences.push('⚡ Short Squeeze detectado — combustível para alta');
+    }
+  }
+  const instFlowShort = stages.institutionalFlowShort;
+  if (instFlowShort) {
+    if (instFlowShort.signal === 'STRONG_SHORT' && direction === 'SHORT') {
+      confidenceScore += 1.5;
+      detailedConfluences.push('🔥 Fluxo Institucional FORTE confirmando SHORT');
+    } else if (instFlowShort.signal === 'MODERATE_SHORT' && direction === 'SHORT') {
+      confidenceScore += 0.8;
+      detailedConfluences.push('📉 Fluxo Institucional moderado confirmando SHORT');
+    }
+  }
 
   // 6. FUNDING RATE
   const fr = stage4.fundingRate;
@@ -548,9 +603,10 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
   // ── TAKE PROFIT DINÂMICO INSTITUCIONAL (Ancorado à Liquidez) ──
 
   // 1. Calcular Fallbacks (Matemática Fixa)
-  const tp1_fb = direction === 'LONG' ? entry + (risk * 0.8) : entry - (risk * 0.8);
-  const tp2_fb = direction === 'LONG' ? entry + (risk * 1.8) : entry - (risk * 1.8);
-  const tp3_fb = direction === 'LONG' ? entry + (risk * 3.0) : entry - (risk * 3.0);
+  // ✅ Melhoria: TP1 em 1R (mínimo para breakeven), TP2 em 2R, TP3 em 4R (runner de alta probabilidade)
+  const tp1_fb = direction === 'LONG' ? entry + (risk * 1.0) : entry - (risk * 1.0);
+  const tp2_fb = direction === 'LONG' ? entry + (risk * 2.0) : entry - (risk * 2.0);
+  const tp3_fb = direction === 'LONG' ? entry + (risk * 4.0) : entry - (risk * 4.0); // ✅ Elevado de 3R para 4R
 
   let takeProfit1, takeProfit2, takeProfit3;
   let tpSource = 'liquidity'; // 'liquidity' ou 'atr_fallback'
@@ -619,15 +675,39 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     }
   }
 
-  // ── R:R Gate ──────────────────────────────────────────
+  // ── FILTRO RSI ANTI-SOBRECOMPRA / SOBREVENDA ──────────────
+  // ✅ Melhoria: Bloquear entradas em extremos de RSI
+  const closesForRsi = klines.map(k => k.close);
+  const rsiNow = (() => {
+    // RSI simples dos últimos 15 closes
+    const c = closesForRsi.slice(-16);
+    if (c.length < 15) return 50;
+    let gains = 0, losses = 0;
+    for (let i = 1; i <= 14; i++) {
+      const d = c[i] - c[i - 1];
+      if (d > 0) gains += d; else losses -= d;
+    }
+    const ag = gains / 14, al = losses / 14;
+    return al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+  })();
+
+  if (direction === 'LONG' && rsiNow > 72) {
+    return { signal: 'NO_TRADE', score, reason: `RSI sobrecomprado (${rsiNow.toFixed(1)}) — não entrar em Long no topo. Aguardar pullback abaixo de 70.`, confidence: 'none' };
+  }
+  if (direction === 'SHORT' && rsiNow < 28) {
+    return { signal: 'NO_TRADE', score, reason: `RSI sobrevendido (${rsiNow.toFixed(1)}) — não entrar em Short no fundo. Aguardar recuperação acima de 30.`, confidence: 'none' };
+  }
+
+  // ── R:R Gate (aumentado para 1.5x mínimo) ─────────────────
   const reward = Math.abs(takeProfit2 - entry);
   const riskRewardRatio = risk > 0 ? reward / risk : 0;
   
-  const minRR = breakoutMode ? 0.8 : 1.0;
+  // ✅ Melhoria: R:R mínimo elevado de 1.0 para 1.5 para garantir trades com ganho assimétrico
+  const minRR = breakoutMode ? 1.0 : 1.5;
   
   if (signal !== 'NO_TRADE' && riskRewardRatio < minRR) {
     signal = 'NO_TRADE';
-    reason = `R:R desfavorável (${riskRewardRatio.toFixed(2)} < ${minRR}). Aguardando melhor posicionamento.`;
+    reason = `R:R insuficiente (${riskRewardRatio.toFixed(2)}x < ${minRR}x mínimo). Aguardar melhor posicionamento ou zona de OB mais próxima.`;
   }
 
   // ── Trade Contextualization (HTF Awareness) ──────────

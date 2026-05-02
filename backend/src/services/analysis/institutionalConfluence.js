@@ -98,9 +98,9 @@ export function institutionalConfluence({
 
   const cvdBullish = cvd > cvdPrev;
 
-  // ─────────────────────────────
+  // ──────────────────────────────
   // 🎯 SCORE FINAL
-  // ─────────────────────────────
+  // ──────────────────────────────
   let score = 0;
 
   if (oiExpansion) score += 2;
@@ -110,12 +110,15 @@ export function institutionalConfluence({
   if (rsiExpanding) score += 1;
   if (cvdBullish) score += 2;
 
-  // ─────────────────────────────
-  // 🚫 FILTROS ANTI FAKE
-  // ─────────────────────────────
-  if (!volumeExpanding) return null;
-  // Nota: o breakout é o gatilho, mas se quisermos ser menos rígidos podemos relaxar
-  if (!breakout) return null;
+  // ✅ FIX: Remover filtros anti-fake excessivos que descartavam sinais válidos
+  // Em vez de retornar null, classifica pela força do sinal
+  const isStrongSignal = score >= 7;
+  const isModerateSignal = score >= 4;
+
+  // Apenas descartar se não tiver absolutamente nenhum indicador positivo
+  if (!volumeExpanding && !cvdBullish && !breakout && !oiExpansion) {
+    return null; // Realmente sem nenhum fluxo institucional
+  }
 
   // ─────────────────────────────
   // 🚀 RESULTADO FINAL
@@ -128,13 +131,12 @@ export function institutionalConfluence({
   if (rsiExpanding) confluences.push("Momentum RSI");
   if (cvdBullish) confluences.push("CVD Bullish");
 
-  const isStrongSignal = score >= 7;
-
   return {
-    signal: isStrongSignal ? 'STRONG_LONG' : 'WEAK',
+    signal: isStrongSignal ? 'STRONG_LONG' : isModerateSignal ? 'MODERATE_LONG' : 'WEAK_LONG',
     score,
     cvdBullish,
     shortSqueeze,
+    absorptionBullish: volumeSpike && cvdBullish, // ✅ novo: absorção de venda com volume spike
     confluences,
     debug: {
       oiDelta,

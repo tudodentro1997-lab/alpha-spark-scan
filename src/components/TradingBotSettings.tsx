@@ -46,6 +46,8 @@ export const TradingBotSettings = () => {
   const [maxDailyTrades, setMaxDailyTrades] = useState(5);
   const [minScore, setMinScore] = useState(85);
   const [dailyLossLimit, setDailyLossLimit] = useState(3);
+  const [leverage, setLeverage] = useState(3);
+  const [maxConcurrentTrades, setMaxConcurrentTrades] = useState(2);
 
   // Carregar configurações salvas e buscar logs reais
   useEffect(() => {
@@ -77,6 +79,8 @@ export const TradingBotSettings = () => {
           setMaxDailyTrades(riskData.limits.maxTradesPerDay);
           setDailyLossLimit(riskData.limits.dailyLossLimitPct);
           setMinScore(riskData.limits.MIN_SCORE_ENTRY || 85);
+          setLeverage(riskData.limits.leverage || 3);
+          setMaxConcurrentTrades(riskData.limits.maxConcurrentTrades || 2);
         }
       } catch (e) { console.error("Erro ao carregar status do bot", e); }
     };
@@ -195,7 +199,9 @@ export const TradingBotSettings = () => {
             MAX_CONSECUTIVE_LOSSES: maxLosses,
             MAX_TRADES_PER_DAY: maxDailyTrades,
             DAILY_LOSS_LIMIT_PCT: dailyLossLimit,
-            MIN_SCORE_ENTRY: minScore
+            MIN_SCORE_ENTRY: minScore,
+            leverage: leverage,
+            maxConcurrentTrades: maxConcurrentTrades
           }
         })
       });
@@ -567,6 +573,48 @@ export const TradingBotSettings = () => {
                           value={maxDailyTrades}
                           onChange={(e) => setMaxDailyTrades(parseInt(e.target.value))}
                           className="w-full accent-blue-400 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Zap size={12} /> Alavancagem (Leverage)
+                        </label>
+                        <span className="text-xs font-black text-primary">{leverage}x</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="1" 
+                          max="20" 
+                          step="1"
+                          value={leverage}
+                          onChange={(e) => setLeverage(parseInt(e.target.value))}
+                          className="w-full accent-primary bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Bot size={12} /> Máx Trades Simultâneos
+                        </label>
+                        <span className="text-xs font-black text-purple-500">{maxConcurrentTrades}</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="1" 
+                          max="10" 
+                          step="1"
+                          value={maxConcurrentTrades}
+                          onChange={(e) => setMaxConcurrentTrades(parseInt(e.target.value))}
+                          className="w-full accent-purple-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
                         />
                       </div>
                     </div>

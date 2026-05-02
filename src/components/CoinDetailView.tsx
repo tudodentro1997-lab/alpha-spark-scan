@@ -101,14 +101,23 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
 
         {/* Above the Fold: Signal & Score */}
         <div className="px-4 py-2 flex items-center justify-between border-b border-white/5 bg-secondary/10">
-           <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <SignalBadge signal={asset.signal} size="sm" />
               <div className="w-1 h-1 rounded-full bg-white/10" />
               <div className="flex items-center gap-1">
                 <Zap size={12} className="text-primary" />
                 <span className="text-[11px] font-black uppercase text-white">{t('confidence')}: {asset.confidenceScore}%</span>
               </div>
-           </div>
+              {asset.sessionInfo && (
+                <>
+                  <div className="w-1 h-1 rounded-full bg-white/10" />
+                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-primary/10 border border-primary/20">
+                    <span className="text-[9px]">{asset.sessionInfo.emoji}</span>
+                    <span className="text-[9px] font-black text-white/80 uppercase">{asset.sessionInfo.name}</span>
+                  </div>
+                </>
+              )}
+            </div>
            <RiskIndicator level={asset.riskLevel} />
         </div>
 
@@ -200,13 +209,50 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </div>
                 <div className="p-3 grid grid-cols-2 gap-3">
                    <div className="flex items-center gap-2">
-                      <div className={cn("w-1.5 h-1.5 rounded-full", (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish) ? "bg-primary animate-pulse" : "bg-white/10")} />
-                      <span className="text-[10px] font-bold text-white/80">CVD {instFlow.long?.cvdBullish ? "Bull" : instFlow.short?.cvdBearish ? "Bear" : "Neutro"}</span>
+                      <div className={cn("w-1.5 h-1.5 rounded-full", (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish || (instFlow.cvd && instFlow.cvd > 0)) ? "bg-primary animate-pulse" : "bg-white/10")} />
+                      <span className="text-[10px] font-bold text-white/80">CVD {instFlow.long?.cvdBullish || (instFlow.cvd && instFlow.cvd > 0) ? "Bull" : instFlow.short?.cvdBearish || (instFlow.cvd && instFlow.cvd < 0) ? "Bear" : "Neutro"}</span>
                    </div>
                    <div className="flex items-center gap-2">
                       {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? <Zap size={12} className="text-accent" /> : <Activity size={12} className="text-white/20" />}
                       <span className="text-[10px] font-bold text-white/80">Squeeze: {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? "Alto" : "Baixo"}</span>
                    </div>
+                   {instFlow.orderBook && (
+                     <>
+                       <div className="flex items-center gap-2 col-span-2 pt-1 border-t border-white/5">
+                          <Layers size={12} className="text-primary/60" />
+                          <span className="text-[9px] font-black text-white/40 uppercase tracking-widest">Order Book Depth</span>
+                       </div>
+                       <div className="flex flex-col gap-1">
+                          <p className="text-[9px] text-white/40 uppercase font-bold">Imbalance</p>
+                          <div className="flex items-center gap-1.5">
+                             <div className="flex-1 h-1 bg-white/5 rounded-full overflow-hidden flex">
+                                <div 
+                                  className={cn("h-full", instFlow.orderBook.imbalance > 0 ? "bg-success" : "bg-destructive")} 
+                                  style={{ width: `${Math.abs(instFlow.orderBook.imbalance * 100)}%` }} 
+                                />
+                             </div>
+                             <span className={cn("text-[10px] font-black", instFlow.orderBook.imbalance > 0 ? "text-success" : "text-destructive")}>
+                               {(instFlow.orderBook.imbalance * 100).toFixed(0)}%
+                             </span>
+                          </div>
+                       </div>
+                       <div className="flex flex-col gap-1">
+                          <p className="text-[9px] text-white/40 uppercase font-bold">Paredes Próximas</p>
+                          <div className="flex items-center gap-2">
+                             {instFlow.orderBook.strongestBuyWall && (
+                               <span className="text-[9px] font-bold text-success bg-success/10 px-1 rounded">
+                                 Buy @ {instFlow.orderBook.strongestBuyWall.distance.toFixed(1)}%
+                               </span>
+                             )}
+                             {instFlow.orderBook.strongestSellWall && (
+                               <span className="text-[9px] font-bold text-destructive bg-destructive/10 px-1 rounded">
+                                 Sell @ {instFlow.orderBook.strongestSellWall.distance.toFixed(1)}%
+                               </span>
+                             )}
+                          </div>
+                       </div>
+                     </>
+                   )}
                 </div>
               </div>
 
@@ -469,6 +515,20 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                       <Zap size={14} className="text-primary" />
                       <span className="text-[11px] font-black text-white uppercase tracking-widest">{t('confidence_score')}: {asset?.confidenceScore || 0}/100</span>
                    </div>
+                   {asset.sessionInfo && (
+                     <Tooltip>
+                        <TooltipTrigger asChild>
+                          <div className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2 cursor-help hover:bg-white/10 transition-colors">
+                            <Clock size={14} className="text-white/60" />
+                            <span className="text-[11px] font-bold text-white/80">{asset.sessionInfo.emoji} {asset.sessionInfo.name}</span>
+                          </div>
+                        </TooltipTrigger>
+                        <TooltipContent className="bg-black/90 border-white/10 text-[10px] font-bold">
+                          <p>Qualidade da Sessão: {asset.sessionInfo.quality.toUpperCase()}</p>
+                          <p>Ajuste no Score: {asset.sessionInfo.scoreAdj > 0 ? '+' : ''}{asset.sessionInfo.scoreAdj} pts</p>
+                        </TooltipContent>
+                     </Tooltip>
+                   )}
                    <RiskIndicator level={asset.riskLevel} />
               </div>
               

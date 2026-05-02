@@ -7,6 +7,7 @@ import { Trade } from '../models/Trade.js';
 import { Settings } from '../models/Settings.js';
 import { binanceExecutor } from '../services/binanceExecutor.js';
 import { runStreamingScan } from '../services/analysis/scanningService.js';
+import { riskGuard } from '../services/riskGuard.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -237,6 +238,15 @@ router.get('/scheduler', async (req, res) => {
   try {
     const { schedulerService } = await import('../services/schedulerService.js');
     res.json({ success: true, ...schedulerService.getStatus() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// 🛡️ Rota para obter status do Risk Guard (Circuit Breaker)
+router.get('/risk', async (req, res) => {
+  try {
+    res.json({ success: true, ...riskGuard.getRiskStatus() });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

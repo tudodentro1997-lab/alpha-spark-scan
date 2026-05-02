@@ -4,6 +4,7 @@ import {
   RefreshCw, TrendingUp, Database, Cpu, Globe, Key, Lock,
   ChevronRight, LayoutDashboard, SlidersHorizontal, Clock
 } from 'lucide-react';
+import { RiskGuardPanel } from './RiskGuardPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -284,6 +285,9 @@ export const TradingBotSettings = () => {
             <div className="flex-1 overflow-y-auto p-6 md:p-8 custom-scrollbar">
               {activeTab === 'monitor' ? (
                 <div className="space-y-6 md:space-y-8 animate-in fade-in duration-300">
+                  {/* 🛡️ NOVO: PROTEÇÃO DE RISCO EM TEMPO REAL */}
+                  <RiskGuardPanel />
+
                   {/* Stats Grid */}
                   <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                     <div className="p-4 md:p-6 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-primary/20 transition-all">

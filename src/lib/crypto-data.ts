@@ -138,14 +138,40 @@ export interface SocialSentiment {
   sources: SocialSentimentSource[];
 }
 
+export interface SessionInfo {
+  name: string;
+  emoji: string;
+  quality: string;
+  scoreAdj: number;
+}
+
+export interface OrderBookWall {
+  price: number;
+  amount: number;
+  strength: number;
+  distance: number;
+}
+
+export interface OrderBookAnalysis {
+  buyWalls: OrderBookWall[];
+  sellWalls: OrderBookWall[];
+  imbalance: number;
+  strongestBuyWall: OrderBookWall | null;
+  strongestSellWall: OrderBookWall | null;
+  totalDepthUSD: number;
+}
+
 export interface InstitutionalFlow {
   long: any;
   short: any;
   adx: any;
+  cvd?: number;
+  orderBook?: OrderBookAnalysis;
 }
 
 export interface CryptoAsset {
   institutionalFlow?: InstitutionalFlow;
+  sessionInfo?: SessionInfo;
   marketType: MarketType;
   symbol: string;
   name: string;

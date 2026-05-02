@@ -1,12 +1,11 @@
 import express from 'express';
 import * as marketController from '../controllers/marketController.js';
-import { authMiddleware } from '../middlewares/auth.js';
 import { apiLimiter } from '../middlewares/rateLimiter.js';
 
 const router = express.Router();
 
 router.get('/health', marketController.getHealth);
-router.get('/analyze', authMiddleware, marketController.getAnalyze);
+router.get('/analyze', apiLimiter, marketController.getAnalyze);
 router.get('/overview', apiLimiter, marketController.getOverview);
 router.get('/score', apiLimiter, marketController.getScore);
 router.get('/scan-icos', apiLimiter, marketController.getScanICOs);

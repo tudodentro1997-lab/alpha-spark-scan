@@ -1176,37 +1176,6 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             return null;
           })}
         </svg>
-* lvl.l;
-                const y = priceScale.priceToCoordinate(price);
-                if (y === null) return null;
-                
-                const nextLvl = levels[idx + 1];
-                let zone = null;
-                if (nextLvl) {
-                  const nextY = priceScale.priceToCoordinate(p1 + diff * nextLvl.l);
-                  if (nextY !== null) {
-                    zone = <rect x="0" y={Math.min(y, nextY)} width="100%" height={Math.abs(y - nextY)} fill={lvl.color} opacity="0.1" />;
-                  }
-                }
-
-                return (
-                  <g key={`${d.id}-${lvl.l}`}>
-                    {zone}
-                    <line x1="0" y1={y} x2="100%" y2={y} stroke={lvl.color} strokeWidth="1" strokeDasharray={lvl.l === 0.618 ? "" : "4 2"} opacity="0.6" />
-                    <rect x="5" y={y - 12} width="110" height="12" fill="#000" rx="2" opacity="0.5" />
-                    <text x="8" y={y - 3} fill={lvl.color} fontSize="9" className="font-bold">
-                      {lvl.l === 0.618 ? "GOLDEN " : ""}{lvl.l.toFixed(3)} ({formatPrice(price)})
-                    </text>
-                  </g>
-                );
-              });
-            }
-            if (d.type === "brush") return <path key={d.id} d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" />;
-            if (d.type === "hline") return <line key={d.id} x1="0" y1={coords[0].y} x2="100%" y2={coords[0].y} stroke={d.color} strokeWidth="1" strokeDasharray="10 5" />;
-            if (d.type === "text" && d.text) return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold select-none">{d.text}</text>;
-            return null;
-          })}
-        </svg>
 
         {/* Interaction Overlay */}
         <div 

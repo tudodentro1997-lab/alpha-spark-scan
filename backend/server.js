@@ -14,6 +14,10 @@ const startServer = async () => {
 
     // 2. Initialize Services
     await exchange.initExchange();
+    const { riskGuard } = await import('./src/services/riskGuard.js');
+    await riskGuard.loadConfig();
+    await riskGuard.initFromDatabase();
+
     const { binanceExecutor } = await import('./src/services/binanceExecutor.js');
     await binanceExecutor.init();
 

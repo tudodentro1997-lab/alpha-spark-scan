@@ -36,16 +36,24 @@ export const TradingBotSettings = () => {
   const [nextRunTime, setNextRunTime] = useState<number | null>(null);
   const [remainingTime, setRemainingTime] = useState<string>("00:00");
 
+  // Novas Configurações de Risco
+  const [maxLosses, setMaxLosses] = useState(3);
+  const [maxDailyTrades, setMaxDailyTrades] = useState(5);
+  const [minScore, setMinScore] = useState(85);
+  const [dailyLossLimit, setDailyLossLimit] = useState(3);
+
   // Carregar configurações salvas e buscar logs reais
   useEffect(() => {
     const fetchInitialStatus = async () => {
       try {
-        const [statusRes, schedRes] = await Promise.all([
+        const [statusRes, schedRes, riskRes] = await Promise.all([
           fetch('/api/bot/status'),
-          fetch('/api/bot/scheduler')
+          fetch('/api/bot/scheduler'),
+          fetch('/api/bot/risk')
         ]);
         const statusData = await statusRes.json();
         const schedData = await schedRes.json();
+        const riskData = await riskRes.json();
         
         if (statusData.success) {
           setIsBotActive(statusData.active);
@@ -58,6 +66,12 @@ export const TradingBotSettings = () => {
         if (schedData.success) {
           setScanInterval(schedData.interval);
           setNextRunTime(schedData.nextRunTime);
+        }
+        if (riskData.success && riskData.limits) {
+          setMaxLosses(riskData.limits.maxConsecutiveLosses);
+          setMaxDailyTrades(riskData.limits.maxTradesPerDay);
+          setDailyLossLimit(riskData.limits.dailyLossLimitPct);
+          setMinScore(riskData.limits.MIN_SCORE_ENTRY || 85);
         }
       } catch (e) { console.error("Erro ao carregar status do bot", e); }
     };
@@ -157,7 +171,13 @@ export const TradingBotSettings = () => {
           risk: riskPerTrade,
           apiKey: apiKey,
           apiSecret: apiSecret,
-          scanInterval: scanInterval
+          scanInterval: scanInterval,
+          riskConfig: {
+            MAX_CONSECUTIVE_LOSSES: maxLosses,
+            MAX_TRADES_PER_DAY: maxDailyTrades,
+            DAILY_LOSS_LIMIT_PCT: dailyLossLimit,
+            MIN_SCORE_ENTRY: minScore
+          }
         })
       });
       
@@ -398,9 +418,9 @@ export const TradingBotSettings = () => {
                     <div className="space-y-4">
                       <div className="flex justify-between items-center px-2">
                         <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Shield size={12} /> Gestão de Risco
+                          <Shield size={12} /> Risco por Trade
                         </label>
-                        <span className="text-xs font-black text-primary">{riskPerTrade}% por Trade</span>
+                        <span className="text-xs font-black text-primary">{riskPerTrade}%</span>
                       </div>
                       <div className="px-2">
                         <input 
@@ -418,7 +438,71 @@ export const TradingBotSettings = () => {
                     <div className="space-y-4">
                       <div className="flex justify-between items-center px-2">
                         <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Clock size={12} /> Frequência de Scan
+                          <Zap size={12} /> Agressividade (Min Score)
+                        </label>
+                        <span className="text-xs font-black text-yellow-500">{minScore} pts</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="50" 
+                          max="98" 
+                          step="1"
+                          value={minScore}
+                          onChange={(e) => setMinScore(parseInt(e.target.value))}
+                          className="w-full accent-yellow-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <TrendingUp size={12} /> Max Losses Seguidos
+                        </label>
+                        <span className="text-xs font-black text-destructive">{maxLosses}</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="1" 
+                          max="10" 
+                          step="1"
+                          value={maxLosses}
+                          onChange={(e) => setMaxLosses(parseInt(e.target.value))}
+                          className="w-full accent-destructive bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Activity size={12} /> Limite Trades/Dia
+                        </label>
+                        <span className="text-xs font-black text-blue-400">{maxDailyTrades}</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="1" 
+                          max="50" 
+                          step="1"
+                          value={maxDailyTrades}
+                          onChange={(e) => setMaxDailyTrades(parseInt(e.target.value))}
+                          className="w-full accent-blue-400 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Clock size={12} /> Intervalo de Scan
                         </label>
                         <span className="text-xs font-black text-blue-500">{scanInterval} min</span>
                       </div>
@@ -434,7 +518,40 @@ export const TradingBotSettings = () => {
                         />
                       </div>
                     </div>
+
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center px-2">
+                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                          <Shield size={12} /> Perda Diária Máx (%)
+                        </label>
+                        <span className="text-xs font-black text-orange-500">{dailyLossLimit}%</span>
+                      </div>
+                      <div className="px-2">
+                        <input 
+                          type="range" 
+                          min="1" 
+                          max="15" 
+                          step="0.5"
+                          value={dailyLossLimit}
+                          onChange={(e) => setDailyLossLimit(parseFloat(e.target.value))}
+                          className="w-full accent-orange-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
+                        />
+                      </div>
+                    </div>
                   </div>
+
+                  {/* ⚠️ AVISOS DE RISCO DINÂMICOS */}
+                  {(riskPerTrade > 5 || minScore < 75 || dailyLossLimit > 7) && (
+                    <div className="p-4 rounded-2xl bg-orange-500/10 border border-orange-500/20 space-y-2 animate-in fade-in slide-in-from-top-2">
+                       <div className="flex items-center gap-2 text-orange-500">
+                          <Shield size={14} className="animate-pulse" />
+                          <span className="text-[10px] font-black uppercase tracking-widest">Alerta de Alta Exposição</span>
+                       </div>
+                       <p className="text-[10px] text-white/60 leading-relaxed">
+                          Você configurou parâmetros de <b>Agressividade Extrema</b>. Isso pode resultar em perdas rápidas de capital em mercados voláteis. Recomenda-se cautela.
+                       </p>
+                    </div>
+                  )}
 
                   {/* API Keys */}
                   <div className="space-y-4">
@@ -464,11 +581,21 @@ export const TradingBotSettings = () => {
                      </div>
                   </div>
 
+                  {/* ⚖️ DISCLAIMER / ISENÇÃO DE RESPONSABILIDADE */}
+                  <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-2">
+                    <p className="text-[8px] font-black text-white/20 uppercase tracking-widest flex items-center gap-2">
+                       ⚖️ Termos e Isenção de Responsabilidade
+                    </p>
+                    <p className="text-[9px] text-white/30 leading-tight">
+                       O Alpha Spark Scan e o bot Bebel são ferramentas de auxílio à decisão baseadas em algoritmos técnicos. O mercado de criptoativos é de alto risco. Resultados passados não garantem lucros futuros. O usuário é o único responsável por suas chaves API, fundos e decisões de execução.
+                    </p>
+                  </div>
+
                   <Button 
                     onClick={saveConfig}
                     className="w-full h-16 rounded-[2rem] bg-primary text-black font-black uppercase tracking-widest shadow-lg shadow-primary/20 hover:scale-[1.01] active:scale-95 transition-all"
                   >
-                    Aplicar Configurações
+                    Eu aceito os riscos e desejo Aplicar
                   </Button>
                 </div>
               )}

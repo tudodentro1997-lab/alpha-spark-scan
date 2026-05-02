@@ -92,20 +92,26 @@ export const TradingBotSettings = () => {
     const fetchLogs = async () => {
       try {
         setIsRefreshing(true);
-        const [logsRes, equityRes] = await Promise.all([
-          fetch('/api/bot/logs'),
-          fetch(`/api/bot/equity?mode=${tradingMode}`)
-        ]);
-        
+        // Primeiro buscamos os logs e o status atual do robô no servidor
+        const logsRes = await fetch('/api/bot/logs');
         const logsData = await logsRes.json();
-        const equityDataJson = await equityRes.json();
-
-        if (logsData.logs) setBotLogs(logsData.logs);
-        if (logsData.balance) setSimBalance(logsData.balance);
-        if (logsData.profit) setSimProfit(logsData.profit);
-        if (equityDataJson.success) setEquityData(equityDataJson.data);
         
-        setStatus('CONNECTED');
+        if (logsData.success !== false) {
+          // 🔄 SINCRONIA: Se o servidor diz que é REAL, a UI tem que ser REAL
+          if (logsData.mode && logsData.mode !== tradingMode) {
+             setTradingMode(logsData.mode);
+          }
+          
+          if (logsData.logs) setBotLogs(logsData.logs);
+          if (logsData.balance !== undefined) setSimBalance(logsData.balance);
+          if (logsData.profit !== undefined) setSimProfit(logsData.profit);
+          setStatus('CONNECTED');
+
+          // Agora buscamos a curva de patrimônio no modo correto
+          const equityRes = await fetch(`/api/bot/equity?mode=${logsData.mode || tradingMode}`);
+          const equityDataJson = await equityRes.json();
+          if (equityDataJson.success) setEquityData(equityDataJson.data);
+        }
       } catch (err) {
         console.error("Erro ao buscar logs do robô:", err);
       } finally {
@@ -233,7 +239,7 @@ export const TradingBotSettings = () => {
         </button>
       </DialogTrigger>
 
-      <DialogContent className="p-0 border-none bg-transparent shadow-none max-w-4xl w-[95vw] h-auto overflow-visible focus:outline-none">
+      <DialogContent className="p-0 border-none bg-transparent shadow-none max-w-4xl w-[95vw] h-auto overflow-visible focus:outline-none [&>button]:hidden">
         <div className="bg-[#0D1117] border border-white/10 rounded-[2rem] md:rounded-[3rem] shadow-[0_0_100px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col md:flex-row min-h-[500px] md:h-[650px] max-h-[90vh]">
           
           {/* Sidebar / Top Tabs (Mobile) */}
@@ -271,14 +277,17 @@ export const TradingBotSettings = () => {
               </nav>
             </div>
 
-            <div className="hidden md:block space-y-4 mt-auto">
-              <div className="p-4 rounded-3xl bg-white/5 border border-white/5 space-y-2">
-                <p className="text-[8px] font-black text-white/30 uppercase">System Status</p>
-                <div className="flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                  <p className="text-[10px] font-mono font-bold text-primary">99.9% Estável</p>
-                </div>
               </div>
+            </div>
+
+            {/* Botão de Fechar Customizado na Base da Sidebar */}
+            <div className="mt-auto pt-6 border-t border-white/5 w-full">
+              <button 
+                onClick={() => setIsOpen(false)}
+                className="w-full flex items-center justify-center gap-3 px-4 py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest text-white/40 hover:bg-red-500/10 hover:text-red-500 transition-all border border-transparent hover:border-red-500/20"
+              >
+                <X size={16} /> Fechar Painel
+              </button>
             </div>
           </div>
 

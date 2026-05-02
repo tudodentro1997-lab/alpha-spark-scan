@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Bot, Settings, Shield, Zap, Power, Activity, 
   RefreshCw, TrendingUp, Database, Cpu, Globe, Key, Lock,
-  ChevronRight, LayoutDashboard, SlidersHorizontal, Clock, TrendingUp as ProfitIcon
+  ChevronRight, LayoutDashboard, SlidersHorizontal, Clock, TrendingUp as ProfitIcon, X
 } from 'lucide-react';
 import { 
   LineChart, Line, XAxis, YAxis, CartesianGrid, 

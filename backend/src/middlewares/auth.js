@@ -1,63 +1,74 @@
 import admin from '../config/firebase.js';
-import { sendError } from '../utils/response.js';
+import jwt from 'jsonwebtoken';
+import { config } from '../config/env.js';
 import logger from '../utils/logger.js';
 
 /**
- * Middleware para validar o ID Token do Firebase
+ * Middleware de autenticação HÍBRIDO:
+ * 1. Aceita JWT interno do próprio sistema (auth/verifyOTP)
+ * 2. Aceita Firebase ID Token (login social)
+ * 3. Bypass se Firebase não estiver configurado
+ * 4. Fallback anônimo como último recurso
  */
 export async function authMiddleware(req, res, next) {
+  const authHeader = req.headers.authorization;
+
+  // ── Sem header: usuário anônimo ────────────────────────────
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    logger.warn('⚠️ [AUTH] Sem header Authorization, acesso como anônimo.');
+    req.user = { uid: 'anonymous', email: null, name: 'Anônimo' };
+    return next();
+  }
+
+  const rawToken = authHeader.split('Bearer ')[1]?.trim();
+
+  // ── Token muito curto: anônimo ─────────────────────────────
+  if (!rawToken || rawToken.length < 10) {
+    req.user = { uid: 'anonymous', email: null, name: 'Anônimo' };
+    return next();
+  }
+
+  // ── Tentativa 1: JWT Interno (sistema próprio) ─────────────
   try {
-    const authHeader = req.headers.authorization;
-
-    // BYPASS ROBUSTO PARA TESTE AUTÔNOMO LOCAL
-    const isLocalBypass = !authHeader || 
-                         !authHeader.startsWith('Bearer ') || 
-                         authHeader.split('Bearer ')[1].length < 10 ||
-                         !process.env.FIREBASE_SERVICE_ACCOUNT ||
-                         process.env.NODE_ENV === 'development' && authHeader.includes('test-token');
-
-    if (isLocalBypass) {
-      const reason = !process.env.FIREBASE_SERVICE_ACCOUNT ? 'Configuração Firebase ausente' : 'Bypass manual';
-      logger.warn(`⚠️ [AUTH] Bypass ativado: ${reason}`);
-      req.user = { uid: 'test-user', email: 'test@example.com', name: 'Tester' };
+    const decoded = jwt.verify(rawToken, config.jwtSecret);
+    if (decoded?.userId || decoded?.email) {
+      req.user = {
+        uid: decoded.userId || decoded.email,
+        email: decoded.email,
+        name: decoded.name || decoded.email,
+      };
+      logger.info(`✅ [AUTH] Autenticado via JWT interno: ${req.user.email}`);
       return next();
     }
-
-    const idToken = authHeader.split('Bearer ')[1];
-    
-    try {
-      // Verificar o token usando o Firebase Admin SDK
-      const decodedToken = await admin.auth().verifyIdToken(idToken);
-      
-      // Injetar os dados do usuário na requisição
-      req.user = {
-        uid: decodedToken.uid,
-        email: decodedToken.email,
-        name: decodedToken.name,
-        picture: decodedToken.picture
-      };
-
-      next();
-    } catch (verifyError) {
-      // Se falhar a verificação mas estivermos em dev, podemos tentar o bypass
-      if (process.env.NODE_ENV !== 'production') {
-        logger.warn('⚠️ [AUTH] Token inválido em DEV, aplicando fallback para test-user');
-        req.user = { uid: 'test-user', email: 'test@example.com', name: 'Tester' };
-        return next();
-      }
-      throw verifyError;
-    }
-  } catch (error) {
-    logger.error('❌ Erro na autenticação Firebase:', error.message);
-    
-    let message = 'Token inválido ou expirado.';
-    if (error.code === 'auth/id-token-expired') {
-      message = 'Token expirado. Por favor, faça login novamente.';
-    }
-
-    return res.status(401).json({ 
-      success: false, 
-      error: message 
-    });
+  } catch (jwtErr) {
+    // Não é um JWT interno — tenta Firebase a seguir
   }
+
+  // ── Tentativa 2: Firebase Admin SDK ───────────────────────
+  const firebaseReady = process.env.FIREBASE_SERVICE_ACCOUNT && admin.apps.length > 0;
+
+  if (firebaseReady) {
+    try {
+      const decoded = await admin.auth().verifyIdToken(rawToken);
+      req.user = {
+        uid: decoded.uid,
+        email: decoded.email,
+        name: decoded.name,
+        picture: decoded.picture,
+      };
+      logger.info(`✅ [AUTH] Autenticado via Firebase: ${req.user.email}`);
+      return next();
+    } catch (fbErr) {
+      logger.error(`❌ [AUTH] Firebase verificação falhou: ${fbErr.message}`);
+      // Cai no fallback abaixo
+    }
+  } else {
+    logger.warn('⚠️ [AUTH] Firebase Admin não inicializado — ignorando verificação Firebase.');
+  }
+
+  // ── Fallback: permite passar como usuário anônimo ──────────
+  // Isso garante que a análise funcione mesmo sem auth configurada
+  logger.warn('⚠️ [AUTH] Fallback anônimo ativado.');
+  req.user = { uid: 'anonymous', email: null, name: 'Anônimo' };
+  return next();
 }

@@ -230,72 +230,11 @@ class ICOService {
   }
 
   // =========================================================
-  // FONTE 4 — DexScreener (validação pós-lançamento DEX)
+  // FONTE 4 — DexScreener (Desativado temporariamente devido a bloqueio de API gratuita)
   // =========================================================
   async fetchDexScreener() {
-    const chains = ['ethereum', 'bsc', 'solana', 'arbitrum', 'base'];
-    const results = await Promise.allSettled(
-      chains.map(chain =>
-        axios.get(`https://api.dexscreener.com/latest/dex/pairs/${chain}`, {
-          params: { sortBy: 'creationTime', order: 'desc', limit: 10 },
-          headers: { 'User-Agent': UA },
-          timeout: 8000,
-        })
-      )
-    );
-
-    const pairs = results
-      .filter(r => r.status === 'fulfilled')
-      .flatMap(r => r.value.data?.pairs || [])
-      .filter(p => {
-        const liq = parseFloat(p.liquidity?.usd || 0);
-        const vol = parseFloat(p.volume?.h24 || 0);
-        // Filtro Anti-Scam: Liquidez mínima de $100k e volume real
-        return p?.baseToken && liq > 100_000 && vol > 50_000;
-      })
-      .slice(0, 50);
-
-    return pairs.map(p => {
-      const liq = parseFloat(p.liquidity?.usd || 0);
-      const vol = parseFloat(p.volume?.h24 || 0);
-      const change = parseFloat(p.priceChange?.h24 || 0);
-      return {
-        id: `dex-${p.pairAddress}`,
-        name: p.baseToken.name || p.baseToken.symbol,
-        symbol: p.baseToken.symbol?.toUpperCase(),
-        category: 'DEX / New Listing',
-        blockchain: p.chainId?.toUpperCase(),
-        status: 'ICO ATIVO',
-        description: `${p.baseToken.name} em ${p.dexId}. Liquidez: $${this._fmt(liq)} | Vol 24h: $${this._fmt(vol)} | ${change > 0 ? '+' : ''}${change.toFixed(1)}%`,
-        source: 'DexScreener',
-        priceUsd: parseFloat(p.priceUsd || 0),
-        change24h: change,
-        links: {
-          website: `https://dexscreener.com/${p.chainId}/${p.pairAddress}`,
-          twitter: null, telegram: null, whitepaper: null, cryptototem: null,
-        },
-        security: {
-          audited: false,
-          auditorList: [],
-          auditLinks: {},
-          contractAvailable: true,
-          rugPullRisk: liq < 200_000 ? 'ALTO' : liq < 1_000_000 ? 'MÉDIO' : 'BAIXO',
-          anomaliesFound: [],
-        },
-        metrics: {
-          fundamentals:     liq > 1_000_000 ? 6 : 4,
-          tokenomics:       5,
-          team:             3,
-          engagement:       vol > 1_000_000 ? 8 : 5,
-          securityAndAudit: 2,
-        },
-        risks: [
-          liq < 500_000 && 'Liquidez baixa — risco de manipulação.',
-          change > 50 && `Alta de ${change.toFixed(0)}% em 24h — risco de dump.',
-          'Sem auditoria — validar contrato manualmente.`,
-        ].filter(Boolean),
-      };
-    });
+    logger.warn('[ico] DexScreener desativado (API gratuita bloqueada para varredura genérica).');
+    return [];
   }
 
   // =========================================================

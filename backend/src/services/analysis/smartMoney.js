@@ -668,7 +668,27 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
 
   // ── Validações Obrigatórias de Risco ─────────
   let risk = Math.abs(entry - stopLoss);
-  
+
+  // ✅ VALIDAÇÃO CRÍTICA: SL deve estar SEMPRE do lado correto da entrada
+  // Para SHORT: SL deve ser MAIOR que a entrada (acima do preço)
+  // Para LONG:  SL deve ser MENOR que a entrada (abaixo do preço)
+  if (direction === 'SHORT' && stopLoss <= entry) {
+    // SL está abaixo ou igual à entrada num SHORT — erro fatal que causaria perdas imediatas!
+    const recent10 = klines.slice(-10);
+    const swingHigh = Math.max(...recent10.map(c => c.high));
+    stopLoss = Math.max(swingHigh, entry + atrLast) + (atrLast * 0.3);
+    slAnchor = 'forced_swing_high';
+    risk = Math.abs(stopLoss - entry);
+  }
+  if (direction === 'LONG' && stopLoss >= entry) {
+    // SL está acima ou igual à entrada num LONG — erro fatal!
+    const recent10 = klines.slice(-10);
+    const swingLow = Math.min(...recent10.map(c => c.low));
+    stopLoss = Math.min(swingLow, entry - atrLast) - (atrLast * 0.3);
+    slAnchor = 'forced_swing_low';
+    risk = Math.abs(entry - stopLoss);
+  }
+
   if (risk > atrLast * 5) {
     return { signal: 'NO_TRADE', score, reason: `Risco excessivo no Stop Loss (> 5x ATR). Risco atual: ${(risk/atrLast).toFixed(1)}x ATR.`, confidence: 'none' };
   }
@@ -679,6 +699,7 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
   }
 
   if (risk === 0) return { signal: 'NO_TRADE', score, reason: 'Risco inválido (SL na Entrada).' };
+
 
   // ── TAKE PROFIT DINÂMICO INSTITUCIONAL (Ancorado à Liquidez) ──
 
@@ -801,16 +822,21 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     }
   }
 
-  // ── R:R Gate (1.5x mínimo — alinhado com melhores práticas SMC 1:3 mínimo) ──
+  // ── R:R Gate (1.5x mínimo) ──
   const reward = Math.abs(takeProfit2 - entry);
   const riskRewardRatio = risk > 0 ? reward / risk : 0;
-  
-  // ✅ R:R mínimo 1.5x no TP2. TP3 em 4R para runners (confirmado pela pesquisa)
   const minRR = breakoutMode ? 1.0 : 1.5;
   
-  if (signal !== 'NO_TRADE' && riskRewardRatio < minRR) {
+  // Validação adicional: TP deve estar do lado correto da entrada
+  if (direction === 'SHORT' && (takeProfit1 >= entry || takeProfit2 >= entry)) {
     signal = 'NO_TRADE';
-    reason = `R:R insuficiente (${riskRewardRatio.toFixed(2)}x < ${minRR}x mínimo). Aguardar melhor posicionamento ou zona de OB mais próxima.`;
+    reason = 'TP de SHORT está acima da entrada — configuração inválida. Aguardar estrutura válida.';
+  } else if (direction === 'LONG' && (takeProfit1 <= entry || takeProfit2 <= entry)) {
+    signal = 'NO_TRADE';
+    reason = 'TP de LONG está abaixo da entrada — configuração inválida. Aguardar estrutura válida.';
+  } else if (signal !== 'NO_TRADE' && riskRewardRatio < minRR) {
+    signal = 'NO_TRADE';
+    reason = `R:R insuficiente (${riskRewardRatio.toFixed(2)}x < ${minRR}x mínimo). Aguardar melhor posicionamento.`;
   }
 
 

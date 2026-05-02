@@ -62,9 +62,16 @@ export function analyzeICO(project: ICOProject): ICOAnalysisResult {
   if (!project.links.whitepaper) missingLinks.push("Whitepaper");
   if (!project.links.cryptototem) missingLinks.push("Página Agregadora (CryptoTotem/etc)");
 
-  // 1. DESCARTAR SE FALTAR LINKS OBRIGATÓRIOS
+  // 1. AVALIAÇÃO DE LINKS
+  let isMissingVitalLinks = false;
   if (missingLinks.length > 0) {
-    project.risks.push(`LINKS OBRIGATÓRIOS AUSENTES: ${missingLinks.join(", ")}. Grande indício de golpe.`);
+    // Se a fonte for o CoinGecko Trending, perdoamos a ausência de alguns links
+    if (project.source && project.source.includes('CoinGecko')) {
+      project.risks.push(`Aviso: Fonte agregadora (${project.source}) não fornece links diretos de redes sociais.`);
+    } else {
+      isMissingVitalLinks = true;
+      project.risks.push(`LINKS OBRIGATÓRIOS AUSENTES: ${missingLinks.join(", ")}. Indício de projeto de baixo esforço ou golpe.`);
+    }
   }
 
   // 2. AVALIAÇÃO DE AUDITORIA E SEGURANÇA
@@ -76,25 +83,24 @@ export function analyzeICO(project: ICOProject): ICOAnalysisResult {
     project.risks.push("ALTO RISCO DE RUG PULL: O contrato detectou anomalias graves (ex: mint ilimitado, ownership centralizado).");
   }
 
-  let isScamSuspicion = missingLinks.length > 0 || !project.security.audited || project.security.rugPullRisk === "ALTO" || project.risks.some(r => r.toLowerCase().includes("bot") || r.toLowerCase().includes("fake"));
+  let isScamSuspicion = isMissingVitalLinks || project.security.rugPullRisk === "ALTO" || project.risks.some(r => r.toLowerCase().includes("bot") || r.toLowerCase().includes("fake"));
 
   // 3. CÁLCULO DE SCORE PONDERADO
-  // Pesos: Fundamentos(2), Tokenomics(2), Equipe(2), Engajamento(1), Segurança(3)
   const score = (
     (project.metrics.fundamentals * 2) +
     (project.metrics.tokenomics * 2) +
     (project.metrics.team * 2) +
     (project.metrics.engagement * 1) +
     (project.metrics.securityAndAudit * 3)
-  ) / 10; // Total sum of weights is 10
+  ) / 10;
 
   let verdict: ICOVerdict = "EVITAR";
 
-  if (missingLinks.length > 0) {
+  if (isMissingVitalLinks) {
     verdict = "DESCARTADO AUTOMATICAMENTE";
-  } else if (isScamSuspicion || score < 5) {
+  } else if (isScamSuspicion || score < 4.5) {
     verdict = "EVITAR";
-  } else if (score >= 5 && score < 7.5) {
+  } else if (score >= 4.5 && score < 7.5) {
     verdict = "CAUTELA";
   } else if (score >= 7.5 && project.security.audited) {
     verdict = "ENTRAR FORTE";
@@ -218,7 +224,7 @@ export const mockICOs: ICOProject[] = [
 export async function scanICOs(): Promise<ICOAnalysisResult[]> {
   try {
     const API_BASE = getApiBaseUrl();
-    const res = await fetch(`${API_BASE}/scan-icos`);
+    const res = await fetch(`${API_BASE}/market/scan-icos`);
 
     if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");
     const json = await res.json();

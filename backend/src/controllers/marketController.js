@@ -351,7 +351,7 @@ export const getOverview = async (req, res) => {
     const macro = macroService.getMacroData();
     const moversPromise = exchange.fetchTopMovers('binance', 100);
     await exchange.initExchange();
-    const btcTickerPromise = exchange.exchange.fetchTicker('BTC/USDT');
+    const btcTickerPromise = exchange.getClient('binance', 'spot').fetchTicker('BTC/USDT');
 
     const [movers, btcTicker] = await Promise.all([
       moversPromise.catch(e => []),

@@ -24,6 +24,7 @@ export async function runRotatingScanner(options = {}) {
   isScanning = true;
   const marketType = options.market || 'futures';
   const mode = options.mode || 'safe';
+  const ROTATION_TTL_MS = 6 * 60 * 60 * 1000; // ✅ FIX: Renovar lista a cada 6h
 
   try {
     logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
@@ -31,8 +32,14 @@ export async function runRotatingScanner(options = {}) {
 
     await exchange.initExchange();
     
-    // 1. Obter Lista Mestra (Apenas na primeira vez ou se estiver vazia)
-    if (!rotationEngine) {
+    // ✅ FIX: Reinicializar rotationEngine se TTL expirou ou mercado mudou
+    const rotationExpired = rotationEngine && rotationEngine._createdAt && (Date.now() - rotationEngine._createdAt > ROTATION_TTL_MS);
+    const marketChanged = rotationEngine && rotationEngine._market !== marketType;
+
+    if (!rotationEngine || rotationExpired || marketChanged) {
+      if (rotationExpired) logger.info('🔄 [SCAN-V2] TTL expirado — renovando lista de ativos...');
+      if (marketChanged) logger.info(`🔄 [SCAN-V2] Mercado alterado (${rotationEngine?._market} → ${marketType}) — renovando lista...`);
+
       const bncList = await exchange.fetchMarketOverview("binance", marketType);
       const bbtList = await exchange.fetchMarketOverview("bybit", marketType);
       
@@ -46,6 +53,8 @@ export async function runRotatingScanner(options = {}) {
       });
       
       rotationEngine = new RotationEngine(masterList, { batchSize: 50 });
+      rotationEngine._createdAt = Date.now();  // ✅ Marcar timestamp de criação
+      rotationEngine._market = marketType;       // ✅ Marcar mercado atual
       logger.info(`🌐 [SCAN-V2] Motor de Rotação inicializado com ${masterList.length} ativos.`);
     }
 

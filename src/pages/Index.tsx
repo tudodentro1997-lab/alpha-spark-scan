@@ -211,15 +211,29 @@ const Index = () => {
       const found = await fetchAssetAnalysis(symbol, marketType, activeTF);
       if (found) {
         setPendingManualResult(found);
+        // ✅ FIX: informar usuário quando análise retorna mas sem sinal de entrada
+        if (found.signal === 'NO_TRADE' || found.rawSignal === 'NO_TRADE') {
+          toast.info(`${symbol.toUpperCase()} analisado — ${found.reason || 'Sem confluência institucional no momento.'}`);
+        }
       } else {
         setIsManualAnalysisOpen(false);
-        // fetchAssetAnalysis already logs, but we can show a clearer toast
-        toast.error(`Ativo "${symbol.toUpperCase()}" não pôde ser analisado no momento.`);
+        toast.error(`Ativo "${symbol.toUpperCase()}" não encontrado ou sem dados suficientes para análise.`);
       }
     } catch (err: any) {
       setIsManualAnalysisOpen(false);
-      const errorMsg = err.message || "Erro desconhecido";
-      toast.error(`Falha na análise: ${errorMsg}`);
+      // ✅ FIX: traduzir erros técnicos em mensagens amigáveis
+      const rawMsg = err.message || '';
+      let friendlyMsg = rawMsg;
+      if (rawMsg.includes('422') || rawMsg.toLowerCase().includes('insufficient')) {
+        friendlyMsg = 'Dados insuficientes para análise. Tente um timeframe maior (4H ou 1D).';
+      } else if (rawMsg.includes('404')) {
+        friendlyMsg = `Ativo "${symbol.toUpperCase()}" não encontrado na exchange.`;
+      } else if (rawMsg.includes('429')) {
+        friendlyMsg = 'Muitas requisições. Aguarde alguns segundos e tente novamente.';
+      } else if (rawMsg.includes('fetch') || rawMsg.includes('network')) {
+        friendlyMsg = 'Erro de conexão com o servidor. Verifique sua internet.';
+      }
+      toast.error(`Falha na análise: ${friendlyMsg}`);
     } finally {
       setIsSearching(false);
     }

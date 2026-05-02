@@ -62,7 +62,15 @@ const Index = () => {
   const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
   // Manual analysis state
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
+  const [lastAnalyzedSymbol, setLastAnalyzedSymbol] = useState("");
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
+  const pendingManualRef = useRef<CryptoAsset | null>(null);
+  
+  // Sync ref with state for stable access in callbacks
+  useEffect(() => {
+    pendingManualRef.current = pendingManualResult;
+  }, [pendingManualResult]);
+
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [searchTimeframe, setSearchTimeframe] = useState("multi");
   const aiBrainRef = useRef<any>(null);
@@ -203,12 +211,16 @@ const Index = () => {
   // ===== BUSCA MANUAL =====
   // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
   const triggerManualAnalysis = useCallback(async (symbol: string, timeframe?: string) => {
+    const cleanSymbol = symbol.trim().toUpperCase();
+    if (!cleanSymbol) return;
+
+    setLastAnalyzedSymbol(cleanSymbol);
     setIsSearching(true);
     setIsManualAnalysisOpen(true);
     setPendingManualResult(null);
     try {
       const activeTF = timeframe || searchTimeframe;
-      const found = await fetchAssetAnalysis(symbol, marketType, activeTF);
+      const found = await fetchAssetAnalysis(cleanSymbol, marketType, activeTF);
       if (found) {
         setPendingManualResult(found);
         // ✅ FIX: informar usuário quando análise retorna mas sem sinal de entrada
@@ -247,11 +259,11 @@ const Index = () => {
   // Quando animação de análise manual termina → mostra o resultado real
   const handleManualAnalysisComplete = useCallback(() => {
     setIsManualAnalysisOpen(false);
-    if (pendingManualResult) {
-      setSelectedAsset(pendingManualResult);
+    if (pendingManualRef.current) {
+      setSelectedAsset(pendingManualRef.current);
       setPendingManualResult(null);
     }
-  }, [pendingManualResult]);
+  }, []);
 
   if (selectedAsset) {
     return (
@@ -533,7 +545,8 @@ const Index = () => {
       {/* Modal de animação da análise manual */}
       <ManualAnalysisModal 
         isOpen={isManualAnalysisOpen}
-        symbol={searchQuery}
+        symbol={lastAnalyzedSymbol}
+        isDataLoaded={!!pendingManualResult}
         onComplete={handleManualAnalysisComplete}
       />
     </div>

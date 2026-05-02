@@ -17,6 +17,7 @@ interface ManualAnalysisModalProps {
   isOpen: boolean;
   symbol: string;
   onComplete: () => void;
+  isDataLoaded?: boolean;
 }
 
 const PIPELINE_STEPS = [
@@ -32,12 +33,24 @@ const PIPELINE_STEPS = [
   { id: 10, title: "Gerando setup", icon: Zap, module: "Execution" },
 ];
 
-export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete }) => {
+export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete, isDataLoaded = true }) => {
   const [currentStep, setCurrentStep] = useState(0);
   const [stepProgress, setStepProgress] = useState(0);
   const [completedStepsTime, setCompletedStepsTime] = useState<Record<number, number>>({});
   const [confidence, setConfidence] = useState(45.0);
   const [elapsedTime, setElapsedTime] = useState(0);
+  
+  // Use a ref for onComplete to avoid restarting the animation if it changes
+  const onCompleteRef = React.useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  // Ref to track if data is loaded to use inside the pipeline
+  const isDataLoadedRef = React.useRef(isDataLoaded);
+  useEffect(() => {
+    isDataLoadedRef.current = isDataLoaded;
+  }, [isDataLoaded]);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -61,12 +74,13 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
     let isCancelled = false;
     
     const runPipeline = async () => {
+      // Run through all steps except the last one normally
       for (let i = 0; i < PIPELINE_STEPS.length; i++) {
         if (isCancelled) break;
         setCurrentStep(i);
         setStepProgress(0);
         
-        const stepDuration = 600 + Math.random() * 800; // 600ms to 1400ms
+        const stepDuration = 500 + Math.random() * 500; // Faster animation (500-1000ms)
         const startTime = Date.now();
         
         const progressInterval = setInterval(() => {
@@ -83,17 +97,25 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
         
         setCompletedStepsTime(prev => ({ ...prev, [i]: (stepDuration / 1000) }));
         setConfidence(prev => Math.min(99.9, prev + (Math.random() * 4.5)));
+
+        // If we are at the last step, wait for data if it's not loaded yet
+        if (i === PIPELINE_STEPS.length - 1) {
+          while (!isDataLoadedRef.current && !isCancelled) {
+            // We are "Execution" phase, waiting for the final result
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
+        }
       }
       
       if (!isCancelled) {
-         setTimeout(() => onComplete(), 800);
+         setTimeout(() => onCompleteRef.current(), 600);
       }
     };
     
     runPipeline();
     
     return () => { isCancelled = true; };
-  }, [isOpen, onComplete]);
+  }, [isOpen]); // Only restart if isOpen changes
 
   const totalProgress = Math.min(100, Math.floor(((currentStep + (stepProgress/100)) / PIPELINE_STEPS.length) * 100));
 

@@ -8,6 +8,7 @@ import { tickerPrefilter, structurePrefilter } from './prefilter.js';
 import { batchFetchOHLCV } from './batchFetch.js';
 import { rankAssets, getEliteSignals } from './ranking.js';
 import { RotationEngine } from './rotation.js';
+import { riskGuard } from '../riskGuard.js';
 
 let isScanning = false;
 let rotationEngine = null;
@@ -166,7 +167,7 @@ export async function runRotatingScanner(options = {}) {
 
 
     // 6. Ranking e Execução Bebel
-    const riskConfig = analysisService.riskGuard.getConfig();
+    const riskConfig = riskGuard.getConfig();
     const ranked = rankAssets(finalSignals);
     const elite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
 

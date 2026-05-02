@@ -2,8 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { 
   Bot, Settings, Shield, Zap, Power, Activity, 
   RefreshCw, TrendingUp, Database, Cpu, Globe, Key, Lock,
-  ChevronRight, LayoutDashboard, SlidersHorizontal, Clock
+  ChevronRight, LayoutDashboard, SlidersHorizontal, Clock, TrendingUp as ProfitIcon
 } from 'lucide-react';
+import { 
+  LineChart, Line, XAxis, YAxis, CartesianGrid, 
+  Tooltip, ResponsiveContainer, AreaChart, Area 
+} from 'recharts';
 import { RiskGuardPanel } from './RiskGuardPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,6 +39,7 @@ export const TradingBotSettings = () => {
   const [scanInterval, setScanInterval] = useState(15);
   const [nextRunTime, setNextRunTime] = useState<number | null>(null);
   const [remainingTime, setRemainingTime] = useState<string>("00:00");
+  const [equityData, setEquityData] = useState<any[]>([]);
 
   // Novas Configurações de Risco
   const [maxLosses, setMaxLosses] = useState(3);
@@ -87,11 +92,19 @@ export const TradingBotSettings = () => {
     const fetchLogs = async () => {
       try {
         setIsRefreshing(true);
-        const response = await fetch('/api/bot/logs');
-        const data = await response.json();
-        if (data.logs) setBotLogs(data.logs);
-        if (data.balance) setSimBalance(data.balance);
-        if (data.profit) setSimProfit(data.profit);
+        const [logsRes, equityRes] = await Promise.all([
+          fetch('/api/bot/logs'),
+          fetch(`/api/bot/equity?mode=${tradingMode}`)
+        ]);
+        
+        const logsData = await logsRes.json();
+        const equityDataJson = await equityRes.json();
+
+        if (logsData.logs) setBotLogs(logsData.logs);
+        if (logsData.balance) setSimBalance(logsData.balance);
+        if (logsData.profit) setSimProfit(logsData.profit);
+        if (equityDataJson.success) setEquityData(equityDataJson.data);
+        
         setStatus('CONNECTED');
       } catch (err) {
         console.error("Erro ao buscar logs do robô:", err);
@@ -307,6 +320,61 @@ export const TradingBotSettings = () => {
                 <div className="space-y-6 md:space-y-8 animate-in fade-in duration-300">
                   {/* 🛡️ NOVO: PROTEÇÃO DE RISCO EM TEMPO REAL */}
                   <RiskGuardPanel />
+
+                  {/* 📈 NOVO: GRÁFICO DE CURVA DE PATRIMÔNIO */}
+                  <div className="p-6 rounded-[2.5rem] bg-black/40 border border-white/5 space-y-4">
+                    <div className="flex items-center justify-between">
+                       <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                          <ProfitIcon size={12} className="text-primary" /> Evolução do Patrimônio
+                       </h4>
+                       <div className="flex items-center gap-2">
+                          <span className="text-[9px] font-bold text-primary uppercase">Cumulative PnL</span>
+                       </div>
+                    </div>
+                    
+                    <div className="h-48 w-full">
+                       <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart data={equityData}>
+                             <defs>
+                                <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
+                                   <stop offset="5%" stopColor="#00ff9c" stopOpacity={0.3}/>
+                                   <stop offset="95%" stopColor="#00ff9c" stopOpacity={0}/>
+                                </linearGradient>
+                             </defs>
+                             <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" vertical={false} />
+                             <XAxis 
+                                dataKey="date" 
+                                axisLine={false} 
+                                tickLine={false} 
+                                tick={{fontSize: 8, fill: '#ffffff20', fontWeight: 'bold'}}
+                             />
+                             <YAxis 
+                                hide 
+                                domain={['auto', 'auto']}
+                             />
+                             <Tooltip 
+                                contentStyle={{ 
+                                   backgroundColor: '#0D1117', 
+                                   border: '1px solid rgba(255,255,255,0.1)',
+                                   borderRadius: '1rem',
+                                   fontSize: '10px',
+                                   color: '#fff'
+                                }}
+                                itemStyle={{ color: '#00ff9c', fontWeight: 'bold' }}
+                             />
+                             <Area 
+                                type="monotone" 
+                                dataKey="balance" 
+                                stroke="#00ff9c" 
+                                strokeWidth={3}
+                                fillOpacity={1} 
+                                fill="url(#colorBalance)" 
+                                animationDuration={1500}
+                             />
+                          </AreaChart>
+                       </ResponsiveContainer>
+                    </div>
+                  </div>
 
                   {/* Stats Grid */}
                   <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">

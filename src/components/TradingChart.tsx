@@ -133,6 +133,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const bbLowerRef = useRef<ISeriesApi<"Line"> | null>(null);
   const bbMiddleRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vwapRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const pocLineRef = useRef<any>(null);
   const obSeriesRefs = useRef<any[]>([]);
   const liqSeriesRefs = useRef<any[]>([]);
   const fvgSeriesRefs = useRef<any[]>([]);
@@ -755,6 +756,29 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       });
     }
   }, [entryPrice, takeProfit, stopLoss]);
+
+  // ── POC Visualization ──────────────────────────────────────────────────
+  useEffect(() => {
+    if (!candleSeriesRef.current) return;
+
+    // Remove old POC line
+    if (pocLineRef.current) {
+      candleSeriesRef.current.removePriceLine(pocLineRef.current);
+      pocLineRef.current = null;
+    }
+
+    if (analysis?.volumeProfile?.poc) {
+      const pocPrice = analysis.volumeProfile.poc;
+      pocLineRef.current = candleSeriesRef.current.createPriceLine({
+        price: pocPrice,
+        color: "#ab47bc", // Purple for Institutional POC
+        lineWidth: 2,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: "POC INST",
+      });
+    }
+  }, [analysis]);
 
   // ── Liquidation Markers ──────────────────────────────────────────────────
   useEffect(() => {

@@ -133,6 +133,44 @@ router.get('/logs', async (req, res) => {
   }
 });
 
+router.get('/equity', async (req, res) => {
+  try {
+    const { mode = 'TEST' } = req.query;
+    const trades = await Trade.find({ 
+      status: 'CLOSED', 
+      mode: mode.toUpperCase() 
+    }).sort({ timestamp: 1 });
+
+    let currentBalance = mode.toUpperCase() === 'TEST' ? 100.00 : 0;
+    
+    const equityData = trades.map(t => {
+      currentBalance += (t.pnl || 0);
+      return {
+        date: new Date(t.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+        balance: parseFloat(currentBalance.toFixed(2)),
+        pnl: t.pnl
+      };
+    });
+
+    const dailyEquity = [];
+    const seenDates = new Set();
+    
+    for (let i = equityData.length - 1; i >= 0; i--) {
+       if (!seenDates.has(equityData[i].date)) {
+          dailyEquity.unshift(equityData[i]);
+          seenDates.add(equityData[i].date);
+       }
+    }
+
+    res.json({
+      success: true,
+      data: dailyEquity.length > 0 ? dailyEquity : [{ date: 'Início', balance: currentBalance }]
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // 📊 Rota para obter o histórico de trades do MongoDB
 router.get('/history', async (req, res) => {
   try {

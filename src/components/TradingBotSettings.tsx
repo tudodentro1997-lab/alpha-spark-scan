@@ -277,9 +277,6 @@ export const TradingBotSettings = () => {
               </nav>
             </div>
 
-              </div>
-            </div>
-
             {/* Botão de Fechar Customizado na Base da Sidebar */}
             <div className="mt-auto pt-6 border-t border-white/5 w-full">
               <button 

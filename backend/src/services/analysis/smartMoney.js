@@ -467,19 +467,23 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     }
   }
 
-  // ── NOVA LÓGICA DE ENTRADA: PULLBACK + CONFIRMAÇÃO (ANTI-FOMO) ──
-  const pullbackLevel = (direction === 'LONG')
-    ? lastPrice - (atrLast * 0.2) // Menor recuo para não perder o bonde se o momentum for forte
-    : lastPrice + (atrLast * 0.2);
-
+  // ── CONFIRMAÇÃO DE MOMENTUM (ANTI-FOMO) ──────────────────────────────
   const isGreen = lastCandle.close > lastCandle.open;
-  const confirm = (direction === 'LONG') ? isGreen : !isGreen;
+  const candleConfirms = (direction === 'LONG') ? isGreen : !isGreen;
 
-  if (!confirm) {
-    return { signal: 'NO_TRADE', score, reason: 'Aguardando confirmação de momentum no candle atual.', confidence: 'low' };
+  // ✅ FIX: Não bloquear análise manual por candle não confirmado.
+  // Em vez de NO_TRADE, marcamos como "pendente de confirmação" e ajustamos a entrada
+  // para o nível de pullback ideal (não a mercado).
+  let pendingConfirmation = false;
+  if (!candleConfirms) {
+    pendingConfirmation = true;
+    // Não retornamos NO_TRADE — a análise continua com uma nota de atenção
   }
 
-  let entry = lastPrice; // Entrada a mercado após confirmação de momentum
+  // Entrada: a mercado se confirmado, ou no pullback se não confirmado
+  let entry = pendingConfirmation
+    ? (direction === 'LONG' ? lastPrice - (atrLast * 0.3) : lastPrice + (atrLast * 0.3))
+    : lastPrice;
 
   // ── NOVO STOP: HIERARQUIA ESTRUTURAL (OB -> CHoCH -> SWEEP) ─────────
   let stopLoss;
@@ -643,16 +647,21 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     takeProfit2,
     takeProfit3,
     riskRewardRatio: parseFloat(riskRewardRatio.toFixed(2)),
-    reason: breakoutMode 
-      ? `🚀 [BREAKOUT INSTITUCIONAL] ${generateDetailedReason(signal, score, detailedConfluences, stage1)}`
-      : generateDetailedReason(signal, score, detailedConfluences, stage1),
-    tpSource: tpSource,
-    slAnchor: slAnchor,
+    reason: pendingConfirmation
+      ? `⏳ [AGUARDAR CONFIRMAÇÃO] ${generateDetailedReason(signal, score, detailedConfluences, stage1)} — Entrada ideal em pullback (~${entry.toFixed(4)})`
+      : breakoutMode
+        ? `🚀 [BREAKOUT INSTITUCIONAL] ${generateDetailedReason(signal, score, detailedConfluences, stage1)}`
+        : generateDetailedReason(signal, score, detailedConfluences, stage1),
+    pendingConfirmation, // ✅ Frontend pode exibir badge "Aguardar Candle"
+    tpSource,
+    slAnchor,
     bbWidth,
     bbPosition,
     breakoutMode,
     tradeContext,
-    probability_pct: Math.min(95, 45 + score * 5),
+    probability_pct: pendingConfirmation
+      ? Math.min(80, 35 + score * 5) // ✅ Score reduzido quando aguardando confirmação
+      : Math.min(95, 45 + score * 5),
     pattern: pattern ? { name: pattern.name, type: pattern.type } : null,
     management: {
       tp1_weight: 0.25,

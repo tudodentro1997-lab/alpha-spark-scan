@@ -187,10 +187,12 @@ export function getRiskStatus() {
     pauseReason:        state.circuitBroken ? "Limite de perda diária atingido." : "Pausa por perdas consecutivas.",
     resumeTime:         state.pauseUntil ? new Date(state.pauseUntil).toLocaleTimeString('pt-BR') : null,
     limits: {
-      dailyLossLimitPct:  CONFIG.DAILY_LOSS_LIMIT_PCT,
+      dailyLossLimitPct:    CONFIG.DAILY_LOSS_LIMIT_PCT,
       maxConsecutiveLosses: CONFIG.MAX_CONSECUTIVE_LOSSES,
-      maxTradesPerDay:    CONFIG.MAX_TRADES_PER_DAY,
-      MIN_SCORE_ENTRY:    CONFIG.MIN_SCORE_ENTRY || 85,
+      maxTradesPerDay:      CONFIG.MAX_TRADES_PER_DAY,
+      leverage:             CONFIG.leverage || 3,
+      maxConcurrentTrades:  CONFIG.maxConcurrentTrades || 2,
+      MIN_SCORE_ENTRY:      CONFIG.MIN_SCORE_ENTRY || 85,
     },
     accountBalance:     state.accountBalance,
     lossLimitUSD: state.accountBalance > 0

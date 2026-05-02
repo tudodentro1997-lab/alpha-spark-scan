@@ -4,6 +4,7 @@ import { Trade } from '../models/Trade.js';
 import { riskGuard } from './riskGuard.js';
 import { telegramService } from './telegramService.js';
 import { sessionFilter } from './analysis/sessionFilter.js';
+import { Settings } from '../models/Settings.js';
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -193,17 +194,21 @@ class BinanceExecutor {
 
       const allPositions = await this.client.fetchPositions();
       const activePositionsCount = allPositions.filter(p => parseFloat(p.contracts || p.size) !== 0).length;
-      const maxPositions = parseInt(process.env.MAX_CONCURRENT_TRADES || '3');
+      
+      const riskConfig = await Settings.findOne({ key: 'risk_config' });
+      const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
 
       if (activePositionsCount >= maxPositions) {
         logger.warn(`[EXECUTOR] Limite de ${maxPositions} posições atingido. Ignorando sinal em ${symbol}.`);
         return { success: false, error: 'MAX_POSITIONS_REACHED' };
       }
 
-      // Alavancagem
+      // Alavancagem configurável (prioridade para a UI)
       try {
-        await this.client.setLeverage(3, symbol);
-        logger.info(`[BEBEL] Alavancagem ajustada para 3x em ${symbol}`);
+        const riskConfig = await Settings.findOne({ key: 'risk_config' });
+        const leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
+        await this.client.setLeverage(leverage, symbol);
+        logger.info(`[BEBEL] Alavancagem ajustada para ${leverage}x em ${symbol}`);
       } catch (e) {
         logger.warn(`[EXECUTOR] Não foi possível ajustar alavancagem: ${e.message}`);
       }
@@ -219,8 +224,11 @@ class BinanceExecutor {
       const entryPrice = ticker.last;
       const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
 
-      const riskFromEnv = parseFloat(process.env.RISK_PER_TRADE || '2');
-      const rawAmount = this.calculatePositionSize(usdtBalance, riskFromEnv, entryPrice, stopPriceSignal);
+      // BUSCAR CONFIGURAÇÕES DINÂMICAS DO BANCO (UI)
+      const riskSetting = await Settings.findOne({ key: 'risk_per_trade' });
+      const userRisk = riskSetting?.value || parseFloat(process.env.RISK_PER_TRADE || '2');
+      
+      const rawAmount = this.calculatePositionSize(usdtBalance, userRisk, entryPrice, stopPriceSignal);
       const amount = this.client.amountToPrecision(symbol, rawAmount);
 
       // Verificação de Spread
@@ -269,10 +277,11 @@ class BinanceExecutor {
         const tp2 = signal.tradeStrategy.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
         const tp3 = signal.tradeStrategy.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
 
+        const mgt = signal.management || { tp1_weight: 0.50, tp2_weight: 0.25, tp3_weight: 0.25 };
         const targets = [
-          { price: tp1, pct: 0.50, label: 'TP1 (50%)' },
-          { price: tp2, pct: 0.25, label: 'TP2 (25%)' },
-          { price: tp3, pct: 0.25, label: 'TP3 (Runner)' }
+          { price: tp1, pct: mgt.tp1_weight, label: `TP1 (${(mgt.tp1_weight * 100).toFixed(0)}%)` },
+          { price: tp2, pct: mgt.tp2_weight, label: `TP2 (${(mgt.tp2_weight * 100).toFixed(0)}%)` },
+          { price: tp3, pct: mgt.tp3_weight, label: `TP3 (${(mgt.tp3_weight * 100).toFixed(0)}%)` }
         ];
 
         for (const target of targets) {

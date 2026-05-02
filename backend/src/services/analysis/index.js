@@ -8,6 +8,8 @@ import { institutionalConfluence } from './institutionalConfluence.js';
 import { institutionalShortConfluence } from './institutionalShortConfluence.js';
 import { geminiService } from './geminiService.js';
 import { sessionFilter } from './sessionFilter.js';
+import { analyzeOrderBook, getOrderBookScoreBonus } from './orderBookAnalyzer.js';
+import { exchange as exchangeService } from '../exchange.js';
 import logger from '../../utils/logger.js';
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -133,22 +135,43 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   );
 
   const aiResult = smartMoney.getAiSignal(
-    execKlines,   // execution klines → SL
-    stage2_exec,  // 1h liquidity    → TP1
-    stage2_4h,    // 4h liquidity    → TP2
-    stage2_1d,    // 1d liquidity    → TP3
+    execKlines,
+    stage2_exec,
+    stage2_4h,
+    stage2_1d,
     smcScoreObj, stages, execTF, macdData
   );
+
+  if (data.forceSignal) {
+    aiResult.signal = data.forceSignal;
+    logger.info(`[DEBUG] Sinal forçado para ${data.forceSignal}`);
+  }
+
+  // ── ORDER BOOK (PASSIVE LIQUIDITY) ──────────────────────
+  let obAnalysis = null;
+  let obScoreBonus = 0;
+  
+  try {
+    const client = exchangeService.getClient(exchange, marketType);
+    if (client && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
+      const depth = await client.fetchOrderBook(symbol, 100);
+      obAnalysis = analyzeOrderBook(depth, currentPrice);
+      obScoreBonus = getOrderBookScoreBonus(obAnalysis, aiResult.signal);
+      logger.info(`[ANALYSIS] OrderBook Analysis for ${symbol}: Imbalance: ${obAnalysis?.imbalance.toFixed(2)} | Bonus: ${obScoreBonus}`);
+    }
+  } catch (obErr) {
+    logger.warn(`[ANALYSIS] Erro ao buscar Order Book para ${symbol}: ${obErr.message}`);
+  }
 
   const rawScore = smcScoreObj.rawScore || 0;
 
   // ── SESSION FILTER: ajustar score por qualidade da sessão ───
   const currentSession = sessionFilter.getCurrentSession();
   const sessionAdj     = sessionFilter.getSessionScoreAdjustment();
-  const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj));
+  const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj + obScoreBonus));
 
-  if (sessionAdj !== 0) {
-    logger.info(`[ANALYSIS] ${currentSession.emoji} Sessão: ${currentSession.name} | Score: ${rawScore.toFixed(2)} → ${adjustedScore.toFixed(2)} (adj: ${sessionAdj >= 0 ? '+' : ''}${sessionAdj})`);
+  if (sessionAdj !== 0 || obScoreBonus !== 0) {
+    logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | OrderBook(${obScoreBonus}) | Final: ${adjustedScore.toFixed(2)}`);
   }
 
   // ── CVD ANALYSIS (FASE 4) ────────────────────────────────
@@ -178,7 +201,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       long: stageInst,
       short: stageInstShort,
       adx: adxData,
-      cvd: cvd
+      cvd: cvd,
+      orderBook: obAnalysis
     },
 
     // Meta

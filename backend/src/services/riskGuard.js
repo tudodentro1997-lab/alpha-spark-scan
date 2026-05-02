@@ -150,15 +150,24 @@ async function evaluateRisk() {
  */
 export function getRiskStatus() {
   checkDailyReset();
+  
+  const pnlPercentage = state.accountBalance > 0 
+    ? (state.dailyPnl / state.accountBalance) * 100 
+    : 0;
+
   return {
-    canTrade:           canTrade().allowed,
-    circuitBroken:      state.circuitBroken,
     dailyPnl:           state.dailyPnl,
-    dailyTrades:        state.dailyTrades,
+    pnlPercentage:      pnlPercentage,
     consecutiveLosses:  state.consecutiveLosses,
-    maxTradesPerDay:    CONFIG.MAX_TRADES_PER_DAY,
-    dailyLossLimitPct:  CONFIG.DAILY_LOSS_LIMIT_PCT,
-    pauseUntil:         state.pauseUntil,
+    tradesToday:        state.dailyTrades,
+    isPaused:           state.circuitBroken || (state.pauseUntil && Date.now() < state.pauseUntil),
+    pauseReason:        state.circuitBroken ? "Limite de perda diária atingido." : "Pausa por perdas consecutivas.",
+    resumeTime:         state.pauseUntil ? new Date(state.pauseUntil).toLocaleTimeString('pt-BR') : null,
+    limits: {
+      dailyLossLimitPct:  CONFIG.DAILY_LOSS_LIMIT_PCT,
+      maxConsecutiveLosses: CONFIG.MAX_CONSECUTIVE_LOSSES,
+      maxTradesPerDay:    CONFIG.MAX_TRADES_PER_DAY,
+    },
     accountBalance:     state.accountBalance,
     lossLimitUSD: state.accountBalance > 0
       ? (state.accountBalance * CONFIG.DAILY_LOSS_LIMIT_PCT / 100).toFixed(2)

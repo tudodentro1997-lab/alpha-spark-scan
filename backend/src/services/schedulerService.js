@@ -1,12 +1,16 @@
 import { runStreamingScan } from './analysis/scanningService.js';
 import { Settings } from '../models/Settings.js';
 import logger from '../utils/logger.js';
+import { telegramService } from './telegramService.js';
+import { riskGuard } from './riskGuard.js';
+import { Trade } from '../models/Trade.js';
 
 class SchedulerService {
   constructor() {
     this.timer = null;
     this.syncTimer = null;
     this.heartbeatTimer = null;
+    this.dailyHeartbeatTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
   }
@@ -32,6 +36,7 @@ class SchedulerService {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (this.syncTimer) { clearInterval(this.syncTimer); this.syncTimer = null; }
     if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+    if (this.dailyHeartbeatTimer) { clearInterval(this.dailyHeartbeatTimer); this.dailyHeartbeatTimer = null; }
   }
 
   start() {
@@ -84,6 +89,27 @@ class SchedulerService {
       this.heartbeatTimer = setInterval(() => {
         logger.debug('💓 Heartbeat: Bebel operando em segundo plano.');
       }, 600000);
+    }
+
+    // 📢 Heartbeat diário via Telegram (09:00 UTC)
+    if (!this.dailyHeartbeatTimer) {
+      this.dailyHeartbeatTimer = setInterval(async () => {
+        const now = new Date();
+        if (now.getUTCHours() === 9 && now.getUTCMinutes() < 15) {
+          try {
+            const status = riskGuard.getRiskStatus();
+            const openTrades = await Trade.countDocuments({ status: 'OPEN' });
+            const nextScan = new Date(this.nextRunTime).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+            await telegramService.notifyDailyStatus({
+              tradesOpen: openTrades,
+              dailyPnl: status.dailyPnl,
+              nextScan,
+            });
+          } catch (e) {
+            logger.warn(`[SCHEDULER] Erro no heartbeat diário: ${e.message}`);
+          }
+        }
+      }, 10 * 60 * 1000); // checa a cada 10 min
     }
   }
 

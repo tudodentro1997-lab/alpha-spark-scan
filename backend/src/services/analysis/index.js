@@ -7,6 +7,7 @@ import { generateDetailedReasoning } from './detailedReasoning.js';
 import { institutionalConfluence } from './institutionalConfluence.js';
 import { institutionalShortConfluence } from './institutionalShortConfluence.js';
 import { geminiService } from './geminiService.js';
+import { sessionFilter } from './sessionFilter.js';
 import logger from '../../utils/logger.js';
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -141,6 +142,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   const rawScore = smcScoreObj.rawScore || 0;
 
+  // ── SESSION FILTER: ajustar score por qualidade da sessão ───
+  const currentSession = sessionFilter.getCurrentSession();
+  const sessionAdj     = sessionFilter.getSessionScoreAdjustment();
+  const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj));
+
+  if (sessionAdj !== 0) {
+    logger.info(`[ANALYSIS] ${currentSession.emoji} Sessão: ${currentSession.name} | Score: ${rawScore.toFixed(2)} → ${adjustedScore.toFixed(2)} (adj: ${sessionAdj >= 0 ? '+' : ''}${sessionAdj})`);
+  }
+
   // ── CVD ANALYSIS (FASE 4) ────────────────────────────────
   let cvd = 0;
   if (data.klines5m && data.klines5m.length > 0) {
@@ -177,8 +187,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // Core Signals
     signal:         finalSignal,
-    rawSignal:      aiResult.signal, // Adicionado para uso interno do robô (LONG, SHORT, NO_TRADE)
-    confidenceScore: rawScore * 10,
+    rawSignal:      aiResult.signal,
+    confidenceScore: adjustedScore * 10, // score ajustado pela sessão de mercado
+    sessionInfo: {
+      name:    currentSession.name,
+      emoji:   currentSession.emoji,
+      quality: currentSession.quality,
+      scoreAdj: sessionAdj,
+    },
     riskLevel:       smcScoreObj.confidence === 'high' ? 'Baixo' : smcScoreObj.confidence === 'medium' ? 'Médio' : 'Alto',
     potentialMove:   parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)),
     management:      aiResult.management,

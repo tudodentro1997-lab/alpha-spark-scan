@@ -1,6 +1,9 @@
 import { exchange } from './exchange.js';
 import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
+import { riskGuard } from './riskGuard.js';
+import { telegramService } from './telegramService.js';
+import { sessionFilter } from './analysis/sessionFilter.js';
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -36,12 +39,14 @@ class BinanceExecutor {
 
   async init() {
     try {
-      // ✅ FIX: Não armazenamos referência estática — apenas validamos que o exchange existe
       if (!exchange.binanceFutures) {
         throw new Error('binanceFutures não inicializado no ExchangeService');
       }
       const isTestMode = await this.getIsTestMode();
       logger.info(`[BEBEL] Conector unificado inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
+
+      // Inicializar Risk Guard com dados do MongoDB (recovery após restart)
+      await riskGuard.initFromDatabase();
     } catch (error) {
       logger.error(`[BEBEL] Falha na unificação do conector: ${error.message}`);
     }
@@ -139,6 +144,21 @@ class BinanceExecutor {
 
     logger.info(`[BEBEL] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
 
+    // ── RISK GUARD: verificar se pode operar ──────────────
+    const riskCheck = riskGuard.canTrade();
+    if (!riskCheck.allowed) {
+      logger.warn(`[BEBEL] 🚫 Trade bloqueado pelo Risk Guard: ${riskCheck.reason}`);
+      return { success: false, error: 'RISK_GUARD_BLOCKED', reason: riskCheck.reason };
+    }
+
+    // ── SESSION FILTER: verificar qualidade do horário ────
+    const sessionCheck = sessionFilter.isGoodTradingTime({ strict: false });
+    logger.info(`[BEBEL] ${sessionCheck.session.emoji} Sessão atual: ${sessionCheck.session.name} (qualidade: ${sessionCheck.session.quality})`);
+    if (!sessionCheck.allowed) {
+      logger.warn(`[BEBEL] ⏰ Horário desfavorável: ${sessionCheck.reason}`);
+      return { success: false, error: 'BAD_SESSION', reason: sessionCheck.reason };
+    }
+
     const isTestMode = await this.getIsTestMode();
     if (isTestMode) {
       logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
@@ -191,6 +211,9 @@ class BinanceExecutor {
       const balance = await this.client.fetchBalance({ type: 'future' });
       const usdtBalance = balance.total.USDT || 0;
       const availableBalance = balance.free.USDT || 0;
+
+      // Atualizar saldo no Risk Guard
+      riskGuard.updateAccountBalance(usdtBalance);
 
       const ticker = await this.client.fetchTicker(symbol);
       const entryPrice = ticker.last;
@@ -292,6 +315,17 @@ class BinanceExecutor {
         await tradeRecord.save();
         logger.info(`[BEBEL] 📊 Trade registrado no histórico.`);
 
+        // 📢 Notificar Telegram
+        await telegramService.notifyTradeOpen({
+          symbol,
+          type: signalType,
+          entry: ticker.last,
+          stopLoss: stopPriceSignal,
+          takeProfit: signal.tradeStrategy?.takeProfit,
+          score: signal.confidenceScore,
+          mode: isTestMode ? 'TEST' : 'REAL',
+        });
+
         try {
           const { BotLog } = await import('../models/BotLog.js');
           await BotLog.create({
@@ -309,6 +343,7 @@ class BinanceExecutor {
       return { success: true, orderId: order.id };
     } catch (error) {
       logger.error(`[EXECUTOR] ERRO NA EXECUÇÃO: ${error.message}`);
+      await telegramService.notifyError({ symbol: signal?.symbol, error: error.message });
       return { success: false, error: error.message };
     }
   }
@@ -358,6 +393,18 @@ class BinanceExecutor {
               trade.closedAt = new Date();
               await trade.save();
               logger.info(`[BEBEL] 📊 ${symbol} fechado. PnL Real: $${realPnl.toFixed(4)}`);
+
+              // Reportar ao Risk Guard e notificar Telegram
+              const isWin = realPnl >= 0;
+              await riskGuard.reportTradeResult(realPnl, isWin);
+              await telegramService.notifyTradeClose({
+                symbol,
+                type: trade.type,
+                pnl: realPnl,
+                entryPrice: trade.entryPrice,
+                closePrice: trade.entryPrice + (trade.type === 'LONG' ? realPnl / trade.amount : -realPnl / trade.amount),
+                mode: trade.mode,
+              });
             } else {
               // Monitoramento de posição aberta (Trailing + Breakeven)
               const ticker = await this.client.fetchTicker(trade.symbol);
@@ -372,15 +419,12 @@ class BinanceExecutor {
               if (!trade.breakevenApplied && move > (risk * 1.5)) {
                 logger.info(`[BEBEL] 🛡️ 1.5R atingido em ${trade.symbol}. Movendo para Breakeven.`);
                 try {
-                  const side = trade.side === 'buy' ? 'sell' : 'buy';
                   const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
-
-                  // ✅ FIX: cancelar APENAS o stop antigo, não todos os orders
                   await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
-
                   trade.breakevenApplied = true;
                   trade.stopLoss = bePrice;
                   await trade.save();
+                  await telegramService.notifyBreakeven({ symbol: trade.symbol, newStop: bePrice });
                 } catch (beErr) {
                   logger.error(`[BEBEL] Falha ao mover para Breakeven: ${beErr.message}`);
                 }

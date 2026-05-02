@@ -6,6 +6,7 @@ class SchedulerService {
   constructor() {
     this.timer = null;
     this.syncTimer = null;
+    this.heartbeatTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
   }
@@ -22,13 +23,22 @@ class SchedulerService {
       this.start();
     } catch (err) {
       logger.error(`[SCHEDULER] Erro na inicialização: ${err.message}`);
-      this.start(); // Start with default
+      this.start();
     }
   }
 
+  // ✅ FIX: limpa TODOS os timers antes de reiniciar
+  clearAll() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.syncTimer) { clearInterval(this.syncTimer); this.syncTimer = null; }
+    if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+  }
+
   start() {
+    this.clearAll(); // ✅ Garante que não há timers duplicados
     this.scheduleNext();
-    // Inicia a primeira varredura após 10 segundos do boot para não travar a inicialização
+
+    // Primeira varredura após 10s do boot
     setTimeout(async () => {
       logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
@@ -42,10 +52,10 @@ class SchedulerService {
 
   scheduleNext() {
     if (this.timer) clearTimeout(this.timer);
-    
+
     const ms = this.intervalMinutes * 60 * 1000;
     this.nextRunTime = Date.now() + ms;
-    
+
     this.timer = setTimeout(async () => {
       logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada (V2)...');
       try {
@@ -57,17 +67,21 @@ class SchedulerService {
       this.scheduleNext();
     }, ms);
 
-    // 🔄 Iniciar Sincronizador de Posições (Check a cada 30s)
+    // ✅ FIX: Registrar syncTimer e heartbeatTimer somente se não existirem
     if (!this.syncTimer) {
       this.syncTimer = setInterval(async () => {
-        const { binanceExecutor } = await import('./binanceExecutor.js');
-        await binanceExecutor.syncPositions();
+        try {
+          const { binanceExecutor } = await import('./binanceExecutor.js');
+          await binanceExecutor.syncPositions();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no syncPositions: ${e.message}`);
+        }
       }, 30000);
+      logger.info('🔄 [SCHEDULER] Sincronizador de posições iniciado (30s).');
     }
 
-    // 💓 Heartbeat (Apenas Log de console para monitoramento básico, sem sujar o banco de dados)
     if (!this.heartbeatTimer) {
-      this.heartbeatTimer = setInterval(async () => {
+      this.heartbeatTimer = setInterval(() => {
         logger.debug('💓 Heartbeat: Bebel operando em segundo plano.');
       }, 600000);
     }
@@ -76,9 +90,13 @@ class SchedulerService {
   async updateInterval(minutes) {
     if (minutes < 1) minutes = 1;
     this.intervalMinutes = minutes;
-    await Settings.findOneAndUpdate({ key: 'scan_interval' }, { value: minutes, updatedAt: new Date() }, { upsert: true });
-    logger.info(`⚙️ [SCHEDULER] Intervalo atualizado para ${minutes} minutos. Reiniciando contagem...`);
-    this.start();
+    await Settings.findOneAndUpdate(
+      { key: 'scan_interval' },
+      { value: minutes, updatedAt: new Date() },
+      { upsert: true }
+    );
+    logger.info(`⚙️ [SCHEDULER] Intervalo atualizado para ${minutes} minutos. Reiniciando...`);
+    this.start(); // clearAll() é chamado dentro de start()
   }
 
   getStatus() {

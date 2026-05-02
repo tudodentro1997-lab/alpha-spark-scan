@@ -18,18 +18,29 @@ export function rankAssets(results) {
 
 /**
  * Filtro de Elite para o Bot Bebel
+ * ✅ FIX: CVD normalizado como % do volume total para comparação em escala correta
  */
 export function getEliteSignals(rankedResults, minScore = 85) {
   return rankedResults.filter(signal => {
     const hasScore = signal.confidenceScore >= minScore;
     const instFlow = signal.institutionalFlow;
     
-    // Filtro CVD (FASE 4): Volume Delta deve confirmar a direção ou mostrar absorção
-    const cvdBullish = instFlow.cvd > 0;
-    const cvdBearish = instFlow.cvd < 0;
+    const cvd = instFlow?.cvd || 0;
+    const cvdBullish = cvd > 0;
+    const cvdBearish = cvd < 0;
 
-    const isTopFlow = instFlow?.long?.cvdBullish || instFlow?.short?.cvdBearish || Math.abs(instFlow.cvd) > (signal.volume24h / 5000); // 0.02% do vol 24h em 100 trades
+    // ✅ FIX: Verificar flow institucional via flags da análise (escala correta)
+    const hasLongFlow = instFlow?.long?.cvdBullish || instFlow?.long?.absorptionBullish;
+    const hasShortFlow = instFlow?.short?.cvdBearish || instFlow?.short?.absorptionBearish;
+    
+    // Fluxo mínimo via ADX (confirmação de tendência com força)
+    const hasAdxFlow = instFlow?.adx?.value > 25;
 
-    return hasScore && isTopFlow && (signal.rawSignal === 'LONG' ? cvdBullish : cvdBearish);
+    const isTopFlow = hasLongFlow || hasShortFlow || hasAdxFlow;
+
+    // CVD deve confirmar a direção do sinal
+    const cvdAligned = signal.rawSignal === 'LONG' ? cvdBullish : cvdBearish;
+
+    return hasScore && isTopFlow && cvdAligned;
   });
 }

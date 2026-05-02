@@ -166,8 +166,9 @@ export async function runRotatingScanner(options = {}) {
 
 
     // 6. Ranking e Execução Bebel
+    const riskConfig = analysisService.riskGuard.getConfig();
     const ranked = rankAssets(finalSignals);
-    const elite = getEliteSignals(ranked);
+    const elite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
 
     const botStatus = await Settings.findOne({ key: 'bot_active' });
     const isBotActive = botStatus && botStatus.value === true;

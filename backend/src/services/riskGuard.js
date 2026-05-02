@@ -16,14 +16,37 @@ import logger from '../utils/logger.js';
 import { telegramService } from './telegramService.js';
 import { Trade } from '../models/Trade.js';
 
+import { Settings } from '../models/Settings.js';
+
 // ── Configurações (padrão conservador) ────────────────
-const CONFIG = {
-  DAILY_LOSS_LIMIT_PCT:   parseFloat(process.env.DAILY_LOSS_LIMIT_PCT  || '3'),    // 3% da conta
-  MAX_DRAWDOWN_PCT:       parseFloat(process.env.MAX_DRAWDOWN_PCT       || '8'),    // 8% acumulado
-  MAX_CONSECUTIVE_LOSSES: parseInt(process.env.MAX_CONSECUTIVE_LOSSES   || '3'),    // 3 perdas seguidas
-  MAX_TRADES_PER_DAY:     parseInt(process.env.MAX_TRADES_PER_DAY       || '5'),    // 5 trades/dia
-  PAUSE_DURATION_HOURS:   parseInt(process.env.PAUSE_DURATION_HOURS     || '4'),    // 4h de pausa após losses
+let CONFIG = {
+  DAILY_LOSS_LIMIT_PCT:   3,    // 3% da conta
+  MAX_DRAWDOWN_PCT:       8,    // 8% acumulado
+  MAX_CONSECUTIVE_LOSSES: 3,    // 3 perdas seguidas
+  MAX_TRADES_PER_DAY:     5,    // 5 trades/dia
+  PAUSE_DURATION_HOURS:   4,    // 4h de pausa após losses
+  MIN_SCORE_ENTRY:        85,   // Score mínimo para entrar
 };
+
+/**
+ * Carrega as configurações de risco do banco de dados
+ */
+export async function loadConfig() {
+  try {
+    const saved = await Settings.findOne({ key: 'risk_config' });
+    if (saved && saved.value) {
+      CONFIG = { ...CONFIG, ...saved.value };
+      logger.info('🛡️ [RISK-GUARD] Configurações de risco carregadas do banco.');
+    } else {
+      // Fallback para ENV se não houver no banco
+      CONFIG.DAILY_LOSS_LIMIT_PCT = parseFloat(process.env.DAILY_LOSS_LIMIT_PCT || '3');
+      CONFIG.MAX_CONSECUTIVE_LOSSES = parseInt(process.env.MAX_CONSECUTIVE_LOSSES || '3');
+      CONFIG.MAX_TRADES_PER_DAY = parseInt(process.env.MAX_TRADES_PER_DAY || '5');
+    }
+  } catch (err) {
+    logger.error('❌ [RISK-GUARD] Erro ao carregar config:', err.message);
+  }
+}
 
 // ── Estado em memória (reset diário) ──────────────────
 let state = {
@@ -167,6 +190,7 @@ export function getRiskStatus() {
       dailyLossLimitPct:  CONFIG.DAILY_LOSS_LIMIT_PCT,
       maxConsecutiveLosses: CONFIG.MAX_CONSECUTIVE_LOSSES,
       maxTradesPerDay:    CONFIG.MAX_TRADES_PER_DAY,
+      MIN_SCORE_ENTRY:    CONFIG.MIN_SCORE_ENTRY || 85,
     },
     accountBalance:     state.accountBalance,
     lossLimitUSD: state.accountBalance > 0
@@ -228,4 +252,6 @@ export const riskGuard = {
   getRiskStatus,
   resetCircuitBreaker,
   initFromDatabase,
+  loadConfig,
+  getConfig: () => CONFIG
 };

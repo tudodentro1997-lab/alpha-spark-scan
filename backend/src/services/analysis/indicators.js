@@ -272,6 +272,65 @@ export function calcCVD(trades) {
 }
 
 /**
+ * Volume Profile & Point of Control (POC)
+ * Identifica onde o "Smart Money" deixou mais ordens executadas.
+ */
+export function calculateVolumeProfile(klines, binsCount = 50) {
+  if (!klines || klines.length === 0) return null;
+
+  const highs = klines.map(k => k.high);
+  const lows = klines.map(k => k.low);
+  const maxPrice = Math.max(...highs);
+  const minPrice = Math.min(...lows);
+  const range = maxPrice - minPrice;
+  const binSize = range / binsCount;
+
+  const bins = Array(binsCount).fill(0).map((_, i) => ({
+    low: minPrice + (i * binSize),
+    high: minPrice + ((i + 1) * binSize),
+    volume: 0
+  }));
+
+  klines.forEach(k => {
+    const avgPrice = (k.high + k.low + k.close) / 3;
+    const binIndex = Math.min(Math.floor((avgPrice - minPrice) / binSize), binsCount - 1);
+    if (binIndex >= 0) {
+      bins[binIndex].volume += k.volume;
+    }
+  });
+
+  // Encontrar o POC (Point of Control)
+  let pocBin = bins[0];
+  bins.forEach(bin => {
+    if (bin.volume > pocBin.volume) pocBin = bin;
+  });
+
+  const pocPrice = (pocBin.low + pocBin.high) / 2;
+
+  // Calcular Value Area (70% do volume total)
+  const totalVolume = bins.reduce((sum, b) => sum + b.volume, 0);
+  const sortedBins = [...bins].sort((a, b) => b.volume - a.volume);
+  
+  let accumulatedVolume = 0;
+  const valueAreaBins = [];
+  for (const bin of sortedBins) {
+    accumulatedVolume += bin.volume;
+    valueAreaBins.push(bin);
+    if (accumulatedVolume >= totalVolume * 0.7) break;
+  }
+
+  const vaHigh = Math.max(...valueAreaBins.map(b => b.high));
+  const vaLow = Math.min(...valueAreaBins.map(b => b.low));
+
+  return {
+    poc: pocPrice,
+    valueAreaHigh: vaHigh,
+    valueAreaLow: vaLow,
+    bins: bins.map(b => ({ price: (b.low + b.high) / 2, volume: b.volume }))
+  };
+}
+
+/**
  * Aproxima o CVD baseado no Delta de Volume das Klines.
  * Útil para evitar o ruído de HFT de milissegundos e usar 
  * Klines curtos (ex: 5m, 1m) para estimar a agressão acumulada.

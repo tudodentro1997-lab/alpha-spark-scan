@@ -317,6 +317,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreData:    { score: rawScore },
       tradeContext: aiResult.tradeContext,
     }),
+    
+    volumeProfile: indicators.calculateVolumeProfile(klines_exec),
     aiAnalysis: null,
     reason: aiResult.reason || 'Confluência institucional detectada.',
   };

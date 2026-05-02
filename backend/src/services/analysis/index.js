@@ -265,6 +265,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   // ── Result Mapping ────────────────────────────────────────
   const baseSymbol  = symbol.includes('/') ? symbol.split('/')[0] : symbol.replace('USDT', '');
   const finalSignal = aiResult.signal === 'LONG' ? 'Long' : aiResult.signal === 'SHORT' ? 'Short' : 'Aguardar';
+  const isActiveSignal = finalSignal !== 'Aguardar';
+
+  // Precisão dinâmica: moedas abaixo de $1 precisam de mais casas decimais
+  // Evita exibir "0.02" em vez de "0.018920" para tokens baratos como ROBO, PEPE etc.
+  function priceStr(p) {
+    if (!p || p === 0) return '0';
+    if (p < 0.0001) return p.toFixed(8);
+    if (p < 0.01)   return p.toFixed(6);
+    if (p < 1)      return p.toFixed(5);
+    if (p < 10)     return p.toFixed(4);
+    return p.toFixed(2);
+  }
 
   const result = {
     symbol: baseSymbol,
@@ -289,7 +301,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Core Signals
     signal:         finalSignal,
     rawSignal:      aiResult.signal,
-    confidenceScore: adjustedScore * 10, // score ajustado pela sessão de mercado
+    // Score: quando um guarda bloqueia o trade, o score mostrado é o do setup
+    // mas acompanhado de blockedByGuard=true para o frontend mostrar o aviso correto
+    confidenceScore: adjustedScore * 10,
+    blockedByGuard: newsBlock.blocked || btcBlock.blocked,
+    guardReason:    newsBlock.blocked ? newsBlock.reason : btcBlock.blocked ? btcBlock.reason : null,
     sessionInfo: {
       name:    currentSession.name,
       emoji:   currentSession.emoji,
@@ -297,8 +313,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreAdj: sessionAdj,
     },
     riskLevel:       smcScoreObj.confidence === 'high' ? 'Baixo' : smcScoreObj.confidence === 'medium' ? 'Médio' : 'Alto',
-    potentialMove:   parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)),
-    management:      aiResult.management,
+    potentialMove:   isActiveSignal ? parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)) : 0,
+    management:      isActiveSignal ? aiResult.management : null,
 
     // MTF Confluence (always present)
     multiTFConfluence: {
@@ -318,12 +334,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     },
 
     tradeStrategy: {
-      entry:    aiResult.entry > 0 ? `${aiResult.entry.toFixed(2)}` : 'Aguardar confirmação',
-      takeProfit:  aiResult.takeProfit1 || 0,
-      takeProfit2: aiResult.takeProfit2 || 0,
-      takeProfit3: aiResult.takeProfit3 || 0,
-      stopLoss:    aiResult.stopLoss || 0,
-      riskReward:  (aiResult.riskRewardRatio || 0).toFixed(2),
+      // Se o sinal está bloqueado (Aguardar), não exibir setup de trade para não confundir
+      entry:    isActiveSignal && aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
+      takeProfit:  isActiveSignal ? (aiResult.takeProfit1 || 0) : 0,
+      takeProfit2: isActiveSignal ? (aiResult.takeProfit2 || 0) : 0,
+      takeProfit3: isActiveSignal ? (aiResult.takeProfit3 || 0) : 0,
+      stopLoss:    isActiveSignal ? (aiResult.stopLoss || 0) : 0,
+      riskReward:  isActiveSignal ? (aiResult.riskRewardRatio || 0).toFixed(2) : '—',
       riskLevel:   smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
       takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
@@ -370,13 +387,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top),
     traps:       stage2_exec.stopHuntDetected ? [{ type: 'Stop Hunt', description: 'Liquidez capturada em zona de topos/fundos iguais.' }] : [],
 
-    stepByStep: [
+    stepByStep: isActiveSignal ? [
       `1. Estrutura SMC no ${execTF}: ${stage1_exec.trend} (4H: ${stage1_4h.trend}, 1D: ${stage1_1d.trend})`,
-      `2. Entrada próxima ao Order Block em ${aiResult.entry?.toFixed(2) || 'mercado'}`,
-      `3. Stop Loss adaptativo em ${aiResult.stopLoss?.toFixed(2) || 'N/A'} (buffer ATR ${execTF})`,
-      `4. TP1 (1H): ${aiResult.takeProfit1?.toFixed(2) || 'N/A'} → Mover SL para breakeven`,
-      `5. TP2 (4H Liquidez Institucional): ${aiResult.takeProfit2?.toFixed(2) || 'N/A'}`,
-      `6. TP3 (1D Extremo): ${aiResult.takeProfit3?.toFixed(2) || 'N/A'}`,
+      `2. Entrada próxima ao Order Block em ${priceStr(aiResult.entry)}`,
+      `3. Stop Loss adaptativo em ${priceStr(aiResult.stopLoss)} (buffer ATR ${execTF}) — ${aiResult.slAnchor || 'estrutural'}`,
+      `4. TP1 (1H): ${priceStr(aiResult.takeProfit1)} → Mover SL para breakeven`,
+      `5. TP2 (4H Liquidez Institucional): ${priceStr(aiResult.takeProfit2)}`,
+      `6. TP3 (1D Extremo): ${priceStr(aiResult.takeProfit3)}`,
+    ] : [
+      `Aguardando sinal: ${aiResult.reason || 'Motor em análise'}`,
     ],
 
     fundamentals: null, // Preenchido condicionalmente pelo ScanningService para economizar RAM

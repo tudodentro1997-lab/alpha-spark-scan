@@ -174,27 +174,30 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                <span className="text-[10px] font-black text-primary uppercase tracking-widest">Ganhadores</span>
             </div>
             {gainers.slice(0, 5).map((coin, idx) => (
-              <div key={coin.symbol} className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors">
-                <div className="flex items-center gap-3">
-                  <span className="text-[10px] font-bold text-muted-foreground/40">{idx + 1}</span>
-                  <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center border border-primary/30">
-                     <span className="text-[9px] font-black">{coin.symbol[0]}</span>
+                <div 
+                  className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors"
+                  onClick={() => onAnalyze?.(coin.symbol)}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-[10px] font-bold text-muted-foreground/40">{idx + 1}</span>
+                    <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center border border-primary/30">
+                       <span className="text-[9px] font-black">{coin.symbol[0]}</span>
+                    </div>
+                    <span className="text-xs font-black text-foreground/90">{coin.symbol}</span>
                   </div>
-                  <span className="text-xs font-black text-foreground/90">{coin.symbol}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] font-black text-primary">+{coin.change.toFixed(2)}%</span>
+                    <button 
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAnalyze?.(coin.symbol);
+                      }}
+                      className="md:opacity-0 md:group-hover:opacity-100 opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
+                    >
+                      <Search size={10} />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] font-black text-primary">+{coin.change.toFixed(2)}%</span>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAnalyze?.(coin.symbol);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
-                  >
-                    <Search size={10} />
-                  </button>
-                </div>
-              </div>
             ))}
           </div>
 
@@ -207,27 +210,30 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                <span className="text-[10px] font-black text-destructive uppercase tracking-widest">Perdedores</span>
             </div>
             {losers.slice(0, 5).map((coin, idx) => (
-              <div key={coin.symbol} className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors">
-                <div className="flex items-center gap-3">
-                  <span className="text-[10px] font-bold text-muted-foreground/40">{idx + 1}</span>
-                  <div className="w-6 h-6 rounded-full bg-destructive/20 flex items-center justify-center border border-destructive/30">
-                     <span className="text-[9px] font-black">{coin.symbol[0]}</span>
+                <div 
+                  className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors"
+                  onClick={() => onAnalyze?.(coin.symbol)}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-[10px] font-bold text-muted-foreground/40">{idx + 1}</span>
+                    <div className="w-6 h-6 rounded-full bg-destructive/20 flex items-center justify-center border border-destructive/30">
+                       <span className="text-[9px] font-black">{coin.symbol[0]}</span>
+                    </div>
+                    <span className="text-xs font-black text-foreground/90">{coin.symbol}</span>
                   </div>
-                  <span className="text-xs font-black text-foreground/90">{coin.symbol}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] font-black text-destructive">-{Math.abs(coin.change).toFixed(2)}%</span>
+                    <button 
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAnalyze?.(coin.symbol);
+                      }}
+                      className="md:opacity-0 md:group-hover:opacity-100 opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
+                    >
+                      <Search size={10} />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] font-black text-destructive">-{Math.abs(coin.change).toFixed(2)}%</span>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAnalyze?.(coin.symbol);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
-                  >
-                    <Search size={10} />
-                  </button>
-                </div>
-              </div>
             ))}
           </div>
         </div>

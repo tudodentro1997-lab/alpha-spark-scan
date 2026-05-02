@@ -162,7 +162,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </div>
               </div>
               <Button 
-                onClick={() => aiBrainRef?.current?.setTab("simulador")}
+                onClick={onSimulate}
                 size="lg" 
                 className="w-full h-16 rounded-2xl bg-white text-black font-black text-base shadow-[0_10px_30px_rgba(255,255,255,0.1)] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3"
               >
@@ -257,7 +257,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               </div>
 
               <Button 
-                onClick={() => aiBrainRef?.current?.setTab("simulador")}
+                onClick={onSimulate}
                 className="w-full py-4 rounded-2xl bg-white text-black font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all"
               >
                 <Play size={16} fill="currentColor" />

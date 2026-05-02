@@ -675,11 +675,12 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     }
   }
 
-  // ── FILTRO RSI ANTI-SOBRECOMPRA / SOBREVENDA ──────────────
-  // ✅ Melhoria: Bloquear entradas em extremos de RSI
+  // ── FILTRO RSI GRADUADO (baseado em melhores práticas SMC) ────────────
+  // ✅ Pesquisa: RSI não deve ser bloqueio absoluto em trending markets.
+  // Em tendência forte, RSI fica 70-85 por horas — melhores continuations acontecem aí.
+  // Abordagem correta: penalidade/bônus graduado + divergência como alerta de exaustão.
   const closesForRsi = klines.map(k => k.close);
   const rsiNow = (() => {
-    // RSI simples dos últimos 15 closes
     const c = closesForRsi.slice(-16);
     if (c.length < 15) return 50;
     let gains = 0, losses = 0;
@@ -691,24 +692,47 @@ export function getAiSignal(klines, stage2_exec, stage2_4h, stage2_1d, scoreObj,
     return al === 0 ? 100 : 100 - 100 / (1 + ag / al);
   })();
 
-  if (direction === 'LONG' && rsiNow > 72) {
-    return { signal: 'NO_TRADE', score, reason: `RSI sobrecomprado (${rsiNow.toFixed(1)}) — não entrar em Long no topo. Aguardar pullback abaixo de 70.`, confidence: 'none' };
+  // Bloqueio APENAS em extremos absolutos (RSI > 85 ou < 15) onde momentum é insustentável
+  if (direction === 'LONG' && rsiNow > 85) {
+    return { signal: 'NO_TRADE', score, reason: `RSI extremo (${rsiNow.toFixed(1)}) — momentum insustentável. Aguardar normalização abaixo de 80.`, confidence: 'none' };
   }
-  if (direction === 'SHORT' && rsiNow < 28) {
-    return { signal: 'NO_TRADE', score, reason: `RSI sobrevendido (${rsiNow.toFixed(1)}) — não entrar em Short no fundo. Aguardar recuperação acima de 30.`, confidence: 'none' };
+  if (direction === 'SHORT' && rsiNow < 15) {
+    return { signal: 'NO_TRADE', score, reason: `RSI extremo (${rsiNow.toFixed(1)}) — oversold absoluto. Aguardar recuperação acima de 20.`, confidence: 'none' };
   }
 
-  // ── R:R Gate (aumentado para 1.5x mínimo) ─────────────────
+  // Penalidade graduada quando RSI está em zona de sobrecompra/sobrevenda (não bloqueia)
+  // Bônus quando RSI está na zona ideal de momentum confirmando a direção
+  // Baseado em: "Use RSI como timing tool, not standalone signal" (melhores práticas SMC)
+  if (direction === 'LONG') {
+    if (rsiNow > 72 && rsiNow <= 85) {
+      score = Math.max(0, score - 0.5); // Leve penalidade — pode continuar em trending
+      detailedConfluences?.push?.(`⚠️ RSI em zona de sobrecompra (${rsiNow.toFixed(0)}) — monitorar exaustão`);
+    } else if (rsiNow >= 50 && rsiNow <= 65) {
+      score = Math.min(10, score + 0.3); // Bônus — zona ideal de momentum bullish
+      detailedConfluences?.push?.(`✅ RSI em zona ideal para LONG (${rsiNow.toFixed(0)})`);
+    }
+  } else { // SHORT
+    if (rsiNow < 28 && rsiNow >= 15) {
+      score = Math.max(0, score - 0.5); // Leve penalidade
+      detailedConfluences?.push?.(`⚠️ RSI em zona de sobrevenda (${rsiNow.toFixed(0)}) — monitorar squeeze`);
+    } else if (rsiNow >= 35 && rsiNow <= 50) {
+      score = Math.min(10, score + 0.3); // Bônus — zona ideal de momentum bearish
+      detailedConfluences?.push?.(`✅ RSI em zona ideal para SHORT (${rsiNow.toFixed(0)})`);
+    }
+  }
+
+  // ── R:R Gate (1.5x mínimo — alinhado com melhores práticas SMC 1:3 mínimo) ──
   const reward = Math.abs(takeProfit2 - entry);
   const riskRewardRatio = risk > 0 ? reward / risk : 0;
   
-  // ✅ Melhoria: R:R mínimo elevado de 1.0 para 1.5 para garantir trades com ganho assimétrico
+  // ✅ R:R mínimo 1.5x no TP2. TP3 em 4R para runners (confirmado pela pesquisa)
   const minRR = breakoutMode ? 1.0 : 1.5;
   
   if (signal !== 'NO_TRADE' && riskRewardRatio < minRR) {
     signal = 'NO_TRADE';
     reason = `R:R insuficiente (${riskRewardRatio.toFixed(2)}x < ${minRR}x mínimo). Aguardar melhor posicionamento ou zona de OB mais próxima.`;
   }
+
 
   // ── Trade Contextualization (HTF Awareness) ──────────
   const htfTrend = stages.stage1_4h?.trend || 'ranging';

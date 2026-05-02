@@ -337,22 +337,67 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   }
   if (stage3.fairValueGaps.length > 0) { confidenceScore += 0.5; detailedConfluences.push('Presença de FVG (Imbalanço)'); }
 
-  // 5. PADRÕES E FLUXO (Stage 4 & 5)
+  // 5. ADX GATEKEEPER — Bloqueia mercado sem tendência (simétrico LONG e SHORT)
+  const adxValue = stages.adx?.value || 0;
+  if (adxValue < 20) {
+    // ADX < 20 = mercado lateral = sinais falsos garantidos para AMBOS os lados
+    return {
+      confidence: 'none',
+      rawScore: 0,
+      reason: `Mercado sem tendência (ADX ${adxValue.toFixed(1)} < 20). Nenhuma operação aberta — nem LONG nem SHORT.`,
+      detailedConfluences: [],
+      blockedByExhaustion: false,
+    };
+  }
+
+  // 5b. PADRÕES E FLUXO (Stage 4 & 5)
   if (stage5.score > 0) { confidenceScore += 1.0; detailedConfluences.push(`Padrão gráfico ${stage5.dominantPattern.name} confirmado`); }
   if (stage4.volumeStrength === 'STRONG') { confidenceScore += 1.0; detailedConfluences.push('Volume Institucional Acima da Média'); }
   
-  if (stages.adx?.value > 25) {
-    const adxBonus = stages.adx.value > 40 ? 1.5 : 0.8;
+  if (adxValue > 25) {
+    const adxBonus = adxValue > 40 ? 1.5 : 0.8;
     confidenceScore += adxBonus;
-    detailedConfluences.push(`Tendência com Forte Momentum (ADX: ${stages.adx.value.toFixed(1)})`);
+    detailedConfluences.push(`Tendência com Forte Momentum (ADX: ${adxValue.toFixed(1)})`);
   }
 
-  // ✅ NOVO: Bônus de fluxo institucional confirmado
+  // 5c. MACD NO SCORE (simétrico para LONG e SHORT)
+  if (macdData) {
+    const hist = macdData.histogram || 0;
+    const prevHist = macdData.previousHistogram || 0;
+    const histGrowing = hist > prevHist; // Momentum crescente
+    const histShrinking = hist < prevHist; // Momentum enfraquecendo
+
+    if (direction === 'LONG') {
+      if (hist > 0 && histGrowing) {
+        confidenceScore += 1.0;
+        detailedConfluences.push('📈 MACD histograma positivo e crescendo (momentum de LONG confirmado)');
+      } else if (hist > 0 && !histGrowing) {
+        confidenceScore += 0.3;
+        detailedConfluences.push('MACD positivo mas enfraquecendo (LONG com cautela)');
+      } else if (hist < 0) {
+        confidenceScore -= 0.8;
+        detailedConfluences.push('⚠️ MACD negativo contrariando LONG');
+      }
+    } else { // SHORT
+      if (hist < 0 && histShrinking) {
+        confidenceScore += 1.0;
+        detailedConfluences.push('📉 MACD histograma negativo e caindo (momentum de SHORT confirmado)');
+      } else if (hist < 0 && !histShrinking) {
+        confidenceScore += 0.3;
+        detailedConfluences.push('MACD negativo mas enfraquecendo (SHORT com cautela)');
+      } else if (hist > 0) {
+        confidenceScore -= 0.8;
+        detailedConfluences.push('⚠️ MACD positivo contrariando SHORT');
+      }
+    }
+  }
+
+  // 5d. Fluxo Institucional (LONG)
   const instFlow = stages.institutionalFlow;
   if (instFlow) {
     if (instFlow.signal === 'STRONG_LONG' && direction === 'LONG') {
       confidenceScore += 1.5;
-      detailedConfluences.push('🔥 Fluxo Institucional FORTE confirmando LONG (CVD + Volume + Breakout)');
+      detailedConfluences.push('🔥 Fluxo Institucional FORTE confirmando LONG (Volume + Breakout)');
     } else if (instFlow.signal === 'MODERATE_LONG' && direction === 'LONG') {
       confidenceScore += 0.8;
       detailedConfluences.push('📈 Fluxo Institucional moderado confirmando LONG');
@@ -361,7 +406,13 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
       confidenceScore += 1.0;
       detailedConfluences.push('⚡ Short Squeeze detectado — combustível para alta');
     }
+    // Penalidade simétrica: Fluxo FORTE de LONG quando estamos em SHORT
+    if (instFlow.signal === 'STRONG_LONG' && direction === 'SHORT') {
+      confidenceScore -= 1.0;
+      detailedConfluences.push('⚠️ Fluxo comprador FORTE resistindo ao SHORT');
+    }
   }
+  // Fluxo Institucional (SHORT)
   const instFlowShort = stages.institutionalFlowShort;
   if (instFlowShort) {
     if (instFlowShort.signal === 'STRONG_SHORT' && direction === 'SHORT') {
@@ -371,12 +422,41 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
       confidenceScore += 0.8;
       detailedConfluences.push('📉 Fluxo Institucional moderado confirmando SHORT');
     }
+    // Penalidade simétrica: Fluxo FORTE de SHORT quando estamos em LONG
+    if (instFlowShort.signal === 'STRONG_SHORT' && direction === 'LONG') {
+      confidenceScore -= 1.0;
+      detailedConfluences.push('⚠️ Fluxo vendedor FORTE resistindo ao LONG');
+    }
+    if (instFlowShort.longSqueeze) {
+      confidenceScore += 1.0;
+      detailedConfluences.push('⚡ Long Squeeze detectado — combustível para queda');
+    }
   }
 
-  // 6. FUNDING RATE
-  const fr = stage4.fundingRate;
-  if (direction === 'LONG' && fr > (CONFIG.fundingRate_high || 0.0003)) { confidenceScore -= 1.5; detailedConfluences.push('Taxa de Funding muito alta (Risco de Long Squeeze)'); }
-  if (direction === 'SHORT' && fr < (CONFIG.fundingRate_low || -0.0003)) { confidenceScore -= 1.5; detailedConfluences.push('Taxa de Funding muito negativa (Risco de Short Squeeze)'); }
+  // 6. FUNDING RATE — Simétrico e com veto extremo para AMBOS os lados
+  const fr = stage4.fundingRate || 0;
+  const FR_HIGH_WARN  =  CONFIG.fundingRate_high  || 0.0003;  // +0.03% — penalidade leve LONG
+  const FR_LOW_WARN   =  CONFIG.fundingRate_low   || -0.0003; // -0.03% — penalidade leve SHORT
+  const FR_EXTREME_LONG  =  0.001;  // +0.1% — Funding extremo: LONGs pagando muito → veto LONG
+  const FR_EXTREME_SHORT = -0.001;  // -0.1% — Funding extremo: SHORTs pagando muito → Short Squeeze, veto SHORT
+
+  if (direction === 'LONG') {
+    if (fr >= FR_EXTREME_LONG) {
+      // Funding extremamente alto: todo mercado está comprado = risco de cascata de liquidação
+      return { confidence: 'none', rawScore: 0, reason: `Funding extremo positivo (${(fr*100).toFixed(4)}%) — LONG vetado. Risco crítico de Long Squeeze.`, detailedConfluences: [], blockedByExhaustion: false };
+    } else if (fr > FR_HIGH_WARN) {
+      confidenceScore -= 1.5;
+      detailedConfluences.push(`Funding alto (+${(fr*100).toFixed(4)}%) — Risco de Long Squeeze`);
+    }
+  } else { // SHORT
+    if (fr <= FR_EXTREME_SHORT) {
+      // Funding extremamente negativo: todo mercado está vendido = Short Squeeze iminente
+      return { confidence: 'none', rawScore: 0, reason: `Funding extremo negativo (${(fr*100).toFixed(4)}%) — SHORT vetado. Risco crítico de Short Squeeze.`, detailedConfluences: [], blockedByExhaustion: false };
+    } else if (fr < FR_LOW_WARN) {
+      confidenceScore -= 1.5;
+      detailedConfluences.push(`Funding negativo (${(fr*100).toFixed(4)}%) — Risco de Short Squeeze`);
+    }
+  }
 
   // 7. EXAUSTÃO E DIVERGÊNCIA (Stage 6 - Penalidades)
   let exhaustionPenalty = 0;

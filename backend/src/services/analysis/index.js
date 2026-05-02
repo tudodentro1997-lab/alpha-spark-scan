@@ -10,7 +10,34 @@ import { geminiService } from './geminiService.js';
 import { sessionFilter } from './sessionFilter.js';
 import { analyzeOrderBook, getOrderBookScoreBonus } from './orderBookAnalyzer.js';
 import { exchange as exchangeService } from '../exchange.js';
+import { newsGuard } from './newsGuard.js';
 import logger from '../../utils/logger.js';
+
+// ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
+let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', timestamp: 0 };
+const BTC_CACHE_MS = 5 * 60 * 1000; // Atualizar a cada 5 min
+
+async function getBTCBias() {
+  const now = Date.now();
+  if (now - _btcBiasCache.timestamp < BTC_CACHE_MS) return _btcBiasCache;
+  try {
+    const [klines1h, klines4h] = await Promise.all([
+      exchangeService.fetchOHLCV('BTC/USDT', '1h', 60, 'binance', 'spot'),
+      exchangeService.fetchOHLCV('BTC/USDT', '4h', 60, 'binance', 'spot'),
+    ]);
+    const struct1h = smartMoney.detectStructure(klines1h.slice(0, -1), '1h');
+    const struct4h = smartMoney.detectStructure(klines4h.slice(0, -1), '4h');
+    _btcBiasCache = {
+      trend1h: struct1h.trend,
+      trend4h: struct4h.trend,
+      timestamp: now,
+    };
+    logger.info(`[BTC GUARD] Bias atualizado: 1H=${struct1h.trend} | 4H=${struct4h.trend}`);
+  } catch (e) {
+    logger.warn(`[BTC GUARD] Falha ao buscar bias do BTC: ${e.message}`);
+  }
+  return _btcBiasCache;
+}
 
 // ─── Helpers ─────────────────────────────────────────────────
 function safeSlice(arr) {
@@ -72,6 +99,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const atrArray    = indicators.calcATR(execKlines, 14, true);
   const obvData     = indicators.calcOBV(execKlines);
   const bbArrays    = indicators.calcBollingerBands(closesExec, 20, true);
+  const vwapData    = indicators.calcVWAP(execKlines);
+  const vwapAnalysis = indicators.analyzeVWAPPosition(currentPrice, vwapData);
 
   // ── Stage 1: Structure ────────────────────────────────────
   const stage1_exec = smartMoney.detectStructure(execKlines, execTF);
@@ -168,10 +197,58 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   // ── SESSION FILTER: ajustar score por qualidade da sessão ───
   const currentSession = sessionFilter.getCurrentSession();
   const sessionAdj     = sessionFilter.getSessionScoreAdjustment();
-  const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj + obScoreBonus));
+  const vwapBonus      = vwapAnalysis.scoreBonus || 0;
+  const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj + obScoreBonus + vwapBonus));
 
-  if (sessionAdj !== 0 || obScoreBonus !== 0) {
-    logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | OrderBook(${obScoreBonus}) | Final: ${adjustedScore.toFixed(2)}`);
+  if (sessionAdj !== 0 || obScoreBonus !== 0 || vwapBonus !== 0) {
+    logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | OrderBook(${obScoreBonus}) | VWAP(${vwapBonus}) | Final: ${adjustedScore.toFixed(2)}`);
+  }
+
+  // ── NEWS GUARD: Bloquear operações em janelas de alto risco macro ──
+  let newsBlock = { blocked: false, reason: '' };
+  try {
+    newsBlock = await newsGuard.isMarketSafeToTrade();
+  } catch (e) {
+    logger.warn(`[NEWS GUARD] Falha ao verificar calendário: ${e.message}`);
+  }
+
+  // ── BTC GLOBAL GUARD: Simétrico para LONG e SHORT ──
+  let btcBlock = { blocked: false, reason: '' };
+  const baseIsBTC = symbol.startsWith('BTC');
+  if (!baseIsBTC) {
+    try {
+      const btcBias = await getBTCBias();
+
+      // Bloquear LONG em Altcoin quando BTC está totalmente bearish
+      if (aiResult.signal === 'LONG' && btcBias.trend4h === 'bearish' && btcBias.trend1h === 'bearish') {
+        btcBlock = {
+          blocked: true,
+          reason: `BTC Risk-Off: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Longs em Altcoins bloqueados.`,
+        };
+        logger.warn(`[BTC GUARD] 🚨 LONG BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+      }
+
+      // Bloquear SHORT em Altcoin quando BTC está totalmente bullish (não apostar contra a maré)
+      if (aiResult.signal === 'SHORT' && btcBias.trend4h === 'bullish' && btcBias.trend1h === 'bullish') {
+        btcBlock = {
+          blocked: true,
+          reason: `BTC Risk-On: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Shorts em Altcoins bloqueados — não vende contra a maré do BTC.`,
+        };
+        logger.warn(`[BTC GUARD] 🚨 SHORT BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+      }
+    } catch (e) {
+      logger.warn(`[BTC GUARD] Falha ao verificar bias do BTC: ${e.message}`);
+    }
+  }
+
+  // Aplicar bloqueios ao sinal final
+  if (newsBlock.blocked || btcBlock.blocked) {
+    aiResult.signal = 'NO_TRADE';
+    aiResult.entry = 0;
+    aiResult.takeProfit1 = 0;
+    aiResult.takeProfit2 = 0;
+    aiResult.takeProfit3 = 0;
+    aiResult.stopLoss = 0;
   }
 
   // ── CVD ANALYSIS (FASE 4) ────────────────────────────────
@@ -319,8 +396,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }),
     
     volumeProfile: indicators.calculateVolumeProfile(execKlines),
+    vwap: vwapData ? { value: vwapData.vwap, upper1: vwapData.upperBand1, lower1: vwapData.lowerBand1, upper2: vwapData.upperBand2, lower2: vwapData.lowerBand2 } : null,
+    vwapAnalysis: {
+      bias: vwapAnalysis.bias,
+      scoreBonus: vwapAnalysis.scoreBonus,
+      description: vwapAnalysis.description,
+    },
+    guards: {
+      news: { blocked: newsBlock.blocked, reason: newsBlock.reason },
+      btcRiskOff: { blocked: btcBlock.blocked, reason: btcBlock.reason },
+    },
     aiAnalysis: null,
-    reason: aiResult.reason || 'Confluência institucional detectada.',
+    reason: newsBlock.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult.reason || 'Confluência institucional detectada.'),
   };
 
   // Chamada assíncrona da IA protegida por try/catch
@@ -344,7 +431,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 }
 
 /**
- * Stage 1 Quick Scan — lightweight filter for scanner
+ * Stage 1 Quick Scan — lightweight filter for scanner (simétrico LONG e SHORT)
  */
 export function stageOneQuickScan(asset, klines, options = {}) {
   if (!klines || klines.length < 20) return { pass: false, reason: 'Dados insuficientes' };
@@ -355,11 +442,19 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   const avgRange   = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
   if (avgRange < lastCandle.close * 0.001) return { pass: false, reason: 'Baixa volatilidade institucional' };
 
-  // FILTRO ANTI-FOMO: Se já esticou demais nas últimas 20h, não é mais "início de movimento"
-  const low20 = Math.min(...klines.slice(-20).map(k => k.low));
+  // FILTRO ANTI-FOMO LONG: Se já subiu demais nas últimas 20h, não é mais "início de movimento"
+  const low20  = Math.min(...klines.slice(-20).map(k => k.low));
   const high20 = Math.max(...klines.slice(-20).map(k => k.high));
   const maxExpansion = (high20 - low20) / low20 * 100;
-  if (maxExpansion > 10.0) return { pass: false, reason: 'Movimento exaurido (Anti-FOMO)' };
+  if (structure.trend === 'bullish' && maxExpansion > 10.0) {
+    return { pass: false, reason: 'Movimento de alta exaurido (Anti-FOMO Long)' };
+  }
+
+  // FILTRO ANTI-FOMO SHORT: Se já caiu demais nas últimas 20h, não é mais "início da queda"
+  // (entrar vendido após queda de 10%+ é perigo de short squeeze)
+  if (structure.trend === 'bearish' && maxExpansion > 10.0) {
+    return { pass: false, reason: 'Queda excessiva já precificada (Anti-FOMO Short — risco de Short Squeeze)' };
+  }
 
   return { pass: true, reason: 'Estrutura de mercado válida' };
 }

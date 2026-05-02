@@ -331,22 +331,121 @@ export function calculateVolumeProfile(klines, binsCount = 50) {
 }
 
 /**
- * Aproxima o CVD baseado no Delta de Volume das Klines.
- * Útil para evitar o ruído de HFT de milissegundos e usar 
- * Klines curtos (ex: 5m, 1m) para estimar a agressão acumulada.
+ * Volume Momentum (antes chamado de "CVD")
+ * 
+ * NOTA TÉCNICA: Este NÃO é um CVD real.
+ * CVD real requer dados Tick-by-Tick (AggTrades WebSocket da Binance).
+ * Este cálculo estima a PRESSÃO direcional de volume baseado na cor das
+ * velas — é um proxy de Momentum útil, mas não lê agressão real nível L2.
  */
-export function calcCVDFromKlines(klines) {
+export function calcVolumeMomentum(klines) {
   if (!Array.isArray(klines) || klines.length === 0) return 0;
   
-  let cvd = 0;
+  let momentum = 0;
   for (const k of klines) {
-    // Delta simplificado: Direção da vela determina o sinal do volume
     const body = k.close - k.open;
+    const range = (k.high - k.low) || 0.0001;
+    // Ponderação pela proporção do corpo em relação ao range total:
+    // Velas com pavio longo têm peso menor (absorção, não agressão pura)
+    const bodyRatio = Math.abs(body) / range;
     if (body > 0) {
-      cvd += k.volume; // Velas compradoras somam volume
+      momentum += k.volume * bodyRatio;
     } else if (body < 0) {
-      cvd -= k.volume; // Velas vendedoras subtraem volume
+      momentum -= k.volume * bodyRatio;
     }
   }
-  return cvd;
+  return momentum;
+}
+
+/** @deprecated Use calcVolumeMomentum — mantido para compatibilidade de imports */
+export const calcCVDFromKlines = calcVolumeMomentum;
+
+// ─────────────────────────────────────────────
+// VWAP — Volume Weighted Average Price
+// (O indicador institucional por excelência)
+// ─────────────────────────────────────────────
+
+/**
+ * Calcula a VWAP para um conjunto de klines.
+ * Fórmula: VWAP = Σ(Typical Price × Volume) / Σ(Volume)
+ * Typical Price = (High + Low + Close) / 3
+ *
+ * @param {Array} klines — Array de velas OHLCV
+ * @returns {{ vwap: number, upperBand1: number, lowerBand1: number, upperBand2: number, lowerBand2: number } | null}
+ */
+export function calcVWAP(klines) {
+  if (!assertKlines(klines, 5)) return null;
+
+  let cumulativePV = 0;
+  let cumulativeVolume = 0;
+  const typicalPrices = [];
+
+  for (const k of klines) {
+    const tp = (k.high + k.low + k.close) / 3;
+    cumulativePV += tp * k.volume;
+    cumulativeVolume += k.volume;
+    typicalPrices.push(tp);
+  }
+
+  if (cumulativeVolume === 0) return null;
+
+  const vwap = cumulativePV / cumulativeVolume;
+
+  // Calcular desvio padrão para as bandas (±1σ e ±2σ)
+  const variance = typicalPrices.reduce((acc, tp) => acc + Math.pow(tp - vwap, 2), 0) / typicalPrices.length;
+  const stdDev = Math.sqrt(variance);
+
+  return {
+    vwap,
+    upperBand1: vwap + stdDev,
+    lowerBand1: vwap - stdDev,
+    upperBand2: vwap + stdDev * 2,
+    lowerBand2: vwap - stdDev * 2,
+  };
+}
+
+/**
+ * Analisa a posição do preço em relação à VWAP e retorna um bias e bônus de score.
+ * Usado pelo motor de análise para dar bônus a trades alinhados com o preço médio ponderado.
+ *
+ * @param {number} currentPrice
+ * @param {{ vwap: number, upperBand1: number, lowerBand1: number, upperBand2: number, lowerBand2: number }} vwapData
+ * @returns {{ bias: 'bullish'|'bearish'|'neutral', scoreBonus: number, description: string }}
+ */
+export function analyzeVWAPPosition(currentPrice, vwapData) {
+  if (!vwapData || !isValidNumber(currentPrice)) {
+    return { bias: 'neutral', scoreBonus: 0, description: 'VWAP indisponível' };
+  }
+
+  const { vwap, upperBand1, lowerBand1, upperBand2, lowerBand2 } = vwapData;
+  const distPercent = ((currentPrice - vwap) / vwap) * 100;
+
+  // Preço ABAIXO da VWAP — território barato/vendedor dominante
+  if (currentPrice < lowerBand2) {
+    return { bias: 'bearish', scoreBonus: -2, description: `Preço ${distPercent.toFixed(2)}% abaixo da VWAP (Zona de Venda Extrema)` };
+  }
+  if (currentPrice < lowerBand1) {
+    return { bias: 'bearish', scoreBonus: -1, description: `Preço ${distPercent.toFixed(2)}% abaixo da VWAP (Fraqueza)` };
+  }
+
+  // Preço ACIMA da VWAP — território caro/comprador dominante
+  if (currentPrice > upperBand2) {
+    return { bias: 'bullish', scoreBonus: -1, description: `Preço ${distPercent.toFixed(2)}% acima da VWAP (Sobrecomprado — risco de reversão)` };
+  }
+  if (currentPrice > upperBand1) {
+    return { bias: 'bullish', scoreBonus: 1, description: `Preço ${distPercent.toFixed(2)}% acima da VWAP (Força)` };
+  }
+
+  // Preço PRÓXIMO da VWAP — zona de reteste institucional (melhor entrada)
+  const isRetestingFromAbove = currentPrice >= vwap && currentPrice <= upperBand1;
+  const isRetestingFromBelow = currentPrice < vwap && currentPrice >= lowerBand1;
+
+  if (isRetestingFromAbove) {
+    return { bias: 'bullish', scoreBonus: 2, description: `Reteste da VWAP por CIMA — zona institucional de suporte (${distPercent.toFixed(2)}%)` };
+  }
+  if (isRetestingFromBelow) {
+    return { bias: 'bearish', scoreBonus: 2, description: `Reteste da VWAP por BAIXO — zona institucional de resistência (${distPercent.toFixed(2)}%)` };
+  }
+
+  return { bias: 'neutral', scoreBonus: 0, description: `Preço dentro da VWAP (${distPercent.toFixed(2)}%)` };
 }

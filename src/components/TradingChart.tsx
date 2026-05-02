@@ -14,7 +14,7 @@ import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2 } from "lucide-react";
+import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2, TrendingUp, TrendingDown } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -28,7 +28,7 @@ interface TradingChartProps {
   analysis?: any; // Passing detailedAnalysis for AI mode
 }
 
-type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text" | "channel";
+type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text" | "channel" | "long" | "short";
 
 interface Drawing {
   id: string;
@@ -36,6 +36,12 @@ interface Drawing {
   points: { time: number; price: number }[];
   color: string;
   text?: string;
+  settings?: {
+    entry?: number;
+    target?: number;
+    stop?: number;
+    rr?: number;
+  };
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -141,7 +147,27 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   // Fetch data from hook
   const chartData = useTradingChart(symbol, interval, market);
 
-  // Drawing state helpers
+  // Persistence for drawings
+  useEffect(() => {
+    const saved = localStorage.getItem(`drawings_${symbol}`);
+    if (saved) {
+      try {
+        setDrawings(JSON.parse(saved));
+      } catch (e) {
+        console.error("Erro ao carregar desenhos:", e);
+      }
+    } else {
+      setDrawings([]);
+    }
+  }, [symbol]);
+
+  useEffect(() => {
+    if (drawings.length > 0) {
+      localStorage.setItem(`drawings_${symbol}`, JSON.stringify(drawings));
+    }
+  }, [drawings, symbol]);
+
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const getSnapPoint = useCallback((time: number, price: number) => {
     if (!isMagnetActive || !chartData.candles.length) return { time, price };
     
@@ -214,7 +240,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       id,
       type: activeTool,
       points: [snapped, snapped],
-      color: activeTool === "fibonacci" ? "#ffeb3b" : "#00ff9c"
+      color: activeTool === "fibonacci" ? "#ffeb3b" : activeTool === "long" ? "#26a69a" : activeTool === "short" ? "#ef5350" : "#00ff9c"
     }]);
   };
 
@@ -244,8 +270,20 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     if (isDrawing.current) {
       isDrawing.current = false;
       currentDrawingId.current = null;
-      if (activeTool !== "brush") setActiveTool("none");
+      if (activeTool !== "brush") {
+        setActiveTool("none");
+      }
     }
+  };
+
+  const handleSvgClick = (e: React.MouseEvent) => {
+    if (activeTool !== "none") return;
+    // Basic hit detection (this is complex in SVG, but we can use pointer-events on elements)
+  };
+
+  const handleDrawingClick = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedDrawingId(prev => prev === id ? null : id);
   };
 
   const sharedLayoutOptions = {
@@ -932,6 +970,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             { tool: "fibonacci" as DrawingTool, icon: GitCommit, label: "Fibonacci" },
             { tool: "brush" as DrawingTool, icon: Pencil, label: "Brush" },
             { tool: "text" as DrawingTool, icon: Baseline, label: "Text" },
+            { tool: "long" as DrawingTool, icon: TrendingUp, label: "Long Position" },
+            { tool: "short" as DrawingTool, icon: TrendingDown, label: "Short Position" },
           ].map((t) => (
             <button
               key={t.tool}
@@ -954,8 +994,17 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             <Sparkles size={14} />
           </button>
           <div style={{ display: "flex", gap: "4px" }}>
-            <button onClick={() => setDrawings([])} title="Limpar Desenhos" style={{ background: "transparent", border: "none", color: "#8b949e", cursor: "pointer", padding: "4px" }}>
-              <Trash2 size={16} />
+            {selectedDrawingId && (
+              <button 
+                onClick={() => { removeDrawing(selectedDrawingId); setSelectedDrawingId(null); }} 
+                className="p-1.5 rounded bg-destructive/20 text-destructive border border-destructive/30 animate-in fade-in zoom-in"
+                title="Excluir Selecionado"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+            <button onClick={() => setDrawings([])} title="Limpar Tudo" style={{ background: "transparent", border: "none", color: "#8b949e", cursor: "pointer", padding: "4px" }}>
+              <Eraser size={16} />
             </button>
             <button onClick={() => setIsFullscreen(!isFullscreen)} title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"} style={{ background: "#21262d", border: "1px solid #30363d", borderRadius: "6px", color: "#e6edf3", cursor: "pointer", padding: "4px 8px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
               {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -1007,7 +1056,14 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         )}
 
         {/* SVG Drawing Layer */}
-        <svg ref={svgRef} className="absolute inset-0 z-30 pointer-events-none w-full h-full">
+        <svg 
+          ref={svgRef} 
+          className={cn(
+            "absolute inset-0 z-30 w-full h-full",
+            activeTool === "none" ? "pointer-events-auto" : "pointer-events-none"
+          )}
+          onClick={handleSvgClick}
+        >
           {drawings.map(d => {
             if (!mainChartRef.current || !candleSeriesRef.current) return null;
             const timeScale = mainChartRef.current.timeScale();
@@ -1018,12 +1074,62 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             })).filter(c => c.x !== null && c.y !== null);
 
             if (coords.length < 1) return null;
-            if (d.type === "trendline" && coords.length >= 2) return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth="2" strokeDasharray="4 2" />;
+            const isSelected = selectedDrawingId === d.id;
+
+            const commonProps = {
+              onClick: (e: any) => handleDrawingClick(d.id, e),
+              style: { cursor: activeTool === "none" ? "pointer" : "crosshair" },
+              className: cn("transition-all duration-200", isSelected ? "filter drop-shadow-[0_0_5px_rgba(0,255,156,0.5)]" : "")
+            };
+
+            if (d.type === "trendline" && coords.length >= 2) return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth={isSelected ? "3" : "2"} strokeDasharray={isSelected ? "" : "4 2"} {...commonProps} />;
+            
             if (d.type === "rectangle" && coords.length >= 2) {
               const x = Math.min(coords[0].x!, coords[1].x!), y = Math.min(coords[0].y!, coords[1].y!);
               const w = Math.abs(coords[0].x! - coords[1].x!), h = Math.abs(coords[0].y! - coords[1].y!);
-              return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
+              return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + (isSelected ? "40" : "20")} stroke={d.color} strokeWidth={isSelected ? "2" : "1"} {...commonProps} />;
             }
+
+            if (d.type === "long" || d.type === "short") {
+               if (coords.length < 2) return null;
+               const entryY = coords[0].y!;
+               const targetY = coords[1].y!;
+               const stopY = entryY + (entryY - targetY) * 0.5; // Calculado
+               const x1 = coords[0].x!;
+               const x2 = coords[1].x!;
+               const width = Math.abs(x2 - x1) || 100;
+               const isLong = d.type === "long";
+               
+               const profitColor = "rgba(38, 166, 154, 0.3)";
+               const lossColor = "rgba(239, 83, 80, 0.3)";
+
+               const topY = isLong ? Math.min(entryY, targetY) : Math.min(entryY, stopY);
+               const midY = entryY;
+               const botY = isLong ? Math.max(entryY, stopY) : Math.max(entryY, targetY);
+
+               return (
+                 <g key={d.id} {...commonProps}>
+                    {/* Profit Zone */}
+                    <rect 
+                      x={Math.min(x1, x2)} y={isLong ? targetY : entryY} 
+                      width={width} height={Math.abs(targetY - entryY)} 
+                      fill={profitColor} stroke="rgba(38,166,154,0.5)" 
+                    />
+                    {/* Loss Zone */}
+                    <rect 
+                      x={Math.min(x1, x2)} y={isLong ? entryY : stopY} 
+                      width={width} height={Math.abs(stopY - entryY)} 
+                      fill={lossColor} stroke="rgba(239,83,80,0.5)" 
+                    />
+                    {/* Entry Line */}
+                    <line x1={Math.min(x1, x2)} y1={entryY} x2={Math.max(x1, x2)} y2={entryY} stroke="#fff" strokeWidth="1" strokeDasharray="2 2" />
+                    <text x={Math.min(x1, x2) + 5} y={isLong ? targetY + 15 : targetY - 5} fill="#fff" fontSize="9" className="font-bold">
+                      R:R {(Math.abs(targetY - entryY) / Math.abs(stopY - entryY)).toFixed(2)}
+                    </text>
+                 </g>
+               );
+            }
+
             if (d.type === "fibonacci" && coords.length >= 2) {
               const levels = [
                 { l: 0, color: "#95a5a6" },
@@ -1035,8 +1141,42 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
                 { l: 1, color: "#9b59b6" }
               ];
               const p1 = d.points[0].price, p2 = d.points[1].price, diff = p2 - p1;
-              return levels.map((lvl, idx) => {
-                const price = p1 + diff * lvl.l;
+              return (
+                <g key={d.id} {...commonProps}>
+                  {levels.map((lvl, idx) => {
+                    const price = p1 + diff * lvl.l;
+                    const y = priceScale.priceToCoordinate(price);
+                    if (y === null) return null;
+                    
+                    const nextLvl = levels[idx + 1];
+                    let zone = null;
+                    if (nextLvl) {
+                      const nextY = priceScale.priceToCoordinate(p1 + diff * nextLvl.l);
+                      if (nextY !== null) {
+                        zone = <rect x="0" y={Math.min(y, nextY)} width="100%" height={Math.abs(y - nextY)} fill={lvl.color} opacity="0.1" />;
+                      }
+                    }
+
+                    return (
+                      <g key={`${d.id}-${lvl.l}`}>
+                        {zone}
+                        <line x1="0" y1={y} x2="100%" y2={y} stroke={lvl.color} strokeWidth="1" strokeDasharray={lvl.l === 0.618 ? "" : "4 2"} opacity="0.6" />
+                        <text x="8" y={y - 3} fill={lvl.color} fontSize="9" className="font-bold">
+                          {lvl.l === 0.618 ? "GOLDEN " : ""}{lvl.l.toFixed(3)} ({formatPrice(price)})
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            }
+            if (d.type === "brush") return <path key={d.id} d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" {...commonProps} />;
+            if (d.type === "hline") return <line key={d.id} x1="0" y1={coords[0].y} x2="100%" y2={coords[0].y} stroke={d.color} strokeWidth="1" strokeDasharray="10 5" {...commonProps} />;
+            if (d.type === "text" && d.text) return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold select-none" {...commonProps}>{d.text}</text>;
+            return null;
+          })}
+        </svg>
+* lvl.l;
                 const y = priceScale.priceToCoordinate(price);
                 if (y === null) return null;
                 

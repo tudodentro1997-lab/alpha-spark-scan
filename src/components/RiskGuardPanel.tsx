@@ -44,9 +44,9 @@ export function RiskGuardPanel() {
     return () => clearInterval(interval);
   }, []);
 
-  if (loading || !status) return null;
+  if (loading || !status || !status.limits) return null;
 
-  const isCritical = status.pnlPercentage <= -status.limits.dailyLossLimitPct * 0.8;
+  const isCritical = status.pnlPercentage <= -(status.limits?.dailyLossLimitPct || 3) * 0.8;
   const isCircuitBreakerActive = status.isPaused;
 
   return (

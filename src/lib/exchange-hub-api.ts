@@ -175,14 +175,6 @@ export async function fetchMarketScan() {
  */
 export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot', timeframe = '1h') {
   try {
-    // Usa JWT do sistema próprio (gerado no login). Fallback para Firebase token.
-    // Isso evita erros 401 por FIREBASE_SERVICE_ACCOUNT ausente no backend.
-    const localToken = localStorage.getItem('auth_token') || '';
-    let token = localToken;
-    if (!token && auth?.currentUser) {
-      try { token = await auth.currentUser.getIdToken(false); } catch { token = ''; }
-    }
-    
     let normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
     // Se não contém o par (USDT, etc), adiciona USDT como padrão
     const quotes = ['USDT', 'USDC', 'BUSD', 'DAI'];
@@ -195,8 +187,7 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     
     const response = await fetch(url, {
       headers: { 
-        'Bypass-Tunnel-Reminder': 'true',
-        'Authorization': `Bearer ${token}`
+        'Bypass-Tunnel-Reminder': 'true'
       }
     });
     const data = await handleResponse(response);

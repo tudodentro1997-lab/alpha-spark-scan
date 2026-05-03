@@ -49,7 +49,9 @@ export const TradingBotSettings = () => {
   const [leverage, setLeverage] = useState(3);
   const [maxConcurrentTrades, setMaxConcurrentTrades] = useState(2);
 
-  // Carregar configurações salvas e buscar logs reais
+  // Modo de Varredura
+  const [scanMode, setScanMode] = useState<'GLOBAL' | 'FOCUS'>('GLOBAL');
+  const [focusedAssets, setFocusedAssets] = useState<string>('');
   useEffect(() => {
     const fetchInitialStatus = async () => {
       try {
@@ -69,6 +71,11 @@ export const TradingBotSettings = () => {
             setStatus('CONNECTED');
           }
           if (statusData.hasApiSecret) setApiSecret('****************');
+          
+          if (statusData.scanConfig) {
+            setScanMode(statusData.scanConfig.mode || 'GLOBAL');
+            setFocusedAssets((statusData.scanConfig.focusedAssets || []).join(', '));
+          }
         }
         if (schedData.success) {
           setScanInterval(schedData.interval);
@@ -202,6 +209,10 @@ export const TradingBotSettings = () => {
             MIN_SCORE_ENTRY: minScore,
             leverage: leverage,
             maxConcurrentTrades: maxConcurrentTrades
+          },
+          scanConfig: {
+            mode: scanMode,
+            focusedAssets: focusedAssets.split(',').map(s => s.trim().toUpperCase()).filter(s => s !== '')
           }
         })
       });
@@ -466,6 +477,44 @@ export const TradingBotSettings = () => {
                 </div>
               ) : (
                 <div className="space-y-6 md:space-y-8 animate-in slide-in-from-right-4 duration-300">
+                  {/* Estratégia de Varredura */}
+                  <div className="space-y-6 p-6 rounded-[2rem] bg-primary/5 border border-primary/20 animate-in zoom-in-95 duration-300">
+                    <div className="flex items-center justify-between">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-black text-primary uppercase tracking-widest flex items-center gap-2">
+                          <Zap size={14} /> Modo Sniper Focado
+                        </label>
+                        <p className="text-[9px] text-white/40 italic">Foque em moedas específicas para análises mais rápidas.</p>
+                      </div>
+                      <Switch 
+                        checked={scanMode === 'FOCUS'}
+                        onCheckedChange={(checked) => setScanMode(checked ? 'FOCUS' : 'GLOBAL')}
+                        className="data-[state=checked]:bg-primary"
+                      />
+                    </div>
+
+                    {scanMode === 'FOCUS' && (
+                      <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
+                        <label className="text-[9px] font-black text-white/30 uppercase tracking-widest">
+                          Ativos para Monitorar (máx 5)
+                        </label>
+                        <Input 
+                          placeholder="Ex: BTC, ETH, SOL, AXS"
+                          value={focusedAssets}
+                          onChange={(e) => setFocusedAssets(e.target.value)}
+                          className="bg-black/60 border-primary/20 h-12 rounded-xl text-xs font-mono focus:border-primary transition-all"
+                        />
+                        <div className="flex gap-2">
+                          {focusedAssets.split(',').map(s => s.trim().toUpperCase()).filter(s => s !== '').map((asset, i) => (
+                            <span key={i} className="px-2 py-1 bg-primary/20 text-primary text-[8px] font-black rounded-md border border-primary/30">
+                              {asset}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Modo de Execução */}
                   <div className="space-y-4">
                     <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
@@ -493,172 +542,135 @@ export const TradingBotSettings = () => {
                     </div>
                   </div>
 
-                  {/* Risco */}
+                  {/* Risco e Agressividade */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Shield size={12} /> Risco por Trade
-                        </label>
-                        <span className="text-xs font-black text-primary">{riskPerTrade}%</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="0.5" 
-                          max="10" 
-                          step="0.5"
-                          value={riskPerTrade}
-                          onChange={(e) => setRiskPerTrade(parseFloat(e.target.value))}
-                          className="w-full accent-primary bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Shield size={12} /> Risco por Trade (%)
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="0.1" 
+                        max="20" 
+                        step="0.1"
+                        value={riskPerTrade}
+                        onChange={(e) => setRiskPerTrade(parseFloat(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-primary"
+                      />
                     </div>
 
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Zap size={12} /> Agressividade (Min Score)
-                        </label>
-                        <span className="text-xs font-black text-yellow-500">{minScore} pts</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="50" 
-                          max="98" 
-                          step="1"
-                          value={minScore}
-                          onChange={(e) => setMinScore(parseInt(e.target.value))}
-                          className="w-full accent-yellow-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Zap size={12} /> Agressividade (Min Score 50-98)
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="50" 
+                        max="98" 
+                        step="1"
+                        value={minScore}
+                        onChange={(e) => setMinScore(parseInt(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-yellow-500"
+                      />
                     </div>
                   </div>
 
+                  {/* Limites de Perda e Trades */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <TrendingUp size={12} /> Max Losses Seguidos
-                        </label>
-                        <span className="text-xs font-black text-destructive">{maxLosses}</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="1" 
-                          max="10" 
-                          step="1"
-                          value={maxLosses}
-                          onChange={(e) => setMaxLosses(parseInt(e.target.value))}
-                          className="w-full accent-destructive bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <TrendingUp size={12} /> Max Losses Seguidos
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="1" 
+                        max="20" 
+                        step="1"
+                        value={maxLosses}
+                        onChange={(e) => setMaxLosses(parseInt(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-destructive"
+                      />
                     </div>
 
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Activity size={12} /> Limite Trades/Dia
-                        </label>
-                        <span className="text-xs font-black text-blue-400">{maxDailyTrades}</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="1" 
-                          max="50" 
-                          step="1"
-                          value={maxDailyTrades}
-                          onChange={(e) => setMaxDailyTrades(parseInt(e.target.value))}
-                          className="w-full accent-blue-400 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Activity size={12} /> Limite Trades/Dia
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="1" 
+                        max="100" 
+                        step="1"
+                        value={maxDailyTrades}
+                        onChange={(e) => setMaxDailyTrades(parseInt(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-blue-400"
+                      />
                     </div>
                   </div>
 
+                  {/* Alavancagem e Simultâneos */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Zap size={12} /> Alavancagem (Leverage)
-                        </label>
-                        <span className="text-xs font-black text-primary">{leverage}x</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="1" 
-                          max="20" 
-                          step="1"
-                          value={leverage}
-                          onChange={(e) => setLeverage(parseInt(e.target.value))}
-                          className="w-full accent-primary bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Zap size={12} /> Alavancagem (Leverage x)
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="1" 
+                        max="50" 
+                        step="1"
+                        value={leverage}
+                        onChange={(e) => setLeverage(parseInt(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-primary"
+                      />
                     </div>
 
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Bot size={12} /> Máx Trades Simultâneos
-                        </label>
-                        <span className="text-xs font-black text-purple-500">{maxConcurrentTrades}</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="1" 
-                          max="10" 
-                          step="1"
-                          value={maxConcurrentTrades}
-                          onChange={(e) => setMaxConcurrentTrades(parseInt(e.target.value))}
-                          className="w-full accent-purple-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Bot size={12} /> Máx Trades Simultâneos
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="1" 
+                        max="10" 
+                        step="1"
+                        value={maxConcurrentTrades}
+                        onChange={(e) => setMaxConcurrentTrades(parseInt(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-purple-500"
+                      />
                     </div>
                   </div>
 
+                  {/* Intervalo e Perda Diária */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Clock size={12} /> Intervalo de Scan
-                        </label>
-                        <span className="text-xs font-black text-blue-500">{scanInterval} min</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="5" 
-                          max="120" 
-                          step="5"
-                          value={scanInterval}
-                          onChange={(e) => setScanInterval(parseInt(e.target.value))}
-                          className="w-full accent-blue-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Clock size={12} /> Intervalo de Scan (minutos)
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="1" 
+                        max="240" 
+                        step="1"
+                        value={scanInterval}
+                        onChange={(e) => setScanInterval(parseInt(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-blue-500"
+                      />
                     </div>
 
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center px-2">
-                        <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
-                          <Shield size={12} /> Perda Diária Máx (%)
-                        </label>
-                        <span className="text-xs font-black text-orange-500">{dailyLossLimit}%</span>
-                      </div>
-                      <div className="px-2">
-                        <input 
-                          type="range" 
-                          min="1" 
-                          max="15" 
-                          step="0.5"
-                          value={dailyLossLimit}
-                          onChange={(e) => setDailyLossLimit(parseFloat(e.target.value))}
-                          className="w-full accent-orange-500 bg-white/10 h-1.5 rounded-full appearance-none cursor-pointer"
-                        />
-                      </div>
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Shield size={12} /> Perda Diária Máx (%)
+                      </label>
+                      <Input 
+                        type="number" 
+                        min="0.1" 
+                        max="50" 
+                        step="0.1"
+                        value={dailyLossLimit}
+                        onChange={(e) => setDailyLossLimit(parseFloat(e.target.value))}
+                        className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-orange-500"
+                      />
                     </div>
                   </div>
 

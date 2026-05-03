@@ -200,11 +200,18 @@ router.get('/status', async (req, res) => {
     const hasApiKey = !!process.env.BINANCE_API_KEY;
     const hasApiSecret = !!process.env.BINANCE_API_SECRET;
     
+    // Buscar config de scan
+    let scanConfig = await Settings.findOne({ key: 'scan_config' });
+    if (!scanConfig) {
+      scanConfig = { value: { mode: 'GLOBAL', focusedAssets: [] } };
+    }
+
     res.json({ 
       success: true, 
       active: status.value,
       hasApiKey,
-      hasApiSecret
+      hasApiSecret,
+      scanConfig: scanConfig.value
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -238,7 +245,7 @@ router.post('/status', async (req, res) => {
 
 router.post('/settings', async (req, res) => {
   try {
-    const { mode, risk, apiKey, apiSecret, geminiKey, scanInterval, riskConfig } = req.body;
+    const { mode, risk, apiKey, apiSecret, geminiKey, scanInterval, riskConfig, scanConfig } = req.body;
     
     if (mode) {
        process.env.TRADING_MODE = mode;
@@ -252,6 +259,11 @@ router.post('/settings', async (req, res) => {
     if (riskConfig) {
        await Settings.findOneAndUpdate({ key: 'risk_config' }, { value: riskConfig }, { upsert: true });
        await riskGuard.loadConfig(); // Recarregar em memória
+    }
+
+    if (scanConfig) {
+      await Settings.findOneAndUpdate({ key: 'scan_config' }, { value: scanConfig }, { upsert: true });
+      logger.info(`🎯 [SCAN-V2] Nova config de varredura: ${scanConfig.mode}`);
     }
 
     // Atualiza chaves API se fornecidas e se não forem a máscara de visualização

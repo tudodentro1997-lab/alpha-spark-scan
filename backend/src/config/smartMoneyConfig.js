@@ -24,5 +24,5 @@ export const SMART_MONEY_CONFIG = {
   require_liquidity_event: 'preferred',     // 'true' = obrigatório, 'preferred' = bônus na confiança
   
   // Premium / Discount baseado em Fib (0 - 62%)
-  premium_discount_fib: 0.62,
+  premium_discount_fib: 0.70,
 };

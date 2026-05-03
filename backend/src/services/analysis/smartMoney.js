@@ -173,6 +173,8 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
 
   // 1. ESTRUTURA (SMC)
   if (stage1.choch) score += 3.0; // Sniper Bonus
+  else if (stage1.bos) score += 1.0; // Continuation Bonus
+
   if (stage1.trend === 'bullish' && stage1.positionInZone < 0.4) score += 1.5;
   if (stage1.trend === 'bearish' && stage1.positionInZone > 0.6) score += 1.5;
 

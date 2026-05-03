@@ -258,7 +258,7 @@ class BinanceExecutor {
         return { success: false, error: 'INSUFFICIENT_MARGIN' };
       }
 
-      logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${riskFromEnv}%`);
+      logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${userRisk}%`);
 
       // Ordem de Entrada
       const order = await this.client.createOrder(symbol, 'market', side, amount);

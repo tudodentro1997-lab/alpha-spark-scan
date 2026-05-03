@@ -175,6 +175,7 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
             </div>
             {gainers.slice(0, 5).map((coin, idx) => (
                 <div 
+                  key={coin.symbol}
                   className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors"
                   onClick={() => onAnalyze?.(coin.symbol)}
                 >
@@ -211,6 +212,7 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
             </div>
             {losers.slice(0, 5).map((coin, idx) => (
                 <div 
+                  key={coin.symbol}
                   className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors"
                   onClick={() => onAnalyze?.(coin.symbol)}
                 >

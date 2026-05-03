@@ -202,9 +202,19 @@ export const getAnalyze = async (req, res) => {
     try {
       const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, resolvedTF);
       
-      // Enrich with backtest, sentiment and fundamentals (FUNDAMENTALS ONLY FOR MANUAL ANALYSIS)
-      analysis.backtestStats = getBacktestStats(finalSymbol);
-      analysis.socialSentiment = await getSocialSentiment(finalSymbol);
+      // Enrich with backtest, sentiment and fundamentals (ENRICHMENTS SHOULD NOT CRASH THE WHOLE ANALYSIS)
+      try {
+        analysis.backtestStats = getBacktestStats(finalSymbol);
+      } catch (e) {
+        logger.warn(`[ANALYSIS] Falha ao obter backtest para ${finalSymbol}: ${e.message}`);
+      }
+
+      try {
+        analysis.socialSentiment = await getSocialSentiment(finalSymbol);
+      } catch (e) {
+        logger.warn(`[ANALYSIS] Falha ao obter sentimento para ${finalSymbol}: ${e.message}`);
+        analysis.socialSentiment = { score: 50, label: "Neutro (Offline)", mentions24h: 0 };
+      }
       
       try {
         analysis.fundamentals = await fundamentalService.analyze(finalSymbol);
@@ -220,8 +230,9 @@ export const getAnalyze = async (req, res) => {
       sendSuccess(res, analysis);
     } catch (error) {
       logger.error(`❌ [ENGINE] Erro no processamento de ${finalSymbol}: ${error.message}`);
-      if (error.message.includes('Dados insuficientes')) {
-        return res.status(422).json({ success: false, message: error.message });
+      const msg = error.message || '';
+      if (msg.includes('Dados insuficientes')) {
+        return res.status(422).json({ success: false, message: msg });
       }
       sendError(res, error, 500);
     }

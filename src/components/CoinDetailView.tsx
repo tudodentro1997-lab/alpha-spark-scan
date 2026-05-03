@@ -93,8 +93,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           </div>
           <div className="text-right">
             <p className="text-sm font-black number-mono text-white leading-none">{formatCurrency(asset.price)}</p>
-            <p className={cn("text-[10px] font-bold number-mono", asset.change24h >= 0 ? "text-success" : "text-destructive")}>
-              {asset.change24h >= 0 ? "+" : ""}{asset.change24h.toFixed(2)}%
+            <p className={cn("text-[10px] font-bold number-mono", (asset.change24h || 0) >= 0 ? "text-success" : "text-destructive")}>
+              {(asset.change24h || 0) >= 0 ? "+" : ""}{(asset.change24h || 0).toFixed(2)}%
             </p>
           </div>
         </header>
@@ -106,7 +106,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="w-1 h-1 rounded-full bg-white/10" />
               <div className="flex items-center gap-1">
                 <Zap size={12} className="text-primary" />
-                <span className="text-[11px] font-black uppercase text-white">{t('confidence')}: {asset.confidenceScore}%</span>
+                <span className="text-[11px] font-black uppercase text-white">{t('confidence')}: {asset.confidenceScore || 0}%</span>
               </div>
               {asset.sessionInfo && (
                 <>
@@ -201,9 +201,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     <Shield size={14} className="text-primary" />
                     <h3 className="font-black text-[10px] uppercase tracking-widest text-white">Auditoria Institucional</h3>
                   </div>
-                  {instFlow.adx?.value !== undefined && (
+                  {instFlow.adx?.value !== undefined && instFlow.adx?.value !== null && (
                     <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-white/10 text-white/60">
-                      ADX: {instFlow.adx.value.toFixed(1)}
+                      ADX: {(instFlow.adx?.value || 0).toFixed(1)}
                     </span>
                   )}
                 </div>
@@ -239,14 +239,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                        <div className="flex flex-col gap-1">
                           <p className="text-[9px] text-white/40 uppercase font-bold">Paredes Próximas</p>
                           <div className="flex items-center gap-2">
-                             {instFlow.orderBook.strongestBuyWall && (
+                             {instFlow.orderBook?.strongestBuyWall && (
                                <span className="text-[9px] font-bold text-success bg-success/10 px-1 rounded">
-                                 Buy @ {instFlow.orderBook.strongestBuyWall.distance.toFixed(1)}%
+                                 Buy @ {(instFlow.orderBook?.strongestBuyWall?.distance || 0).toFixed(1)}%
                                </span>
                              )}
-                             {instFlow.orderBook.strongestSellWall && (
+                             {instFlow.orderBook?.strongestSellWall && (
                                <span className="text-[9px] font-bold text-destructive bg-destructive/10 px-1 rounded">
-                                 Sell @ {instFlow.orderBook.strongestSellWall.distance.toFixed(1)}%
+                                 Sell @ {(instFlow.orderBook?.strongestSellWall?.distance || 0).toFixed(1)}%
                                </span>
                              )}
                           </div>
@@ -543,8 +543,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               )}
             </div>
 
-            <div className={`flex items-center gap-2 text-sm ${asset.change24h >= 0 ? "text-success" : "text-destructive"}`}>
-              <span className="number-mono">{asset.change24h >= 0 ? "+" : ""}{asset.change24h.toFixed(2)}%</span>
+            <div className={`flex items-center gap-2 text-sm ${(asset?.change24h || 0) >= 0 ? "text-success" : "text-destructive"}`}>
+              <span className="number-mono">{(asset?.change24h || 0) >= 0 ? "+" : ""}{(asset?.change24h || 0).toFixed(2)}%</span>
               <span className="text-muted-foreground">{t('24h')}</span>
               <span className="text-muted-foreground">•</span>
               <span className="gradient-text-primary font-semibold number-mono">↑{asset.potentialMove}% {t('potential')}</span>
@@ -758,13 +758,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 <Shield size={16} className="text-primary" />
                 <h3 className="font-black text-[11px] uppercase tracking-widest text-white">Auditoria Institucional (Adaptive v2.1)</h3>
               </div>
-              {instFlow.adx?.value !== undefined && (
+              {instFlow.adx?.value !== undefined && instFlow.adx?.value !== null && (
                 <div className="flex items-center gap-2">
                   <span className={cn(
                     "text-[9px] font-black px-2 py-0.5 rounded-full border",
-                    instFlow.adx.value > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
+                    (instFlow.adx?.value || 0) > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
                   )}>
-                    ADX: {instFlow.adx.value.toFixed(1)} {instFlow.adx.prevValue < instFlow.adx.value ? "↑" : "↓"}
+                    ADX: {(instFlow.adx?.value || 0).toFixed(1)} {(instFlow.adx?.prevValue || 0) < (instFlow.adx?.value || 0) ? "↑" : "↓"}
                   </span>
                 </div>
               )}

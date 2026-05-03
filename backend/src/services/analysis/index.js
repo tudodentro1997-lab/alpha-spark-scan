@@ -60,6 +60,8 @@ const FALLBACK_STAGE2 = (price, mult = 1.05) => ({
  * @param {object} options         — { skipAI: true }
  */
 export async function analyzeAsset(symbol, data, exchange = 'binance', marketType = 'spot', targetTimeframe = '1h', options = {}) {
+  try {
+    if (!symbol || typeof symbol !== 'string') throw new Error('Symbol inválido ou ausente');
   const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
   const isMulti = targetTimeframe === 'multi';
@@ -263,20 +265,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   }
 
   // ── Result Mapping ────────────────────────────────────────
-  const baseSymbol  = symbol.includes('/') ? symbol.split('/')[0] : symbol.replace('USDT', '');
+  const baseSymbol  = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
   const finalSignal = aiResult.signal === 'LONG' ? 'Long' : aiResult.signal === 'SHORT' ? 'Short' : 'Aguardar';
   const isActiveSignal = finalSignal !== 'Aguardar';
 
   // Precisão dinâmica: moedas abaixo de $1 precisam de mais casas decimais
   // Evita exibir "0.02" em vez de "0.018920" para tokens baratos como ROBO, PEPE etc.
-  function priceStr(p) {
-    if (!p || p === 0) return '0';
+  const priceStr = (p) => {
+    if (!p || isNaN(p)) return '—';
     if (p < 0.0001) return p.toFixed(8);
     if (p < 0.01)   return p.toFixed(6);
     if (p < 1)      return p.toFixed(5);
     if (p < 10)     return p.toFixed(4);
     return p.toFixed(2);
-  }
+  };
 
   const result = {
     symbol: baseSymbol,
@@ -299,22 +301,44 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     executionTF:  execTF,
 
     // Core Signals
+    // Core Signals
     signal:         finalSignal,
     rawSignal:      aiResult.signal,
+    
+    // BACKWARD COMPATIBILITY FOR FRONTEND
+    entryPrice:     isActiveSignal ? aiResult.entry : 0,
+    signalReason:   aiResult.reason || 'Confluência de indicadores e estrutura de mercado.',
+    setup: {
+      name:         isActiveSignal ? (aiResult.signal === 'LONG' ? 'Sniper Long Breakout' : 'Sniper Short Reversal') : 'Aguardando Setup',
+      description:  isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
+    },
+    decisionFilter: {
+      action:       isActiveSignal ? 'Entrar' : 'Esperar',
+      reasons:      isActiveSignal ? [
+        `Score de Confiança: ${(adjustedScore * 10).toFixed(0)}/100`,
+        `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
+        `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`
+      ] : [
+        aiResult.reason || 'Aguardando confirmação institucional',
+        'Volume ou volatilidade abaixo do ideal'
+      ]
+    },
     // Score: quando um guarda bloqueia o trade, o score mostrado é o do setup
     // mas acompanhado de blockedByGuard=true para o frontend mostrar o aviso correto
-    confidenceScore: adjustedScore * 10,
-    blockedByGuard: newsBlock.blocked || btcBlock.blocked,
-    guardReason:    newsBlock.blocked ? newsBlock.reason : btcBlock.blocked ? btcBlock.reason : null,
+    confidenceScore: (adjustedScore || 0) * 10,
+    blockedByGuard: !!(newsBlock?.blocked || btcBlock?.blocked),
+    guardReason:    newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null,
     sessionInfo: {
-      name:    currentSession.name,
-      emoji:   currentSession.emoji,
-      quality: currentSession.quality,
-      scoreAdj: sessionAdj,
+      name:    currentSession?.name || 'Sessão Desconhecida',
+      emoji:   currentSession?.emoji || '🌐',
+      quality: currentSession?.quality || 'Média',
+      scoreAdj: sessionAdj || 0,
     },
-    riskLevel:       smcScoreObj.confidence === 'high' ? 'Baixo' : smcScoreObj.confidence === 'medium' ? 'Médio' : 'Alto',
-    potentialMove:   isActiveSignal ? parseFloat((Math.abs((aiResult.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)) : 0,
-    management:      isActiveSignal ? aiResult.management : null,
+    riskLevel:       smcScoreObj?.confidence === 'high' ? 'Baixo' : smcScoreObj?.confidence === 'medium' ? 'Médio' : 'Alto',
+    potentialMove:   isActiveSignal ? parseFloat((Math.abs((aiResult?.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)) : 0,
+    change24h:       parseFloat(ticker?.priceChangePercent || ticker?.change24h || 0),
+    volume24h:       parseFloat(ticker?.quoteVolume || ticker?.volume || 0),
+    management:      isActiveSignal ? aiResult?.management : null,
 
     // MTF Confluence (always present)
     multiTFConfluence: {
@@ -354,7 +378,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       { name: 'ADX Trend',          value: (adxData?.value || 20).toFixed(2), signal: 'Neutral', interpretation: adxData?.interpretation || 'Lateral' },
       { name: 'MACD Histograma',    value: (macdData?.histogram || 0).toFixed(4), signal: (macdData?.histogram || 0) > 0 ? 'Long' : 'Short', interpretation: (macdData?.histogram || 0) > 0 ? 'Momentum positivo' : 'Momentum negativo' },
       { name: 'Vol. Strength',      value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
-      { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: stage4.oiConfirmation.includes('BULLISH') ? 'Long' : 'Neutral' },
+      { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('BULLISH') ? 'Long' : 'Neutral' },
       { name: 'Momentum Loss',      value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
     ],
 
@@ -426,7 +450,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       btcRiskOff: { blocked: btcBlock.blocked, reason: btcBlock.reason },
     },
     aiAnalysis: null,
-    reason: newsBlock.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult.reason || 'Confluência institucional detectada.'),
+    reason: newsBlock?.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock?.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult?.reason || 'Confluência institucional detectada.'),
   };
 
   // Chamada assíncrona da IA protegida por try/catch
@@ -447,6 +471,22 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   }
 
   return result;
+  } catch (error) {
+    logger.error(`❌ [ANALYSIS ERROR] Falha crítica ao analisar ${symbol}: ${error.message}`);
+    logger.error(error.stack);
+    // Retornar um objeto de erro mínimo para não quebrar o frontend
+    return {
+      symbol: symbol || 'UNKNOWN',
+      signal: 'Aguardar',
+      confidenceScore: 0,
+      price: 0,
+      change24h: 0,
+      tradeStrategy: { entry: 'Erro na análise', takeProfit: '0', stopLoss: '0', riskReward: '0' },
+      indicators: [],
+      decisionFilter: { action: 'Erro', reasons: [error.message] },
+      signalReason: `Falha técnica: ${error.message}. Nossa equipe foi notificada.`
+    };
+  }
 }
 
 /**

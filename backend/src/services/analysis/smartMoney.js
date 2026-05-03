@@ -29,8 +29,14 @@ function findSwings(klines, lookback = 5) {
 // --- CORE SMC FUNCTIONS ---
 
 export function detectLiquidity(klines) {
-  if (!klines || klines.length < 20) return null;
+  if (!klines || klines.length < 20) return { internal: { highs: [], lows: [] }, external: { rangeHigh: 0, rangeLow: 0 }, liquidityZones: [] };
   const swings = findSwings(klines, 10);
+  
+  const liquidityZones = [
+    ...swings.highs.map(h => ({ price: h.price, type: 'BSL (Buy Side Liquidity)' })),
+    ...swings.lows.map(l => ({ price: l.price, type: 'SSL (Sell Side Liquidity)' }))
+  ];
+
   return {
     internal: {
       highs: swings.highs.map(h => h.price),
@@ -39,7 +45,8 @@ export function detectLiquidity(klines) {
     external: {
       rangeHigh: Math.max(...klines.map(k => k.high)),
       rangeLow: Math.min(...klines.map(k => k.low))
-    }
+    },
+    liquidityZones
   };
 }
 
@@ -65,8 +72,15 @@ export function detectLiquiditySweeps(klines) {
 }
 
 export function detectStructure(klines, timeframe = '1h') {
-  const currentPrice = klines[klines.length - 1].close;
-  const recentRange = klines.slice(-100);
+  if (!klines || klines.length < 5) {
+    return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
+  }
+  
+  const lastCandle = klines[klines.length - 1];
+  if (!lastCandle) return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
+  
+  const currentPrice = lastCandle.close;
+  const recentRange = klines.slice(-Math.min(klines.length, 100));
   const rangeHigh = Math.max(...recentRange.map(k => k.high));
   const rangeLow = Math.min(...recentRange.map(k => k.low));
   const positionInZone = (currentPrice - rangeLow) / (rangeHigh - rangeLow || 0.0001);
@@ -117,23 +131,35 @@ export function detectSmartMoneyZones(klines) {
     
     // OB (Simple)
     if (c2.close < c2.open && lookback.slice(i+1, i+4).every(c => c.close > c.open)) {
-      orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low });
+      orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.0 });
     }
     if (c2.close > c2.open && lookback.slice(i+1, i+4).every(c => c.close < c.open)) {
-      orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low });
+      orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.0 });
     }
   }
   return { orderBlocks, fairValueGaps: fvgs };
 }
 
 export function detectDerivativesAndVolume(klines, ticker, derivatives) {
+  if (!klines || klines.length === 0) return { volumeSpike: false, volumeStrength: 'NORMAL', oiConfirmation: 'NEUTRAL' };
+  
   const volumes = klines.slice(-20).map(k => k.volume);
   const avgVol = volumes.reduce((a, b) => a + b, 0) / 20;
   const lastVol = klines[klines.length-1].volume;
+  
+  const volumeSpike = lastVol > avgVol * 1.5;
+  const volumeStrength = volumeSpike ? 'STRONG' : 'NORMAL';
+  
+  // Lógica simples de OI se disponível
+  const oi = derivatives?.openInterest || 0;
+  const oiConfirmation = oi > 0 ? 'BULLISH' : 'NEUTRAL';
+
   return {
-    volumeSpike: lastVol > avgVol * 1.5,
+    volumeSpike,
+    volumeStrength,
+    oiConfirmation,
     fundingRate: derivatives?.fundingRate || 0,
-    openInterest: derivatives?.openInterest || 0
+    openInterest: oi
   };
 }
 
@@ -162,7 +188,13 @@ export function calculateFinalScore(stages, klines, htfBias = null) {
 }
 
 export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timeframe, macd) {
-  const currentPrice = klines[klines.length - 1].close;
+  if (!klines || klines.length === 0) {
+    return { signal: 'WAIT', entry: 0, stopLoss: 0, confidenceScore: 0, reason: 'Dados ausentes' };
+  }
+  
+  const lastCandle = klines[klines.length - 1];
+  const currentPrice = lastCandle ? lastCandle.close : 0;
+  
   const stage1 = stages.stage1;
   const atr = calculateATR(klines, 14);
   
@@ -170,9 +202,6 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (scoreObj.rawScore >= 6.5) {
     signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
   }
-
-  const riskDist = Math.max(atr * 1.5, currentPrice * 0.01); 
-  let stopLoss = signal === 'LONG' ? currentPrice - riskDist : currentPrice + riskDist;
 
   // --- DINAMIC LIQUIDITY TARGETS ---
   const buffer = currentPrice * 0.005; // 0.5% buffer mínimo
@@ -187,22 +216,43 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
   };
 
+  // 1. STOP LOSS ESTRUTURAL
+  const lastSwingLow = Math.min(...klines.slice(-20).map(k => k.low));
+  const lastSwingHigh = Math.max(...klines.slice(-20).map(k => k.high));
+  
+  const riskDistATR = atr * 2.0; 
+  let stopLoss = signal === 'LONG' 
+    ? Math.min(lastSwingLow - (atr * 0.5), currentPrice - (currentPrice * 0.008)) 
+    : Math.max(lastSwingHigh + (atr * 0.5), currentPrice + (currentPrice * 0.008));
+
+  // Proteção contra Stop Loss muito longo (> 5%)
+  const slPercent = Math.abs(currentPrice - stopLoss) / currentPrice;
+  if (slPercent > 0.05) {
+    stopLoss = signal === 'LONG' ? currentPrice * 0.95 : currentPrice * 1.05;
+  }
+
+  // 2. TAKE PROFITS BASEADOS EM LIQUIDEZ
   let tp1 = getClosestTarget(liq1h, signal, currentPrice);
   let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice);
   let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice);
 
-  // Fallback se não encontrar liquidez clara no gráfico (Price Action puro ou All Time High)
-  if (!tp1) tp1 = signal === 'LONG' ? currentPrice + (riskDist * 2) : currentPrice - (riskDist * 2);
-  if (!tp2) tp2 = signal === 'LONG' ? tp1 + riskDist : tp1 - riskDist;
-  if (!tp3) tp3 = signal === 'LONG' ? tp2 + riskDist : tp2 - riskDist;
+  // 3. VALIDAÇÃO DE RR 3:1 (Mínimo Institucional)
+  const riskAmount = Math.abs(currentPrice - stopLoss);
+  const minTarget = currentPrice + (signal === 'LONG' ? riskAmount * 3 : -riskAmount * 3);
 
-  // Validação final de Sanidade
+  if (!tp1 || (signal === 'LONG' ? tp1 < minTarget : tp1 > minTarget)) {
+    tp1 = minTarget;
+  }
+  if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = tp1 + (riskAmount * 1.5);
+  if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = tp2 + (riskAmount * 1.5);
+
+  // Validação final de Sanidade (TP > Entry para Long, etc)
   if (signal === 'LONG') {
-    if (stopLoss >= currentPrice) stopLoss = currentPrice - riskDist;
-    if (tp1 <= currentPrice) tp1 = currentPrice + riskDist;
+    if (stopLoss >= currentPrice) stopLoss = currentPrice - (currentPrice * 0.01);
+    tp1 = Math.max(tp1, currentPrice + (currentPrice * 0.015)); // Mínimo 1.5% de alvo
   } else if (signal === 'SHORT') {
-    if (stopLoss <= currentPrice) stopLoss = currentPrice + riskDist;
-    if (tp1 >= currentPrice) tp1 = currentPrice - riskDist;
+    if (stopLoss <= currentPrice) stopLoss = currentPrice + (currentPrice * 0.01);
+    tp1 = Math.min(tp1, currentPrice - (currentPrice * 0.015)); // Mínimo 1.5% de alvo
   }
 
   return {
@@ -213,8 +263,9 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     takeProfit2: tp2,
     takeProfit3: tp3,
     confidenceScore: scoreObj.rawScore * 10,
+    riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
     reason: scoreObj.confidence,
-    tpSource: tp1 && getClosestTarget(liq1h, signal, currentPrice) ? 'Chart Liquidity' : 'Adaptive ATR'
+    tpSource: tp1 === minTarget ? 'Mathematical RR 3:1' : 'Structural Liquidity'
   };
 }
 

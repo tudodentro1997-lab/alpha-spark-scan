@@ -51,22 +51,27 @@ class AuthService {
     return { requireOTP: true };
   }
 
-  async googleLogin(email, name, photo) {
+  async googleLogin(uid, email, name, photo) {
+    if (!uid) throw new Error('UID do Firebase é obrigatório para login social.');
     let user = await User.findOne({ email });
     
     if (!user) {
       // Cria usuário se não existir
       user = await User.create({
+        uid,
         email,
         name,
         photo,
-        isVerified: true, // Login social já é verificado
+        isVerified: true,
+        lastLogin: new Date(),
         plano: email === config.adminEmail ? 'premium' : 'free'
       });
     } else {
-      // Atualiza nome/foto se necessário
+      // Atualiza dados se necessário
+      user.uid = uid; // Garante que o UID esteja sincronizado
       if (name) user.name = name;
       if (photo) user.photo = photo;
+      user.lastLogin = new Date();
       await user.save();
     }
 

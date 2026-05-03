@@ -10,11 +10,15 @@ export const getSocialSentiment = async (symbol) => {
   const allNews = await newsService.fetchAll();
   
   // Filter news related to the specific symbol
-  const relevantNews = allNews.filter(n => 
-    n.title.toUpperCase().includes(cleanSymbol) || 
-    n.description.toUpperCase().includes(cleanSymbol) ||
-    (n.keywords && n.keywords.some(k => k.toUpperCase() === cleanSymbol))
-  );
+  const relevantNews = allNews.filter(n => {
+    const title = (n.title || '').toUpperCase();
+    const desc = (n.description || '').toUpperCase();
+    const keywords = (n.keywords || []).map(k => (k || '').toUpperCase());
+    
+    return title.includes(cleanSymbol) || 
+           desc.includes(cleanSymbol) ||
+           keywords.includes(cleanSymbol);
+  });
 
   let score = 50; // Neutral base
   let label = "Neutro";

@@ -54,7 +54,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   const actionEmoji = asset?.decisionFilter?.action === "Entrar" ? "✅" : asset?.decisionFilter?.action === "Esperar" ? "⏳" : "🚫";
   const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
 
-  const renderPrice = (val: number | null | undefined) => (val !== null && val !== undefined) ? formatCurrency(val) : "N/D";
+  const renderPrice = (val: number | null | undefined) => (val !== null && val !== undefined && val !== 0) ? formatCurrency(val) : "N/D";
   
   const tpSourceBadge = asset?.tradeStrategy?.tpSource === 'trend_fallback' ? (
     <span className="text-[8px] px-1 py-0.5 rounded bg-warning/20 text-warning border border-warning/30 ml-1" title="Projeção por Tendência">
@@ -122,7 +122,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         </div>
 
         {/* Central Graphic Element - Focused in Quick Trade */}
-        <div className="flex-1 min-h-0 relative w-full bg-black/20">
+        <div className="flex-1 min-h-0 relative w-full bg-black/40">
           <TradingChart
             symbol={chartSymbol}
             market={asset.marketType}
@@ -133,15 +133,29 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             analysis={asset.detailedAnalysis}
           />
           
+          <div className="absolute top-4 left-4 right-4 flex items-start justify-between pointer-events-none">
+             <div className="glass-premium px-3 py-1.5 border border-white/5 flex items-center gap-2">
+                <div className="w-2 h-2 rounded-full bg-success animate-pulse" />
+                <span className="text-[10px] font-black text-white/60 uppercase tracking-widest">Live Analysis</span>
+             </div>
+             
+             {asset.sessionInfo && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10">
+                  <span className="text-xs">{asset.sessionInfo.emoji}</span>
+                  <span className="text-[10px] font-black text-white/80 uppercase tracking-tight">{asset.sessionInfo.name}</span>
+                </div>
+             )}
+          </div>
+
           {isQuickTrade && (
-            <div className="absolute top-4 right-4 flex flex-col gap-2 pointer-events-none">
-               <div className="glass-premium p-3 border-l-4 border-l-primary flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center">
-                    <Zap size={20} className="text-primary" />
+            <div className="absolute bottom-6 right-6 flex flex-col gap-2 pointer-events-none">
+               <div className="glass-premium p-4 border-l-4 border-l-primary flex items-center gap-4 animate-in fade-in slide-in-from-right-4">
+                  <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center">
+                    <Zap size={24} className="text-primary" />
                   </div>
                   <div>
-                    <h4 className="text-[9px] font-black text-white/40 uppercase tracking-widest">{t('entry_signal')}</h4>
-                    <p className="text-sm font-black text-white">{(asset.signal || t('wait')).toUpperCase()}</p>
+                    <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-0.5">{t('entry_signal')}</h4>
+                    <p className="text-base font-black text-white">{(asset.signal || t('wait')).toUpperCase()}</p>
                   </div>
                </div>
             </div>
@@ -181,78 +195,108 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
             <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">
               {/* Decisão Rápida */}
               <div className={cn(
-                "p-4 rounded-2xl border flex items-center justify-between",
-                asset.decisionFilter.action === "Entrar" ? "bg-success/5 border-success/20" : "bg-warning/5 border-warning/20"
+                "p-5 rounded-[24px] border-2 flex flex-col gap-3",
+                asset.decisionFilter.action === "Entrar" ? "bg-success/5 border-success/30" : "bg-warning/5 border-warning/30"
               )}>
-                 <div className="space-y-1">
-                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('recommendation')}</h4>
-                    <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
+                 <div className="flex items-center justify-between">
+                    <div className="space-y-1">
+                        <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('recommendation')}</h4>
+                        <p className={cn("text-xl font-black uppercase tracking-tight", actionColor)}>{asset.decisionFilter.action}</p>
+                    </div>
+                    <div className="text-right">
+                        <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('potential')}</h4>
+                        <p className="text-sm font-black text-primary">↑{asset.potentialMove}%</p>
+                    </div>
                  </div>
-                 <div className="text-right">
-                    <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40">{t('potential')}</h4>
-                    <p className="text-sm font-black text-primary">↑{asset.potentialMove}%</p>
+                 <div className="pt-3 border-t border-white/5 space-y-1.5">
+                    {asset.decisionFilter.reasons.map((r, i) => (
+                       <div key={i} className="flex items-center gap-2">
+                          <div className={cn("w-1 h-1 rounded-full", asset.decisionFilter.action === "Entrar" ? "bg-success" : "bg-warning")} />
+                          <p className="text-[11px] font-bold text-white/60">{r}</p>
+                       </div>
+                    ))}
                  </div>
               </div>
 
               {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
-              <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-4">
-                <div className="bg-primary/20 px-3 py-1.5 border-b border-primary/30 flex items-center justify-between">
+              <div className="glass-premium p-0 overflow-hidden border-primary/20 bg-primary/5 mb-4">
+                <div className="bg-primary/10 px-4 py-2 border-b border-primary/20 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Shield size={14} className="text-primary" />
-                    <h3 className="font-black text-[10px] uppercase tracking-widest text-white">Auditoria Institucional</h3>
+                    <h3 className="font-black text-[10px] uppercase tracking-widest text-white/90">Auditoria Institucional</h3>
                   </div>
-                  {instFlow.adx?.value !== undefined && instFlow.adx?.value !== null && (
-                    <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full bg-white/10 text-white/60">
-                      ADX: {(instFlow.adx?.value || 0).toFixed(1)}
+                  {instFlow.adx?.value !== undefined && (
+                    <span className="text-[9px] font-black text-primary">
+                      ADX: {instFlow.adx.value.toFixed(1)} {instFlow.adx.value > 25 ? '↑' : ''}
                     </span>
                   )}
                 </div>
-                <div className="p-3 grid grid-cols-2 gap-3">
-                   <div className="flex items-center gap-2">
-                      <div className={cn("w-1.5 h-1.5 rounded-full", (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish || (instFlow.cvd && instFlow.cvd > 0)) ? "bg-primary animate-pulse" : "bg-white/10")} />
-                      <span className="text-[10px] font-bold text-white/80">CVD {instFlow.long?.cvdBullish || (instFlow.cvd && instFlow.cvd > 0) ? "Bull" : instFlow.short?.cvdBearish || (instFlow.cvd && instFlow.cvd < 0) ? "Bear" : "Neutro"}</span>
+                <div className="p-4 grid grid-cols-2 gap-y-4 gap-x-6">
+                   <div className="space-y-1">
+                      <p className="text-[9px] font-black text-white/30 uppercase tracking-tighter">Momentum Trend</p>
+                      <div className="flex items-center gap-2">
+                         <div className={cn("w-1.5 h-1.5 rounded-full", instFlow.adx?.value > 25 ? "bg-success shadow-[0_0_8px_rgba(34,197,94,0.5)]" : "bg-white/20")} />
+                         <span className="text-[11px] font-bold text-white">ADX {instFlow.adx?.value > 25 ? "Confirmado" : "Normal"}</span>
+                      </div>
                    </div>
-                   <div className="flex items-center gap-2">
-                      {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? <Zap size={12} className="text-accent" /> : <Activity size={12} className="text-white/20" />}
-                      <span className="text-[10px] font-bold text-white/80">Squeeze: {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? "Alto" : "Baixo"}</span>
+                   <div className="space-y-1">
+                      <p className="text-[9px] font-black text-white/30 uppercase tracking-tighter">Agressão (CVD)</p>
+                      <div className="flex items-center gap-2">
+                         <div className={cn("w-1.5 h-1.5 rounded-full", instFlow.long?.cvdBullish || instFlow.short?.cvdBearish ? "bg-primary shadow-[0_0_8px_rgba(31,111,235,0.5)]" : "bg-white/20")} />
+                         <span className="text-[11px] font-bold text-white">CVD {instFlow.long?.cvdBullish ? "Bullish" : instFlow.short?.cvdBearish ? "Bearish" : "Neutro"}</span>
+                      </div>
                    </div>
-                   {instFlow.orderBook && (
-                     <>
-                       <div className="flex items-center gap-2 col-span-2 pt-1 border-t border-white/5">
-                          <Layers size={12} className="text-primary/60" />
-                          <span className="text-[9px] font-black text-white/40 uppercase tracking-widest">Order Book Depth</span>
-                       </div>
-                       <div className="flex flex-col gap-1">
-                          <p className="text-[9px] text-white/40 uppercase font-bold">Imbalance</p>
-                          <div className="flex items-center gap-1.5">
-                             <div className="flex-1 h-1 bg-white/5 rounded-full overflow-hidden flex">
-                                <div 
-                                  className={cn("h-full", instFlow.orderBook.imbalance > 0 ? "bg-success" : "bg-destructive")} 
-                                  style={{ width: `${Math.abs(instFlow.orderBook.imbalance * 100)}%` }} 
-                                />
-                             </div>
-                             <span className={cn("text-[10px] font-black", instFlow.orderBook.imbalance > 0 ? "text-success" : "text-destructive")}>
-                               {(instFlow.orderBook.imbalance * 100).toFixed(0)}%
-                             </span>
-                          </div>
-                       </div>
-                       <div className="flex flex-col gap-1">
-                          <p className="text-[9px] text-white/40 uppercase font-bold">Paredes Próximas</p>
-                          <div className="flex items-center gap-2">
-                             {instFlow.orderBook?.strongestBuyWall && (
-                               <span className="text-[9px] font-bold text-success bg-success/10 px-1 rounded">
-                                 Buy @ {(instFlow.orderBook?.strongestBuyWall?.distance || 0).toFixed(1)}%
-                               </span>
-                             )}
-                             {instFlow.orderBook?.strongestSellWall && (
-                               <span className="text-[9px] font-bold text-destructive bg-destructive/10 px-1 rounded">
-                                 Sell @ {(instFlow.orderBook?.strongestSellWall?.distance || 0).toFixed(1)}%
-                               </span>
-                             )}
-                          </div>
-                       </div>
-                     </>
-                   )}
+                   <div className="space-y-1">
+                      <p className="text-[9px] font-black text-white/30 uppercase tracking-tighter">Squeeze Risk</p>
+                      <div className="flex items-center gap-2">
+                         <Zap size={12} className={cn(instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? "text-accent" : "text-white/20")} />
+                         <span className="text-[11px] font-bold text-white">{instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? "ALTO" : "Normal"}</span>
+                      </div>
+                   </div>
+                   <div className="space-y-1">
+                      <p className="text-[9px] font-black text-white/30 uppercase tracking-tighter">Modo Execução</p>
+                      <div className="flex items-center gap-2">
+                         <Activity size={12} className="text-primary/60" />
+                         <span className="text-[11px] font-bold text-white">Pullback ATR</span>
+                      </div>
+                   </div>
+                </div>
+                
+                {/* SMC Data Mini-List */}
+                <div className="px-4 pb-4 grid grid-cols-3 gap-2 border-t border-white/5 pt-3">
+                   <div className="space-y-1">
+                      <p className="text-[8px] font-black text-white/20 uppercase">OBs</p>
+                      <div className="flex flex-col gap-1">
+                        {asset.smartMoneyData?.orderBlocks?.slice(0, 2).map((ob, i) => (
+                           <div key={i} className="flex items-center gap-1">
+                              <span className={cn("text-[8px]", ob.type === 'bullish' ? 'text-success' : 'text-destructive')}>▼</span>
+                              <span className="text-[9px] font-bold text-white/60">{ob.price}</span>
+                           </div>
+                        ))}
+                      </div>
+                   </div>
+                   <div className="space-y-1">
+                      <p className="text-[8px] font-black text-white/20 uppercase">FVGs</p>
+                      <div className="flex flex-col gap-1">
+                        {asset.smartMoneyData?.fvgs?.slice(0, 2).map((fvg, i) => (
+                           <div key={i} className="flex items-center gap-1">
+                              <span className={cn("text-[8px]", fvg.type === 'bullish' ? 'text-success' : 'text-destructive')}>▼</span>
+                              <span className="text-[9px] font-bold text-white/60">{fvg.gap.split(' — ')[0]}</span>
+                           </div>
+                        ))}
+                      </div>
+                   </div>
+                   <div className="space-y-1">
+                      <p className="text-[8px] font-black text-white/20 uppercase">Liquidez</p>
+                      <div className="flex flex-col gap-1">
+                        {asset.smartMoneyData?.liquidityZones?.slice(0, 2).map((liq, i) => (
+                           <div key={i} className="flex items-center gap-1">
+                              <span className="text-[8px] text-primary">↑ R</span>
+                              <span className="text-[9px] font-bold text-white/60">{liq.price}</span>
+                           </div>
+                        ))}
+                      </div>
+                   </div>
                 </div>
               </div>
 
@@ -370,66 +414,68 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </AccordionItem>
                 
                 {asset.detailedAnalysis && (
-                  <AccordionItem value="strategic" className="border-none bg-primary/5 rounded-2xl px-4 py-1 border-l-4 border-l-primary relative overflow-hidden">
-                    <AccordionTrigger className="hover:no-underline py-3">
-                      <div className="flex items-center gap-2">
-                        <BookOpen size={16} className="text-primary" />
-                        <span className="text-xs font-black uppercase tracking-widest text-white">{t('strategic_analysis')}</span>
-                        {isFree && <Lock size={12} className="text-amber-500 ml-1" />}
+                  <AccordionItem value="strategic" className="border-none bg-[#11161D] rounded-2xl px-5 py-2 border border-white/5">
+                    <AccordionTrigger className="hover:no-underline py-4">
+                      <div className="flex items-center justify-between w-full pr-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                            <BarChart3 size={18} className="text-primary" />
+                          </div>
+                          <span className="text-[13px] font-black uppercase tracking-widest text-white">Análise Estratégica Alpha</span>
+                        </div>
+                        {isFree && <Lock size={14} className="text-amber-500" />}
                       </div>
                     </AccordionTrigger>
-                    <AccordionContent className="pb-4 relative">
+                    <AccordionContent className="pb-6 relative space-y-6">
                       {isFree ? (
-                        <div className="flex flex-col items-center justify-center p-4 text-center mt-2 bg-black/40 rounded-xl border border-white/5">
-                          <Lock size={28} className="text-amber-500 mb-2 opacity-80" />
-                          <p className="text-[10px] font-black text-amber-500 uppercase tracking-widest mb-1">Acesso Premium</p>
-                          <p className="text-[10px] text-white/50 mb-3 leading-relaxed">A análise institucional detalhada e o mapeamento de alvos por Inteligência Artificial são exclusivos do plano Premium.</p>
+                        <div className="flex flex-col items-center justify-center p-6 text-center bg-black/40 rounded-2xl border border-white/5">
+                          <Lock size={32} className="text-amber-500 mb-3 opacity-80" />
+                          <p className="text-xs font-black text-amber-500 uppercase tracking-widest mb-1">Acesso Premium</p>
+                          <p className="text-[11px] text-white/50 leading-relaxed">Assine o plano Premium para desbloquear o relatório estratégico completo gerado por IA institucional.</p>
                         </div>
                       ) : (
-                        <div className="space-y-4">
-                          {asset.detailedAnalysis.tradeContextLabel && (
-                            <div className={cn(
-                              "p-2 rounded-lg border text-[10px] font-black text-center uppercase tracking-widest",
-                              asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
-                                ? "bg-success/20 text-success border-success/30"
-                                : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
-                            )}>
-                              {asset.detailedAnalysis.tradeContextLabel}
-                            </div>
-                          )}
-
-                          {asset.detailedAnalysis.tradeContextWarning && (
-                            <div className="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl flex items-start gap-2">
-                              <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
-                              <p className="text-[10px] font-bold text-amber-400/90 leading-tight uppercase">
-                                {asset.detailedAnalysis.tradeContextWarning}
-                              </p>
-                            </div>
-                          )}
-
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-black text-primary uppercase">{t('why_moving')}</p>
-                            <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
-                          </div>
-                          
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-black text-primary uppercase">{t('target_explanation')}</p>
-                            <p className="text-xs text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+                        <div className="space-y-6">
+                          {/* Resumo da Análise */}
+                          <div className="space-y-2">
+                             <div className="flex items-center gap-2">
+                                <span className="text-lg">📊</span>
+                                <h4 className="text-[11px] font-black text-white/40 uppercase tracking-widest">{t('analysis_summary')}</h4>
+                             </div>
+                             <p className="text-sm font-bold text-white/90 leading-relaxed bg-white/5 p-4 rounded-xl border border-white/5">
+                                {asset.detailedAnalysis.movementReasoning}
+                             </p>
                           </div>
 
-                          <div className="p-3 bg-black/40 rounded-xl space-y-3">
-                            <div className="space-y-1">
-                              <p className="text-[9px] font-black text-success uppercase">{t('bullish_scenario')}</p>
-                              <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bullishConditions}</p>
+                          {/* Explicação dos Alvos */}
+                          <div className="space-y-2">
+                             <h4 className="text-[11px] font-black text-primary uppercase tracking-widest">Explicação dos Alvos</h4>
+                             <p className="text-xs text-white/70 leading-relaxed">
+                                {asset.detailedAnalysis.targetExplanation}
+                             </p>
+                          </div>
+
+                          {/* Cenários */}
+                          <div className="grid grid-cols-1 gap-3">
+                            <div className="p-4 rounded-2xl bg-success/5 border border-success/10 space-y-2">
+                              <h4 className="text-[10px] font-black text-success uppercase tracking-widest">Cenário de Alta</h4>
+                              <p className="text-[11px] text-white/80 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
                             </div>
-                            <div className="space-y-1">
-                              <p className="text-[9px] font-black text-destructive uppercase">{t('bearish_scenario')}</p>
-                              <p className="text-[10px] text-white/70">{asset.detailedAnalysis.bearishConditions}</p>
+                            <div className="p-4 rounded-2xl bg-destructive/5 border border-destructive/10 space-y-2">
+                              <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest">Cenário de Baixa</h4>
+                              <p className="text-[11px] text-white/80 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
                             </div>
-                            <div className="space-y-1">
-                              <p className="text-[9px] font-black text-accent uppercase">{t('continuation')}</p>
-                              <p className="text-[10px] text-white/70">{asset.detailedAnalysis.continuationConditions}</p>
-                            </div>
+                          </div>
+
+                          {/* Recomendações Táticas */}
+                          <div className="pt-4 border-t border-white/5 grid grid-cols-2 gap-4">
+                             <div className="space-y-1">
+                                <h5 className="text-[9px] font-black text-success uppercase">📍 Quando Entrar</h5>
+                                <p className="text-[10px] text-white/50">Confirmação de volume em OB 1H</p>
+                             </div>
+                             <div className="space-y-1">
+                                <h5 className="text-[9px] font-black text-destructive uppercase">📍 Quando NÃO Entrar</h5>
+                                <p className="text-[10px] text-white/50">Rompimento de SL estrutural</p>
+                             </div>
                           </div>
                         </div>
                       )}
@@ -684,155 +730,222 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         </div>
       )}
 
-      {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
-      {asset.detailedAnalysis && (
-        <div className="space-y-6">
-          <div className="glass-card p-0 overflow-hidden border-2 border-primary/20 relative">
-            <div className="bg-primary/10 px-6 py-3 border-b border-primary/20 flex items-center justify-between gap-2">
-               <div className="flex items-center gap-2">
-                 <BookOpen size={18} className="text-primary" />
-                 <h3 className="font-black text-sm uppercase tracking-widest text-white">{t('strategic_analysis_alpha')}</h3>
-                 {isFree && <Lock size={14} className="text-amber-500 ml-2" />}
-               </div>
-               {asset.detailedAnalysis.tradeContextLabel && !isFree && (
-                 <span className={cn(
-                   "text-[10px] font-black px-2 py-0.5 rounded-full border",
-                   asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
-                    ? "bg-success/20 text-success border-success/30"
-                    : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
-                 )}>
-                   {asset.detailedAnalysis.tradeContextLabel}
-                 </span>
-               )}
-            </div>
-            {isFree ? (
-              <div className="p-12 flex flex-col items-center justify-center text-center bg-black/60 backdrop-blur-sm">
-                <Lock size={48} className="text-amber-500 mb-4 opacity-80" />
-                <p className="text-sm font-black text-amber-500 uppercase tracking-widest mb-2">Acesso Premium</p>
-                <p className="text-xs text-white/50 max-w-md mx-auto mb-6 leading-relaxed">A análise institucional detalhada e o mapeamento de alvos por Inteligência Artificial são exclusivos do plano Premium.</p>
-                <button onClick={() => {}} className="px-8 py-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black text-xs uppercase tracking-widest rounded-xl hover:scale-105 transition-transform shadow-lg shadow-amber-500/20">
-                  Assinar Premium
-                </button>
-              </div>
-            ) : (
-              <>
-                {asset.detailedAnalysis.tradeContextWarning && (
-                  <div className="px-6 py-2 bg-amber-500/5 border-b border-amber-500/10 flex items-center gap-2">
-                    <AlertTriangle size={12} className="text-amber-400 shrink-0" />
-                    <p className="text-[10px] font-bold text-amber-400/90 uppercase tracking-tight">
-                      {asset.detailedAnalysis.tradeContextWarning}
-                    </p>
-                  </div>
-                )}
-                <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="space-y-6">
-                    <div>
-                      <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('why_moving')}</h4>
-                      <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.movementReasoning}</p>
-                    </div>
-                    <div>
-                      <h4 className="text-[11px] font-black text-primary uppercase tracking-widest mb-2">{t('target_explanation')}</h4>
-                      <p className="text-sm text-white/80 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-4">
-                    <div className="p-4 rounded-xl bg-success/5 border border-success/20">
-                      <h4 className="text-[10px] font-black text-success uppercase tracking-widest mb-1">{t('bullish_scenario')}</h4>
-                      <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bullishConditions}</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
-                      <h4 className="text-[10px] font-black text-destructive uppercase tracking-widest mb-1">{t('bearish_scenario')}</h4>
-                      <p className="text-xs text-white/70 leading-relaxed">{asset.detailedAnalysis.bearishConditions}</p>
-                    </div>
-                  </div>
+          {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
+          {asset.detailedAnalysis && (
+            <div className="space-y-6">
+              <div className="glass-premium p-0 overflow-hidden border-2 border-primary/20 relative">
+                <div className="bg-primary/10 px-8 py-4 border-b border-primary/20 flex items-center justify-between gap-4">
+                   <div className="flex items-center gap-3">
+                     <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
+                        <BarChart3 size={22} className="text-primary" />
+                     </div>
+                     <div>
+                        <h3 className="font-black text-base uppercase tracking-widest text-white">Análise Estratégica Alpha</h3>
+                        <p className="text-[10px] text-primary font-black uppercase tracking-tighter">Motor de Inteligência Institucional</p>
+                     </div>
+                   </div>
+                   <div className="flex items-center gap-3">
+                     {asset.detailedAnalysis.tradeContextLabel && !isFree && (
+                       <span className={cn(
+                         "text-[10px] font-black px-3 py-1 rounded-full border",
+                         asset.detailedAnalysis.tradeContextLabel.includes("TENDÊNCIA") && !asset.detailedAnalysis.tradeContextLabel.includes("CONTRA")
+                          ? "bg-success/20 text-success border-success/30"
+                          : "bg-amber-500/20 text-amber-400 border-amber-500/30 animate-pulse"
+                       )}>
+                         {asset.detailedAnalysis.tradeContextLabel}
+                       </span>
+                     )}
+                     {isFree && <Lock size={16} className="text-amber-500" />}
+                   </div>
                 </div>
-              </>
-            )}
-          </div>
+                {isFree ? (
+                  <div className="p-16 flex flex-col items-center justify-center text-center bg-black/60 backdrop-blur-sm">
+                    <Lock size={64} className="text-amber-500 mb-6 opacity-80" />
+                    <p className="text-lg font-black text-amber-500 uppercase tracking-widest mb-2">Relatório de Elite Bloqueado</p>
+                    <p className="text-sm text-white/50 max-w-lg mx-auto mb-8 leading-relaxed">A análise institucional de alta densidade, mapeamento de alvos estruturais e cenários de probabilidade são exclusivos para membros Premium.</p>
+                    <button onClick={() => {}} className="px-10 py-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black text-sm uppercase tracking-widest rounded-2xl hover:scale-105 transition-transform shadow-xl shadow-amber-500/20">
+                      Fazer Upgrade Agora
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {asset.detailedAnalysis.tradeContextWarning && (
+                      <div className="px-8 py-3 bg-amber-500/5 border-b border-amber-500/10 flex items-center gap-3">
+                        <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+                        <p className="text-xs font-bold text-amber-400/90 uppercase tracking-tight">
+                          {asset.detailedAnalysis.tradeContextWarning}
+                        </p>
+                      </div>
+                    )}
+                    <div className="p-8 grid grid-cols-1 lg:grid-cols-2 gap-12">
+                      <div className="space-y-8">
+                        <div className="space-y-3">
+                          <h4 className="text-[11px] font-black text-primary uppercase tracking-widest flex items-center gap-2">
+                             <div className="w-1 h-3 bg-primary rounded-full" /> {t('why_moving')}
+                          </h4>
+                          <p className="text-base text-white/80 leading-relaxed font-medium">{asset.detailedAnalysis.movementReasoning}</p>
+                        </div>
+                        <div className="space-y-3">
+                          <h4 className="text-[11px] font-black text-primary uppercase tracking-widest flex items-center gap-2">
+                             <div className="w-1 h-3 bg-primary rounded-full" /> {t('target_explanation')}
+                          </h4>
+                          <p className="text-sm text-white/70 leading-relaxed">{asset.detailedAnalysis.targetExplanation}</p>
+                        </div>
+                      </div>
+                      
+                      <div className="space-y-6">
+                        <div className="p-6 rounded-2xl bg-success/5 border border-success/10 space-y-3 relative overflow-hidden group">
+                          <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
+                             <ChevronUp size={48} className="text-success" />
+                          </div>
+                          <h4 className="text-[11px] font-black text-success uppercase tracking-widest">{t('bullish_scenario')}</h4>
+                          <p className="text-sm text-white/80 leading-relaxed relative z-10">{asset.detailedAnalysis.bullishConditions}</p>
+                        </div>
+                        <div className="p-6 rounded-2xl bg-destructive/5 border border-destructive/10 space-y-3 relative overflow-hidden group">
+                          <div className="absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
+                             <ChevronDown size={48} className="text-destructive" />
+                          </div>
+                          <h4 className="text-[11px] font-black text-destructive uppercase tracking-widest">{t('bearish_scenario')}</h4>
+                          <p className="text-sm text-white/80 leading-relaxed relative z-10">{asset.detailedAnalysis.bearishConditions}</p>
+                        </div>
+                        
+                        <div className="pt-6 border-t border-white/5 grid grid-cols-2 gap-6">
+                           <div className="space-y-2">
+                              <h5 className="text-[10px] font-black text-success uppercase flex items-center gap-2">
+                                 <CheckCircle2 size={12} /> Quando Entrar
+                              </h5>
+                              <p className="text-xs text-white/40">Confirmação de volume acima da média e RSI {">"} 50.</p>
+                           </div>
+                           <div className="space-y-2">
+                              <h5 className="text-[10px] font-black text-destructive uppercase flex items-center gap-2">
+                                 <XCircle size={12} /> Quando Não Entrar
+                              </h5>
+                              <p className="text-xs text-white/40">Se o preço romper o suporte de proteção antes da ativação.</p>
+                           </div>
+                        </div>
+                      </div>
+                      </div>
+                    </div>
+
+                    {/* 📊 DETALHAMENTO TÉCNICO (INDICADORES) */}
+                    {asset.detailedAnalysis.indicatorExplanations && asset.detailedAnalysis.indicatorExplanations.length > 0 && (
+                      <div className="px-8 pb-8">
+                        <div className="p-6 rounded-2xl bg-white/5 border border-white/10">
+                          <h4 className="text-[11px] font-black text-white/60 uppercase tracking-widest mb-4 flex items-center gap-2">
+                             <Compass size={14} className="text-primary" /> Detalhamento Técnico dos Indicadores
+                          </h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {asset.detailedAnalysis.indicatorExplanations.map((exp, i) => (
+                              <div key={i} className="flex gap-3">
+                                <div className="w-1.5 h-1.5 rounded-full bg-primary shrink-0 mt-1.5" />
+                                <p className="text-[11px] font-bold text-white/50 leading-relaxed italic">{exp}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
 
           {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
-          <div className="glass-card p-0 overflow-hidden border border-primary/30 bg-primary/5 mb-6">
-            <div className="bg-primary/20 px-4 py-2 border-b border-primary/30 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Shield size={16} className="text-primary" />
-                <h3 className="font-black text-[11px] uppercase tracking-widest text-white">Auditoria Institucional (Adaptive v2.1)</h3>
+          <div className="glass-premium p-0 overflow-hidden border border-primary/20 bg-primary/5 mb-8">
+            <div className="bg-primary/10 px-6 py-4 border-b border-primary/20 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Shield size={20} className="text-primary" />
+                <h3 className="font-black text-base uppercase tracking-widest text-white">Auditoria Institucional (Adaptive v2.1)</h3>
               </div>
-              {instFlow.adx?.value !== undefined && instFlow.adx?.value !== null && (
-                <div className="flex items-center gap-2">
+              {instFlow.adx?.value !== undefined && (
+                <div className="flex items-center gap-3">
                   <span className={cn(
-                    "text-[9px] font-black px-2 py-0.5 rounded-full border",
-                    (instFlow.adx?.value || 0) > 20 ? "bg-success/20 text-success border-success/30" : "bg-white/10 text-white/40 border-white/10"
+                    "text-[10px] font-black px-3 py-1 rounded-full border transition-all",
+                    (instFlow.adx?.value || 0) > 25 ? "bg-success/20 text-success border-success/30 shadow-[0_0_10px_rgba(34,197,94,0.2)]" : "bg-white/10 text-white/40 border-white/10"
                   )}>
                     ADX: {(instFlow.adx?.value || 0).toFixed(1)} {(instFlow.adx?.prevValue || 0) < (instFlow.adx?.value || 0) ? "↑" : "↓"}
                   </span>
                 </div>
               )}
             </div>
-            <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="p-8 grid grid-cols-2 lg:grid-cols-4 gap-8">
               {/* Momentum Check */}
-              <div className="space-y-1">
-                <p className="text-[9px] font-black text-white/40 uppercase">Momentum Trend</p>
-                <div className="flex items-center gap-2">
-                   {instFlow.adx?.value > 20 ? (
-                     <CheckCircle2 size={14} className="text-success" />
+              <div className="space-y-2">
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Momentum Trend</p>
+                <div className="flex items-center gap-3">
+                   {instFlow.adx?.value > 25 ? (
+                     <div className="flex items-center gap-2 text-success">
+                        <CheckCircle2 size={18} />
+                        <span className="text-sm font-black uppercase">ADX Confirmado</span>
+                     </div>
                    ) : (
-                     <XCircle size={14} className="text-white/20" />
+                     <div className="flex items-center gap-2 text-white/20">
+                        <Activity size={18} />
+                        <span className="text-sm font-black uppercase">Trend Neutra</span>
+                     </div>
                    )}
-                   <span className="text-xs font-bold text-white">ADX {instFlow.adx?.value > 20 ? "Confirmado" : "Fraco"}</span>
                 </div>
               </div>
 
               {/* CVD Bias */}
-              <div className="space-y-1">
-                <p className="text-[9px] font-black text-white/40 uppercase">Agressão (CVD)</p>
-                <div className="flex items-center gap-2">
+              <div className="space-y-2">
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Agressão (CVD)</p>
+                <div className="flex items-center gap-3">
                    <div className={cn(
-                     "w-2 h-2 rounded-full",
-                     (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish) ? "bg-primary animate-pulse" : "bg-white/10"
+                     "w-3 h-3 rounded-full",
+                     (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish) ? "bg-primary animate-pulse shadow-[0_0_12px_rgba(31,111,235,0.6)]" : "bg-white/10"
                    )} />
-                   <span className="text-xs font-bold text-white">
+                   <span className="text-sm font-black text-white uppercase">
                      {instFlow.long?.cvdBullish ? "CVD Bullish" : instFlow.short?.cvdBearish ? "CVD Bearish" : "CVD Neutro"}
                    </span>
                 </div>
               </div>
 
               {/* Squeeze Alert */}
-              <div className="space-y-1">
-                <p className="text-[9px] font-black text-white/40 uppercase">Squeeze Risk</p>
-                <div className="flex items-center gap-2">
+              <div className="space-y-2">
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Squeeze Risk</p>
+                <div className="flex items-center gap-3">
                    {instFlow.long?.shortSqueeze || instFlow.short?.longSqueeze ? (
-                     <Zap size={14} className="text-accent animate-bounce" />
+                     <div className="flex items-center gap-2 text-accent">
+                        <Zap size={18} className="animate-bounce" />
+                        <span className="text-sm font-black uppercase">Risco de Squeeze!</span>
+                     </div>
                    ) : (
-                     <Activity size={14} className="text-white/20" />
+                     <div className="flex items-center gap-2 text-white/20">
+                        <Activity size={18} />
+                        <span className="text-sm font-black uppercase">Risco Normal</span>
+                     </div>
                    )}
-                   <span className="text-xs font-bold text-white">
-                     {instFlow.long?.shortSqueeze ? "Short Squeeze!" : instFlow.short?.longSqueeze ? "Long Squeeze!" : "Normal"}
-                   </span>
                 </div>
               </div>
 
               {/* Entry Type */}
-              <div className="space-y-1">
-                <p className="text-[9px] font-black text-white/40 uppercase">Modo de Execução</p>
-                <div className="flex items-center gap-2">
-                   <Target size={14} className="text-primary" />
-                   <span className="text-xs font-bold text-white">Pullback ATR (0.5x)</span>
+              <div className="space-y-2">
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Modo de Execução</p>
+                <div className="flex items-center gap-3 text-white/60">
+                   <Target size={18} className="text-primary" />
+                   <span className="text-sm font-black uppercase tracking-tighter">Pullback ATR (0.5x)</span>
                 </div>
               </div>
             </div>
             
-            {/* Detailed Confluences */}
-            <div className="px-4 pb-4">
-               <div className="p-3 bg-black/40 rounded-xl flex flex-wrap gap-2">
+            {/* Detailed Confluences Banner */}
+            <div className="px-8 pb-8">
+               <div className="p-4 bg-black/60 rounded-2xl border border-white/5 flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2 text-[10px] font-black text-white/20 uppercase mr-2 border-r border-white/10 pr-4">
+                     <Activity size={14} /> Confluências
+                  </div>
                   {instFlow.long?.confluences?.map((c: any, i: number) => (
-                    <span key={`l-${i}`} className="text-[10px] font-bold text-success bg-success/10 px-2 py-0.5 rounded-md border border-success/20">✓ {c}</span>
+                    <span key={`l-${i}`} className="text-[11px] font-black text-success bg-success/10 px-3 py-1 rounded-xl border border-success/20 flex items-center gap-1.5 animate-in fade-in zoom-in duration-300">
+                       <CheckCircle2 size={12} /> {c}
+                    </span>
                   ))}
                   {instFlow.short?.confluences?.map((c: any, i: number) => (
-                    <span key={`s-${i}`} className="text-[10px] font-bold text-destructive bg-destructive/10 px-2 py-0.5 rounded-md border border-destructive/20">✓ {c}</span>
+                    <span key={`s-${i}`} className="text-[11px] font-black text-destructive bg-destructive/10 px-3 py-1 rounded-xl border border-destructive/20 flex items-center gap-1.5 animate-in fade-in zoom-in duration-300">
+                       <CheckCircle2 size={12} /> {c}
+                    </span>
                   ))}
                   {(!instFlow.long?.confluences?.length && !instFlow.short?.confluences?.length) && (
-                    <span className="text-[10px] font-bold text-white/20 italic">Aguardando gatilho de agressão institucional...</span>
+                    <span className="text-[11px] font-bold text-white/20 italic">Aguardando gatilhos de agressão institucional em tempo real...</span>
                   )}
                </div>
             </div>
@@ -994,7 +1107,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
           <div className="p-3 rounded-lg bg-primary/10 text-center">
             <p className="text-xs text-muted-foreground mb-1">{t('entry')}</p>
-            <p className="text-sm font-bold number-mono text-primary">{formatCurrency(asset.entryPrice!)}</p>
+            <p className="text-sm font-bold number-mono text-primary">{asset.entryPrice && asset.entryPrice > 0 ? formatCurrency(asset.entryPrice) : "Aguardar"}</p>
           </div>
           <div className="p-3 rounded-lg bg-success/10 text-center">
             <p className="text-xs text-muted-foreground mb-1 flex items-center justify-center gap-1">{t('take_profit')} {tpSourceBadge}</p>

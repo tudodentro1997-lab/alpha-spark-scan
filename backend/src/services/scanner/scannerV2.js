@@ -148,7 +148,7 @@ export async function runRotatingScanner(options = {}) {
 
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '1h', { skipAI: true });
           
-          if (analysis.confidenceScore >= 70) {
+          if (analysis.confidenceScore >= 60) {
             finalSignals.push(analysis);
             const quality = analysis.confidenceScore;
             const avgQuality = finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length;

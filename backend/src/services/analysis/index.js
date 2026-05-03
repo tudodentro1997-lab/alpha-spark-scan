@@ -300,13 +300,17 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     analysisMode: isMulti ? 'multi' : execTF,
     executionTF:  execTF,
 
+    // Pre-calculate guards for UI mapping
+    const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
+    const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
+
     // Core Signals
     // Core Signals
     signal:         finalSignal,
     rawSignal:      aiResult.signal,
     
     // BACKWARD COMPATIBILITY FOR FRONTEND
-    entryPrice:     isActiveSignal ? aiResult.entry : 0,
+    entryPrice:     aiResult.entry || 0,
     signalReason:   aiResult.reason || 'Confluência de indicadores e estrutura de mercado.',
     setup: {
       name:         isActiveSignal ? (aiResult.signal === 'LONG' ? 'Sniper Long Breakout' : 'Sniper Short Reversal') : 'Aguardando Setup',
@@ -319,15 +323,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
         `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`
       ] : [
-        aiResult.reason || 'Aguardando confirmação institucional',
+        guardReason || aiResult.reason || 'Aguardando confirmação institucional',
         'Volume ou volatilidade abaixo do ideal'
       ]
     },
     // Score: quando um guarda bloqueia o trade, o score mostrado é o do setup
     // mas acompanhado de blockedByGuard=true para o frontend mostrar o aviso correto
     confidenceScore: (adjustedScore || 0) * 10,
-    blockedByGuard: !!(newsBlock?.blocked || btcBlock?.blocked),
-    guardReason:    newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null,
+    blockedByGuard: blockedByGuard,
+    guardReason:    guardReason,
     sessionInfo: {
       name:    currentSession?.name || 'Sessão Desconhecida',
       emoji:   currentSession?.emoji || '🌐',
@@ -358,13 +362,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     },
 
     tradeStrategy: {
-      // Se o sinal está bloqueado (Aguardar), não exibir setup de trade para não confundir
-      entry:    isActiveSignal && aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
-      takeProfit:  isActiveSignal ? priceStr(aiResult.takeProfit1) : '0',
-      takeProfit2: isActiveSignal ? priceStr(aiResult.takeProfit2) : '0',
-      takeProfit3: isActiveSignal ? priceStr(aiResult.takeProfit3) : '0',
-      stopLoss:    isActiveSignal ? priceStr(aiResult.stopLoss) : '0',
-      riskReward:  isActiveSignal ? (aiResult.riskRewardRatio || 3.0).toFixed(2) : '—',
+      // Exibir valores projetados se existirem, mesmo em estado de 'Aguardar'
+      entry:    aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
+      takeProfit:  aiResult.takeProfit1 > 0 ? aiResult.takeProfit1 : 0,
+      takeProfit2: aiResult.takeProfit2 > 0 ? aiResult.takeProfit2 : 0,
+      takeProfit3: aiResult.takeProfit3 > 0 ? aiResult.takeProfit3 : 0,
+      stopLoss:    aiResult.stopLoss > 0 ? aiResult.stopLoss : 0,
+      riskReward:  aiResult.riskRewardRatio > 0 ? aiResult.riskRewardRatio.toFixed(2) : '—',
       riskLevel:   smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
       takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
@@ -436,6 +440,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       },
       scoreData:    { score: rawScore },
       tradeContext: aiResult.tradeContext,
+      smc: stage1_exec,
+      instFlow: stageInst
     }),
     
     volumeProfile: indicators.calculateVolumeProfile(execKlines),

@@ -1,6 +1,7 @@
 import React from 'react';
 import { type Signal } from "@/lib/crypto-data";
 import { TrendingUp, TrendingDown, Clock } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface SignalBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   signal: Signal;
@@ -25,20 +26,33 @@ export const SignalBadge = React.forwardRef<HTMLSpanElement, SignalBadgeProps>(
         ? "gradient-bg-short"
         : "gradient-bg-wait";
 
+    const glowClass =
+      signal === "Long"
+        ? "glow-signal-long shadow-success/20"
+        : signal === "Short"
+        ? "glow-signal-short shadow-destructive/20"
+        : "glow-signal-wait shadow-warning/20";
+
     const Icon = signal === "Long" ? TrendingUp : signal === "Short" ? TrendingDown : Clock;
 
     return (
       <div className="flex items-center gap-2">
         <span
           ref={ref}
-          className={`inline-flex items-center font-semibold rounded-full text-background ${bgClass} ${sizeClasses[size]} ${className || ""}`}
+          className={cn(
+            "inline-flex items-center font-black uppercase tracking-wider rounded-full text-background transition-all duration-300",
+            bgClass,
+            glowClass,
+            sizeClasses[size],
+            className
+          )}
           {...props}
         >
-          <Icon size={iconSize} />
+          <Icon size={iconSize} className="stroke-[3px]" />
           {signal}
         </span>
         {isUnconfirmedScalp && (
-          <span className="text-[10px] uppercase font-bold text-yellow-500 bg-yellow-500/10 px-1.5 py-0.5 rounded border border-yellow-500/20 whitespace-nowrap">
+          <span className="text-[10px] uppercase font-bold text-warning bg-warning/10 px-1.5 py-0.5 rounded border border-warning/20 whitespace-nowrap animate-pulse">
             ⚡ Não confirmado
           </span>
         )}

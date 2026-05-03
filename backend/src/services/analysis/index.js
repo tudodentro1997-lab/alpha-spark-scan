@@ -336,11 +336,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     tradeStrategy: {
       // Se o sinal está bloqueado (Aguardar), não exibir setup de trade para não confundir
       entry:    isActiveSignal && aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
-      takeProfit:  isActiveSignal ? (aiResult.takeProfit1 || 0) : 0,
-      takeProfit2: isActiveSignal ? (aiResult.takeProfit2 || 0) : 0,
-      takeProfit3: isActiveSignal ? (aiResult.takeProfit3 || 0) : 0,
-      stopLoss:    isActiveSignal ? (aiResult.stopLoss || 0) : 0,
-      riskReward:  isActiveSignal ? (aiResult.riskRewardRatio || 0).toFixed(2) : '—',
+      takeProfit:  isActiveSignal ? priceStr(aiResult.takeProfit1) : '0',
+      takeProfit2: isActiveSignal ? priceStr(aiResult.takeProfit2) : '0',
+      takeProfit3: isActiveSignal ? priceStr(aiResult.takeProfit3) : '0',
+      stopLoss:    isActiveSignal ? priceStr(aiResult.stopLoss) : '0',
+      riskReward:  isActiveSignal ? (aiResult.riskRewardRatio || 3.0).toFixed(2) : '—',
       riskLevel:   smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
       takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,

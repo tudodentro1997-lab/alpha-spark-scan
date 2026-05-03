@@ -171,24 +171,38 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
   }
 
-  // --- SAFE TARGET CALCULATION ---
-  const riskDist = atr * 1.5;
+  const riskDist = Math.max(atr * 1.5, currentPrice * 0.01); 
   let stopLoss = signal === 'LONG' ? currentPrice - riskDist : currentPrice + riskDist;
-  
-  // Base targets on RR 3:1 initially
-  let tp1 = signal === 'LONG' ? currentPrice + (riskDist * 1.5) : currentPrice - (riskDist * 1.5);
-  let tp2 = signal === 'LONG' ? currentPrice + (riskDist * 3.0) : currentPrice - (riskDist * 3.0);
-  let tp3 = signal === 'LONG' ? currentPrice + (riskDist * 5.0) : currentPrice - (riskDist * 5.0);
 
-  // SANITY CHECK: Garantir que alvos não sejam contraditórios
+  // --- DINAMIC LIQUIDITY TARGETS ---
+  const buffer = currentPrice * 0.005; // 0.5% buffer mínimo
+  
+  const getClosestTarget = (zones, direction, minPrice) => {
+    if (!zones || !zones.highs) return null;
+    const candidates = direction === 'LONG' 
+      ? zones.highs.filter(p => p > minPrice + buffer)
+      : zones.lows.filter(p => p < minPrice - buffer);
+    
+    if (candidates.length === 0) return null;
+    return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
+  };
+
+  let tp1 = getClosestTarget(liq1h, signal, currentPrice);
+  let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice);
+  let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice);
+
+  // Fallback se não encontrar liquidez clara no gráfico (Price Action puro ou All Time High)
+  if (!tp1) tp1 = signal === 'LONG' ? currentPrice + (riskDist * 2) : currentPrice - (riskDist * 2);
+  if (!tp2) tp2 = signal === 'LONG' ? tp1 + riskDist : tp1 - riskDist;
+  if (!tp3) tp3 = signal === 'LONG' ? tp2 + riskDist : tp2 - riskDist;
+
+  // Validação final de Sanidade
   if (signal === 'LONG') {
-    if (tp1 <= currentPrice) tp1 = currentPrice + (riskDist * 1.5);
-    if (tp2 <= tp1) tp2 = tp1 + riskDist;
     if (stopLoss >= currentPrice) stopLoss = currentPrice - riskDist;
+    if (tp1 <= currentPrice) tp1 = currentPrice + riskDist;
   } else if (signal === 'SHORT') {
-    if (tp1 >= currentPrice) tp1 = currentPrice - (riskDist * 1.5);
-    if (tp2 >= tp1) tp2 = tp1 - riskDist;
     if (stopLoss <= currentPrice) stopLoss = currentPrice + riskDist;
+    if (tp1 >= currentPrice) tp1 = currentPrice - riskDist;
   }
 
   return {
@@ -199,7 +213,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     takeProfit2: tp2,
     takeProfit3: tp3,
     confidenceScore: scoreObj.rawScore * 10,
-    reason: scoreObj.confidence
+    reason: scoreObj.confidence,
+    tpSource: tp1 && getClosestTarget(liq1h, signal, currentPrice) ? 'Chart Liquidity' : 'Adaptive ATR'
   };
 }
 

@@ -20,10 +20,10 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       "default-src": ["'self'"],
-      "script-src": ["'self'", "'unsafe-inline'", "https://apis.google.com", "https://www.gstatic.com"],
-      "connect-src": ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://alpha-spark-scan-1.onrender.com", "https://*.firebaseio.com"],
+      "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://apis.google.com", "https://www.gstatic.com", "blob:"],
+      "connect-src": ["'self'", "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://alpha-spark-scan-1.onrender.com", "https://*.firebaseio.com", "blob:"],
       "frame-src": ["'self'", "https://alpha-spark-scan-1.firebaseapp.com", "https://*.firebaseapp.com"],
-      "img-src": ["'self'", "data:", "https://*.googleusercontent.com", "https://*.gstatic.com"],
+      "img-src": ["'self'", "data:", "https://*.googleusercontent.com", "https://*.gstatic.com", "https://*.binance.com", "https://*.tradingview.com"],
     },
   },
   crossOriginEmbedderPolicy: false,

@@ -5,9 +5,11 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, index: true },
   name: { type: String },
   photo: { type: String },
+  plano: { type: String, enum: ['free', 'premium'], default: 'free' },
+  refreshToken: { type: String },
   isVerified: { type: Boolean, default: true }, // Verificação controlada pelo Firebase
   createdAt: { type: Date, default: Date.now },
-  lastLogin: { type: Date },
+  lastLogin: { type: Date, default: Date.now },
   settings: {
     theme: { type: String, default: 'dark' },
     notifications: { type: Boolean, default: true }

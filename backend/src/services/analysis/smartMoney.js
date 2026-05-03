@@ -167,18 +167,32 @@ export function detectPatterns(klines, stage1) {
   return { patterns: [], harmonic: null };
 }
 
-export function calculateFinalScore(stages, klines, htfBias = null) {
+export function calculateFinalScore(stages, klines, htfBias = null, macd = null, mtf = null) {
   let score = 5.0;
   const { stage1 } = stages;
 
+  // 1. ESTRUTURA (SMC)
   if (stage1.choch) score += 3.0; // Sniper Bonus
   if (stage1.trend === 'bullish' && stage1.positionInZone < 0.4) score += 1.5;
   if (stage1.trend === 'bearish' && stage1.positionInZone > 0.6) score += 1.5;
 
-  // HTF Alignment
+  // 2. ALINHAMENTO HTF (4H/1D)
   if (htfBias) {
     if (stage1.trend === htfBias.stage1_4h.trend) score += 1.0;
-    else score -= 1.0;
+    else if (htfBias.stage1_4h.trend !== 'ranging') score -= 1.0;
+  }
+
+  // 3. CONFLUÊNCIA DE INDICADORES (MACD)
+  if (macd && macd.histogram !== undefined) {
+    const macdBullish = macd.histogram > 0;
+    const macdBearish = macd.histogram < 0;
+    if (stage1.trend === 'bullish' && macdBullish) score += 0.5;
+    if (stage1.trend === 'bearish' && macdBearish) score += 0.5;
+  }
+
+  // 4. CONFLUÊNCIA MULTI-TIMEFRAME (MTF)
+  if (mtf && mtf.score >= 7) {
+    score += 1.0; // Bonus for strong broad market confluence
   }
 
   return {
@@ -199,7 +213,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const atr = calculateATR(klines, 14);
   
   let signal = 'WAIT';
-  if (scoreObj.rawScore >= 6.5) {
+  if (scoreObj.rawScore >= 6.0) {
     signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
   }
 

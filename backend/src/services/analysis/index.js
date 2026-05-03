@@ -279,6 +279,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     if (p < 10)     return p.toFixed(4);
     return p.toFixed(2);
   };
+  // Pre-calculate guards for UI mapping
+  const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
+  const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
 
   const result = {
     symbol: baseSymbol,
@@ -300,9 +303,6 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     analysisMode: isMulti ? 'multi' : execTF,
     executionTF:  execTF,
 
-    // Pre-calculate guards for UI mapping
-    const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
-    const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
 
     // Core Signals
     // Core Signals

@@ -824,7 +824,6 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                            </div>
                         </div>
                       </div>
-                      </div>
                     </div>
 
                     {/* 📊 DETALHAMENTO TÉCNICO (INDICADORES) */}
@@ -848,6 +847,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   </>
                 )}
               </div>
+            </div>
+          )}
 
           {/* 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1) */}
           <div className="glass-premium p-0 overflow-hidden border border-primary/20 bg-primary/5 mb-8">

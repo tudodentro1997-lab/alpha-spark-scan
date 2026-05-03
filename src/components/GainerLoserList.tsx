@@ -95,9 +95,14 @@ const AllMoversModal: React.FC<{
             <p className="text-center text-xs text-gray-600 py-8">Nenhum resultado</p>
           ) : (
             filtered.map((coin, idx) => (
-              <div
+              <button
                 key={coin.symbol}
-                className="flex items-center justify-between p-3 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer group"
+                type="button"
+                onClick={() => {
+                  onAnalyze?.(coin.symbol);
+                  onClose();
+                }}
+                className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-white/[0.04] transition-all cursor-pointer group active:scale-[0.98]"
               >
                 <div className="flex items-center gap-3">
                   <span className="text-[10px] font-bold text-gray-600 w-5 text-right">{idx + 1}</span>
@@ -116,19 +121,11 @@ const AllMoversModal: React.FC<{
                   }`}>
                     {tab === 'gainers' ? '+' : '-'}{Math.abs(coin.change).toFixed(2)}%
                   </span>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAnalyze?.(coin.symbol);
-                      onClose();
-                    }}
-                    className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
-                    title="Analisar Agora"
-                  >
+                  <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary group-hover:bg-primary group-hover:text-black transition-all">
                     <Search size={12} />
-                  </button>
+                  </div>
                 </div>
-              </div>
+              </button>
             ))
           )}
         </div>
@@ -174,9 +171,10 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                <span className="text-[10px] font-black text-primary uppercase tracking-widest">Ganhadores</span>
             </div>
             {gainers.slice(0, 5).map((coin, idx) => (
-                <div 
+                <button 
                   key={coin.symbol}
-                  className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors"
+                  type="button"
+                  className="w-full flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-all active:scale-[0.98]"
                   onClick={() => onAnalyze?.(coin.symbol)}
                 >
                   <div className="flex items-center gap-3">
@@ -188,17 +186,11 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-[11px] font-black text-primary">+{coin.change.toFixed(2)}%</span>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAnalyze?.(coin.symbol);
-                      }}
-                      className="md:opacity-0 md:group-hover:opacity-100 opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
-                    >
+                    <div className="md:opacity-0 md:group-hover:opacity-100 opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary transition-all">
                       <Search size={10} />
-                    </button>
+                    </div>
                   </div>
-                </div>
+                </button>
             ))}
           </div>
 
@@ -211,9 +203,10 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                <span className="text-[10px] font-black text-destructive uppercase tracking-widest">Perdedores</span>
             </div>
             {losers.slice(0, 5).map((coin, idx) => (
-                <div 
+                <button 
                   key={coin.symbol}
-                  className="flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-colors"
+                  type="button"
+                  className="w-full flex items-center justify-between group cursor-pointer hover:bg-white/[0.02] p-2 rounded-lg transition-all active:scale-[0.98]"
                   onClick={() => onAnalyze?.(coin.symbol)}
                 >
                   <div className="flex items-center gap-3">
@@ -225,17 +218,11 @@ export const GainerLoserList: React.FC<GainerLoserListProps> = ({ gainers, loser
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-[11px] font-black text-destructive">-{Math.abs(coin.change).toFixed(2)}%</span>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onAnalyze?.(coin.symbol);
-                      }}
-                      className="md:opacity-0 md:group-hover:opacity-100 opacity-100 p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-black transition-all"
-                    >
+                    <div className="md:opacity-0 md:group-hover:opacity-100 opacity-100 p-1.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive transition-all">
                       <Search size={10} />
-                    </button>
+                    </div>
                   </div>
-                </div>
+                </button>
             ))}
           </div>
         </div>

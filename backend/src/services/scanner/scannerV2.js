@@ -38,7 +38,8 @@ export async function runRotatingScanner(options = {}) {
     const scanMode = scanSettings.value.mode || 'GLOBAL';
     const focusedAssets = scanSettings.value.focusedAssets || [];
 
-    logger.info(`🚀 [SCAN-V2] Modo: ${scanMode} | Ativos: ${scanMode === 'FOCUS' ? focusedAssets.join(', ') : 'Mercado Inteiro'}`);
+    const rotationExpired = rotationEngine && (Date.now() - rotationEngine._createdAt > 30 * 60 * 1000); // 30 min TTL
+    const marketChanged = rotationEngine && rotationEngine._market !== marketType;
 
     // ✅ MODO FOCUS: Substitui a rotação pela lista fixa do usuário
     if (scanMode === 'FOCUS' && focusedAssets.length > 0) {

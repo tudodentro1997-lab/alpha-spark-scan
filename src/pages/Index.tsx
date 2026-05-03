@@ -454,22 +454,27 @@ const Index = () => {
                             </button>
                           ))}
                         </div>
-                       <div className="flex gap-3 md:gap-4">
+                       <form 
+                         onSubmit={(e) => {
+                           e.preventDefault();
+                           if (!isSearching && searchQuery.trim()) handleSearch();
+                         }}
+                         className="flex gap-3 md:gap-4 w-full"
+                       >
                          <Input 
                            placeholder={t("search_placeholder")} 
                            value={searchQuery} 
                            onChange={(e) => setSearchQuery(e.target.value)} 
-                           onKeyDown={(e) => e.key === "Enter" && !isSearching && handleSearch()} 
                            className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30" 
                          />
                          <Button 
-                           onClick={handleSearch} 
+                           type="submit"
                            disabled={isSearching || !searchQuery.trim()} 
                            className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
                          >
                            {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
                          </Button>
-                       </div>
+                       </form>
                     </div>
                  </div>
               </div>

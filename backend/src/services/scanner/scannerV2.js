@@ -53,7 +53,7 @@ export async function runRotatingScanner(options = {}) {
         }
       });
       
-      rotationEngine = new RotationEngine(masterList, { batchSize: 50 });
+      rotationEngine = new RotationEngine(masterList, { batchSize: 80 });
       rotationEngine._createdAt = Date.now();  // ✅ Marcar timestamp de criação
       rotationEngine._market = marketType;       // ✅ Marcar mercado atual
       logger.info(`🌐 [SCAN-V2] Motor de Rotação inicializado com ${masterList.length} ativos.`);

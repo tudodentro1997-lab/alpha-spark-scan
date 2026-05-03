@@ -43,8 +43,8 @@ export function structurePrefilter(asset, klines, options = {}) {
   const high20 = Math.max(...klines.slice(-20).map(k => k.high));
   const maxExpansion = (high20 - low20) / low20 * 100;
   
-  if (maxExpansion > 10.0) {
-    return { pass: false, reason: 'Movimento exaurido (Anti-FOMO)' };
+  if (maxExpansion > 15.0) {
+    return { pass: false, reason: 'Movimento exaurido (Anti-FOMO > 15%)' };
   }
 
   return { pass: true, structure };

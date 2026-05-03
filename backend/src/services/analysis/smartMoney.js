@@ -43,7 +43,7 @@ export function detectStructure(klines, timeframe) {
   // ── BUSCA POR BOS/CHoCH RECENTE (últimos 15 candles) ──────
   let lastBOS = null;
   let lastCHoCH = null;
-  const lookbackSMC = Math.min(klines.length - 1, 15);
+  const lookbackSMC = Math.min(klines.length - 1, 40); // ✅ Aumentado de 15 para 40 para capturar tendências estabelecidas
   const atr = calculateATR(klines, 14);
   const minChochSize = atr * CONFIG.choch_atrMultiplier;
 
@@ -260,16 +260,23 @@ export function calculateFinalScore(stages, klines, htfBias = null, macdData = n
   if (!klines || klines.length === 0) return { confidence: 'none', rawScore: 0, reason: 'Sem dados' };
   const { stage1, stage2, stage3, stage4, stage5, institutionalFlow } = stages;
 
-  // 1. GATEKEEPER: Estrutura Obrigatória (BOS ou CHoCH recente)
+  // 1. GATEKEEPER: Estrutura Institucional (BOS/CHoCH ou Tendência Forte)
   const hasStructure = stage1.lastBOS || stage1.lastCHoCH;
-  if (!hasStructure) {
-    return { confidence: 'none', rawScore: 0, reason: 'Aguardando quebra de estrutura institucional (BOS/CHoCH).' };
+  const isTrending = stage1.trend !== 'ranging';
+
+  if (!hasStructure && !isTrending) {
+    return { confidence: 'none', rawScore: 0, reason: 'Aguardando quebra de estrutura (BOS/CHoCH) ou tendência clara.' };
   }
 
   const direction = stage1.trend === 'bearish' ? 'SHORT' : 'LONG';
-  let confidenceScore = 5.0; // Base por ter estrutura confirmada
-  let reasonTokens = [];
   let detailedConfluences = [];
+  let reasonTokens = [];
+  
+  // Base Score: 5.0 se tiver quebra recente, 3.0 se apenas tendência estabelecida
+  let confidenceScore = hasStructure ? 5.0 : 3.0;
+  if (!hasStructure && isTrending) {
+    detailedConfluences.push(`Tendência de ${direction === 'LONG' ? 'ALTA' : 'BAIXA'} estabelecida (sem quebra recente)`);
+  }
 
   // 2. PREMIUM / DISCOUNT (Filtro de Localização)
   const lookback = klines.slice(-Math.min(klines.length, 100));

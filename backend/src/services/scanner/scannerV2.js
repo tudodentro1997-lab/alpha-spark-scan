@@ -33,11 +33,28 @@ export async function runRotatingScanner(options = {}) {
 
     await exchange.initExchange();
     
-    // ✅ FIX: Reinicializar rotationEngine se TTL expirou ou mercado mudou
-    const rotationExpired = rotationEngine && rotationEngine._createdAt && (Date.now() - rotationEngine._createdAt > ROTATION_TTL_MS);
-    const marketChanged = rotationEngine && rotationEngine._market !== marketType;
+    // 1. CARREGAR CONFIGURAÇÕES DE MODO DE VARREDURA
+    const scanSettings = await Settings.findOne({ key: 'scan_config' }) || { value: { mode: 'GLOBAL', focusedAssets: [] } };
+    const scanMode = scanSettings.value.mode || 'GLOBAL';
+    const focusedAssets = scanSettings.value.focusedAssets || [];
 
-    if (!rotationEngine || rotationExpired || marketChanged) {
+    logger.info(`🚀 [SCAN-V2] Modo: ${scanMode} | Ativos: ${scanMode === 'FOCUS' ? focusedAssets.join(', ') : 'Mercado Inteiro'}`);
+
+    // ✅ MODO FOCUS: Substitui a rotação pela lista fixa do usuário
+    if (scanMode === 'FOCUS' && focusedAssets.length > 0) {
+      const bncList = await exchange.fetchMarketOverview("binance", marketType);
+      const filteredList = bncList.filter(item => focusedAssets.includes(item.base));
+      
+      // Se não houver rotationEngine ou se mudamos para FOCUS, criamos um engine fixo
+      if (!rotationEngine || rotationEngine._mode !== 'FOCUS') {
+        rotationEngine = new RotationEngine(filteredList, { batchSize: 10 }); // Batch pequeno para foco
+        rotationEngine._mode = 'FOCUS';
+        rotationEngine._createdAt = Date.now();
+        rotationEngine._market = marketType;
+      }
+    } 
+    // ✅ MODO GLOBAL: Rotação normal do mercado
+    else if (!rotationEngine || rotationExpired || marketChanged || rotationEngine._mode === 'FOCUS') {
       if (rotationExpired) logger.info('🔄 [SCAN-V2] TTL expirado — renovando lista de ativos...');
       if (marketChanged) logger.info(`🔄 [SCAN-V2] Mercado alterado (${rotationEngine?._market} → ${marketType}) — renovando lista...`);
 
@@ -54,31 +71,25 @@ export async function runRotatingScanner(options = {}) {
       });
       
       rotationEngine = new RotationEngine(masterList, { batchSize: 80 });
-      rotationEngine._createdAt = Date.now();  // ✅ Marcar timestamp de criação
-      rotationEngine._market = marketType;       // ✅ Marcar mercado atual
-      logger.info(`🌐 [SCAN-V2] Motor de Rotação inicializado com ${masterList.length} ativos.`);
+      rotationEngine._mode = 'GLOBAL';
+      rotationEngine._createdAt = Date.now();
+      rotationEngine._market = marketType;
+      logger.info(`🌐 [SCAN-V2] Motor de Rotação GLOBAL inicializado com ${masterList.length} ativos.`);
     }
 
     // 2. Selecionar Próximo Lote de Rotação
     const batch = rotationEngine.getNextRotation();
     
     // 3. Estágio 0: Pré-Filtro de Ticker (Volume)
+    const isFocusMode = scanMode === 'FOCUS';
     const candidates = batch.filter(asset => {
-      const result = tickerPrefilter(asset);
-      if (!result.pass) {
-        // logger.debug(`[SCAN-V2] Ignorado (Volume): ${asset.base}`);
-        return false;
-      }
+      const isFocused = isFocusMode && focusedAssets.includes(asset.base);
+      const result = tickerPrefilter(asset, { isFocused });
+      if (!result.pass) return false;
       return true;
     });
 
-    logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos filtrados por volume.`);
-    webSocketService.broadcast('SCAN_UPDATE', { 
-      status: 'PROGRESSO', 
-      detail: `Iniciando Varredura de Liquidez em ${candidates.length} ativos...`,
-      stats: { analyzed: 0, total: candidates.length, signals: 0, avgQuality: 0 }
-    }, 'scans');
-
+    logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos (${isFocusMode ? 'Modo Foco' : 'Modo Global'}).`);
 
     // 4. Estágio 1: Batch Fetch 1H e Filtro de Estrutura
     const h1Data = await batchFetchOHLCV(candidates, '1h', 50, marketType);
@@ -86,9 +97,10 @@ export async function runRotatingScanner(options = {}) {
 
     for (const item of h1Data) {
       if (!item.success) continue;
-      const screen = structurePrefilter(item.asset, item.klines, { mode });
+      const isFocused = isFocusMode && focusedAssets.includes(item.asset.base);
+      const screen = structurePrefilter(item.asset, item.klines, { mode, isFocused });
       if (screen.pass) {
-        passedStage1.push({ asset: item.asset, klines1h: item.klines, structure: screen.structure });
+        passedStage1.push({ asset: item.asset, klines1h: item.klines, structure: screen.structure, isFocused });
       }
     }
 

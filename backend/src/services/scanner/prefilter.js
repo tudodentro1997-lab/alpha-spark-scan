@@ -4,7 +4,9 @@ import * as smartMoney from '../analysis/smartMoney.js';
  * Filtro de Estágio 0: Ticker (Volume e Variação)
  * Evita baixar candles para moedas sem liquidez.
  */
-export function tickerPrefilter(asset) {
+export function tickerPrefilter(asset, options = {}) {
+  if (options.isFocused) return { pass: true };
+  
   const minVolume = 5000000; // $5M volume mínimo
   const volume = parseFloat(asset.volume24h || 0);
   
@@ -26,8 +28,8 @@ export function structurePrefilter(asset, klines, options = {}) {
   const mode = options.mode || 'safe';
   const structure = smartMoney.detectStructure(klines, '1h');
 
-  // 1. Tendência
-  if (mode === 'safe' && structure.trend === 'ranging') {
+  // 1. Tendência (Pular se for focado)
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging') {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 

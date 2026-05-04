@@ -130,6 +130,19 @@ export class BacktestEngine {
       const hitSL = pos.direction === 'LONG' ? m1.low <= pos.stopLoss : m1.high >= pos.stopLoss;
       const hitTP = pos.direction === 'LONG' ? m1.high >= pos.takeProfit : m1.low <= pos.takeProfit;
 
+      if (hitSL && hitTP) {
+        // Ambiguidade intrabar: sem dados de ticks, aplica regra conservadora baseada
+        // no preço de abertura do candle (evento mais próximo primeiro).
+        const distToSL = Math.abs(m1.open - pos.stopLoss);
+        const distToTP = Math.abs(m1.open - pos.takeProfit);
+        if (distToSL <= distToTP) {
+          this.closeTrade(pos, pos.stopLoss, m1.time, 'SL');
+        } else {
+          this.closeTrade(pos, pos.takeProfit, m1.time, 'TP');
+        }
+        return;
+      }
+
       if (hitSL) {
         this.closeTrade(pos, pos.stopLoss, m1.time, 'SL');
         return;
@@ -217,4 +230,3 @@ export class BacktestEngine {
     };
   }
 }
-

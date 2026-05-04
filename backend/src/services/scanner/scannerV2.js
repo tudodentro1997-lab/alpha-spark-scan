@@ -194,9 +194,35 @@ export async function runRotatingScanner(options = {}) {
     if (elite.length > 0) {
       if (isBotActive) {
         const { binanceExecutor } = await import('../binanceExecutor.js');
-        for (const signal of elite) {
-          logger.info(`🤖 [BEBEL] Executando sinal de elite: ${signal.symbol} (Score: ${signal.confidenceScore})`);
-          binanceExecutor.executeTrade(signal);
+        
+        // ── SELEÇÃO DOS MELHORES (TOP SELECTION) ──────────────
+        const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
+        
+        // Buscamos quantas posições já estão abertas
+        let activeCount = 0;
+        try {
+          const exchangeClient = exchange.binanceFutures;
+          const positions = await exchangeClient.fetchPositions();
+          activeCount = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0).length;
+        } catch (e) {
+          logger.warn(`[BEBEL] Erro ao checar posições atuais: ${e.message}. Usando 0 como padrão.`);
+        }
+
+        const slotsAvailable = Math.max(0, maxSimultaneous - activeCount);
+        
+        if (slotsAvailable === 0) {
+          logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
+        } else {
+          // Selecionamos apenas os N melhores que cabem nos slots disponíveis
+          const selected = elite.slice(0, slotsAvailable);
+          
+          logger.info(`🤖 [BEBEL] Selecionados ${selected.length} melhores sinais de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
+          
+          for (const signal of selected) {
+            logger.info(`🤖 [BEBEL] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
+            // Nota: executeTrade já faz uma verificação interna final de segurança
+            binanceExecutor.executeTrade(signal);
+          }
         }
       } else {
         logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);

@@ -228,7 +228,21 @@ class BinanceExecutor {
       const riskSetting = await Settings.findOne({ key: 'risk_per_trade' });
       const userRisk = riskSetting?.value || parseFloat(process.env.RISK_PER_TRADE || '2');
       
-      const rawAmount = this.calculatePositionSize(usdtBalance, userRisk, entryPrice, stopPriceSignal);
+      let rawAmount = this.calculatePositionSize(usdtBalance, userRisk, entryPrice, stopPriceSignal);
+
+      // ── TRAVA DE SEGURANÇA: Limite de Margem por Trade ────
+      const riskConfigs = riskGuard.getConfig();
+      const maxMarginPct = riskConfigs.MAX_MARGIN_PCT_PER_TRADE || 10;
+      const maxMarginUSD = usdtBalance * (maxMarginPct / 100);
+      const maxNotional = maxMarginUSD * leverage;
+      
+      const maxAmountByMargin = maxNotional / entryPrice;
+      
+      if (rawAmount > maxAmountByMargin) {
+        logger.info(`[BEBEL] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo como margem).`);
+        rawAmount = maxAmountByMargin;
+      }
+
       const amount = this.client.amountToPrecision(symbol, rawAmount);
 
       // Verificação de Spread
@@ -248,13 +262,15 @@ class BinanceExecutor {
       }
 
       const estimatedCost = parseFloat(amount) * entryPrice;
-      if (parseFloat(amount) <= 0 || estimatedCost < 10) {
+      const requiredMargin = estimatedCost / leverage;
+
+      if (parseFloat(amount) <= 0 || estimatedCost < 5) {
         logger.warn(`[EXECUTOR] Lote calculado insuficiente ($${estimatedCost.toFixed(2)}) em ${symbol}.`);
         return { success: false, error: 'LOW_BALANCE' };
       }
 
-      if (estimatedCost > availableBalance) {
-        logger.error(`[EXECUTOR] Bloqueio de Margem: $${estimatedCost.toFixed(2)} > disponível $${availableBalance.toFixed(2)}.`);
+      if (requiredMargin > availableBalance) {
+        logger.error(`[EXECUTOR] Bloqueio de Margem: Margem Necessária $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)} (Custo total: $${estimatedCost.toFixed(2)} em ${leverage}x).`);
         return { success: false, error: 'INSUFFICIENT_MARGIN' };
       }
 

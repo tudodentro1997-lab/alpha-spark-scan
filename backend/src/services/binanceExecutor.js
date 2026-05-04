@@ -247,8 +247,6 @@ class BinanceExecutor {
         rawAmount = maxAmountByMargin;
       }
 
-      const amount = this.client.amountToPrecision(symbol, rawAmount);
-
       // Verificação de Spread
       const book = await this.client.fetchOrderBook(symbol, 5);
       const bestAsk = book.asks[0]?.[0];
@@ -265,17 +263,33 @@ class BinanceExecutor {
         return { success: false, error: 'HIGH_SPREAD' };
       }
 
-      const estimatedCost = parseFloat(amount) * entryPrice;
-      const requiredMargin = estimatedCost / leverage;
+      let amount = parseFloat(this.client.amountToPrecision(symbol, rawAmount));
+      let estimatedCost = amount * entryPrice;
+      let requiredMargin = estimatedCost / leverage;
 
-      if (parseFloat(amount) <= 0 || estimatedCost < 5) {
+      if (!Number.isFinite(amount) || amount <= 0 || estimatedCost < 5) {
         logger.warn(`[EXECUTOR] Lote calculado insuficiente ($${estimatedCost.toFixed(2)}) em ${symbol}.`);
         return { success: false, error: 'LOW_BALANCE' };
       }
 
       if (requiredMargin > availableBalance) {
-        logger.error(`[EXECUTOR] Bloqueio de Margem: Margem Necessária $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)} (Custo total: $${estimatedCost.toFixed(2)} em ${leverage}x).`);
-        return { success: false, error: 'INSUFFICIENT_MARGIN' };
+        const safetyBuffer = 0.98;
+        const affordableAmount = parseFloat(this.client.amountToPrecision(symbol, ((availableBalance * leverage) * safetyBuffer) / entryPrice));
+
+        if (!Number.isFinite(affordableAmount) || affordableAmount <= 0) {
+          logger.error(`[EXECUTOR] Bloqueio de Margem: $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)}.`);
+          return { success: false, error: 'INSUFFICIENT_MARGIN' };
+        }
+
+        logger.warn(`[EXECUTOR] Ajuste dinâmico de margem: reduzindo lote de ${amount} para ${affordableAmount} em ${symbol}.`);
+        amount = affordableAmount;
+        estimatedCost = amount * entryPrice;
+        requiredMargin = estimatedCost / leverage;
+
+        if (requiredMargin > availableBalance || estimatedCost < 5) {
+          logger.error(`[EXECUTOR] Bloqueio de Margem: $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)}.`);
+          return { success: false, error: 'INSUFFICIENT_MARGIN' };
+        }
       }
 
       logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${userRisk}%`);

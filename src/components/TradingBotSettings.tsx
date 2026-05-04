@@ -49,6 +49,7 @@ export const TradingBotSettings = () => {
   const [dailyLossLimit, setDailyLossLimit] = useState(3);
   const [leverage, setLeverage] = useState(3);
   const [maxConcurrentTrades, setMaxConcurrentTrades] = useState(2);
+  const [maxMarginPct, setMaxMarginPct] = useState(10);
 
   // Modo de Varredura
   const [scanMode, setScanMode] = useState<'GLOBAL' | 'FOCUS'>('GLOBAL');
@@ -90,6 +91,7 @@ export const TradingBotSettings = () => {
           setMinScore(riskData.limits.MIN_SCORE_ENTRY || 85);
           setLeverage(riskData.limits.leverage || 3);
           setMaxConcurrentTrades(riskData.limits.maxConcurrentTrades || 2);
+          setMaxMarginPct(riskData.limits.maxMarginPctPerTrade || 10);
         }
       } catch (e) { console.error("Erro ao carregar status do bot", e); }
     };
@@ -220,7 +222,8 @@ export const TradingBotSettings = () => {
             DAILY_LOSS_LIMIT_PCT: dailyLossLimit,
             MIN_SCORE_ENTRY: minScore,
             leverage: leverage,
-            maxConcurrentTrades: maxConcurrentTrades
+            maxConcurrentTrades: maxConcurrentTrades,
+            MAX_MARGIN_PCT_PER_TRADE: maxMarginPct
           },
           scanConfig: {
             mode: scanMode,
@@ -651,6 +654,29 @@ export const TradingBotSettings = () => {
                         className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-purple-500"
                       />
                     </div>
+                  </div>
+
+                  {/* Limite de Margem */}
+                  <div className="space-y-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5">
+                    <div className="flex justify-between items-center">
+                      <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                        <Shield className="text-primary" size={12} />
+                        Margem Máxima por Trade (% do Saldo)
+                      </label>
+                      <span className="text-xs font-black text-primary">{maxMarginPct}%</span>
+                    </div>
+                    <input 
+                      type="range" 
+                      min="1" 
+                      max="50" 
+                      step="1"
+                      value={maxMarginPct} 
+                      onChange={(e) => setMaxMarginPct(parseInt(e.target.value))}
+                      className="w-full accent-primary h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer"
+                    />
+                    <p className="text-[9px] text-white/30 italic">
+                      * Limita o depósito (margem) usado em cada operação a {maxMarginPct}% do seu saldo total disponível.
+                    </p>
                   </div>
 
                   {/* Intervalo e Perda Diária */}

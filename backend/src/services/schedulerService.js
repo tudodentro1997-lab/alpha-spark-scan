@@ -1,4 +1,3 @@
-import { runStreamingScan } from './analysis/scanningService.js';
 import { Settings } from '../models/Settings.js';
 import logger from '../utils/logger.js';
 import { telegramService } from './telegramService.js';

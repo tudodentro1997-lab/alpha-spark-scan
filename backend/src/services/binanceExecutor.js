@@ -117,7 +117,6 @@ class BinanceExecutor {
         logger.warn(`[BEBEL] 🛡️ Blindagem: Criando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
         await this.client.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
           stopPrice: precisionStop,
-          reduceOnly: true,
           closePosition: true,
           workingType: 'MARK_PRICE'
         });

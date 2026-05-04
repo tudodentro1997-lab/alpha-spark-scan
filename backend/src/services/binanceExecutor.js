@@ -204,9 +204,10 @@ class BinanceExecutor {
       }
 
       // Alavancagem configurável (prioridade para a UI)
+      let leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
+      if (!Number.isFinite(leverage) || leverage <= 0) leverage = 3;
+
       try {
-        const riskConfig = await Settings.findOne({ key: 'risk_config' });
-        const leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
         await this.client.setLeverage(leverage, symbol);
         logger.info(`[BEBEL] Alavancagem ajustada para ${leverage}x em ${symbol}`);
       } catch (e) {
@@ -235,11 +236,15 @@ class BinanceExecutor {
       const maxMarginPct = riskConfigs.MAX_MARGIN_PCT_PER_TRADE || 10;
       const maxMarginUSD = usdtBalance * (maxMarginPct / 100);
       const maxNotional = maxMarginUSD * leverage;
-      
-      const maxAmountByMargin = maxNotional / entryPrice;
-      
+      const maxAmountByRiskMargin = maxNotional / entryPrice;
+
+      // Limite absoluto pelo saldo disponível para evitar bloqueio de margem na execução
+      const safetyBuffer = 0.98;
+      const maxAmountByAvailable = ((availableBalance * leverage) * safetyBuffer) / entryPrice;
+      const maxAmountByMargin = Math.max(0, Math.min(maxAmountByRiskMargin, maxAmountByAvailable));
+
       if (rawAmount > maxAmountByMargin) {
-        logger.info(`[BEBEL] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo como margem).`);
+        logger.info(`[BEBEL] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo e ${Math.round((1 - safetyBuffer) * 100)}% de buffer).`);
         rawAmount = maxAmountByMargin;
       }
 

@@ -33,13 +33,18 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const hasLongFlow = instFlow?.long?.cvdBullish || instFlow?.long?.absorptionBullish;
     const hasShortFlow = instFlow?.short?.cvdBearish || instFlow?.short?.absorptionBearish;
     
-    // Fluxo mínimo via ADX (confirmação de tendência com força)
-    const hasAdxFlow = instFlow?.adx?.value > 25;
+    // Fluxo mínimo via ADX (compatível com formatos legados: adx.value ou adx.adx)
+    const adxValueRaw = instFlow?.adx?.value ?? instFlow?.adx?.adx ?? instFlow?.adx;
+    const adxValue = typeof adxValueRaw === 'number' ? adxValueRaw : Number(adxValueRaw);
+    const hasAdxFlow = Number.isFinite(adxValue) && adxValue > 25;
 
     const isTopFlow = hasLongFlow || hasShortFlow || hasAdxFlow;
 
-    // CVD deve confirmar a direção do sinal
-    const cvdAligned = signal.rawSignal === 'LONG' ? cvdBullish : cvdBearish;
+    // CVD como gate direcional (com fallback neutro para não matar setup válido)
+    const isLong = signal.rawSignal === 'LONG';
+    const isShort = signal.rawSignal === 'SHORT';
+    const cvdNeutral = Math.abs(cvd) < 1e-8;
+    const cvdAligned = isLong ? (cvdBullish || cvdNeutral) : isShort ? (cvdBearish || cvdNeutral) : false;
 
     return hasScore && isTopFlow && cvdAligned;
   });

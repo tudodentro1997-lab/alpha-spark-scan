@@ -40,6 +40,7 @@ export const TradingBotSettings = () => {
   const [nextRunTime, setNextRunTime] = useState<number | null>(null);
   const [remainingTime, setRemainingTime] = useState<string>("00:00");
   const [equityData, setEquityData] = useState<any[]>([]);
+  const [botStatus, setBotStatus] = useState<'IDLE' | 'SCANNING'>('IDLE');
 
   // Novas Configurações de Risco
   const [maxLosses, setMaxLosses] = useState(3);
@@ -80,6 +81,7 @@ export const TradingBotSettings = () => {
         if (schedData.success) {
           setScanInterval(schedData.interval);
           setNextRunTime(schedData.nextRunTime);
+          setBotStatus(schedData.status || 'IDLE');
         }
         if (riskData.success && riskData.limits) {
           setMaxLosses(riskData.limits.maxConsecutiveLosses);
@@ -131,21 +133,31 @@ export const TradingBotSettings = () => {
     };
 
     fetchLogs();
-    const interval = setInterval(fetchLogs, 10000); 
+    const interval = setInterval(() => {
+      fetchLogs();
+      fetchInitialStatus(); // Sincroniza scheduler periodicamente
+    }, 10000); 
     
     // Timer para o cronômetro regressivo
     const countdownTimer = setInterval(() => {
+      if (botStatus === 'SCANNING') {
+        setRemainingTime("ESCANEANDO...");
+        return;
+      }
+
       if (nextRunTime) {
         const diff = nextRunTime - Date.now();
         if (diff <= 0) {
-          setRemainingTime("EXECUTANDO...");
-          // Opcional: Re-fetch status após alguns segundos para pegar o novo tempo
-          setTimeout(fetchInitialStatus, 5000);
+          setRemainingTime("AGUARDANDO...");
+          // Re-fetch status imediato se parece que já deveria ter rodado
+          if (diff < -30000) fetchInitialStatus();
         } else {
           const mins = Math.floor(diff / 60000);
           const secs = Math.floor((diff % 60000) / 1000);
           setRemainingTime(`${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
         }
+      } else {
+        setRemainingTime("00:00");
       }
     }, 1000);
 
@@ -153,7 +165,7 @@ export const TradingBotSettings = () => {
       clearInterval(interval);
       clearInterval(countdownTimer);
     };
-  }, [nextRunTime]);
+  }, [nextRunTime, botStatus]);
 
   const handleToggleBot = async (checked: boolean) => {
     setIsPending(true);

@@ -13,6 +13,7 @@ class SchedulerService {
     this.dailyHeartbeatTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
+    this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
   }
 
   async init() {
@@ -23,10 +24,10 @@ class SchedulerService {
       } else {
         await Settings.create({ key: 'scan_interval', value: 15 });
       }
-      logger.info(`⏰ [SCHEDULER] Inicializado com intervalo de ${this.intervalMinutes} minutos.`);
+      logger.info(`⏰ [SCHEDULER] Inicializado com sucesso. Intervalo: ${this.intervalMinutes}m. Próxima: ${this.nextRunTime ? new Date(this.nextRunTime).toLocaleTimeString() : 'N/A'}`);
       this.start();
     } catch (err) {
-      logger.error(`[SCHEDULER] Erro na inicialização: ${err.message}`);
+      logger.error(`[SCHEDULER] Erro crítico na inicialização: ${err.message}`);
       this.start();
     }
   }
@@ -63,13 +64,16 @@ class SchedulerService {
 
     this.timer = setTimeout(async () => {
       logger.info('⏰ [AUTO-SCAN] Iniciando varredura autônoma programada (V2)...');
+      this.status = 'SCANNING';
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
         await runRotatingScanner({ mode: 'safe', market: 'futures' });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
+      } finally {
+        this.status = 'IDLE';
+        this.scheduleNext();
       }
-      this.scheduleNext();
     }, ms);
 
     // ✅ FIX: Registrar syncTimer e heartbeatTimer somente se não existirem
@@ -128,8 +132,9 @@ class SchedulerService {
   getStatus() {
     return {
       interval: this.intervalMinutes,
-      nextRunTime: this.nextRunTime,
-      remainingMs: Math.max(0, this.nextRunTime - Date.now())
+      nextRunTime: this.status === 'SCANNING' ? null : this.nextRunTime,
+      remainingMs: this.status === 'SCANNING' ? 0 : Math.max(0, this.nextRunTime - Date.now()),
+      status: this.status
     };
   }
 }

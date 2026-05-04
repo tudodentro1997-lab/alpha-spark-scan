@@ -204,9 +204,10 @@ class BinanceExecutor {
       }
 
       // Alavancagem configurável (prioridade para a UI)
+      let leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
+      if (!Number.isFinite(leverage) || leverage <= 0) leverage = 3;
+
       try {
-        const riskConfig = await Settings.findOne({ key: 'risk_config' });
-        const leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
         await this.client.setLeverage(leverage, symbol);
         logger.info(`[BEBEL] Alavancagem ajustada para ${leverage}x em ${symbol}`);
       } catch (e) {
@@ -235,15 +236,17 @@ class BinanceExecutor {
       const maxMarginPct = riskConfigs.MAX_MARGIN_PCT_PER_TRADE || 10;
       const maxMarginUSD = usdtBalance * (maxMarginPct / 100);
       const maxNotional = maxMarginUSD * leverage;
-      
-      const maxAmountByMargin = maxNotional / entryPrice;
-      
+      const maxAmountByRiskMargin = maxNotional / entryPrice;
+
+      // Limite absoluto pelo saldo disponível para evitar bloqueio de margem na execução
+      const safetyBuffer = 0.98;
+      const maxAmountByAvailable = ((availableBalance * leverage) * safetyBuffer) / entryPrice;
+      const maxAmountByMargin = Math.max(0, Math.min(maxAmountByRiskMargin, maxAmountByAvailable));
+
       if (rawAmount > maxAmountByMargin) {
-        logger.info(`[BEBEL] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo como margem).`);
+        logger.info(`[BEBEL] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo e ${Math.round((1 - safetyBuffer) * 100)}% de buffer).`);
         rawAmount = maxAmountByMargin;
       }
-
-      const amount = this.client.amountToPrecision(symbol, rawAmount);
 
       // Verificação de Spread
       const book = await this.client.fetchOrderBook(symbol, 5);
@@ -261,17 +264,33 @@ class BinanceExecutor {
         return { success: false, error: 'HIGH_SPREAD' };
       }
 
-      const estimatedCost = parseFloat(amount) * entryPrice;
-      const requiredMargin = estimatedCost / leverage;
+      let amount = parseFloat(this.client.amountToPrecision(symbol, rawAmount));
+      let estimatedCost = amount * entryPrice;
+      let requiredMargin = estimatedCost / leverage;
 
-      if (parseFloat(amount) <= 0 || estimatedCost < 5) {
+      if (!Number.isFinite(amount) || amount <= 0 || estimatedCost < 5) {
         logger.warn(`[EXECUTOR] Lote calculado insuficiente ($${estimatedCost.toFixed(2)}) em ${symbol}.`);
         return { success: false, error: 'LOW_BALANCE' };
       }
 
       if (requiredMargin > availableBalance) {
-        logger.error(`[EXECUTOR] Bloqueio de Margem: Margem Necessária $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)} (Custo total: $${estimatedCost.toFixed(2)} em ${leverage}x).`);
-        return { success: false, error: 'INSUFFICIENT_MARGIN' };
+        const safetyBuffer = 0.98;
+        const affordableAmount = parseFloat(this.client.amountToPrecision(symbol, ((availableBalance * leverage) * safetyBuffer) / entryPrice));
+
+        if (!Number.isFinite(affordableAmount) || affordableAmount <= 0) {
+          logger.error(`[EXECUTOR] Bloqueio de Margem: $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)}.`);
+          return { success: false, error: 'INSUFFICIENT_MARGIN' };
+        }
+
+        logger.warn(`[EXECUTOR] Ajuste dinâmico de margem: reduzindo lote de ${amount} para ${affordableAmount} em ${symbol}.`);
+        amount = affordableAmount;
+        estimatedCost = amount * entryPrice;
+        requiredMargin = estimatedCost / leverage;
+
+        if (requiredMargin > availableBalance || estimatedCost < 5) {
+          logger.error(`[EXECUTOR] Bloqueio de Margem: $${requiredMargin.toFixed(2)} > disponível $${availableBalance.toFixed(2)}.`);
+          return { success: false, error: 'INSUFFICIENT_MARGIN' };
+        }
       }
 
       logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${userRisk}%`);

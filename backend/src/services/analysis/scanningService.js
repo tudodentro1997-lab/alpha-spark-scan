@@ -3,6 +3,7 @@ import { exchange } from '../exchange.js';
 import * as analysisService from './index.js';
 import { Settings } from '../../models/Settings.js';
 import logger from '../../utils/logger.js';
+import { getEliteSignals } from '../scanner/ranking.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let isStopRequested = false;
@@ -133,11 +134,8 @@ export async function runStreamingScan(options = {}) {
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva
-            const isTopFlow = analysis.institutionalFlow?.adx?.value > 25 || 
-                             analysis.institutionalFlow?.long?.cvdBullish ||
-                             analysis.institutionalFlow?.short?.cvdBearish;
-
-            if (analysis.confidenceScore >= 85 && isTopFlow) {
+            const eliteByUnifiedRule = getEliteSignals([analysis], 85).length > 0;
+            if (eliteByUnifiedRule) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');

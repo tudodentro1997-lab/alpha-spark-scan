@@ -182,6 +182,9 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   if (htfBias) {
     if (stage1.trend === htfBias.stage1_4h.trend) score += 1.0;
     else if (htfBias.stage1_4h.trend !== 'ranging') score -= 1.0;
+
+    if (stage1.trend === htfBias.stage1_1d?.trend) score += 0.5;
+    else if (htfBias.stage1_1d?.trend && htfBias.stage1_1d.trend !== 'ranging') score -= 0.5;
   }
 
   // 3. CONFLUÊNCIA DE INDICADORES (MACD)
@@ -196,6 +199,20 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   if (mtf && mtf.score >= 7) {
     score += 1.0; // Bonus for strong broad market confluence
   }
+
+  // 5. ADX FILTER (evita continuidade em mercado morto)
+  const adx = stages?.adx?.adx;
+  if (typeof adx === 'number') {
+    if (adx < 16) score -= 1.0;
+    else if (adx >= 20) score += 0.5;
+  }
+
+  // 6. EXAUSTÃO / REVERSAL CONTEXT
+  const exhaustion = stages?.stage6?.exhaustionScore || 0;
+  const divergenceType = stages?.stage6?.divergenceType || 'none';
+  if (stage1.trend === 'bullish' && divergenceType === 'bearish') score -= 1.0;
+  if (stage1.trend === 'bearish' && divergenceType === 'bullish') score -= 1.0;
+  if (exhaustion > 0.75) score -= 0.5;
 
   return {
     rawScore: Math.max(0, Math.min(10, score)),
@@ -215,7 +232,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const atr = calculateATR(klines, 14);
   
   let signal = 'WAIT';
-  if (scoreObj.rawScore >= 6.0) {
+  if (scoreObj.rawScore >= 6.0 && stage1.trend !== 'ranging') {
     signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
   }
 
@@ -259,8 +276,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (!tp1 || (signal === 'LONG' ? tp1 < minTarget : tp1 > minTarget)) {
     tp1 = minTarget;
   }
-  if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = tp1 + (riskAmount * 1.5);
-  if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = tp2 + (riskAmount * 1.5);
+  if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
+  if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
 
   // Validação final de Sanidade (TP > Entry para Long, etc)
   if (signal === 'LONG') {

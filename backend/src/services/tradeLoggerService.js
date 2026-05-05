@@ -29,7 +29,7 @@ class TradeLoggerService {
           const res = await client.fapiPrivateGetIncome({ incomeType: 'REALIZED_PNL', limit: 100 });
           incomeEvents = res.map(i => ({
             info: i,
-            symbol: client.safeSymbol(i.symbol),
+            symbol: client.safeSymbol(i.symbol, undefined, undefined, 'swap'),
             amount: parseFloat(i.income),
             timestamp: parseInt(i.time),
             id: i.tranId,
@@ -41,9 +41,12 @@ class TradeLoggerService {
       }
 
       if (!incomeEvents || incomeEvents.length === 0) {
+        logger.debug(`[TRADE LOGGER] Nenhum evento de PnL recente encontrado.`);
         this.isRunning = false;
         return;
       }
+
+      logger.info(`[TRADE LOGGER] Analisando ${incomeEvents.length} eventos de PnL recentes...`);
 
       // Obter os símbolos únicos que tiveram PnL realizado recentemente
       const symbolsWithPnl = [...new Set(incomeEvents.map(e => e.symbol || e.info?.symbol).filter(Boolean))];
@@ -58,10 +61,12 @@ class TradeLoggerService {
           
           for (const trade of trades) {
             // Verificar se o trade reduziu ou fechou posição
-            const isClosingTrade = trade.info?.reduceOnly === true || trade.info?.reduce_only === true || parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || 0) !== 0;
+            const realizedPnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || 0);
+            const isClosingTrade = trade.info?.reduceOnly === true || trade.info?.reduce_only === true || realizedPnl !== 0;
 
             if (isClosingTrade) {
               const tradeId = trade.id;
+              logger.debug(`[TRADE LOGGER] Processando trade de fechamento: ${tradeId} (${symbol}) | PnL: ${realizedPnl}`);
               
               // Verificar se já registramos esse trade no TradeHistory
               const exists = await TradeHistory.findOne({ tradeId });

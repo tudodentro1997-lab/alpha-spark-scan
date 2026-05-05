@@ -1,245 +1,325 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  History, TrendingUp, TrendingDown, Clock, Info, 
-  Shield, Target, BrainCircuit, Zap, BarChart3,
-  ExternalLink, ChevronRight, Activity, Database
+  History, TrendingUp, TrendingDown, Clock, 
+  Activity, Database, Download, BarChart2, PieChart, Percent, Target
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/crypto-data';
 import { cn } from '@/lib/utils';
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from 'recharts';
 
 export const BebelHistory = () => {
+  const [activeTab, setActiveTab] = useState<'overview' | 'history'>('overview');
+  const [metrics, setMetrics] = useState<any>(null);
+  const [equityData, setEquityData] = useState<any[]>([]);
   const [trades, setTrades] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchHistory = async () => {
+  const fetchData = async () => {
+    setLoading(true);
     try {
-      const response = await fetch(`${window.location.origin}/api/bot/history`);
-      const data = await response.json();
-      if (data.success) {
-        setTrades(data.trades);
-      }
+      const [metricsRes, equityRes, historyRes] = await Promise.all([
+        fetch(`${window.location.origin}/api/performance/metrics`),
+        fetch(`${window.location.origin}/api/performance/equity-curve`),
+        fetch(`${window.location.origin}/api/performance/history`)
+      ]);
+
+      const metricsData = await metricsRes.json();
+      const equityData = await equityRes.json();
+      const historyData = await historyRes.json();
+
+      if (metricsData.success) setMetrics(metricsData.data);
+      if (equityData.success) setEquityData(equityData.data);
+      if (historyData.success) setTrades(historyData.data);
     } catch (err) {
-      console.error("Erro ao buscar histórico:", err);
+      console.error("Erro ao buscar performance:", err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchHistory();
-    const interval = setInterval(fetchHistory, 30000); // Atualiza a cada 30s
-    return () => clearInterval(interval);
+    fetchData();
   }, []);
+
+  const exportToCSV = () => {
+    if (!trades || trades.length === 0) return;
+    const headers = ['Data', 'Par', 'Lado', 'Preço Entrada', 'Preço Saída', 'Qtd', 'PnL ($)', 'PnL (%)', 'Tipo Saída', 'Origem'];
+    const csvRows = [headers.join(',')];
+
+    trades.forEach(t => {
+      const row = [
+        new Date(t.exitTime).toLocaleString('pt-BR').replace(',', ''),
+        t.symbol,
+        t.side,
+        t.entryPrice,
+        t.exitPrice,
+        t.quantity,
+        t.pnl.toFixed(4),
+        t.pnlPercentage.toFixed(2),
+        t.exitType,
+        t.isManualTrade ? 'Manual' : 'Bot'
+      ];
+      csvRows.push(row.join(','));
+    });
+
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.setAttribute('hidden', '');
+    a.setAttribute('href', url);
+    a.setAttribute('download', `trade_history_${new Date().getTime()}.csv`);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
 
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-20 space-y-4">
         <div className="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-        <p className="text-white/40 font-black uppercase tracking-widest text-[10px]">Consultando registros institucionais...</p>
+        <p className="text-white/40 font-black uppercase tracking-widest text-[10px]">Calculando performance institucional...</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-5xl mx-auto pb-20">
+    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto pb-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 px-4">
         <div>
           <div className="flex items-center gap-3 mb-2">
             <div className="p-2 rounded-lg bg-primary/20 text-primary">
               <Database size={20} />
             </div>
-            <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Audit Log</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Performance Dashboard</span>
           </div>
-          <h2 className="text-4xl font-black uppercase tracking-tighter leading-none">Bebel History</h2>
-          <p className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-2">Transparência total em cada execução automatizada</p>
+          <h2 className="text-4xl font-black uppercase tracking-tighter leading-none">Bebel Analytics</h2>
+          <p className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-2">Métricas de Performance Real integradas via API</p>
         </div>
         
-        <div className="flex items-center gap-4">
-          <div className="text-right hidden md:block">
-            <p className="text-[10px] font-black text-white/30 uppercase">Total Operações</p>
-            <p className="text-xl font-black number-mono">{trades.length}</p>
-          </div>
+        <div className="flex items-center gap-2">
           <button 
-            onClick={fetchHistory}
-            className="p-3 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all flex items-center gap-2 group"
+            onClick={() => setActiveTab('overview')}
+            className={cn(
+              "px-4 py-2 rounded-xl text-[10px] font-black uppercase transition-all",
+              activeTab === 'overview' ? "bg-primary text-black" : "bg-white/5 hover:bg-white/10"
+            )}
           >
-            <Clock size={18} className="text-primary group-hover:rotate-180 transition-transform duration-500" />
-            <span className="text-[10px] font-black uppercase hidden sm:inline">Sincronizar</span>
+            Overview
+          </button>
+          <button 
+            onClick={() => setActiveTab('history')}
+            className={cn(
+              "px-4 py-2 rounded-xl text-[10px] font-black uppercase transition-all",
+              activeTab === 'history' ? "bg-primary text-black" : "bg-white/5 hover:bg-white/10"
+            )}
+          >
+            Histórico Real
+          </button>
+          <button 
+            onClick={fetchData}
+            className="p-2.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all flex items-center justify-center group ml-2"
+          >
+            <Clock size={16} className="text-primary group-hover:rotate-180 transition-transform duration-500" />
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 px-2">
-        {trades.length > 0 ? trades.map((trade) => (
-          <div key={trade._id} className="relative overflow-hidden group">
-            {/* Linha de Tendência Lateral */}
-            <div className={cn(
-              "absolute left-0 top-0 bottom-0 w-1.5 z-10",
-              trade.type === 'LONG' ? "bg-primary shadow-[0_0_15px_rgba(0,255,156,0.5)]" : "bg-accent shadow-[0_0_15px_rgba(255,41,117,0.5)]"
-            )} />
-
-            <div className="glass-premium p-8 border border-white/5 hover:border-white/20 transition-all ml-1 bg-gradient-to-r from-white/[0.02] to-transparent">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-                
-                {/* Cabeçalho do Card */}
-                <div className="flex items-center gap-6">
-                  <div className={cn(
-                    "w-16 h-16 rounded-3xl flex items-center justify-center shadow-2xl relative",
-                    trade.type === 'LONG' ? "bg-primary/10 text-primary" : "bg-accent/10 text-accent"
-                  )}>
-                    {trade.type === 'LONG' ? <TrendingUp size={32} /> : <TrendingDown size={32} />}
-                    <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-lg bg-black border border-white/10 flex items-center justify-center">
-                       <Zap size={12} className={trade.type === 'LONG' ? "text-primary" : "text-accent"} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h3 className="text-3xl font-black tracking-tight">{trade.symbol.replace('/USDT', '')}</h3>
-                      <div className="flex items-center gap-2">
-                        <span className={cn(
-                          "text-[9px] font-black px-2 py-0.5 rounded-full border uppercase tracking-tighter",
-                          trade.mode === 'REAL' ? "bg-primary text-black border-primary" : "bg-white/5 text-white/40 border-white/10"
-                        )}>
-                          {trade.mode === 'REAL' ? 'LIVE ACCOUNT' : 'SIMULATION'}
-                        </span>
-                        <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-white/30 uppercase tracking-tighter">
-                          {trade.side?.toUpperCase()}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Clock size={10} className="text-white/20" />
-                      <p className="text-[10px] text-white/30 font-bold uppercase tracking-widest">
-                        {new Date(trade.timestamp).toLocaleString('pt-BR')}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Grid de Métricas */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-8 flex-1 lg:max-w-3xl lg:px-12">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 opacity-30 mb-1">
-                      <Activity size={10} />
-                      <p className="text-[8px] font-black uppercase tracking-widest">Entrada</p>
-                    </div>
-                    <p className="text-lg font-black number-mono">{formatCurrency(trade.entryPrice)}</p>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 opacity-30 mb-1">
-                      <Shield size={10} />
-                      <p className="text-[8px] font-black uppercase tracking-widest">Stop Loss</p>
-                    </div>
-                    <p className="text-lg font-black number-mono text-accent/80">
-                      {trade.stopLoss ? formatCurrency(trade.stopLoss) : 'N/D'}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 opacity-30 mb-1">
-                      <Target size={10} />
-                      <p className="text-[8px] font-black uppercase tracking-widest">Alvo Principal</p>
-                    </div>
-                    <p className="text-lg font-black number-mono text-primary/80">
-                      {trade.takeProfit ? formatCurrency(trade.takeProfit) : 'N/D'}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 opacity-30 mb-1">
-                      <BrainCircuit size={10} />
-                      <p className="text-[8px] font-black uppercase tracking-widest">Elite Score</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                       <p className="text-lg font-black number-mono">{trade.score}/10</p>
-                       <div className="h-1.5 w-12 bg-white/5 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-primary" 
-                            style={{ width: `${(trade.score / 10) * 100}%` }}
-                          />
-                       </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Status Badge */}
-                <div className="flex lg:flex-col items-center lg:items-end justify-between gap-4">
-                  <div className={cn(
-                    "px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] border",
-                    trade.status === 'OPEN' 
-                      ? "bg-primary/5 text-primary border-primary/20 animate-pulse" 
-                      : "bg-white/5 text-white/20 border-white/10"
-                  )}>
-                    {trade.status === 'OPEN' ? '🟢 Operação Ativa' : '⚪ Arquivado'}
-                  </div>
-                  {trade.orderId && (
-                    <div className="flex items-center gap-1 text-[8px] font-mono text-white/20">
-                      ID: {trade.orderId.slice(-8)}
-                    </div>
-                  )}
-                </div>
+      {activeTab === 'overview' && metrics && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 px-4">
+            <div className="glass-premium p-6 border border-white/5 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10">
+                <Percent size={40} />
               </div>
+              <p className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-2">Win Rate</p>
+              <p className={cn("text-3xl font-black number-mono", metrics.winRate >= 50 ? "text-primary" : "text-accent")}>
+                {metrics.winRate.toFixed(1)}%
+              </p>
+              <p className="text-xs text-white/30 mt-1">{metrics.wins} W / {metrics.losses} L</p>
+            </div>
+            
+            <div className="glass-premium p-6 border border-white/5 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10">
+                <Activity size={40} />
+              </div>
+              <p className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-2">PnL Total</p>
+              <p className={cn("text-3xl font-black number-mono", metrics.totalPnl >= 0 ? "text-primary" : "text-accent")}>
+                ${metrics.totalPnl.toFixed(2)}
+              </p>
+              <p className="text-xs text-white/30 mt-1">Líquido Realizado</p>
+            </div>
 
-              {/* Racional Detalhado - O Diferencial */}
-              <div className="mt-8 pt-8 border-t border-white/5 relative">
-                <div className="absolute top-0 left-0 w-8 h-[1px] bg-primary/40" />
-                
-                <div className="flex flex-col md:flex-row gap-6">
-                  <div className="w-full md:w-48 shrink-0">
-                    <div className="flex items-center gap-2 mb-2">
-                      <BrainCircuit size={14} className="text-primary" />
-                      <p className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Racional IA</p>
-                    </div>
-                    <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/5">
-                       <p className="text-[10px] font-bold text-white/60 leading-tight">
-                         Análise Smart Money detectada pelo motor Alpha Spark.
-                       </p>
-                    </div>
-                  </div>
+            <div className="glass-premium p-6 border border-white/5 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10">
+                <BarChart2 size={40} />
+              </div>
+              <p className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-2">Profit Factor</p>
+              <p className="text-3xl font-black number-mono text-white">
+                {metrics.profitFactor.toFixed(2)}
+              </p>
+              <p className="text-xs text-white/30 mt-1">Bruto Ganho / Bruto Perdido</p>
+            </div>
 
-                  <div className="flex-1 space-y-4">
-                    <div className="p-6 rounded-[32px] bg-black/40 border border-white/5 relative overflow-hidden group/rationale">
-                      <div className="absolute top-0 right-0 p-4 opacity-0 group-hover/rationale:opacity-100 transition-opacity">
-                         <BarChart3 size={14} className="text-white/20" />
-                      </div>
-                      
-                      <p className="text-sm text-white/90 leading-relaxed font-medium">
-                        <span className="text-primary font-black mr-2">CONTEXTO:</span>
-                        {trade.reason || 'Sinal institucional baseado em confluência SMC e fluxo de volume.'}
-                      </p>
-                      
-                      {/* Tags de Confluência Extras baseadas no texto */}
-                      <div className="flex flex-wrap gap-2 mt-4">
-                        {trade.reason?.includes('BOS') && <span className="px-2 py-1 rounded-lg bg-primary/10 text-primary text-[8px] font-black uppercase">Structure Break</span>}
-                        {trade.reason?.includes('Order Block') && <span className="px-2 py-1 rounded-lg bg-amber-500/10 text-amber-500 text-[8px] font-black uppercase">OB Interest</span>}
-                        {trade.reason?.includes('Liquidez') && <span className="px-2 py-1 rounded-lg bg-blue-500/10 text-blue-500 text-[8px] font-black uppercase">Liq Sweep</span>}
-                        <span className="px-2 py-1 rounded-lg bg-white/5 text-white/30 text-[8px] font-black uppercase">H1 Timeframe</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+            <div className="glass-premium p-6 border border-white/5 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10">
+                <Target size={40} />
+              </div>
+              <p className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-2">Expectativa</p>
+              <p className={cn("text-3xl font-black number-mono", metrics.mathExpectancy >= 0 ? "text-primary" : "text-accent")}>
+                ${metrics.mathExpectancy.toFixed(2)}
+              </p>
+              <p className="text-xs text-white/30 mt-1">Por Operação</p>
+            </div>
+
+            <div className="glass-premium p-6 border border-white/5 relative overflow-hidden col-span-2 md:col-span-4 lg:col-span-1">
+              <p className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-2">Total de Operações</p>
+              <p className="text-3xl font-black number-mono text-white">
+                {metrics.totalTrades}
+              </p>
+              <div className="flex gap-4 mt-2">
+                 <p className="text-xs text-primary">{formatCurrency(metrics.avgWin)}/w</p>
+                 <p className="text-xs text-accent">{formatCurrency(metrics.avgLoss)}/l</p>
               </div>
             </div>
           </div>
-        )) : (
-          <div className="glass-premium p-24 text-center space-y-6">
-             <div className="w-20 h-20 rounded-[32px] bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
-                <History size={40} className="text-white/10" />
-             </div>
-             <div>
-               <h4 className="text-xl font-black uppercase tracking-tight">Vigilância em Curso</h4>
-               <p className="text-white/30 text-xs mt-2 max-w-sm mx-auto leading-relaxed">
-                 A Bebel está monitorando o fluxo institucional. Nenhuma operação executada nas últimas 24h atendeu aos critérios de elite.
-               </p>
-             </div>
-             <button onClick={fetchHistory} className="text-primary text-[10px] font-black uppercase tracking-widest hover:underline">
-               Verificar Novamente
-             </button>
+
+          {/* Equity Curve Chart */}
+          <div className="px-4">
+            <div className="glass-premium p-6 border border-white/5">
+              <h3 className="text-sm font-black uppercase tracking-widest mb-6 flex items-center gap-2">
+                <TrendingUp size={16} className="text-primary" /> Curva de Capital (PnL Acumulado)
+              </h3>
+              <div className="h-[400px] w-full">
+                {equityData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={equityData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="colorPnl" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#00FF9C" stopOpacity={0.3}/>
+                          <stop offset="95%" stopColor="#00FF9C" stopOpacity={0}/>
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
+                      <XAxis 
+                        dataKey="date" 
+                        tickFormatter={(val) => new Date(val).toLocaleDateString('pt-BR', { month: 'short', day: 'numeric' })}
+                        stroke="#ffffff30"
+                        fontSize={10}
+                        tickMargin={10}
+                      />
+                      <YAxis 
+                        stroke="#ffffff30" 
+                        fontSize={10}
+                        tickFormatter={(val) => `$${val}`}
+                        domain={['auto', 'auto']}
+                      />
+                      <Tooltip 
+                        contentStyle={{ backgroundColor: '#000000ef', borderColor: '#ffffff20', borderRadius: '8px' }}
+                        itemStyle={{ color: '#fff', fontSize: '12px' }}
+                        labelStyle={{ color: '#ffffff80', fontSize: '10px', marginBottom: '4px' }}
+                        formatter={(value: number) => [`$${value.toFixed(2)}`, 'PnL Acumulado']}
+                        labelFormatter={(label) => new Date(label).toLocaleString('pt-BR')}
+                      />
+                      <Area type="monotone" dataKey="pnl" stroke="#00FF9C" fillOpacity={1} fill="url(#colorPnl)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-full text-white/20 text-sm font-bold uppercase">
+                    Aguardando dados suficientes para gerar a curva
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {activeTab === 'history' && (
+        <div className="px-4">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-sm font-black uppercase tracking-widest text-white/50">Registro Completo de Operações</h3>
+            <button 
+              onClick={exportToCSV}
+              className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-colors text-[10px] font-black uppercase"
+            >
+              <Download size={14} /> Exportar CSV
+            </button>
+          </div>
+
+          <div className="glass-premium rounded-2xl border border-white/5 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-white/5 text-[10px] uppercase font-black tracking-widest text-white/50">
+                    <th className="p-4 border-b border-white/5 whitespace-nowrap">Data / Hora</th>
+                    <th className="p-4 border-b border-white/5">Ativo</th>
+                    <th className="p-4 border-b border-white/5">Lado</th>
+                    <th className="p-4 border-b border-white/5 text-right">Entrada</th>
+                    <th className="p-4 border-b border-white/5 text-right">Saída</th>
+                    <th className="p-4 border-b border-white/5 text-center">Saída Por</th>
+                    <th className="p-4 border-b border-white/5 text-right">PnL Real ($)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trades.length > 0 ? trades.map((trade) => (
+                    <tr key={trade.tradeId} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors group">
+                      <td className="p-4 text-xs text-white/70 whitespace-nowrap">
+                        {new Date(trade.exitTime).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                      </td>
+                      <td className="p-4 font-bold text-white">{trade.symbol}</td>
+                      <td className="p-4">
+                        <span className={cn(
+                          "px-2 py-1 rounded text-[10px] font-black uppercase",
+                          trade.side === 'LONG' ? "bg-primary/10 text-primary" : "bg-accent/10 text-accent"
+                        )}>
+                          {trade.side}
+                        </span>
+                      </td>
+                      <td className="p-4 text-right font-mono text-sm">{formatCurrency(trade.entryPrice)}</td>
+                      <td className="p-4 text-right font-mono text-sm">{formatCurrency(trade.exitPrice)}</td>
+                      <td className="p-4 text-center">
+                        <span className={cn(
+                          "px-2 py-1 border rounded text-[10px] font-black uppercase",
+                          trade.exitType === 'TP' ? "border-primary text-primary" : 
+                          trade.exitType === 'SL' ? "border-accent text-accent" : 
+                          "border-white/20 text-white/50"
+                        )}>
+                          {trade.exitType}
+                        </span>
+                        {trade.isManualTrade && (
+                          <span className="block text-[8px] text-white/30 uppercase mt-1">Manual</span>
+                        )}
+                      </td>
+                      <td className="p-4 text-right font-black font-mono">
+                        <span className={trade.pnl >= 0 ? "text-primary" : "text-accent"}>
+                          {trade.pnl > 0 ? '+' : ''}{trade.pnl.toFixed(2)}
+                        </span>
+                        <span className="block text-[10px] text-white/30 font-normal mt-0.5">
+                          {trade.pnlPercentage.toFixed(2)}%
+                        </span>
+                      </td>
+                    </tr>
+                  )) : (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-white/30 text-xs font-bold uppercase">
+                        Nenhum trade fechado registrado até o momento.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

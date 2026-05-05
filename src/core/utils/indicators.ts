@@ -32,14 +32,30 @@ export function latestEMA(values: number[], period: number): number {
 
 export function RSI(closes: number[], period = 14): number {
   if (closes.length < period + 1) return 50
-  let gains = 0, losses = 0
-  for (let i = closes.length - period; i < closes.length; i++) {
+
+  let gains = 0
+  let losses = 0
+
+  // Primeiro cálculo: Média simples (SMA) para os primeiros 'period' ganhos/perdas
+  for (let i = 1; i <= period; i++) {
     const diff = closes[i] - closes[i - 1]
     if (diff > 0) gains += diff
-    else losses += Math.abs(diff)
+    else losses -= diff
   }
-  const avgGain = gains / period
-  const avgLoss = losses / period
+
+  let avgGain = gains / period
+  let avgLoss = losses / period
+
+  // Wilder's Smoothing (RMA) para o restante dos dados
+  for (let i = period + 1; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1]
+    const gain = diff > 0 ? diff : 0
+    const loss = diff < 0 ? -diff : 0
+    
+    avgGain = (avgGain * (period - 1) + gain) / period
+    avgLoss = (avgLoss * (period - 1) + loss) / period
+  }
+
   if (avgLoss === 0) return 100
   const rs = avgGain / avgLoss
   return 100 - 100 / (1 + rs)
@@ -60,14 +76,17 @@ export function MACD(
   slowPeriod = 26,
   signalPeriod = 9
 ): MACDResult {
-  const fast = EMA(closes, fastPeriod)
-  const slow = EMA(closes, slowPeriod)
+  // Alinhamento temporal correto:
+  // EMA fast começa no índice (fastPeriod-1), slow no índice (slowPeriod-1).
+  // Precisamos subtrair o fast do slow correspondente ao MESMO candle.
+  const fastOffset = fastPeriod - 1
+  const slowOffset = slowPeriod - 1
+  const diffOffset = slowOffset - fastOffset
 
-  // alinhar pelo índice mais curto (slow)
-  const offset = closes.length - slow.length
   const macdLine: number[] = []
   for (let i = 0; i < slow.length; i++) {
-    macdLine.push(fast[i + offset] - slow[i])
+    // fast[i + diffOffset] e slow[i] agora referem-se ao mesmo candle original
+    macdLine.push(fast[i + diffOffset] - slow[i])
   }
 
   const signalLine = EMA(macdLine, signalPeriod)
@@ -114,8 +133,12 @@ export function BollingerBands(closes: number[], period = 20, stdDev = 2): BBRes
   const lower = middle - stdDev * std
   const bandwidth = (upper - lower) / middle
 
-  const lookback = bandwidths.slice(-20)
-  const bandwidthAvg20 = lookback.reduce((a, b) => a + b, 0) / lookback.length
+  // Correção de viés: a média dos bandwidths passados NÃO deve incluir o atual
+  const lookback = bandwidths.slice(-21, -1) 
+  const bandwidthAvg20 = lookback.length > 0 
+    ? lookback.reduce((a, b) => a + b, 0) / lookback.length
+    : bandwidth
+
   const isSqueeze = bandwidth < bandwidthAvg20 * 0.5
 
   return { upper, middle, lower, bandwidth, bandwidthAvg20, isSqueeze }

@@ -7,8 +7,8 @@ export class BacktestEngine {
     this.initialBalance = options.initialBalance || 1000;
     this.balance = this.initialBalance;
     this.riskPerTrade = options.riskPerTrade || 0.01; // 1%
-    this.feeRate = options.feeRate || 0.0004; // 0.04% (Binance VIP 0)
-    this.slippage = options.slippage || 0.0005; 
+    this.feeRate = options.feeRate || 0.0005; // 0.05% (Taker Fee realística)
+    this.slippage = options.slippage || 0.0015; // 0.15% (Slippage realística para Altcoins)
     
     this.history = [];
     this.equityCurve = [];

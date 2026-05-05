@@ -54,8 +54,10 @@ export function extractFeatures(
   asset: AssetWithCandles,
   futures: FuturesData | null
 ): ExtractedFeatures {
-  const c15 = asset.candles15m
-  const c1h = asset.candles1h
+  // IMPORTANTE: Para evitar repainting e lookahead bias, 
+  // usamos apenas candles FECHADOS (ignorando o último em formação).
+  const c15 = asset.candles15m.slice(0, -1)
+  const c1h = asset.candles1h.slice(0, -1)
 
   const closes15 = c15.map(c => c.close)
   const closes1h = c1h.map(c => c.close)

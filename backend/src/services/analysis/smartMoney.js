@@ -96,12 +96,15 @@ export function detectStructure(klines, timeframe = '1h') {
   const sweeps = detectLiquiditySweeps(klines);
   const lastSweep = sweeps[sweeps.length - 1];
 
+  // BOS (Break of Structure) Profissional: Exige FECHAMENTO acima/abaixo da estrutura externa
   if (currentPrice > lastHigh) {
     trend = 'bullish';
     bos = true;
+    logger.debug(`[SMC] BOS Bullish detectado por fechamento acima de ${lastHigh}`);
   } else if (currentPrice < lastLow) {
     trend = 'bearish';
     bos = true;
+    logger.debug(`[SMC] BOS Bearish detectado por fechamento abaixo de ${lastLow}`);
   }
 
   // Sniper Logic: CHoCH only valid after Sweep
@@ -122,19 +125,29 @@ export function detectSmartMoneyZones(klines) {
   const orderBlocks = [];
   const fvgs = [];
   const lookback = klines.slice(-60);
+  const atr = calculateATR(klines, 14);
 
   for (let i = 1; i < lookback.length - 3; i++) {
     const c1 = lookback[i-1], c2 = lookback[i], c3 = lookback[i+1];
-    // FVG
-    if (c1.high < c3.low) fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high });
-    if (c1.low > c3.high) fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high });
     
-    // OB (Simple)
-    if (c2.close < c2.open && lookback.slice(i+1, i+4).every(c => c.close > c.open)) {
-      orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.0 });
+    // FVG (Fair Value Gap) - Adicionado filtro de tamanho mínimo (volatilidade)
+    const gapSize = Math.abs(c3.low - c1.high);
+    if (c1.high < c3.low && gapSize > (atr * 0.5)) {
+      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: gapSize });
     }
-    if (c2.close > c2.open && lookback.slice(i+1, i+4).every(c => c.close < c.open)) {
-      orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.0 });
+    if (c1.low > c3.high && gapSize > (atr * 0.5)) {
+      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: gapSize });
+    }
+    
+    // OB (Order Block) - Exige Displacement (movimento institucional forte de pelo menos 1.0x ATR)
+    const next3 = lookback.slice(i+1, i+4);
+    const moveSize = Math.abs(next3[next3.length - 1].close - c2.close);
+
+    if (c2.close < c2.open && next3.every(c => c.close > c.open) && moveSize > atr) {
+      orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2 });
+    }
+    if (c2.close > c2.open && next3.every(c => c.close < c.open) && moveSize > atr) {
+      orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2 });
     }
   }
   return { orderBlocks, fairValueGaps: fvgs };
@@ -273,9 +286,18 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const riskAmount = Math.abs(currentPrice - stopLoss);
   const minTarget = currentPrice + (signal === 'LONG' ? riskAmount * 3 : -riskAmount * 3);
 
+  let tpSource = 'Structural Liquidity';
   if (!tp1 || (signal === 'LONG' ? tp1 < minTarget : tp1 > minTarget)) {
     tp1 = minTarget;
+    tpSource = 'Mathematical RR 3:1';
   }
+
+  // Sniper Rule: Se o TP for apenas matemático (sem liquidez clara no caminho), 
+  // abortamos o trade a menos que o sinal seja de altíssima confiança (Elite).
+  if (tpSource === 'Mathematical RR 3:1' && scoreObj.rawScore < 8.5 && signal !== 'WAIT') {
+    signal = 'WAIT';
+  }
+
   if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
   if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
 

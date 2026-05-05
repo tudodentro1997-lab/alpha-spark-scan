@@ -10,6 +10,7 @@ class SchedulerService {
     this.syncTimer = null;
     this.heartbeatTimer = null;
     this.dailyHeartbeatTimer = null;
+    this.tradeLoggerTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
@@ -37,6 +38,7 @@ class SchedulerService {
     if (this.syncTimer) { clearInterval(this.syncTimer); this.syncTimer = null; }
     if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
     if (this.dailyHeartbeatTimer) { clearInterval(this.dailyHeartbeatTimer); this.dailyHeartbeatTimer = null; }
+    if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
   }
 
   start() {
@@ -86,6 +88,18 @@ class SchedulerService {
         }
       }, 30000);
       logger.info('🔄 [SCHEDULER] Sincronizador de posições iniciado (30s).');
+    }
+
+    if (!this.tradeLoggerTimer) {
+      this.tradeLoggerTimer = setInterval(async () => {
+        try {
+          const { tradeLoggerService } = await import('./tradeLoggerService.js');
+          await tradeLoggerService.syncClosedTrades();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no tradeLogger: ${e.message}`);
+        }
+      }, 60000); // 1 minuto
+      logger.info('📊 [SCHEDULER] Logger de Trades (Performance Real) iniciado (1m).');
     }
 
     if (!this.heartbeatTimer) {

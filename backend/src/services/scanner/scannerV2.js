@@ -125,18 +125,30 @@ export async function runRotatingScanner(options = {}) {
           const client = exchange.getClient(finalist.asset.source, marketType);
 
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
-          const [ticker, k5m, k15m, k4h, k1d] = await Promise.all([
+          const [ticker, k5m, k15m, k4h, k1d, funding] = await Promise.all([
             client.fetchTicker(symbolFormatted),
             exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType)
+            exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType),
+            exchange.fetchFundingRate(symbolFormatted, finalist.asset.source, marketType).catch(() => null)
           ]);
 
           const analysisData = {
-            ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage, quoteVolume: ticker.quoteVolume || finalist.asset.volume24h },
-            klines5m: k5m, klines15m: k15m, klines1h: finalist.klines1h, klines4h: k4h, klines1d: k1d,
-            derivatives: { fundingRate: "n/a", openInterest: "n/a" }
+            ticker: { 
+              lastPrice: ticker.last, 
+              priceChangePercent: ticker.percentage, 
+              quoteVolume: ticker.quoteVolume || finalist.asset.volume24h 
+            },
+            klines5m: k5m, 
+            klines15m: k15m, 
+            klines1h: finalist.klines1h, 
+            klines4h: k4h, 
+            klines1d: k1d,
+            derivatives: funding ? {
+              fundingRate: funding.fundingRate,
+              oiChange24h: funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0
+            } : null
           };
 
           // Emitir log detalhado para o terminal premium
@@ -144,10 +156,10 @@ export async function runRotatingScanner(options = {}) {
           webSocketService.broadcast('SCAN_UPDATE', { 
             status: 'DADOS', 
             symbol: finalist.asset.base,
-            detail: `Escaneando ${finalist.asset.base} (1H, 4H)... ${structureLabel} detectado.` 
+            detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.` 
           }, 'scans');
 
-          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, '1h', { skipAI: true });
+          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
           
           if (analysis.confidenceScore >= 60) {
             finalSignals.push(analysis);

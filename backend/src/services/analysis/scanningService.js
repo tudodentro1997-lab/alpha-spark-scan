@@ -114,10 +114,28 @@ export async function runStreamingScan(options = {}) {
             exchange.fetchOHLCV(symbolFormatted, '1d', 150, assetObj.source, marketType)
           ]);
 
-          let derivatives = { fundingRate: "n/a", openInterest: "n/a" };
+          let derivatives = { fundingRate: 0, openInterest: 0, oiChange24h: 0 };
+          try {
+            const funding = await exchange.fetchFundingRate(symbolFormatted, assetObj.source, marketType);
+            if (funding) {
+              derivatives.fundingRate = funding.fundingRate;
+              derivatives.oiChange24h = funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0;
+            }
+          } catch (derErr) {
+            // Se falhar derivativos, continua com 0 para não travar a varredura
+          }
+
           const analysisData = {
-            ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage, quoteVolume: ticker.quoteVolume || assetObj.volume24h },
-            klines5m: k5m, klines15m: k15m, klines1h: k1h_fast, klines4h: k4h, klines1d: k1d,
+            ticker: { 
+              lastPrice: ticker.last, 
+              priceChangePercent: ticker.percentage, 
+              quoteVolume: ticker.quoteVolume || assetObj.volume24h 
+            },
+            klines5m: k5m, 
+            klines15m: k15m, 
+            klines1h: k1h_fast, 
+            klines4h: k4h, 
+            klines1d: k1d,
             derivatives
           };
 

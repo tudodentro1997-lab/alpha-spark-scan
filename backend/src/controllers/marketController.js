@@ -316,43 +316,54 @@ export const getScore = async (req, res) => {
 };
 
 export const getScan = async (req, res) => {
-  const SCAN_SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT', 'AVAX/USDT'];
+  const SCAN_SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT', 'AVAX/USDT', 'DOT/USDT', 'MATIC/USDT', 'LINK/USDT'];
   try {
     const results = [];
     await exchange.initExchange();
+    
+    // Process in smaller batches to avoid rate limiting
     for (const symbol of SCAN_SYMBOLS) {
       try {
-        // Simpler fetch for scan to avoid heavy latency
-        const [ticker, k1h, k4h, k1d] = await Promise.all([
+        logger.info(`📡 [SCAN] Processando ${symbol}...`);
+        
+        const [ticker, k15m, k1h, k4h, k1d, funding] = await Promise.all([
           exchange.exchange.fetchTicker(symbol),
+          exchange.fetchOHLCV(symbol, '15m', 50),
           exchange.fetchOHLCV(symbol, '1h', 50),
           exchange.fetchOHLCV(symbol, '4h', 50),
-          exchange.fetchOHLCV(symbol, '1d', 100)
+          exchange.fetchOHLCV(symbol, '1d', 100),
+          exchange.fetchFundingRate(symbol, 'binance', 'futures').catch(() => null)
         ]);
 
-        // Mock smaller data for analyzeAsset during scan
         const analysisData = {
           ticker: {
             lastPrice: ticker.last,
-            change24h: ticker.percentage,
-            volume: ticker.quoteVolume
+            priceChangePercent: ticker.percentage,
+            quoteVolume: ticker.quoteVolume || 0,
+            high: ticker.high,
+            low: ticker.low
           },
-          klines5m: k1h.slice(-5), // Mock
-          klines15m: k1h.slice(-15), // Mock
+          klines5m: k15m.slice(-20), // Use real 15m data as proxy for low TF if 5m is skipped
+          klines15m: k15m,
           klines1h: k1h,
           klines4h: k4h,
           klines1d: k1d,
-          derivatives: null
+          derivatives: funding ? {
+            fundingRate: funding.fundingRate,
+            oiChange24h: funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0
+          } : null
         };
 
-        const analysis = await analyzeAsset(symbol, analysisData, 'binance');
+        const analysis = await analyzeAsset(symbol, analysisData, 'binance', 'futures', '1h', { skipAI: true });
         results.push(analysis);
       } catch (err) {
         logger.warn(`[SCAN] Falha em ${symbol}: ${err.message}`);
       }
     }
+    
     sendSuccess(res, results.sort((a, b) => b.confidenceScore - a.confidenceScore));
   } catch (error) {
+    logger.error(`❌ [SCAN] Erro crítico: ${error.message}`);
     sendError(res, error);
   }
 };

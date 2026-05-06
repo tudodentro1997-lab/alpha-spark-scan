@@ -82,39 +82,31 @@ class NewsGuard {
     }
 
     try {
-      // API gratuita do Tradingeconomics para calendário econômico
-      // Documentação: https://tradingeconomics.com/api/
-      const today = new Date().toISOString().split('T')[0];
-      const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
-
-      const response = await axios.get('https://api.tradingeconomics.com/calendar', {
-        params: {
-          c: process.env.TRADING_ECONOMICS_API_KEY || null,
-          d1: today,
-          d2: tomorrow,
-          importance: '3', // Apenas eventos de impacto ALTO (nível 3)
-          country: 'united states', // Foco nos EUA (maior impacto em cripto)
-        },
+      // Usando o feed do ForexFactory (JSON) — Gratuito e altamente confiável
+      // Este feed é amplamente usado por bots institucionais
+      const response = await axios.get('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
         timeout: 8000,
       });
 
       if (Array.isArray(response.data)) {
+        const today = new Date().toISOString().split('T')[0];
+        
         const highImpactEvents = response.data
-          .filter(e => e.Importance === 3 || e.importance === 'high')
+          .filter(e => e.impact === 'High') // Apenas eventos de impacto ALTO
           .map(e => ({
-            title: e.Event || e.event,
-            time: e.Date || e.date,
-            country: e.Country || e.country,
+            title: e.title,
+            time: e.date, // ISO string
+            country: e.country,
             importance: 'high',
           }));
 
         this.cache = { events: highImpactEvents, timestamp: now };
-        logger.info(`[NEWS GUARD] ✅ ${highImpactEvents.length} eventos de alto impacto carregados`);
+        logger.info(`[NEWS GUARD] ✅ ${highImpactEvents.length} eventos de alto impacto carregados via ForexFactory`);
         return highImpactEvents;
       }
     } catch (err) {
       // Falha silenciosa — o fallback de horários fixos assume
-      logger.warn(`[NEWS GUARD] API de calendário indisponível: ${err.message} — Usando fallback de janelas fixas.`);
+      logger.warn(`[NEWS GUARD] Falha ao carregar calendário (FF): ${err.message}. Usando fallback determinístico.`);
     }
 
     return [];

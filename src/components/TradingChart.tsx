@@ -141,6 +141,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const entryLineRef = useRef<any>(null);
   const tpLineRef = useRef<any>(null);
   const slLineRef = useRef<any>(null);
+  const cockpitBuyZoneRef = useRef<any>(null);
+  const cockpitSellZoneRef = useRef<any>(null);
+  const cockpitEntryMarkerRef = useRef<any>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
@@ -722,6 +725,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     if (entryLineRef.current) { candleSeriesRef.current.removePriceLine(entryLineRef.current); entryLineRef.current = null; }
     if (tpLineRef.current) { candleSeriesRef.current.removePriceLine(tpLineRef.current); tpLineRef.current = null; }
     if (slLineRef.current) { candleSeriesRef.current.removePriceLine(slLineRef.current); slLineRef.current = null; }
+    if (cockpitBuyZoneRef.current) { candleSeriesRef.current.removePriceLine(cockpitBuyZoneRef.current); cockpitBuyZoneRef.current = null; }
+    if (cockpitSellZoneRef.current) { candleSeriesRef.current.removePriceLine(cockpitSellZoneRef.current); cockpitSellZoneRef.current = null; }
+    if (cockpitEntryMarkerRef.current) { candleSeriesRef.current.removePriceLine(cockpitEntryMarkerRef.current); cockpitEntryMarkerRef.current = null; }
     
     if (entryPrice && entryPrice > 0) {
       entryLineRef.current = candleSeriesRef.current.createPriceLine({
@@ -755,7 +761,59 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         title: "SL",
       });
     }
-  }, [entryPrice, takeProfit, stopLoss]);
+
+    // ── Cockpit Zones & Entry ──
+    if (analysis?.cockpit) {
+      const { zones, tradePlan } = analysis.cockpit;
+
+      // Buy Zone (using midpoint)
+      if (zones.buyZone.range) {
+        const parts = zones.buyZone.range.split(' – ').map((p: string) => parseFloat(p.replace(/[^0-9.]/g, '')));
+        if (parts.length === 2) {
+          const mid = (parts[0] + parts[1]) / 2;
+          cockpitBuyZoneRef.current = candleSeriesRef.current.createPriceLine({
+            price: mid,
+            color: "rgba(34, 197, 94, 0.4)",
+            lineWidth: 10, // Thick to simulate a zone
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: "ZONA COMPRA",
+          });
+        }
+      }
+
+      // Sell Zone (using midpoint)
+      if (zones.sellZone.range) {
+        const parts = zones.sellZone.range.split(' – ').map((p: string) => parseFloat(p.replace(/[^0-9.]/g, '')));
+        if (parts.length === 2) {
+          const mid = (parts[0] + parts[1]) / 2;
+          cockpitSellZoneRef.current = candleSeriesRef.current.createPriceLine({
+            price: mid,
+            color: "rgba(239, 68, 68, 0.4)",
+            lineWidth: 10,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: "ZONA VENDA",
+          });
+        }
+      }
+
+      // Ideal Entry Marker
+      if (tradePlan.idealEntry) {
+        const entryPriceVal = parseFloat(tradePlan.idealEntry.replace(/[^0-9.]/g, ''));
+        if (entryPriceVal > 0) {
+          cockpitEntryMarkerRef.current = candleSeriesRef.current.createPriceLine({
+            price: entryPriceVal,
+            color: "#00ff9c",
+            lineWidth: 2,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: "ENTRADA ALPHA",
+          });
+        }
+      }
+    }
+  }, [entryPrice, takeProfit, stopLoss, analysis]);
 
   // ── POC Visualization ──────────────────────────────────────────────────
   useEffect(() => {

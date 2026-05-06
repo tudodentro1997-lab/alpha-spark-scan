@@ -115,3 +115,120 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
 
   return reasoning;
 }
+
+/**
+ * GERAÇÃO DE DADOS PARA O COCKPIT DE DECISÃO (v3.0)
+ * Transforma dados técnicos em insights acionáveis e didáticos.
+ */
+export function generateCockpitData({ symbol, price, klines, smc, indicators, instFlow, scoreObj, htfBias }) {
+  const lastCandle = klines[klines.length - 1];
+  const prevCandle = klines[klines.length - 2];
+  
+  // 1. CÁLCULO DE CONTEXTO (EMA 50 + ATR)
+  const closes = klines.map(k => k.close);
+  const ema50 = calcEMA_Simple(closes, 50);
+  const currentEma50 = ema50[ema50.length - 1];
+  const distEma50 = ((price - currentEma50) / currentEma50) * 100;
+  
+  const atr = calculateATR_Simple(klines, 14);
+  const stretchFactor = Math.abs(price - currentEma50) / (atr || 0.0001);
+
+  const context = {
+    structure: smc.trend === 'bullish' ? 'Tendência de Alta (HH + HL)' : smc.trend === 'bearish' ? 'Tendência de Baixa (LH + LL)' : 'Lateralização (Ranging)',
+    ema50Status: price > currentEma50 ? `Acima da EMA 50 (${distEma50.toFixed(2)}%)` : `Abaixo da EMA 50 (${distEma50.toFixed(2)}%)`,
+    atrStretch: stretchFactor > 2.5 ? 'Esticado (Pullback iminente)' : stretchFactor > 1.5 ? 'Moderado' : 'Saudável',
+    proximityToResistance: smc.lastHigh ? `${((smc.lastHigh - price) / price * 100).toFixed(2)}%` : 'n/a',
+    proximityToSupport: smc.lastLow ? `${((price - smc.lastLow) / price * 100).toFixed(2)}%` : 'n/a',
+  };
+
+  // 2. ZONAS OPERACIONAIS
+  const buyZone = {
+    range: `${fp(currentEma50 * 0.995)} – ${fp(currentEma50 * 1.005)}`,
+    reason: 'Pullback EMA 50 + Suporte Estrutural'
+  };
+  const sellZone = {
+    range: `${fp(smc.lastHigh * 0.998)} – ${fp(smc.lastHigh * 1.005)}`,
+    reason: 'Resistência Institucional + Exaustão'
+  };
+
+  // 3. LEITURA DOS INDICADORES
+  const rsi = indicators.rsi;
+  const indicatorReading = {
+    rsi: {
+      value: rsi.toFixed(1),
+      interpretation: rsi > 70 ? 'Sobrecompra (Exaustão)' : rsi > 60 ? 'Força Moderada' : rsi < 30 ? 'Sobrevenda (Absorção)' : 'Neutro'
+    },
+    macd: {
+      status: indicators.macdHistogram > 0 ? 'Histograma Positivo' : 'Histograma Negativo',
+      momentum: Math.abs(indicators.macdHistogram) > Math.abs(indicators.macdHistogramPrev) ? 'Acelerando' : 'Desacelerando'
+    },
+    volume: {
+      status: lastCandle.volume > prevCandle.volume ? 'Crescente' : 'Decrescente',
+      continuity: lastCandle.volume > (klines.slice(-20).reduce((a, b) => a + b.volume, 0) / 20) ? 'Forte' : 'Fraco'
+    }
+  };
+
+  // 4. ALERTAS DE RISCO
+  const alerts = [];
+  if (stretchFactor > 2.5) alerts.push({ type: 'RISK', message: 'Preço esticado (ATR alto)' });
+  if (lastCandle.volume < prevCandle.volume && Math.abs(lastCandle.close - lastCandle.open) > Math.abs(prevCandle.close - prevCandle.open)) {
+    alerts.push({ type: 'WARNING', message: 'Volume não confirma movimento (Esforço vs Resultado)' });
+  }
+  if (smc.choch) alerts.push({ type: 'INFO', message: 'Mudança de caráter detectada (CHoCH)' });
+  if (alerts.length === 0) alerts.push({ type: 'SAFE', message: 'Condições estáveis' });
+
+  // 5. LEITURA INSTITUCIONAL (SMC)
+  const institutional = {
+    liquidityAbove: fp(smc.lastHigh || price * 1.05),
+    liquidityBelow: fp(smc.lastLow || price * 0.95),
+    lastMovement: smc.choch ? 'ChoCH (Reversão)' : smc.bos ? 'BOS (Continuidade)' : 'Acumulação/Distribuição',
+    sweep: smc.lastSweep ? `Sweep de Liquidez em ${fp(smc.lastSweep.price)}` : 'Sem sweep recente'
+  };
+
+  // 6. SUGESTÃO DE TRADE (PLANO)
+  const tradePlan = {
+    action: scoreObj.rawScore >= 7 ? (smc.trend === 'bullish' ? 'BUSCAR COMPRA' : 'BUSCAR VENDA') : 'AGUARDAR MELHOR CONTEXTO',
+    idealEntry: smc.trend === 'bullish' ? fp(currentEma50) : fp(smc.lastHigh),
+    tp: fp(price * (smc.trend === 'bullish' ? 1.05 : 0.95)),
+    sl: fp(price * (smc.trend === 'bullish' ? 0.97 : 1.03)),
+    confirmation: 'Aguardar volume e rejeição em zona de interesse'
+  };
+
+  // 7. SCORE EXPLICADO
+  const scoreBreakdown = [
+    { label: 'Tendência Alinhada', value: smc.trend === htfBias.stage1_4h.trend ? '+2.0' : '-1.0' },
+    { label: 'Estrutura SMC', value: smc.choch ? '+1.5' : smc.bos ? '+1.0' : '0.0' },
+    { label: 'Fluxo Volume', value: indicatorReading.volume.continuity === 'Forte' ? '+1.0' : '-1.0' },
+    { label: 'Esticamento (ATR)', value: stretchFactor > 2.0 ? '-0.7' : '+0.5' }
+  ];
+
+  return {
+    context,
+    zones: { buyZone, sellZone, neutralZone: { range: 'Região Atual', status: 'Risco Médio/Alto' } },
+    indicators: indicatorReading,
+    alerts,
+    institutional,
+    tradePlan,
+    scoreBreakdown,
+    finalScore: scoreObj.rawScore.toFixed(1)
+  };
+}
+
+// Helpers internos simples para evitar dependências circulares ou complexidade
+function calcEMA_Simple(data, period) {
+  const k = 2 / (period + 1);
+  const ema = [data[0]];
+  for (let i = 1; i < data.length; i++) {
+    ema[i] = data[i] * k + ema[i - 1] * (1 - k);
+  }
+  return ema;
+}
+
+function calculateATR_Simple(candles, period = 14) {
+  if (!candles || candles.length < period + 1) return 0;
+  const trs = candles.slice(1).map((c, i) => {
+    const prev = candles[i];
+    return Math.max(c.high - c.low, Math.abs(c.high - prev.close), Math.abs(c.low - prev.close));
+  });
+  return trs.slice(-period).reduce((sum, tr) => sum + tr, 0) / period;
+}

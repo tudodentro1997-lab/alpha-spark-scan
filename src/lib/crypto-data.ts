@@ -112,6 +112,42 @@ export interface DetailedAnalysis {
   indicatorExplanations?: string[];
 }
 
+export interface CockpitData {
+  context: {
+    structure: string;
+    ema50Status: string;
+    atrStretch: string;
+    proximityToResistance: string;
+    proximityToSupport: string;
+  };
+  zones: {
+    buyZone: { range: string; reason: string };
+    sellZone: { range: string; reason: string };
+    neutralZone: { range: string; status: string };
+  };
+  indicators: {
+    rsi: { value: string; interpretation: string };
+    macd: { status: string; momentum: string };
+    volume: { status: string; continuity: string };
+  };
+  alerts: Array<{ type: string; message: string }>;
+  institutional: {
+    liquidityAbove: string;
+    liquidityBelow: string;
+    lastMovement: string;
+    sweep: string;
+  };
+  tradePlan: {
+    action: string;
+    idealEntry: string;
+    tp: string;
+    sl: string;
+    confirmation: string;
+  };
+  scoreBreakdown: Array<{ label: string; value: string }>;
+  finalScore: string;
+}
+
 export interface BacktestStats {
   period: string;
   totalSignals: number;
@@ -228,6 +264,7 @@ export interface CryptoAsset {
     description: string;
   };
   aiAnalysis?: string;
+  cockpit?: CockpitData;
 }
 
 /**

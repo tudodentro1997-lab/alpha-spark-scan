@@ -3,7 +3,7 @@ import * as smartMoney from './smartMoney.js';
 import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
-import { generateDetailedReasoning } from './detailedReasoning.js';
+import { generateDetailedReasoning, generateCockpitData } from './detailedReasoning.js';
 import { institutionalConfluence } from './institutionalConfluence.js';
 import { institutionalShortConfluence } from './institutionalShortConfluence.js';
 import { geminiService } from './geminiService.js';
@@ -457,6 +457,22 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     },
     aiAnalysis: null,
     reason: newsBlock?.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock?.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult?.reason || 'Confluência institucional detectada.'),
+    
+    // 🔥 COCKPIT DE DECISÃO (v3.0)
+    cockpit: generateCockpitData({
+      symbol: baseSymbol,
+      price: currentPrice,
+      klines: execKlines,
+      smc: stage1_exec,
+      indicators: {
+        rsi: rsiMain,
+        macdHistogram: macdData?.histogram,
+        macdHistogramPrev: macdArrays?.histogram?.[macdArrays.histogram.length - 2] || 0
+      },
+      instFlow: stageInst,
+      scoreObj: smcScoreObj,
+      htfBias: htfBias
+    })
   };
 
   // Chamada assíncrona da IA protegida por try/catch

@@ -16,7 +16,7 @@ import { RiskEngine } from '../engines/RiskEngine';
 import { SignalEngine, TradeSignal } from '../engines/SignalEngine';
 import { SniperEngine, SniperSignal } from '../engines/SniperEngine';
 import { Kline } from '../engines/utils';
-import { LayoutGrid, Eye, EyeOff, Info } from 'lucide-react';
+import { LayoutGrid, Eye, EyeOff, Info, Search } from 'lucide-react';
 import { useIsMobile } from '../hooks/use-mobile';
 import { cn } from '../lib/utils';
 import { 
@@ -282,9 +282,13 @@ export const LiveTradingEngine: React.FC = () => {
 
   return (
     <div className={cn(
-      "flex flex-col bg-[#0B0F14] text-gray-100 font-sans overflow-hidden",
-      isMobile ? "h-auto min-h-[600px] p-0" : "h-screen w-full p-4"
+      "flex flex-col bg-[#0B0F14] text-gray-100 font-sans overflow-hidden selection:bg-primary/30",
+      isMobile ? "h-auto min-h-screen p-0" : "h-screen w-full p-6"
     )}>
+      {/* Dynamic Background Glows */}
+      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none z-0" />
+      <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent/5 blur-[100px] rounded-full pointer-events-none z-0" />
+
       <AlertToast 
         notifications={notifications}
         soundEnabled={soundEnabled}
@@ -301,46 +305,63 @@ export const LiveTradingEngine: React.FC = () => {
         isLive={isLoaded}
       />
 
-      <div className={cn("flex flex-1 gap-4 overflow-hidden", isMobile ? "flex-col p-4" : "flex-row")}>
-        {/* CENTER COLUMN: CHART & UTILS */}
-        <div className="flex-1 flex flex-col gap-4 overflow-hidden">
-          <div className="flex items-center justify-between px-2">
+      <div className={cn("flex flex-1 gap-6 overflow-hidden relative z-10", isMobile ? "flex-col p-4" : "flex-row")}>
+        {/* CENTER COLUMN: CHART & TERMINAL CONTROLS */}
+        <div className="flex-1 flex flex-col gap-6 overflow-hidden">
+          
+          {/* TOOLBAR */}
+          <div className="flex items-center justify-between bg-white/5 border border-white/10 p-2 rounded-2xl backdrop-blur-xl">
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-gray-800">
+              <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-white/5 group focus-within:border-primary/40 transition-all">
+                <Search size={14} className="ml-2 text-white/20 group-focus-within:text-primary transition-colors" />
                 <input 
                   type="text" 
                   value={selectedSymbol}
                   onChange={(e) => setSelectedSymbol(e.target.value.toUpperCase())}
-                  className="bg-transparent border-none focus:outline-none px-3 w-28 font-mono text-primary font-black uppercase text-sm"
-                  placeholder="BTCUSDT"
+                  className="bg-transparent border-none focus:outline-none px-2 w-24 font-mono text-primary font-black uppercase text-xs"
+                  placeholder="SEARCH..."
                 />
+                <div className="w-[1px] h-4 bg-white/10" />
                 <select 
                   value={selectedInterval}
                   onChange={(e) => setSelectedInterval(e.target.value)}
-                  className="bg-gray-800 border-none focus:outline-none rounded-lg px-3 py-1 text-xs text-gray-200 font-bold"
+                  className="bg-transparent border-none focus:outline-none rounded-lg px-2 py-0.5 text-[10px] text-white/60 font-black uppercase tracking-widest cursor-pointer hover:text-white transition-colors"
                 >
-                  {['1m','3m','5m','15m','30m','1h','4h','1d'].map(tf => <option key={tf} value={tf}>{tf}</option>)}
+                  {['1m','3m','5m','15m','30m','1h','4h','1d'].map(tf => <option key={tf} value={tf} className="bg-[#0B0F14]">{tf}</option>)}
                 </select>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-               <button 
-                 onClick={() => setShowRsi(!showRsi)}
-                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${showRsi ? 'bg-primary/20 text-primary border border-primary/30' : 'bg-gray-800/50 text-gray-500 border border-transparent'}`}
-               >
-                 {showRsi ? <Eye size={12} /> : <EyeOff size={12} />} RSI
-               </button>
-               <button 
-                 onClick={() => setShowMacd(!showMacd)}
-                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${showMacd ? 'bg-primary/20 text-primary border border-primary/30' : 'bg-gray-800/50 text-gray-500 border border-transparent'}`}
-               >
-                 {showMacd ? <Eye size={12} /> : <EyeOff size={12} />} MACD
-               </button>
+               <div className="flex items-center p-1 bg-black/40 rounded-xl border border-white/5">
+                  <button 
+                    onClick={() => setShowRsi(!showRsi)}
+                    className={cn(
+                      "px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2",
+                      showRsi ? 'bg-primary/20 text-primary border border-primary/30 shadow-[0_0_15px_rgba(0,255,156,0.2)]' : 'text-white/20 hover:text-white/40 border border-transparent'
+                    )}
+                  >
+                    RSI
+                  </button>
+                  <button 
+                    onClick={() => setShowMacd(!showMacd)}
+                    className={cn(
+                      "px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2",
+                      showMacd ? 'bg-primary/20 text-primary border border-primary/30 shadow-[0_0_15px_rgba(0,255,156,0.2)]' : 'text-white/20 hover:text-white/40 border border-transparent'
+                    )}
+                  >
+                    MACD
+                  </button>
+               </div>
             </div>
           </div>
 
-          <div className="flex-1 relative bg-black/20 rounded-2xl overflow-hidden border border-gray-800/50">
+          {/* MAIN CHART CONTAINER */}
+          <div className="flex-1 relative rounded-[32px] overflow-hidden border border-white/5 bg-black/40 backdrop-blur-xl group">
+            {/* Cyber Glow Overlay */}
+            <div className="absolute inset-0 pointer-events-none border border-primary/5 group-hover:border-primary/10 transition-colors z-20" />
+            <div className="absolute -top-24 -left-24 w-48 h-48 bg-primary/10 blur-[100px] pointer-events-none" />
+            
             {isLoaded ? (
               <>
                 <ChartRenderer 
@@ -352,18 +373,19 @@ export const LiveTradingEngine: React.FC = () => {
                   showMacd={showMacd}
                   trend={trendType}
                 />
+                
                 {isMobile && (
                   <Drawer>
                     <DrawerTrigger asChild>
-                      <button className="absolute bottom-4 right-4 z-20 w-12 h-12 rounded-full bg-primary text-black shadow-lg flex items-center justify-center animate-bounce">
-                        <Info size={24} />
+                      <button className="absolute bottom-6 right-6 z-30 w-14 h-14 rounded-2xl bg-primary text-black shadow-[0_10px_30px_rgba(0,255,156,0.4)] flex items-center justify-center animate-bounce hover:scale-110 active:scale-95 transition-all">
+                        <LayoutGrid size={24} />
                       </button>
                     </DrawerTrigger>
-                    <DrawerContent className="bg-[#0B0F14] border-gray-800 h-[85vh]">
-                      <DrawerHeader className="border-b border-white/5">
-                        <DrawerTitle className="text-white font-black uppercase tracking-widest text-center">Dashboard Técnico</DrawerTitle>
+                    <DrawerContent className="bg-[#0B0F14]/95 backdrop-blur-3xl border-white/5 h-[90vh]">
+                      <DrawerHeader className="border-b border-white/5 pb-6">
+                        <DrawerTitle className="text-white font-black uppercase tracking-[0.3em] text-center text-xs">Terminal Intelligence</DrawerTitle>
                       </DrawerHeader>
-                      <div className="flex-1 overflow-y-auto w-full flex justify-center">
+                      <div className="flex-1 overflow-y-auto w-full px-4 py-6 scrollbar-hide">
                         <InfoPanel 
                           currentSignal={currentSignal}
                           trend1h={trend1h}
@@ -383,17 +405,23 @@ export const LiveTradingEngine: React.FC = () => {
                 )}
               </>
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#0B0F14]/60 backdrop-blur-sm z-50">
-                <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
-                <p className="text-xs font-black uppercase tracking-[0.3em] text-primary animate-pulse">Initializing Terminal</p>
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-[#0B0F14]/80 backdrop-blur-md z-50">
+                <div className="relative">
+                  <div className="w-16 h-16 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
+                  <div className="absolute inset-0 border-2 border-accent/20 border-b-accent rounded-full animate-[spin_2s_linear_infinite_reverse]" />
+                </div>
+                <div className="text-center space-y-2">
+                  <p className="text-[10px] font-black uppercase tracking-[0.4em] text-primary animate-pulse">Syncing Hub Terminal</p>
+                  <p className="text-[8px] font-bold text-white/20 uppercase tracking-widest">Awaiting WebSocket Handshake...</p>
+                </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* RIGHT COLUMN: ANALYSIS (Hidden on Mobile, moved to Drawer) */}
+        {/* RIGHT COLUMN: ANALYTICAL COCKPIT (Hidden on Mobile) */}
         {!isMobile && (
-          <div className="w-[360px] h-full">
+          <div className="w-[380px] h-full flex flex-col gap-6 animate-in slide-in-from-right duration-700">
             <InfoPanel 
                 currentSignal={currentSignal}
                 trend1h={trend1h}

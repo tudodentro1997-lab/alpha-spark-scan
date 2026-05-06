@@ -245,8 +245,16 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const atr = calculateATR(klines, 14);
   
   let signal = 'WAIT';
-  if (scoreObj.rawScore >= 6.0 && stage1.trend !== 'ranging') {
-    signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
+  if (scoreObj.rawScore >= 6.0) {
+    if (stage1.trend !== 'ranging') {
+      signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
+    } else if (scoreObj.rawScore >= 8.5) {
+      // Elite Range Play: Se o mercado está lateral mas o score é altíssimo, 
+      // usamos o viés macro (HTF) para decidir a direção ou o RSI
+      const rsi = stages.indicators?.rsi || 50;
+      signal = rsi > 50 ? 'SHORT' : 'LONG'; // Vende no topo (RSI alto), Compra no fundo (RSI baixo)
+      logger.info(`🎯 [RANGE PLAY] Sinal Elite detectado em mercado lateral via RSI (${rsi})`);
+    }
   }
 
   // --- DINAMIC LIQUIDITY TARGETS ---

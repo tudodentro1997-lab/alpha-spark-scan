@@ -139,7 +139,7 @@ export async function runStreamingScan(options = {}) {
             derivatives
           };
 
-          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, assetObj.source, marketType, '1h', { skipAI: true });
+          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, assetObj.source, marketType, 'multi', { skipAI: true });
           totalScoreSum += analysis.confidenceScore / 10;
 
           if (analysis.confidenceScore >= 70 && analysis.rawSignal !== 'NO_TRADE') {

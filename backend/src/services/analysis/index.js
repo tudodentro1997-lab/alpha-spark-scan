@@ -518,9 +518,14 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   if (!klines || klines.length < 20) return { pass: false, reason: 'Dados insuficientes' };
   const mode      = options.mode || 'safe';
   const structure = smartMoney.detectStructure(klines, '1h');
-  if (mode === 'safe' && structure.trend === 'ranging') return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   const lastCandle = klines[klines.length - 1];
   const avgRange   = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+  
+  // Permitir mercado lateral se houver volatilidade mínima (Range Play)
+  if (mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.0015) {
+    return { pass: false, reason: 'Mercado lateral sem volatilidade (Morto)' };
+  }
+  
   if (avgRange < lastCandle.close * 0.001) return { pass: false, reason: 'Baixa volatilidade institucional' };
 
   // FILTRO ANTI-FOMO LONG: Se já subiu demais nas últimas 20h, não é mais "início de movimento"

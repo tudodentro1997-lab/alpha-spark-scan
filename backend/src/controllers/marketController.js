@@ -354,7 +354,7 @@ export const getScan = async (req, res) => {
           } : null
         };
 
-        const analysis = await analyzeAsset(symbol, analysisData, 'binance', 'futures', '1h', { skipAI: true });
+        const analysis = await analyzeAsset(symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
         results.push(analysis);
       } catch (err) {
         logger.warn(`[SCAN] Falha em ${symbol}: ${err.message}`);

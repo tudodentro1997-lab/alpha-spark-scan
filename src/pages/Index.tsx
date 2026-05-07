@@ -487,8 +487,8 @@ const Index = () => {
                    </h3>
                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-8">
                       {[...scanResults].sort((a, b) => {
-                        const scoreA = a.signal === 'LONG' || a.signal === 'SHORT' ? 1 : 0;
-                        const scoreB = b.signal === 'LONG' || b.signal === 'SHORT' ? 1 : 0;
+                        const scoreA = a.signal === 'Long' || a.signal === 'Short' ? 1 : 0;
+                        const scoreB = b.signal === 'Long' || b.signal === 'Short' ? 1 : 0;
                         return scoreB - scoreA;
                       }).map((asset) => (
                         <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />

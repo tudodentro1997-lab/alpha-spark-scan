@@ -245,6 +245,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const atr = calculateATR(klines, 14);
   
   let signal = 'WAIT';
+  let reason = scoreObj.confidence;
+
   if (scoreObj.rawScore >= 6.0) {
     if (stage1.trend !== 'ranging') {
       signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
@@ -254,6 +256,28 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       const rsi = stages.indicators?.rsi || 50;
       signal = rsi > 50 ? 'SHORT' : 'LONG'; // Vende no topo (RSI alto), Compra no fundo (RSI baixo)
       logger.info(`🎯 [RANGE PLAY] Sinal Elite detectado em mercado lateral via RSI (${rsi})`);
+    }
+  }
+
+  // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
+  if (signal !== 'WAIT') {
+    const obZones = stages?.zones?.orderBlocks || [];
+    const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
+    
+    if (relevantOBs.length > 0) {
+      // Busca o OB mais próximo para calcular o Pullback real
+      const closestOB = relevantOBs.reduce((prev, curr) => {
+        return Math.abs(curr.midpoint - currentPrice) < Math.abs(prev.midpoint - currentPrice) ? curr : prev;
+      });
+      
+      const distToOB = Math.abs(currentPrice - closestOB.midpoint) / closestOB.midpoint;
+      const MAX_SLIPPAGE_PCT = 0.004; // 0.4% de fuga máxima
+      
+      if (distToOB > MAX_SLIPPAGE_PCT) {
+         signal = 'WAIT';
+         reason = 'LATE_ENTRY';
+         logger.info(`🚨 [SLIPPAGE GUARD] Sinal rejeitado. Preço escapou ${(distToOB * 100).toFixed(2)}% do Order Block (Máx 0.4%).`);
+      }
     }
   }
 
@@ -327,7 +351,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     takeProfit3: tp3,
     confidenceScore: scoreObj.rawScore * 10,
     riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
-    reason: scoreObj.confidence,
+    reason: reason,
     tpSource: tp1 === minTarget ? 'Mathematical RR 3:1' : 'Structural Liquidity'
   };
 }

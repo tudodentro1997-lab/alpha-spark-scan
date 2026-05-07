@@ -202,6 +202,33 @@ class BinanceExecutor {
         return { success: false, error: 'MAX_POSITIONS_REACHED' };
       }
 
+      // ✅ FIX V3.0: Trava de Correlação Direcional (Usando o banco de dados para precisão do lado)
+      const openDbTrades = await Trade.find({ status: 'OPEN', mode: isTestMode ? 'TEST' : 'REAL' });
+      const sameDirectionCount = openDbTrades.filter(t => t.type === signalType).length;
+      
+      // Máximo de 2 posições na mesma direção
+      if (sameDirectionCount >= 2) {
+        logger.warn(`[EXECUTOR] 🛡️ Trava de Correlação: Já existem ${sameDirectionCount} posições abertas na direção ${signalType}. Ignorando sinal em ${symbol}.`);
+        return { success: false, error: 'DIRECTIONAL_LIMIT_REACHED' };
+      }
+
+      // ✅ FIX V3.0: Tilt Guard (Pausa por Drawdown Direcional)
+      // Checar os últimos 3 trades fechados
+      const recentTrades = await Trade.find({ status: 'CLOSED', mode: isTestMode ? 'TEST' : 'REAL' }).sort({ closedAt: -1 }).limit(3);
+      if (recentTrades.length >= 2) {
+        // Quantos dos recentes foram LOSS na MESMA direção do sinal atual?
+        const lastLossesSameDir = recentTrades.filter(t => t.type === signalType && t.pnl < 0);
+        if (lastLossesSameDir.length >= 2) {
+          const lastLossTime = lastLossesSameDir[0].closedAt;
+          const hoursSinceLastLoss = (new Date() - new Date(lastLossTime)) / (1000 * 60 * 60);
+          
+          if (hoursSinceLastLoss < 4) {
+            logger.warn(`[EXECUTOR] 🛑 Tilt Guard Ativado: ${lastLossesSameDir.length} stops recentes em ${signalType}. Pausando operações nessa direção por 4h.`);
+            return { success: false, error: 'TILT_GUARD_ACTIVE' };
+          }
+        }
+      }
+
       // Alavancagem configurável (prioridade para a UI)
       let leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
       if (!Number.isFinite(leverage) || leverage <= 0) leverage = 3;
@@ -222,6 +249,17 @@ class BinanceExecutor {
 
       const ticker = await this.client.fetchTicker(symbol);
       const entryPrice = ticker.last;
+      
+      // ✅ FIX V4.0: Delay Slippage Guard (Verifica se fugiu no intervalo de rede)
+      const expectedEntry = signal.tradeStrategy?.entry;
+      if (expectedEntry) {
+         const delaySlippage = Math.abs(entryPrice - expectedEntry) / expectedEntry;
+         if (delaySlippage > 0.003) { // Tolerância de 0.3% entre o scan e a Binance
+             logger.warn(`[BEBEL] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage*100).toFixed(2)}% desde a varredura. Abortando entrada atrasada.`);
+             return { success: false, error: 'LATE_EXECUTION' };
+         }
+      }
+
       const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
 
       // BUSCAR CONFIGURAÇÕES DINÂMICAS DO BANCO (UI)
@@ -458,9 +496,9 @@ class BinanceExecutor {
                 ? (currentPrice - trade.entryPrice)
                 : (trade.entryPrice - currentPrice);
 
-              // Breakeven após 1.5R
-              if (!trade.breakevenApplied && move > (risk * 1.5)) {
-                logger.info(`[BEBEL] 🛡️ 1.5R atingido em ${trade.symbol}. Movendo para Breakeven.`);
+              // ✅ FIX V3.0: Breakeven antecipado após 1.0R (Risk-Free rápido)
+              if (!trade.breakevenApplied && move >= (risk * 1.0)) {
+                logger.info(`[BEBEL] 🛡️ 1.0R atingido em ${trade.symbol}. Movendo para Breakeven.`);
                 try {
                   const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
                   await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);

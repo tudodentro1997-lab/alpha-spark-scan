@@ -198,8 +198,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   // ── SESSION FILTER: ajustar score por qualidade da sessão ───
   const currentSession = sessionFilter.getCurrentSession();
-  const sessionAdj     = sessionFilter.getSessionScoreAdjustment();
-  const vwapBonus      = vwapAnalysis.scoreBonus || 0;
+  let sessionAdj     = sessionFilter.getSessionScoreAdjustment();
+  let vwapBonus      = vwapAnalysis.scoreBonus || 0;
+  
+  // ✅ FIX V3.0: Imunidade de Score Base. Só aplica bônus se o Setup Técnico for forte (>= 8.0)
+  if (rawScore < 8.0) {
+    sessionAdj = 0;
+    obScoreBonus = 0;
+    vwapBonus = 0;
+  }
+
   const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj + obScoreBonus + vwapBonus));
 
   if (sessionAdj !== 0 || obScoreBonus !== 0 || vwapBonus !== 0) {
@@ -471,7 +479,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       },
       instFlow: stageInst,
       scoreObj: smcScoreObj,
-      htfBias: htfBias
+      htfBias: htfBias,
+      aiResult: aiResult,
+      stage3: stage3,
+      stage2_exec: stage2_exec
     })
   };
 
@@ -521,12 +532,13 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   const lastCandle = klines[klines.length - 1];
   const avgRange   = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
   
-  // Permitir mercado lateral se houver volatilidade mínima (Range Play)
-  if (mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.0015) {
-    return { pass: false, reason: 'Mercado lateral sem volatilidade (Morto)' };
+  // ✅ FIX V3.0: Endurecimento do Chop Filter. Em mercado lateral, exige pelo menos 0.5% de range para operar os extremos
+  if (mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005) {
+    return { pass: false, reason: 'Mercado lateral com volatilidade perigosa (Chop severo)' };
   }
   
-  if (avgRange < lastCandle.close * 0.001) return { pass: false, reason: 'Baixa volatilidade institucional' };
+  // Aumentar volatilidade base mínima de 0.1% para 0.25%
+  if (avgRange < lastCandle.close * 0.0025) return { pass: false, reason: 'Baixa volatilidade institucional' };
 
   // FILTRO ANTI-FOMO LONG: Se já subiu demais nas últimas 20h, não é mais "início de movimento"
   const low20  = Math.min(...klines.slice(-20).map(k => k.low));

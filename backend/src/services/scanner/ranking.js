@@ -33,19 +33,21 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const hasLongFlow = instFlow?.long?.cvdBullish || instFlow?.long?.absorptionBullish;
     const hasShortFlow = instFlow?.short?.cvdBearish || instFlow?.short?.absorptionBearish;
     
-    // Fluxo mínimo via ADX (compatível com formatos legados: adx.value ou adx.adx)
+    // ✅ FIX V3.0: Fluxo mínimo via ADX não substitui mais a necessidade de agressão real (CVD)
     const adxValueRaw = instFlow?.adx?.value ?? instFlow?.adx?.adx ?? instFlow?.adx;
     const adxValue = typeof adxValueRaw === 'number' ? adxValueRaw : Number(adxValueRaw);
     const hasAdxFlow = Number.isFinite(adxValue) && adxValue > 25;
 
-    const isTopFlow = hasLongFlow || hasShortFlow || hasAdxFlow;
+    // Para ser Top Flow, deve haver sinal claro de agressão/absorção de Smart Money
+    const isTopFlow = hasLongFlow || hasShortFlow;
 
-    // CVD como gate direcional (com fallback neutro para não matar setup válido)
+    // ✅ FIX V3.0: CVD estrito. Removemos o fallback de 'cvdNeutral'. O dinheiro tem que estar empurrando.
     const isLong = signal.rawSignal === 'LONG';
     const isShort = signal.rawSignal === 'SHORT';
-    const cvdNeutral = Math.abs(cvd) < 1e-8;
-    const cvdAligned = isLong ? (cvdBullish || cvdNeutral) : isShort ? (cvdBearish || cvdNeutral) : false;
+    
+    const cvdAligned = isLong ? cvdBullish : isShort ? cvdBearish : false;
 
+    // Exigimos Score, Fluxo Direto de Agressão e CVD a favor da operação
     return hasScore && isTopFlow && cvdAligned;
   });
 }

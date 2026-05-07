@@ -161,7 +161,8 @@ export async function runRotatingScanner(options = {}) {
 
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
           
-          if (analysis.confidenceScore >= 60) {
+          // ✅ FIX V3.0: Apenas emitir sinais para a UI se o Score >= 80 (limpando lixo)
+          if (analysis.confidenceScore >= 80 && analysis.rawSignal !== 'NO_TRADE') {
             finalSignals.push(analysis);
             const quality = analysis.confidenceScore;
             const avgQuality = finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length;

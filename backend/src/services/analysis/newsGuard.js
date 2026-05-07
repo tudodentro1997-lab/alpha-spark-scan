@@ -31,7 +31,7 @@ const WINDOW_MINUTES = 15; // Bloqueio ±15 min
 
 class NewsGuard {
   constructor() {
-    this.cache = { events: [], timestamp: 0 };
+    this.cache = { events: [], timestamp: 0, lastAttempt: 0 };
   }
 
   /**
@@ -80,6 +80,13 @@ class NewsGuard {
     if (this.cache.events.length > 0 && (now - this.cache.timestamp) < CACHE_DURATION_MS) {
       return this.cache.events;
     }
+
+    // Rate Limit Guard: Evita spam se a API estiver recusando (Espera 5 minutos)
+    if (now - this.cache.lastAttempt < 5 * 60 * 1000) {
+      return this.cache.events;
+    }
+
+    this.cache.lastAttempt = now;
 
     try {
       // Usando o feed do ForexFactory (JSON) — Gratuito e altamente confiável

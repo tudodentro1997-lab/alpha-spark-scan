@@ -142,7 +142,7 @@ class ExchangeService {
 
     // 3. Caso o usuário digite apenas o nome da moeda (ex: BTC, SOL, ETH)
     const quotes = ['USDT', 'USDC', 'BUSD', 'DAI', 'EUR', 'BRL'];
-    const hasQuote = quotes.some(q => normalized.endsWith(q));
+    const hasQuote = quotes.some(q => normalized.endsWith(q) && normalized.length > q.length);
     
     if (!normalized.includes('/') && !hasQuote) {
       normalized = `${normalized}/USDT`;
@@ -151,7 +151,7 @@ class ExchangeService {
     // 4. Se o usuário digitou colado (ex: BTCUSDT -> BTC/USDT)
     if (!normalized.includes('/')) {
       for (const q of quotes) {
-        if (normalized.endsWith(q)) {
+        if (normalized.endsWith(q) && normalized.length > q.length) {
           normalized = normalized.replace(new RegExp(`${q}$`), `/${q}`);
           break;
         }

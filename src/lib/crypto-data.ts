@@ -402,6 +402,16 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
     base.rsi = data.indicators_v1?.rsi || 50;
   }
 
+  // ENFORCE strict Signal type regardless of backend format
+  if (base.signal) {
+    const s = String(base.signal).toUpperCase();
+    if (s.includes('LONG')) base.signal = 'Long';
+    else if (s.includes('SHORT')) base.signal = 'Short';
+    else base.signal = 'Aguardar';
+  } else {
+    base.signal = 'Aguardar';
+  }
+
   const currentPrice = base.price || 1;
   const isLong = base.signal === "Long";
   if (!base.entryPrice || base.entryPrice === 0) base.entryPrice = currentPrice;

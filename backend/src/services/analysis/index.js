@@ -142,14 +142,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     candles: execKlines,
     oiData: derivatives?.oiHistory || [],
     rsiArray: rsiArray,
-    volumeArray: execKlines.map(k => k.volume)
+    volumeArray: execKlines.map(k => k.volume),
+    fundingRate: derivatives?.fundingRate || 0
   });
 
   const stageInstShort = institutionalShortConfluence({
     candles: execKlines,
     oiData: derivatives?.oiHistory || [],
     rsiArray: rsiArray,
-    volumeArray: execKlines.map(k => k.volume)
+    volumeArray: execKlines.map(k => k.volume),
+    fundingRate: derivatives?.fundingRate || 0
   });
 
   // ── Score + Signal ────────────────────────────────────────

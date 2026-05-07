@@ -517,9 +517,35 @@ class BinanceExecutor {
                 ? (currentPrice - trade.entryPrice)
                 : (trade.entryPrice - currentPrice);
 
-              // ✅ FIX V3.0: Breakeven antecipado após 1.0R (Risk-Free rápido)
-              if (!trade.breakevenApplied && move >= (risk * 1.0)) {
-                logger.info(`[BEBEL] 🛡️ 1.0R atingido em ${trade.symbol}. Movendo para Breakeven.`);
+              // ✅ OTIMIZAÇÃO: Parcial de 30% em 1.0R para proteger lucro e manter Win Rate
+              if (!trade.partialApplied && move >= (risk * 1.0)) {
+                logger.info(`[BEBEL] 💰 1.0R atingido em ${trade.symbol}. Executando Parcial de 30% para garantir lucro.`);
+                try {
+                  const positions = await this.client.fetchPositions([trade.symbol]);
+                  const pos = positions.find(p => p.symbol === trade.symbol && parseFloat(p.contracts || p.size) !== 0);
+                  if (pos) {
+                     const currentSize = Math.abs(parseFloat(pos.contracts || pos.size));
+                     const partialAmount = currentSize * 0.3; // 30% da posição
+                     const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
+                     
+                     // Ordem a mercado para liquidar parte da posição
+                     await this.client.createMarketOrder(trade.symbol, partialSide, partialAmount, { reduceOnly: true });
+                     
+                     trade.partialApplied = true;
+                     trade.amount = currentSize - partialAmount; // Atualiza tamanho rastreado
+                     await trade.save();
+                     
+                     const capturedPnl = (move * partialAmount);
+                     await telegramService.notifyPartial({ symbol: trade.symbol, amount: partialAmount, pnl: capturedPnl });
+                  }
+                } catch (err) {
+                  logger.error(`[BEBEL] Falha ao executar Parcial de 1.0R: ${err.message}`);
+                }
+              }
+
+              // ✅ OTIMIZAÇÃO: Breakeven adiado para 2.0R (Evita Whipsaws/Violinos na volta a origem)
+              if (!trade.breakevenApplied && move >= (risk * 2.0)) {
+                logger.info(`[BEBEL] 🛡️ 2.0R atingido em ${trade.symbol}. Movendo para Breakeven.`);
                 try {
                   const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
                   await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);

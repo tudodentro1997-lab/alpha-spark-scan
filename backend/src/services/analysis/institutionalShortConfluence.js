@@ -15,7 +15,8 @@ export function institutionalShortConfluence({
   candles,
   oiData,
   rsiArray,
-  volumeArray
+  volumeArray,
+  fundingRate = 0
 }) {
   if (!candles || candles.length < 50) return null;
 
@@ -43,14 +44,16 @@ export function institutionalShortConfluence({
   }
 
   // ─────────────────────────────
-  // 💣 3. LONG SQUEEZE
+  // 💣 3. LONG SQUEEZE (V5 UPGRADE + FUNDING DELTA)
   // ─────────────────────────────
   const priceChange = ((last.close - last.open) / last.open) * 100;
 
+  // Se o funding rate está extremamente positivo, os longs estão pagando (combustível para queda)
+  const heavyLonging = fundingRate > 0.0001;
+
   const longSqueeze =
-    priceChange < -1.2 &&
-    volumeExpanding &&
-    oiExpansion;
+    (priceChange < -1.2 && volumeExpanding && oiExpansion) ||
+    (heavyLonging && priceChange < -0.5 && volumeExpanding);
 
   // ─────────────────────────────
   // 🔻 4. BREAKDOWN (SUPORTE)

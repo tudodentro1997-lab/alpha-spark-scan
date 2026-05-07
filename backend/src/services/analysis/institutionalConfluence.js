@@ -15,7 +15,8 @@ export function institutionalConfluence({
   candles,
   oiData,
   rsiArray,
-  volumeArray
+  volumeArray,
+  fundingRate = 0
 }) {
   if (!candles || candles.length < 50) return null;
 
@@ -43,14 +44,16 @@ export function institutionalConfluence({
   }
 
   // ─────────────────────────────
-  // 💥 3. SHORT SQUEEZE DETECTION
+  // 💥 3. SHORT SQUEEZE DETECTION (V5 UPGRADE + FUNDING DELTA)
   // ─────────────────────────────
   const priceChange = ((last.close - last.open) / last.open) * 100;
+  
+  // Se o funding rate está extremamente negativo, os shorts estão pagando os longs (combustível)
+  const heavyShorting = fundingRate < -0.0001; 
 
   const shortSqueeze =
-    priceChange > 1.2 &&
-    volumeExpanding &&
-    oiExpansion;
+    (priceChange > 1.2 && volumeExpanding && oiExpansion) ||
+    (heavyShorting && priceChange > 0.5 && volumeExpanding);
 
   // ─────────────────────────────
   // 🔓 4. BREAKOUT (NECKLINE)

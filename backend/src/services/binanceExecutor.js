@@ -285,8 +285,8 @@ class BinanceExecutor {
         rawAmount = maxAmountByMargin;
       }
 
-      // Verificação de Spread
-      const book = await this.client.fetchOrderBook(symbol, 5);
+      // Verificação de Spread e OBI (Order Book Imbalance) - V5
+      const book = await this.client.fetchOrderBook(symbol, 20);
       const bestAsk = book.asks[0]?.[0];
       const bestBid = book.bids[0]?.[0];
 
@@ -299,6 +299,27 @@ class BinanceExecutor {
       if (spread > 0.3) {
         logger.warn(`[BEBEL] ⚠️ Spread abusivo (${spread.toFixed(2)}%). Cancelando.`);
         return { success: false, error: 'HIGH_SPREAD' };
+      }
+
+      // --- V5 UPGRADE: OBI (Spoofing Guard) ---
+      let bidVol = 0;
+      let askVol = 0;
+      book.bids.forEach(b => bidVol += b[1]);
+      book.asks.forEach(a => askVol += a[1]);
+      
+      const totalVol = bidVol + askVol;
+      if (totalVol > 0) {
+        const bidPct = bidVol / totalVol;
+        const askPct = askVol / totalVol;
+        
+        if (side === 'buy' && askPct > 0.75) {
+          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Vendedora detectada: ${(askPct*100).toFixed(1)}% do book é ASK. Abortando LONG.`);
+          return { success: false, error: 'OBI_TRAP' };
+        }
+        if (side === 'sell' && bidPct > 0.75) {
+          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Compradora detectada: ${(bidPct*100).toFixed(1)}% do book é BID. Abortando SHORT.`);
+          return { success: false, error: 'OBI_TRAP' };
+        }
       }
 
       let amount = parseFloat(this.client.amountToPrecision(symbol, rawAmount));

@@ -26,6 +26,42 @@ function findSwings(klines, lookback = 5) {
   return { highs, lows };
 }
 
+// --- V5 UPGRADES (VPOC & VCP) ---
+export function calculateVPOC(klines, bins = 20) {
+  if (!klines || klines.length < 20) return null;
+  const maxPrice = Math.max(...klines.map(k => k.high));
+  const minPrice = Math.min(...klines.map(k => k.low));
+  const binSize = (maxPrice - minPrice) / bins;
+  if (binSize <= 0) return (maxPrice + minPrice) / 2;
+  
+  const volumeBins = new Array(bins).fill(0);
+  klines.forEach(k => {
+    const typicalPrice = (k.high + k.low + k.close) / 3;
+    const binIndex = Math.max(0, Math.min(Math.floor((typicalPrice - minPrice) / binSize), bins - 1));
+    volumeBins[binIndex] += k.volume;
+  });
+  
+  let maxVol = -1, maxVolIndex = 0;
+  volumeBins.forEach((vol, idx) => { if (vol > maxVol) { maxVol = vol; maxVolIndex = idx; } });
+  return minPrice + (maxVolIndex * binSize) + (binSize / 2);
+}
+
+export function calculateSqueeze(klines, period = 20) {
+  if (!klines || klines.length < period + 1) return { isSqueeze: false };
+  const closes = klines.slice(-period).map(k => k.close);
+  const sma20 = closes.reduce((a,b) => a+b, 0) / period;
+  const stdDev20 = Math.sqrt(closes.reduce((sq, val) => sq + Math.pow(val - sma20, 2), 0) / period);
+  const bbUpper = sma20 + (2 * stdDev20);
+  const bbLower = sma20 - (2 * stdDev20);
+  
+  const atr20 = calculateATR(klines, period);
+  const kcUpper = sma20 + (1.5 * atr20);
+  const kcLower = sma20 - (1.5 * atr20);
+  
+  const isSqueeze = (bbUpper < kcUpper) && (bbLower > kcLower);
+  return { isSqueeze, bbUpper, bbLower, kcUpper, kcLower };
+}
+
 // --- CORE SMC FUNCTIONS ---
 
 export function detectLiquidity(klines) {
@@ -150,7 +186,9 @@ export function detectSmartMoneyZones(klines) {
       orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2 });
     }
   }
-  return { orderBlocks, fairValueGaps: fvgs };
+  
+  const vpoc = calculateVPOC(klines);
+  return { orderBlocks, fairValueGaps: fvgs, vpoc };
 }
 
 export function detectDerivativesAndVolume(klines, ticker, derivatives) {
@@ -187,6 +225,13 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   // 1. ESTRUTURA (SMC)
   if (stage1.choch) score += 3.0; // Sniper Bonus
   else if (stage1.bos) score += 1.0; // Continuation Bonus
+
+  // --- V5 UPGRADE: VCP SQUEEZE ---
+  const squeezeData = calculateSqueeze(klines);
+  if (squeezeData.isSqueeze) {
+    score += 1.5;
+    logger.info(`[VCP] Compressão Squeeze detectada! +1.5 Score (Prestes a explodir)`);
+  }
 
   if (stage1.trend === 'bullish' && stage1.positionInZone < 0.4) score += 1.5;
   if (stage1.trend === 'bearish' && stage1.positionInZone > 0.6) score += 1.5;

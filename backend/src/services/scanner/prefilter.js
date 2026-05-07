@@ -33,11 +33,17 @@ export function structurePrefilter(asset, klines, options = {}) {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 
-  // 2. Volatilidade Mínima
+  // 2. Volatilidade Mínima e Chop Filter
   const lastCandle = klines[klines.length - 1];
   const avgRange = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
-  if (avgRange < lastCandle.close * 0.001) {
+  
+  // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
+  if (avgRange < lastCandle.close * 0.0025) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
+  }
+  
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005) {
+    return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
   // 3. Filtro Anti-FOMO

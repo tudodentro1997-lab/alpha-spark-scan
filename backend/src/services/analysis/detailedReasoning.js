@@ -120,7 +120,7 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
  * GERAÇÃO DE DADOS PARA O COCKPIT DE DECISÃO (v3.0)
  * Transforma dados técnicos em insights acionáveis e didáticos.
  */
-export function generateCockpitData({ symbol, price, klines, smc, indicators, instFlow, scoreObj, htfBias }) {
+export function generateCockpitData({ symbol, price, klines, smc, indicators, instFlow, scoreObj, htfBias, aiResult, stage3, stage2_exec }) {
   const lastCandle = klines[klines.length - 1];
   const prevCandle = klines[klines.length - 2];
   
@@ -142,17 +142,23 @@ export function generateCockpitData({ symbol, price, klines, smc, indicators, in
   };
 
   // 2. ZONAS OPERACIONAIS
+  // ✅ FIX V3.0: Usar Zonas de Liquidez reais e Order Blocks do motor SMC
+  const bullishOB = stage3?.orderBlocks?.find(ob => ob.type === 'bullish');
+  const bearishOB = stage3?.orderBlocks?.find(ob => ob.type === 'bearish');
+  
   const buyZone = {
-    range: `${fp(currentEma50 * 0.995)} – ${fp(currentEma50 * 1.005)}`,
-    reason: 'Pullback EMA 50 + Suporte Estrutural'
+    range: bullishOB ? `${fp(bullishOB.bottom)} – ${fp(bullishOB.top)}` : `${fp(currentEma50 * 0.995)} – ${fp(currentEma50 * 1.005)}`,
+    reason: bullishOB ? 'Order Block de Alta (SMC)' : 'Pullback Dinâmico (EMA 50)'
   };
   const sellZone = {
-    range: `${fp(smc.lastHigh * 0.998)} – ${fp(smc.lastHigh * 1.005)}`,
-    reason: 'Resistência Institucional + Exaustão'
+    range: bearishOB ? `${fp(bearishOB.bottom)} – ${fp(bearishOB.top)}` : `${fp(smc.lastHigh * 0.998)} – ${fp(smc.lastHigh * 1.005)}`,
+    reason: bearishOB ? 'Order Block de Baixa (SMC)' : 'Resistência Estrutural'
   };
 
-  // 3. LEITURA DOS INDICADORES
+  // 3. LEITURA DOS INDICADORES E FLUXO
   const rsi = indicators.rsi;
+  const cvdStatus = instFlow?.cvdBullish ? 'Agressão Compradora' : instFlow?.cvdBearish ? 'Agressão Vendedora' : 'Neutro/Absorção';
+  
   const indicatorReading = {
     rsi: {
       value: rsi.toFixed(1),
@@ -163,7 +169,7 @@ export function generateCockpitData({ symbol, price, klines, smc, indicators, in
       momentum: Math.abs(indicators.macdHistogram) > Math.abs(indicators.macdHistogramPrev) ? 'Acelerando' : 'Desacelerando'
     },
     volume: {
-      status: lastCandle.volume > prevCandle.volume ? 'Crescente' : 'Decrescente',
+      status: cvdStatus,
       continuity: lastCandle.volume > (klines.slice(-20).reduce((a, b) => a + b.volume, 0) / 20) ? 'Forte' : 'Fraco'
     }
   };
@@ -178,27 +184,39 @@ export function generateCockpitData({ symbol, price, klines, smc, indicators, in
   if (alerts.length === 0) alerts.push({ type: 'SAFE', message: 'Condições estáveis' });
 
   // 5. LEITURA INSTITUCIONAL (SMC)
+  // ✅ FIX V3.0: Usar zonas de liquidez mapeadas pelo stage2
+  const liqRes = stage2_exec?.liquidityZones?.find(z => z.type === 'resistance');
+  const liqSup = stage2_exec?.liquidityZones?.find(z => z.type === 'support');
+  
+  const liquidityAbove = liqRes ? liqRes.price : smc.lastHigh || (price * 1.05);
+  const liquidityBelow = liqSup ? liqSup.price : smc.lastLow || (price * 0.95);
+
   const institutional = {
-    liquidityAbove: fp(smc.lastHigh || price * 1.05),
-    liquidityBelow: fp(smc.lastLow || price * 0.95),
+    liquidityAbove: fp(liquidityAbove),
+    liquidityBelow: fp(liquidityBelow),
     lastMovement: smc.choch ? 'ChoCH (Reversão)' : smc.bos ? 'BOS (Continuidade)' : 'Acumulação/Distribuição',
     sweep: smc.lastSweep ? `Sweep de Liquidez em ${fp(smc.lastSweep.price)}` : 'Sem sweep recente'
   };
 
   // 6. SUGESTÃO DE TRADE (PLANO)
+  // ✅ FIX V3.0: Usar entradas e alvos dinâmicos calculados pelo motor de IA
+  const tradeAction = scoreObj.rawScore >= 8 
+    ? (aiResult?.signal === 'LONG' ? 'BUSCAR COMPRA' : aiResult?.signal === 'SHORT' ? 'BUSCAR VENDA' : 'AGUARDAR') 
+    : 'AGUARDAR MELHOR CONTEXTO';
+
   const tradePlan = {
-    action: scoreObj.rawScore >= 7 ? (smc.trend === 'bullish' ? 'BUSCAR COMPRA' : 'BUSCAR VENDA') : 'AGUARDAR MELHOR CONTEXTO',
-    idealEntry: smc.trend === 'bullish' ? fp(currentEma50) : fp(smc.lastHigh),
-    tp: fp(price * (smc.trend === 'bullish' ? 1.05 : 0.95)),
-    sl: fp(price * (smc.trend === 'bullish' ? 0.97 : 1.03)),
-    confirmation: 'Aguardar volume e rejeição em zona de interesse'
+    action: tradeAction,
+    idealEntry: aiResult?.entry ? fp(aiResult.entry) : smc.trend === 'bullish' ? fp(currentEma50) : fp(smc.lastHigh),
+    tp: aiResult?.takeProfit1 ? fp(aiResult.takeProfit1) : fp(price * (smc.trend === 'bullish' ? 1.05 : 0.95)),
+    sl: aiResult?.stopLoss ? fp(aiResult.stopLoss) : fp(price * (smc.trend === 'bullish' ? 0.97 : 1.03)),
+    confirmation: aiResult?.signal ? `Invalidação se violar ${aiResult?.stopLoss ? fp(aiResult.stopLoss) : 'SL'}` : 'Aguardar rejeição em zona alvo'
   };
 
   // 7. SCORE EXPLICADO
   const scoreBreakdown = [
     { label: 'Tendência Alinhada', value: smc.trend === htfBias.stage1_4h.trend ? '+2.0' : '-1.0' },
     { label: 'Estrutura SMC', value: smc.choch ? '+1.5' : smc.bos ? '+1.0' : '0.0' },
-    { label: 'Fluxo Volume', value: indicatorReading.volume.continuity === 'Forte' ? '+1.0' : '-1.0' },
+    { label: 'Fluxo Institucional', value: (instFlow?.cvdBullish || instFlow?.cvdBearish) ? '+1.0' : '-1.0' },
     { label: 'Esticamento (ATR)', value: stretchFactor > 2.0 ? '-0.7' : '+0.5' }
   ];
 

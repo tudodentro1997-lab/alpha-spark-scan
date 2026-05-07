@@ -142,8 +142,9 @@ export async function runStreamingScan(options = {}) {
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, assetObj.source, marketType, 'multi', { skipAI: true });
           totalScoreSum += analysis.confidenceScore / 10;
 
-          if (analysis.confidenceScore >= 70 && analysis.rawSignal !== 'NO_TRADE') {
-            logger.info(`🎯 [SCAN] Oportunidade encontrada: ${analysis.symbol} (${analysis.signal}) Score: ${analysis.confidenceScore}`);
+          // ✅ FIX V3.0: Apenas emitir sinais para a UI se o Score >= 80 (limpando lixo)
+          if (analysis.confidenceScore >= 80 && analysis.rawSignal !== 'NO_TRADE') {
+            logger.info(`🎯 [SCAN] Oportunidade Elite: ${analysis.symbol} (${analysis.signal}) Score: ${analysis.confidenceScore}`);
             // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
             analysis.fundamentals = null;
             signalsFoundCount++;

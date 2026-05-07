@@ -14,6 +14,9 @@ router.get('/metrics', async (req, res) => {
     }
     if (type === 'manual') filter.isManualTrade = true;
     if (type === 'bot') filter.isManualTrade = false;
+    
+    // Contar apenas posições totalmente fechadas
+    filter.status = 'CLOSED';
 
     const trades = await TradeHistory.find(filter);
 
@@ -80,6 +83,9 @@ router.get('/history', async (req, res) => {
     if (type === 'manual') filter.isManualTrade = true;
     if (type === 'bot') filter.isManualTrade = false;
     
+    // Mostrar apenas o que já foi 100% finalizado
+    filter.status = 'CLOSED';
+    
     if (startDate || endDate) {
       filter.exitTime = {};
       if (startDate) filter.exitTime.$gte = new Date(startDate);
@@ -104,6 +110,9 @@ router.get('/equity-curve', async (req, res) => {
     if (strategy && strategy !== 'all') filter.strategy = strategy;
     if (type === 'manual') filter.isManualTrade = true;
     if (type === 'bot') filter.isManualTrade = false;
+    
+    // Curva de capital só considera capital realizado
+    filter.status = 'CLOSED';
 
     // Buscar trades ordenados por data (crescente)
     const trades = await TradeHistory.find(filter).sort({ exitTime: 1 });
@@ -123,6 +132,18 @@ router.get('/equity-curve', async (req, res) => {
     res.json({ success: true, data });
   } catch (error) {
     logger.error(`[PERFORMANCE] Erro ao buscar curva de capital: ${error.message}`);
+    res.status(500).json({ success: false, error: 'Internal Server Error' });
+  }
+});
+
+router.delete('/reset-history', async (req, res) => {
+  try {
+    // Delete all records to start fresh
+    await TradeHistory.deleteMany({});
+    logger.info(`[PERFORMANCE] Histórico de trades apagado pelo usuário.`);
+    res.json({ success: true, message: 'Histórico resetado com sucesso.' });
+  } catch (error) {
+    logger.error(`[PERFORMANCE] Erro ao resetar histórico: ${error.message}`);
     res.status(500).json({ success: false, error: 'Internal Server Error' });
   }
 });

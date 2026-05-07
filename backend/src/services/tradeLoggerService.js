@@ -68,89 +68,109 @@ class TradeLoggerService {
               const tradeId = trade.id;
               logger.debug(`[TRADE LOGGER] Processando trade de fechamento: ${tradeId} (${symbol}) | PnL: ${realizedPnl}`);
               
-              // Verificar se já registramos esse trade no TradeHistory
-              const exists = await TradeHistory.findOne({ tradeId });
-              if (exists) continue;
-
-              const pnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || 0);
-              
-              // Evitar registrar eventos vazios se não for realmente um fechamento
-              if (pnl === 0 && !trade.info?.reduceOnly) continue;
-
-              const side = trade.side === 'buy' ? 'SHORT' : 'LONG'; // Se comprou para fechar, a posição era SHORT.
-              const exitPrice = trade.price;
-              const quantity = trade.amount;
-              const exitTime = new Date(trade.timestamp);
-              
-              // Tentar vincular com uma ordem do Bot (Trade collection)
+              // Tentar vincular com a última ordem do Bot (independente de estar OPEN ou CLOSED)
+              // Devemos garantir que o trade não seja obsoleto (ex: muito antigo em relação ao exitTime)
               const botTrade = await Trade.findOne({
                 symbol: symbol,
                 type: side,
-                status: 'CLOSED', // O binanceExecutor já deve ter fechado, ou pode estar OPEN
+                timestamp: { $lte: exitTime }
               }).sort({ timestamp: -1 });
 
-              let isManualTrade = true;
-              let strategy = 'Manual';
-              let entryPrice = exitPrice; // Fallback
-              let entryTime = exitTime; // Fallback
-              let exitType = 'MANUAL';
+              // Se não encontrou o trade correspondente do bot, é um trade manual. Ignorar!
+              if (!botTrade) {
+                logger.debug(`[TRADE LOGGER] Trade manual detectado e ignorado: ${symbol}`);
+                continue;
+              }
 
-              if (botTrade) {
-                isManualTrade = false;
-                strategy = botTrade.reason || 'Bot Elite';
-                entryPrice = botTrade.entryPrice;
-                entryTime = botTrade.timestamp;
+              // Prevenir que um botTrade muito antigo seja vinculado (ex: trade de 10 dias atrás)
+              const hoursSinceEntry = (exitTime - new Date(botTrade.timestamp)) / (1000 * 60 * 60);
+              if (hoursSinceEntry > 72) {
+                 logger.debug(`[TRADE LOGGER] Trade manual ignorado (botTrade muito antigo): ${symbol}`);
+                 continue;
+              }
 
-                // Determinar o tipo de saída baseado na ordem e no preço
-                if (botTrade.takeProfit && (side === 'LONG' ? exitPrice >= botTrade.takeProfit * 0.99 : exitPrice <= botTrade.takeProfit * 1.01)) {
-                  exitType = 'TP';
-                } else if (botTrade.stopLoss && (side === 'LONG' ? exitPrice <= botTrade.stopLoss * 1.01 : exitPrice >= botTrade.stopLoss * 0.99)) {
-                  exitType = 'SL';
+              const pnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || 0);
+              if (pnl === 0 && !trade.info?.reduceOnly) continue;
+
+              const strategy = botTrade.reason || 'Bot Elite';
+              const entryPrice = botTrade.entryPrice;
+              const entryTime = botTrade.timestamp;
+
+              // Determinar o tipo de saída
+              let exitType = 'TP'; // Padrão
+              if (botTrade.stopLoss && (side === 'LONG' ? exitPrice <= botTrade.stopLoss * 1.01 : exitPrice >= botTrade.stopLoss * 0.99)) {
+                exitType = 'SL';
+              }
+
+              // Buscar ou criar o histórico consolidado
+              let history = await TradeHistory.findOne({ botTradeId: botTrade._id.toString() });
+
+              if (!history) {
+                // Criar novo registro
+                let pnlPercentage = 0;
+                if (entryPrice > 0) {
+                  pnlPercentage = side === 'LONG' ? ((exitPrice - entryPrice) / entryPrice) * 100 : ((entryPrice - exitPrice) / entryPrice) * 100;
+                  const positionValue = quantity * entryPrice;
+                  if (positionValue > 0) pnlPercentage = (pnl / positionValue) * 100;
                 }
-              }
 
-              // Calcular a porcentagem do PnL
-              let pnlPercentage = 0;
-              if (entryPrice > 0) {
-                if (side === 'LONG') {
-                  pnlPercentage = ((exitPrice - entryPrice) / entryPrice) * 100;
-                } else {
-                  pnlPercentage = ((entryPrice - exitPrice) / entryPrice) * 100;
+                history = new TradeHistory({
+                  botTradeId: botTrade._id.toString(),
+                  binanceTradeIds: [trade.id],
+                  tradeId: trade.id,
+                  symbol,
+                  side,
+                  entryPrice,
+                  exitPrice, // será atualizado por média
+                  quantity,
+                  status: botTrade.status,
+                  result: pnl > 0 ? 'WIN' : pnl < 0 ? 'LOSS' : 'BREAKEVEN',
+                  pnl,
+                  pnlPercentage,
+                  entryTime,
+                  exitTime,
+                  exitType,
+                  strategy,
+                  isManualTrade: false
+                });
+                await history.save();
+                logger.info(`[TRADE LOGGER] Histórico base criado para ${symbol} | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
+              } else {
+                // Atualizar o registro existente (Parcial)
+                if (history.binanceTradeIds.includes(trade.id)) {
+                   continue; // Já computamos esta saída parcial
                 }
+
+                const newQuantity = history.quantity + quantity;
+                const newExitPrice = ((history.exitPrice * history.quantity) + (exitPrice * quantity)) / newQuantity; // Média ponderada
+                const newPnl = history.pnl + pnl;
+
+                let pnlPercentage = 0;
+                if (entryPrice > 0) {
+                  const positionValue = newQuantity * entryPrice;
+                  if (positionValue > 0) pnlPercentage = (newPnl / positionValue) * 100;
+                }
+
+                history.binanceTradeIds.push(trade.id);
+                history.exitPrice = newExitPrice;
+                history.quantity = newQuantity;
+                history.pnl = newPnl;
+                history.pnlPercentage = pnlPercentage;
+                history.result = newPnl > 0 ? 'WIN' : newPnl < 0 ? 'LOSS' : 'BREAKEVEN';
+                history.exitTime = exitTime; // Atualizar com o último fechamento
+                history.exitType = exitType; // Último tipo de saída (ex: se bateu SL no resto da posição)
+                history.status = botTrade.status;
+
+                await history.save();
+                logger.info(`[TRADE LOGGER] Histórico parcial atualizado para ${symbol} | PnL Total: $${newPnl.toFixed(4)}`);
               }
 
-              // Levantar a alavancagem se possível (não é fácil obter por trade isolado, assumimos PnL % sem alavancagem ou usamos o PnL real vs tamanho da posição)
-              // PnL real vs Valor total da posição
-              const positionValue = quantity * entryPrice;
-              if (positionValue > 0) {
-                pnlPercentage = (pnl / positionValue) * 100;
+              // Sincronização de fechamento forçado
+              // Se o botTrade foi marcado como fechado pelo Executor, o history acompanha
+              if (botTrade.status === 'CLOSED' && history.status === 'OPEN') {
+                 history.status = 'CLOSED';
+                 await history.save();
               }
-
-              let result = 'BREAKEVEN';
-              if (pnl > 0) result = 'WIN';
-              else if (pnl < 0) result = 'LOSS';
-
-              const newHistoryRecord = new TradeHistory({
-                tradeId: trade.id,
-                orderId: trade.order,
-                symbol,
-                side,
-                entryPrice,
-                exitPrice,
-                quantity,
-                status: 'CLOSED',
-                result,
-                pnl,
-                pnlPercentage,
-                entryTime,
-                exitTime,
-                exitType,
-                strategy,
-                isManualTrade
-              });
-
-              await newHistoryRecord.save();
-              logger.info(`[TRADE LOGGER] Novo histórico registrado: ${symbol} | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
             }
           }
 

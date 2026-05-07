@@ -68,6 +68,11 @@ class TradeLoggerService {
               const tradeId = trade.id;
               logger.debug(`[TRADE LOGGER] Processando trade de fechamento: ${tradeId} (${symbol}) | PnL: ${realizedPnl}`);
               
+              const side = trade.side === 'buy' ? 'SHORT' : 'LONG'; // Se comprou para fechar, a posição era SHORT.
+              const exitPrice = trade.price;
+              const quantity = trade.amount;
+              const exitTime = new Date(trade.timestamp);
+              
               // Tentar vincular com a última ordem do Bot (independente de estar OPEN ou CLOSED)
               // Devemos garantir que o trade não seja obsoleto (ex: muito antigo em relação ao exitTime)
               const botTrade = await Trade.findOne({

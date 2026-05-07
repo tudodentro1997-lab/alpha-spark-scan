@@ -98,6 +98,17 @@ export async function notifyBreakeven({ symbol, newStop }) {
 }
 
 /**
+ * Parcial (Take Profit Parcial)
+ */
+export async function notifyPartial({ symbol, amount, pnl }) {
+  await sendMessage(
+    `💰 <b>Parcial Realizada — ${symbol}</b>\n\n` +
+    `Lucro capturado: <b>+$${parseFloat(pnl).toFixed(2)}</b>\n` +
+    `Posição reduzida. 🛡️`
+  );
+}
+
+/**
  * Trailing stop atualizado
  */
 export async function notifyTrailingStop({ symbol, newStop, pnlR }) {
@@ -165,6 +176,7 @@ export async function notifyDailyStatus({ tradesOpen, dailyPnl, nextScan }) {
 export const telegramService = {
   notifyTradeOpen,
   notifyTradeClose,
+  notifyPartial,
   notifyBreakeven,
   notifyTrailingStop,
   notifyCircuitBreaker,

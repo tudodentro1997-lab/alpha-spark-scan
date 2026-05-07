@@ -487,11 +487,13 @@ const Index = () => {
                    </h3>
                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-8">
                       {[...scanResults].sort((a, b) => {
-                        const scoreA = a.signal === 'Long' || a.signal === 'Short' ? 1 : 0;
-                        const scoreB = b.signal === 'Long' || b.signal === 'Short' ? 1 : 0;
-                        return scoreB - scoreA;
-                      }).map((asset) => (
-                        <CryptoCard key={asset.symbol} asset={asset} onClick={() => setSelectedAsset(asset)} />
+                        const scoreA = a.signal === 'Long' || a.signal === 'Short' ? 1000 : 0;
+                        const scoreB = b.signal === 'Long' || b.signal === 'Short' ? 1000 : 0;
+                        const totalA = scoreA + (a.confidenceScore || 0);
+                        const totalB = scoreB + (b.confidenceScore || 0);
+                        return totalB - totalA;
+                      }).map((asset, index) => (
+                        <CryptoCard key={asset.symbol} asset={asset} rank={index} onClick={() => setSelectedAsset(asset)} />
                       ))}
                    </div>
                  </div>

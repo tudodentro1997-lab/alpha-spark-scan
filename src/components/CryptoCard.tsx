@@ -39,7 +39,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
         className={cn(
           "glass-premium p-3 active:scale-[0.98] transition-all flex items-center justify-between gap-3 border",
           rank === 0 && (asset.signal === 'Long' || asset.signal === 'Short')
-            ? 'border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.15)]'
+            ? 'border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.15)] animate-pulse'
             : asset.signal === 'Long' || asset.signal === 'Short'
               ? (asset.signal === 'Long' ? 'border-primary/60 shadow-[0_0_15px_rgba(0,255,156,0.1)]' : 'border-destructive/60 shadow-[0_0_15px_rgba(255,77,79,0.1)]')
               : "border-white/5",
@@ -94,7 +94,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       onClick={onClick}
       className={`glass-card-hover p-5 cursor-pointer group relative overflow-hidden ${
         rank === 0 && (asset.signal === 'Long' || asset.signal === 'Short')
-          ? `ring-2 ring-amber-400 shadow-[0_0_30px_rgba(251,191,36,0.2)]`
+          ? `ring-2 ring-amber-400 shadow-[0_0_30px_rgba(251,191,36,0.2)] animate-pulse`
           : asset.signal === 'Long' || asset.signal === 'Short' 
             ? `ring-2 ${asset.signal === 'Long' ? 'ring-primary shadow-[0_0_30px_rgba(0,255,156,0.15)]' : 'ring-destructive shadow-[0_0_30px_rgba(255,77,79,0.15)]'}`
             : isConfirmed ? "ring-1 ring-success/40" : isPre ? "ring-1 ring-warning/30" : ""

@@ -1,14 +1,16 @@
 import mongoose from 'mongoose';
 
 const tradeHistorySchema = new mongoose.Schema({
-  tradeId: { type: String, required: true, unique: true },
+  tradeId: { type: String }, // Remover unique: true para não travar
+  botTradeId: { type: String, unique: true, sparse: true },
+  binanceTradeIds: [{ type: String }],
   orderId: { type: String }, // Binance Order ID that closed the trade
   symbol: { type: String, required: true },
   side: { type: String, enum: ['LONG', 'SHORT'], required: true },
   entryPrice: { type: Number, required: true },
   exitPrice: { type: Number, required: true },
   quantity: { type: Number, required: true },
-  status: { type: String, enum: ['CLOSED'], default: 'CLOSED' },
+  status: { type: String, enum: ['OPEN', 'CLOSED'], default: 'OPEN' },
   result: { type: String, enum: ['WIN', 'LOSS', 'BREAKEVEN'], required: true },
   pnl: { type: Number, required: true },
   pnlPercentage: { type: Number, required: true },

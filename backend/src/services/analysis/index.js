@@ -210,9 +210,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     vwapBonus = 0;
   }
 
-  const adjustedScore  = Math.max(0, Math.min(10, rawScore + sessionAdj + obScoreBonus + vwapBonus));
+  // Multiplicador fracionado para os bônus não estourarem a nota para 100 tão facilmente
+  // Bônus institucionais agora empurram a nota suavemente para o limite
+  const totalBonus = (sessionAdj + obScoreBonus + vwapBonus) * 0.4;
+  const adjustedScore  = Math.max(0, Math.min(10, rawScore + totalBonus));
 
-  if (sessionAdj !== 0 || obScoreBonus !== 0 || vwapBonus !== 0) {
+  if (totalBonus !== 0) {
     logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | OrderBook(${obScoreBonus}) | VWAP(${vwapBonus}) | Final: ${adjustedScore.toFixed(2)}`);
   }
 

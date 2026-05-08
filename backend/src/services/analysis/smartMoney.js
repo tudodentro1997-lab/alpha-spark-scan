@@ -222,23 +222,46 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   let score = 5.0;
   const { stage1 } = stages;
 
-  // 1. ESTRUTURA (SMC)
-  if (stage1.choch) score += 3.0; // Sniper Bonus
-  else if (stage1.bos) score += 1.0; // Continuation Bonus
+  // 🚀 ADX REGIME FILTER (O "Cérebro" Anti-Whipsaw)
+  // Extraímos o ADX antecipadamente para definir a marcha do mercado
+  const adx = stages?.adx?.adx || 0;
+  const isRanging = adx > 0 && adx < 20;
+  const isTrending = adx >= 25;
+
+  // 1. ESTRUTURA (SMC) E REGIME
+  if (stage1.choch) {
+    score += 3.0; // CHoCH é válido até em lateralização se vier de um sweep
+  } else if (stage1.bos) {
+    if (isRanging) {
+      // ⚠️ PUNIÇÃO SEVERA: BOS em mercado lateral é caça de liquidez (Fakeout)
+      score -= 1.0;
+      logger.debug(`[REGIME] BOS Penalizado (-1.0): ADX baixo (${adx.toFixed(1)}). Possível falso rompimento.`);
+    } else {
+      score += 1.0; // Continuation normal
+      if (isTrending) {
+        score += 0.5; // Bônus extra por seguir tendência forte
+      }
+    }
+  }
 
   // --- V5 UPGRADE: VCP SQUEEZE ---
   const squeezeData = calculateSqueeze(klines);
   if (squeezeData.isSqueeze) {
+    // Squeeze é excelente tanto em tendência quanto em range
     score += 1.5;
     logger.info(`[VCP] Compressão Squeeze detectada! +1.5 Score (Prestes a explodir)`);
   }
 
-  if (stage1.trend === 'bullish' && stage1.positionInZone < 0.4) score += 1.5;
-  if (stage1.trend === 'bearish' && stage1.positionInZone > 0.6) score += 1.5;
+  if (stage1.trend === 'bullish' && stage1.positionInZone < 0.4) {
+    score += isTrending ? 2.0 : 1.5;
+  }
+  if (stage1.trend === 'bearish' && stage1.positionInZone > 0.6) {
+    score += isTrending ? 2.0 : 1.5;
+  }
 
   // 2. ALINHAMENTO HTF (4H/1D)
   if (htfBias) {
-    if (stage1.trend === htfBias.stage1_4h.trend) score += 1.0;
+    if (stage1.trend === htfBias.stage1_4h.trend) score += isTrending ? 1.5 : 1.0;
     else if (htfBias.stage1_4h.trend !== 'ranging') score -= 1.0;
 
     if (stage1.trend === htfBias.stage1_1d?.trend) score += 0.5;
@@ -255,14 +278,7 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
 
   // 4. CONFLUÊNCIA MULTI-TIMEFRAME (MTF)
   if (mtf && mtf.score >= 7) {
-    score += 1.0; // Bonus for strong broad market confluence
-  }
-
-  // 5. ADX FILTER (evita continuidade em mercado morto)
-  const adx = stages?.adx?.adx;
-  if (typeof adx === 'number') {
-    if (adx < 16) score -= 1.0;
-    else if (adx >= 20) score += 0.5;
+    score += 1.0;
   }
 
   // 6. EXAUSTÃO / REVERSAL CONTEXT

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { 
   History, TrendingUp, TrendingDown, Clock, 
-  Activity, Database, Download, BarChart2, PieChart, Percent, Target
+  Activity, Database, Download, BarChart2, PieChart, Percent, Target, Trash2
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/crypto-data';
 import { cn } from '@/lib/utils';
 import {
@@ -79,6 +80,26 @@ export const BebelHistory = () => {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  };
+  
+  const handleResetHistory = async () => {
+    if (!window.confirm('🚨 VOCÊ TEM CERTEZA? Isso apagará TODO o histórico de trades permanentemente.')) return;
+    
+    try {
+      const res = await fetch(`${window.location.origin}/api/performance/reset-history`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success('Histórico resetado com sucesso!');
+        fetchData();
+      } else {
+        toast.error('Falha ao resetar histórico.');
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro de conexão ao tentar resetar.');
+    }
   };
 
   if (loading) {
@@ -246,12 +267,20 @@ export const BebelHistory = () => {
         <div className="px-4">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-sm font-black uppercase tracking-widest text-white/50">Registro Completo de Operações</h3>
-            <button 
-              onClick={exportToCSV}
-              className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-colors text-[10px] font-black uppercase"
-            >
-              <Download size={14} /> Exportar CSV
-            </button>
+            <div className="flex items-center gap-2">
+              <button 
+                onClick={handleResetHistory}
+                className="flex items-center gap-2 px-4 py-2 bg-accent/10 border border-accent/20 rounded-xl hover:bg-accent/20 transition-colors text-[10px] font-black uppercase text-accent"
+              >
+                <Trash2 size={14} /> Resetar Histórico
+              </button>
+              <button 
+                onClick={exportToCSV}
+                className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-colors text-[10px] font-black uppercase"
+              >
+                <Download size={14} /> Exportar CSV
+              </button>
+            </div>
           </div>
 
           <div className="glass-premium rounded-2xl border border-white/5 overflow-hidden">

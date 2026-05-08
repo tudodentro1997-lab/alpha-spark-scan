@@ -126,7 +126,7 @@ class TradeLoggerService {
                   symbol,
                   side,
                   entryPrice,
-                  exitPrice, // será atualizado por média
+                  exitPrice: exitPrice, 
                   quantity,
                   status: botTrade.status,
                   result: pnl > 0 ? 'WIN' : pnl < 0 ? 'LOSS' : 'BREAKEVEN',
@@ -139,15 +139,18 @@ class TradeLoggerService {
                   isManualTrade: false
                 });
                 await history.save();
-                logger.info(`[TRADE LOGGER] Histórico base criado para ${symbol} | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
+                logger.info(`[TRADE LOGGER] Histórico base criado para ${symbol} (BotTrade: ${botTrade._id}) | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
               } else {
-                // Atualizar o registro existente (Parcial)
+                // Atualizar o registro existente (Agregação de Parciais)
                 if (history.binanceTradeIds.includes(trade.id)) {
-                   continue; // Já computamos esta saída parcial
+                   continue; // Prevenir duplicidade do mesmo evento de execução
                 }
 
-                const newQuantity = history.quantity + quantity;
-                const newExitPrice = ((history.exitPrice * history.quantity) + (exitPrice * quantity)) / newQuantity; // Média ponderada
+                const prevQuantity = history.quantity;
+                const newQuantity = prevQuantity + quantity;
+                
+                // Média ponderada do preço de saída: (P1*Q1 + P2*Q2) / (Q1+Q2)
+                const newExitPrice = ((history.exitPrice * prevQuantity) + (exitPrice * quantity)) / newQuantity;
                 const newPnl = history.pnl + pnl;
 
                 let pnlPercentage = 0;
@@ -162,12 +165,12 @@ class TradeLoggerService {
                 history.pnl = newPnl;
                 history.pnlPercentage = pnlPercentage;
                 history.result = newPnl > 0 ? 'WIN' : newPnl < 0 ? 'LOSS' : 'BREAKEVEN';
-                history.exitTime = exitTime; // Atualizar com o último fechamento
-                history.exitType = exitType; // Último tipo de saída (ex: se bateu SL no resto da posição)
+                history.exitTime = exitTime; 
+                history.exitType = exitType;
                 history.status = botTrade.status;
 
                 await history.save();
-                logger.info(`[TRADE LOGGER] Histórico parcial atualizado para ${symbol} | PnL Total: $${newPnl.toFixed(4)}`);
+                logger.info(`[TRADE LOGGER] Agregação de parcial para ${symbol} | PnL Acumulado: $${newPnl.toFixed(4)} | Qtd Total: ${newQuantity}`);
               }
 
               // Sincronização de fechamento forçado

@@ -5,6 +5,7 @@ import { riskGuard } from './riskGuard.js';
 import { telegramService } from './telegramService.js';
 import { sessionFilter } from './analysis/sessionFilter.js';
 import { Settings } from '../models/Settings.js';
+import { calculateATR } from './analysis/smartMoney.js';
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -512,6 +513,19 @@ class BinanceExecutor {
               const ticker = await this.client.fetchTicker(trade.symbol);
               const currentPrice = ticker.last;
 
+              // 🚀 Atualizar os extremos (Highest/Lowest) para o Trailing Stop Dinâmico
+              let highest = trade.highestPrice || trade.entryPrice;
+              let lowest = trade.lowestPrice || trade.entryPrice;
+              
+              if (currentPrice > highest) {
+                highest = currentPrice;
+                trade.highestPrice = highest;
+              }
+              if (currentPrice < lowest) {
+                lowest = currentPrice;
+                trade.lowestPrice = lowest;
+              }
+
               const risk = Math.abs(trade.entryPrice - trade.stopLoss);
               const move = trade.type === 'LONG'
                 ? (currentPrice - trade.entryPrice)
@@ -558,22 +572,32 @@ class BinanceExecutor {
                 }
               }
 
-              // Trailing Stop após 2.5R
+              // ✅ OTIMIZAÇÃO: Chandelier Exit (ATR Trailing Stop) após 2.5R
               if (trade.breakevenApplied && move > (risk * 2.5)) {
-                const newStop = trade.type === 'LONG' ? currentPrice - risk : currentPrice + risk;
-                const shouldUpdate = (trade.type === 'LONG' && newStop > trade.stopLoss) ||
-                                     (trade.type === 'SHORT' && newStop < trade.stopLoss);
+                try {
+                  // Buscamos as últimas 15 velas de 15m para calcular a volatilidade exata agora
+                  const klines = await this.client.fetchOHLCV(trade.symbol, '15m', undefined, 20);
+                  const atr = calculateATR(klines, 14);
+                  
+                  // Chandelier Exit: Protege o lucro descontando 2.5x a volatilidade atual do pico máximo
+                  let newStop;
+                  if (trade.type === 'LONG') {
+                    newStop = highest - (atr * 2.5);
+                  } else {
+                    newStop = lowest + (atr * 2.5);
+                  }
 
-                if (shouldUpdate) {
-                  logger.info(`[BEBEL] 👣 Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)}`);
-                  try {
-                    // ✅ FIX: cancelar APENAS o stop antigo via ensureStopLoss
+                  const shouldUpdate = (trade.type === 'LONG' && newStop > trade.stopLoss) ||
+                                       (trade.type === 'SHORT' && newStop < trade.stopLoss);
+
+                  if (shouldUpdate) {
+                    logger.info(`[BEBEL] 👣 ATR Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)} (ATR: ${atr.toFixed(4)})`);
                     await this.ensureStopLoss(trade.symbol, trade.side, newStop, null, trade.stopLoss);
                     trade.stopLoss = newStop;
                     await trade.save();
-                  } catch (e) {
-                    logger.error(`[BEBEL] Erro no Trailing: ${e.message}`);
                   }
+                } catch (e) {
+                  logger.error(`[BEBEL] Erro no ATR Trailing Stop para ${trade.symbol}: ${e.message}`);
                 }
               }
             }

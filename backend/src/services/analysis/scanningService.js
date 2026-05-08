@@ -152,7 +152,7 @@ export async function runStreamingScan(options = {}) {
             if (lastScanResults.length > 20) lastScanResults.shift();
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
-            // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva
+            // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva (Apenas Score 85+)
             const eliteByUnifiedRule = getEliteSignals([analysis], 85).length > 0;
             if (eliteByUnifiedRule) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });

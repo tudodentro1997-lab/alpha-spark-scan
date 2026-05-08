@@ -2,7 +2,7 @@ import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
 import logger from '../../utils/logger.js';
 
 // --- HELPERS ---
-function calculateATR(candles, period = 14) {
+export function calculateATR(candles, period = 14) {
   if (!candles || candles.length < period + 1) return 0;
   const trs = candles.slice(1).map((c, i) => {
     const prev = candles[i];

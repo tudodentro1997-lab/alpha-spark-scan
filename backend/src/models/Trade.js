@@ -8,6 +8,8 @@ const tradeSchema = new mongoose.Schema({
   entryPrice: { type: Number, required: true },
   stopLoss: { type: Number },
   takeProfit: { type: Number },
+  highestPrice: { type: Number },
+  lowestPrice: { type: Number },
   score: { type: Number },
   reason: { type: String },
   riskLevel: { type: String },

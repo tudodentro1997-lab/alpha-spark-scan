@@ -295,6 +295,26 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   // Pre-calculate guards for UI mapping
   const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
   const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
+  const score100 = Math.round((adjustedScore || 0) * 10);
+  const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
+  const signalStage = blockedByGuard
+    ? 'BLOCKED'
+    : hasDirectionalIntent && score100 >= 85
+      ? 'ENTRY'
+      : score100 >= 75
+        ? 'SETUP'
+        : score100 >= 65
+          ? 'WATCHING'
+          : 'NEUTRAL';
+  const setupQuality = signalStage === 'ENTRY'
+    ? 'Entrada candidata'
+    : signalStage === 'SETUP'
+      ? 'Setup em formacao'
+      : signalStage === 'WATCHING'
+        ? 'Pre-movimento em observacao'
+        : signalStage === 'BLOCKED'
+          ? 'Bloqueado por guarda de risco'
+          : 'Sem vantagem clara';
 
   const result = {
     symbol: baseSymbol,
@@ -315,6 +335,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Meta
     analysisMode: isMulti ? 'multi' : execTF,
     executionTF:  execTF,
+    signalStage,
+    setupQuality,
+    scoreBreakdown: smcScoreObj?.breakdown || [],
 
 
     // Core Signals
@@ -330,19 +353,19 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       description:  isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
     },
     decisionFilter: {
-      action:       isActiveSignal ? 'Entrar' : 'Esperar',
+      action:       blockedByGuard ? 'Evitar' : isActiveSignal ? 'Entrar' : 'Esperar',
       reasons:      isActiveSignal ? [
-        `Score de Confiança: ${(adjustedScore * 10).toFixed(0)}/100`,
+        `Score de Confiança: ${score100}/100`,
         `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
         `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`
       ] : [
         guardReason || aiResult.reason || 'Aguardando confirmação institucional',
-        'Volume ou volatilidade abaixo do ideal'
+        setupQuality
       ]
     },
     // Score: quando um guarda bloqueia o trade, o score mostrado é o do setup
     // mas acompanhado de blockedByGuard=true para o frontend mostrar o aviso correto
-    confidenceScore: (adjustedScore || 0) * 10,
+    confidenceScore: score100,
     blockedByGuard: blockedByGuard,
     guardReason:    guardReason,
     sessionInfo: {
@@ -395,7 +418,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       { name: 'ADX Trend',          value: (adxData?.value || 20).toFixed(2), signal: 'Neutral', interpretation: adxData?.interpretation || 'Lateral' },
       { name: 'MACD Histograma',    value: (macdData?.histogram || 0).toFixed(4), signal: (macdData?.histogram || 0) > 0 ? 'Long' : 'Short', interpretation: (macdData?.histogram || 0) > 0 ? 'Momentum positivo' : 'Momentum negativo' },
       { name: 'Vol. Strength',      value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
-      { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('BULLISH') ? 'Long' : 'Neutral' },
+      { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('EXPANDING') ? 'Long' : 'Neutral' },
       { name: 'Momentum Loss',      value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
     ],
 

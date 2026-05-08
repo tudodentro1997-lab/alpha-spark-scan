@@ -215,6 +215,9 @@ export interface CryptoAsset {
   change24h: number;
   potentialMove: number;
   signal: Signal;
+  signalStage?: "ENTRY" | "SETUP" | "WATCHING" | "BLOCKED" | "NEUTRAL";
+  setupQuality?: string;
+  scoreBreakdown?: Array<{ points: number; reason: string }>;
   confidenceScore: number;
   signalReason: string;
   signalJustification: SignalJustification;

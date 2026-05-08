@@ -204,6 +204,18 @@ class ExchangeService {
     }
   }
 
+  async fetchOpenInterest(symbol, exchangeName = "binance", marketType = 'futures') {
+    try {
+      const client = this.getClient(exchangeName, marketType);
+      if (client.has['fetchOpenInterest']) {
+        return await client.fetchOpenInterest(symbol);
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   async fetchTopMovers(exchangeName = "binance", limit = 5) {
     try {
       const client = this.getClient(exchangeName);

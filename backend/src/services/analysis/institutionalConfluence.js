@@ -58,7 +58,7 @@ export function institutionalConfluence({
   // ─────────────────────────────
   // 🔓 4. BREAKOUT (NECKLINE)
   // ─────────────────────────────
-  const highs = candles.slice(-20).map(c => c.high);
+  const highs = candles.slice(-21, -1).map(c => c.high);
   const resistance = Math.max(...highs);
 
   const body = Math.abs(last.close - last.open);

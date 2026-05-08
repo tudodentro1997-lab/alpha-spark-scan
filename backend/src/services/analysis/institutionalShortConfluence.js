@@ -58,7 +58,7 @@ export function institutionalShortConfluence({
   // ─────────────────────────────
   // 🔻 4. BREAKDOWN (SUPORTE)
   // ─────────────────────────────
-  const lows = candles.slice(-20).map(c => c.low);
+  const lows = candles.slice(-21, -1).map(c => c.low);
   const support = Math.min(...lows);
 
   const body = Math.abs(last.close - last.open);

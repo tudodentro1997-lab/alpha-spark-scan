@@ -76,6 +76,12 @@ export function MACD(
   slowPeriod = 26,
   signalPeriod = 9
 ): MACDResult {
+  const fast = EMA(closes, fastPeriod)
+  const slow = EMA(closes, slowPeriod)
+  if (fast.length === 0 || slow.length === 0) {
+    return { macd: 0, signal: 0, histogram: 0, histogramPrev: 0 }
+  }
+
   // Alinhamento temporal correto:
   // EMA fast começa no índice (fastPeriod-1), slow no índice (slowPeriod-1).
   // Precisamos subtrair o fast do slow correspondente ao MESMO candle.

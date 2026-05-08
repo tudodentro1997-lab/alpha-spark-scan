@@ -283,11 +283,29 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     const lastKline = historicalData[historicalData.length - 1];
     if (!lastKline) return;
 
+    // 1. Tendência Macro
     if (trend === 'bullish') insights.push("📈 Tendência de Alta confirmada pelo motor multitimeframe.");
     else if (trend === 'bearish') insights.push("📉 Pressão vendedora dominante no gráfico macro.");
+    else insights.push("⚖️ Mercado em equilíbrio lateral (Neutral).");
+
+    // 2. Análise de Médias (EMA)
+    const lastPrice = lastKline.close;
+    const ema200Arr = emaData.ema200;
+    if (ema200Arr && ema200Arr.length > 0) {
+      const lastEma200 = ema200Arr[ema200Arr.length - 1].value;
+      if (lastPrice > lastEma200) insights.push("🛡️ Suporte Institucional: Preço acima da EMA 200.");
+      else insights.push("⚠️ Resistência Ativa: Preço abaixo da barreira institucional (EMA 200).");
+    }
+
+    // 3. Momento (RSI) - se disponível
+    if (indicatorsData?.rsi && indicatorsData.rsi.length > 0) {
+      const lastRsi = indicatorsData.rsi[indicatorsData.rsi.length - 1];
+      if (lastRsi > 70) insights.push("🔥 Alerta: Ativo em Sobrecompra (RSI alto). Risco de correção.");
+      else if (lastRsi < 30) insights.push("🧊 Oportunidade: Ativo em Sobrevenda (RSI baixo). Exaustão vendedora.");
+    }
     
     setAiInsights(insights);
-  }, [isAutoReading, historicalData, trend]);
+  }, [isAutoReading, historicalData, trend, emaData, indicatorsData]);
 
   const isInitialLoad = useRef(true);
 

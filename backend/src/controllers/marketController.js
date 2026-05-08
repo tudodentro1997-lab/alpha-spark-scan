@@ -172,13 +172,16 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, "Falha ao coletar dados históricos da exchange.", 500);
     }
 
-    let derivatives = { fundingRate: "indisponível", openInterest: "indisponível" };
+    let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0 };
     try {
-      const funding = await exchange.fetchFundingRate(finalSymbol, activeExchange, marketType);
-      if (funding) {
-        derivatives.fundingRate = funding.fundingRate;
-        // Tenta extrair OI Change se disponível em info (Binance/Bybit específica)
-        derivatives.oiChange24h = funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0;
+      const [funding, openInterest] = await Promise.all([
+        exchange.fetchFundingRate(finalSymbol, activeExchange, marketType),
+        exchange.fetchOpenInterest(finalSymbol, activeExchange, marketType)
+      ]);
+      if (funding || openInterest) {
+        derivatives.fundingRate = funding?.fundingRate || 0;
+        derivatives.openInterest = openInterest?.baseUnits || openInterest?.openInterestAmount || 0;
+        derivatives.openInterestUsd = openInterest?.quoteUnits || openInterest?.openInterestValue || 0;
       }
     } catch (err) {}
 
@@ -326,13 +329,14 @@ export const getScan = async (req, res) => {
       try {
         logger.info(`📡 [SCAN] Processando ${symbol}...`);
         
-        const [ticker, k15m, k1h, k4h, k1d, funding] = await Promise.all([
+        const [ticker, k15m, k1h, k4h, k1d, funding, openInterest] = await Promise.all([
           exchange.exchange.fetchTicker(symbol),
           exchange.fetchOHLCV(symbol, '15m', 50),
           exchange.fetchOHLCV(symbol, '1h', 50),
           exchange.fetchOHLCV(symbol, '4h', 50),
           exchange.fetchOHLCV(symbol, '1d', 100),
-          exchange.fetchFundingRate(symbol, 'binance', 'futures').catch(() => null)
+          exchange.fetchFundingRate(symbol, 'binance', 'futures').catch(() => null),
+          exchange.fetchOpenInterest(symbol, 'binance', 'futures').catch(() => null)
         ]);
 
         const analysisData = {
@@ -348,10 +352,11 @@ export const getScan = async (req, res) => {
           klines1h: k1h,
           klines4h: k4h,
           klines1d: k1d,
-          derivatives: funding ? {
-            fundingRate: funding.fundingRate,
-            oiChange24h: funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0
-          } : null
+          derivatives: {
+            fundingRate: funding?.fundingRate || 0,
+            openInterest: openInterest?.baseUnits || openInterest?.openInterestAmount || 0,
+            openInterestUsd: openInterest?.quoteUnits || openInterest?.openInterestValue || 0
+          }
         };
 
         const analysis = await analyzeAsset(symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });

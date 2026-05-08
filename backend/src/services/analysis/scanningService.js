@@ -114,12 +114,16 @@ export async function runStreamingScan(options = {}) {
             exchange.fetchOHLCV(symbolFormatted, '1d', 150, assetObj.source, marketType)
           ]);
 
-          let derivatives = { fundingRate: 0, openInterest: 0, oiChange24h: 0 };
+          let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0 };
           try {
-            const funding = await exchange.fetchFundingRate(symbolFormatted, assetObj.source, marketType);
-            if (funding) {
-              derivatives.fundingRate = funding.fundingRate;
-              derivatives.oiChange24h = funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0;
+            const [funding, openInterest] = await Promise.all([
+              exchange.fetchFundingRate(symbolFormatted, assetObj.source, marketType),
+              exchange.fetchOpenInterest(symbolFormatted, assetObj.source, marketType)
+            ]);
+            if (funding || openInterest) {
+              derivatives.fundingRate = funding?.fundingRate || 0;
+              derivatives.openInterest = openInterest?.baseUnits || openInterest?.openInterestAmount || 0;
+              derivatives.openInterestUsd = openInterest?.quoteUnits || openInterest?.openInterestValue || 0;
             }
           } catch (derErr) {
             // Se falhar derivativos, continua com 0 para não travar a varredura
@@ -142,18 +146,21 @@ export async function runStreamingScan(options = {}) {
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, assetObj.source, marketType, 'multi', { skipAI: true });
           totalScoreSum += analysis.confidenceScore / 10;
 
-          // ✅ FIX V3.0: Apenas emitir sinais para a UI se o Score >= 80 (limpando lixo)
-          if (analysis.confidenceScore >= 80 && analysis.rawSignal !== 'NO_TRADE') {
-            logger.info(`🎯 [SCAN] Oportunidade Elite: ${analysis.symbol} (${analysis.signal}) Score: ${analysis.confidenceScore}`);
+          const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
+          const shouldPublishSetup = analysis.confidenceScore >= 75 && analysis.rawSignal !== 'NO_TRADE';
+          const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
+
+          if (shouldPublishSetup) {
+            logger.info(`🎯 [SCAN] ${shouldQueueForBebel ? 'Oportunidade' : 'Watching'}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
             // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
             analysis.fundamentals = null;
-            signalsFoundCount++;
+            if (shouldQueueForBebel) signalsFoundCount++;
             lastScanResults.push(analysis);
             if (lastScanResults.length > 20) lastScanResults.shift();
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva (Apenas Score 85+)
-            const eliteByUnifiedRule = getEliteSignals([analysis], 85).length > 0;
+            const eliteByUnifiedRule = shouldQueueForBebel && getEliteSignals([analysis], 85).length > 0;
             if (eliteByUnifiedRule) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {

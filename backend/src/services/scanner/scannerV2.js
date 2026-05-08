@@ -125,13 +125,14 @@ export async function runRotatingScanner(options = {}) {
           const client = exchange.getClient(finalist.asset.source, marketType);
 
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
-          const [ticker, k5m, k15m, k4h, k1d, funding] = await Promise.all([
+          const [ticker, k5m, k15m, k4h, k1d, funding, openInterest] = await Promise.all([
             client.fetchTicker(symbolFormatted),
             exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType),
-            exchange.fetchFundingRate(symbolFormatted, finalist.asset.source, marketType).catch(() => null)
+            exchange.fetchFundingRate(symbolFormatted, finalist.asset.source, marketType).catch(() => null),
+            exchange.fetchOpenInterest(symbolFormatted, finalist.asset.source, marketType).catch(() => null)
           ]);
 
           const analysisData = {
@@ -145,10 +146,11 @@ export async function runRotatingScanner(options = {}) {
             klines1h: finalist.klines1h, 
             klines4h: k4h, 
             klines1d: k1d,
-            derivatives: funding ? {
-              fundingRate: funding.fundingRate,
-              oiChange24h: funding.info?.lastFundingRate ? parseFloat(funding.info.lastFundingRate) : 0
-            } : null
+            derivatives: {
+              fundingRate: funding?.fundingRate || 0,
+              openInterest: openInterest?.baseUnits || openInterest?.openInterestAmount || 0,
+              openInterestUsd: openInterest?.quoteUnits || openInterest?.openInterestValue || 0
+            }
           };
 
           // Emitir log detalhado para o terminal premium
@@ -161,15 +163,22 @@ export async function runRotatingScanner(options = {}) {
 
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
           
-          // ✅ FIX V3.0: Apenas emitir sinais para a UI se o Score >= 80 (limpando lixo)
-          if (analysis.confidenceScore >= 80 && analysis.rawSignal !== 'NO_TRADE') {
-            finalSignals.push(analysis);
+          const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
+          const shouldPublishSetup = analysis.confidenceScore >= 75 && analysis.rawSignal !== 'NO_TRADE';
+          const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
+
+          if (shouldPublishSetup) {
             const quality = analysis.confidenceScore;
-            const avgQuality = finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length;
+            if (shouldQueueForBebel) finalSignals.push(analysis);
+            const avgQuality = finalSignals.length > 0
+              ? finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length
+              : quality;
             
             webSocketService.broadcast('SCAN_UPDATE', { 
-              status: 'ALPHA', 
-              detail: `🚀 OPORTUNIDADE: ${finalist.asset.base} - Score ${quality} (Setup Institucional Validado)`,
+              status: shouldQueueForBebel ? 'ALPHA' : 'SETUP',
+              detail: shouldQueueForBebel
+                ? `🚀 OPORTUNIDADE: ${finalist.asset.base} - Score ${quality} (Setup Institucional Validado)`
+                : `👀 WATCHING: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
               stats: { analyzed: passedStage1.indexOf(finalist) + 1, total: passedStage1.length, signals: finalSignals.length, avgQuality }
             }, 'scans');
             

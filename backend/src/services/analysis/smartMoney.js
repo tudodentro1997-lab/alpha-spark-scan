@@ -202,13 +202,24 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   const volumeStrength = volumeSpike ? 'STRONG' : 'NORMAL';
   
   // Lógica simples de OI se disponível
-  const oi = derivatives?.openInterest || 0;
-  const oiConfirmation = oi > 0 ? 'BULLISH' : 'NEUTRAL';
+  const oi = Number(derivatives?.openInterest || derivatives?.openInterestUsd || 0);
+  const oiChangePct = Number(
+    derivatives?.oiChangePct ??
+    derivatives?.openInterestChangePct ??
+    derivatives?.oiChange24h ??
+    0
+  );
+  const oiConfirmation = oiChangePct > 2
+    ? 'OI_EXPANDING'
+    : oi > 0
+      ? 'OI_PRESENT'
+      : 'NEUTRAL';
 
   return {
     volumeSpike,
     volumeStrength,
     oiConfirmation,
+    oiChangePct,
     fundingRate: derivatives?.fundingRate || 0,
     openInterest: oi
   };
@@ -221,25 +232,36 @@ export function detectPatterns(klines, stage1) {
 export function calculateFinalScore(stages, klines, htfBias = null, macd = null, mtf = null) {
   let score = 5.0;
   const { stage1 } = stages;
+  const scoreBreakdown = [];
+  const addScore = (points, reason) => {
+    if (!Number.isFinite(points) || points === 0) return;
+    score += points;
+    scoreBreakdown.push({ points, reason });
+  };
 
   // 🚀 ADX REGIME FILTER (O "Cérebro" Anti-Whipsaw)
   // Extraímos o ADX antecipadamente para definir a marcha do mercado
-  const adx = stages?.adx?.adx || 0;
+  const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
   const isRanging = adx > 0 && adx < 20;
   const isTrending = adx >= 25;
+  const trend = stage1?.trend || 'ranging';
+  const currentPrice = klines?.[klines.length - 1]?.close || 0;
+  const atr = calculateATR(klines, 14) || (currentPrice * 0.01);
+  const stage3 = stages?.stage3 || stages?.zones || {};
+  const stage4 = stages?.stage4 || {};
 
   // 1. ESTRUTURA (SMC) E REGIME
   if (stage1.choch) {
-    score += 3.0; // CHoCH é válido até em lateralização se vier de um sweep
+    addScore(3.0, 'choch_after_liquidity');
   } else if (stage1.bos) {
     if (isRanging) {
       // ⚠️ PUNIÇÃO SEVERA: BOS em mercado lateral é caça de liquidez (Fakeout)
-      score -= 1.0;
+      addScore(-1.0, 'bos_in_low_adx_range');
       logger.debug(`[REGIME] BOS Penalizado (-1.0): ADX baixo (${adx.toFixed(1)}). Possível falso rompimento.`);
     } else {
-      score += 1.0; // Continuation normal
+      addScore(1.0, 'bos_continuation');
       if (isTrending) {
-        score += 0.5; // Bônus extra por seguir tendência forte
+        addScore(0.5, 'bos_with_strong_adx');
       }
     }
   }
@@ -248,49 +270,104 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   const squeezeData = calculateSqueeze(klines);
   if (squeezeData.isSqueeze) {
     // Squeeze é excelente tanto em tendência quanto em range
-    score += 1.5;
+    addScore(1.5, 'volatility_squeeze');
     logger.info(`[VCP] Compressão Squeeze detectada! +1.5 Score (Prestes a explodir)`);
   }
 
-  if (stage1.trend === 'bullish' && stage1.positionInZone < 0.4) {
-    score += isTrending ? 2.0 : 1.5;
+  if (trend === 'bullish' && stage1.positionInZone < 0.4) {
+    addScore(isTrending ? 2.0 : 1.5, 'bullish_discount_zone');
   }
-  if (stage1.trend === 'bearish' && stage1.positionInZone > 0.6) {
-    score += isTrending ? 2.0 : 1.5;
+  if (trend === 'bearish' && stage1.positionInZone > 0.6) {
+    addScore(isTrending ? 2.0 : 1.5, 'bearish_premium_zone');
+  }
+
+  // SMC location: OB/FVG improves precision, but does not blind the scanner.
+  const orderBlocks = stage3?.orderBlocks || [];
+  const fairValueGaps = stage3?.fairValueGaps || [];
+  const relevantOBs = trend === 'bullish'
+    ? orderBlocks.filter(ob => ob.type === 'bullish')
+    : trend === 'bearish'
+      ? orderBlocks.filter(ob => ob.type === 'bearish')
+      : [];
+  const relevantFVGs = trend === 'bullish'
+    ? fairValueGaps.filter(fvg => fvg.type === 'bullish')
+    : trend === 'bearish'
+      ? fairValueGaps.filter(fvg => fvg.type === 'bearish')
+      : [];
+
+  if (currentPrice > 0 && relevantOBs.length > 0) {
+    const closestOB = relevantOBs.reduce((prev, curr) =>
+      Math.abs(curr.midpoint - currentPrice) < Math.abs(prev.midpoint - currentPrice) ? curr : prev
+    );
+    const distToOB = Math.abs(currentPrice - closestOB.midpoint);
+    const zoneBuffer = Math.max(atr * 0.75, currentPrice * 0.004);
+    if (distToOB <= zoneBuffer) {
+      addScore(0.9, 'price_near_relevant_order_block');
+    } else {
+      addScore(-0.35, 'price_extended_from_order_block');
+    }
+  } else if (trend !== 'ranging') {
+    addScore(-0.25, 'missing_directional_order_block');
+  }
+
+  if (relevantFVGs.length > 0) {
+    addScore(0.35, 'directional_fvg_present');
+  }
+
+  // Flow confirmation: soft weights, not hard gates.
+  if (stage4?.volumeSpike) {
+    addScore(0.45, 'volume_expansion');
+  }
+  if (stage4?.oiConfirmation === 'OI_EXPANDING') {
+    addScore(0.45, 'open_interest_expanding');
+  }
+
+  const matchingFlow = trend === 'bearish' ? stages?.institutionalFlowShort : stages?.institutionalFlow;
+  const opposingFlow = trend === 'bearish' ? stages?.institutionalFlow : stages?.institutionalFlowShort;
+  if (matchingFlow?.score >= 7) {
+    addScore(0.8, 'strong_matching_institutional_flow');
+  } else if (matchingFlow?.score >= 4) {
+    addScore(0.4, 'moderate_matching_institutional_flow');
+  }
+  if (opposingFlow?.score >= 7) {
+    addScore(-0.45, 'opposing_institutional_flow');
   }
 
   // 2. ALINHAMENTO HTF (4H/1D)
   if (htfBias) {
-    if (stage1.trend === htfBias.stage1_4h.trend) score += isTrending ? 1.5 : 1.0;
-    else if (htfBias.stage1_4h.trend !== 'ranging') score -= 1.0;
+    if (trend === htfBias.stage1_4h.trend) addScore(isTrending ? 1.5 : 1.0, 'aligned_4h_bias');
+    else if (htfBias.stage1_4h.trend !== 'ranging') addScore(-1.0, 'against_4h_bias');
 
-    if (stage1.trend === htfBias.stage1_1d?.trend) score += 0.5;
-    else if (htfBias.stage1_1d?.trend && htfBias.stage1_1d.trend !== 'ranging') score -= 0.5;
+    if (trend === htfBias.stage1_1d?.trend) addScore(0.5, 'aligned_1d_bias');
+    else if (htfBias.stage1_1d?.trend && htfBias.stage1_1d.trend !== 'ranging') addScore(-0.5, 'against_1d_bias');
   }
 
   // 3. CONFLUÊNCIA DE INDICADORES (MACD)
   if (macd && macd.histogram !== undefined) {
     const macdBullish = macd.histogram > 0;
     const macdBearish = macd.histogram < 0;
-    if (stage1.trend === 'bullish' && macdBullish) score += 0.5;
-    if (stage1.trend === 'bearish' && macdBearish) score += 0.5;
+    if (trend === 'bullish' && macdBullish) addScore(0.5, 'macd_confirms_bullish_structure');
+    if (trend === 'bearish' && macdBearish) addScore(0.5, 'macd_confirms_bearish_structure');
   }
 
   // 4. CONFLUÊNCIA MULTI-TIMEFRAME (MTF)
-  if (mtf && mtf.score >= 7) {
-    score += 1.0;
+  if (mtf && mtf.score >= 60) {
+    addScore(1.0, 'strong_multi_timeframe_confluence');
+  } else if (mtf && mtf.score >= 35) {
+    addScore(0.5, 'moderate_multi_timeframe_confluence');
   }
 
   // 6. EXAUSTÃO / REVERSAL CONTEXT
   const exhaustion = stages?.stage6?.exhaustionScore || 0;
   const divergenceType = stages?.stage6?.divergenceType || 'none';
-  if (stage1.trend === 'bullish' && divergenceType === 'bearish') score -= 1.0;
-  if (stage1.trend === 'bearish' && divergenceType === 'bullish') score -= 1.0;
-  if (exhaustion > 0.75) score -= 0.5;
+  if (trend === 'bullish' && divergenceType === 'bearish') addScore(-1.0, 'bearish_divergence_against_long');
+  if (trend === 'bearish' && divergenceType === 'bullish') addScore(-1.0, 'bullish_divergence_against_short');
+  if (exhaustion > 0.75) addScore(-0.5, 'high_exhaustion');
 
   return {
     rawScore: Math.max(0, Math.min(10, score)),
-    confidence: score >= 8 ? 'high' : score >= 6 ? 'medium' : 'low'
+    confidence: score >= 8 ? 'high' : score >= 6 ? 'medium' : 'low',
+    breakdown: scoreBreakdown
   };
 }
 
@@ -322,7 +399,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
   if (signal !== 'WAIT') {
-    const obZones = stages?.zones?.orderBlocks || [];
+    const obZones = stages?.stage3?.orderBlocks || stages?.zones?.orderBlocks || [];
     const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
     
     if (relevantOBs.length > 0) {
@@ -389,6 +466,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // abortamos o trade a menos que o sinal seja de altíssima confiança (Elite).
   if (tpSource === 'Mathematical RR 3:1' && scoreObj.rawScore < 8.5 && signal !== 'WAIT') {
     signal = 'WAIT';
+    reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
   }
 
   if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);

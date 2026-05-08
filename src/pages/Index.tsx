@@ -140,8 +140,10 @@ const Index = () => {
                 if (exists) return results.map(a => a.symbol === normalizedAsset.symbol ? normalizedAsset : a);
                 return [normalizedAsset, ...results];
               });
+              const stage = (normalizedAsset as any).signalStage;
+              const stageLabel = stage === 'ENTRY' ? 'OPORTUNIDADE' : stage === 'SETUP' ? 'SETUP' : stage === 'WATCHING' ? 'WATCHING' : 'SINAL';
               setScanLogs(prev => [
-                { id: Math.random().toString(), type: 'ALPHA', message: `🚀 OPORTUNIDADE: ${normalizedAsset.symbol} detectado com ${normalizedAsset.confidenceScore}% de confluência!`, timestamp: new Date().toLocaleTimeString() },
+                { id: Math.random().toString(), type: stage === 'ENTRY' ? 'ALPHA' : 'SETUP', message: `${stageLabel}: ${normalizedAsset.symbol} com ${normalizedAsset.confidenceScore}% de confluência`, timestamp: new Date().toLocaleTimeString() },
                 ...prev
               ].slice(0, 50));
             } catch (err) {

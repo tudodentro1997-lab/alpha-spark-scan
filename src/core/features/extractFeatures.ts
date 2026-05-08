@@ -63,7 +63,7 @@ export function extractFeatures(
   const closes1h = c1h.map(c => c.close)
 
   // ---- Preço ----
-  const price = asset.price
+  const price = c15[c15.length - 1]?.close ?? asset.price
   const priceChange1h = closes15.length >= 4
     ? ((closes15[closes15.length - 1] - closes15[closes15.length - 4]) / closes15[closes15.length - 4]) * 100
     : 0

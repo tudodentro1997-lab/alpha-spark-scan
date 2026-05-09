@@ -20,6 +20,7 @@ import { detectReversal } from './backend/src/services/analysis/reversalDetector
 import { getMultiTFReversalConfluence } from './backend/src/services/analysis/multiTFConfluence.js';
 import { institutionalConfluence } from './backend/src/services/analysis/institutionalConfluence.js';
 import { institutionalShortConfluence } from './backend/src/services/analysis/institutionalShortConfluence.js';
+import { detectPatterns as detectChartPatterns } from './backend/src/services/analysis/patternEngine.js';
 
 // ─── Configuração ────────────────────────────────────────────────
 const BINANCE_BASE  = 'https://api.binance.com/api/v3/klines';
@@ -135,7 +136,8 @@ function analyzeWindow(janela) {
   const macdArrs  = indicators.calcMACD(closes, true);
   const atrArr    = indicators.calcATR(closed, 14, true);
   const obvData   = indicators.calcOBV(closed);
-  const stochArr  = indicators.calcStochRSI(closes);
+  // StochRSI removido — função não implementada em indicators.js
+  const stochArr  = null;
   const bbArrs    = indicators.calcBollingerBands(closes, 20, true);
   const atrLast   = indicators.calcATR(closed, 14, false);
 
@@ -161,7 +163,7 @@ function analyzeWindow(janela) {
   // ticker mock (sem derivativos no backtest)
   const tickerMock = { lastPrice: currentPrice, quoteVolume: 0, priceChangePercent: 0, high: 0, low: 0 };
   const stage4 = smartMoney.detectDerivativesAndVolume(closed, tickerMock, null);
-  const stage5 = smartMoney.detectPatterns(closed, stage1_1h, '1h');
+  const stage5 = { patterns: detectChartPatterns(closed, stage1_1h, '1h') };
 
   const stage6 = detectReversal([], [], closed, closed4h, {
     rsi:            rsiArr,
@@ -207,58 +209,10 @@ function analyzeWindow(janela) {
   const signalType = aiResult.signal;
   const lastCandle = closed[closed.length - 1];
 
-  // ── 🧠 FILTRO DE RANGE (ADX) ────────────────
-  if (adxData.adx < 20) return null; 
-
-  // ── 🧠 LIQUIDITY SWEEP (CAPTURAR LIQUIDEZ) ──
-  const lookback = 15;
-  const recent = closed.slice(-lookback, -1); 
-  const prevHigh = Math.max(...recent.map(c => c.high));
-  const prevLow  = Math.min(...recent.map(c => c.low));
-  
-  let hasSweep = false;
-  if (signalType === 'LONG') {
-    hasSweep = lastCandle.low < prevLow;
-  } else {
-    hasSweep = lastCandle.high > prevHigh;
-  }
-
-  if (!hasSweep) return null;
-
-  // ── 🧠 PREMIUM / DISCOUNT (FIBO 50%) ───────
-  const fibLookback = 50;
-  const fibRecent   = closed.slice(-fibLookback);
-  const rangeHigh   = Math.max(...fibRecent.map(c => c.high));
-  const rangeLow    = Math.min(...fibRecent.map(c => c.low));
-  const midpoint    = (rangeHigh + rangeLow) / 2;
-
-  if (signalType === 'LONG' && lastCandle.close > midpoint) return null; // Muito caro
-  if (signalType === 'SHORT' && lastCandle.close < midpoint) return null; // Muito barato
-
-  // ── 🧠 CONFIRMAÇÃO DE COR (MOMENTUM) ───────
-  const isBullish = lastCandle.close > lastCandle.open;
-  const isBearish = lastCandle.close < lastCandle.open;
-  
-  if (signalType === 'LONG' && !isBullish) return null;
-  if (signalType === 'SHORT' && !isBearish) return null;
-
-  // ── 🧠 EXAUSTÃO QUALIFICADA ─────────────────
-  const bodySize   = Math.abs(lastCandle.close - lastCandle.open);
-  const wickSize   = (signalType === 'LONG') 
-    ? (lastCandle.open - lastCandle.low)   // pavio inferior
-    : (lastCandle.high - lastCandle.open); // pavio superior
-  
-  const hasWickRejection = wickSize > bodySize * 1.5;
-  const isRSIDeep = (signalType === 'LONG') ? rsiLast < 35 : rsiLast > 65;
-  
-  // Confirmação de exaustão (mínimo uma)
-  let exhausted = false;
-  if (isRSIDeep) exhausted = true;
-  if (hasWickRejection && stages.stage4.volumeConfirmed) exhausted = true;
-  if (stages.stage6.length > 0) exhausted = true; // detectReversal detectou algo
-
-  if (!exhausted) return null;
-  // ────────────────────────────────────────────
+  // ── Filtros extras removidos — migrados para calculateFinalScore() no motor unificado
+  // Premium/Discount, Candle Color, ADX gate, Sweep, Exaustão agora são parte do score.
+  // Isso garante paridade entre backtest e produção.
+  // ───────────────────────────────────────────────────────
 
   return {
     ativo:      '',           // preenchido pelo runner

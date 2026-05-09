@@ -114,31 +114,47 @@ export function calcMACD(closes, returnArrays = false) {
 // ADX — null se dados insuficientes
 // ─────────────────────────────────────────────
 export function calcADX(klines, period = 14) {
-  if (!assertKlines(klines, period * 2 + 1)) return null;
+  if (!assertKlines(klines, period * 3)) return null;
 
-  function getADXAt(endIdx) {
-    let atrSum = 0, pDM = 0, nDM = 0;
-    for (let i = endIdx - period + 1; i <= endIdx; i++) {
-      const pClose = klines[i - 1].close;
-      atrSum += Math.max(klines[i].high - klines[i].low, Math.abs(klines[i].high - pClose), Math.abs(klines[i].low - pClose));
-      const upMove = klines[i].high - klines[i - 1].high;
-      const downMove = klines[i - 1].low - klines[i].low;
-      if (upMove > downMove && upMove > 0) pDM += upMove;
-      if (downMove > upMove && downMove > 0) nDM += downMove;
-    }
-    const atrAvg = atrSum / period;
-    if (atrAvg === 0) return 0;
-    const pDI = (pDM / period / atrAvg) * 100;
-    const nDI = (nDM / period / atrAvg) * 100;
-    const sum = pDI + nDI;
-    return sum === 0 ? 0 : (Math.abs(pDI - nDI) / sum * 100);
+  // 1. True Range, +DM, -DM
+  const tr = [], pDMs = [], nDMs = [];
+  for (let i = 1; i < klines.length; i++) {
+    const h = klines[i].high, l = klines[i].low, pc = klines[i-1].close;
+    tr.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+    const upMove = h - klines[i-1].high;
+    const downMove = klines[i-1].low - l;
+    pDMs.push(upMove > downMove && upMove > 0 ? upMove : 0);
+    nDMs.push(downMove > upMove && downMove > 0 ? downMove : 0);
   }
 
-  const adxVal = getADXAt(klines.length - 1);
-  const prevAdx = getADXAt(klines.length - 2);
+  // 2. Wilder's Smoothing (RMA) para ATR14, +DM14, -DM14
+  let atr14 = tr.slice(0, period).reduce((a, b) => a + b, 0);
+  let pDM14 = pDMs.slice(0, period).reduce((a, b) => a + b, 0);
+  let nDM14 = nDMs.slice(0, period).reduce((a, b) => a + b, 0);
 
-  const interpretation = adxVal > 40 ? "Tendência forte" : adxVal > 20 ? "Tendência" : "Lateral";
-  return { value: adxVal, prevValue: prevAdx, interpretation };
+  const dxValues = [];
+  for (let i = period; i < tr.length; i++) {
+    if (i > period) {
+      atr14 = atr14 - (atr14 / period) + tr[i];
+      pDM14 = pDM14 - (pDM14 / period) + pDMs[i];
+      nDM14 = nDM14 - (nDM14 / period) + nDMs[i];
+    }
+    const pDI = atr14 > 0 ? (pDM14 / atr14) * 100 : 0;
+    const nDI = atr14 > 0 ? (nDM14 / atr14) * 100 : 0;
+    const diSum = pDI + nDI;
+    dxValues.push(diSum > 0 ? (Math.abs(pDI - nDI) / diSum) * 100 : 0);
+  }
+
+  // 3. ADX = Wilder's Smoothing (RMA) do DX
+  if (dxValues.length < period) return null;
+  let adx = dxValues.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  for (let i = period; i < dxValues.length; i++) {
+    adx = ((adx * (period - 1)) + dxValues[i]) / period;
+  }
+
+  const prevAdx = dxValues.length >= 2 ? dxValues[dxValues.length - 2] : adx;
+  const interpretation = adx > 40 ? "Tendência forte" : adx > 20 ? "Tendência" : "Lateral";
+  return { value: adx, prevValue: prevAdx, interpretation };
 }
 
 // ─────────────────────────────────────────────
@@ -376,11 +392,28 @@ export const calcCVDFromKlines = calcVolumeMomentum;
 export function calcVWAP(klines) {
   if (!assertKlines(klines, 5)) return null;
 
+  // Reset diário: usar apenas candles do dia atual (UTC)
+  const lastTime = klines[klines.length - 1].time;
+  let todayKlines = klines;
+
+  if (lastTime) {
+    const dayStart = new Date(lastTime);
+    dayStart.setUTCHours(0, 0, 0, 0);
+    const dayStartMs = dayStart.getTime();
+    const filtered = klines.filter(k => k.time >= dayStartMs);
+    if (filtered.length >= 2) {
+      todayKlines = filtered;
+    } else {
+      // Fallback: últimas 24 candles se timestamp não disponível
+      todayKlines = klines.slice(-24);
+    }
+  }
+
   let cumulativePV = 0;
   let cumulativeVolume = 0;
   const typicalPrices = [];
 
-  for (const k of klines) {
+  for (const k of todayKlines) {
     const tp = (k.high + k.low + k.close) / 3;
     cumulativePV += tp * k.volume;
     cumulativeVolume += k.volume;

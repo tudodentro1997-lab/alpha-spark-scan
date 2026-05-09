@@ -164,8 +164,8 @@ export async function runRotatingScanner(options = {}) {
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
           
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const shouldPublishSetup = analysis.confidenceScore >= 75 && analysis.rawSignal !== 'NO_TRADE';
-          const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
+          const shouldPublishSetup = analysis.confidenceScore >= 60 && analysis.rawSignal !== 'NO_TRADE';
+          const shouldQueueForBebel = analysis.confidenceScore >= 70 && isDirectionalSignal;
 
           if (shouldPublishSetup) {
             const quality = analysis.confidenceScore;

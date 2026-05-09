@@ -14,7 +14,10 @@ export function detectPatterns(candles, stage1, timeframe = '1h') {
     detectTriangle(candles, timeframe),
     detectFlag(candles, stage1),
     detectDoubleTopBottom(candles, stage1),
-    detectBreakout(candles)
+    detectBreakout(candles),
+    detectHeadAndShoulders(candles, stage1),
+    detectInverseHeadAndShoulders(candles, stage1),
+    detectWedge(candles, stage1, timeframe),
   ].filter(Boolean);
 
   return patterns
@@ -230,6 +233,153 @@ function detectBreakout(candles) {
   }
 
   return null;
+}
+
+// ----------------------
+// HEAD & SHOULDERS (OCO)
+// ----------------------
+function detectHeadAndShoulders(candles, stage1) {
+  const lookback = 5;
+  const swings = findSwings(candles, lookback);
+  const highs = swings.filter(s => s.type === 'high').slice(-5);
+  const lows = swings.filter(s => s.type === 'low').slice(-4);
+
+  if (highs.length < 3 || lows.length < 2) return null;
+
+  // Precisa de 3 topos: ombro esquerdo, cabeça (mais alto), ombro direito
+  const leftShoulder = highs[highs.length - 3];
+  const head = highs[highs.length - 2];
+  const rightShoulder = highs[highs.length - 1];
+
+  // Cabeça deve ser o ponto mais alto
+  if (head.price <= leftShoulder.price || head.price <= rightShoulder.price) return null;
+
+  // Ombros devem ser relativamente simétricos (dentro de 5%)
+  const shoulderDiff = Math.abs(leftShoulder.price - rightShoulder.price) / leftShoulder.price;
+  if (shoulderDiff > 0.05) return null;
+
+  // Neckline: mínimo entre os dois vales que separam os ombros da cabeça
+  const valleyBetween = lows.filter(l => l.index > leftShoulder.index && l.index < rightShoulder.index);
+  if (valleyBetween.length < 1) return null;
+
+  const neckline = Math.min(...valleyBetween.map(v => v.price));
+  const last = candles.at(-1);
+  const confirmed = last.close < neckline;
+
+  // Confiança maior se a tendência anterior era de alta (contexto correto para reversão)
+  let confidence = confirmed ? 8.5 : 5.5;
+  if (stage1.trend !== 'bullish') confidence -= 1.5;
+
+  return {
+    name: 'Head & Shoulders (OCO)',
+    type: 'reversal',
+    direction: 'SHORT',
+    confidence,
+    confirmed,
+    details: { neckline, headPrice: head.price, shoulderDiff: shoulderDiff.toFixed(3) }
+  };
+}
+
+// ----------------------
+// INVERSE HEAD & SHOULDERS (OCOI)
+// ----------------------
+function detectInverseHeadAndShoulders(candles, stage1) {
+  const lookback = 5;
+  const swings = findSwings(candles, lookback);
+  const lows = swings.filter(s => s.type === 'low').slice(-5);
+  const highs = swings.filter(s => s.type === 'high').slice(-4);
+
+  if (lows.length < 3 || highs.length < 2) return null;
+
+  // Precisa de 3 fundos: ombro esquerdo, cabeça (mais baixo), ombro direito
+  const leftShoulder = lows[lows.length - 3];
+  const head = lows[lows.length - 2];
+  const rightShoulder = lows[lows.length - 1];
+
+  // Cabeça deve ser o ponto mais baixo
+  if (head.price >= leftShoulder.price || head.price >= rightShoulder.price) return null;
+
+  // Ombros simétricos (dentro de 5%)
+  const shoulderDiff = Math.abs(leftShoulder.price - rightShoulder.price) / leftShoulder.price;
+  if (shoulderDiff > 0.05) return null;
+
+  // Neckline: máximo entre os dois topos que separam os ombros da cabeça
+  const peaksBetween = highs.filter(h => h.index > leftShoulder.index && h.index < rightShoulder.index);
+  if (peaksBetween.length < 1) return null;
+
+  const neckline = Math.max(...peaksBetween.map(p => p.price));
+  const last = candles.at(-1);
+  const confirmed = last.close > neckline;
+
+  let confidence = confirmed ? 8.5 : 5.5;
+  if (stage1.trend !== 'bearish') confidence -= 1.5;
+
+  return {
+    name: 'Inverse Head & Shoulders (OCOI)',
+    type: 'reversal',
+    direction: 'LONG',
+    confidence,
+    confirmed,
+    details: { neckline, headPrice: head.price, shoulderDiff: shoulderDiff.toFixed(3) }
+  };
+}
+
+// ----------------------
+// WEDGE (CUNHA)
+// ----------------------
+function detectWedge(candles, stage1, timeframe) {
+  const lookback = LOOKBACK_BY_TF[timeframe] ?? 5;
+  const swings = findSwings(candles, lookback);
+
+  const highs = swings.filter(s => s.type === 'high').slice(-5);
+  const lows = swings.filter(s => s.type === 'low').slice(-5);
+
+  if (highs.length < 3 || lows.length < 3) return null;
+
+  const highTrendPct = (highs.at(-1).price - highs[0].price) / highs[0].price;
+  const lowTrendPct = (lows.at(-1).price - lows[0].price) / lows[0].price;
+
+  let result = null;
+
+  // Rising Wedge (Cunha Ascendente): ambas as linhas sobem, mas convergem
+  // Bearish — os topos sobem MENOS que os fundos (convergência para cima)
+  if (highTrendPct > 0.005 && lowTrendPct > 0.005) {
+    // Confirma convergência: a distância entre high e low está diminuindo
+    const rangeFirst = highs[0].price - lows[0].price;
+    const rangeLast = highs.at(-1).price - lows.at(-1).price;
+    if (rangeLast < rangeFirst * 0.85) {
+      result = { name: 'Rising Wedge (Cunha Ascendente)', direction: 'SHORT' };
+    }
+  }
+
+  // Falling Wedge (Cunha Descendente): ambas as linhas caem, mas convergem
+  // Bullish — os fundos caem MENOS que os topos (convergência para baixo)
+  if (!result && highTrendPct < -0.005 && lowTrendPct < -0.005) {
+    const rangeFirst = highs[0].price - lows[0].price;
+    const rangeLast = highs.at(-1).price - lows.at(-1).price;
+    if (rangeLast < rangeFirst * 0.85) {
+      result = { name: 'Falling Wedge (Cunha Descendente)', direction: 'LONG' };
+    }
+  }
+
+  if (!result) return null;
+
+  // Breakout detection
+  const last = candles.at(-1);
+  const resistance = highs.at(-1).price;
+  const support = lows.at(-1).price;
+
+  let confirmed = false;
+  if (result.direction === 'LONG' && last.close > resistance) confirmed = true;
+  if (result.direction === 'SHORT' && last.close < support) confirmed = true;
+
+  return {
+    ...result,
+    type: 'reversal',
+    confidence: confirmed ? 8 : 5.5,
+    confirmed,
+    details: { highTrendPct, lowTrendPct }
+  };
 }
 
 // ----------------------

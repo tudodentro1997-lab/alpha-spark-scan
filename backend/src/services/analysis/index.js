@@ -1,6 +1,7 @@
 import * as indicators from './indicators.js';
 import * as smartMoney from './smartMoney.js';
 import { detectPatterns as detectChartPatterns } from './patternEngine.js';
+import { renderPatternChart, svgToDataUri } from './patternChartRenderer.js';
 import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
@@ -411,6 +412,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         'Falling Wedge (Cunha Descendente)': '/patterns/falling_wedge.png',
       };
 
+      // Gerar gráfico real com o padrão desenhado
+      const svgChart = renderPatternChart(execKlines, p, baseSymbol, execTF.toUpperCase());
+
       return {
         name:       p.name,
         type:       p.type,
@@ -419,6 +423,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         confirmed:  p.confirmed,
         details:    p.details || {},
         imageUrl:   patternImageMap[p.name] || null,
+        chartSvg:   svgToDataUri(svgChart),
         timeframe:  execTF.toUpperCase(),
       };
     }) || [],

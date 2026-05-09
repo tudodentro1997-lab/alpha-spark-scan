@@ -268,6 +268,17 @@ export interface CryptoAsset {
   };
   aiAnalysis?: string;
   cockpit?: CockpitData;
+  detectedPatterns?: Array<{
+    name: string;
+    type: string;
+    direction: string;
+    confidence: number;
+    confirmed: boolean;
+    details: any;
+    imageUrl: string | null;
+    chartSvg: string | null;
+    timeframe: string;
+  }>;
 }
 
 /**
@@ -322,7 +333,10 @@ export const DEFAULT_ASSET: CryptoAsset = {
     bearishConditions: "",
     continuationConditions: ""
   },
-  stepByStep: []
+  stepByStep: [],
+  scanClassification: 'IGNORAR',
+  finalConclusion: '',
+  detectedPatterns: [],
 };
 
 export const mockCryptoAssets: CryptoAsset[] = [];
@@ -441,6 +455,11 @@ export function normalizeCryptoAsset(data: any): CryptoAsset {
 
   if (data.management) {
     base.management = data.management;
+  }
+
+  // Preservar padrões gráficos detectados pelo backend (patternEngine)
+  if (data.detectedPatterns && Array.isArray(data.detectedPatterns)) {
+    base.detectedPatterns = data.detectedPatterns;
   }
 
   return base as CryptoAsset;

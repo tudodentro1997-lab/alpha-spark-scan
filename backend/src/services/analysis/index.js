@@ -68,6 +68,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   const isMulti = targetTimeframe === 'multi';
   const currentPrice = ticker.lastPrice || (klines1h?.[klines1h.length - 1]?.close) || 0;
+  const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
   // ── Closed klines (anti-repainting) ──────────────────────
   const closed5m  = safeSlice(klines5m);
@@ -280,7 +281,6 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   }
 
   // ── Result Mapping ────────────────────────────────────────
-  const baseSymbol  = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
   const finalSignal = aiResult.signal === 'LONG' ? 'Long' : aiResult.signal === 'SHORT' ? 'Short' : 'Aguardar';
   const isActiveSignal = finalSignal !== 'Aguardar';
 
@@ -414,6 +414,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
       // Gerar gráfico real com o padrão desenhado
       const svgChart = renderPatternChart(execKlines, p, baseSymbol, execTF.toUpperCase());
+
+      if (svgChart) {
+        logger.info(`🎨 [PATTERN] Gráfico SVG gerado para ${p.name} em ${symbol}`);
+      } else {
+        logger.warn(`⚠️ [PATTERN] Falha ao gerar SVG para ${p.name} em ${symbol}`);
+      }
 
       return {
         name:       p.name,

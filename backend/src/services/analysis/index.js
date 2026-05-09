@@ -393,14 +393,35 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     },
 
     // Detected Chart Patterns (Stage 5 — patternEngine.js)
-    detectedPatterns: stages.stage5?.patterns?.map(p => ({
-      name:       p.name,
-      type:       p.type,
-      direction:  p.direction,
-      confidence: p.confidence,
-      confirmed:  p.confirmed,
-      details:    p.details || {},
-    })) || [],
+    detectedPatterns: stages.stage5?.patterns?.map(p => {
+      // Mapeamento de nome → imagem de referência
+      const patternImageMap = {
+        'Ascending Triangle':                '/patterns/triangle.png',
+        'Descending Triangle':               '/patterns/triangle.png',
+        'Symmetrical Triangle':              '/patterns/triangle.png',
+        'Bull Flag':                         '/patterns/flags.png',
+        'Bear Flag':                         '/patterns/flags.png',
+        'Double Top':                        '/patterns/double.png',
+        'Double Bottom':                     '/patterns/double.png',
+        'Breakout Up':                       '/patterns/breakout.png',
+        'Breakout Down':                     '/patterns/breakout.png',
+        'Head & Shoulders (OCO)':            '/patterns/oco.png',
+        'Inverse Head & Shoulders (OCOI)':   '/patterns/ocoi.png',
+        'Rising Wedge (Cunha Ascendente)':   '/patterns/rising_wedge.png',
+        'Falling Wedge (Cunha Descendente)': '/patterns/falling_wedge.png',
+      };
+
+      return {
+        name:       p.name,
+        type:       p.type,
+        direction:  p.direction,
+        confidence: p.confidence,
+        confirmed:  p.confirmed,
+        details:    p.details || {},
+        imageUrl:   patternImageMap[p.name] || null,
+        timeframe:  execTF.toUpperCase(),
+      };
+    }) || [],
 
     marketScenario: {
       trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',

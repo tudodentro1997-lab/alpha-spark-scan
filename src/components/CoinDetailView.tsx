@@ -1798,22 +1798,72 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
 
       {/* Padrões Gráficos */}
       <CollapsibleSection title="Padrões Gráficos" icon={<Target size={18} className="text-accent" />} isOpen={expandedSections.has("patterns")} onToggle={() => toggle("patterns")}>
-        <div className="space-y-2">
-          {asset.patterns.map((p) => (
-            <div key={p.name} className="p-3 rounded-lg bg-secondary/30">
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-foreground text-sm">{p.name}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">{p.type === "reversal" ? "Reversão" : "Continuação"}</span>
+        <div className="space-y-4">
+          {(asset.detectedPatterns || asset.patterns || []).map((p: any) => (
+            <div key={p.name} className="rounded-xl bg-secondary/30 border border-white/5 overflow-hidden">
+              {/* Header do padrão */}
+              <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
+                <div className="flex items-center gap-3">
+                  <span className="font-black text-foreground text-sm">{p.name}</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-bold uppercase">
+                    {p.type === "reversal" ? "Reversão" : "Continuação"}
+                  </span>
+                  {p.timeframe && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/20 text-primary font-black">
+                      {p.timeframe}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">{p.confidence}%</span>
-                  <SignalBadge signal={p.direction} size="sm" />
+                  {p.confirmed !== undefined && (
+                    <span className={cn(
+                      "text-[9px] px-2 py-0.5 rounded-full font-black uppercase",
+                      p.confirmed ? "bg-success/20 text-success border border-success/30" : "bg-warning/20 text-warning border border-warning/30"
+                    )}>
+                      {p.confirmed ? "✓ Confirmado" : "⏳ Formando"}
+                    </span>
+                  )}
+                  <span className="text-xs text-muted-foreground font-bold">{p.confidence ? `${(p.confidence * 10).toFixed(0)}%` : ''}</span>
+                  <SignalBadge signal={p.direction === 'LONG' ? 'Long' : p.direction === 'SHORT' ? 'Short' : p.direction} size="sm" />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">{p.description}</p>
+              
+              {/* Gráfico real com padrão desenhado */}
+              {p.chartSvg && (
+                <div className="p-2 bg-black/40">
+                  <img 
+                    src={p.chartSvg} 
+                    alt={`Gráfico ${p.name}`}
+                    className="w-full h-auto rounded-lg"
+                    style={{ imageRendering: 'crisp-edges' }}
+                  />
+                </div>
+              )}
+
+              {/* Imagem de referência (fallback se não tiver chartSvg) */}
+              {!p.chartSvg && p.imageUrl && (
+                <div className="p-2 bg-black/40">
+                  <img 
+                    src={p.imageUrl} 
+                    alt={`Referência ${p.name}`}
+                    className="w-full h-auto rounded-lg opacity-70"
+                  />
+                </div>
+              )}
+
+              {/* Descrição */}
+              {p.description && (
+                <div className="px-4 py-2">
+                  <p className="text-xs text-muted-foreground">{p.description}</p>
+                </div>
+              )}
             </div>
           ))}
+          {(asset.detectedPatterns || asset.patterns || []).length === 0 && (
+            <div className="p-4 text-center">
+              <p className="text-xs text-muted-foreground italic">Nenhum padrão gráfico detectado no timeframe atual</p>
+            </div>
+          )}
         </div>
       </CollapsibleSection>
 

@@ -10,6 +10,8 @@ const PADDING = { top: 20, right: 60, bottom: 30, left: 10 };
 const CHART_W = WIDTH - PADDING.left - PADDING.right;
 const CHART_H = HEIGHT - PADDING.top - PADDING.bottom;
 
+const LOOKBACK_BY_TF = { '1m': 3, '5m': 4, '15m': 5, '1h': 5, '4h': 7, '1d': 10 };
+
 /**
  * Renderiza um SVG com candlesticks + anotações do padrão
  * @param {Array} klines - Array de candles { open, high, low, close, time }
@@ -68,25 +70,37 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
     svg += `<rect x="${cx - candleWidth/2}" y="${bodyTop}" width="${candleWidth}" height="${bodyH}" fill="${fillColor}" rx="0.5" opacity="0.9"/>`;
   }
 
-  // Desenhar anotações do padrão
-  const annotations = getPatternAnnotations(candles, pattern, n);
+  // Desenhar anotações do padrão (usa klines completos para achar os pontos certos)
+  const annotations = getPatternAnnotations(klines, pattern, timeframe);
   
+  // Offset para mapear índices de klines (ex: 150) para candles (ex: 60)
+  const offset = klines.length - n;
+  const mapX = (idx) => idx - offset;
+
   for (const ann of annotations) {
     if (ann.type === 'line') {
-      svg += `<line x1="${x(ann.x1)}" y1="${y(ann.y1)}" x2="${x(ann.x2)}" y2="${y(ann.y2)}" stroke="${ann.color || '#fbbf24'}" stroke-width="${ann.width || 1.5}" stroke-dasharray="${ann.dash || ''}" opacity="0.85"/>`;
+      const x1 = mapX(ann.x1);
+      const x2 = mapX(ann.x2);
+      svg += `<line x1="${x(x1)}" y1="${y(ann.y1)}" x2="${x(x2)}" y2="${y(ann.y2)}" stroke="${ann.color || '#fbbf24'}" stroke-width="${ann.width || 1.5}" stroke-dasharray="${ann.dash || ''}" opacity="0.85"/>`;
     }
     if (ann.type === 'hline') {
       svg += `<line x1="${PADDING.left}" y1="${y(ann.price)}" x2="${WIDTH - PADDING.right}" y2="${y(ann.price)}" stroke="${ann.color || '#fbbf24'}" stroke-width="1" stroke-dasharray="6,3" opacity="0.7"/>`;
       svg += `<text x="${PADDING.left + 4}" y="${y(ann.price) - 4}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold">${ann.label || ''}</text>`;
     }
     if (ann.type === 'circle') {
-      svg += `<circle cx="${x(ann.x)}" cy="${y(ann.y)}" r="${ann.r || 4}" fill="none" stroke="${ann.color || '#60a5fa'}" stroke-width="1.5" opacity="0.9"/>`;
+      const cx = mapX(ann.x);
+      if (cx >= 0) {
+        svg += `<circle cx="${x(cx)}" cy="${y(ann.y)}" r="${ann.r || 4}" fill="none" stroke="${ann.color || '#60a5fa'}" stroke-width="1.5" opacity="0.9"/>`;
+      }
     }
     if (ann.type === 'label') {
-      svg += `<text x="${x(ann.x)}" y="${y(ann.y) - 8}" fill="${ann.color || '#94a3b8'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="middle">${ann.text}</text>`;
+      const lx = mapX(ann.x);
+      if (lx >= 0) {
+        svg += `<text x="${x(lx)}" y="${y(ann.y) - 8}" fill="${ann.color || '#94a3b8'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="middle">${ann.text}</text>`;
+      }
     }
     if (ann.type === 'arrow') {
-      const ax = x(ann.x);
+      const ax = x(mapX(ann.x));
       const ay1 = y(ann.y1);
       const ay2 = y(ann.y2);
       const arrowColor = ann.color || (ann.y2 > ann.y1 ? '#22c55e' : '#ef4444');
@@ -116,11 +130,13 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
 /**
  * Gera anotações visuais baseadas no tipo de padrão
  */
-function getPatternAnnotations(candles, pattern, n) {
+function getPatternAnnotations(candles, pattern, timeframe) {
+  const n = candles.length;
   const annotations = [];
+  
   const findSwings = (type, count = 5) => {
     const swings = [];
-    const lookback = 5;
+    const lookback = LOOKBACK_BY_TF[timeframe.toLowerCase()] || 5;
     for (let i = lookback; i < candles.length - lookback; i++) {
       let isMatch = true;
       for (let j = 1; j <= lookback; j++) {
@@ -155,7 +171,7 @@ function getPatternAnnotations(candles, pattern, n) {
 
   // ── FLAGS ──
   else if (name.includes('Flag')) {
-    const split = Math.floor(n * 0.6);
+    const split = n - 20; // Foca nas últimas 20 candles para a bandeira
     const consHigh = Math.max(...candles.slice(split).map(c => c.high));
     const consLow = Math.min(...candles.slice(split).map(c => c.low));
     // Channel zone
@@ -165,7 +181,7 @@ function getPatternAnnotations(candles, pattern, n) {
     annotations.push({ type: 'line', x1: split, y1: consLow, x2: n-1, y2: consLow, color: '#8b5cf6', dash: '4,2' });
     annotations.push({ type: 'label', x: Math.floor((split + n) / 2), y: consHigh, text: 'Consolidação', color: '#8b5cf6' });
     // Impulse label
-    annotations.push({ type: 'label', x: Math.floor(split / 2), y: candles[0].high, text: 'Impulso', color: '#60a5fa' });
+    annotations.push({ type: 'label', x: Math.floor(split - 10), y: candles[Math.max(0, split - 10)].high, text: 'Impulso', color: '#60a5fa' });
   }
 
   // ── DOUBLE TOP / BOTTOM ──

@@ -1,5 +1,6 @@
 import * as indicators from './indicators.js';
 import * as smartMoney from './smartMoney.js';
+import { detectPatterns as detectChartPatterns } from './patternEngine.js';
 import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
 import { macroService } from './macroService.js';
@@ -122,8 +123,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   // ── Stage 4: Derivatives + Volume ─────────────────────────
   const stage4 = smartMoney.detectDerivativesAndVolume(execKlines, ticker, derivatives);
 
-  // ── Stage 5: Pattern Engine ───────────────────────────────
-  const stage5 = smartMoney.detectPatterns(execKlines, stage1_exec, execTF);
+  // ── Stage 5: Pattern Engine (REAL — patternEngine.js) ─────
+  const stage5 = { patterns: detectChartPatterns(execKlines, stage1_exec, execTF) };
 
   // ── Stage 6: Reversal Detector (now active) ───────────────
   const stage6 = detectReversal(closed5m, closed15m, execKlines, closed4h, {
@@ -299,11 +300,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
   const signalStage = blockedByGuard
     ? 'BLOCKED'
-    : hasDirectionalIntent && score100 >= 85
+    : hasDirectionalIntent && score100 >= 75
       ? 'ENTRY'
-      : score100 >= 75
+      : score100 >= 60
         ? 'SETUP'
-        : score100 >= 65
+        : score100 >= 45
           ? 'WATCHING'
           : 'NEUTRAL';
   const setupQuality = signalStage === 'ENTRY'
@@ -390,6 +391,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         aligned: stage1_4h.trend === stage1_exec.trend && stage1_1d.trend === stage1_exec.trend,
       }
     },
+
+    // Detected Chart Patterns (Stage 5 — patternEngine.js)
+    detectedPatterns: stages.stage5?.patterns?.map(p => ({
+      name:       p.name,
+      type:       p.type,
+      direction:  p.direction,
+      confidence: p.confidence,
+      confirmed:  p.confirmed,
+      details:    p.details || {},
+    })) || [],
 
     marketScenario: {
       trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',

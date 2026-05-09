@@ -1,4 +1,3 @@
-import { SMART_MONEY_CONFIG as CONFIG } from '../../config/smartMoneyConfig.js';
 import logger from '../../utils/logger.js';
 
 // --- HELPERS ---
@@ -143,14 +142,29 @@ export function detectStructure(klines, timeframe = '1h') {
     logger.debug(`[SMC] BOS Bearish detectado por fechamento abaixo de ${lastLow}`);
   }
 
-  // Sniper Logic: CHoCH only valid after Sweep
-  if (lastSweep) {
-    if (lastSweep.type === 'BULLISH_SWEEP' && currentPrice > klines[klines.length - 3].high) {
-      choch = true;
-      trend = 'bullish';
-    } else if (lastSweep.type === 'BEARISH_SWEEP' && currentPrice < klines[klines.length - 3].low) {
-      choch = true;
-      trend = 'bearish';
+  // CHoCH ROBUSTO: Exige inversão fractal real (não apenas último candle)
+  if (lastSweep && swings.highs.length >= 2 && swings.lows.length >= 2) {
+    const lastTwoHighs = swings.highs.slice(-2);
+    const lastTwoLows = swings.lows.slice(-2);
+
+    // Bullish CHoCH: estava fazendo LH, agora fez HL + preço acima do último LH
+    if (lastSweep.type === 'BULLISH_SWEEP') {
+      const wasDowntrend = lastTwoHighs[1].price < lastTwoHighs[0].price;
+      const madeHL = lastTwoLows[1].price > lastTwoLows[0].price;
+      if (wasDowntrend && madeHL && currentPrice > lastTwoHighs[1].price) {
+        choch = true;
+        trend = 'bullish';
+      }
+    }
+
+    // Bearish CHoCH: estava fazendo HL, agora fez LH + preço abaixo do último HL
+    if (lastSweep.type === 'BEARISH_SWEEP') {
+      const wasUptrend = lastTwoLows[1].price > lastTwoLows[0].price;
+      const madeLH = lastTwoHighs[1].price < lastTwoHighs[0].price;
+      if (wasUptrend && madeLH && currentPrice < lastTwoLows[1].price) {
+        choch = true;
+        trend = 'bearish';
+      }
     }
   }
 
@@ -186,9 +200,30 @@ export function detectSmartMoneyZones(klines) {
       orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2 });
     }
   }
-  
+
+  // INVALIDAÇÃO: OBs mitigados (preço já retestou e atravessou a zona)
+  const currentClosePrice = klines[klines.length - 1].close;
+  const validOBs = orderBlocks.filter(ob => {
+    if (ob.type === 'bullish') {
+      return currentClosePrice > ob.bottom; // Ainda acima da zona
+    } else {
+      return currentClosePrice < ob.top; // Ainda abaixo da zona
+    }
+  });
+
+  // INVALIDAÇÃO: FVGs preenchidos (preço já retornou e fechou o gap)
+  const validFVGs = fvgs.filter(fvg => {
+    if (fvg.type === 'bullish') {
+      // FVG bullish preenchido se preço voltou e fechou abaixo do bottom
+      return currentClosePrice > fvg.bottom;
+    } else {
+      // FVG bearish preenchido se preço voltou e fechou acima do top
+      return currentClosePrice < fvg.top;
+    }
+  });
+
   const vpoc = calculateVPOC(klines);
-  return { orderBlocks, fairValueGaps: fvgs, vpoc };
+  return { orderBlocks: validOBs, fairValueGaps: validFVGs, vpoc };
 }
 
 export function detectDerivativesAndVolume(klines, ticker, derivatives) {
@@ -225,12 +260,10 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   };
 }
 
-export function detectPatterns(klines, stage1) {
-  return { patterns: [], harmonic: null };
-}
+// detectPatterns stub removido — usar patternEngine.js via index.js
 
 export function calculateFinalScore(stages, klines, htfBias = null, macd = null, mtf = null) {
-  let score = 5.0;
+  let score = 2.0;  // Base neutra — requer confluência real para atingir threshold
   const { stage1 } = stages;
   const scoreBreakdown = [];
   const addScore = (points, reason) => {
@@ -252,16 +285,16 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
 
   // 1. ESTRUTURA (SMC) E REGIME
   if (stage1.choch) {
-    addScore(3.0, 'choch_after_liquidity');
+    addScore(3.5, 'choch_after_liquidity');
   } else if (stage1.bos) {
     if (isRanging) {
       // ⚠️ PUNIÇÃO SEVERA: BOS em mercado lateral é caça de liquidez (Fakeout)
       addScore(-1.0, 'bos_in_low_adx_range');
       logger.debug(`[REGIME] BOS Penalizado (-1.0): ADX baixo (${adx.toFixed(1)}). Possível falso rompimento.`);
     } else {
-      addScore(1.0, 'bos_continuation');
+      addScore(1.5, 'bos_continuation');
       if (isTrending) {
-        addScore(0.5, 'bos_with_strong_adx');
+        addScore(0.75, 'bos_with_strong_adx');
       }
     }
   }
@@ -275,10 +308,10 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   }
 
   if (trend === 'bullish' && stage1.positionInZone < 0.4) {
-    addScore(isTrending ? 2.0 : 1.5, 'bullish_discount_zone');
+    addScore(isTrending ? 2.5 : 2.0, 'bullish_discount_zone');
   }
   if (trend === 'bearish' && stage1.positionInZone > 0.6) {
-    addScore(isTrending ? 2.0 : 1.5, 'bearish_premium_zone');
+    addScore(isTrending ? 2.5 : 2.0, 'bearish_premium_zone');
   }
 
   // SMC location: OB/FVG improves precision, but does not blind the scanner.
@@ -314,20 +347,21 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
     addScore(0.35, 'directional_fvg_present');
   }
 
-  // Flow confirmation: soft weights, not hard gates.
-  if (stage4?.volumeSpike) {
-    addScore(0.45, 'volume_expansion');
-  }
-  if (stage4?.oiConfirmation === 'OI_EXPANDING') {
-    addScore(0.45, 'open_interest_expanding');
+  // Flow consolidado (Volume + OI como fator único — evita colinearidade)
+  const hasVolumeFlow = stage4?.volumeSpike;
+  const hasOIFlow = stage4?.oiConfirmation === 'OI_EXPANDING';
+  if (hasVolumeFlow && hasOIFlow) {
+    addScore(0.8, 'volume_and_oi_confluence');
+  } else if (hasVolumeFlow || hasOIFlow) {
+    addScore(0.4, 'partial_flow_confirmation');
   }
 
   const matchingFlow = trend === 'bearish' ? stages?.institutionalFlowShort : stages?.institutionalFlow;
   const opposingFlow = trend === 'bearish' ? stages?.institutionalFlow : stages?.institutionalFlowShort;
   if (matchingFlow?.score >= 7) {
-    addScore(0.8, 'strong_matching_institutional_flow');
+    addScore(1.2, 'strong_matching_institutional_flow');
   } else if (matchingFlow?.score >= 4) {
-    addScore(0.4, 'moderate_matching_institutional_flow');
+    addScore(0.6, 'moderate_matching_institutional_flow');
   }
   if (opposingFlow?.score >= 7) {
     addScore(-0.45, 'opposing_institutional_flow');
@@ -335,26 +369,20 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
 
   // 2. ALINHAMENTO HTF (4H/1D)
   if (htfBias) {
-    if (trend === htfBias.stage1_4h.trend) addScore(isTrending ? 1.5 : 1.0, 'aligned_4h_bias');
+    if (trend === htfBias.stage1_4h.trend) addScore(isTrending ? 2.0 : 1.5, 'aligned_4h_bias');
     else if (htfBias.stage1_4h.trend !== 'ranging') addScore(-1.0, 'against_4h_bias');
 
     if (trend === htfBias.stage1_1d?.trend) addScore(0.5, 'aligned_1d_bias');
     else if (htfBias.stage1_1d?.trend && htfBias.stage1_1d.trend !== 'ranging') addScore(-0.5, 'against_1d_bias');
   }
 
-  // 3. CONFLUÊNCIA DE INDICADORES (MACD)
-  if (macd && macd.histogram !== undefined) {
-    const macdBullish = macd.histogram > 0;
-    const macdBearish = macd.histogram < 0;
-    if (trend === 'bullish' && macdBullish) addScore(0.5, 'macd_confirms_bullish_structure');
-    if (trend === 'bearish' && macdBearish) addScore(0.5, 'macd_confirms_bearish_structure');
-  }
+  // MACD removido como fator independente (já contabilizado via institutional flow — anti-colinearidade)
 
   // 4. CONFLUÊNCIA MULTI-TIMEFRAME (MTF)
   if (mtf && mtf.score >= 60) {
-    addScore(1.0, 'strong_multi_timeframe_confluence');
+    addScore(1.5, 'strong_multi_timeframe_confluence');
   } else if (mtf && mtf.score >= 35) {
-    addScore(0.5, 'moderate_multi_timeframe_confluence');
+    addScore(0.75, 'moderate_multi_timeframe_confluence');
   }
 
   // 6. EXAUSTÃO / REVERSAL CONTEXT
@@ -364,9 +392,56 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   if (trend === 'bearish' && divergenceType === 'bullish') addScore(-1.0, 'bullish_divergence_against_short');
   if (exhaustion > 0.75) addScore(-0.5, 'high_exhaustion');
 
+  // 6.5. PATTERN ENGINE (Stage 5) — Padrões gráficos detectados
+  const detectedPatterns = stages?.stage5?.patterns || [];
+  if (detectedPatterns.length > 0) {
+    // Pegar o padrão de maior confiança
+    const bestPattern = detectedPatterns[0]; // já vem sorted por confidence desc
+    const patternAligned = 
+      (trend === 'bullish' && bestPattern.direction === 'LONG') ||
+      (trend === 'bearish' && bestPattern.direction === 'SHORT');
+    const patternContraTrend =
+      (trend === 'bullish' && bestPattern.direction === 'SHORT') ||
+      (trend === 'bearish' && bestPattern.direction === 'LONG');
+
+    if (bestPattern.confirmed && patternAligned) {
+      addScore(1.2, `confirmed_pattern_aligned: ${bestPattern.name}`);
+    } else if (bestPattern.confirmed && patternContraTrend) {
+      addScore(-0.8, `confirmed_pattern_contra_trend: ${bestPattern.name}`);
+    } else if (!bestPattern.confirmed && patternAligned) {
+      addScore(0.5, `forming_pattern_aligned: ${bestPattern.name}`);
+    }
+  }
+
+  // 7. PREMIUM/DISCOUNT FILTER (Fibo 50%) — migrado do backtest
+  const fibLookback = Math.min(50, klines.length);
+  const fibRecent = klines.slice(-fibLookback);
+  const fibHigh = Math.max(...fibRecent.map(c => c.high));
+  const fibLow = Math.min(...fibRecent.map(c => c.low));
+  const fibMid = (fibHigh + fibLow) / 2;
+
+  if (trend === 'bullish' && currentPrice > fibMid) {
+    addScore(-0.5, 'premium_zone_long_penalty');
+  } else if (trend === 'bullish' && currentPrice < fibMid) {
+    addScore(0.5, 'discount_zone_long_bonus');
+  }
+  if (trend === 'bearish' && currentPrice < fibMid) {
+    addScore(-0.5, 'discount_zone_short_penalty');
+  } else if (trend === 'bearish' && currentPrice > fibMid) {
+    addScore(0.5, 'premium_zone_short_bonus');
+  }
+
+  // 8. CANDLE COLOR CONFIRMATION — migrado do backtest
+  const lastCandleForConfirm = klines[klines.length - 1];
+  if (lastCandleForConfirm) {
+    const isBullishCandle = lastCandleForConfirm.close > lastCandleForConfirm.open;
+    if (trend === 'bullish' && !isBullishCandle) addScore(-0.3, 'no_bullish_candle_confirm');
+    if (trend === 'bearish' && isBullishCandle) addScore(-0.3, 'no_bearish_candle_confirm');
+  }
+
   return {
     rawScore: Math.max(0, Math.min(10, score)),
-    confidence: score >= 8 ? 'high' : score >= 6 ? 'medium' : 'low',
+    confidence: score >= 7 ? 'high' : score >= 5 ? 'medium' : 'low',
     breakdown: scoreBreakdown
   };
 }
@@ -385,7 +460,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   let signal = 'WAIT';
   let reason = scoreObj.confidence;
 
-  if (scoreObj.rawScore >= 6.0) {
+  if (scoreObj.rawScore >= 5.0) {
     if (stage1.trend !== 'ranging') {
       signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
     } else if (scoreObj.rawScore >= 8.5) {
@@ -409,12 +484,13 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       });
       
       const distToOB = Math.abs(currentPrice - closestOB.midpoint) / closestOB.midpoint;
-      const MAX_SLIPPAGE_PCT = 0.004; // 0.4% de fuga máxima
+      // Slippage dinâmico: 30% do ATR normalizado pelo preço (mín 0.2%, máx 1.0%)
+      const MAX_SLIPPAGE_PCT = Math.max(0.002, Math.min(0.01, (atr * 0.3) / currentPrice));
       
       if (distToOB > MAX_SLIPPAGE_PCT) {
          signal = 'WAIT';
          reason = 'LATE_ENTRY';
-         logger.info(`🚨 [SLIPPAGE GUARD] Sinal rejeitado. Preço escapou ${(distToOB * 100).toFixed(2)}% do Order Block (Máx 0.4%).`);
+         logger.info(`🚨 [SLIPPAGE GUARD] Sinal rejeitado. Preço escapou ${(distToOB * 100).toFixed(2)}% do OB (Máx ${(MAX_SLIPPAGE_PCT*100).toFixed(2)}%).`);
       }
     }
   }
@@ -495,27 +571,5 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   };
 }
 
-export async function analyze(klines, indicators = {}) {
-  const stage1 = detectStructure(klines);
-  const sweeps = detectLiquiditySweeps(klines);
-  const zones = detectSmartMoneyZones(klines);
-  const stages = { stage1, sweeps, zones };
-  const scoreObj = calculateFinalScore(stages, klines);
-
-  const liq = detectLiquidity(klines);
-  const aiResult = getAiSignal(klines, liq, liq, liq, scoreObj, stages, '1h', null);
-
-  return {
-    symbol: 'ASSET',
-    signal: aiResult.signal === 'LONG' ? 'Long' : aiResult.signal === 'SHORT' ? 'Short' : 'Aguardar',
-    confidenceScore: aiResult.confidenceScore,
-    smartMoney: { stage1, sweeps, zones },
-    indicators: { atr: calculateATR(klines, 14) },
-    tradeStrategy: { 
-        entry: aiResult.entry, 
-        stopLoss: aiResult.stopLoss,
-        takeProfit: aiResult.takeProfit1 
-    },
-    mtfConfluence: { trends: { tf4h: stage1.trend } }
-  };
-}
+// analyze() removido — versão simplificada sem safeSlice representava risco de repaint.
+// Usar analyzeAsset() no index.js que aplica safeSlice corretamente.

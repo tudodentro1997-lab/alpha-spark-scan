@@ -114,10 +114,12 @@ export function institutionalShortConfluence({
   if (cvdBearish) score += 2;
 
   // ─────────────────────────────
-  // 🚫 FILTROS ANTI FAKE
+  // 🚫 FILTRO SIMÉTRICO (alinhado com institutionalConfluence.js)
+  // Rejeita APENAS se não tiver absolutamente nenhum indicador positivo
   // ─────────────────────────────
-  if (!volumeExpanding) return null;
-  if (!breakdown) return null;
+  if (!volumeExpanding && !cvdBearish && !breakdown && !oiExpansion) {
+    return null; // Realmente sem nenhum fluxo institucional
+  }
 
   // ─────────────────────────────
   // 🚀 RESULTADO FINAL
@@ -131,9 +133,10 @@ export function institutionalShortConfluence({
   if (cvdBearish) confluences.push("CVD Bearish");
 
   const isStrongSignal = score >= 7;
+  const isModerateSignal = score >= 4;
 
   return {
-    signal: isStrongSignal ? 'STRONG_SHORT' : 'WEAK',
+    signal: isStrongSignal ? 'STRONG_SHORT' : isModerateSignal ? 'MODERATE_SHORT' : 'WEAK_SHORT',
     score,
     cvdBearish,
     longSqueeze,

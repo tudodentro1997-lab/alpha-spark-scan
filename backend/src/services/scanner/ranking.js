@@ -30,7 +30,7 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const hasVolume = (signal.volume24h || 0) >= 1000000;
     
     // O motor principal já consolida VWAP, Volume, SMC e MTF no confidenceScore.
-    // O filtro duplo de CVD estava bloqueando bons trades, então focaremos no Score e Volume.
+    // O antigo proxy de CVD era apenas Volume Momentum; a decisao fica no score calibrado e na liquidez.
     return hasScore && (isLong || isShort) && hasVolume;
   });
 }

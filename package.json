@@ -17,7 +17,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run && node --test backend/src/tests/smartMoney.test.js backend/src/tests/tradeLifecycle.test.js",
     "test:watch": "vitest",
     "cap:build": "npm run build && npx cap sync android",
     "cap:sync": "npx cap sync android",

@@ -1,102 +1,97 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { getAiSignal } from '../services/analysis/smartMoney.js';
+import {
+  calculateFinalScore,
+  detectDerivativesAndVolume,
+  getAiSignal
+} from '../services/analysis/smartMoney.js';
 
-// Mock klines data (30 candles)
-const mockKlines = Array.from({ length: 30 }).map((_, i) => ({
-  open: 100 + i,
-  high: 105 + i,
-  low: 95 + i,
-  close: 102 + i,
-}));
+const makeKlines = (length = 60, start = 100, step = 0.25) => (
+  Array.from({ length }).map((_, i) => {
+    const base = start + (i * step);
+    return {
+      open: base,
+      high: base + 1.2,
+      low: base - 1.2,
+      close: base + 0.4,
+      volume: 1000 + i * 10
+    };
+  })
+);
 
-// Helper to generate base stages object
-const createBaseStages = (trend) => ({
-  stage1: { trend },
-  stage2: {
-    nearestLiquidityAbove: 150,
-    nearestLiquidityBelow: 80,
+const liquidity = {
+  internal: {
+    highs: [120, 130, 145],
+    lows: [92, 88, 84]
   },
-  stage3: {
-    orderBlocks: [
-      { type: 'bullish', bottom: 90, top: 98, midpoint: 94 },
-      { type: 'bearish', bottom: 130, top: 140, midpoint: 135 },
-    ],
-    fairValueGaps: []
-  },
-  stage4: { oiConfirmation: trend === 'bullish' ? 'BULLISH_REAL' : 'BEARISH_REAL' }
+  liquidityZones: []
+};
+
+test('detectDerivativesAndVolume uses real OI change instead of treating snapshot as bullish', () => {
+  const klines = makeKlines();
+
+  const expanding = detectDerivativesAndVolume(klines, {}, {
+    openInterest: 1000000,
+    oiChangePct: 3.2,
+    fundingRate: 0.0001
+  });
+
+  const snapshotOnly = detectDerivativesAndVolume(klines, {}, {
+    openInterest: 1000000,
+    fundingRate: 0.0001
+  });
+
+  assert.strictEqual(expanding.oiConfirmation, 'OI_EXPANDING');
+  assert.strictEqual(snapshotOnly.oiConfirmation, 'OI_PRESENT');
 });
 
-test('getAiSignal: NO_TRADE with bearish trend should fallback to SHORT projection', (t) => {
-  const stages = createBaseStages('bearish');
-  // Score baixo para forçar NO_TRADE inicial, mas a tendência é bearish
-  const score = 2; 
-  
-  const result = getAiSignal(mockKlines, score, stages);
-  
-  assert.strictEqual(result.signal, 'NO_TRADE');
-  assert.strictEqual(result.tpSource, 'trend_fallback');
-  assert.ok(result.takeProfit1 > 0, 'Take Profit 1 must be calculated');
-  assert.ok(result.stopLoss > 0, 'Stop Loss must be calculated');
-  
-  // It's a SHORT fallback, so TP should be below entry and SL above entry
-  assert.ok(result.takeProfit1 < result.entry, 'TP should be below entry for SHORT fallback');
-  assert.ok(result.stopLoss > result.entry, 'SL should be above entry for SHORT fallback');
+test('calculateFinalScore returns capped family scores to reduce collinearity', () => {
+  const klines = makeKlines();
+  const stages = {
+    stage1: { trend: 'bullish', bos: true, choch: true, positionInZone: 0.2 },
+    stage3: {
+      orderBlocks: [{ type: 'bullish', bottom: 105, top: 116, midpoint: 110 }],
+      fairValueGaps: [{ type: 'bullish', bottom: 108, top: 112 }]
+    },
+    stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' },
+    stage5: { patterns: [{ name: 'Bull Flag', direction: 'LONG', confirmed: true }] },
+    stage6: { exhaustionScore: 0, divergenceType: 'none' },
+    institutionalFlow: { score: 8 },
+    institutionalFlowShort: { score: 1 },
+    adx: { value: 32 }
+  };
+
+  const score = calculateFinalScore(
+    stages,
+    klines,
+    {
+      stage1_4h: { trend: 'bullish' },
+      stage1_1d: { trend: 'bullish' }
+    },
+    null,
+    { score: 88 }
+  );
+
+  assert.ok(score.rawScore <= 10);
+  assert.ok(score.rawScore >= 7);
+  assert.ok(score.familyScores.structure <= 3);
+  assert.ok(score.familyScores.location <= 2);
+  assert.ok(score.familyScores.flow <= 2);
+  assert.ok(score.familyScores.htf <= 2);
 });
 
-test('getAiSignal: NO_TRADE with bullish trend should fallback to LONG projection', (t) => {
-  const stages = createBaseStages('bullish');
-  const score = 2; // Forçar NO_TRADE
-  
-  const result = getAiSignal(mockKlines, score, stages);
-  
-  assert.strictEqual(result.signal, 'NO_TRADE');
-  assert.strictEqual(result.tpSource, 'trend_fallback');
-  assert.ok(result.takeProfit1 > 0, 'Take Profit 1 must be calculated');
-  assert.ok(result.stopLoss > 0, 'Stop Loss must be calculated');
-  
-  // It's a LONG fallback, so TP should be above entry and SL below entry
-  assert.ok(result.takeProfit1 > result.entry, 'TP should be above entry for LONG fallback');
-  assert.ok(result.stopLoss < result.entry, 'SL should be below entry for LONG fallback');
-});
+test('getAiSignal emits directional setup only when score and structure allow it', () => {
+  const klines = makeKlines();
+  const stages = {
+    stage1: { trend: 'bullish' },
+    stage3: { orderBlocks: [], fairValueGaps: [] }
+  };
 
-test('getAiSignal: High score VALID signal should use structural TP/SL', (t) => {
-  const stages = createBaseStages('bullish');
-  // Ajustando preço para bater na OB bullish (>= 90) - Last price do mockKlines é 131
-  // Para que seja LONG validado:
-  // score >= minEntry(7), trend=bullish, oi=BULLISH_REAL, price >= ob.bottom (131 >= 90 é true)
-  const score = 9; 
-  
-  const result = getAiSignal(mockKlines, score, stages);
-  
-  // Vai descartar se o R:R for menor que 1.5. Precisamos mockar os níveis para garantir R:R alto se necessário.
-  // Mas como a OB tá no 90 e a liquidityAbove no 150, risk = 131-90=41, reward = 150-131=19. R/R < 1.5. 
-  // Vamos ver o retorno de tpSource para saber se ele fez o fallback pelo RR ou se manteve structural.
-  // Se ele cair no gatekeeper (RR < 1.5), signal vira NO_TRADE, mas tpSource continua structural? 
-  // Na implementação, tpSource é calculado antes do gatekeeper.
-  
-  assert.ok(result.takeProfit1 > 0);
-  assert.ok(result.stopLoss > 0);
-  
-  if (result.signal !== 'NO_TRADE') {
-    assert.strictEqual(result.tpSource, 'structural');
-  } else {
-    // Se caiu no Gatekeeper:
-    assert.ok(result.reason.includes('Gate de Qualidade'));
-    assert.strictEqual(result.tpSource, 'structural');
-  }
-});
+  const lowScore = getAiSignal(klines, liquidity, liquidity, liquidity, { rawScore: 4.9, confidence: 'low' }, stages);
+  const highScore = getAiSignal(klines, liquidity, liquidity, liquidity, { rawScore: 8.1, confidence: 'high' }, stages);
 
-test('getAiSignal: Ambiguous or undefined trend should fallback to LONG without crashing', (t) => {
-  const stages = createBaseStages('neutral');
-  const score = 4; 
-  
-  const result = getAiSignal(mockKlines, score, stages);
-  
-  assert.strictEqual(result.signal, 'NO_TRADE');
-  assert.strictEqual(result.tpSource, 'trend_fallback');
-  assert.ok(result.takeProfit1 > 0);
-  assert.ok(result.stopLoss > 0);
-  // Neutral falls back to LONG
-  assert.ok(result.takeProfit1 > result.entry, 'Neutral trend should fallback to LONG');
+  assert.strictEqual(lowScore.signal, 'WAIT');
+  assert.strictEqual(highScore.signal, 'LONG');
+  assert.ok(highScore.takeProfit1 > highScore.entry);
+  assert.ok(highScore.stopLoss < highScore.entry);
 });

@@ -7,7 +7,7 @@
  *   - Volume Expansion
  *   - Breakdown (perda de suporte)
  *   - RSI Caindo (momentum bearish)
- *   - CVD Bearish
+ *   - Volume Momentum proxy
  * ═══════════════════════════════════════════════════════
  */
 
@@ -85,21 +85,21 @@ export function institutionalShortConfluence({
   }
 
   // ─────────────────────────────
-  // 🔴 6. CVD BEARISH
+  // 6. Volume Momentum proxy
   // ─────────────────────────────
-  let cvd = 0;
-  let cvdPrev = 0;
+  let volumeMomentum = 0;
+  let volumeMomentumPrev = 0;
 
   for (let i = candles.length - 20; i < candles.length; i++) {
     if (i < 0) continue;
     const c = candles[i];
     const delta = c.close > c.open ? c.volume : -c.volume;
 
-    if (i === candles.length - 2) cvdPrev = cvd;
-    cvd += delta;
+    if (i === candles.length - 2) volumeMomentumPrev = volumeMomentum;
+    volumeMomentum += delta;
   }
 
-  const cvdBearish = cvd < cvdPrev;
+  const volumeMomentumBearish = volumeMomentum < volumeMomentumPrev;
 
   // ─────────────────────────────
   // 🎯 SCORE FINAL
@@ -111,13 +111,13 @@ export function institutionalShortConfluence({
   if (volumeExpanding) score += 1.5;
   if (breakdown) score += 2;
   if (rsiFalling) score += 1;
-  if (cvdBearish) score += 2;
+  if (volumeMomentumBearish && (volumeExpanding || breakdown || oiExpansion)) score += 0.5;
 
   // ─────────────────────────────
   // 🚫 FILTRO SIMÉTRICO (alinhado com institutionalConfluence.js)
   // Rejeita APENAS se não tiver absolutamente nenhum indicador positivo
   // ─────────────────────────────
-  if (!volumeExpanding && !cvdBearish && !breakdown && !oiExpansion) {
+  if (!volumeExpanding && !breakdown && !oiExpansion && !longSqueeze) {
     return null; // Realmente sem nenhum fluxo institucional
   }
 
@@ -130,7 +130,7 @@ export function institutionalShortConfluence({
   if (volumeExpanding) confluences.push("Expansão de Volume");
   if (breakdown) confluences.push("Perda de Suporte");
   if (rsiFalling) confluences.push("Queda no RSI");
-  if (cvdBearish) confluences.push("CVD Bearish");
+  if (volumeMomentumBearish) confluences.push("Volume Momentum Bearish");
 
   const isStrongSignal = score >= 7;
   const isModerateSignal = score >= 4;
@@ -138,7 +138,9 @@ export function institutionalShortConfluence({
   return {
     signal: isStrongSignal ? 'STRONG_SHORT' : isModerateSignal ? 'MODERATE_SHORT' : 'WEAK_SHORT',
     score,
-    cvdBearish,
+    cvdBearish: false,
+    volumeMomentumBearish,
+    volumeMomentum,
     longSqueeze,
     confluences,
     debug: {

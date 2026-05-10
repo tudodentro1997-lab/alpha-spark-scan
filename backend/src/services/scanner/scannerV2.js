@@ -125,14 +125,15 @@ export async function runRotatingScanner(options = {}) {
           const client = exchange.getClient(finalist.asset.source, marketType);
 
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
-          const [ticker, k5m, k15m, k4h, k1d, funding, openInterest] = await Promise.all([
+          const [ticker, k5m, k15m, k4h, k1d, derivatives] = await Promise.all([
             client.fetchTicker(symbolFormatted),
             exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType),
-            exchange.fetchFundingRate(symbolFormatted, finalist.asset.source, marketType).catch(() => null),
-            exchange.fetchOpenInterest(symbolFormatted, finalist.asset.source, marketType).catch(() => null)
+            exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
+              { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+            ))
           ]);
 
           const analysisData = {
@@ -146,11 +147,7 @@ export async function runRotatingScanner(options = {}) {
             klines1h: finalist.klines1h, 
             klines4h: k4h, 
             klines1d: k1d,
-            derivatives: {
-              fundingRate: funding?.fundingRate || 0,
-              openInterest: openInterest?.baseUnits || openInterest?.openInterestAmount || 0,
-              openInterestUsd: openInterest?.quoteUnits || openInterest?.openInterestValue || 0
-            }
+            derivatives
           };
 
           // Emitir log detalhado para o terminal premium
@@ -164,8 +161,8 @@ export async function runRotatingScanner(options = {}) {
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
           
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const shouldPublishSetup = analysis.confidenceScore >= 60 && analysis.rawSignal !== 'NO_TRADE';
-          const shouldQueueForBebel = analysis.confidenceScore >= 70 && isDirectionalSignal;
+          const shouldPublishSetup = analysis.confidenceScore >= 65 && analysis.rawSignal !== 'NO_TRADE';
+          const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
 
           if (shouldPublishSetup) {
             const quality = analysis.confidenceScore;

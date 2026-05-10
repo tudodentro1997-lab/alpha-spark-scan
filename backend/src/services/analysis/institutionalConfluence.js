@@ -7,7 +7,7 @@
  *   - Volume Expansion
  *   - Breakout (Neckline)
  *   - RSI Expansion
- *   - CVD Trend
+ *   - Volume Momentum proxy
  * ═══════════════════════════════════════════════════════
  */
 
@@ -85,21 +85,21 @@ export function institutionalConfluence({
   }
 
   // ─────────────────────────────
-  // 🟢 6. CVD (DELTA SIMPLIFICADO)
+  // 6. Volume Momentum proxy
   // ─────────────────────────────
-  let cvd = 0;
-  let cvdPrev = 0;
+  let volumeMomentum = 0;
+  let volumeMomentumPrev = 0;
 
   for (let i = candles.length - 20; i < candles.length; i++) {
     if (i < 0) continue;
     const c = candles[i];
     const delta = c.close > c.open ? c.volume : -c.volume;
 
-    if (i === candles.length - 2) cvdPrev = cvd;
-    cvd += delta;
+    if (i === candles.length - 2) volumeMomentumPrev = volumeMomentum;
+    volumeMomentum += delta;
   }
 
-  const cvdBullish = cvd > cvdPrev;
+  const volumeMomentumBullish = volumeMomentum > volumeMomentumPrev;
 
   // ──────────────────────────────
   // 🎯 SCORE FINAL
@@ -111,7 +111,7 @@ export function institutionalConfluence({
   if (volumeExpanding) score += 1.5;
   if (breakout) score += 2;
   if (rsiExpanding) score += 1;
-  if (cvdBullish) score += 2;
+  if (volumeMomentumBullish && (volumeExpanding || breakout || oiExpansion)) score += 0.5;
 
   // ✅ FIX: Remover filtros anti-fake excessivos que descartavam sinais válidos
   // Em vez de retornar null, classifica pela força do sinal
@@ -119,7 +119,7 @@ export function institutionalConfluence({
   const isModerateSignal = score >= 4;
 
   // Apenas descartar se não tiver absolutamente nenhum indicador positivo
-  if (!volumeExpanding && !cvdBullish && !breakout && !oiExpansion) {
+  if (!volumeExpanding && !breakout && !oiExpansion && !shortSqueeze) {
     return null; // Realmente sem nenhum fluxo institucional
   }
 
@@ -132,14 +132,16 @@ export function institutionalConfluence({
   if (volumeExpanding) confluences.push("Expansão de Volume");
   if (breakout) confluences.push("Rompimento Chave");
   if (rsiExpanding) confluences.push("Momentum RSI");
-  if (cvdBullish) confluences.push("CVD Bullish");
+  if (volumeMomentumBullish) confluences.push("Volume Momentum Bullish");
 
   return {
     signal: isStrongSignal ? 'STRONG_LONG' : isModerateSignal ? 'MODERATE_LONG' : 'WEAK_LONG',
     score,
-    cvdBullish,
+    cvdBullish: false,
+    volumeMomentumBullish,
+    volumeMomentum,
     shortSqueeze,
-    absorptionBullish: volumeSpike && cvdBullish, // ✅ novo: absorção de venda com volume spike
+    absorptionBullish: volumeSpike && volumeMomentumBullish,
     confluences,
     debug: {
       oiDelta,

@@ -202,6 +202,7 @@ export interface InstitutionalFlow {
   short: any;
   adx: any;
   cvd?: number;
+  volumeMomentum?: number;
   orderBook?: OrderBookAnalysis;
 }
 

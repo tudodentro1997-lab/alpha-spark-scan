@@ -262,9 +262,9 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
 
 // detectPatterns stub removido — usar patternEngine.js via index.js
 
-export function calculateFinalScore(stages, klines, htfBias = null, macd = null, mtf = null) {
+export function calculateFinalScore(stages = {}, klines = [], htfBias = null, macd = null, mtf = null) {
   let score = 2.0;  // Base neutra — requer confluência real para atingir threshold
-  const { stage1 } = stages;
+  const stage1 = stages?.stage1 || {};
   const scoreBreakdown = [];
   const addScore = (points, reason) => {
     if (!Number.isFinite(points) || points === 0) return;
@@ -304,7 +304,7 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
   if (squeezeData.isSqueeze) {
     // Squeeze é excelente tanto em tendência quanto em range
     addScore(1.5, 'volatility_squeeze');
-    logger.info(`[VCP] Compressão Squeeze detectada! +1.5 Score (Prestes a explodir)`);
+    logger.info('[VCP] Compressao Squeeze detectada. Bonus bruto limitado pela familia momentum.');
   }
 
   if (trend === 'bullish' && stage1.positionInZone < 0.4) {
@@ -439,10 +439,44 @@ export function calculateFinalScore(stages, klines, htfBias = null, macd = null,
     if (trend === 'bearish' && isBullishCandle) addScore(-0.3, 'no_bearish_candle_confirm');
   }
 
+  const classifyFamily = (reason) => {
+    if (/penalty|against|opposing|extended|missing|divergence|exhaustion|no_/.test(reason)) return 'penalty';
+    if (/choch|bos/.test(reason)) return 'structure';
+    if (/zone|order_block|fvg/.test(reason)) return 'location';
+    if (/volume|oi|institutional_flow/.test(reason)) return 'flow';
+    if (/4h|1d|multi_timeframe/.test(reason)) return 'htf';
+    if (/squeeze|pattern/.test(reason)) return 'momentum';
+    return 'penalty';
+  };
+  const caps = {
+    structure: { value: 0, min: -1.5, max: 3.0 },
+    location: { value: 0, min: -1.0, max: 2.0 },
+    flow: { value: 0, min: -1.0, max: 2.0 },
+    htf: { value: 0, min: -1.5, max: 2.0 },
+    momentum: { value: 0, min: -1.0, max: 1.0 },
+    penalty: { value: 0, min: -3.0, max: 0 }
+  };
+  for (const item of scoreBreakdown) {
+    const family = classifyFamily(item.reason);
+    item.family = family;
+    caps[family].value += item.points;
+  }
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const familyScores = Object.fromEntries(
+    Object.entries(caps).map(([family, cfg]) => [family, clamp(cfg.value, cfg.min, cfg.max)])
+  );
+  const calibratedScore = clamp(
+    2.0 + Object.values(familyScores).reduce((sum, value) => sum + value, 0),
+    0,
+    10
+  );
+
   return {
-    rawScore: Math.max(0, Math.min(10, score)),
-    confidence: score >= 7 ? 'high' : score >= 5 ? 'medium' : 'low',
-    breakdown: scoreBreakdown
+    rawScore: calibratedScore,
+    confidence: calibratedScore >= 8 ? 'high' : calibratedScore >= 6.5 ? 'medium' : 'low',
+    breakdown: scoreBreakdown,
+    familyScores,
+    uncappedScore: Math.max(0, Math.min(10, score))
   };
 }
 
@@ -454,7 +488,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const lastCandle = klines[klines.length - 1];
   const currentPrice = lastCandle ? lastCandle.close : 0;
   
-  const stage1 = stages.stage1;
+  const safeStages = stages || {};
+  const stage1 = safeStages.stage1 || { trend: 'ranging' };
   const atr = calculateATR(klines, 14);
   
   let signal = 'WAIT';
@@ -466,7 +501,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     } else if (scoreObj.rawScore >= 8.5) {
       // Elite Range Play: Se o mercado está lateral mas o score é altíssimo, 
       // usamos o viés macro (HTF) para decidir a direção ou o RSI
-      const rsi = stages.indicators?.rsi || 50;
+      const rsi = safeStages.indicators?.rsi || 50;
       signal = rsi > 50 ? 'SHORT' : 'LONG'; // Vende no topo (RSI alto), Compra no fundo (RSI baixo)
       logger.info(`🎯 [RANGE PLAY] Sinal Elite detectado em mercado lateral via RSI (${rsi})`);
     }
@@ -496,21 +531,36 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   }
 
   // --- DINAMIC LIQUIDITY TARGETS ---
-  const buffer = currentPrice * 0.005; // 0.5% buffer mínimo
+  // ✅ FIX: Buffer adaptativo baseado no ATR real da moeda (não 0.5% fixo)
+  const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
   
   const getClosestTarget = (zones, direction, minPrice) => {
-    if (!zones || !zones.highs) return null;
+    // ✅ FIX: detectLiquidity() retorna { internal: { highs, lows }, ... }
+    const highs = zones?.internal?.highs || zones?.highs || [];
+    const lows  = zones?.internal?.lows  || zones?.lows  || [];
+    if (highs.length === 0 && lows.length === 0) return null;
+    
     const candidates = direction === 'LONG' 
-      ? zones.highs.filter(p => p > minPrice + buffer)
-      : zones.lows.filter(p => p < minPrice - buffer);
+      ? highs.filter(p => p > minPrice + buffer)
+      : lows.filter(p => p < minPrice - buffer);
     
     if (candidates.length === 0) return null;
     return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
   };
 
-  // 1. STOP LOSS ESTRUTURAL
-  const lastSwingLow = Math.min(...klines.slice(-20).map(k => k.low));
-  const lastSwingHigh = Math.max(...klines.slice(-20).map(k => k.high));
+  // 1. STOP LOSS ESTRUTURAL (via Swing Points reais)
+  // ✅ FIX: Usar findSwings() para achar pivôs reais em vez do min/max genérico
+  const slSwings = findSwings(klines, 5);
+  const recentSwingLows  = slSwings.lows.filter(s => s.index >= klines.length - 30).map(s => s.price);
+  const recentSwingHighs = slSwings.highs.filter(s => s.index >= klines.length - 30).map(s => s.price);
+  
+  // Fallback: se não há swing points recentes, usar min/max das últimas 20 velas
+  const lastSwingLow  = recentSwingLows.length > 0 
+    ? Math.min(...recentSwingLows) 
+    : Math.min(...klines.slice(-20).map(k => k.low));
+  const lastSwingHigh = recentSwingHighs.length > 0 
+    ? Math.max(...recentSwingHighs) 
+    : Math.max(...klines.slice(-20).map(k => k.high));
   
   const riskDistATR = atr * 2.0; 
   let stopLoss = signal === 'LONG' 
@@ -538,9 +588,10 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     tpSource = 'Mathematical RR 3:1';
   }
 
-  // Sniper Rule: Se o TP for apenas matemático (sem liquidez clara no caminho), 
-  // abortamos o trade a menos que o sinal seja de altíssima confiança (Elite).
-  if (tpSource === 'Mathematical RR 3:1' && scoreObj.rawScore < 8.5 && signal !== 'WAIT') {
+  // ✅ FIX: Sniper Rule relaxada — só bloqueia se NENHUM TP tem liquidez estrutural.
+  // Antes: bloqueava qualquer trade sem TP1 estrutural (mesmo com TP2/TP3 reais).
+  const hasAnyStructuralTP = tp1 !== minTarget || tp2 || tp3;
+  if (tpSource === 'Mathematical RR 3:1' && !hasAnyStructuralTP && scoreObj.rawScore < 8.5 && signal !== 'WAIT') {
     signal = 'WAIT';
     reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
   }

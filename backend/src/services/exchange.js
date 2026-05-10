@@ -216,6 +216,74 @@ class ExchangeService {
     }
   }
 
+  async fetchOpenInterestHistory(symbol, exchangeName = "binance", marketType = 'futures', timeframe = '1h', limit = 6) {
+    try {
+      const client = this.getClient(exchangeName, marketType);
+      if (client.has['fetchOpenInterestHistory']) {
+        return await client.fetchOpenInterestHistory(symbol, timeframe, undefined, limit);
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  extractOpenInterestValue(point) {
+    if (!point) return 0;
+    const value = point.openInterestValue ??
+      point.quoteVolume ??
+      point.sumOpenInterestValue ??
+      point.openInterestAmount ??
+      point.quoteUnits ??
+      point.baseVolume ??
+      point.sumOpenInterest ??
+      point.openInterest ??
+      point.baseUnits ??
+      point.info?.sumOpenInterestValue ??
+      point.info?.sumOpenInterest ??
+      point.info?.openInterest;
+
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : 0;
+  }
+
+  buildDerivativesPayload(funding, openInterest, openInterestHistory = []) {
+    const oiHistory = (Array.isArray(openInterestHistory) ? openInterestHistory : [])
+      .map(point => this.extractOpenInterestValue(point))
+      .filter(value => Number.isFinite(value) && value > 0);
+
+    const currentFromSnapshot = this.extractOpenInterestValue(openInterest);
+    const currentFromHistory = oiHistory[oiHistory.length - 1] || 0;
+    const currentOI = currentFromHistory || currentFromSnapshot || 0;
+    const prevOI = oiHistory.length >= 5 ? oiHistory[oiHistory.length - 5] : oiHistory[0] || 0;
+    const oiChangePct = prevOI > 0 && currentOI > 0
+      ? ((currentOI - prevOI) / prevOI) * 100
+      : 0;
+
+    return {
+      fundingRate: funding?.fundingRate || 0,
+      openInterest: openInterest?.baseUnits || openInterest?.openInterestAmount || currentOI,
+      openInterestUsd: openInterest?.quoteUnits || openInterest?.openInterestValue || currentOI,
+      oiHistory,
+      oiChangePct,
+      openInterestChangePct: oiChangePct
+    };
+  }
+
+  async fetchDerivatives(symbol, exchangeName = "binance", marketType = 'futures') {
+    if (marketType !== 'futures' && marketType !== 'future') {
+      return this.buildDerivativesPayload(null, null, []);
+    }
+
+    const [funding, openInterest, openInterestHistory] = await Promise.all([
+      this.fetchFundingRate(symbol, exchangeName, marketType).catch(() => null),
+      this.fetchOpenInterest(symbol, exchangeName, marketType).catch(() => null),
+      this.fetchOpenInterestHistory(symbol, exchangeName, marketType, '1h', 6).catch(() => [])
+    ]);
+
+    return this.buildDerivativesPayload(funding, openInterest, openInterestHistory);
+  }
+
   async fetchTopMovers(exchangeName = "binance", limit = 5) {
     try {
       const client = this.getClient(exchangeName);

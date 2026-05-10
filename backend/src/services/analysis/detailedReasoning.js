@@ -49,8 +49,8 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
     moveText += `análise de fluxo e liquidez. Apesar da ausência de rompimentos recentes, o preço está em uma zona de ${isBullish ? 'demanda' : 'oferta'} de alta convicção. `;
   }
 
-  if (instFlow?.cvdBullish || instFlow?.cvdBearish) {
-    moveText += `A agressão no CVD (Cumulative Volume Delta) confirma que há participação institucional ativa na direção do sinal. `;
+  if (instFlow?.volumeMomentumBullish || instFlow?.volumeMomentumBearish) {
+    moveText += `O Volume Momentum confirma pressão direcional, mas não deve ser tratado como CVD real sem dados de trades agressivos. `;
   }
 
   if (scoreData.score >= 8) {
@@ -157,7 +157,7 @@ export function generateCockpitData({ symbol, price, klines, smc, indicators, in
 
   // 3. LEITURA DOS INDICADORES E FLUXO
   const rsi = indicators.rsi;
-  const cvdStatus = instFlow?.cvdBullish ? 'Agressão Compradora' : instFlow?.cvdBearish ? 'Agressão Vendedora' : 'Neutro/Absorção';
+  const volumeMomentumStatus = instFlow?.volumeMomentumBullish ? 'Pressão Compradora' : instFlow?.volumeMomentumBearish ? 'Pressão Vendedora' : 'Neutro/Absorção';
   
   const indicatorReading = {
     rsi: {
@@ -169,7 +169,7 @@ export function generateCockpitData({ symbol, price, klines, smc, indicators, in
       momentum: Math.abs(indicators.macdHistogram) > Math.abs(indicators.macdHistogramPrev) ? 'Acelerando' : 'Desacelerando'
     },
     volume: {
-      status: cvdStatus,
+      status: volumeMomentumStatus,
       continuity: lastCandle.volume > (klines.slice(-20).reduce((a, b) => a + b.volume, 0) / 20) ? 'Forte' : 'Fraco'
     }
   };
@@ -216,7 +216,7 @@ export function generateCockpitData({ symbol, price, klines, smc, indicators, in
   const scoreBreakdown = [
     { label: 'Tendência Alinhada', value: smc.trend === htfBias.stage1_4h.trend ? '+2.0' : '-1.0' },
     { label: 'Estrutura SMC', value: smc.choch ? '+1.5' : smc.bos ? '+1.0' : '0.0' },
-    { label: 'Fluxo Institucional', value: (instFlow?.cvdBullish || instFlow?.cvdBearish) ? '+1.0' : '-1.0' },
+    { label: 'Fluxo Institucional', value: (instFlow?.volumeMomentumBullish || instFlow?.volumeMomentumBearish) ? '+0.5' : '0.0' },
     { label: 'Esticamento (ATR)', value: stretchFactor > 2.0 ? '-0.7' : '+0.5' }
   ];
 

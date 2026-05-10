@@ -114,17 +114,9 @@ export async function runStreamingScan(options = {}) {
             exchange.fetchOHLCV(symbolFormatted, '1d', 150, assetObj.source, marketType)
           ]);
 
-          let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0 };
+          let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
           try {
-            const [funding, openInterest] = await Promise.all([
-              exchange.fetchFundingRate(symbolFormatted, assetObj.source, marketType),
-              exchange.fetchOpenInterest(symbolFormatted, assetObj.source, marketType)
-            ]);
-            if (funding || openInterest) {
-              derivatives.fundingRate = funding?.fundingRate || 0;
-              derivatives.openInterest = openInterest?.baseUnits || openInterest?.openInterestAmount || 0;
-              derivatives.openInterestUsd = openInterest?.quoteUnits || openInterest?.openInterestValue || 0;
-            }
+            derivatives = await exchange.fetchDerivatives(symbolFormatted, assetObj.source, marketType);
           } catch (derErr) {
             // Se falhar derivativos, continua com 0 para não travar a varredura
           }
@@ -147,7 +139,7 @@ export async function runStreamingScan(options = {}) {
           totalScoreSum += analysis.confidenceScore / 10;
 
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const shouldPublishSetup = analysis.confidenceScore >= 75 && analysis.rawSignal !== 'NO_TRADE';
+          const shouldPublishSetup = analysis.confidenceScore >= 65 && analysis.rawSignal !== 'NO_TRADE';
           const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
 
           if (shouldPublishSetup) {

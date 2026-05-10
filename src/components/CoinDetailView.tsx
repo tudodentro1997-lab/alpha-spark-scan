@@ -37,8 +37,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   
   // 🔍 NOVO: PAINEL DE AUDITORIA INSTITUCIONAL (v2.1)
   const instFlow = asset.institutionalFlow || {
-    long: { confluences: [], cvdBullish: false, shortSqueeze: false },
-    short: { confluences: [], cvdBearish: false, longSqueeze: false },
+    long: { confluences: [], cvdBullish: false, volumeMomentumBullish: false, shortSqueeze: false },
+    short: { confluences: [], cvdBearish: false, volumeMomentumBearish: false, longSqueeze: false },
     adx: { value: 0, prevValue: 0 }
   };
 
@@ -265,7 +265,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                       <AccordionContent className="pb-4">
                         <div className="space-y-2 pt-2">
                           <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                            <span className="text-[10px] font-bold text-white/40 uppercase">Volume/CVD</span>
+                            <span className="text-[10px] font-bold text-white/40 uppercase">Volume Momentum</span>
                             <span className="text-[10px] font-black text-white uppercase">{asset.cockpit.indicators.volume.status}</span>
                           </div>
                           <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
@@ -1075,7 +1075,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/5">
                     <div className="flex items-center gap-2">
                       <Activity size={14} className="text-primary" />
-                      <span className="text-xs text-white/60">CVD / Volume Momentum</span>
+                      <span className="text-xs text-white/60">Volume Momentum</span>
                     </div>
                     <span className="text-xs font-black text-white uppercase">{asset.cockpit.indicators.volume.status}</span>
                   </div>
@@ -1258,16 +1258,16 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </div>
               </div>
 
-              {/* CVD Bias */}
+              {/* Volume Momentum Bias */}
               <div className="space-y-2">
-                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Agressão (CVD)</p>
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Pressão de volume</p>
                 <div className="flex items-center gap-3">
                    <div className={cn(
                      "w-3 h-3 rounded-full",
-                     (instFlow.long?.cvdBullish || instFlow.short?.cvdBearish) ? "bg-primary animate-pulse shadow-[0_0_12px_rgba(31,111,235,0.6)]" : "bg-white/10"
+                     (instFlow.long?.volumeMomentumBullish || instFlow.short?.volumeMomentumBearish) ? "bg-primary animate-pulse shadow-[0_0_12px_rgba(31,111,235,0.6)]" : "bg-white/10"
                    )} />
                    <span className="text-sm font-black text-white uppercase">
-                     {instFlow.long?.cvdBullish ? "CVD Bullish" : instFlow.short?.cvdBearish ? "CVD Bearish" : "CVD Neutro"}
+                     {instFlow.long?.volumeMomentumBullish ? "Volume Bullish" : instFlow.short?.volumeMomentumBearish ? "Volume Bearish" : "Volume Neutro"}
                    </span>
                 </div>
               </div>

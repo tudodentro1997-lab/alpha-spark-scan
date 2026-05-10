@@ -269,10 +269,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     aiResult.stopLoss = 0;
   }
 
-  // ── CVD ANALYSIS (FASE 4) ────────────────────────────────
-  let cvd = 0;
+  // Volume Momentum proxy. CVD real exige trades/aggressor side.
+  let volumeMomentum = 0;
   if (data.klines5m && data.klines5m.length > 0) {
-    cvd = indicators.calcCVDFromKlines(data.klines5m);
+    volumeMomentum = indicators.calcVolumeMomentum(data.klines5m);
   }
 
   // ── Guard: log if SL/TP missing (Only for real trades) ───
@@ -301,11 +301,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
   const signalStage = blockedByGuard
     ? 'BLOCKED'
-    : hasDirectionalIntent && score100 >= 75
+    : hasDirectionalIntent && score100 >= 80
       ? 'ENTRY'
-      : score100 >= 60
+      : score100 >= 70
         ? 'SETUP'
-        : score100 >= 45
+        : score100 >= 60
           ? 'WATCHING'
           : 'NEUTRAL';
   const setupQuality = signalStage === 'ENTRY'
@@ -330,7 +330,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       long: stageInst,
       short: stageInstShort,
       adx: adxData,
-      cvd: cvd,
+      cvd: null,
+      volumeMomentum,
       orderBook: obAnalysis
     },
 
@@ -340,6 +341,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     signalStage,
     setupQuality,
     scoreBreakdown: smcScoreObj?.breakdown || [],
+    scoreFamilies: smcScoreObj?.familyScores || {},
 
 
     // Core Signals
@@ -520,7 +522,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreData:    { score: rawScore },
       tradeContext: aiResult.tradeContext,
       smc: stage1_exec,
-      instFlow: stageInst
+      instFlow: aiResult.signal === 'SHORT' ? stageInstShort : stageInst
     }),
     
     volumeProfile: indicators.calculateVolumeProfile(execKlines),
@@ -548,7 +550,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         macdHistogram: macdData?.histogram,
         macdHistogramPrev: macdArrays?.histogram?.[macdArrays.histogram.length - 2] || 0
       },
-      instFlow: stageInst,
+      instFlow: aiResult.signal === 'SHORT' ? stageInstShort : stageInst,
       scoreObj: smcScoreObj,
       htfBias: htfBias,
       aiResult: aiResult,

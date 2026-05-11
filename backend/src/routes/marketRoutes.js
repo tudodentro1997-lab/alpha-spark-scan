@@ -8,6 +8,7 @@ router.get('/health', marketController.getHealth);
 router.get('/analyze', apiLimiter, marketController.getAnalyze);
 router.get('/overview', apiLimiter, marketController.getOverview);
 router.get('/score', apiLimiter, marketController.getScore);
+router.get('/signal-metrics', apiLimiter, marketController.getSignalMetricsController);
 router.get('/scan-icos', apiLimiter, marketController.getScanICOs);
 router.get('/price/:symbol', apiLimiter, marketController.getPrice);
 router.get('/candles/:symbol', apiLimiter, marketController.getCandles);

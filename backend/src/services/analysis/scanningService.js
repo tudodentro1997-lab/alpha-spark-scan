@@ -4,6 +4,8 @@ import * as analysisService from './index.js';
 import { Settings } from '../../models/Settings.js';
 import logger from '../../utils/logger.js';
 import { getEliteSignals } from '../scanner/ranking.js';
+import { canPublishSignal, markSignalPublished } from '../scanner/signalCooldown.js';
+import { recordSignal } from '../signalJournal.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let isStopRequested = false;
@@ -120,6 +122,11 @@ export async function runStreamingScan(options = {}) {
           } catch (derErr) {
             // Se falhar derivativos, continua com 0 para não travar a varredura
           }
+          try {
+            derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, assetObj.source, marketType);
+          } catch (flowErr) {
+            derivatives.orderFlow = { available: false, reason: flowErr.message };
+          }
 
           const analysisData = {
             ticker: { 
@@ -139,11 +146,18 @@ export async function runStreamingScan(options = {}) {
           totalScoreSum += analysis.confidenceScore / 10;
 
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const shouldPublishSetup = analysis.confidenceScore >= 65 && analysis.rawSignal !== 'NO_TRADE';
-          const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
+          const shouldPublishSetup = ['SETUP', 'ENTRY', 'EXECUTABLE'].includes(analysis.signalStage) && analysis.rawSignal !== 'NO_TRADE';
+          const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
 
           if (shouldPublishSetup) {
-            logger.info(`🎯 [SCAN] ${shouldQueueForBebel ? 'Oportunidade' : 'Watching'}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
+            const cooldown = canPublishSignal(analysis);
+            if (!cooldown.allowed) {
+              logger.info(`[SCAN] Sinal repetido suprimido: ${cooldown.reason}`);
+              return;
+            }
+            markSignalPublished(analysis);
+            recordSignal(analysis, { source: 'streaming_scanner' });
+            logger.info(`🎯 [SCAN] ${shouldQueueForBebel ? 'EXECUTABLE' : analysis.signalStage}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
             // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
             analysis.fundamentals = null;
             if (shouldQueueForBebel) signalsFoundCount++;

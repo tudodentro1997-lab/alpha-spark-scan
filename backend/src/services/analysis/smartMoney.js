@@ -292,8 +292,26 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   const atr = calculateATR(klines, 14) || (currentPrice * 0.01);
   const stage3 = stages?.stage3 || stages?.zones || {};
   const stage4 = stages?.stage4 || {};
+  const recentRange = klines.slice(-10);
+  const avgRangePct = currentPrice > 0 && recentRange.length > 0
+    ? (recentRange.reduce((sum, k) => sum + (k.high - k.low), 0) / recentRange.length) / currentPrice
+    : 0;
+  const vol20 = klines.slice(-20).map(k => Number(k.volume || 0));
+  const avgVol20 = vol20.length ? vol20.reduce((a, b) => a + b, 0) / vol20.length : 0;
+  const avgVol5 = vol20.slice(-5).length ? vol20.slice(-5).reduce((a, b) => a + b, 0) / vol20.slice(-5).length : 0;
+  const hardChopRegime = trend === 'ranging'
+    && adx > 0
+    && adx < 18
+    && avgRangePct > 0
+    && avgRangePct < 0.006
+    && (!avgVol20 || avgVol5 <= avgVol20 * 0.9)
+    && !stage4?.volumeSpike;
 
   // 1. ESTRUTURA (SMC) E REGIME
+  if (hardChopRegime) {
+    addScore(-2.5, 'hard_chop_regime_no_trade');
+  }
+
   if (stage1.choch) {
     addScore(3.5, 'choch_after_liquidity');
   } else if (stage1.bos) {
@@ -488,6 +506,14 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     confidence: calibratedScore >= 8 ? 'high' : calibratedScore >= 6.5 ? 'medium' : 'low',
     breakdown: scoreBreakdown,
     familyScores,
+    hardBlockers: hardChopRegime ? ['HARD_CHOP_REGIME'] : [],
+    regime: {
+      adx,
+      avgRangePct,
+      avgVol5,
+      avgVol20,
+      hardChop: hardChopRegime
+    },
     uncappedScore: Math.max(0, Math.min(10, score))
   };
 }
@@ -507,6 +533,24 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   let reason = scoreObj.confidence;
 
   const backtestMode = options.backtestMode || false;
+
+  if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) {
+    return {
+      signal: 'WAIT',
+      entry: 0,
+      stopLoss: 0,
+      takeProfit1: 0,
+      takeProfit2: 0,
+      takeProfit3: 0,
+      confidenceScore: scoreObj.rawScore * 10,
+      riskRewardRatio: 0,
+      reason: 'HARD_CHOP_REGIME',
+      tpSource: null,
+      hasStructuralTP: false,
+      executionBlocked: true,
+      executionBlocker: 'HARD_CHOP_REGIME'
+    };
+  }
 
   if (scoreObj.rawScore >= 5.0) {
     if (stage1.trend !== 'ranging') {
@@ -563,7 +607,10 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       confidenceScore: scoreObj.rawScore * 10,
       riskRewardRatio: 0,
       reason,
-      tpSource: null
+      tpSource: null,
+      hasStructuralTP: false,
+      executionBlocked: true,
+      executionBlocker: reason
     };
   }
 
@@ -612,6 +659,9 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   let tp1 = getClosestTarget(liq1h, signal, currentPrice);
   let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice);
   let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice);
+  const structuralTP1 = tp1;
+  const structuralTP2 = tp2;
+  const structuralTP3 = tp3;
 
   // 3. VALIDAÇÃO DE RR 3:1 (Mínimo Institucional)
   const riskAmount = Math.abs(currentPrice - stopLoss);
@@ -625,11 +675,10 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // ✅ FIX: Sniper Rule relaxada — só bloqueia se NENHUM TP tem liquidez estrutural.
   // Antes: bloqueava qualquer trade sem TP1 estrutural (mesmo com TP2/TP3 reais).
-  const hasAnyStructuralTP = tp1 !== minTarget || tp2 || tp3;
-  if (tpSource === 'Mathematical RR 3:1' && !hasAnyStructuralTP && scoreObj.rawScore < 8.5 && signal !== 'WAIT') {
-    signal = 'WAIT';
-    reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
-  }
+  const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
+  const executionBlocked = tpSource === 'Mathematical RR 3:1' && !hasAnyStructuralTP;
+  const executionBlocker = executionBlocked ? 'NO_STRUCTURAL_LIQUIDITY_TARGET' : null;
+  if (executionBlocked) reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
 
   if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
   if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
@@ -653,7 +702,10 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     confidenceScore: scoreObj.rawScore * 10,
     riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
     reason: reason,
-    tpSource: tp1 === minTarget ? 'Mathematical RR 3:1' : 'Structural Liquidity'
+    tpSource: tp1 === minTarget ? 'Mathematical RR 3:1' : 'Structural Liquidity',
+    hasStructuralTP: hasAnyStructuralTP,
+    executionBlocked,
+    executionBlocker
   };
 }
 

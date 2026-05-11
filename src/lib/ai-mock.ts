@@ -69,12 +69,13 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
     const stats = asset.backtestStats;
     let response = `${greeting} Cara, em trading nada é 100%, mas os números estão do nosso lado.\n\n`;
     
-    if (stats) {
-      response += `Nos últimos **${stats.period}**, essa mesma estratégia teve uma taxa de acerto de **${stats.winRate}%** em sinais similares.\n`;
-      response += `Para sinais de alta confiança (Alpha Elite), essa taxa sobe para **${stats.alphaEliteWinRate}%**. `;
-      response += `Ou seja, estatisticamente, é uma operação com EV (Valor Esperado) bem positivo.`;
+    if (stats?.available) {
+      response += `No backtest salvo (**${stats.period}**), essa estratégia teve win rate de **${stats.winRate ?? 'N/D'}%** e Profit Factor de **${stats.profitFactor ?? 'N/D'}**.\n`;
+      response += stats.trusted
+        ? `A amostra passou no critério mínimo, mas ainda precisa ser monitorada em produção.`
+        : `A amostra ainda não é grande o suficiente para tratar isso como edge comprovado.`;
     } else {
-      response += `A confiança do algoritmo está em **${asset.confidenceScore}%**. É um setup sólido, mas como sempre, o stop é o seu melhor amigo.`;
+      response += `${stats?.message || 'Ainda não existe amostra real suficiente para validar esse setup.'} A confiança do algoritmo está em **${asset.confidenceScore}%**, mas isso é ranking, não probabilidade de ganho.`;
     }
 
     return response;

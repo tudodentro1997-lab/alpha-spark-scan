@@ -6,6 +6,7 @@ import { telegramService } from './telegramService.js';
 import { sessionFilter } from './analysis/sessionFilter.js';
 import { Settings } from '../models/Settings.js';
 import { calculateATR } from './analysis/smartMoney.js';
+import { recordTradeOutcome } from './signalJournal.js';
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -143,6 +144,14 @@ class BinanceExecutor {
   async executeTrade(signal) {
     if (!signal || signal.signal === 'NO_TRADE') return;
 
+    const executionBlockers = signal.executionBlockers || [];
+    const hasMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1';
+    if (signal.isExecutable !== true || signal.signalStage !== 'EXECUTABLE' || hasMathematicalTarget || executionBlockers.length > 0) {
+      const reason = executionBlockers[0] || (hasMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SIGNAL_NOT_EXECUTABLE');
+      logger.warn(`[BEBEL] Sinal bloqueado antes da execucao: ${reason}`);
+      return { success: false, error: 'SIGNAL_NOT_EXECUTABLE', reason };
+    }
+
     logger.info(`[BEBEL] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
 
     // ── RISK GUARD: verificar se pode operar ──────────────
@@ -252,8 +261,8 @@ class BinanceExecutor {
       const entryPrice = ticker.last;
       
       // ✅ FIX V4.0: Delay Slippage Guard (Verifica se fugiu no intervalo de rede)
-      const expectedEntry = signal.tradeStrategy?.entry;
-      if (expectedEntry) {
+      const expectedEntry = Number(signal.entryPrice || signal.tradeStrategy?.entry || 0);
+      if (Number.isFinite(expectedEntry) && expectedEntry > 0) {
          const delaySlippage = Math.abs(entryPrice - expectedEntry) / expectedEntry;
          if (delaySlippage > 0.003) { // Tolerância de 0.3% entre o scan e a Binance
              logger.warn(`[BEBEL] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage*100).toFixed(2)}% desde a varredura. Abortando entrada atrasada.`);
@@ -495,6 +504,19 @@ class BinanceExecutor {
               trade.pnl = realPnl;
               trade.closedAt = new Date();
               await trade.save();
+              recordTradeOutcome({
+                symbol,
+                direction: trade.type,
+                pnl: realPnl,
+                outcome: realPnl >= 0 ? 'TP' : 'SL',
+                mfe: trade.type === 'LONG'
+                  ? ((trade.highestPrice || trade.entryPrice) - trade.entryPrice) * trade.amount
+                  : (trade.entryPrice - (trade.lowestPrice || trade.entryPrice)) * trade.amount,
+                mae: trade.type === 'LONG'
+                  ? ((trade.lowestPrice || trade.entryPrice) - trade.entryPrice) * trade.amount
+                  : (trade.entryPrice - (trade.highestPrice || trade.entryPrice)) * trade.amount,
+                timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
+              });
               logger.info(`[BEBEL] 📊 ${symbol} fechado. PnL Real: $${realPnl.toFixed(4)}`);
 
               // Reportar ao Risk Guard e notificar Telegram
@@ -659,6 +681,19 @@ class BinanceExecutor {
               trade.pnl = pnl;
               trade.closedAt = new Date();
               await trade.save();
+              recordTradeOutcome({
+                symbol: trade.symbol,
+                direction: trade.type,
+                pnl,
+                outcome: pnl >= 0 ? 'TP' : 'SL',
+                mfe: trade.type === 'LONG'
+                  ? ((trade.highestPrice || currentPrice) - trade.entryPrice) * trade.amount
+                  : (trade.entryPrice - (trade.lowestPrice || currentPrice)) * trade.amount,
+                mae: trade.type === 'LONG'
+                  ? ((trade.lowestPrice || currentPrice) - trade.entryPrice) * trade.amount
+                  : (trade.entryPrice - (trade.highestPrice || currentPrice)) * trade.amount,
+                timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
+              });
               logger.info(`[BEBEL] [SIM] Trade em ${trade.symbol} fechado @ ${currentPrice}. PnL: ${pnl.toFixed(2)}`);
             }
           }

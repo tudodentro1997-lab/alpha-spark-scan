@@ -17,6 +17,12 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
     continuationConditions: "",
     tradeContextLabel: "",
     tradeContextWarning: "",
+    operationalPlan: {
+      whyEnter: "",
+      whyNotEnter: "",
+      invalidation: "",
+      requiredConfirmation: ""
+    },
     indicatorExplanations: []
   };
 
@@ -97,6 +103,22 @@ export function generateDetailedReasoning({ symbol, price, trend1d, trend4h, ind
   }
   bearText += `2. O fluxo de vendas supere a absorção nos níveis atuais, confirmando a exaustão da demanda.`;
   reasoning.bearishConditions = bearText;
+
+  const direction = isLongTrade ? "LONG" : isShortTrade ? "SHORT" : "NO_TRADE";
+  reasoning.operationalPlan = {
+    whyEnter: direction === "NO_TRADE"
+      ? "Nao ha entrada operacional enquanto o motor nao entregar direcao, alvo, stop e confluencia estrutural suficientes."
+      : `Entrada ${direction} so faz sentido se o preco respeitar a zona planejada, mantiver fechamento a favor da estrutura e nao perder momentum no candle de confirmacao.`,
+    whyNotEnter: direction === "NO_TRADE"
+      ? "Nao operar: o setup ainda esta em observacao ou foi bloqueado por regime/risco."
+      : "Nao entrar se o preco ja tiver se afastado da entrada, se houver sweep sem continuacao, se o BTC estiver contra a direcao ou se o volume confirmar exaustao.",
+    invalidation: trade?.stopLoss
+      ? `A tese fica invalidada no stop tecnico em ${fp(trade.stopLoss)}. Atingiu esse nivel, a leitura falhou.`
+      : "Sem stop tecnico valido; por regra, nao executar.",
+    requiredConfirmation: smc?.bos || smc?.choch
+      ? "Exigir fechamento mantendo BOS/CHoCH, volume coerente e ausencia de bloqueio macro antes de executar."
+      : "Exigir novo BOS/CHoCH ou rejeicao clara em OB/FVG antes de transformar radar em entrada."
+  };
 
   // 4. Trade Contextualization
   switch (tradeContext) {

@@ -19,7 +19,7 @@ export interface PatternDetected {
 
 export interface MarketScenario {
   trend: "Alta" | "Baixa" | "Lateral";
-  situation: "Rompimento" | "Correção" | "Consolidação";
+  situation: string;
   description: string;
 }
 
@@ -48,7 +48,8 @@ export interface TradeStrategy {
   takeProfitReason: string;
   riskLevel: RiskLevel;
   riskReward: string;
-  tpSource?: 'structural' | 'trend_fallback';
+  tpSource?: string;
+  hasStructuralTarget?: boolean;
 }
 
 export interface TrapDetection {
@@ -109,6 +110,12 @@ export interface DetailedAnalysis {
   bullishConditions: string;
   bearishConditions: string;
   continuationConditions: string;
+  operationalPlan?: {
+    whyEnter: string;
+    whyNotEnter: string;
+    invalidation: string;
+    requiredConfirmation: string;
+  };
   indicatorExplanations?: string[];
 }
 
@@ -149,13 +156,25 @@ export interface CockpitData {
 }
 
 export interface BacktestStats {
+  available?: boolean;
+  trusted?: boolean;
+  source?: string;
   period: string;
   totalSignals: number;
-  winRate: number;
-  avgProfit: number;
-  alphaEliteWinRate: number;
-  topPerformer: string;
-  recentSuccess: Array<{ date: string; symbol: string; type: string; outcome: string; profit: number }>;
+  closedSignals?: number;
+  winRate: number | null;
+  avgProfit?: number | null;
+  profitFactor?: number | null;
+  expectancy?: number | null;
+  maxDrawdown?: number | null;
+  netProfitPct?: number | null;
+  alphaEliteWinRate: number | null;
+  topPerformer?: string;
+  sampleWarning?: string | null;
+  message?: string;
+  scoreBuckets?: Record<string, any>;
+  walkForward?: any;
+  recentSuccess?: Array<{ date: string | null; symbol: string; type: string; outcome: string; profit: number | null }>;
 }
 
 export interface SocialSentimentSource {
@@ -202,7 +221,10 @@ export interface InstitutionalFlow {
   short: any;
   adx: any;
   cvd?: number;
+  cvdStatus?: string;
+  flowLabel?: string;
   volumeMomentum?: number;
+  orderFlow?: any;
   orderBook?: OrderBookAnalysis;
 }
 
@@ -216,8 +238,11 @@ export interface CryptoAsset {
   change24h: number;
   potentialMove: number;
   signal: Signal;
-  signalStage?: "ENTRY" | "SETUP" | "WATCHING" | "BLOCKED" | "NEUTRAL";
+  signalStage?: "EXECUTABLE" | "ENTRY" | "SETUP" | "WATCHING" | "BLOCKED" | "NEUTRAL";
   setupQuality?: string;
+  scoreBucket?: string;
+  isExecutable?: boolean;
+  executionBlockers?: string[];
   scoreBreakdown?: Array<{ points: number; reason: string }>;
   confidenceScore: number;
   signalReason: string;

@@ -285,6 +285,59 @@ class ExchangeService {
     return this.buildDerivativesPayload(funding, openInterest, openInterestHistory);
   }
 
+  async fetchAggressorFlow(symbol, exchangeName = "binance", marketType = 'futures', limit = 500) {
+    const normalized = this.normalizeSymbol(symbol, marketType);
+    const base = String(normalized || symbol).split('/')[0].replace(':USDT', '');
+    if (!['BTC', 'ETH'].includes(base)) {
+      return { available: false, reason: 'Order flow real habilitado apenas para BTC/ETH nesta etapa.' };
+    }
+
+    try {
+      const client = this.getClient(exchangeName, marketType);
+      if (!client?.has?.fetchTrades) {
+        return { available: false, reason: 'Exchange sem fetchTrades no conector atual.' };
+      }
+
+      const trades = await client.fetchTrades(normalized, undefined, limit);
+      let buyAggressorVolume = 0;
+      let sellAggressorVolume = 0;
+      let unknownSideVolume = 0;
+
+      for (const trade of trades || []) {
+        const amount = Number(trade.amount || trade.info?.qty || trade.info?.q || 0);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+
+        if (trade.side === 'buy') buyAggressorVolume += amount;
+        else if (trade.side === 'sell') sellAggressorVolume += amount;
+        else unknownSideVolume += amount;
+      }
+
+      const totalKnown = buyAggressorVolume + sellAggressorVolume;
+      if (totalKnown <= 0) {
+        return {
+          available: false,
+          reason: 'Trades recentes sem lado agressor confiavel.',
+          unknownSideVolume,
+        };
+      }
+
+      const delta = buyAggressorVolume - sellAggressorVolume;
+      return {
+        available: true,
+        source: `${exchangeName}.fetchTrades`,
+        sampleSize: trades.length,
+        buyAggressorVolume,
+        sellAggressorVolume,
+        delta,
+        deltaRatio: delta / totalKnown,
+        absorptionBias: Math.abs(delta / totalKnown) < 0.08 ? 'balanced_absorption' : delta > 0 ? 'buyer_aggression' : 'seller_aggression',
+        updatedAt: Date.now(),
+      };
+    } catch (error) {
+      return { available: false, reason: error.message };
+    }
+  }
+
   async fetchTopMovers(exchangeName = "binance", limit = 5) {
     try {
       const client = this.getClient(exchangeName);

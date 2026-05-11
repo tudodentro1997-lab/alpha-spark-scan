@@ -245,11 +245,11 @@ export const LiveTradingEngine: React.FC = () => {
             sniperSignal.type = sniperResult.direction;
             setCurrentSignal(sniperSignal);
             chartRef.current?.addSignal(sniperSignal);
-            addNotification(`🎯 ELITE SNIPER: Setup ${sniperResult.direction} confirmado com ${sniperResult.confidence.score}% de precisão!`);
+            addNotification(`Visual only: Sniper ${sniperResult.direction} com ${sniperResult.confidence.score}% no painel. Execucao real somente pelo backend/Bebel.`);
           } else if (finalSignal) {
             setCurrentSignal(finalSignal);
             chartRef.current?.addSignal(finalSignal);
-            addNotification(`${finalSignal.type === 'LONG'? '🟢' : '🔴'} ${finalSignal.type} ${selectedSymbol} — Confiança de ${finalSignal.confidence}%`);
+            addNotification(`Visual only: ${finalSignal.type} ${selectedSymbol} com confianca ${finalSignal.confidence}%. Execucao real somente pelo backend/Bebel.`);
           }
         }
 

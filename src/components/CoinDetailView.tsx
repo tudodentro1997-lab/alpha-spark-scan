@@ -923,15 +923,27 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                                   <h5 className="text-[10px] font-black text-success uppercase flex items-center gap-2">
                                      <CheckCircle2 size={12} /> Quando Entrar
                                   </h5>
-                                  <p className="text-xs text-white/40">Confirmação de volume acima da média e RSI {">"} 50.</p>
+                                  <p className="text-xs text-white/40">{asset.detailedAnalysis.operationalPlan?.whyEnter || 'Confirmacao de volume acima da media e estrutura mantendo a direcao.'}</p>
                                </div>
                                <div className="space-y-2">
                                   <h5 className="text-[10px] font-black text-destructive uppercase flex items-center gap-2">
                                      <XCircle size={12} /> Quando Não Entrar
                                   </h5>
-                                  <p className="text-xs text-white/40">Se o preço romper o suporte de proteção antes da ativação.</p>
+                                  <p className="text-xs text-white/40">{asset.detailedAnalysis.operationalPlan?.whyNotEnter || 'Se o preco romper a invalidacao antes da ativacao.'}</p>
                                </div>
                             </div>
+                            {asset.detailedAnalysis.operationalPlan && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4">
+                                <div className="p-4 rounded-xl bg-white/5 border border-white/10">
+                                  <h5 className="text-[10px] font-black text-white/50 uppercase mb-2">Invalidacao</h5>
+                                  <p className="text-xs text-white/55">{asset.detailedAnalysis.operationalPlan.invalidation}</p>
+                                </div>
+                                <div className="p-4 rounded-xl bg-white/5 border border-white/10">
+                                  <h5 className="text-[10px] font-black text-white/50 uppercase mb-2">Confirmacao Necessaria</h5>
+                                  <p className="text-xs text-white/55">{asset.detailedAnalysis.operationalPlan.requiredConfirmation}</p>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
 

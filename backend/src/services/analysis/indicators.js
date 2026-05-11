@@ -393,14 +393,15 @@ export function calcVWAP(klines) {
   if (!assertKlines(klines, 5)) return null;
 
   // Reset diário: usar apenas candles do dia atual (UTC)
-  const lastTime = klines[klines.length - 1].time;
+  const getCandleTime = (k) => k?.time ?? k?.openTime ?? k?.timestamp;
+  const lastTime = getCandleTime(klines[klines.length - 1]);
   let todayKlines = klines;
 
   if (lastTime) {
     const dayStart = new Date(lastTime);
     dayStart.setUTCHours(0, 0, 0, 0);
     const dayStartMs = dayStart.getTime();
-    const filtered = klines.filter(k => k.time >= dayStartMs);
+    const filtered = klines.filter(k => (getCandleTime(k) ?? 0) >= dayStartMs);
     if (filtered.length >= 2) {
       todayKlines = filtered;
     } else {

@@ -179,6 +179,7 @@ class ExchangeService {
       const client = this.getClient(exchangeName, marketType);
       const candles = await client.fetchOHLCV(symbol, timeframe, undefined, limit);
       return candles.map(c => ({
+        time: c[0],
         openTime: c[0],
         open: parseFloat(c[1]),
         high: parseFloat(c[2]),

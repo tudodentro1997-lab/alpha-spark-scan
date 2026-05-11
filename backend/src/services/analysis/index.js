@@ -68,7 +68,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
   const isMulti = targetTimeframe === 'multi';
-  const currentPrice = ticker.lastPrice || (klines1h?.[klines1h.length - 1]?.close) || 0;
+  const tickerPrice = ticker.lastPrice || (klines1h?.[klines1h.length - 1]?.close) || 0;
   const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
   // ── Closed klines (anti-repainting) ──────────────────────
@@ -92,6 +92,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   if (!execKlines || execKlines.length < 20) {
     throw new Error(`Dados insuficientes para análise em ${execTF}. Mínimo de 20 velas fechadas necessárias.`);
   }
+
+  const currentPrice = options.backtestMode
+    ? (execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0)
+    : (tickerPrice || execKlines?.[execKlines.length - 1]?.close || 0);
 
   // ── Classic Indicators (execution TF) ────────────────────
   const closesExec  = execKlines.map(k => k.close);
@@ -164,6 +168,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     stage2: stage2_exec, stage3, stage4, stage5, stage6, 
     institutionalFlow: stageInst, 
     institutionalFlowShort: stageInstShort,
+    indicators: { rsi: rsiMain, macd: macdData },
+    htfBias: { trend4h: stage1_4h.trend, trend1d: stage1_1d.trend },
     adx: adxData 
   };
 

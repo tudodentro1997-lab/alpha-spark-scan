@@ -1,4 +1,4 @@
-import { BacktestEngine } from './backtestEngine.js';
+import { BacktestEngineReal } from './BacktestEngineReal.js';
 import logger from '../../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
@@ -16,11 +16,12 @@ async function run() {
 
   for (const asset of assets) {
     try {
-      const engine = new BacktestEngine({
+      const engine = new BacktestEngineReal({
         initialBalance: 1000,
         riskPerTrade: 0.02, // 2% risk
         feeRate: 0.0004,   // VIP 0 fees approx
-        slippage: 0.0005
+        slippage: 0.0005,
+        entryScoreThreshold: 85
       });
 
       const report = await engine.run(asset, startStr, endStr);

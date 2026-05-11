@@ -11,6 +11,7 @@ export class BacktestEngineReal {
     this.maxConcurrentTrades = 3; // RIGOROSO: Max 3 simultâneos
     this.feeRate = 0.0004; // Taker fee Binance Futures
     this.slippage = 0.0005; // 0.05% slippage
+    this.entryScoreThreshold = options.entryScoreThreshold ?? 85;
     
     this.positions = [];
     this.history = [];
@@ -50,6 +51,9 @@ export class BacktestEngineReal {
     }
 
     const funding = await backtestDataService.fetchFundingHistory(symbol, startTime, endTime);
+    const oiHistory = await backtestDataService
+      .fetchOpenInterestHistory(symbol, '1h', startTime - (250 * 3600000), endTime)
+      .catch(() => []);
 
     const h1 = data.klines1h;
     const m1 = data.klines1m;
@@ -63,6 +67,12 @@ export class BacktestEngineReal {
       const currentTime = currentH1.time;
       if (currentTime > endTime) break;
 
+      const oiWindow = this.sliceData(oiHistory, currentTime).slice(-20);
+      const oiValues = oiWindow
+        .map(point => Number(point.openInterestUsd || point.openInterest || 0))
+        .filter(value => Number.isFinite(value) && value > 0);
+      const latestOI = oiValues[oiValues.length - 1] || 0;
+
       // 1. Preparar Janela Deslizante (Sliding Window)
       const simulationData = {
           ticker: { lastPrice: currentH1.close, priceChangePercent: 0, quoteVolume: currentH1.volume },
@@ -73,7 +83,10 @@ export class BacktestEngineReal {
           klines5m: this.sliceData(data.klines5m, currentTime),
           derivatives: {
               fundingRate: this.getLatestFunding(funding, currentTime),
-              oiHistory: []
+              openInterest: latestOI,
+              openInterestUsd: latestOI,
+              oiHistory: oiValues,
+              oiChangePct: this.calculateOiChangePct(oiValues)
           }
       };
 
@@ -101,27 +114,29 @@ export class BacktestEngineReal {
               price: currentH1.close,
               score: analysis.confidenceScore,
               signal: signal,
-              accepted: analysis.confidenceScore >= 75
+              accepted: analysis.confidenceScore >= this.entryScoreThreshold
           });
       }
 
-      // 5. Execução Trade-by-Trade (Gatilho 85 original)
-      const isAlpha = analysis.confidenceScore >= 75 && (signal === 'LONG' || signal === 'SHORT');
-      
-      if (isAlpha && this.positions.length < this.maxConcurrentTrades) {
-        const alreadyIn = this.positions.some(p => p.symbol === symbol);
-        if (!alreadyIn) {
-            logger.info(`🚀 [AUDIT] Opening ${signal} at ${currentH1.close} | Score: ${analysis.confidenceScore}`);
-            this.openTrade(analysis, currentH1, signal);
-        }
-      }
-
-      // 6. Simulação Granular (1-minute)
+      // 5. Simulação granular (1-minute) e primeiro preço executável pós-análise
       const nextH1Time = (h1[i+1]?.time) || (currentTime + 3600000);
       const m1Slice = [];
       while (ptr1m < m1.length && m1[ptr1m].time < nextH1Time) {
         if (m1[ptr1m].time >= currentTime) m1Slice.push(m1[ptr1m]);
         ptr1m++;
+      }
+
+      // 6. Execução Trade-by-Trade (limiar elite da Bebel por padrão)
+      const isAlpha = analysis.confidenceScore >= this.entryScoreThreshold && (signal === 'LONG' || signal === 'SHORT');
+
+      if (isAlpha && this.positions.length < this.maxConcurrentTrades && m1Slice.length > 0) {
+        const alreadyIn = this.positions.some(p => p.symbol === symbol);
+        if (!alreadyIn) {
+            const entryCandle = m1Slice[0];
+            const executionPrice = entryCandle.open ?? entryCandle.close;
+            logger.info(`🚀 [AUDIT] Opening ${signal} at ${executionPrice} | Score: ${analysis.confidenceScore}`);
+            this.openTrade(analysis, currentH1, signal, { price: executionPrice, time: entryCandle.time });
+        }
       }
 
       if (this.positions.length > 0 && m1Slice.length > 0) {
@@ -165,14 +180,22 @@ export class BacktestEngineReal {
       return entry ? entry.rate : 0;
   }
 
+  calculateOiChangePct(values) {
+      if (!Array.isArray(values) || values.length < 2) return 0;
+      const current = values[values.length - 1];
+      const previous = values.length >= 5 ? values[values.length - 5] : values[0];
+      return previous > 0 ? ((current - previous) / previous) * 100 : 0;
+  }
+
   getUnrealizedPnl(pos, price) {
       return pos.direction === 'LONG' ? (price - pos.entryPrice) * pos.quantity : (pos.entryPrice - price) * pos.quantity;
   }
 
-  openTrade(analysis, candle, signal) {
+  openTrade(analysis, candle, signal, execution = {}) {
     const { tradeStrategy } = analysis;
     const direction = signal;
-    const price = analysis.price;
+    const price = Number(execution.price ?? analysis.price);
+    if (!Number.isFinite(price) || price <= 0) return;
     const stopLoss = tradeStrategy.stopLoss;
     const tp1 = tradeStrategy.takeProfit;
     const tp2 = tradeStrategy.takeProfit2;
@@ -181,6 +204,8 @@ export class BacktestEngineReal {
     const entryPrice = direction === 'LONG' ? price * (1 + this.slippage) : price * (1 - this.slippage);
     const riskAmount = Math.abs(entryPrice - stopLoss);
     if (riskAmount === 0) return;
+    if (direction === 'LONG' && stopLoss >= entryPrice) return;
+    if (direction === 'SHORT' && stopLoss <= entryPrice) return;
 
     // Risco 1% Compounding
     const dollarRisk = this.balance * this.riskPerTrade;
@@ -196,10 +221,11 @@ export class BacktestEngineReal {
       takeProfit2: tp2,
       takeProfit3: tp3,
       initialStop: stopLoss,
-      entryTime: candle.time,
+      entryTime: execution.time ?? candle.time,
       score: analysis.confidenceScore,
       tp1Hit: false,
-      tp2Hit: false
+      tp2Hit: false,
+      realizedPnl: 0
     });
   }
 
@@ -208,13 +234,21 @@ export class BacktestEngineReal {
       for (let i = this.positions.length - 1; i >= 0; i--) {
         const p = this.positions[i];
         
+        const hitTP3 = p.direction === 'LONG' ? m1.high >= p.takeProfit3 : m1.low <= p.takeProfit3;
         const hitSL = p.direction === 'LONG' ? m1.low <= p.stopLoss : m1.high >= p.stopLoss;
+        if (hitSL && hitTP3) {
+            const distToSL = Math.abs(m1.open - p.stopLoss);
+            const distToTP = Math.abs(m1.open - p.takeProfit3);
+            const exitAtStop = distToSL <= distToTP;
+            this.closePosition(i, exitAtStop ? p.stopLoss : p.takeProfit3, m1.time, exitAtStop ? 'SL' : 'TP3');
+            continue;
+        }
+
         if (hitSL) {
             this.closePosition(i, p.stopLoss, m1.time, 'SL');
             continue;
         }
 
-        const hitTP3 = p.direction === 'LONG' ? m1.high >= p.takeProfit3 : m1.low <= p.takeProfit3;
         if (hitTP3) {
             this.closePosition(i, p.takeProfit3, m1.time, 'TP3');
             continue;
@@ -230,10 +264,18 @@ export class BacktestEngineReal {
             if (hitScalp) {
                 p.tp1Hit = true;
                 p.stopLoss = p.entryPrice; 
-                // Simula fechamento de 50% (reduz quantidade)
-                p.quantity = p.quantity * 0.5;
-                // Registra o lucro parcial
-                this.balance += (riskDist * p.quantity); // Pnl simplificado do parcial
+                const closedQty = p.quantity * 0.5;
+                const exitPrice = p.direction === 'LONG'
+                    ? scalpTP * (1 - this.slippage)
+                    : scalpTP * (1 + this.slippage);
+                const partialPnl = p.direction === 'LONG'
+                    ? (exitPrice - p.entryPrice) * closedQty
+                    : (p.entryPrice - exitPrice) * closedQty;
+                const fees = (p.entryPrice * closedQty * this.feeRate) + (exitPrice * closedQty * this.feeRate);
+                const netPartial = partialPnl - fees;
+                p.quantity -= closedQty;
+                p.realizedPnl = (p.realizedPnl || 0) + netPartial;
+                this.balance += netPartial;
                 logger.info(`💰 [SCALP] 50% Fechado em 1:1 RR | Novo Stop: BE`);
             }
         }
@@ -256,14 +298,16 @@ export class BacktestEngineReal {
     const pnl = p.direction === 'LONG' ? (exitPrice - p.entryPrice) * p.quantity : (p.entryPrice - exitPrice) * p.quantity;
     const fees = (p.entryPrice * p.quantity * this.feeRate) + (exitPrice * p.quantity * this.feeRate);
     
-    const netPnl = pnl - fees;
-    this.balance += netPnl;
+    const closeNetPnl = pnl - fees;
+    const netPnl = (p.realizedPnl || 0) + closeNetPnl;
+    this.balance += closeNetPnl;
 
     this.history.push({
         ...p,
         exitPrice,
         exitTime: time,
         reason,
+        closeNetPnl,
         netPnl,
         balanceAfter: this.balance,
         duration: (time - p.entryTime) / 3600000

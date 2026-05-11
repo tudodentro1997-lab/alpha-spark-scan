@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   calculateFinalScore,
+  detectLiquidity,
   detectDerivativesAndVolume,
   getAiSignal
 } from '../services/analysis/smartMoney.js';
+import { calcVWAP } from '../services/analysis/indicators.js';
 
 const makeKlines = (length = 60, start = 100, step = 0.25) => (
   Array.from({ length }).map((_, i) => {
@@ -94,4 +96,98 @@ test('getAiSignal emits directional setup only when score and structure allow it
   assert.strictEqual(highScore.signal, 'LONG');
   assert.ok(highScore.takeProfit1 > highScore.entry);
   assert.ok(highScore.stopLoss < highScore.entry);
+});
+
+test('getAiSignal keeps range setups as radar, not executable trades', () => {
+  const klines = makeKlines();
+  const stages = {
+    stage1: { trend: 'ranging' },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    indicators: { rsi: 28 }
+  };
+
+  const result = getAiSignal(
+    klines,
+    liquidity,
+    liquidity,
+    liquidity,
+    { rawScore: 8.2, confidence: 'high' },
+    stages
+  );
+
+  assert.strictEqual(result.signal, 'WAIT');
+  assert.strictEqual(result.entry, 0);
+  assert.strictEqual(result.takeProfit1, 0);
+  assert.strictEqual(result.stopLoss, 0);
+  assert.strictEqual(result.reason, 'RANGE_PREMOVEMENT_NO_EXECUTION');
+});
+
+test('getAiSignal blocks execution against the asset 4h trend', () => {
+  const klines = makeKlines();
+  const stages = {
+    stage1: { trend: 'bullish' },
+    stage1_4h: { trend: 'bearish' },
+    stage3: { orderBlocks: [], fairValueGaps: [] }
+  };
+
+  const result = getAiSignal(
+    klines,
+    liquidity,
+    liquidity,
+    liquidity,
+    { rawScore: 8.5, confidence: 'high' },
+    stages
+  );
+
+  assert.strictEqual(result.signal, 'WAIT');
+  assert.strictEqual(result.reason, 'AGAINST_ASSET_4H_TREND');
+});
+
+test('calcVWAP uses openTime candles from live exchange and resets by day', () => {
+  const dayStart = Date.UTC(2026, 0, 2, 0, 0, 0);
+  const previousDay = {
+    openTime: dayStart - 3600000,
+    open: 1000,
+    high: 1010,
+    low: 990,
+    close: 1000,
+    volume: 100000
+  };
+  const today = Array.from({ length: 5 }).map((_, i) => ({
+    openTime: dayStart + i * 3600000,
+    open: 100 + i,
+    high: 102 + i,
+    low: 98 + i,
+    close: 101 + i,
+    volume: 100
+  }));
+
+  const result = calcVWAP([previousDay, ...today]);
+
+  assert.ok(result.vwap < 110);
+  assert.ok(result.vwap > 98);
+});
+
+test('detectLiquidity exposes sweep metadata for trap display', () => {
+  const klines = makeKlines(70, 100, 0.02);
+  for (let i = 0; i < 60; i++) {
+    klines[i].high = 105;
+    klines[i].low = 95;
+    klines[i].close = 100;
+    klines[i].open = 100;
+    klines[i].volume = 1000;
+  }
+  klines[65] = {
+    open: 104.7,
+    high: 106,
+    low: 104.6,
+    close: 104.8,
+    volume: 1200,
+    time: Date.UTC(2026, 0, 2, 1, 0, 0)
+  };
+
+  const result = detectLiquidity(klines);
+
+  assert.strictEqual(result.stopHuntDetected, true);
+  assert.ok(result.sweeps.some(s => s.type === 'BEARISH_SWEEP'));
 });

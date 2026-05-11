@@ -14,14 +14,7 @@ const SCAN_INTERVAL_MS = 5 * 60 * 1000   // 5 minutos
 let scanCount = 0
 
 export async function startScanner(): Promise<void> {
-  console.log("🚀 Scanner iniciando...")
-  console.log(`   Intervalo: ${SCAN_INTERVAL_MS / 1000}s`)
-
-  // Primeiro scan imediato
-  await runScanCycle()
-
-  // Loop
-  setInterval(runScanCycle, SCAN_INTERVAL_MS)
+  console.warn("Legacy scannerJob desativado: use o scanner unificado do backend (/market/scan ou WebSocket).")
 }
 
 async function runScanCycle(): Promise<void> {

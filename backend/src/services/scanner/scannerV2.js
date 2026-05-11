@@ -9,6 +9,8 @@ import { batchFetchOHLCV } from './batchFetch.js';
 import { rankAssets, getEliteSignals } from './ranking.js';
 import { RotationEngine } from './rotation.js';
 import { riskGuard } from '../riskGuard.js';
+import { canPublishSignal, markSignalPublished } from './signalCooldown.js';
+import { recordSignal } from '../signalJournal.js';
 
 let isScanning = false;
 let rotationEngine = null;
@@ -135,6 +137,11 @@ export async function runRotatingScanner(options = {}) {
               { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
             ))
           ]);
+          try {
+            derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, finalist.asset.source, marketType);
+          } catch (flowErr) {
+            derivatives.orderFlow = { available: false, reason: flowErr.message };
+          }
 
           const analysisData = {
             ticker: { 
@@ -161,10 +168,17 @@ export async function runRotatingScanner(options = {}) {
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
           
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const shouldPublishSetup = analysis.confidenceScore >= 65 && analysis.rawSignal !== 'NO_TRADE';
-          const shouldQueueForBebel = analysis.confidenceScore >= 80 && isDirectionalSignal;
+          const shouldPublishSetup = ['SETUP', 'ENTRY', 'EXECUTABLE'].includes(analysis.signalStage) && analysis.rawSignal !== 'NO_TRADE';
+          const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
 
           if (shouldPublishSetup) {
+            const cooldown = canPublishSignal(analysis);
+            if (!cooldown.allowed) {
+              logger.info(`[SCAN-V2] Sinal repetido suprimido: ${cooldown.reason}`);
+              return;
+            }
+            markSignalPublished(analysis);
+            recordSignal(analysis, { source: 'rotating_scanner' });
             const quality = analysis.confidenceScore;
             if (shouldQueueForBebel) finalSignals.push(analysis);
             const avgQuality = finalSignals.length > 0
@@ -172,10 +186,10 @@ export async function runRotatingScanner(options = {}) {
               : quality;
             
             webSocketService.broadcast('SCAN_UPDATE', { 
-              status: shouldQueueForBebel ? 'ALPHA' : 'SETUP',
+              status: shouldQueueForBebel ? 'ALPHA' : analysis.signalStage,
               detail: shouldQueueForBebel
-                ? `🚀 OPORTUNIDADE: ${finalist.asset.base} - Score ${quality} (Setup Institucional Validado)`
-                : `👀 WATCHING: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
+                ? `🚀 EXECUTABLE: ${finalist.asset.base} - Score ${quality} (Bebel liberada)`
+                : `👀 ${analysis.signalStage}: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
               stats: { analyzed: passedStage1.indexOf(finalist) + 1, total: passedStage1.length, signals: finalSignals.length, avgQuality }
             }, 'scans');
             

@@ -24,6 +24,10 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const hasScore = signal.confidenceScore >= minScore;
     const isLong = signal.rawSignal === 'LONG';
     const isShort = signal.rawSignal === 'SHORT';
+    const isExecutable = signal.isExecutable === true && signal.signalStage === 'EXECUTABLE';
+    const hasStructuralTarget = signal.tradeStrategy?.hasStructuralTarget === true
+      && signal.tradeStrategy?.tpSource !== 'Mathematical RR 3:1';
+    const hasNoExecutionBlockers = !signal.executionBlockers || signal.executionBlockers.length === 0;
     
     // Filtro básico de liquidez (pelo menos 1 Milhão de Dólares em 24h)
     // Evita que a Bebel entre em moedas mortas ou manipuláveis
@@ -31,6 +35,6 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     
     // O motor principal já consolida VWAP, Volume, SMC e MTF no confidenceScore.
     // O antigo proxy de CVD era apenas Volume Momentum; a decisao fica no score calibrado e na liquidez.
-    return hasScore && (isLong || isShort) && hasVolume;
+    return hasScore && (isLong || isShort) && hasVolume && isExecutable && hasStructuralTarget && hasNoExecutionBlockers;
   });
 }

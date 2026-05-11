@@ -1,6 +1,7 @@
 import { exchange } from '../services/exchange.js';
 import { analyzeAsset, stageOneQuickScan } from '../services/analysis/index.js';
 import { getBacktestStats } from '../services/analysis/backtestService.js';
+import { getSignalMetrics } from '../services/signalJournal.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
@@ -9,7 +10,6 @@ import { icoService } from '../services/analysis/icoService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { analysisCache } from '../utils/cache.js';
 import logger from '../utils/logger.js';
-import fs from 'fs';
 
 export const getHealth = (req, res) => {
   sendSuccess(res, { status: "ok", uptime: process.uptime() });
@@ -146,13 +146,14 @@ export const getAnalyze = async (req, res) => {
 
     const validTFs = ['15m', '1h', '4h', '1d', '1w', 'multi'];
     const resolvedTF = validTFs.includes(timeframe) ? timeframe : '1h';
-    logger.info(`🔍 [ENGINE] Analisando: ${finalSymbol} | Exchange: ${activeExchange} | Mercado: ${marketType} | TF: ${resolvedTF}`);
+    const engineTF = 'multi';
+    logger.info(`🔍 [ENGINE] Analisando: ${finalSymbol} | Exchange: ${activeExchange} | Mercado: ${marketType} | TF solicitado: ${resolvedTF} | Motor: ${engineTF}`);
 
     // Fetch historical data
-    const cacheKey = `${finalSymbol}_${marketType}_${resolvedTF}`;
+    const cacheKey = `${finalSymbol}_${marketType}_${engineTF}_${resolvedTF}`;
     const cachedResult = analysisCache.get(cacheKey);
     if (cachedResult) {
-      logger.info(`⚡ [CACHE] Servindo análise de ${finalSymbol} (${resolvedTF}) via cache.`);
+      logger.info(`⚡ [CACHE] Servindo análise de ${finalSymbol} (${engineTF}/${resolvedTF}) via cache.`);
       return sendSuccess(res, { ...cachedResult, isCached: true });
     }
 
@@ -176,6 +177,11 @@ export const getAnalyze = async (req, res) => {
     try {
       derivatives = await exchange.fetchDerivatives(finalSymbol, activeExchange, marketType);
     } catch (err) {}
+    try {
+      derivatives.orderFlow = await exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType);
+    } catch (err) {
+      derivatives.orderFlow = { available: false, reason: err.message };
+    }
 
     const analysisData = {
       ticker: {
@@ -195,11 +201,14 @@ export const getAnalyze = async (req, res) => {
     };
 
     try {
-      const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, resolvedTF);
+      const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, engineTF, {
+        requestedTimeframe: resolvedTF,
+        source: 'manual'
+      });
       
       // Enrich with backtest, sentiment and fundamentals (ENRICHMENTS SHOULD NOT CRASH THE WHOLE ANALYSIS)
       try {
-        analysis.backtestStats = getBacktestStats(finalSymbol);
+        analysis.backtestStats = await getBacktestStats(finalSymbol);
       } catch (e) {
         logger.warn(`[ANALYSIS] Falha ao obter backtest para ${finalSymbol}: ${e.message}`);
       }
@@ -234,6 +243,16 @@ export const getAnalyze = async (req, res) => {
   } catch (error) {
     logger.error(`❌ [ENGINE] Erro crítico no getAnalyze: ${error.message}`);
     sendError(res, error, 500);
+  }
+};
+
+export const getSignalMetricsController = async (req, res) => {
+  try {
+    const { symbol } = req.query;
+    sendSuccess(res, getSignalMetrics({ symbol }));
+  } catch (error) {
+    logger.error(`[SIGNAL METRICS] Erro: ${error.message}`);
+    sendError(res, error);
   }
 };
 
@@ -321,8 +340,9 @@ export const getScan = async (req, res) => {
       try {
         logger.info(`📡 [SCAN] Processando ${symbol}...`);
         
-        const [ticker, k15m, k1h, k4h, k1d, derivatives] = await Promise.all([
+        const [ticker, k5m, k15m, k1h, k4h, k1d, derivatives] = await Promise.all([
           exchange.exchange.fetchTicker(symbol),
+          exchange.fetchOHLCV(symbol, '5m', 50),
           exchange.fetchOHLCV(symbol, '15m', 50),
           exchange.fetchOHLCV(symbol, '1h', 50),
           exchange.fetchOHLCV(symbol, '4h', 50),
@@ -340,13 +360,18 @@ export const getScan = async (req, res) => {
             high: ticker.high,
             low: ticker.low
           },
-          klines5m: k15m.slice(-20), // Use real 15m data as proxy for low TF if 5m is skipped
+          klines5m: k5m,
           klines15m: k15m,
           klines1h: k1h,
           klines4h: k4h,
           klines1d: k1d,
           derivatives
         };
+        try {
+          derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', 'futures');
+        } catch (flowErr) {
+          derivatives.orderFlow = { available: false, reason: flowErr.message };
+        }
 
         const analysis = await analyzeAsset(symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
         results.push(analysis);

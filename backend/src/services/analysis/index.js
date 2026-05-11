@@ -13,6 +13,7 @@ import { sessionFilter } from './sessionFilter.js';
 import { analyzeOrderBook, getOrderBookScoreBonus } from './orderBookAnalyzer.js';
 import { exchange as exchangeService } from '../exchange.js';
 import { newsGuard } from './newsGuard.js';
+import { getScoreBucket } from '../signalJournal.js';
 import logger from '../../utils/logger.js';
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
@@ -310,9 +311,22 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
   const score100 = Math.round((adjustedScore || 0) * 10);
   const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
+  const executionBlockers = [
+    ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
+    ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
+    ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
+  ];
+  const hasStructuralTarget = aiResult.hasStructuralTP === true && aiResult.tpSource !== 'Mathematical RR 3:1';
+  const isExecutable = hasDirectionalIntent
+    && score100 >= 85
+    && !blockedByGuard
+    && executionBlockers.length === 0
+    && hasStructuralTarget;
   const signalStage = blockedByGuard
     ? 'BLOCKED'
-    : hasDirectionalIntent && score100 >= 80
+    : isExecutable
+      ? 'EXECUTABLE'
+      : hasDirectionalIntent && score100 >= 80
       ? 'ENTRY'
       : score100 >= 70
         ? 'SETUP'
@@ -321,6 +335,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           : 'NEUTRAL';
   const setupQuality = signalStage === 'ENTRY'
     ? 'Entrada candidata'
+    : signalStage === 'EXECUTABLE'
+      ? 'Executavel pela Bebel'
     : signalStage === 'SETUP'
       ? 'Setup em formacao'
       : signalStage === 'WATCHING'
@@ -342,15 +358,23 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       short: stageInstShort,
       adx: adxData,
       cvd: null,
+      cvdStatus: 'unavailable_without_aggtrades',
+      flowLabel: 'Volume Momentum Proxy',
       volumeMomentum,
+      orderFlow: derivatives?.orderFlow || { available: false, reason: 'Order flow real indisponivel para este ativo.' },
       orderBook: obAnalysis
     },
 
     // Meta
     analysisMode: isMulti ? 'multi' : execTF,
+    requestedTimeframe: options.requestedTimeframe || targetTimeframe,
     executionTF:  execTF,
     signalStage,
     setupQuality,
+    scoreBucket: getScoreBucket(score100),
+    isExecutable,
+    executionBlockers,
+    unifiedAnalysisVersion: 'alpha-unified-v4',
     scoreBreakdown: smcScoreObj?.breakdown || [],
     scoreFamilies: smcScoreObj?.familyScores || {},
 
@@ -451,7 +475,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     marketScenario: {
       trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',
-      situation: stage1_exec.structure,
+      situation: stage1_exec.choch ? 'Reversao estrutural (CHoCH)' : stage1_exec.bos ? 'Rompimento estrutural (BOS)' : 'Consolidacao / sem rompimento',
       description: `Estrutura SMC (${execTF.toUpperCase()}): ${stage1_exec.trend}. 4H: ${stage1_4h.trend}. 1D: ${stage1_1d.trend}. Alvo TP2 institucional: ${(aiResult.takeProfit2 || 0).toFixed(2)}.`,
     },
 
@@ -467,6 +491,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
       tpSource:         aiResult.tpSource,
+      hasStructuralTarget,
       trailMarkers:     aiResult.trailMarkers,
       lifecycle:        aiResult.lifecycle || null,
     },
@@ -488,9 +513,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     smartMoneyData: {
       trend: stage1_exec.trend,
-      structure: stage1_exec.structure,
-      bosDetected:   stage1_exec.lastBOS,
-      chochDetected: stage1_exec.lastCHoCH,
+      structure: stage1_exec.choch ? 'CHoCH' : stage1_exec.bos ? 'BOS' : 'RANGE',
+      bosDetected:   !!stage1_exec.bos,
+      chochDetected: !!stage1_exec.choch,
+      lastHigh: stage1_exec.lastHigh,
+      lastLow: stage1_exec.lastLow,
       orderBlocks: stage3.orderBlocks.map(ob => ({
         type: ob.type,
         price: ob.midpoint.toFixed(2),

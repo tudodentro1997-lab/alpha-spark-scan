@@ -19,7 +19,8 @@ import logger from '../../utils/logger.js';
 let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', timestamp: 0 };
 const BTC_CACHE_MS = 5 * 60 * 1000; // Atualizar a cada 5 min
 
-async function getBTCBias() {
+async function getBTCBias(options = {}) {
+  if (options.btcBias) return options.btcBias;
   const now = Date.now();
   if (now - _btcBiasCache.timestamp < BTC_CACHE_MS) return _btcBiasCache;
   try {
@@ -167,7 +168,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   };
 
   const smcScoreObj = smartMoney.calculateFinalScore(
-    stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null
+    stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null, options
   );
 
   const aiResult = smartMoney.getAiSignal(
@@ -175,7 +176,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     stage2_exec,
     stage2_4h,
     stage2_1d,
-    smcScoreObj, stages, execTF, macdData
+    smcScoreObj, stages, execTF, macdData, options
   );
 
   if (data.forceSignal) {
@@ -187,16 +188,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   let obAnalysis = null;
   let obScoreBonus = 0;
   
-  try {
-    const client = exchangeService.getClient(exchange, marketType);
-    if (client && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
-      const depth = await client.fetchOrderBook(symbol, 100);
-      obAnalysis = analyzeOrderBook(depth, currentPrice);
-      obScoreBonus = getOrderBookScoreBonus(obAnalysis, aiResult.signal);
-      logger.info(`[ANALYSIS] OrderBook Analysis for ${symbol}: Imbalance: ${obAnalysis?.imbalance.toFixed(2)} | Bonus: ${obScoreBonus}`);
+  const backtestMode = options.backtestMode || false;
+
+  if (!backtestMode) {
+    try {
+      const client = exchangeService.getClient(exchange, marketType);
+      if (client && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
+        const depth = await client.fetchOrderBook(symbol, 100);
+        obAnalysis = analyzeOrderBook(depth, currentPrice);
+        obScoreBonus = getOrderBookScoreBonus(obAnalysis, aiResult.signal);
+        logger.info(`[ANALYSIS] OrderBook Analysis for ${symbol}: Imbalance: ${obAnalysis?.imbalance.toFixed(2)} | Bonus: ${obScoreBonus}`);
+      }
+    } catch (obErr) {
+      logger.warn(`[ANALYSIS] Erro ao buscar Order Book para ${symbol}: ${obErr.message}`);
     }
-  } catch (obErr) {
-    logger.warn(`[ANALYSIS] Erro ao buscar Order Book para ${symbol}: ${obErr.message}`);
   }
 
   const rawScore = smcScoreObj.rawScore || 0;
@@ -235,7 +240,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const baseIsBTC = symbol.startsWith('BTC');
   if (!baseIsBTC) {
     try {
-      const btcBias = await getBTCBias();
+      const btcBias = await getBTCBias(options);
 
       // Bloquear LONG em Altcoin quando BTC está totalmente bearish
       if (aiResult.signal === 'LONG' && btcBias.trend4h === 'bearish' && btcBias.trend1h === 'bearish') {
@@ -415,12 +420,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       };
 
       // Gerar gráfico real com o padrão desenhado
-      const svgChart = renderPatternChart(execKlines, p, baseSymbol, execTF.toUpperCase());
-
-      if (svgChart) {
-        logger.info(`🎨 [PATTERN] Gráfico SVG gerado para ${p.name} em ${symbol}`);
-      } else {
-        logger.warn(`⚠️ [PATTERN] Falha ao gerar SVG para ${p.name} em ${symbol}`);
+      let svgChart = null;
+      if (!backtestMode) {
+        svgChart = renderPatternChart(execKlines, p, baseSymbol, execTF.toUpperCase());
+        if (svgChart) {
+          logger.info(`🎨 [PATTERN] Gráfico SVG gerado para ${p.name} em ${symbol}`);
+        } else {
+          logger.warn(`⚠️ [PATTERN] Falha ao gerar SVG para ${p.name} em ${symbol}`);
+        }
       }
 
       return {

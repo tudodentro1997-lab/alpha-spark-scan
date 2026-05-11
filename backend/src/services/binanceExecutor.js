@@ -531,44 +531,51 @@ class BinanceExecutor {
                 ? (currentPrice - trade.entryPrice)
                 : (trade.entryPrice - currentPrice);
 
-              // ✅ OTIMIZAÇÃO: Parcial de 30% em 1.0R para proteger lucro e manter Win Rate
+              // ✅ CALIBRAGEM v3.5: Parcial de 50% em 1.0R (Garante lucro da mão)
               if (!trade.partialApplied && move >= (risk * 1.0)) {
-                logger.info(`[BEBEL] 💰 1.0R atingido em ${trade.symbol}. Executando Parcial de 30% para garantir lucro.`);
+                logger.info(`[BEBEL] 💰 1.0R atingido em ${trade.symbol}. Executando SCALP PARCIAL de 50%.`);
                 try {
                   const positions = await this.client.fetchPositions([trade.symbol]);
                   const pos = positions.find(p => p.symbol === trade.symbol && parseFloat(p.contracts || p.size) !== 0);
                   if (pos) {
                      const currentSize = Math.abs(parseFloat(pos.contracts || pos.size));
-                     const partialAmount = currentSize * 0.3; // 30% da posição
+                     const partialAmount = currentSize * 0.5; // 50% da posição (Audit v3.5)
                      const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
                      
-                     // Ordem a mercado para liquidar parte da posição
                      await this.client.createMarketOrder(trade.symbol, partialSide, partialAmount, { reduceOnly: true });
                      
                      trade.partialApplied = true;
-                     trade.amount = currentSize - partialAmount; // Atualiza tamanho rastreado
+                     trade.amount = currentSize - partialAmount; 
+                     
+                     // Move para Breakeven imediatamente após o parcial
+                     const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
+                     await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
+                     trade.stopLoss = bePrice;
+                     trade.breakevenApplied = true;
+
                      await trade.save();
                      
                      const capturedPnl = (move * partialAmount);
                      await telegramService.notifyPartial({ symbol: trade.symbol, amount: partialAmount, pnl: capturedPnl });
+                     logger.info(`[BEBEL] 🛡️ Stop movido para Breakeven após Parcial em ${trade.symbol}`);
                   }
                 } catch (err) {
-                  logger.error(`[BEBEL] Falha ao executar Parcial de 1.0R: ${err.message}`);
+                  logger.error(`[BEBEL] Falha ao executar Parcial v3.5: ${err.message}`);
                 }
               }
 
-              // ✅ OTIMIZAÇÃO: Breakeven adiado para 2.0R (Evita Whipsaws/Violinos na volta a origem)
-              if (!trade.breakevenApplied && move >= (risk * 2.0)) {
-                logger.info(`[BEBEL] 🛡️ 2.0R atingido em ${trade.symbol}. Movendo para Breakeven.`);
+              // ✅ CALIBRAGEM v3.5: Breakeven Antecipado em 0.7R (Proteção antes do TP1)
+              if (!trade.breakevenApplied && move >= (risk * 0.7)) {
+                logger.info(`[BEBEL] 🛡️ 0.7R atingido em ${trade.symbol}. Protegendo capital (Breakeven).`);
                 try {
-                  const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0005 : trade.entryPrice * 0.9995;
+                  const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
                   await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
                   trade.breakevenApplied = true;
                   trade.stopLoss = bePrice;
                   await trade.save();
                   await telegramService.notifyBreakeven({ symbol: trade.symbol, newStop: bePrice });
                 } catch (beErr) {
-                  logger.error(`[BEBEL] Falha ao mover para Breakeven: ${beErr.message}`);
+                  logger.error(`[BEBEL] Falha ao mover para Breakeven 0.7R: ${beErr.message}`);
                 }
               }
 

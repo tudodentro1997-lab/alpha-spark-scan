@@ -66,6 +66,7 @@ export function calculateSqueeze(klines, period = 20) {
 export function detectLiquidity(klines) {
   if (!klines || klines.length < 20) return { internal: { highs: [], lows: [] }, external: { rangeHigh: 0, rangeLow: 0 }, liquidityZones: [] };
   const swings = findSwings(klines, 10);
+  const sweeps = detectLiquiditySweeps(klines);
   
   const liquidityZones = [
     ...swings.highs.map(h => ({ price: h.price, type: 'BSL (Buy Side Liquidity)' })),
@@ -81,7 +82,9 @@ export function detectLiquidity(klines) {
       rangeHigh: Math.max(...klines.map(k => k.high)),
       rangeLow: Math.min(...klines.map(k => k.low))
     },
-    liquidityZones
+    liquidityZones,
+    sweeps,
+    stopHuntDetected: sweeps.length > 0
   };
 }
 
@@ -95,12 +98,18 @@ export function detectLiquiditySweeps(klines) {
     const prevRange = klines.slice(i - lookback, i);
     const highest = Math.max(...prevRange.map(k => k.high));
     const lowest = Math.min(...prevRange.map(k => k.low));
+    const avgVolume = prevRange.reduce((sum, k) => sum + (k.volume || 0), 0) / prevRange.length;
+    const tolerance = Math.max(current.close * 0.0002, (current.high - current.low) * 0.05);
+    const body = Math.abs(current.close - current.open);
+    const upperWick = current.high - Math.max(current.open, current.close);
+    const lowerWick = Math.min(current.open, current.close) - current.low;
+    const volumeOk = !avgVolume || current.volume >= avgVolume * 0.8;
 
-    if (current.high > highest && current.close < highest) {
-      sweeps.push({ type: 'BEARISH_SWEEP', price: current.high, time: current.time });
+    if (current.high > highest + tolerance && current.close < highest && upperWick >= body * 0.5 && volumeOk) {
+      sweeps.push({ type: 'BEARISH_SWEEP', price: current.high, sweptLevel: highest, time: current.time ?? current.openTime });
     }
-    if (current.low < lowest && current.close > lowest) {
-      sweeps.push({ type: 'BULLISH_SWEEP', price: current.low, time: current.time });
+    if (current.low < lowest - tolerance && current.close > lowest && lowerWick >= body * 0.5 && volumeOk) {
+      sweeps.push({ type: 'BULLISH_SWEEP', price: current.low, sweptLevel: lowest, time: current.time ?? current.openTime });
     }
   }
   return sweeps;
@@ -181,12 +190,13 @@ export function detectSmartMoneyZones(klines) {
     const c1 = lookback[i-1], c2 = lookback[i], c3 = lookback[i+1];
     
     // FVG (Fair Value Gap) - Adicionado filtro de tamanho mínimo (volatilidade)
-    const gapSize = Math.abs(c3.low - c1.high);
-    if (c1.high < c3.low && gapSize > (atr * 0.5)) {
-      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: gapSize });
+    const bullishGapSize = c3.low - c1.high;
+    const bearishGapSize = c1.low - c3.high;
+    if (c1.high < c3.low && bullishGapSize > (atr * 0.5)) {
+      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: bullishGapSize });
     }
-    if (c1.low > c3.high && gapSize > (atr * 0.5)) {
-      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: gapSize });
+    if (c1.low > c3.high && bearishGapSize > (atr * 0.5)) {
+      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: bearishGapSize });
     }
     
     // OB (Order Block) - Exige Displacement (movimento institucional forte de pelo menos 1.0x ATR)
@@ -230,7 +240,7 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   if (!klines || klines.length === 0) return { volumeSpike: false, volumeStrength: 'NORMAL', oiConfirmation: 'NEUTRAL' };
   
   const volumes = klines.slice(-20).map(k => k.volume);
-  const avgVol = volumes.reduce((a, b) => a + b, 0) / 20;
+  const avgVol = volumes.reduce((a, b) => a + b, 0) / volumes.length;
   const lastVol = klines[klines.length-1].volume;
   
   const volumeSpike = lastVol > avgVol * 1.5;
@@ -501,20 +511,21 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (scoreObj.rawScore >= 5.0) {
     if (stage1.trend !== 'ranging') {
       signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
-    } else if (scoreObj.rawScore >= 7.5) { // Reduzido de 8.5
-      const rsi = safeStages.indicators?.rsi || 50;
-      signal = rsi > 50 ? 'SHORT' : 'LONG';
-      logger.info(`🎯 [RANGE PLAY] Sinal detectado em mercado lateral via RSI (${rsi})`);
+    } else if (scoreObj.rawScore >= 7.5) {
+      reason = 'RANGE_PREMOVEMENT_NO_EXECUTION';
+      logger.info('🎯 [RANGE RADAR] Setup lateral monitorado, sem execução automática.');
     }
   }
 
   // --- 🛡️ HTF TREND GUARD (ABSOLUTE FILTER) ---
-  const htfTrend = options.btcBias?.trend4h || stages?.htfBias?.trend4h || 'neutral';
+  const htfTrend = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || 'neutral';
   if (signal === 'SHORT' && htfTrend === 'bullish') {
     signal = 'WAIT';
+    reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
   } else if (signal === 'LONG' && htfTrend === 'bearish') {
     signal = 'WAIT';
+    reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
   }
 
@@ -539,6 +550,21 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
          logger.info(`🚨 [SLIPPAGE GUARD] Sinal rejeitado. Preço escapou ${(distToOB * 100).toFixed(2)}% do OB (Máx ${(MAX_SLIPPAGE_PCT*100).toFixed(2)}%).`);
       }
     }
+  }
+
+  if (signal === 'WAIT') {
+    return {
+      signal,
+      entry: 0,
+      stopLoss: 0,
+      takeProfit1: 0,
+      takeProfit2: 0,
+      takeProfit3: 0,
+      confidenceScore: scoreObj.rawScore * 10,
+      riskRewardRatio: 0,
+      reason,
+      tpSource: null
+    };
   }
 
   // --- DINAMIC LIQUIDITY TARGETS ---

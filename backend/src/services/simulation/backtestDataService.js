@@ -60,7 +60,7 @@ export class BacktestDataService {
 
     const filtered = allKlines.filter(k => k[0] <= endTimestamp);
     const formatted = filtered.map(k => ({
-      time: k[0], open: k[1], high: k[2], low: k[3], close: k[4], volume: k[5]
+      time: k[0], openTime: k[0], open: k[1], high: k[2], low: k[3], close: k[4], volume: k[5]
     }));
 
     if (formatted.length > 0) {

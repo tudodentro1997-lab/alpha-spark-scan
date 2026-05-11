@@ -262,7 +262,7 @@ export function detectDerivativesAndVolume(klines, ticker, derivatives) {
 
 // detectPatterns stub removido — usar patternEngine.js via index.js
 
-export function calculateFinalScore(stages = {}, klines = [], htfBias = null, macd = null, mtf = null) {
+export function calculateFinalScore(stages = {}, klines = [], htfBias = null, macd = null, mtf = null, options = {}) {
   let score = 2.0;  // Base neutra — requer confluência real para atingir threshold
   const stage1 = stages?.stage1 || {};
   const scoreBreakdown = [];
@@ -304,7 +304,9 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   if (squeezeData.isSqueeze) {
     // Squeeze é excelente tanto em tendência quanto em range
     addScore(1.5, 'volatility_squeeze');
-    logger.info('[VCP] Compressao Squeeze detectada. Bonus bruto limitado pela familia momentum.');
+    if (!options.backtestMode) {
+      logger.info('[VCP] Compressao Squeeze detectada. Bonus bruto limitado pela familia momentum.');
+    }
   }
 
   if (trend === 'bullish' && stage1.positionInZone < 0.4) {
@@ -479,8 +481,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     uncappedScore: Math.max(0, Math.min(10, score))
   };
 }
-
-export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timeframe, macd) {
+export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timeframe, macd, options = {}) {
   if (!klines || klines.length === 0) {
     return { signal: 'WAIT', entry: 0, stopLoss: 0, confidenceScore: 0, reason: 'Dados ausentes' };
   }
@@ -495,20 +496,30 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   let signal = 'WAIT';
   let reason = scoreObj.confidence;
 
+  const backtestMode = options.backtestMode || false;
+
   if (scoreObj.rawScore >= 5.0) {
     if (stage1.trend !== 'ranging') {
       signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
-    } else if (scoreObj.rawScore >= 8.5) {
-      // Elite Range Play: Se o mercado está lateral mas o score é altíssimo, 
-      // usamos o viés macro (HTF) para decidir a direção ou o RSI
+    } else if (scoreObj.rawScore >= 7.5) { // Reduzido de 8.5
       const rsi = safeStages.indicators?.rsi || 50;
-      signal = rsi > 50 ? 'SHORT' : 'LONG'; // Vende no topo (RSI alto), Compra no fundo (RSI baixo)
-      logger.info(`🎯 [RANGE PLAY] Sinal Elite detectado em mercado lateral via RSI (${rsi})`);
+      signal = rsi > 50 ? 'SHORT' : 'LONG';
+      logger.info(`🎯 [RANGE PLAY] Sinal detectado em mercado lateral via RSI (${rsi})`);
     }
   }
 
+  // --- 🛡️ HTF TREND GUARD (ABSOLUTE FILTER) ---
+  const htfTrend = options.btcBias?.trend4h || stages?.htfBias?.trend4h || 'neutral';
+  if (signal === 'SHORT' && htfTrend === 'bullish') {
+    signal = 'WAIT';
+    logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
+  } else if (signal === 'LONG' && htfTrend === 'bearish') {
+    signal = 'WAIT';
+    logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
+  }
+
   // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
-  if (signal !== 'WAIT') {
+  if (!backtestMode && signal !== 'WAIT') {
     const obZones = stages?.stage3?.orderBlocks || stages?.zones?.orderBlocks || [];
     const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
     
@@ -531,7 +542,6 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   }
 
   // --- DINAMIC LIQUIDITY TARGETS ---
-  // ✅ FIX: Buffer adaptativo baseado no ATR real da moeda (não 0.5% fixo)
   const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
   
   const getClosestTarget = (zones, direction, minPrice) => {
@@ -562,7 +572,6 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     ? Math.max(...recentSwingHighs) 
     : Math.max(...klines.slice(-20).map(k => k.high));
   
-  const riskDistATR = atr * 2.0; 
   let stopLoss = signal === 'LONG' 
     ? Math.min(lastSwingLow - (atr * 0.5), currentPrice - (currentPrice * 0.008)) 
     : Math.max(lastSwingHigh + (atr * 0.5), currentPrice + (currentPrice * 0.008));

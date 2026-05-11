@@ -33,6 +33,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 // ─── Mapping ──────────────────────────────────────────────────────────────────
 
 const mapFirebaseToProfile = (fbUser: FirebaseUser) => ({
+  uid: fbUser.uid,
   email: fbUser.email || "",
   name: fbUser.displayName || "Usuário",
   photo: fbUser.photoURL || undefined

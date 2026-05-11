@@ -2,6 +2,28 @@ import { getApiBaseUrl } from "./exchange-hub-api";
 
 const API_BASE_URL = `${getApiBaseUrl()}/auth`;
 
+/**
+ * Standardized response handler for Auth API
+ * Backend returns: { success: boolean, data?: any, error?: string }
+ */
+async function handleAuthResponse(response: Response) {
+    let json;
+    try {
+        json = await response.json();
+    } catch (e) {
+        throw new Error(`Invalid JSON response from Auth Hub: ${response.status}`);
+    }
+
+    if (!response.ok || json.success === false) {
+        const errorMsg = json.error || json.message || `HTTP Error: ${response.status}`;
+        console.error(`🔴 [AUTH ERROR] ${errorMsg}`);
+        throw new Error(errorMsg);
+    }
+    
+    // Returns the unwrapped data
+    return json.data;
+}
+
 export const authApi = {
     async register(name, email, password) {
         const response = await fetch(`${API_BASE_URL}/register`, {
@@ -9,7 +31,7 @@ export const authApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name, email, password })
         });
-        return response.json();
+        return handleAuthResponse(response);
     },
 
     async sendOTP(email) {
@@ -18,7 +40,7 @@ export const authApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
         });
-        return response.json();
+        return handleAuthResponse(response);
     },
 
     async verifyOTP(email, code) {
@@ -27,9 +49,12 @@ export const authApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, code })
         });
-        const data = await response.json();
-        if (data.token) localStorage.setItem('auth_token', data.token);
-        return data;
+        const data = await handleAuthResponse(response);
+        // data here is { tokens: { accessToken, refreshToken }, user: { ... } }
+        if (data?.tokens?.accessToken) {
+            localStorage.setItem('auth_token', data.tokens.accessToken);
+        }
+        return { success: true, ...data };
     },
 
     async login(email, password) {
@@ -38,22 +63,31 @@ export const authApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password })
         });
-        return response.json();
+        const data = await handleAuthResponse(response);
+        // data here is { token, user } or { requireOTP: true }
+        if (data?.token) {
+            localStorage.setItem('auth_token', data.token);
+        }
+        return { success: true, ...data };
     },
 
-    async googleLogin(profile: { email: string; name: string; photo?: string }) {
+    async googleLogin(profile: { uid: string; email: string; name: string; photo?: string }) {
         const response = await fetch(`${API_BASE_URL}/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+                uid: profile.uid,
                 email: profile.email,
                 name: profile.name,
-                photo: profile.photo // Corrigido de imageUrl para photo
+                photo: profile.photo
             })
         });
-        const data = await response.json();
-        if (data.token) localStorage.setItem('auth_token', data.token);
-        return data;
+        const data = await handleAuthResponse(response);
+        // data here is { token, user: { ... } }
+        if (data?.token) {
+            localStorage.setItem('auth_token', data.token);
+        }
+        return { success: true, ...data };
     },
 
     async forgotPassword(email) {
@@ -62,7 +96,7 @@ export const authApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
         });
-        return response.json();
+        return handleAuthResponse(response);
     },
 
     async resetPassword(email, code, newPassword) {
@@ -71,7 +105,7 @@ export const authApi = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, code, newPassword })
         });
-        return response.json();
+        return handleAuthResponse(response);
     },
 
     logout() {

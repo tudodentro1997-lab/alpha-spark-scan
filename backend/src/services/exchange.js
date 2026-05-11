@@ -312,14 +312,20 @@ class ExchangeService {
     try {
       const client = this.getClient(exchangeName, marketType);
       const tickers = await client.fetchTickers();
+      const tickerList = Object.values(tickers);
+      if (tickerList.length > 0) {
+        logger.info(`[EXCHANGE] ${exchangeName} (${marketType}) retornou ${tickerList.length} tickers. Amostra: ${tickerList.slice(0, 3).map(t => t.symbol).join(', ')}`);
+      } else {
+        logger.warn(`[EXCHANGE] ${exchangeName} (${marketType}) retornou 0 tickers!`);
+      }
       
       const minVolume = 1_000_000; // Filtro de liquidez: Moedas com menos de 1M de volume são ignoradas
       
-      return Object.values(tickers)
-        .filter(t => t.symbol.includes('/USDT') && (t.quoteVolume || 0) >= minVolume)
+      return tickerList
+        .filter(t => (t.symbol.includes('/USDT') || t.symbol.endsWith('USDT')) && (t.quoteVolume || 0) >= minVolume)
         .map(t => ({
           symbol: t.symbol,
-          base: t.symbol.split('/')[0],
+          base: t.symbol.includes('/') ? t.symbol.split('/')[0] : t.symbol.replace('USDT', ''),
           price: t.last,
           change24h: t.percentage,
           volume24h: t.quoteVolume || 0,

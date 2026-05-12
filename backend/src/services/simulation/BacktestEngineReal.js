@@ -206,9 +206,9 @@ export class BacktestEngineReal {
       let reason = 'OK';
       if (!directional) reason = 'NO_DIRECTION';
       else if (analysis?.confidenceScore < this.entryScoreThreshold) reason = 'SCORE_BELOW_THRESHOLD';
-      else if (analysis?.isExecutable !== true || analysis?.signalStage !== 'EXECUTABLE') reason = 'NOT_EXECUTABLE_STAGE';
       else if (executionBlockers.length > 0) reason = executionBlockers[0];
       else if (hasPureMathematicalTarget) reason = 'MATHEMATICAL_TP_NOT_EXECUTABLE';
+      else if (analysis?.isExecutable !== true || analysis?.signalStage !== 'EXECUTABLE') reason = 'NOT_EXECUTABLE_STAGE';
 
       return { allowed, reason };
   }
@@ -290,12 +290,26 @@ export class BacktestEngineReal {
     // Risco 1% Compounding
     const dollarRisk = this.balance * this.riskPerTrade;
     const quantity = dollarRisk / riskAmount;
+    const managementInput = analysis.management || tradeStrategy.management || {};
+    const toPositiveNumber = (value, fallback) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+    };
+    const management = {
+      partialAtR: toPositiveNumber(managementInput.partialAtR, 1.0),
+      partialWeight: Math.min(toPositiveNumber(managementInput.partialWeight, 0.5), 1),
+      breakevenAtR: toPositiveNumber(managementInput.breakevenAtR, 0.7),
+      tp1Weight: Math.min(toPositiveNumber(managementInput.tp1_weight, 0.20), 1),
+      tp2Weight: Math.min(toPositiveNumber(managementInput.tp2_weight, 0.15), 1),
+      tp3Weight: Math.min(toPositiveNumber(managementInput.tp3_weight, 0.15), 1)
+    };
 
     this.positions.push({
       symbol: analysis.symbol,
       direction,
       entryPrice,
       quantity,
+      initialQuantity: quantity,
       stopLoss,
       takeProfit1: tp1,
       takeProfit2: tp2,
@@ -303,8 +317,12 @@ export class BacktestEngineReal {
       initialStop: stopLoss,
       entryTime: execution.time ?? candle.time,
       score: analysis.confidenceScore,
+      management,
       tp1Hit: false,
       tp2Hit: false,
+      tp3Hit: false,
+      partialApplied: false,
+      breakevenApplied: false,
       realizedPnl: 0
     });
   }
@@ -314,62 +332,136 @@ export class BacktestEngineReal {
       for (let i = this.positions.length - 1; i >= 0; i--) {
         const p = this.positions[i];
         
-        const hitTP3 = p.direction === 'LONG' ? m1.high >= p.takeProfit3 : m1.low <= p.takeProfit3;
         const hitSL = p.direction === 'LONG' ? m1.low <= p.stopLoss : m1.high >= p.stopLoss;
-        if (hitSL && hitTP3) {
-            const distToSL = Math.abs(m1.open - p.stopLoss);
-            const distToTP = Math.abs(m1.open - p.takeProfit3);
-            const exitAtStop = distToSL <= distToTP;
-            this.closePosition(i, exitAtStop ? p.stopLoss : p.takeProfit3, m1.time, exitAtStop ? 'SL' : 'TP3');
-            continue;
-        }
 
+        // Conservador: se SL e alvo aparecem no mesmo candle de 1m, prioriza o risco.
         if (hitSL) {
             this.closePosition(i, p.stopLoss, m1.time, 'SL');
             continue;
         }
 
-        if (hitTP3) {
-            this.closePosition(i, p.takeProfit3, m1.time, 'TP3');
-            continue;
-        }
-
-        // --- CALIBRAGEM: SCALP TP (1:1 RR) ---
         const riskDist = Math.abs(p.entryPrice - p.initialStop);
-        const scalpTP = p.direction === 'LONG' ? p.entryPrice + riskDist : p.entryPrice - riskDist;
-        const beTrigger = p.direction === 'LONG' ? p.entryPrice + (riskDist * 0.5) : p.entryPrice - (riskDist * 0.5);
+        if (!Number.isFinite(riskDist) || riskDist <= 0) continue;
 
-        if (!p.tp1Hit) {
-            const hitScalp = p.direction === 'LONG' ? m1.high >= scalpTP : m1.low <= scalpTP;
-            if (hitScalp) {
-                p.tp1Hit = true;
-                p.stopLoss = p.entryPrice; 
-                const closedQty = p.quantity * 0.5;
-                const exitPrice = p.direction === 'LONG'
-                    ? scalpTP * (1 - this.slippage)
-                    : scalpTP * (1 + this.slippage);
-                const partialPnl = p.direction === 'LONG'
-                    ? (exitPrice - p.entryPrice) * closedQty
-                    : (p.entryPrice - exitPrice) * closedQty;
-                const fees = (p.entryPrice * closedQty * this.feeRate) + (exitPrice * closedQty * this.feeRate);
-                const netPartial = partialPnl - fees;
-                p.quantity -= closedQty;
-                p.realizedPnl = (p.realizedPnl || 0) + netPartial;
-                this.balance += netPartial;
-                logger.info(`💰 [SCALP] 50% Fechado em 1:1 RR | Novo Stop: BE`);
-            }
-        }
+        const management = p.management || {};
+        const partialAtR = Number(management.partialAtR ?? 1.0);
+        const partialWeight = Number(management.partialWeight ?? 0.5);
+        const breakevenAtR = Number(management.breakevenAtR ?? 0.7);
+        const partialPrice = p.direction === 'LONG'
+          ? p.entryPrice + (riskDist * partialAtR)
+          : p.entryPrice - (riskDist * partialAtR);
+        const beTrigger = p.direction === 'LONG'
+          ? p.entryPrice + (riskDist * breakevenAtR)
+          : p.entryPrice - (riskDist * breakevenAtR);
 
-        // --- CALIBRAGEM: BREAKEVEN ANTECIPADO (0.5:1 RR) ---
-        if (!p.tp1Hit && p.stopLoss !== p.entryPrice) {
+        if (!p.breakevenApplied) {
             const hitBE = p.direction === 'LONG' ? m1.high >= beTrigger : m1.low <= beTrigger;
             if (hitBE) {
                 p.stopLoss = p.entryPrice;
-                logger.info(`🛡️ [BE] Stop movido para entrada (0.5:1 RR atingido)`);
+                p.breakevenApplied = true;
+                logger.info(`[BE] Stop movido para entrada (${breakevenAtR}:1R atingido)`);
             }
+        }
+
+        if (!p.partialApplied) {
+            const hitScalp = p.direction === 'LONG' ? m1.high >= partialPrice : m1.low <= partialPrice;
+            if (hitScalp) {
+                const closedQty = p.initialQuantity * partialWeight;
+                const netPartial = this.closePartial(p, closedQty, partialPrice);
+                p.partialApplied = true;
+                p.stopLoss = p.entryPrice;
+                p.breakevenApplied = true;
+                logger.info(`[SCALP] ${(partialWeight * 100).toFixed(0)}% fechado em ${partialAtR}:1R | PnL: ${netPartial.toFixed(4)} | Stop: BE`);
+
+                if (p.quantity <= 0) {
+                  this.recordClosedPosition(i, partialPrice, m1.time, 'PARTIAL_FULL', netPartial);
+                  continue;
+                }
+            }
+        }
+
+        const targets = [
+          { key: 'tp1Hit', price: p.takeProfit1, weight: Number(management.tp1Weight ?? 0.20), label: 'TP1' },
+          { key: 'tp2Hit', price: p.takeProfit2, weight: Number(management.tp2Weight ?? 0.15), label: 'TP2' },
+          { key: 'tp3Hit', price: p.takeProfit3, weight: Number(management.tp3Weight ?? 0.15), label: 'TP3' }
+        ];
+
+        let closed = false;
+        for (const target of targets) {
+          const targetPrice = Number(target.price);
+          if (p[target.key] || !Number.isFinite(targetPrice) || targetPrice <= 0) continue;
+
+          const hitTarget = p.direction === 'LONG' ? m1.high >= targetPrice : m1.low <= targetPrice;
+          if (!hitTarget) continue;
+
+          p[target.key] = true;
+          const targetQty = target.label === 'TP3'
+            ? p.quantity
+            : p.initialQuantity * Math.max(0, target.weight);
+          const netTarget = this.closePartial(p, targetQty, targetPrice);
+          logger.info(`[${target.label}] Parcial simulada em ${targetPrice} | PnL: ${netTarget.toFixed(4)}`);
+
+          if (target.label === 'TP3' || p.quantity <= 0) {
+            if (p.quantity > 0) this.closePartial(p, p.quantity, targetPrice);
+            this.recordClosedPosition(i, targetPrice, m1.time, target.label, netTarget);
+            closed = true;
+            break;
+          }
+        }
+
+        if (closed) {
+          continue;
         }
       }
     }
+  }
+
+  closePartial(position, quantity, price) {
+    const closeQty = Math.min(Number(quantity) || 0, Number(position.quantity) || 0);
+    if (closeQty <= 0) return 0;
+
+    const exitPrice = position.direction === 'LONG'
+      ? price * (1 - this.slippage)
+      : price * (1 + this.slippage);
+    const pnl = position.direction === 'LONG'
+      ? (exitPrice - position.entryPrice) * closeQty
+      : (position.entryPrice - exitPrice) * closeQty;
+    const fees = (position.entryPrice * closeQty * this.feeRate) + (exitPrice * closeQty * this.feeRate);
+    const netPartial = pnl - fees;
+
+    position.quantity -= closeQty;
+    if (position.quantity <= position.initialQuantity * 0.000001) {
+      position.quantity = 0;
+    }
+    position.realizedPnl = (position.realizedPnl || 0) + netPartial;
+    this.balance += netPartial;
+    return netPartial;
+  }
+
+  recordClosedPosition(index, price, time, reason, closeNetPnl = 0) {
+    const p = this.positions[index];
+    if (!p) return;
+    const netPnl = p.realizedPnl || 0;
+
+    this.history.push({
+        ...p,
+        exitPrice: price,
+        exitTime: time,
+        reason,
+        closeNetPnl,
+        netPnl,
+        balanceAfter: this.balance,
+        duration: (time - p.entryTime) / 3600000
+    });
+
+    if (netPnl < 0) {
+        this.metrics.currentConsecutiveLosses++;
+        this.metrics.maxConsecutiveLosses = Math.max(this.metrics.maxConsecutiveLosses, this.metrics.currentConsecutiveLosses);
+    } else {
+        this.metrics.currentConsecutiveLosses = 0;
+    }
+
+    this.positions.splice(index, 1);
   }
 
   closePosition(index, price, time, reason) {

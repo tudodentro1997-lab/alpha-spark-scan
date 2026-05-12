@@ -531,6 +531,9 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   
   let signal = 'WAIT';
   let reason = scoreObj.confidence;
+  let executionBlocked = false;
+  let executionBlocker = null;
+  const executionWarnings = [];
 
   const backtestMode = options.backtestMode || false;
 
@@ -585,13 +588,20 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       });
       
       const distToOB = Math.abs(currentPrice - closestOB.midpoint) / closestOB.midpoint;
-      // Slippage dinâmico: 30% do ATR normalizado pelo preço (mín 0.2%, máx 1.0%)
-      const MAX_SLIPPAGE_PCT = Math.max(0.002, Math.min(0.01, (atr * 0.3) / currentPrice));
+      // Distancia do OB e um aviso de timing, nao um cancelamento automatico.
+      // Breakouts validos frequentemente nao voltam ao OB; o executor ainda valida slippage real no momento da ordem.
+      const warningDistancePct = Math.max(0.004, Math.min(0.015, (atr * 0.45) / currentPrice));
+      const severeDistancePct = Math.max(0.018, Math.min(0.04, (atr * 1.2) / currentPrice));
       
-      if (distToOB > MAX_SLIPPAGE_PCT) {
-         signal = 'WAIT';
-         reason = 'LATE_ENTRY';
-         logger.info(`🚨 [SLIPPAGE GUARD] Sinal rejeitado. Preço escapou ${(distToOB * 100).toFixed(2)}% do OB (Máx ${(MAX_SLIPPAGE_PCT*100).toFixed(2)}%).`);
+      if (distToOB > severeDistancePct) {
+         executionBlocked = true;
+         executionBlocker = 'LATE_ENTRY_SEVERE';
+         reason = 'LATE_ENTRY_SEVERE';
+         logger.info(`🚨 [TIMING GUARD] Execucao bloqueada. Preco escapou ${(distToOB * 100).toFixed(2)}% do OB (Severo ${(severeDistancePct*100).toFixed(2)}%).`);
+      } else if (distToOB > warningDistancePct) {
+         executionWarnings.push('EXTENDED_FROM_ORDER_BLOCK');
+         reason = 'EXTENDED_FROM_ORDER_BLOCK';
+         logger.info(`⚠️ [TIMING GUARD] Preco estendido ${(distToOB * 100).toFixed(2)}% do OB, mas sinal mantido para breakout/continuacao.`);
       }
     }
   }
@@ -610,7 +620,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       tpSource: null,
       hasStructuralTP: false,
       executionBlocked: true,
-      executionBlocker: reason
+      executionBlocker: reason,
+      executionWarnings
     };
   }
 
@@ -676,9 +687,12 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // ✅ FIX: Sniper Rule relaxada — só bloqueia se NENHUM TP tem liquidez estrutural.
   // Antes: bloqueava qualquer trade sem TP1 estrutural (mesmo com TP2/TP3 reais).
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
-  const executionBlocked = tpSource === 'Mathematical RR 3:1' && !hasAnyStructuralTP;
-  const executionBlocker = executionBlocked ? 'NO_STRUCTURAL_LIQUIDITY_TARGET' : null;
-  if (executionBlocked) reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
+  const targetExecutionBlocked = tpSource === 'Mathematical RR 3:1' && !hasAnyStructuralTP;
+  if (targetExecutionBlocked) {
+    executionBlocked = true;
+    executionBlocker = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
+    reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
+  }
 
   if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
   if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
@@ -705,7 +719,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     tpSource: tp1 === minTarget ? 'Mathematical RR 3:1' : 'Structural Liquidity',
     hasStructuralTP: hasAnyStructuralTP,
     executionBlocked,
-    executionBlocker
+    executionBlocker,
+    executionWarnings
   };
 }
 

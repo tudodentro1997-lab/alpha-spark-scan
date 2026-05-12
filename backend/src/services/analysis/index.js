@@ -316,7 +316,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
     ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
   ];
-  const hasStructuralTarget = aiResult.hasStructuralTP === true && aiResult.tpSource !== 'Mathematical RR 3:1';
+  const hasStructuralTarget = aiResult.hasStructuralTP === true;
   const isExecutable = hasDirectionalIntent
     && score100 >= 85
     && !blockedByGuard
@@ -374,6 +374,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     scoreBucket: getScoreBucket(score100),
     isExecutable,
     executionBlockers,
+    executionWarnings: aiResult.executionWarnings || [],
     unifiedAnalysisVersion: 'alpha-unified-v4',
     scoreBreakdown: smcScoreObj?.breakdown || [],
     scoreFamilies: smcScoreObj?.familyScores || {},

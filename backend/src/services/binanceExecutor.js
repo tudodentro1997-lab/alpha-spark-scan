@@ -145,9 +145,10 @@ class BinanceExecutor {
     if (!signal || signal.signal === 'NO_TRADE') return;
 
     const executionBlockers = signal.executionBlockers || [];
-    const hasMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1';
-    if (signal.isExecutable !== true || signal.signalStage !== 'EXECUTABLE' || hasMathematicalTarget || executionBlockers.length > 0) {
-      const reason = executionBlockers[0] || (hasMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SIGNAL_NOT_EXECUTABLE');
+    const hasPureMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1'
+      && signal.tradeStrategy?.hasStructuralTarget !== true;
+    if (signal.isExecutable !== true || signal.signalStage !== 'EXECUTABLE' || hasPureMathematicalTarget || executionBlockers.length > 0) {
+      const reason = executionBlockers[0] || (hasPureMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SIGNAL_NOT_EXECUTABLE');
       logger.warn(`[BEBEL] Sinal bloqueado antes da execucao: ${reason}`);
       return { success: false, error: 'SIGNAL_NOT_EXECUTABLE', reason };
     }

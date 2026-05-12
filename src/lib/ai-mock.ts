@@ -67,13 +67,14 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
   // 2. Statistical Confidence & Backtest
   if (lowerMsg.includes("confiável") || lowerMsg.includes("assertividade") || lowerMsg.includes("chance")) {
     const stats = asset.backtestStats;
-    let response = `${greeting} Cara, em trading nada é 100%, mas os números estão do nosso lado.\n\n`;
+    let response = `${greeting} Cara, em trading nada e 100%. Aqui eu separo score operacional de edge provado.\n\n`;
     
-    if (stats?.available) {
-      response += `No backtest salvo (**${stats.period}**), essa estratégia teve win rate de **${stats.winRate ?? 'N/D'}%** e Profit Factor de **${stats.profitFactor ?? 'N/D'}**.\n`;
-      response += stats.trusted
-        ? `A amostra passou no critério mínimo, mas ainda precisa ser monitorada em produção.`
-        : `A amostra ainda não é grande o suficiente para tratar isso como edge comprovado.`;
+    if (stats?.available && stats.trusted) {
+      response += `No backtest real salvo (**${stats.period}**), essa estrategia teve win rate de **${stats.winRate ?? 'N/D'}%** e Profit Factor de **${stats.profitFactor ?? 'N/D'}**.\n`;
+      response += `A amostra passou no criterio minimo, mas ainda precisa ser monitorada em producao e separada por regime.`;
+    } else if (stats?.available) {
+      response += `Existe um backtest real salvo, mas a amostra ainda e pequena. Win rate: **${stats.winRate ?? 'N/D'}%**, Profit Factor: **${stats.profitFactor ?? 'N/D'}**.\n`;
+      response += `${stats.sampleWarning || 'Nao trate isso como edge comprovado.'} O score do algoritmo e ranking de confluencia, nao probabilidade de ganho.`;
     } else {
       response += `${stats?.message || 'Ainda não existe amostra real suficiente para validar esse setup.'} A confiança do algoritmo está em **${asset.confidenceScore}%**, mas isso é ranking, não probabilidade de ganho.`;
     }
@@ -109,7 +110,7 @@ export async function simulateAIResponse(message: string, asset: CryptoAsset, hi
     response += `🎯 **Alvos:**\n• TP1: ${asset.takeProfit1 ? `$${asset.takeProfit1.toFixed(currentPriceToDecimals(asset.price))}` : "Calculando..."}\n`;
     if (asset.takeProfit2) response += `• TP2: $${asset.takeProfit2.toFixed(currentPriceToDecimals(asset.price))}\n`;
     response += `🛑 **Stop Loss:** $${asset.stopLoss ? asset.stopLoss.toFixed(currentPriceToDecimals(asset.price)) : "Definir na estrutura"}\n\n`;
-    response += `A relação Risco/Retorno está em **${asset.tradeStrategy.riskReward}**. Vale o risco.`;
+    response += `A relacao Risco/Retorno esta em **${asset.tradeStrategy.riskReward}**. So vira trade se a execucao estiver liberada, sem bloqueio de noticia/BTC e com alvo estrutural valido.`;
 
     return response;
   }

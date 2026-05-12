@@ -2,6 +2,11 @@ import { BacktestEngineReal } from './BacktestEngineReal.js';
 import logger from '../../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const BACKEND_ROOT = path.resolve(__dirname, '../../..');
 
 async function run() {
   const assets = ['BTC/USDT', 'ETH/USDT', 'DOGE/USDT', 'BASED/USDT', 'BNB/USDT', 'ARB/USDT', 'UNI/USDT'];
@@ -34,7 +39,7 @@ async function run() {
   }
 
   // Save full results to a JSON file
-  const outputPath = path.resolve('backtest_results.json');
+  const outputPath = path.join(BACKEND_ROOT, 'backtest_results_real.json');
   fs.writeFileSync(outputPath, JSON.stringify(results, null, 2));
   
   logger.info(`📊 [BACKTEST-TASK] All tests completed. Results saved to ${outputPath}`);

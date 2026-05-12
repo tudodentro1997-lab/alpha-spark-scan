@@ -577,7 +577,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   }
 
   // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
-  if (!backtestMode && signal !== 'WAIT') {
+  if (signal !== 'WAIT') {
     const obZones = stages?.stage3?.orderBlocks || stages?.zones?.orderBlocks || [];
     const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
     
@@ -597,11 +597,11 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
          executionBlocked = true;
          executionBlocker = 'LATE_ENTRY_SEVERE';
          reason = 'LATE_ENTRY_SEVERE';
-         logger.info(`🚨 [TIMING GUARD] Execucao bloqueada. Preco escapou ${(distToOB * 100).toFixed(2)}% do OB (Severo ${(severeDistancePct*100).toFixed(2)}%).`);
+         if (!backtestMode) logger.info(`🚨 [TIMING GUARD] Execucao bloqueada. Preco escapou ${(distToOB * 100).toFixed(2)}% do OB (Severo ${(severeDistancePct*100).toFixed(2)}%).`);
       } else if (distToOB > warningDistancePct) {
          executionWarnings.push('EXTENDED_FROM_ORDER_BLOCK');
          reason = 'EXTENDED_FROM_ORDER_BLOCK';
-         logger.info(`⚠️ [TIMING GUARD] Preco estendido ${(distToOB * 100).toFixed(2)}% do OB, mas sinal mantido para breakout/continuacao.`);
+         if (!backtestMode) logger.info(`⚠️ [TIMING GUARD] Preco estendido ${(distToOB * 100).toFixed(2)}% do OB, mas sinal mantido para breakout/continuacao.`);
       }
     }
   }

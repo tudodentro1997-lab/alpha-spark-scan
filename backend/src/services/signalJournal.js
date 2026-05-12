@@ -81,6 +81,8 @@ export function buildSignalRecord(analysis, meta = {}) {
     score,
     scoreBucket: getScoreBucket(score),
     setupQuality: analysis?.setupQuality || null,
+    decisionStatus: meta.decisionStatus || (analysis?.isExecutable === true ? 'EXECUTABLE' : 'PUBLISHED'),
+    rejectionReason: meta.rejectionReason || null,
     executionTF: analysis?.executionTF || null,
     analysisMode: analysis?.analysisMode || null,
     entry: Number(analysis?.entryPrice || analysis?.price || 0),
@@ -92,6 +94,7 @@ export function buildSignalRecord(analysis, meta = {}) {
     tpSource: analysis?.tradeStrategy?.tpSource || null,
     blockedByGuard: !!analysis?.blockedByGuard,
     executionBlockers: analysis?.executionBlockers || [],
+    executionWarnings: analysis?.executionWarnings || [],
     features: {
       scoreFamilies: analysis?.scoreFamilies || {},
       reasons: extractReasons(analysis),
@@ -172,7 +175,12 @@ export function recordTradeOutcome({ symbol, direction, pnl, outcome, mfe = null
 }
 
 function calcClosedMetrics(records) {
-  const closed = records.filter(r => r.outcome && r.outcome !== 'PENDING');
+  const terminalOutcomes = new Set(['TP', 'WIN', 'PROFIT', 'SL', 'LOSS']);
+  const closed = records.filter(r => {
+    const outcome = String(r.outcome || '').toUpperCase();
+    const hasRealPnl = r.pnl !== null && r.pnl !== undefined && Number.isFinite(Number(r.pnl));
+    return terminalOutcomes.has(outcome) || hasRealPnl;
+  });
   const wins = closed.filter(r => ['TP', 'WIN', 'PROFIT'].includes(String(r.outcome).toUpperCase()) || Number(r.pnl) > 0);
   const losses = closed.filter(r => ['SL', 'LOSS'].includes(String(r.outcome).toUpperCase()) || Number(r.pnl) < 0);
   const grossProfit = wins.reduce((sum, r) => sum + Math.max(Number(r.pnl || 0), 0), 0);
@@ -198,6 +206,12 @@ export function getSignalMetrics({ symbol = null } = {}) {
   const records = readJournal().filter(r => !normalized || normalizeJournalSymbol(r.symbol) === normalized);
   const bucketNames = ['65-75', '75-85', '85-95', '95-100'];
   const buckets = {};
+  const rejected = records.filter(r => r.decisionStatus === 'REJECTED');
+  const rejectedByReason = rejected.reduce((acc, r) => {
+    const key = r.rejectionReason || r.executionBlockers?.[0] || r.setupQuality || 'UNKNOWN';
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
 
   for (const bucket of bucketNames) {
     buckets[bucket] = calcClosedMetrics(records.filter(r => r.scoreBucket === bucket));
@@ -212,6 +226,10 @@ export function getSignalMetrics({ symbol = null } = {}) {
       ? 'Metricas reais calculadas a partir do journal de sinais fechados.'
       : `Sem amostra fechada suficiente para validar edge (${summary.closedSignals}/${MIN_VALIDATED_SAMPLE}).`,
     summary,
+    rejected: {
+      total: rejected.length,
+      byReason: rejectedByReason,
+    },
     buckets,
     recent: records.slice(-25).reverse(),
   };

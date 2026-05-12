@@ -6,7 +6,7 @@ import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
 import { Settings } from '../models/Settings.js';
 import { binanceExecutor } from '../services/binanceExecutor.js';
-import { runStreamingScan } from '../services/analysis/scanningService.js';
+import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { riskGuard } from '../services/riskGuard.js';
 
 const router = express.Router();
@@ -232,7 +232,7 @@ router.post('/status', async (req, res) => {
     
     // Se ligar, dispara uma varredura imediata para não precisar esperar os 15 min
     if (active) {
-      runStreamingScan({ mode: 'safe', market: 'future' }).catch(err => {
+      runRotatingScanner({ mode: 'safe', market: 'futures', executeBebel: true }).catch(err => {
         logger.error(`[BEBEL] Erro ao disparar scan inicial: ${err.message}`);
       });
     }

@@ -564,16 +564,23 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
                   <div style={{ background: "#161b22", borderRadius: "8px", padding: "14px", border: `1px solid ${BORDER}` }}>
                     <p style={{ margin: "0 0 12px", fontSize: "10px", fontWeight: 700, color: "#6e7681", textTransform: "uppercase", letterSpacing: "1px" }}>📊 {t("strategic_performance")}</p>
                     {asset.backtestStats?.available ? (
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px" }}>
-                        <div>
-                          <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: "#26a69a" }}>{asset.backtestStats.winRate?.toFixed?.(1) ?? "N/D"}%</p>
-                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>{t("win_rate")}</p>
+                      <>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px" }}>
+                          <div>
+                            <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: asset.backtestStats.trusted ? "#26a69a" : "#f7c948" }}>{asset.backtestStats.winRate?.toFixed?.(1) ?? "N/D"}%</p>
+                            <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>{t("win_rate")}</p>
+                          </div>
+                          <div style={{ textAlign: "right" }}>
+                            <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: asset.backtestStats.trusted ? "#4a90e2" : "#f7c948" }}>{asset.backtestStats.profitFactor?.toFixed?.(2) ?? "N/D"}</p>
+                            <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Profit Factor</p>
+                          </div>
                         </div>
-                        <div style={{ textAlign: "right" }}>
-                          <p style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: "#4a90e2" }}>{asset.backtestStats.profitFactor?.toFixed?.(2) ?? "N/D"}</p>
-                          <p style={{ margin: 0, fontSize: "9px", color: "#6e7681" }}>Profit Factor</p>
-                        </div>
-                      </div>
+                        {!asset.backtestStats.trusted && (
+                          <p style={{ margin: 0, fontSize: "10px", color: "#f7c948", lineHeight: 1.4 }}>
+                            {asset.backtestStats.sampleWarning || "Amostra limitada: nao tratar como edge comprovado."}
+                          </p>
+                        )}
+                      </>
                     ) : (
                       <p style={{ fontSize: "11px", color: "#6e7681" }}>{asset.backtestStats?.message || t("no_stats_available")}</p>
                     )}

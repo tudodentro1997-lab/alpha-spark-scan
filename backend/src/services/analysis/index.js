@@ -215,8 +215,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const rawScore = smcScoreObj.rawScore || 0;
 
   // ── SESSION FILTER: ajustar score por qualidade da sessão ───
-  const currentSession = sessionFilter.getCurrentSession();
-  let sessionAdj     = sessionFilter.getSessionScoreAdjustment();
+  const currentSession = backtestMode
+    ? { name: 'Backtest', emoji: 'BT', quality: 'Neutra' }
+    : sessionFilter.getCurrentSession();
+  let sessionAdj = backtestMode ? 0 : sessionFilter.getSessionScoreAdjustment();
   let vwapBonus      = vwapAnalysis.scoreBonus || 0;
   
   // ✅ FIX V3.0: Imunidade de Score Base. Só aplica bônus se o Setup Técnico for forte (>= 8.0)
@@ -237,10 +239,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   // ── NEWS GUARD: Bloquear operações em janelas de alto risco macro ──
   let newsBlock = { blocked: false, reason: '' };
-  try {
-    newsBlock = await newsGuard.isMarketSafeToTrade();
-  } catch (e) {
-    logger.warn(`[NEWS GUARD] Falha ao verificar calendário: ${e.message}`);
+  if (!backtestMode) {
+    try {
+      newsBlock = await newsGuard.isMarketSafeToTrade();
+    } catch (e) {
+      logger.warn(`[NEWS GUARD] Falha ao verificar calendário: ${e.message}`);
+    }
   }
 
   // ── BTC GLOBAL GUARD: Simétrico para LONG e SHORT ──

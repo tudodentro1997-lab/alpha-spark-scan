@@ -317,16 +317,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
     ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
   ];
-<<<<<<< HEAD
   const hasStructuralTarget = aiResult.hasStructuralTP === true;
-=======
-  const hasStructuralTarget = aiResult.hasStructuralTP === true && aiResult.tpSource !== 'Mathematical RR 3:1';
   // ✅ Score mínimo configurável pelo usuário no painel da Bebel (RiskGuard)
   const userMinScore = (() => {
     try { return parseInt(riskGuard.getConfig().MIN_SCORE_ENTRY) || 85; }
     catch { return 85; }
   })();
->>>>>>> da59fbdbdd03ae17020e0430f6a2b791d5fb3639
   const isExecutable = hasDirectionalIntent
     && score100 >= userMinScore
     && !blockedByGuard

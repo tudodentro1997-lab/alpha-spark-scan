@@ -103,12 +103,31 @@ class BinanceExecutor {
           return true;
         }
 
-        logger.warn(`[BEBEL] 🛡️ Blindagem: Criando/atualizando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
-        const newStopOrder = await this.client.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
+        let stopAmount = Number(amount) > 0 ? Number(amount) : null;
+        if (oldStopPrice && !stopAmount) {
+          const positions = await this.client.fetchPositions([symbol]).catch(() => []);
+          const pos = positions.find(p =>
+            p.symbol === symbol ||
+            p.info?.symbol === symbol.replace('/', '')
+          );
+          const contracts = Math.abs(parseFloat(pos?.contracts || pos?.size || pos?.info?.positionAmt || 0));
+          if (Number.isFinite(contracts) && contracts > 0) stopAmount = contracts;
+        }
+
+        const useClosePosition = !oldStopPrice || !(Number(stopAmount) > 0);
+        const orderAmount = useClosePosition ? null : this.client.amountToPrecision(symbol, stopAmount);
+        const stopParams = {
           stopPrice: precisionStop,
-          closePosition: true,
+          closePosition: useClosePosition,
           workingType: 'MARK_PRICE'
-        });
+        };
+        if (!useClosePosition) {
+          stopParams.reduceOnly = true;
+          stopParams.closePosition = false;
+        }
+
+        logger.warn(`[BEBEL] 🛡️ Blindagem: Criando/atualizando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
+        const newStopOrder = await this.client.createOrder(symbol, 'STOP_MARKET', stopSide, orderAmount, null, stopParams);
 
         if (oldStopPrice) {
           const updatedOpenOrders = await this.client.fetchOpenOrders(symbol).catch(() => openOrders);
@@ -570,8 +589,14 @@ class BinanceExecutor {
                   const pos = positions.find(p => p.symbol === trade.symbol && parseFloat(p.contracts || p.size) !== 0);
                   if (pos) {
                      const currentSize = Math.abs(parseFloat(pos.contracts || pos.size));
-                     const partialAmount = currentSize * 0.5; // 50% da posição (Audit v3.5)
+                     const initialSize = Math.abs(parseFloat(trade.amount || currentSize));
+                     const partialAmount = Math.min(currentSize, initialSize * 0.5); // 50% do lote inicial, limitado ao saldo aberto
                      const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
+
+                     if (!Number.isFinite(partialAmount) || partialAmount <= 0) {
+                       logger.warn(`[BEBEL] Parcial ignorada em ${trade.symbol}: tamanho inválido (${partialAmount}).`);
+                       continue;
+                     }
                      
                      await this.client.createMarketOrder(trade.symbol, partialSide, partialAmount, { reduceOnly: true });
                      

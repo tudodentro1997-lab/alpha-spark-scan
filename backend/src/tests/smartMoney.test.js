@@ -146,6 +146,39 @@ test('getAiSignal blocks execution against the asset 4h trend', () => {
 test('getAiSignal keeps moderately extended OB entries as warning, not full blind block', () => {
   const klines = makeKlines();
   const currentPrice = klines[klines.length - 1].close;
+  const structuralLiquidity = {
+    internal: {
+      highs: [133, 145, 160],
+      lows: [92, 88, 84]
+    },
+    liquidityZones: []
+  };
+  const stages = {
+    stage1: { trend: 'bullish' },
+    stage1_4h: { trend: 'bullish' },
+    stage3: {
+      orderBlocks: [{ type: 'bullish', bottom: currentPrice - 3, top: currentPrice - 0.7, midpoint: currentPrice - 1.2 }],
+      fairValueGaps: []
+    }
+  };
+
+  const result = getAiSignal(
+    klines,
+    structuralLiquidity,
+    structuralLiquidity,
+    structuralLiquidity,
+    { rawScore: 8.6, confidence: 'high' },
+    stages
+  );
+
+  assert.strictEqual(result.signal, 'LONG');
+  assert.strictEqual(result.executionBlocked, false);
+  assert.ok(result.executionWarnings.includes('EXTENDED_FROM_ORDER_BLOCK'));
+});
+
+test('getAiSignal blocks execution when TP1 is only mathematical despite farther structural targets', () => {
+  const klines = makeKlines();
+  const currentPrice = klines[klines.length - 1].close;
   const stages = {
     stage1: { trend: 'bullish' },
     stage1_4h: { trend: 'bullish' },
@@ -165,8 +198,10 @@ test('getAiSignal keeps moderately extended OB entries as warning, not full blin
   );
 
   assert.strictEqual(result.signal, 'LONG');
-  assert.strictEqual(result.executionBlocked, false);
-  assert.ok(result.executionWarnings.includes('EXTENDED_FROM_ORDER_BLOCK'));
+  assert.strictEqual(result.executionBlocked, true);
+  assert.strictEqual(result.executionBlocker, 'TP1_MATHEMATICAL_NOT_EXECUTABLE');
+  assert.strictEqual(result.hasStructuralTP, false);
+  assert.strictEqual(result.hasAnyStructuralTP, true);
 });
 
 test('calcVWAP uses openTime candles from live exchange and resets by day', () => {

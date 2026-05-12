@@ -684,9 +684,33 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     tpSource = 'Mathematical RR 3:1';
   }
 
-  // ✅ FIX: Sniper Rule relaxada — só bloqueia se NENHUM TP tem liquidez estrutural.
-  // Antes: bloqueava qualquer trade sem TP1 estrutural (mesmo com TP2/TP3 reais).
-  const hasStructuralTP1 = tpSource === 'Structural Liquidity' && Boolean(structuralTP1);
+  if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
+  if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
+
+  let tp1AdjustedForMinimum = false;
+
+  // Validação final de Sanidade (TP > Entry para Long, etc)
+  if (signal === 'LONG') {
+    if (stopLoss >= currentPrice) stopLoss = currentPrice - (currentPrice * 0.01);
+    const minOperationalTP = currentPrice + (currentPrice * 0.015);
+    if (tp1 < minOperationalTP) {
+      tp1 = minOperationalTP; // Mínimo 1.5% de alvo
+      tpSource = 'Mathematical RR 3:1';
+      tp1AdjustedForMinimum = true;
+    }
+  } else if (signal === 'SHORT') {
+    if (stopLoss <= currentPrice) stopLoss = currentPrice + (currentPrice * 0.01);
+    const minOperationalTP = currentPrice - (currentPrice * 0.015);
+    if (tp1 > minOperationalTP) {
+      tp1 = minOperationalTP; // Mínimo 1.5% de alvo
+      tpSource = 'Mathematical RR 3:1';
+      tp1AdjustedForMinimum = true;
+    }
+  }
+
+  // Execução só é liberada quando o primeiro alvo continua estrutural após todas as validações.
+  // TP2/TP3 estruturais ajudam a leitura, mas não justificam entrada se o primeiro saque é matemático.
+  const hasStructuralTP1 = tpSource === 'Structural Liquidity' && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
   const targetExecutionBlocked = !hasStructuralTP1;
   if (targetExecutionBlocked) {
@@ -695,18 +719,6 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       ? 'TP1_MATHEMATICAL_NOT_EXECUTABLE'
       : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
     reason = executionBlocker;
-  }
-
-  if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
-  if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
-
-  // Validação final de Sanidade (TP > Entry para Long, etc)
-  if (signal === 'LONG') {
-    if (stopLoss >= currentPrice) stopLoss = currentPrice - (currentPrice * 0.01);
-    tp1 = Math.max(tp1, currentPrice + (currentPrice * 0.015)); // Mínimo 1.5% de alvo
-  } else if (signal === 'SHORT') {
-    if (stopLoss <= currentPrice) stopLoss = currentPrice + (currentPrice * 0.01);
-    tp1 = Math.min(tp1, currentPrice - (currentPrice * 0.015)); // Mínimo 1.5% de alvo
   }
 
   return {

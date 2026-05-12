@@ -143,6 +143,32 @@ test('getAiSignal blocks execution against the asset 4h trend', () => {
   assert.strictEqual(result.reason, 'AGAINST_ASSET_4H_TREND');
 });
 
+test('getAiSignal keeps moderately extended OB entries as warning, not full blind block', () => {
+  const klines = makeKlines();
+  const currentPrice = klines[klines.length - 1].close;
+  const stages = {
+    stage1: { trend: 'bullish' },
+    stage1_4h: { trend: 'bullish' },
+    stage3: {
+      orderBlocks: [{ type: 'bullish', bottom: currentPrice - 3, top: currentPrice - 0.7, midpoint: currentPrice - 1.2 }],
+      fairValueGaps: []
+    }
+  };
+
+  const result = getAiSignal(
+    klines,
+    liquidity,
+    liquidity,
+    liquidity,
+    { rawScore: 8.6, confidence: 'high' },
+    stages
+  );
+
+  assert.strictEqual(result.signal, 'LONG');
+  assert.strictEqual(result.executionBlocked, false);
+  assert.ok(result.executionWarnings.includes('EXTENDED_FROM_ORDER_BLOCK'));
+});
+
 test('calcVWAP uses openTime candles from live exchange and resets by day', () => {
   const dayStart = Date.UTC(2026, 0, 2, 0, 0, 0);
   const previousDay = {

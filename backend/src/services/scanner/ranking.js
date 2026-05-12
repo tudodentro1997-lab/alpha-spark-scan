@@ -25,8 +25,7 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const isLong = signal.rawSignal === 'LONG';
     const isShort = signal.rawSignal === 'SHORT';
     const isExecutable = signal.isExecutable === true && signal.signalStage === 'EXECUTABLE';
-    const hasStructuralTarget = signal.tradeStrategy?.hasStructuralTarget === true
-      && signal.tradeStrategy?.tpSource !== 'Mathematical RR 3:1';
+    const hasStructuralTarget = signal.tradeStrategy?.hasStructuralTarget === true;
     const hasNoExecutionBlockers = !signal.executionBlockers || signal.executionBlockers.length === 0;
     
     // Filtro básico de liquidez (pelo menos 1 Milhão de Dólares em 24h)

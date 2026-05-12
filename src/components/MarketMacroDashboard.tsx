@@ -113,7 +113,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
               </div>
             </div>
             <div className="lg:col-span-3">
-               <BTCMacroCompass />
+               <BTCMacroCompass vitals={scoreData?.rawData} />
             </div>
           </div>
 

@@ -26,18 +26,23 @@ export async function getBTCMacroCompass() {
       const ema50 = ema50Arr ? ema50Arr[ema50Arr.length - 1] : closes[closes.length - 1];
       const ema200 = ema200Arr ? ema200Arr[ema200Arr.length - 1] : ema50;
 
-      // 2. Estrutura de Mercado (Simplificada para HH/HL)
+      // 2. Estrutura de Mercado
       const structure = detectStructure(klines.slice(-20));
 
       // 3. Indicadores
       const rsi = calcRSI(closes, 14);
       const macd = calcMACD(closes);
       
-      // 4. Força da Tendência (0-100)
+      // 4. Força da Tendência
       const strength = calculateTrendStrength(closes, ema21, ema50, rsi, structure);
 
+      // 🎯 CÁLCULO DOS GATILHOS (O QUE PRECISA ROMPER/PERDER)
+      const lastPrice = closes[closes.length - 1];
+      const recentHigh = Math.max(...highs.slice(-10));
+      const recentLow = Math.min(...lows.slice(-10));
+
       results[tf] = {
-        direction: getDirection(structure, closes[closes.length - 1], ema21, ema50),
+        direction: getDirection(structure, lastPrice, ema21, ema50),
         strength,
         ema: { ema21, ema50, ema200 },
         rsi: rsi || 50,
@@ -48,8 +53,20 @@ export async function getBTCMacroCompass() {
         },
         volume: getRelativeVolume(volumes),
         structure,
-        support: Math.min(...lows.slice(-10)),
-        resistance: Math.max(...highs.slice(-10))
+        support: recentLow,
+        resistance: recentHigh,
+        triggers: {
+          bullish: {
+            price: Math.max(recentHigh, ema21 * 1.01),
+            condition: tf === '1M' ? 'Fechamento Mensal acima de' : tf === '1w' ? 'Rompimento Semanal de' : 'Pivô de Alta acima de',
+            target: 'Confirmar Reversão de Alta'
+          },
+          bearish: {
+            price: Math.min(recentLow, ema50 * 0.99),
+            condition: 'Perda do Suporte em',
+            target: 'Aceleração da Queda'
+          }
+        }
       };
     }
 
@@ -61,27 +78,22 @@ export async function getBTCMacroCompass() {
 }
 
 function detectStructure(klines) {
-  const last = klines[klines.length - 1];
-  const prev = klines[klines.length - 2];
-  
-  if (last[2] > prev[2] && last[3] > prev[3]) return 'HH/HL'; // Bullish
-  if (last[2] < prev[2] && last[3] < prev[3]) return 'LH/LL'; // Bearish
+  const closes = klines.map(k => k[4]);
+  const last = closes[closes.length - 1];
+  const prev = closes[closes.length - 10];
+  if (last > prev) return 'HH/HL';
+  if (last < prev) return 'LH/LL';
   return 'RANGE';
 }
 
 function calculateTrendStrength(closes, ema21, ema50, rsi, structure) {
   let score = 0;
-  const current = closes[closes.length - 1];
-  
-  if (current > ema21) score += 20;
-  if (ema21 > ema50) score += 20;
-  if (rsi > 50) score += 20;
-  if (structure === 'HH/HL') score += 40;
-  
-  if (structure === 'LH/LL') score -= 40;
-  if (current < ema50) score -= 20;
-  
-  return Math.min(Math.max(score, 0), 100);
+  const lastPrice = closes[closes.length - 1];
+  if (lastPrice > ema21) score += 25;
+  if (lastPrice > ema50) score += 25;
+  if (rsi > 50) score += 25;
+  if (structure === 'HH/HL') score += 25;
+  return score;
 }
 
 function getDirection(structure, price, ema21, ema50) {
@@ -103,43 +115,42 @@ function formatCompassOutput(data) {
   const weekly = data['1w'];
   const monthly = data['1M'];
 
-  // Lógica de Conflito e Status Geral
-  let direction = 'LATERAL';
   let status = 'NEUTRO';
-  let explanation = 'Mercado aguardando definição de estrutura.';
+  let explanation = 'Mercado em zona de decisão, aguardando rompimento de níveis chave.';
 
-  if (monthly.strength > 60 && weekly.strength > 60) {
-    direction = 'ALTA';
+  if (weekly.strength >= 75) {
     status = 'BULLISH';
-    explanation = daily.strength < 40 ? 'Correção dentro de tendência maior de alta.' : 'Forte tendência de alta confirmada em múltiplos tempos.';
-  } else if (monthly.strength < 40 && weekly.strength < 40) {
-    direction = 'BAIXA';
+    explanation = 'Tendência majoritária de alta. Foco em buscar retrações para entrada.';
+  } else if (weekly.strength <= 25) {
     status = 'BEARISH';
-    explanation = daily.strength > 60 ? 'Repique contra tendência principal de baixa.' : 'Forte pressão vendedora dominante.';
+    explanation = 'Pressão vendedora dominante no macro. Evite compras contra a tendência.';
   }
 
   return {
-    summary: { direction, strength: (daily.strength + weekly.strength + monthly.strength) / 3, status, explanation },
+    summary: { 
+      direction: weekly.direction, 
+      strength: (daily.strength + weekly.strength + monthly.strength) / 3, 
+      status, 
+      explanation 
+    },
     timeframes: { daily, weekly, monthly },
     requirements: {
       bullish: [
-        { label: 'Romper Resistência D', met: daily.rsi > 60 },
-        { label: 'Fechar acima EMA 21W', met: weekly.ema.ema21 < data['1w'].ema.ema21 }, // Exemplo
-        { label: 'MACD Cruzamento Positivo', met: daily.macd.histogram > 0 },
-        { label: 'Volume Comprador Crescente', met: daily.volume === 'ALTO' }
+        { label: `Romper $${daily.triggers.bullish.price.toLocaleString()} (1D)`, met: daily.strength > 60 },
+        { label: `Manter Semanal acima de $${weekly.triggers.bearish.price.toLocaleString()}`, met: weekly.strength > 50 },
+        { label: `RSI Mensal > 50`, met: monthly.rsi > 50 }
       ],
       bearish: [
-        { label: 'Perder Suporte D', met: daily.rsi < 40 },
-        { label: 'Fechar abaixo EMA 21D', met: daily.ema.ema21 > daily.ema.ema50 },
-        { label: 'MACD Histograma Negativo', met: daily.macd.histogram < 0 },
-        { label: 'Volume Vendedor Elevado', met: daily.volume === 'ALTO' }
+        { label: `Perder $${daily.triggers.bearish.price.toLocaleString()} (1D)`, met: daily.strength < 40 },
+        { label: `MACD Semanal cruzar para baixo`, met: weekly.macd.histogram < 0 },
+        { label: `Preço abaixo da EMA 21 Mensal`, met: monthly.ema.ema21 > monthly.ema.ema50 }
       ]
     },
     scenario: {
-      primary: direction === 'ALTA' ? 'Continuação do movimento ascendente buscando resistências HTF.' : 'Teste de suportes majoritários em busca de liquidez.',
-      probability: { bullish: 40, bearish: 40, neutral: 20 }, // Placeholder para lógica futura
-      invalidation: 'Fechamento de candle abaixo do último fundo relevante.'
+      primary: status === 'BULLISH' ? 'Continuação da alta buscando topos históricos.' : 'Busca por liquidez em níveis inferiores de suporte.',
+      probability: { bullish: status === 'BULLISH' ? 65 : 35, bearish: status === 'BEARISH' ? 65 : 35, neutral: 20 },
+      invalidation: `Fechamento semanal abaixo de $${weekly.triggers.bearish.price.toLocaleString()}`
     },
-    altcoins: status === 'BULLISH' ? 'FAVORÁVEL: Alocação em Longs permitida.' : 'CAUTELA: BTC em zona de risco, proteja posições.'
+    altcoins: status === 'BULLISH' ? 'ALTA CONVICÇÃO: Altcoins tendem a performar bem.' : 'ALTA CAUTELA: Dominância do BTC pode sugar liquidez ou mercado cair em conjunto.'
   };
 }

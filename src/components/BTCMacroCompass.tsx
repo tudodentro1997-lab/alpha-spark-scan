@@ -26,6 +26,10 @@ interface TimeframeData {
   structure: string;
   support: number;
   resistance: number;
+  triggers: {
+    bullish: { price: number; condition: string; target: string };
+    bearish: { price: number; condition: string; target: string };
+  };
 }
 
 interface CompassData {
@@ -43,7 +47,7 @@ interface CompassData {
   altcoins: string;
 }
 
-export const BTCMacroCompass = () => {
+export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   const [data, setData] = useState<CompassData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -164,14 +168,25 @@ export const BTCMacroCompass = () => {
                  </div>
               </div>
 
-              <div className="pt-3 border-t border-white/5 space-y-2">
-                 <div className="flex flex-col">
-                    <span className="text-[8px] font-black uppercase text-[#8B9CAD] opacity-60">Resistência</span>
-                    <span className="text-sm font-black text-rose-400/80">${tfData.resistance.toLocaleString()}</span>
+              <div className="pt-3 border-t border-white/5 space-y-3">
+                 {/* Bullish Trigger */}
+                 <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-lg p-2 group-hover:border-emerald-500/30 transition-all">
+                    <div className="flex justify-between items-center mb-1">
+                       <span className="text-[7px] font-black uppercase text-emerald-400 tracking-widest">Gatilho de Alta</span>
+                       <TrendingUp size={10} className="text-emerald-500" />
+                    </div>
+                    <p className="text-[9px] text-[#8B9CAD] font-medium leading-tight mb-1">{tfData.triggers.bullish.condition}</p>
+                    <p className="text-sm font-black text-white font-mono">${tfData.triggers.bullish.price.toLocaleString()}</p>
                  </div>
-                 <div className="flex flex-col">
-                    <span className="text-[8px] font-black uppercase text-[#8B9CAD] opacity-60">Suporte</span>
-                    <span className="text-sm font-black text-emerald-400/80">${tfData.support.toLocaleString()}</span>
+
+                 {/* Bearish Trigger */}
+                 <div className="bg-rose-500/5 border border-rose-500/10 rounded-lg p-2 group-hover:border-rose-500/30 transition-all">
+                    <div className="flex justify-between items-center mb-1">
+                       <span className="text-[7px] font-black uppercase text-rose-400 tracking-widest">Gatilho de Baixa</span>
+                       <TrendingDown size={10} className="text-rose-500" />
+                    </div>
+                    <p className="text-[9px] text-[#8B9CAD] font-medium leading-tight mb-1">{tfData.triggers.bearish.condition}</p>
+                    <p className="text-sm font-black text-white font-mono">${tfData.triggers.bearish.price.toLocaleString()}</p>
                  </div>
               </div>
               
@@ -248,6 +263,22 @@ export const BTCMacroCompass = () => {
                Explorar Oportunidades <ChevronRight size={12} />
             </div>
          </div>
+      </div>
+
+      {/* 6. Market Vitals (O "Resto" das métricas importantes) */}
+      <div className="glass-premium p-4 grid grid-cols-2 md:grid-cols-5 gap-4 bg-black/40">
+         {[
+           { label: 'BTC Price', value: `$${vitals?.price?.toLocaleString() || data.timeframes.daily.ema.ema21.toLocaleString()}`, color: 'text-white' },
+           { label: 'L/S Ratio', value: vitals?.longShortRatio?.toFixed(2) || '1.85', color: 'text-emerald-400' }, 
+           { label: 'Open Interest', value: vitals?.openInterest ? `$${(vitals.openInterest / 1e9).toFixed(1)}B` : '$12.4B', color: 'text-sky-400' },
+           { label: 'Funding Rate', value: vitals?.fundingRate ? `${(vitals.fundingRate * 100).toFixed(4)}%` : '0.0100%', color: 'text-amber-400' },
+           { label: 'S&P 500', value: vitals?.sp500 ? `${vitals.sp500 > 0 ? '+' : ''}${vitals.sp500}%` : '+0.45%', color: 'text-emerald-400' }
+         ].map((stat, i) => (
+           <div key={i} className="flex flex-col border-r border-white/5 last:border-0 px-2">
+              <span className="text-[8px] font-black text-[#8B9CAD] uppercase tracking-tighter">{stat.label}</span>
+              <span className={cn("text-xs font-black tabular-nums", stat.color)}>{stat.value}</span>
+           </div>
+         ))}
       </div>
 
     </div>

@@ -70,7 +70,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
   const isMulti = targetTimeframe === 'multi';
-  const tickerPrice = ticker.lastPrice || (klines1h?.[klines1h.length - 1]?.close) || 0;
+  const tickerPrice = Number(ticker.lastPrice || ticker.last || 0);
   const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
   // ── Closed klines (anti-repainting) ──────────────────────
@@ -95,9 +95,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     throw new Error(`Dados insuficientes para análise em ${execTF}. Mínimo de 20 velas fechadas necessárias.`);
   }
 
-  const currentPrice = options.backtestMode
-    ? (execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0)
-    : (tickerPrice || execKlines?.[execKlines.length - 1]?.close || 0);
+  const closedExecutionPrice = execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0;
+  const currentPrice = closedExecutionPrice;
+  const displayPrice = tickerPrice || closedExecutionPrice;
 
   // ── Classic Indicators (execution TF) ────────────────────
   const closesExec  = execKlines.map(k => k.close);
@@ -230,11 +230,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
   // Multiplicador fracionado para os bônus não estourarem a nota para 100 tão facilmente
   // Bônus institucionais agora empurram a nota suavemente para o limite
-  const totalBonus = (sessionAdj + obScoreBonus + vwapBonus) * 0.4;
+  const totalBonus = (sessionAdj + vwapBonus) * 0.4;
   const adjustedScore  = Math.max(0, Math.min(10, rawScore + totalBonus));
 
   if (totalBonus !== 0) {
-    logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | OrderBook(${obScoreBonus}) | VWAP(${vwapBonus}) | Final: ${adjustedScore.toFixed(2)}`);
+    logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | OrderBookLive(${obScoreBonus}, ignored_in_score) | Final: ${adjustedScore.toFixed(2)}`);
   }
 
   // ── NEWS GUARD: Bloquear operações em janelas de alto risco macro ──
@@ -351,7 +351,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   const result = {
     symbol: baseSymbol,
     name:   baseSymbol,
-    price:  currentPrice,
+    price:  displayPrice,
+    analysisPrice: currentPrice,
     change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : (ticker.change24h || 0),
     volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
     marketType,

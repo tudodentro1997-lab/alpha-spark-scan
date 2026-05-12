@@ -4,6 +4,7 @@ import { type MarketSentiment } from "@/lib/crypto-data";
 import { MetricsGrid } from "./MetricsGrid";
 import { SmartSummary } from "./SmartSummary";
 import { MarketScoreGaugeCard, MarketScoreCompositionCard } from "./MarketScore";
+import { BTCMacroCompass } from "./BTCMacroCompass";
 import { MacroTrendCard } from "./MacroTrendCard";
 import { GainerLoserList } from "./GainerLoserList";
 import { 
@@ -100,14 +101,20 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
           </div>
 
-          {/* MACRO STATS GRID */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <MarketScoreGaugeCard data={scoreData} loading={loading} />
-            <MarketScoreCompositionCard data={scoreData} />
-            <MacroTrendCard 
-              trend={data?.trend || 'neutral'} 
-              description={scoreData?.insight || t("macro_market_desc")} 
-            />
+          {/* MACRO STATS GRID & COMPASS */}
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+            <div className="lg:col-span-1">
+              <MarketScoreGaugeCard data={scoreData} loading={loading} />
+              <div className="mt-4">
+                <MacroTrendCard 
+                  trend={data?.trend || 'neutral'} 
+                  description={scoreData?.insight || t("macro_market_desc")} 
+                />
+              </div>
+            </div>
+            <div className="lg:col-span-3">
+               <BTCMacroCompass />
+            </div>
           </div>
 
           {/* SUMMARY & ACTION */}

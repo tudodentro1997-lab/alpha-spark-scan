@@ -686,12 +686,15 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // ✅ FIX: Sniper Rule relaxada — só bloqueia se NENHUM TP tem liquidez estrutural.
   // Antes: bloqueava qualquer trade sem TP1 estrutural (mesmo com TP2/TP3 reais).
+  const hasStructuralTP1 = tpSource === 'Structural Liquidity' && Boolean(structuralTP1);
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
-  const targetExecutionBlocked = tpSource === 'Mathematical RR 3:1' && !hasAnyStructuralTP;
+  const targetExecutionBlocked = !hasStructuralTP1;
   if (targetExecutionBlocked) {
     executionBlocked = true;
-    executionBlocker = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
-    reason = 'NO_STRUCTURAL_LIQUIDITY_TARGET';
+    executionBlocker = tpSource === 'Mathematical RR 3:1'
+      ? 'TP1_MATHEMATICAL_NOT_EXECUTABLE'
+      : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
+    reason = executionBlocker;
   }
 
   if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
@@ -716,8 +719,17 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     confidenceScore: scoreObj.rawScore * 10,
     riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
     reason: reason,
-    tpSource: tp1 === minTarget ? 'Mathematical RR 3:1' : 'Structural Liquidity',
-    hasStructuralTP: hasAnyStructuralTP,
+    tpSource,
+    hasStructuralTP: hasStructuralTP1,
+    hasAnyStructuralTP,
+    management: {
+      partialAtR: 1.0,
+      partialWeight: 0.5,
+      breakevenAtR: 0.7,
+      tp1_weight: 0.20,
+      tp2_weight: 0.15,
+      tp3_weight: 0.15
+    },
     executionBlocked,
     executionBlocker,
     executionWarnings

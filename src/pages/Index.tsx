@@ -192,7 +192,7 @@ const Index = () => {
 
     try {
       setScanProgress(10);
-      const results = await fetchMarketScan();
+      const results = await fetchMarketScan(marketType, scanMode);
       setScanProgress(100);
       if (results && results.length > 0) {
         setScanResults(results);

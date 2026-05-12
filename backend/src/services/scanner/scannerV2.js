@@ -13,7 +13,22 @@ import { canPublishSignal, markSignalPublished } from './signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
 
 let isScanning = false;
+let isStopRequested = false;
 let rotationEngine = null;
+let lastScanResults = [];
+
+export function isRotatingScannerRunning() {
+  return isScanning;
+}
+
+export function getLastScanResults() {
+  return lastScanResults;
+}
+
+export function stopRotatingScanner() {
+  isStopRequested = true;
+  logger.warn('🛑 [SCAN-V2] Interrupcao manual solicitada pelo usuario.');
+}
 
 /**
  * Motor de Varredura V2 - Rotativo e Ultrarrápido
@@ -21,13 +36,22 @@ let rotationEngine = null;
 export async function runRotatingScanner(options = {}) {
   if (isScanning) {
     logger.warn('⚠️ [SCAN-V2] Varredura já em curso. Abortando nova chamada.');
-    return;
+    return {
+      running: true,
+      analyzed: 0,
+      signals: lastScanResults.length,
+      executable: lastScanResults.filter(signal => signal.isExecutable === true).length,
+      results: lastScanResults,
+      detail: 'Varredura ja em andamento. Retornando ultimos resultados publicados.'
+    };
   }
 
   isScanning = true;
+  isStopRequested = false;
+  lastScanResults = [];
   const marketType = options.market || 'futures';
   const mode = options.mode || 'safe';
-  const ROTATION_TTL_MS = 6 * 60 * 60 * 1000; // ✅ FIX: Renovar lista a cada 6h
+  const shouldExecuteBebel = options.executeBebel !== false;
 
   try {
     logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
@@ -115,10 +139,24 @@ export async function runRotatingScanner(options = {}) {
 
 
     // 5. Estágio 2: Análise Profunda dos Finalistas
-    const finalSignals = [];
+    const publishedSignals = [];
+    const executableSignals = [];
     const chunkSize = 3; // Lotes de 3 moedas para paralelismo sem Rate Limit
     
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
+      if (isStopRequested) {
+        const detail = 'Varredura interrompida pelo usuario.';
+        logger.warn(`🛑 [SCAN-V2] ${detail}`);
+        webSocketService.broadcast('SCAN_COMPLETE', {
+          analyzed: candidates.length,
+          signals: publishedSignals.length,
+          executable: executableSignals.length,
+          detail,
+          results: lastScanResults
+        }, 'scans');
+        return { analyzed: candidates.length, signals: publishedSignals.length, executable: executableSignals.length, results: lastScanResults, detail };
+      }
+
       const chunk = passedStage1.slice(i, i + chunkSize);
       
       await Promise.all(chunk.map(async (finalist) => {
@@ -180,9 +218,12 @@ export async function runRotatingScanner(options = {}) {
             markSignalPublished(analysis);
             recordSignal(analysis, { source: 'rotating_scanner' });
             const quality = analysis.confidenceScore;
-            if (shouldQueueForBebel) finalSignals.push(analysis);
-            const avgQuality = finalSignals.length > 0
-              ? finalSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / finalSignals.length
+            publishedSignals.push(analysis);
+            lastScanResults.push(analysis);
+            if (lastScanResults.length > 50) lastScanResults.shift();
+            if (shouldQueueForBebel) executableSignals.push(analysis);
+            const avgQuality = publishedSignals.length > 0
+              ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
               : quality;
             
             webSocketService.broadcast('SCAN_UPDATE', { 
@@ -190,7 +231,13 @@ export async function runRotatingScanner(options = {}) {
               detail: shouldQueueForBebel
                 ? `🚀 EXECUTABLE: ${finalist.asset.base} - Score ${quality} (Bebel liberada)`
                 : `👀 ${analysis.signalStage}: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
-              stats: { analyzed: passedStage1.indexOf(finalist) + 1, total: passedStage1.length, signals: finalSignals.length, avgQuality }
+              stats: {
+                analyzed: passedStage1.indexOf(finalist) + 1,
+                total: passedStage1.length,
+                signals: publishedSignals.length,
+                executable: executableSignals.length,
+                avgQuality
+              }
             }, 'scans');
             
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
@@ -214,17 +261,17 @@ export async function runRotatingScanner(options = {}) {
 
     // 6. Ranking e Execução Bebel
     const riskConfig = riskGuard.getConfig();
-    const ranked = rankAssets(finalSignals);
+    const ranked = rankAssets(executableSignals);
     const elite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
 
     const botStatus = await Settings.findOne({ key: 'bot_active' });
     const isBotActive = botStatus && botStatus.value === true;
 
-    if (finalSignals.length > 0 && elite.length === 0) {
-      logger.info(`🤖 [BEBEL] ${finalSignals.length} oportunidades encontradas, mas nenhuma atingiu os critérios de ELITE (Score >= 85 + Flow).`);
+    if (executableSignals.length > 0 && elite.length === 0) {
+      logger.info(`🤖 [BEBEL] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= 85 + Flow).`);
     }
 
-    if (elite.length > 0) {
+    if (shouldExecuteBebel && elite.length > 0) {
       if (isBotActive) {
         const { binanceExecutor } = await import('../binanceExecutor.js');
         
@@ -260,17 +307,31 @@ export async function runRotatingScanner(options = {}) {
       } else {
         logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);
       }
+    } else if (!shouldExecuteBebel && elite.length > 0) {
+      logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite detectados, mas execucao desabilitada para esta chamada.`);
     }
 
-    const detail = `Ciclo concluído. ${finalSignals.length} oportunidades. Proxima rota em breve.`;
+    const detail = `Ciclo concluído. ${publishedSignals.length} setups publicados, ${executableSignals.length} executaveis. Proxima rota em breve.`;
     logger.info(`✅ [SCAN-V2] ${detail}`);
 
-    webSocketService.broadcast('SCAN_COMPLETE', { analyzed: candidates.length, signals: finalSignals.length, detail }, 'scans');
+    const result = {
+      analyzed: candidates.length,
+      signals: publishedSignals.length,
+      executable: executableSignals.length,
+      detail,
+      results: lastScanResults,
+      elite
+    };
+
+    webSocketService.broadcast('SCAN_COMPLETE', result, 'scans');
+    return result;
 
   } catch (err) {
     logger.error(`❌ [SCAN-V2] Erro fatal: ${err.message}`);
     webSocketService.broadcast('SCAN_UPDATE', { status: 'ERRO', detail: 'Erro interno no Scanner V2.' }, 'scans');
+    throw err;
   } finally {
     isScanning = false;
+    isStopRequested = false;
   }
 }

@@ -5,7 +5,11 @@ import { connectDB } from './src/config/db.js';
 import { exchange } from './src/services/exchange.js';
 import { webSocketService } from './src/services/websocket/index.js';
 import logger from './src/utils/logger.js';
-import { runStreamingScan } from './src/services/analysis/scanningService.js';
+import { runRotatingScanner, stopRotatingScanner } from './src/services/scanner/scannerV2.js';
+
+function normalizeScanPayload(payload = {}) {
+  return payload.options || payload || {};
+}
 
 const startServer = async () => {
   try {
@@ -25,8 +29,12 @@ const startServer = async () => {
     const server = http.createServer(app);
     webSocketService.initialize(server);
     
-    // Conectar Motor de Varredura ao WebSocket
-    webSocketService.setOnScanRequested(runStreamingScan);
+    // Conectar o scanner oficial V2 ao WebSocket.
+    webSocketService.setOnScanRequested((payload = {}) => {
+      runRotatingScanner({ ...normalizeScanPayload(payload), executeBebel: true })
+        .catch(error => logger.error(`[SCAN-V2] Falha na varredura via WS: ${error.message}`));
+    });
+    webSocketService.setOnStopRequested(stopRotatingScanner);
 
     // 4. Start Listening
     server.listen(config.port, () => {

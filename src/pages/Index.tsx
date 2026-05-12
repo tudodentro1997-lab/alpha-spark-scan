@@ -142,8 +142,11 @@ const Index = () => {
               });
               const stage = (normalizedAsset as any).signalStage;
               const stageLabel = stage === 'EXECUTABLE' ? 'EXECUTABLE' : stage === 'ENTRY' ? 'ENTRY' : stage === 'SETUP' ? 'SETUP' : stage === 'WATCHING' ? 'WATCHING' : 'SINAL';
+              const guardNote = (normalizedAsset as any).blockedByGuard
+                ? ` | execucao bloqueada: ${(normalizedAsset as any).guardReason || 'guarda de risco ativo'}`
+                : '';
               setScanLogs(prev => [
-                { id: Math.random().toString(), type: stage === 'EXECUTABLE' ? 'ALPHA' : 'SETUP', message: `${stageLabel}: ${normalizedAsset.symbol} com ${normalizedAsset.confidenceScore}% de confluência`, timestamp: new Date().toLocaleTimeString() },
+                { id: Math.random().toString(), type: stage === 'EXECUTABLE' ? 'ALPHA' : 'SETUP', message: `${stageLabel}: ${normalizedAsset.symbol} com ${normalizedAsset.confidenceScore}% de confluência${guardNote}`, timestamp: new Date().toLocaleTimeString() },
                 ...prev
               ].slice(0, 50));
             } catch (err) {

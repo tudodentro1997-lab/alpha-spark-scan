@@ -21,6 +21,8 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
   const movementScore = isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score;
   const movementDir = isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel;
+  const executionBlocked = asset.blockedByGuard || (asset.executionBlockers?.length ?? 0) > 0;
+  const executionBlockReason = asset.guardReason || asset.executionBlockers?.[0] || "";
 
   const { user } = useAuth();
   const isFree = user?.plano === 'free';
@@ -61,6 +63,15 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
               {asset.marketType === "futures" ? "FUTUROS" : "SPOT"}
             </span>
             <SignalBadge signal={asset.signal} size="sm" />
+            {executionBlocked && (
+              <span
+                className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[8px] font-black uppercase leading-none text-amber-300"
+                title={executionBlockReason}
+              >
+                <AlertTriangle size={9} />
+                Exec off
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
              <span className={cn("text-[10px] font-bold number-mono", isPositive ? "text-success" : "text-destructive")}>
@@ -124,6 +135,15 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           <span className="w-1 h-1 rounded-full bg-current opacity-30" />
           <span>{asset.marketType === "futures" ? "FUTUROS" : "SPOT"}</span>
         </span>
+        {executionBlocked && (
+          <span
+            className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30"
+            title={executionBlockReason}
+          >
+            <AlertTriangle size={10} />
+            Execucao bloqueada
+          </span>
+        )}
       </div>
 
       <div className="flex items-start justify-between mb-3">
@@ -170,7 +190,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           </span>
         </div>
         <p className="text-xs text-muted-foreground max-w-[50%] truncate">
-          {asset.signalReason}
+          {executionBlocked ? executionBlockReason || asset.signalReason : asset.signalReason}
         </p>
       </div>
     </div>

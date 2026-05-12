@@ -242,6 +242,9 @@ export interface CryptoAsset {
   setupQuality?: string;
   scoreBucket?: string;
   isExecutable?: boolean;
+  blockedByGuard?: boolean;
+  guardReason?: string;
+  guards?: any;
   executionBlockers?: string[];
   executionWarnings?: string[];
   scoreBreakdown?: Array<{ points: number; reason: string }>;

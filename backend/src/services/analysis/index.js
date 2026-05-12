@@ -272,15 +272,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
   }
 
-  // Aplicar bloqueios ao sinal final
-  if (newsBlock.blocked || btcBlock.blocked) {
-    aiResult.signal = 'NO_TRADE';
-    aiResult.entry = 0;
-    aiResult.takeProfit1 = 0;
-    aiResult.takeProfit2 = 0;
-    aiResult.takeProfit3 = 0;
-    aiResult.stopLoss = 0;
-  }
+  // Guards de macro/BTC bloqueiam somente EXECUCAO.
+  // A leitura tecnica permanece intacta para a varredura mostrar direcao,
+  // entrada, invalidacao e o aviso de risco ao usuario.
 
   // Volume Momentum proxy. CVD real exige trades/aggressor side.
   let volumeMomentum = 0;
@@ -329,18 +323,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     && executionBlockers.length === 0
     && hasStructuralTarget;
   const entryThreshold = Math.max(60, userMinScore - 5);
-  const signalStage = blockedByGuard
-    ? 'BLOCKED'
-    : isExecutable
-      ? 'EXECUTABLE'
-      : hasDirectionalIntent && score100 >= entryThreshold
+  const signalStage = isExecutable
+    ? 'EXECUTABLE'
+    : hasDirectionalIntent && score100 >= entryThreshold
       ? 'ENTRY'
       : score100 >= 70
         ? 'SETUP'
         : score100 >= 60
           ? 'WATCHING'
           : 'NEUTRAL';
-  const setupQuality = signalStage === 'ENTRY'
+  const setupQuality = blockedByGuard && hasDirectionalIntent
+    ? 'Sinal tecnico detectado; execucao pausada por guarda de risco'
+    : signalStage === 'ENTRY'
     ? 'Entrada candidata'
     : signalStage === 'EXECUTABLE'
       ? 'Executavel pela Bebel'
@@ -348,9 +342,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ? 'Setup em formacao'
       : signalStage === 'WATCHING'
         ? 'Pre-movimento em observacao'
-        : signalStage === 'BLOCKED'
-          ? 'Bloqueado por guarda de risco'
-          : 'Sem vantagem clara';
+        : 'Sem vantagem clara';
 
   const result = {
     symbol: baseSymbol,
@@ -400,8 +392,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       description:  isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
     },
     decisionFilter: {
-      action:       blockedByGuard ? 'Evitar' : isActiveSignal ? 'Entrar' : 'Esperar',
+      action:       blockedByGuard ? 'Nao executar' : isActiveSignal ? 'Entrar' : 'Esperar',
       reasons:      isActiveSignal ? [
+        ...(blockedByGuard ? [`Execucao bloqueada: ${guardReason || 'guarda de risco ativo'}`] : []),
         `Score de Confiança: ${score100}/100`,
         `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
         `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`

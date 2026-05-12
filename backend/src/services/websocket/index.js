@@ -1,12 +1,12 @@
 import { WebSocketServer } from 'ws';
 import logger from '../../utils/logger.js';
-import { stopStreamingScan } from '../analysis/scanningService.js';
 
 class WebSocketService {
   constructor() {
     this.wss = null;
     this.clients = new Map(); // ws -> { id, channels: Set }
     this.onScanRequested = null;
+    this.onStopRequested = null;
   }
 
   initialize(server) {
@@ -75,7 +75,7 @@ class WebSocketService {
           if (this.onScanRequested) this.onScanRequested(data || {});
           break;
         case 'STOP_SCAN':
-          stopStreamingScan();
+          if (this.onStopRequested) this.onStopRequested(data || {});
           break;
         case 'PING':
           ws.send(JSON.stringify({ type: 'PONG' }));
@@ -110,6 +110,10 @@ class WebSocketService {
 
   setOnScanRequested(callback) {
     this.onScanRequested = callback;
+  }
+
+  setOnStopRequested(callback) {
+    this.onStopRequested = callback;
   }
 }
 

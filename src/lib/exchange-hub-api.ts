@@ -152,12 +152,12 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
 /**
  * Fetch market scanning results from HUB (Backend)
  */
-export async function fetchMarketScan() {
+export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures', mode: 'safe' | 'aggressive' = 'safe') {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
-    const response = await fetch(`${getApiBaseUrl()}/market/scan`, { 
+    const response = await fetch(`${getApiBaseUrl()}/market/scan?market=${marketType}&mode=${mode}`, {
       signal: controller.signal,
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });

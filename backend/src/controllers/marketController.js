@@ -1,5 +1,6 @@
 import { exchange } from '../services/exchange.js';
-import { analyzeAsset, stageOneQuickScan } from '../services/analysis/index.js';
+import { analyzeAsset } from '../services/analysis/index.js';
+import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { getBacktestStats } from '../services/analysis/backtestService.js';
 import { getSignalMetrics } from '../services/signalJournal.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
@@ -330,59 +331,19 @@ export const getScore = async (req, res) => {
 };
 
 export const getScan = async (req, res) => {
-  const SCAN_SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT', 'AVAX/USDT', 'DOT/USDT', 'MATIC/USDT', 'LINK/USDT'];
   try {
-    const results = [];
-    await exchange.initExchange();
-    
-    // Process in smaller batches to avoid rate limiting
-    for (const symbol of SCAN_SYMBOLS) {
-      try {
-        logger.info(`📡 [SCAN] Processando ${symbol}...`);
-        
-        const [ticker, k5m, k15m, k1h, k4h, k1d, derivatives] = await Promise.all([
-          exchange.exchange.fetchTicker(symbol),
-          exchange.fetchOHLCV(symbol, '5m', 50),
-          exchange.fetchOHLCV(symbol, '15m', 50),
-          exchange.fetchOHLCV(symbol, '1h', 50),
-          exchange.fetchOHLCV(symbol, '4h', 50),
-          exchange.fetchOHLCV(symbol, '1d', 100),
-          exchange.fetchDerivatives(symbol, 'binance', 'futures').catch(() => (
-            { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-          ))
-        ]);
+    const market = req.query.market === 'spot' ? 'spot' : 'futures';
+    const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
+    const scanResult = await runRotatingScanner({
+      market,
+      mode,
+      executeBebel: false,
+      source: 'rest_scan'
+    });
 
-        const analysisData = {
-          ticker: {
-            lastPrice: ticker.last,
-            priceChangePercent: ticker.percentage,
-            quoteVolume: ticker.quoteVolume || 0,
-            high: ticker.high,
-            low: ticker.low
-          },
-          klines5m: k5m,
-          klines15m: k15m,
-          klines1h: k1h,
-          klines4h: k4h,
-          klines1d: k1d,
-          derivatives
-        };
-        try {
-          derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', 'futures');
-        } catch (flowErr) {
-          derivatives.orderFlow = { available: false, reason: flowErr.message };
-        }
-
-        const analysis = await analyzeAsset(symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
-        results.push(analysis);
-      } catch (err) {
-        logger.warn(`[SCAN] Falha em ${symbol}: ${err.message}`);
-      }
-    }
-    
-    sendSuccess(res, results.sort((a, b) => b.confidenceScore - a.confidenceScore));
+    sendSuccess(res, scanResult?.results || []);
   } catch (error) {
-    logger.error(`❌ [SCAN] Erro crítico: ${error.message}`);
+    logger.error(`❌ [SCAN-V2] Erro crítico: ${error.message}`);
     sendError(res, error);
   }
 };

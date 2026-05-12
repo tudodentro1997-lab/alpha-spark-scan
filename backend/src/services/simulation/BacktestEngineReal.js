@@ -106,6 +106,7 @@ export class BacktestEngineReal {
       });
       analysis.symbol = symbol;
       const signal = analysis.rawSignal || (analysis.signal === 'LONG' || analysis.signal === 'SHORT' ? analysis.signal : 'WAIT');
+      const executionGate = this.getExecutionGate(analysis, signal);
 
       // 4. Auditoria de Sinais
       if (analysis.confidenceScore > 50) {
@@ -114,7 +115,10 @@ export class BacktestEngineReal {
               price: currentH1.close,
               score: analysis.confidenceScore,
               signal: signal,
-              accepted: analysis.confidenceScore >= this.entryScoreThreshold
+              stage: analysis.signalStage,
+              accepted: executionGate.allowed,
+              rejectReason: executionGate.reason,
+              blockers: analysis.executionBlockers || []
           });
       }
 
@@ -126,8 +130,8 @@ export class BacktestEngineReal {
         ptr1m++;
       }
 
-      // 6. Execução Trade-by-Trade (limiar elite da Bebel por padrão)
-      const isAlpha = analysis.confidenceScore >= this.entryScoreThreshold && (signal === 'LONG' || signal === 'SHORT');
+      // 6. Execução Trade-by-Trade: espelha o gate real da Bebel
+      const isAlpha = executionGate.allowed;
 
       if (isAlpha && this.positions.length < this.maxConcurrentTrades && m1Slice.length > 0) {
         const alreadyIn = this.positions.some(p => p.symbol === symbol);
@@ -185,6 +189,82 @@ export class BacktestEngineReal {
       const current = values[values.length - 1];
       const previous = values.length >= 5 ? values[values.length - 5] : values[0];
       return previous > 0 ? ((current - previous) / previous) * 100 : 0;
+  }
+
+  getExecutionGate(analysis, signal) {
+      const executionBlockers = analysis?.executionBlockers || [];
+      const hasPureMathematicalTarget = analysis?.tradeStrategy?.tpSource === 'Mathematical RR 3:1'
+        && analysis?.tradeStrategy?.hasStructuralTarget !== true;
+      const directional = signal === 'LONG' || signal === 'SHORT';
+      const allowed = directional
+        && analysis?.confidenceScore >= this.entryScoreThreshold
+        && analysis?.isExecutable === true
+        && analysis?.signalStage === 'EXECUTABLE'
+        && executionBlockers.length === 0
+        && !hasPureMathematicalTarget;
+
+      let reason = 'OK';
+      if (!directional) reason = 'NO_DIRECTION';
+      else if (analysis?.confidenceScore < this.entryScoreThreshold) reason = 'SCORE_BELOW_THRESHOLD';
+      else if (analysis?.isExecutable !== true || analysis?.signalStage !== 'EXECUTABLE') reason = 'NOT_EXECUTABLE_STAGE';
+      else if (executionBlockers.length > 0) reason = executionBlockers[0];
+      else if (hasPureMathematicalTarget) reason = 'MATHEMATICAL_TP_NOT_EXECUTABLE';
+
+      return { allowed, reason };
+  }
+
+  getScoreBucket(score = 0) {
+      const s = Number(score) || 0;
+      if (s >= 95) return '95-100';
+      if (s >= 85) return '85-95';
+      if (s >= 75) return '75-85';
+      if (s >= 65) return '65-75';
+      if (s >= 50) return '50-65';
+      return '0-50';
+  }
+
+  buildScoreBuckets() {
+      return this.history.reduce((acc, trade) => {
+          const bucket = this.getScoreBucket(trade.score);
+          if (!acc[bucket]) {
+              acc[bucket] = { trades: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, expectancy: 0, profitFactor: null };
+          }
+          const pnl = Number(trade.netPnl || 0);
+          acc[bucket].trades++;
+          if (pnl > 0) {
+              acc[bucket].wins++;
+              acc[bucket].grossProfit += pnl;
+          } else {
+              acc[bucket].losses++;
+              acc[bucket].grossLoss += Math.abs(pnl);
+          }
+          return acc;
+      }, {});
+  }
+
+  finalizeScoreBuckets(buckets) {
+      for (const bucket of Object.values(buckets)) {
+          const net = bucket.grossProfit - bucket.grossLoss;
+          bucket.winRate = bucket.trades ? (bucket.wins / bucket.trades) * 100 : null;
+          bucket.expectancy = bucket.trades ? net / bucket.trades : null;
+          bucket.profitFactor = bucket.grossLoss > 0 ? bucket.grossProfit / bucket.grossLoss : (bucket.grossProfit > 0 ? Infinity : null);
+      }
+      return buckets;
+  }
+
+  calculateMaxDrawdown() {
+      if (!this.equityCurve.length) return 0;
+      let peak = this.initialBalance;
+      let maxDrawdown = 0;
+      for (const point of this.equityCurve) {
+          const equity = Number(point.equity || 0);
+          if (equity > peak) peak = equity;
+          if (peak > 0) {
+              const drawdown = ((peak - equity) / peak) * 100;
+              maxDrawdown = Math.max(maxDrawdown, drawdown);
+          }
+      }
+      return maxDrawdown;
   }
 
   getUnrealizedPnl(pos, price) {
@@ -328,6 +408,14 @@ export class BacktestEngineReal {
     const losses = this.history.filter(t => t.netPnl <= 0);
     const grossProfit = wins.reduce((s, t) => s + t.netPnl, 0);
     const grossLoss = Math.abs(losses.reduce((s, t) => s + t.netPnl, 0));
+    const acceptedSignals = this.auditLogs.filter(log => log.accepted);
+    const rejectedSignals = this.auditLogs.filter(log => !log.accepted);
+    const scoreBuckets = this.finalizeScoreBuckets(this.buildScoreBuckets());
+    const rejectedByReason = rejectedSignals.reduce((acc, log) => {
+        const key = log.rejectReason || 'UNKNOWN';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+    }, {});
     
     return {
         symbol,
@@ -339,6 +427,12 @@ export class BacktestEngineReal {
             winRate: (wins.length / (this.history.length || 1)) * 100,
             profitFactor: grossLoss === 0 ? grossProfit : grossProfit / grossLoss,
             totalTrades: this.history.length,
+            maxDrawdown: this.calculateMaxDrawdown(),
+            auditedSignals: this.auditLogs.length,
+            acceptedSignals: acceptedSignals.length,
+            rejectedSignals: rejectedSignals.length,
+            rejectedByReason,
+            scoreBuckets,
             maxConsecutiveLosses: this.metrics.maxConsecutiveLosses,
             avgDuration: this.history.reduce((s, t) => s + t.duration, 0) / (this.history.length || 1)
         },

@@ -8,7 +8,6 @@ const __dirname = path.dirname(__filename);
 const BACKEND_ROOT = path.resolve(__dirname, '../../..');
 const RESULT_FILES = [
   path.join(BACKEND_ROOT, 'backtest_results_real.json'),
-  path.join(BACKEND_ROOT, 'backtest_results.json'),
 ];
 
 const MIN_BASIC_SAMPLE = 30;

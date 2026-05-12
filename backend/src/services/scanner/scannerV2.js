@@ -52,6 +52,7 @@ export async function runRotatingScanner(options = {}) {
   const marketType = options.market || 'futures';
   const mode = options.mode || 'safe';
   const shouldExecuteBebel = options.executeBebel !== false;
+  const journalSource = options.source || 'rotating_scanner';
 
   try {
     logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
@@ -216,7 +217,7 @@ export async function runRotatingScanner(options = {}) {
               return;
             }
             markSignalPublished(analysis);
-            recordSignal(analysis, { source: 'rotating_scanner' });
+            recordSignal(analysis, { source: journalSource, decisionStatus: shouldQueueForBebel ? 'EXECUTABLE' : 'PUBLISHED' });
             const quality = analysis.confidenceScore;
             publishedSignals.push(analysis);
             lastScanResults.push(analysis);
@@ -242,6 +243,16 @@ export async function runRotatingScanner(options = {}) {
             
             webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
           } else {
+            const shouldAuditRejected = analysis.confidenceScore >= 50
+              || analysis.blockedByGuard
+              || (analysis.executionBlockers || []).length > 0;
+            if (shouldAuditRejected) {
+              recordSignal(analysis, {
+                source: `${journalSource}_rejected`,
+                decisionStatus: 'REJECTED',
+                rejectionReason: analysis.executionBlockers?.[0] || analysis.guardReason || analysis.rawSignal || analysis.setupQuality || 'NO_PUBLISHABLE_SETUP'
+              });
+            }
             webSocketService.broadcast('SCAN_UPDATE', { 
               status: 'DADOS', 
               detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.` 

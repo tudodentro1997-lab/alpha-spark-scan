@@ -19,10 +19,18 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const isPositive = asset.change24h >= 0;
   const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
-  const movementScore = isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score;
-  const movementDir = isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel;
+  const stage = asset.signalStage || (asset.isExecutable ? "EXECUTABLE" : asset.signal !== "Aguardar" ? "ENTRY" : "WATCHING");
+  const movementScore = Number(isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score) || asset.confidenceScore || 0;
+  const movementDir = (isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel) || (asset.signal === "Short" ? "SHORT" : "LONG");
   const executionBlocked = asset.blockedByGuard || (asset.executionBlockers?.length ?? 0) > 0;
   const executionBlockReason = asset.guardReason || asset.executionBlockers?.[0] || "";
+  const stageClass = stage === "EXECUTABLE"
+    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+    : stage === "ENTRY"
+      ? "bg-sky-500/15 text-sky-300 border-sky-500/30"
+      : stage === "SETUP"
+        ? "bg-violet-500/15 text-violet-300 border-violet-500/30"
+        : "bg-slate-500/15 text-slate-300 border-slate-500/30";
 
   const { user } = useAuth();
   const isFree = user?.plano === 'free';
@@ -63,6 +71,9 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
               {asset.marketType === "futures" ? "FUTUROS" : "SPOT"}
             </span>
             <SignalBadge signal={asset.signal} size="sm" />
+            <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded uppercase leading-none border tracking-tighter", stageClass)}>
+              {stage}
+            </span>
             {executionBlocked && (
               <span
                 className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[8px] font-black uppercase leading-none text-amber-300"
@@ -144,6 +155,9 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
             Execucao bloqueada
           </span>
         )}
+        <span className={cn("inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-1 rounded border", stageClass)}>
+          {stage}
+        </span>
       </div>
 
       <div className="flex items-start justify-between mb-3">

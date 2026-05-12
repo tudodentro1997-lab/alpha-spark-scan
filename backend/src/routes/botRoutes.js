@@ -8,6 +8,7 @@ import { Settings } from '../models/Settings.js';
 import { binanceExecutor } from '../services/binanceExecutor.js';
 import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { riskGuard } from '../services/riskGuard.js';
+import { getBTCMacroCompass } from '../services/analysis/macroCompass.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -302,6 +303,19 @@ router.get('/scheduler', async (req, res) => {
 router.get('/risk', async (req, res) => {
   try {
     res.json({ success: true, ...riskGuard.getRiskStatus() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// 🧭 BTC Macro Compass - Institutional Market Reading
+router.get('/btc-macro-compass', async (req, res) => {
+  try {
+    const compass = await getBTCMacroCompass();
+    if (!compass) {
+      return res.status(500).json({ success: false, error: 'Falha ao gerar bússola macro.' });
+    }
+    res.json({ success: true, ...compass });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

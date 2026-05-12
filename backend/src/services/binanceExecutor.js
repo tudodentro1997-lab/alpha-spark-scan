@@ -86,42 +86,43 @@ class BinanceExecutor {
     let attempts = 0;
     const stopSide = side === 'buy' ? 'sell' : 'buy';
     const precisionStop = this.client.priceToPrecision(symbol, stopPrice);
+    const isStopOrder = (o) =>
+      (o.type?.includes('STOP') || o.type === 'stop_market') &&
+      o.side === stopSide &&
+      !o.type?.includes('TAKE_PROFIT');
 
     while (attempts < 5) {
       try {
         const openOrders = await this.client.fetchOpenOrders(symbol);
 
         // ✅ FIX: Verifica existência de STOP específico (não TPs)
-        const hasStop = openOrders.some(o =>
-          (o.type?.includes('STOP') || o.type === 'stop_market') &&
-          o.side === stopSide &&
-          !o.type?.includes('TAKE_PROFIT')
-        );
+        const hasStop = openOrders.some(isStopOrder);
 
         if (hasStop && !oldStopPrice) {
           logger.info(`[BEBEL] ✅ Verificação: Stop Loss já posicionado para ${symbol}`);
           return true;
         }
 
-        // ✅ FIX: Se movendo para breakeven, cancelar SOMENTE a ordem de stop antiga
-        if (oldStopPrice) {
-          const oldStopOrder = openOrders.find(o =>
-            (o.type?.includes('STOP') && !o.type?.includes('TAKE_PROFIT')) &&
-            o.side === stopSide &&
-            Math.abs(parseFloat(o.stopPrice) - oldStopPrice) / oldStopPrice < 0.001 // tolerância 0.1%
-          );
-          if (oldStopOrder) {
-            await this.client.cancelOrder(oldStopOrder.id, symbol);
-            logger.info(`[BEBEL] 🗑️ Stop Loss antigo cancelado (ID: ${oldStopOrder.id})`);
-          }
-        }
-
-        logger.warn(`[BEBEL] 🛡️ Blindagem: Criando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
-        await this.client.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
+        logger.warn(`[BEBEL] 🛡️ Blindagem: Criando/atualizando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
+        const newStopOrder = await this.client.createOrder(symbol, 'STOP_MARKET', stopSide, null, null, {
           stopPrice: precisionStop,
           closePosition: true,
           workingType: 'MARK_PRICE'
         });
+
+        if (oldStopPrice) {
+          const updatedOpenOrders = await this.client.fetchOpenOrders(symbol).catch(() => openOrders);
+          const oldStopOrder = updatedOpenOrders.find(o => {
+            if (!isStopOrder(o)) return false;
+            if (newStopOrder?.id && o.id === newStopOrder.id) return false;
+            const orderStop = parseFloat(o.stopPrice || o.info?.stopPrice || 0);
+            return orderStop > 0 && Math.abs(orderStop - oldStopPrice) / oldStopPrice < 0.001;
+          });
+          if (oldStopOrder) {
+            await this.client.cancelOrder(oldStopOrder.id, symbol);
+            logger.info(`[BEBEL] 🗑️ Stop Loss antigo cancelado somente apos novo SL confirmado (ID: ${oldStopOrder.id})`);
+          }
+        }
         return true;
       } catch (e) {
         attempts++;
@@ -130,9 +131,16 @@ class BinanceExecutor {
       }
     }
 
+    if (oldStopPrice) {
+      logger.error(`[BEBEL] 🚨 Falha ao mover Stop Loss de ${symbol}. Mantendo stop antigo ativo; sem fechamento emergencial para evitar cancelamento prematuro.`);
+      return false;
+    }
+
     logger.error(`[BEBEL] 🚨 FALHA CRÍTICA: Não foi possível blindar o Stop Loss de ${symbol}. Executando FECHAMENTO DE EMERGÊNCIA.`);
     try {
-      await this.client.createOrder(symbol, 'market', stopSide, amount, null, { reduceOnly: true });
+      if (Number(amount) > 0) {
+        await this.client.createOrder(symbol, 'market', stopSide, amount, null, { reduceOnly: true });
+      }
     } catch (e) {
       logger.error(`[BEBEL] 💀 ERRO NO FECHAMENTO DE EMERGÊNCIA: ${e.message}`);
       logger.error(`[CRITICAL ALERT] 🚨 POSIÇÃO EM ${symbol} TOTALMENTE DESPROTEGIDA! INTERVENÇÃO MANUAL NECESSÁRIA! 🚨`);
@@ -381,7 +389,7 @@ class BinanceExecutor {
         const tp2 = signal.tradeStrategy.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
         const tp3 = signal.tradeStrategy.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
 
-        const mgt = signal.management || { tp1_weight: 0.50, tp2_weight: 0.25, tp3_weight: 0.25 };
+        const mgt = signal.management || { partialWeight: 0.5, tp1_weight: 0.20, tp2_weight: 0.15, tp3_weight: 0.15 };
         const targets = [
           { price: tp1, pct: mgt.tp1_weight, label: `TP1 (${(mgt.tp1_weight * 100).toFixed(0)}%)` },
           { price: tp2, pct: mgt.tp2_weight, label: `TP2 (${(mgt.tp2_weight * 100).toFixed(0)}%)` },
@@ -571,10 +579,12 @@ class BinanceExecutor {
                      trade.amount = currentSize - partialAmount; 
                      
                      // Move para Breakeven imediatamente após o parcial
-                     const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
-                     await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
-                     trade.stopLoss = bePrice;
-                     trade.breakevenApplied = true;
+                      const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
+                      const beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
+                      if (beOk) {
+                        trade.stopLoss = bePrice;
+                        trade.breakevenApplied = true;
+                      }
 
                      await trade.save();
                      
@@ -592,11 +602,13 @@ class BinanceExecutor {
                 logger.info(`[BEBEL] 🛡️ 0.7R atingido em ${trade.symbol}. Protegendo capital (Breakeven).`);
                 try {
                   const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
-                  await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
-                  trade.breakevenApplied = true;
-                  trade.stopLoss = bePrice;
-                  await trade.save();
-                  await telegramService.notifyBreakeven({ symbol: trade.symbol, newStop: bePrice });
+                  const beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
+                  if (beOk) {
+                    trade.breakevenApplied = true;
+                    trade.stopLoss = bePrice;
+                    await trade.save();
+                    await telegramService.notifyBreakeven({ symbol: trade.symbol, newStop: bePrice });
+                  }
                 } catch (beErr) {
                   logger.error(`[BEBEL] Falha ao mover para Breakeven 0.7R: ${beErr.message}`);
                 }
@@ -622,9 +634,11 @@ class BinanceExecutor {
 
                   if (shouldUpdate) {
                     logger.info(`[BEBEL] 👣 ATR Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)} (ATR: ${atr.toFixed(4)})`);
-                    await this.ensureStopLoss(trade.symbol, trade.side, newStop, null, trade.stopLoss);
-                    trade.stopLoss = newStop;
-                    await trade.save();
+                    const trailOk = await this.ensureStopLoss(trade.symbol, trade.side, newStop, null, trade.stopLoss);
+                    if (trailOk) {
+                      trade.stopLoss = newStop;
+                      await trade.save();
+                    }
                   }
                 } catch (e) {
                   logger.error(`[BEBEL] Erro no ATR Trailing Stop para ${trade.symbol}: ${e.message}`);

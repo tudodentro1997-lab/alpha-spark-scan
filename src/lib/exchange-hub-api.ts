@@ -155,7 +155,7 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
 export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures', mode: 'safe' | 'aggressive' = 'safe') {
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 90_000);
+    const timeoutId = setTimeout(() => controller.abort(), 300_000);
 
     const response = await fetch(`${getApiBaseUrl()}/market/scan?market=${marketType}&mode=${mode}`, {
       signal: controller.signal,

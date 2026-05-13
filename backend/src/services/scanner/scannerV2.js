@@ -53,6 +53,9 @@ export async function runRotatingScanner(options = {}) {
   const mode = options.mode || 'safe';
   const shouldExecuteBebel = options.executeBebel !== false;
   const journalSource = options.source || 'rotating_scanner';
+  const scanScope = options.scanScope || 'rotation';
+  const fullScan = scanScope === 'full';
+  const respectFocus = options.respectFocus !== false;
 
   try {
     logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
@@ -69,7 +72,7 @@ export async function runRotatingScanner(options = {}) {
     const marketChanged = rotationEngine && rotationEngine._market !== marketType;
 
     // ✅ MODO FOCUS: Substitui a rotação pela lista fixa do usuário
-    if (scanMode === 'FOCUS' && focusedAssets.length > 0) {
+    if (respectFocus && scanMode === 'FOCUS' && focusedAssets.length > 0) {
       const bncList = await exchange.fetchMarketOverview("binance", marketType);
       const filteredList = bncList.filter(item => focusedAssets.includes(item.base));
       
@@ -106,10 +109,31 @@ export async function runRotatingScanner(options = {}) {
     }
 
     // 2. Selecionar Próximo Lote de Rotação
-    const batch = rotationEngine.getNextRotation();
+    const batch = fullScan
+      ? [...(rotationEngine.masterList || [])]
+      : rotationEngine.getNextRotation();
+    if (fullScan) {
+      logger.info(`🌐 [SCAN-V2] FULL SCAN selecionado: ${batch.length}/${rotationEngine.masterList.length} ativos do universo.`);
+    }
+    webSocketService.broadcast('SCAN_UPDATE', {
+      status: 'PROGRESSO',
+      detail: `${fullScan ? 'Full scan' : 'Rota'} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}.`,
+      stats: {
+        analyzed: 0,
+        total: batch.length,
+        routeSize: batch.length,
+        universe: rotationEngine.masterList.length,
+        candidates: 0,
+        finalists: 0,
+        signals: 0,
+        executable: 0,
+        avgQuality: 0,
+        progressPercent: 2
+      }
+    }, 'scans');
     
     // 3. Estágio 0: Pré-Filtro de Ticker (Volume)
-    const isFocusMode = scanMode === 'FOCUS';
+    const isFocusMode = respectFocus && scanMode === 'FOCUS';
     const candidates = batch.filter(asset => {
       const isFocused = isFocusMode && focusedAssets.includes(asset.base);
       const result = tickerPrefilter(asset, { isFocused });
@@ -120,6 +144,23 @@ export async function runRotatingScanner(options = {}) {
     logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos (${isFocusMode ? 'Modo Foco' : 'Modo Global'}).`);
 
     // 4. Estágio 1: Batch Fetch 1H e Filtro de Estrutura
+    webSocketService.broadcast('SCAN_UPDATE', {
+      status: 'PROGRESSO',
+      detail: `Filtro de liquidez: ${candidates.length}/${batch.length} ativos seguem para leitura 1H.`,
+      stats: {
+        analyzed: batch.length,
+        total: batch.length,
+        routeSize: batch.length,
+        universe: rotationEngine.masterList.length,
+        candidates: candidates.length,
+        finalists: 0,
+        signals: 0,
+        executable: 0,
+        avgQuality: 0,
+        progressPercent: 15
+      }
+    }, 'scans');
+
     const h1Data = await batchFetchOHLCV(candidates, '1h', 50, marketType);
     const passedStage1 = [];
 
@@ -135,7 +176,19 @@ export async function runRotatingScanner(options = {}) {
     logger.info(`🎯 [SCAN-V2] ${passedStage1.length} ativos passaram na triagem estrutural.`);
     webSocketService.broadcast('SCAN_UPDATE', { 
       status: 'INDICADORES', 
-      detail: `${passedStage1.length} estruturas institucionais validadas (Order Blocks/FVG).` 
+      detail: `${passedStage1.length} estruturas institucionais validadas de ${candidates.length} candidatos.`,
+      stats: {
+        analyzed: batch.length,
+        total: batch.length,
+        routeSize: batch.length,
+        universe: rotationEngine.masterList.length,
+        candidates: candidates.length,
+        finalists: passedStage1.length,
+        signals: 0,
+        executable: 0,
+        avgQuality: 0,
+        progressPercent: 35
+      }
     }, 'scans');
 
 
@@ -143,6 +196,7 @@ export async function runRotatingScanner(options = {}) {
     const publishedSignals = [];
     const executableSignals = [];
     const chunkSize = 3; // Lotes de 3 moedas para paralelismo sem Rate Limit
+    let deepAnalyzed = 0;
     
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
       if (isStopRequested) {
@@ -233,11 +287,19 @@ export async function runRotatingScanner(options = {}) {
                 ? `🚀 EXECUTABLE: ${finalist.asset.base} - Score ${quality} (Bebel liberada)`
                 : `👀 ${analysis.signalStage}: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
               stats: {
-                analyzed: passedStage1.indexOf(finalist) + 1,
-                total: passedStage1.length,
+                analyzed: batch.length,
+                total: batch.length,
+                routeSize: batch.length,
+                universe: rotationEngine.masterList.length,
+                candidates: candidates.length,
+                finalists: passedStage1.length,
+                deepAnalyzed: Math.min(deepAnalyzed + 1, passedStage1.length),
                 signals: publishedSignals.length,
                 executable: executableSignals.length,
-                avgQuality
+                avgQuality,
+                progressPercent: passedStage1.length > 0
+                  ? Math.min(95, Math.round(35 + ((deepAnalyzed + 1) / passedStage1.length) * 60))
+                  : 95
               }
             }, 'scans');
             
@@ -260,6 +322,30 @@ export async function runRotatingScanner(options = {}) {
           }
         } catch (err) {
           logger.error(`⚠️ [SCAN-V2] Erro na análise profunda de ${finalist.asset.base}: ${err.message}`);
+        } finally {
+          deepAnalyzed++;
+          const avgQuality = publishedSignals.length > 0
+            ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
+            : 0;
+          webSocketService.broadcast('SCAN_UPDATE', {
+            status: 'PROGRESSO',
+            detail: `Analise profunda: ${deepAnalyzed}/${passedStage1.length} finalistas (${candidates.length} candidatos de ${batch.length} ativos).`,
+            stats: {
+              analyzed: batch.length,
+              total: batch.length,
+              routeSize: batch.length,
+              universe: rotationEngine.masterList.length,
+              candidates: candidates.length,
+              finalists: passedStage1.length,
+              deepAnalyzed,
+              signals: publishedSignals.length,
+              executable: executableSignals.length,
+              avgQuality,
+              progressPercent: passedStage1.length > 0
+                ? Math.min(95, Math.round(35 + (deepAnalyzed / passedStage1.length) * 60))
+                : 95
+            }
+          }, 'scans');
         }
       }));
 
@@ -326,7 +412,11 @@ export async function runRotatingScanner(options = {}) {
     logger.info(`✅ [SCAN-V2] ${detail}`);
 
     const result = {
-      analyzed: candidates.length,
+      analyzed: batch.length,
+      candidates: candidates.length,
+      finalists: passedStage1.length,
+      universe: rotationEngine.masterList.length,
+      scanScope,
       signals: publishedSignals.length,
       executable: executableSignals.length,
       detail,

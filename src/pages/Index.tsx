@@ -113,7 +113,9 @@ const Index = () => {
           if (msg.data?.status === 'PROGRESSO') {
             const stats = msg.data.stats;
             if (stats && stats.total > 0) {
-              const calc = Math.round((stats.analyzed / stats.total) * 100);
+              const calc = typeof stats.progressPercent === 'number'
+                ? Math.round(stats.progressPercent)
+                : Math.round((stats.analyzed / stats.total) * 100);
               setScanProgress(calc);
             }
           }

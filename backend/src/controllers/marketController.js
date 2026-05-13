@@ -338,7 +338,9 @@ export const getScan = async (req, res) => {
       market,
       mode,
       executeBebel: false,
-      source: 'rest_scan'
+      source: 'rest_scan',
+      scanScope: 'full',
+      respectFocus: false
     });
 
     sendSuccess(res, scanResult?.results || []);

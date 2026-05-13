@@ -371,7 +371,7 @@ export async function runRotatingScanner(options = {}) {
           const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
 
           // Alpha Radar: Se o sinal for promissor (>70) mas bloqueado, adiciona ao monitoramento rápido
-          if (!shouldQueueForBebel && analysis.confidenceScore >= 70) {
+          if (!shouldQueueForBebel) {
             await radarService.addToRadar(analysis);
           }
 

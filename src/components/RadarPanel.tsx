@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Radar, X, Zap, Clock, ShieldCheck, ArrowUpRight, TrendingUp, TrendingDown, Target, AlertTriangle } from 'lucide-react';
+import { Radar, X, Zap, Clock, ShieldCheck, TrendingUp, TrendingDown, Target, AlertTriangle, RefreshCw } from 'lucide-react';
 import { getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
@@ -15,21 +15,36 @@ interface RadarAsset {
   alphaScore: number;
   expiresAt: string;
   createdAt: string;
+  data?: {
+    radarMinScore?: number;
+    alphaEntryScore?: number;
+  };
 }
 
 export const RadarPanel = () => {
   const [radarAssets, setRadarAssets] = useState<RadarAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const fetchRadar = async () => {
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/radar`);
-      if (res.ok) {
-        const data = await res.json();
-        setRadarAssets(data);
+      setError(null);
+      const res = await fetch(`${getApiBaseUrl()}/radar`, {
+        headers: { 'Bypass-Tunnel-Reminder': 'true' }
+      });
+      const text = await res.text();
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
       }
+
+      const payload = JSON.parse(text);
+      setRadarAssets(sortRadarAssets(normalizeRadarPayload(payload)));
+      setLastUpdated(new Date());
     } catch (err) {
       console.error("Erro ao buscar radar:", err);
+      setError(err instanceof Error ? err.message : "Erro ao buscar Alpha Radar.");
     } finally {
       setIsLoading(false);
     }
@@ -43,7 +58,7 @@ export const RadarPanel = () => {
 
   const handleCancel = async (symbol: string) => {
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/radar/${symbol}`, {
+      const res = await fetch(`${getApiBaseUrl()}/radar/${encodeURIComponent(symbol)}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -79,10 +94,35 @@ export const RadarPanel = () => {
           <p className="text-white/60 text-xs md:text-sm max-w-2xl leading-relaxed">
             Aqui o robô monitora em <span className="text-primary font-bold">ciclos rápidos (3 min)</span> os ativos que já possuem padrão gráfico, mas aguardam confluência matemática. Se o Score Alpha bater o alvo, a Bebel executa na hora.
           </p>
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
+            <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
+              {radarAssets.length}/10 monitorados
+            </span>
+            {lastUpdated && (
+              <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
+                Atualizado {lastUpdated.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
+            <Button
+              onClick={fetchRadar}
+              variant="ghost"
+              size="sm"
+              className="h-7 px-3 rounded-full text-[9px] font-black uppercase tracking-widest text-primary hover:text-black hover:bg-primary"
+            >
+              <RefreshCw size={12} className="mr-1.5" />
+              Atualizar
+            </Button>
+          </div>
         </div>
       </div>
 
-      {radarAssets.length === 0 ? (
+      {error ? (
+        <div className="glass-premium p-8 text-center space-y-3 border-destructive/20 bg-destructive/5">
+          <AlertTriangle size={24} className="text-destructive mx-auto" />
+          <p className="text-destructive font-black uppercase tracking-widest text-[10px]">Falha ao carregar Alpha Radar</p>
+          <p className="text-white/50 text-xs">{error}</p>
+        </div>
+      ) : radarAssets.length === 0 ? (
         <div className="glass-premium p-20 text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-2">
             <Target size={24} className="text-white/20" />
@@ -163,3 +203,18 @@ export const RadarPanel = () => {
     </div>
   );
 };
+
+function normalizeRadarPayload(payload: unknown): RadarAsset[] {
+  if (Array.isArray(payload)) return payload as RadarAsset[];
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>;
+    if (Array.isArray(record.data)) return record.data as RadarAsset[];
+    if (Array.isArray(record.assets)) return record.assets as RadarAsset[];
+    if (Array.isArray(record.value)) return record.value as RadarAsset[];
+  }
+  return [];
+}
+
+function sortRadarAssets(assets: RadarAsset[]): RadarAsset[] {
+  return [...assets].sort((a, b) => (b.score100 || 0) - (a.score100 || 0));
+}

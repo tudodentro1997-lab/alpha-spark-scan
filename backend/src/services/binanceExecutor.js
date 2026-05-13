@@ -169,7 +169,7 @@ class BinanceExecutor {
 
 
   async executeTrade(signal) {
-    if (!signal || signal.signal === 'NO_TRADE') return;
+    if (!signal || signal.signal === 'NO_TRADE' || signal.rawSignal === 'NO_TRADE') return;
 
     const executionBlockers = signal.executionBlockers || [];
     const hasPureMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1'

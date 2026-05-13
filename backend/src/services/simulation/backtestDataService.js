@@ -9,6 +9,34 @@ if (!fs.existsSync(CACHE_DIR)) {
   fs.mkdirSync(CACHE_DIR);
 }
 
+function parseCacheFileName(fileName, symbol, timeframe) {
+  const prefix = `${symbol.replace('/', '_')}_${timeframe}_`;
+  if (!fileName.startsWith(prefix) || !fileName.endsWith('.json')) return null;
+
+  const parts = fileName.slice(prefix.length, -5).split('_');
+  if (parts.length !== 2) return null;
+
+  const start = Number(parts[0]);
+  const end = Number(parts[1]);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+
+  return { fileName, start, end };
+}
+
+function findReusableCache(symbol, timeframe, startTimestamp, endTimestamp) {
+  const entries = fs.readdirSync(CACHE_DIR)
+    .map(fileName => parseCacheFileName(fileName, symbol, timeframe))
+    .filter(Boolean)
+    .filter(entry => entry.end >= startTimestamp && entry.start <= endTimestamp)
+    .sort((a, b) => {
+      const endScore = b.end - a.end;
+      if (endScore !== 0) return endScore;
+      return Math.abs(a.start - startTimestamp) - Math.abs(b.start - startTimestamp);
+    });
+
+  return entries[0] || null;
+}
+
 export class BacktestDataService {
   constructor() {
     this.client = null;
@@ -30,13 +58,27 @@ export class BacktestDataService {
       return JSON.parse(fs.readFileSync(cacheFile, 'utf-8'));
     }
 
+    const reusable = findReusableCache(symbol, timeframe, startTimestamp, endTimestamp);
+    if (reusable) {
+      const reusablePath = path.join(CACHE_DIR, reusable.fileName);
+      const cached = JSON.parse(fs.readFileSync(reusablePath, 'utf-8'));
+      const filtered = cached.filter(k => k.time >= startTimestamp && k.time <= endTimestamp);
+      if (filtered.length > 0) {
+        logger.warn(`[BACKTEST-DATA] Using reusable cache for ${symbol} ${timeframe}: ${reusable.fileName} (${filtered.length} candles).`);
+        return filtered;
+      }
+    }
+
     logger.info(`[BACKTEST-DATA] Fetching full history for ${symbol} ${timeframe}...`);
     let allKlines = [];
     let currentStart = startTimestamp;
+    let consecutiveErrors = 0;
+    const maxConsecutiveErrors = 5;
 
     while (currentStart < endTimestamp) {
       try {
         const klines = await this.client.fetchOHLCV(symbol, timeframe, currentStart, 1000);
+        consecutiveErrors = 0;
         if (!klines || klines.length === 0) break;
 
         const lastCandleTime = klines[klines.length - 1][0];
@@ -53,7 +95,11 @@ export class BacktestDataService {
         
         await new Promise(resolve => setTimeout(resolve, 50));
       } catch (err) {
+        consecutiveErrors++;
         logger.error(`[BACKTEST-DATA] Error fetching ${symbol} ${timeframe}: ${err.message}`);
+        if (consecutiveErrors >= maxConsecutiveErrors) {
+          throw new Error(`Historico indisponivel para ${symbol} ${timeframe} apos ${maxConsecutiveErrors} tentativas: ${err.message}`);
+        }
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
     }

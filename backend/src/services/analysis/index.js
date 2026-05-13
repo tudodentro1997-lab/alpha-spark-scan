@@ -15,6 +15,7 @@ import { exchange as exchangeService } from '../exchange.js';
 import { newsGuard } from './newsGuard.js';
 import { getScoreBucket } from '../signalJournal.js';
 import { riskGuard } from '../riskGuard.js';
+import { buildDirectionalDecision } from './decisionEngine.js';
 import logger from '../../utils/logger.js';
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
@@ -170,14 +171,28 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     stage2: stage2_exec, stage3, stage4, stage5, stage6, 
     institutionalFlow: stageInst, 
     institutionalFlowShort: stageInstShort,
+    orderFlow: derivatives?.orderFlow,
     indicators: { rsi: rsiMain, macd: macdData },
     htfBias: { trend4h: stage1_4h.trend, trend1d: stage1_1d.trend },
-    adx: adxData 
+    adx: adxData,
+    atr: atrArray?.[atrArray.length - 1] || 0
   };
 
   const smcScoreObj = smartMoney.calculateFinalScore(
     stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null, options
   );
+  stages.scoreBreakdown = smcScoreObj?.breakdown || [];
+
+  const directionalDecision = buildDirectionalDecision({
+    stages,
+    klines: execKlines,
+    scoreObj: smcScoreObj,
+    htfBias,
+    mtf: isMulti ? mtfConfluence : null,
+    vwapAnalysis
+  });
+  stages.directionalDecision = directionalDecision;
+  smcScoreObj.directionalDecision = directionalDecision;
 
   const aiResult = smartMoney.getAiSignal(
     execKlines,
@@ -308,7 +323,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   // Pre-calculate guards for UI mapping
   const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
   const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
-  const score100 = Math.round((adjustedScore || 0) * 10);
+  const baseScore100 = Math.round((adjustedScore || 0) * 10);
+  const score100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
+    ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
+    : Math.max(0, Math.min(100, baseScore100));
   const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
   const executionBlockers = [
     ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
@@ -316,6 +334,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
   ];
   const hasStructuralTarget = aiResult.hasStructuralTP === true;
+  const noTradeReason = aiResult.signal === 'NO_TRADE'
+    ? (aiResult.reason || directionalDecision.primaryReason || 'NO_TRADE')
+    : null;
   // ✅ Score mínimo configurável pelo usuário no painel da Bebel (RiskGuard)
   const userMinScore = (() => {
     try { return parseInt(riskGuard.getConfig().MIN_SCORE_ENTRY) || 85; }
@@ -380,6 +401,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     executionBlockers,
     executionWarnings: aiResult.executionWarnings || [],
     unifiedAnalysisVersion: 'alpha-unified-v4',
+    decisionEngineVersion: directionalDecision.version,
+    setupType: directionalDecision.setupType,
+    directionalDecision,
+    directionalScores: {
+      long: directionalDecision.longScore,
+      short: directionalDecision.shortScore,
+      selected: directionalDecision.selectedScore,
+      edgeDelta: directionalDecision.edgeDelta
+    },
+    noTradeReason,
     scoreBreakdown: smcScoreObj?.breakdown || [],
     scoreFamilies: smcScoreObj?.familyScores || {},
 
@@ -520,6 +551,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     smartMoneyData: {
       trend: stage1_exec.trend,
       structure: stage1_exec.choch ? 'CHoCH' : stage1_exec.bos ? 'BOS' : 'RANGE',
+      setupType: directionalDecision.setupType,
+      longScore: directionalDecision.longScore,
+      shortScore: directionalDecision.shortScore,
+      directionalEdge: directionalDecision.edgeDelta,
+      noTradeReason,
       bosDetected:   !!stage1_exec.bos,
       chochDetected: !!stage1_exec.choch,
       lastHigh: stage1_exec.lastHigh,
@@ -630,6 +666,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     return {
       symbol: symbol || 'UNKNOWN',
       signal: 'Aguardar',
+      rawSignal: 'NO_TRADE',
+      noTradeReason: 'ANALYSIS_ERROR',
       confidenceScore: 0,
       price: 0,
       change24h: 0,

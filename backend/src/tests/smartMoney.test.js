@@ -6,6 +6,7 @@ import {
   detectDerivativesAndVolume,
   getAiSignal
 } from '../services/analysis/smartMoney.js';
+import { buildDirectionalDecision } from '../services/analysis/decisionEngine.js';
 import { calcVWAP } from '../services/analysis/indicators.js';
 
 const makeKlines = (length = 60, start = 100, step = 0.25) => (
@@ -92,7 +93,7 @@ test('getAiSignal emits directional setup only when score and structure allow it
   const lowScore = getAiSignal(klines, liquidity, liquidity, liquidity, { rawScore: 4.9, confidence: 'low' }, stages);
   const highScore = getAiSignal(klines, liquidity, liquidity, liquidity, { rawScore: 8.1, confidence: 'high' }, stages);
 
-  assert.strictEqual(lowScore.signal, 'WAIT');
+  assert.strictEqual(lowScore.signal, 'NO_TRADE');
   assert.strictEqual(highScore.signal, 'LONG');
   assert.ok(highScore.takeProfit1 > highScore.entry);
   assert.ok(highScore.stopLoss < highScore.entry);
@@ -115,7 +116,7 @@ test('getAiSignal keeps range setups as radar, not executable trades', () => {
     stages
   );
 
-  assert.strictEqual(result.signal, 'WAIT');
+  assert.strictEqual(result.signal, 'NO_TRADE');
   assert.strictEqual(result.entry, 0);
   assert.strictEqual(result.takeProfit1, 0);
   assert.strictEqual(result.stopLoss, 0);
@@ -139,8 +140,51 @@ test('getAiSignal blocks execution against the asset 4h trend', () => {
     stages
   );
 
-  assert.strictEqual(result.signal, 'WAIT');
+  assert.strictEqual(result.signal, 'NO_TRADE');
   assert.strictEqual(result.reason, 'AGAINST_ASSET_4H_TREND');
+});
+
+test('buildDirectionalDecision separates long and short edge before execution', () => {
+  const klines = makeKlines();
+  const stages = {
+    stage1: { trend: 'bullish', bos: true, choch: false, positionInZone: 0.25 },
+    stage1_4h: { trend: 'bullish' },
+    stage1_1d: { trend: 'bullish' },
+    stage3: { orderBlocks: [], fairValueGaps: [{ type: 'bullish' }] },
+    stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' },
+    stage5: { patterns: [{ name: 'Bull Flag', direction: 'LONG', confirmed: true }] },
+    stage6: { divergenceType: 'none' },
+    institutionalFlow: { score: 7 },
+    institutionalFlowShort: { score: 1 },
+    adx: { value: 31 }
+  };
+
+  const decision = buildDirectionalDecision({
+    stages,
+    klines,
+    scoreObj: { rawScore: 7.4, hardBlockers: [] }
+  });
+
+  assert.strictEqual(decision.signal, 'LONG');
+  assert.ok(decision.longScore > decision.shortScore);
+  assert.ok(decision.edgeDelta >= 8);
+  assert.strictEqual(decision.setupType, 'CONTINUATION');
+});
+
+test('buildDirectionalDecision blocks chop even when raw score is high', () => {
+  const decision = buildDirectionalDecision({
+    stages: {
+      stage1: { trend: 'ranging', positionInZone: 0.5 },
+      adx: { value: 14 },
+      stage3: { orderBlocks: [], fairValueGaps: [] }
+    },
+    klines: makeKlines(),
+    scoreObj: { rawScore: 8.6, hardBlockers: ['HARD_CHOP_REGIME'] }
+  });
+
+  assert.strictEqual(decision.signal, 'NO_TRADE');
+  assert.ok(decision.blockers.includes('HARD_CHOP_REGIME'));
+  assert.strictEqual(decision.setupType, 'CHOP');
 });
 
 test('getAiSignal keeps moderately extended OB entries as warning, not full blind block', () => {

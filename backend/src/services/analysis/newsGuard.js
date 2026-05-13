@@ -2,86 +2,93 @@ import axios from 'axios';
 import logger from '../../utils/logger.js';
 
 /**
- * ============================================================
- * NEWS GUARD — Filtro de Calendário Econômico
- * ============================================================
- * Bloqueia operações automáticas durante janelas de alta volatilidade
- * causadas por eventos macro (FOMC, CPI, NFP, PIB, etc.)
+ * NEWS GUARD - Economic calendar execution guard.
  *
- * Fonte: Investing.com XML feed (gratuito, sem chave de API)
- * Fallback: Bloqueio por horários fixos de alto risco (determinístico)
- *
- * JANELA DE PROTEÇÃO: ±15 minutos ao redor de cada evento
- * ============================================================
+ * It must block Bebel execution, not hide scanner/manual technical direction.
+ * Protection window: 15 minutes before the event until 15 minutes after it.
  */
 
-// Horários e dias fixos de alto risco (UTC) — fallback determinístico
-// Atualizado com base no calendário típico dos eventos que mais movem o mercado
 const HIGH_IMPACT_WINDOWS = [
-  // Toda primeira sexta-feira do mês (NFP — Payroll EUA): 13:30 UTC
+  // US NFP / Payroll: first Friday, normally 13:30 UTC.
   { type: 'NFP', weekday: 5, hour: 13, minute: 30, isMonthly: true, week: 1 },
-  // CPI EUA — tipicamente 2ª quarta/terça do mês: 13:30 UTC
+  // US CPI: common release window, 13:30 UTC.
   { type: 'CPI', weekday: 3, hour: 13, minute: 30, isMonthly: true, week: 2 },
-  // FOMC Meeting / Fed Rate Decision — tipicamente na quarta: 19:00 UTC
+  // FOMC / Fed decision: common release window, 19:00 UTC.
   { type: 'FOMC', weekday: 3, hour: 19, minute: 0, isMonthly: false, isQuarterly: true },
 ];
 
-const CACHE_DURATION_MS = 4 * 60 * 60 * 1000; // 4 horas
-const WINDOW_MINUTES = 15; // Bloqueio ±15 min
+const CACHE_DURATION_MS = 4 * 60 * 60 * 1000;
+export const PRE_EVENT_BLOCK_MINUTES = 15;
+export const POST_EVENT_BLOCK_MINUTES = 15;
 
-class NewsGuard {
+function minutesText(diffMinutes) {
+  return diffMinutes > 0
+    ? `em ${Math.round(diffMinutes)} min`
+    : `ha ${Math.abs(Math.round(diffMinutes))} min`;
+}
+
+export class NewsGuard {
   constructor() {
     this.cache = { events: [], timestamp: 0, lastAttempt: 0 };
   }
 
   /**
-   * Verifica se o momento atual está em uma "Janela de Risco"
-   * @returns {{ blocked: boolean, reason: string, minutesToClear: number }}
+   * @returns {{ blocked: boolean, reason: string, minutesToClear: number|string }}
    */
   async isMarketSafeToTrade() {
     const now = new Date();
+    const events = await this._fetchEvents();
 
-    // Tenta buscar eventos reais da API
-    let events = await this._fetchEvents();
-
-    // Verifica se o horário atual está em uma janela de risco de evento real
     for (const event of events) {
-      const eventTime = new Date(event.time);
-      const diffMinutes = (eventTime - now) / 60000;
-
-      // Dentro da janela de proteção (antes ou logo depois do evento)
-      if (diffMinutes >= -WINDOW_MINUTES && diffMinutes <= WINDOW_MINUTES) {
-        logger.warn(`[NEWS GUARD] 🚨 BLOQUEADO — Evento "${event.title}" em ${diffMinutes.toFixed(0)} min`);
-        return {
-          blocked: true,
-          reason: `Evento de alto impacto: "${event.title}" — Janela de proteção ativa (${diffMinutes > 0 ? `em ${diffMinutes.toFixed(0)} min` : `há ${Math.abs(diffMinutes).toFixed(0)} min`})`,
-          minutesToClear: Math.max(0, diffMinutes + WINDOW_MINUTES).toFixed(0)
-        };
-      }
+      const check = this._checkEventWindow(event, now);
+      if (check.blocked) return check;
     }
 
-    // Fallback: verifica janelas fixas por hora/dia da semana
     const fixedCheck = this._checkFixedWindows(now);
     if (fixedCheck.blocked) {
-      logger.warn(`[NEWS GUARD] 🚨 BLOQUEADO (janela fixa) — ${fixedCheck.reason}`);
+      logger.warn(`[NEWS GUARD] BLOQUEADO (janela fixa) - ${fixedCheck.reason}`);
       return fixedCheck;
     }
 
     return { blocked: false, reason: 'Mercado seguro para operar', minutesToClear: 0 };
   }
 
-  /**
-   * Busca eventos de alto impacto via API pública do Investing.com Calendar
-   * Se falhar, retorna lista vazia e o fallback determinístico assume o controle.
-   */
+  _checkEventWindow(event, now = new Date()) {
+    const eventTime = new Date(event.time);
+    if (Number.isNaN(eventTime.getTime())) {
+      return { blocked: false, reason: '', minutesToClear: 0 };
+    }
+
+    const diffMinutes = (eventTime.getTime() - now.getTime()) / 60000;
+
+    if (diffMinutes < -POST_EVENT_BLOCK_MINUTES || diffMinutes > PRE_EVENT_BLOCK_MINUTES) {
+      return { blocked: false, reason: '', minutesToClear: 0 };
+    }
+
+    const minutesToClear = Math.max(0, diffMinutes + POST_EVENT_BLOCK_MINUTES);
+    const timing = minutesText(diffMinutes);
+    logger.warn(`[NEWS GUARD] BLOQUEADO - Evento "${event.title}" ${timing}. Libera em ${Math.round(minutesToClear)} min.`);
+
+    return {
+      blocked: true,
+      reason: `Evento de alto impacto: "${event.title}" - janela ativa de 15 min antes ate 15 min depois (${timing}; libera em ${Math.round(minutesToClear)} min)`,
+      minutesToClear: String(Math.round(minutesToClear)),
+      eventTitle: event.title,
+      eventTime: event.time,
+      blockWindow: {
+        beforeMinutes: PRE_EVENT_BLOCK_MINUTES,
+        afterMinutes: POST_EVENT_BLOCK_MINUTES,
+      },
+    };
+  }
+
   async _fetchEvents() {
     const now = Date.now();
-    // Cache válido: reutiliza
+
     if (this.cache.events.length > 0 && (now - this.cache.timestamp) < CACHE_DURATION_MS) {
       return this.cache.events;
     }
 
-    // Rate Limit Guard: Evita spam se a API estiver recusando (Espera 5 minutos)
     if (now - this.cache.lastAttempt < 5 * 60 * 1000) {
       return this.cache.events;
     }
@@ -89,45 +96,36 @@ class NewsGuard {
     this.cache.lastAttempt = now;
 
     try {
-      // Usando o feed do ForexFactory (JSON) — Gratuito e altamente confiável
-      // Este feed é amplamente usado por bots institucionais
       const response = await axios.get('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
         timeout: 8000,
       });
 
       if (Array.isArray(response.data)) {
-        const today = new Date().toISOString().split('T')[0];
-        
         const highImpactEvents = response.data
-          .filter(e => e.impact === 'High') // Apenas eventos de impacto ALTO
+          .filter(e => e.impact === 'High')
           .map(e => ({
             title: e.title,
-            time: e.date, // ISO string
+            time: e.date,
             country: e.country,
             importance: 'high',
           }));
 
-        this.cache = { events: highImpactEvents, timestamp: now };
-        logger.info(`[NEWS GUARD] ✅ ${highImpactEvents.length} eventos de alto impacto carregados via ForexFactory`);
+        this.cache = { events: highImpactEvents, timestamp: now, lastAttempt: now };
+        logger.info(`[NEWS GUARD] ${highImpactEvents.length} eventos de alto impacto carregados via ForexFactory`);
         return highImpactEvents;
       }
     } catch (err) {
-      // Falha silenciosa — o fallback de horários fixos assume
-      logger.warn(`[NEWS GUARD] Falha ao carregar calendário (FF): ${err.message}. Usando fallback determinístico.`);
+      logger.warn(`[NEWS GUARD] Falha ao carregar calendario (FF): ${err.message}. Usando fallback deterministico.`);
     }
 
     return [];
   }
 
-  /**
-   * Verificação determinística baseada em horários fixos de eventos conhecidos
-   */
   _checkFixedWindows(now) {
     const utcHour = now.getUTCHours();
     const utcMinute = now.getUTCMinutes();
-    const utcDay = now.getUTCDay(); // 0=Dom, 1=Seg, ..., 5=Sex
+    const utcDay = now.getUTCDay();
 
-    // Verifica cada janela fixa
     for (const window of HIGH_IMPACT_WINDOWS) {
       if (window.weekday !== utcDay + 1 && !(window.weekday === 5 && utcDay === 5)) continue;
 
@@ -135,11 +133,12 @@ class NewsGuard {
       const nowTotalMin = utcHour * 60 + utcMinute;
       const diff = eventTotalMin - nowTotalMin;
 
-      if (diff >= -WINDOW_MINUTES && diff <= WINDOW_MINUTES) {
+      if (diff >= -POST_EVENT_BLOCK_MINUTES && diff <= PRE_EVENT_BLOCK_MINUTES) {
+        const minutesToClear = Math.max(0, diff + POST_EVENT_BLOCK_MINUTES);
         return {
           blocked: true,
-          reason: `Possível janela de evento ${window.type} (${window.hour}:${String(window.minute).padStart(2, '0')} UTC)`,
-          minutesToClear: Math.max(0, diff + WINDOW_MINUTES)
+          reason: `Possivel janela de evento ${window.type} (${window.hour}:${String(window.minute).padStart(2, '0')} UTC) - janela ativa de 15 min antes ate 15 min depois; libera em ${Math.round(minutesToClear)} min`,
+          minutesToClear: String(Math.round(minutesToClear)),
         };
       }
     }

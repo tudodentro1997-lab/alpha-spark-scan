@@ -64,7 +64,7 @@ function extractReasons(analysis) {
 export function buildSignalRecord(analysis, meta = {}) {
   const timestamp = meta.timestamp || Date.now();
   const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN');
-  const direction = analysis?.rawSignal || analysis?.signal || 'WAIT';
+  const direction = analysis?.rawSignal || analysis?.signal || 'NO_TRADE';
   const score = Number(analysis?.confidenceScore || 0);
   const id = `${timestamp}-${symbol.replace('/', '')}-${direction}-${score}`;
 
@@ -113,6 +113,13 @@ export function buildSignalRecord(analysis, meta = {}) {
         shortScore: analysis?.institutionalFlow?.short?.score ?? null,
         volumeMomentum: analysis?.institutionalFlow?.volumeMomentum ?? null,
         orderFlowAvailable: analysis?.institutionalFlow?.orderFlow?.available === true,
+      },
+      decision: {
+        setupType: analysis?.setupType || null,
+        longScore: analysis?.directionalScores?.long ?? null,
+        shortScore: analysis?.directionalScores?.short ?? null,
+        edgeDelta: analysis?.directionalScores?.edgeDelta ?? null,
+        noTradeReason: analysis?.noTradeReason || null,
       },
     },
     outcome: meta.outcome || 'PENDING',

@@ -366,7 +366,7 @@ const Index = () => {
                   {!isMobile && (
                     <LanguageSelector />
                   )}
-                  {isAdmin && <TradingBotSettings />}
+                  
                   <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
                      <RefreshCw size={isMobile ? 16 : 18} />
                   </button>
@@ -401,7 +401,8 @@ const Index = () => {
                 {[
                   { id: 'overview', label: "OVERVIEW", icon: Eye },
                   { id: 'signals', label: "SINAIS", icon: TrendingUp },
-                  { id: 'bebel_hub', label: "BEBEL HUB", icon: Zap, isBot: true },
+                  { id: 'bebel', label: "BEBEL", icon: ShieldCheck, isBot: true },
+                  { id: 'live', label: "LIVE PRO", icon: Zap },
                   { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
                   { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
                   { id: 'news', label: "NOTÍCIAS", icon: Newspaper },
@@ -410,15 +411,14 @@ const Index = () => {
                     key={tab.id}
                     value={tab.id} 
                     className={cn(
-                      "px-8 py-3 rounded-full text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:text-black gap-3 border border-transparent whitespace-nowrap",
+                      "px-6 py-3 rounded-full text-[10px] font-black uppercase tracking-widest transition-all data-[state=active]:text-black gap-2 border border-transparent whitespace-nowrap",
                       tab.isBot 
                         ? "data-[state=active]:bg-primary data-[state=active]:shadow-[0_8px_20px_rgba(0,255,156,0.37)]" 
                         : "data-[state=active]:bg-white data-[state=active]:shadow-xl"
                     )}
                   >
-                    <tab.icon size={16} />
+                    <tab.icon size={14} />
                     {tab.label}
-                    {tab.isBot && <div className="w-1.5 h-1.5 rounded-full bg-destructive animate-pulse ml-1" />}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -492,16 +492,31 @@ const Index = () => {
             </div>
           )}
 
-          {activeTab === 'bebel_hub' && (
+          <div className={cn(activeTab === 'bebel' ? "block" : "hidden")}>
             <div className="space-y-8">
+              {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
+              {isAdmin && (
+                <div className="flex justify-center">
+                   <div className="glass-premium p-6 border-primary/20 bg-primary/5 flex items-center justify-between gap-10 max-w-4xl w-full">
+                      <div className="flex items-center gap-4">
+                         <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center">
+                            <Settings className="text-primary animate-spin-slow" />
+                         </div>
+                         <div>
+                            <h3 className="text-lg font-black uppercase italic tracking-tighter">Painel de Operações Bebel</h3>
+                            <p className="text-white/40 text-[10px] font-bold uppercase tracking-widest">Controle de Execução & Risco</p>
+                         </div>
+                      </div>
+                      <TradingBotSettings />
+                   </div>
+                </div>
+              )}
+
               <div className="flex justify-center">
                 <Tabs defaultValue="radar" className="w-full max-w-4xl">
-                  <TabsList className="grid w-full grid-cols-3 bg-white/5 border border-white/10 p-1 rounded-2xl h-14">
+                  <TabsList className="grid w-full grid-cols-2 bg-white/5 border border-white/10 p-1 rounded-2xl h-14">
                     <TabsTrigger value="radar" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
                       <Radar size={14} /> Alpha Radar
-                    </TabsTrigger>
-                    <TabsTrigger value="live" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
-                      <Zap size={14} /> Robo Live
                     </TabsTrigger>
                     <TabsTrigger value="history" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
                       <History size={14} /> Histórico
@@ -512,11 +527,6 @@ const Index = () => {
                     <TabsContent value="radar">
                       {isAuthenticated ? <RadarPanel /> : <LoginWall feature="Alpha Radar" />}
                     </TabsContent>
-                    <TabsContent value="live">
-                      {isAuthenticated ? (
-                        user?.plano === 'free' ? <UpgradeWall feature="Bebel Live Pro" /> : <LiveTradingEngine />
-                      ) : <LoginWall feature="Bebel Live Engine" />}
-                    </TabsContent>
                     <TabsContent value="history">
                       {isAuthenticated ? <BebelHistory /> : <LoginWall feature="Histórico de Trades" />}
                     </TabsContent>
@@ -524,6 +534,12 @@ const Index = () => {
                 </Tabs>
               </div>
             </div>
+          </div>
+
+          {activeTab === 'live' && (
+             isAuthenticated ? (
+               user?.plano === 'free' ? <UpgradeWall feature="Live Pro (Tempo Real)" /> : <LiveTradingEngine />
+             ) : <LoginWall feature="Live Pro (Sinais em Tempo Real)" />
           )}
 
           {activeTab === 'analysis' && (

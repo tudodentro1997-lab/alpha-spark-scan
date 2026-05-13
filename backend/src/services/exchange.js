@@ -417,7 +417,7 @@ class ExchangeService {
           source: exchangeName
         }))
         .sort((a, b) => b.volume24h - a.volume24h)
-        .slice(0, 350); // Limite aumentado para cobrir quase todo o mercado de Futuros (~350 moedas)
+        .slice(0, 600); // Limite aumentado para cobrir quase todo o mercado de Futuros e Spot (Binance/Bybit)
     } catch (e) {
       logger.error(`[EXCHANGE] Falha ao buscar overview de ${exchangeName}:`, e.message);
       return [];

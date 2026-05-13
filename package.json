@@ -8,8 +8,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "server": "node --max-old-space-size=450 --expose-gc backend/server.js",
-    "start": "node --max-old-space-size=450 --expose-gc backend/server.js",
+    "server": "node --max-old-space-size=1024 --expose-gc backend/server.js",
+    "start": "node --max-old-space-size=1024 --expose-gc backend/server.js",
     "bridge": "npx localtunnel --port 3001 --subdomain alpha-spark-hub",
     "server:bridge": "concurrently \"npm run server\" \"npm run bridge\"",
     "dev:all": "concurrently \"npm run server\" \"npm run dev\"",

@@ -50,6 +50,15 @@ const startServer = async () => {
       logger.info(`🌍 [ENV] Modo: ${process.env.NODE_ENV || 'development'}`);
     });
 
+    server.on('error', (error) => {
+      if (error.code === 'EADDRINUSE') {
+        logger.error(`❌ [CRITICAL] Porta ${config.port} já está em uso! Tente fechar o outro processo ou mudar a porta.`);
+      } else {
+        logger.error(`❌ [SERVER ERROR] ${error.message}`);
+      }
+      process.exit(1);
+    });
+
     // 5. Iniciar Agendador Dinâmico (Substitui o setInterval fixo)
     const { schedulerService } = await import('./src/services/schedulerService.js');
     await schedulerService.init();
@@ -68,7 +77,11 @@ const startServer = async () => {
     });
 
   } catch (error) {
-    logger.error(`❌ [CRITICAL] Falha ao iniciar servidor: ${error.message}`);
+    if (error.code === 'EADDRINUSE') {
+      logger.error(`❌ [CRITICAL] Falha ao iniciar: Porta ${config.port} já ocupada.`);
+    } else {
+      logger.error(`❌ [CRITICAL] Falha ao iniciar servidor: ${error.message}`);
+    }
     process.exit(1);
   }
 };

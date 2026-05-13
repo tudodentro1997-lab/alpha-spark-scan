@@ -132,7 +132,7 @@ export async function runRotatingScanner(options = {}) {
       
       // Se não houver rotationEngine ou se mudamos para FOCUS, criamos um engine fixo
       if (!rotationEngine || rotationEngine._mode !== 'FOCUS') {
-        rotationEngine = new RotationEngine(filteredList, { batchSize: 10 }); // Batch pequeno para foco
+        rotationEngine = new RotationEngine(filteredList, { batchSize: 10 }); // Mantendo foco em apenas 10 moedas conforme solicitado
         rotationEngine._mode = 'FOCUS';
         rotationEngine._createdAt = Date.now();
         rotationEngine._market = marketType;
@@ -159,7 +159,7 @@ export async function runRotatingScanner(options = {}) {
         throw new Error(`Nenhum ativo carregado para ${marketType}. Verifique conexao com exchange/mercados CCXT.`);
       }
       
-      rotationEngine = new RotationEngine(masterList, { batchSize: 80 });
+      rotationEngine = new RotationEngine(masterList, { batchSize: 400 }); // Scan completo do mercado em cada ciclo
       rotationEngine._mode = 'GLOBAL';
       rotationEngine._createdAt = Date.now();
       rotationEngine._market = marketType;

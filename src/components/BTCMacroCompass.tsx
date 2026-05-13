@@ -17,23 +17,45 @@ import { cn } from "@/lib/utils";
 const API_BASE = getApiBaseUrl();
 
 interface TimeframeData {
+  label: string;
+  timeframe: string;
+  lastClose: number;
+  lastClosedAt: string;
   direction: string;
   strength: number;
-  ema: { ema21: number; ema50: number; ema200: number };
+  bullScore: number;
+  bearScore: number;
+  biasScore: number;
+  ema: { ema21: number; ema50: number | null; ema200: number | null };
   rsi: number;
   macd: { value: number; signal: number; histogram: number };
   volume: string;
+  volumeRatio: number;
   structure: string;
+  structureDetails: string;
   support: number;
   resistance: number;
   triggers: {
     bullish: { price: number; condition: string; target: string };
     bearish: { price: number; condition: string; target: string };
   };
+  bullishScenario: ScenarioData;
+  bearishScenario: ScenarioData;
+}
+
+interface ScenarioData {
+  state: string;
+  quality: number;
+  trigger: number;
+  target: number;
+  invalidation: number;
+  met: boolean;
+  condition: string;
+  rationale: string;
 }
 
 interface CompassData {
-  summary: { direction: string; strength: number; status: string; explanation: string };
+  summary: { direction: string; strength: number; bullScore: number; bearScore: number; status: string; explanation: string };
   timeframes: { daily: TimeframeData; weekly: TimeframeData; monthly: TimeframeData };
   requirements: {
     bullish: { label: string; met: boolean }[];
@@ -85,6 +107,11 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     if (status === 'BULLISH') return 'bg-emerald-400/10 border-emerald-400/20';
     if (status === 'BEARISH') return 'bg-rose-400/10 border-rose-400/20';
     return 'bg-amber-400/10 border-amber-400/20';
+  };
+
+  const formatPrice = (value?: number | null) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return "N/A";
+    return `$${Math.round(value).toLocaleString()}`;
   };
 
   return (
@@ -151,6 +178,10 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
 
               <div className="space-y-3">
                  <div className="flex justify-between items-center">
+                    <span className="text-[10px] text-[#8B9CAD]">Fechamento</span>
+                    <span className="text-xs font-black text-white font-mono">{formatPrice(tfData.lastClose)}</span>
+                 </div>
+                 <div className="flex justify-between items-center">
                     <span className="text-[10px] text-[#8B9CAD]">RSI</span>
                     <span className={cn("text-xs font-black", tfData.rsi > 70 ? "text-rose-400" : tfData.rsi < 30 ? "text-emerald-400" : "text-white")}>
                       {tfData.rsi.toFixed(1)}
@@ -158,35 +189,51 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
                  </div>
                  <div className="flex justify-between items-center">
                     <span className="text-[10px] text-[#8B9CAD]">MACD</span>
-                    <span className={cn("text-xs font-black", tfData.macd.histogram > 0 ? "text-emerald-400" : "text-rose-400")}>
-                      {tfData.macd.histogram > 0 ? 'Bullish' : 'Bearish'}
+                    <span className={cn("text-xs font-black", (tfData.macd?.histogram || 0) > 0 ? "text-emerald-400" : "text-rose-400")}>
+                      {(tfData.macd?.histogram || 0) > 0 ? 'Bullish' : 'Bearish'}
                     </span>
                  </div>
                  <div className="flex justify-between items-center">
                     <span className="text-[10px] text-[#8B9CAD]">Estrutura</span>
                     <span className="text-xs font-black text-white">{tfData.structure}</span>
                  </div>
+                 <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded border border-emerald-500/10 bg-emerald-500/5 px-2 py-1">
+                      <span className="block text-[8px] uppercase font-black text-emerald-400">Alta</span>
+                      <span className="text-[11px] font-black text-white">{tfData.bullScore}%</span>
+                    </div>
+                    <div className="rounded border border-rose-500/10 bg-rose-500/5 px-2 py-1">
+                      <span className="block text-[8px] uppercase font-black text-rose-400">Baixa</span>
+                      <span className="text-[11px] font-black text-white">{tfData.bearScore}%</span>
+                    </div>
+                 </div>
               </div>
 
               <div className="pt-3 border-t border-white/5 space-y-3">
-                 {/* Bullish Trigger */}
                  <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-lg p-2 group-hover:border-emerald-500/30 transition-all">
                     <div className="flex justify-between items-center mb-1">
-                       <span className="text-[7px] font-black uppercase text-emerald-400 tracking-widest">Gatilho de Alta</span>
+                       <span className="text-[7px] font-black uppercase text-emerald-400 tracking-widest">Cenario de Alta</span>
                        <TrendingUp size={10} className="text-emerald-500" />
                     </div>
-                    <p className="text-[9px] text-[#8B9CAD] font-medium leading-tight mb-1">{tfData.triggers.bullish.condition}</p>
-                    <p className="text-sm font-black text-white font-mono">${tfData.triggers.bullish.price.toLocaleString()}</p>
+                    <p className="text-[9px] text-[#8B9CAD] font-medium leading-tight mb-2">{tfData.bullishScenario?.condition || "Nenhum gatilho detectado"}</p>
+                    <div className="grid grid-cols-3 gap-1 text-[8px]">
+                      <span><b className="text-white block">Gatilho</b>{formatPrice(tfData.bullishScenario?.trigger)}</span>
+                      <span><b className="text-white block">Alvo</b>{formatPrice(tfData.bullishScenario?.target)}</span>
+                      <span><b className="text-white block">Invalida</b>{formatPrice(tfData.bullishScenario?.invalidation)}</span>
+                    </div>
                  </div>
 
-                 {/* Bearish Trigger */}
                  <div className="bg-rose-500/5 border border-rose-500/10 rounded-lg p-2 group-hover:border-rose-500/30 transition-all">
                     <div className="flex justify-between items-center mb-1">
-                       <span className="text-[7px] font-black uppercase text-rose-400 tracking-widest">Gatilho de Baixa</span>
+                       <span className="text-[7px] font-black uppercase text-rose-400 tracking-widest">Cenario de Baixa</span>
                        <TrendingDown size={10} className="text-rose-500" />
                     </div>
-                    <p className="text-[9px] text-[#8B9CAD] font-medium leading-tight mb-1">{tfData.triggers.bearish.condition}</p>
-                    <p className="text-sm font-black text-white font-mono">${tfData.triggers.bearish.price.toLocaleString()}</p>
+                    <p className="text-[9px] text-[#8B9CAD] font-medium leading-tight mb-2">{tfData.bearishScenario?.condition || "Nenhum gatilho detectado"}</p>
+                    <div className="grid grid-cols-3 gap-1 text-[8px]">
+                      <span><b className="text-white block">Gatilho</b>{formatPrice(tfData.bearishScenario?.trigger)}</span>
+                      <span><b className="text-white block">Alvo</b>{formatPrice(tfData.bearishScenario?.target)}</span>
+                      <span><b className="text-white block">Invalida</b>{formatPrice(tfData.bearishScenario?.invalidation)}</span>
+                    </div>
                  </div>
               </div>
               

@@ -61,7 +61,7 @@ function normalizeCandles(klines = []) {
 }
 
 function minimumCandles(timeframe) {
-  if (timeframe === '1M') return 36;
+  if (timeframe === '1M') return 24;
   if (timeframe === '1w') return 80;
   return 120;
 }
@@ -109,9 +109,14 @@ function analyzeTimeframe(candles, config) {
   const ema21Arr = calcEMA(closes, 21);
   const ema50Arr = calcEMA(closes, 50);
   const ema200Arr = calcEMA(closes, 200);
-  const ema21 = lastValue(ema21Arr) ?? last.close;
-  const ema50 = lastValue(ema50Arr) ?? last.close;
+  const ema21 = lastValue(ema21Arr);
+  const ema50 = lastValue(ema50Arr);
   const ema200 = lastValue(ema200Arr);
+
+  if (!Number.isFinite(ema21)) {
+    throw new Error(`EMA21 indisponivel para BTC ${config.timeframe}`);
+  }
+
   const ema21Prev = ema21Arr?.[Math.max(0, ema21Arr.length - 6)] ?? ema21;
 
   const rsi = calcRSI(closes, 14) ?? 50;
@@ -293,35 +298,30 @@ function calculateDirectionalScores(ctx) {
   let bear = 0;
   let max = 0;
 
-  const add = (condition, points, side) => {
+  const addPair = (bullCondition, bearCondition, points) => {
     max += points;
-    if (!condition) return;
-    if (side === 'bull') bull += points;
-    else bear += points;
+    if (bullCondition) bull += points;
+    else if (bearCondition) bear += points;
   };
 
-  add(ctx.close > ctx.ema21, 14, 'bull');
-  add(ctx.close < ctx.ema21, 14, 'bear');
-  add(ctx.close > ctx.ema50, 14, 'bull');
-  add(ctx.close < ctx.ema50, 14, 'bear');
+  addPair(ctx.close > ctx.ema21, ctx.close < ctx.ema21, 14);
 
-  if (Number.isFinite(ctx.ema200)) {
-    add(ctx.close > ctx.ema200, 12, 'bull');
-    add(ctx.close < ctx.ema200, 12, 'bear');
+  if (Number.isFinite(ctx.ema50)) {
+    addPair(ctx.close > ctx.ema50, ctx.close < ctx.ema50, 14);
   }
 
-  add(ctx.ema21 > ctx.ema50, 10, 'bull');
-  add(ctx.ema21 < ctx.ema50, 10, 'bear');
-  add(ctx.ema21 > ctx.ema21Prev, 8, 'bull');
-  add(ctx.ema21 < ctx.ema21Prev, 8, 'bear');
-  add(ctx.rsi >= 55, 12, 'bull');
-  add(ctx.rsi <= 45, 12, 'bear');
-  add(ctx.macd.histogram > 0, 10, 'bull');
-  add(ctx.macd.histogram < 0, 10, 'bear');
-  add(['HH/HL', 'BOS_ALTA'].includes(ctx.structure), 14, 'bull');
-  add(['LH/LL', 'BOS_BAIXA'].includes(ctx.structure), 14, 'bear');
-  add(ctx.volumeRatio >= 1.15 && ctx.close > ctx.previousClose, 6, 'bull');
-  add(ctx.volumeRatio >= 1.15 && ctx.close < ctx.previousClose, 6, 'bear');
+  if (Number.isFinite(ctx.ema200)) {
+    addPair(ctx.close > ctx.ema200, ctx.close < ctx.ema200, 12);
+  }
+
+  if (Number.isFinite(ctx.ema50)) {
+    addPair(ctx.ema21 > ctx.ema50, ctx.ema21 < ctx.ema50, 10);
+  }
+  addPair(ctx.ema21 > ctx.ema21Prev, ctx.ema21 < ctx.ema21Prev, 8);
+  addPair(ctx.rsi >= 55, ctx.rsi <= 45, 12);
+  addPair(ctx.macd.histogram > 0, ctx.macd.histogram < 0, 10);
+  addPair(['HH/HL', 'BOS_ALTA'].includes(ctx.structure), ['LH/LL', 'BOS_BAIXA'].includes(ctx.structure), 14);
+  addPair(ctx.volumeRatio >= 1.15 && ctx.close > ctx.previousClose, ctx.volumeRatio >= 1.15 && ctx.close < ctx.previousClose, 6);
 
   return {
     bullScore: Math.round((bull / Math.max(max, 1)) * 100),

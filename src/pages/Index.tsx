@@ -49,7 +49,7 @@ const Index = () => {
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState("overview");
-  const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
+  const [marketType, setMarketType] = useState<'spot' | 'futures'>('futures');
   const [scanMode, setScanMode] = useState<'safe' | 'aggressive'>('safe');
   const [searchQuery, setSearchQuery] = useState("");
   const [isScanning, setIsScanning] = useState(false);
@@ -110,6 +110,13 @@ const Index = () => {
       // 📡 Processamento de Sinais de Varredura via WebSocket
       switch (msg.type) {
         case 'SCAN_UPDATE':
+          if (['ERRO', 'CANCELADO'].includes(msg.data?.status)) {
+            setIsScanning(false);
+            toast.error(msg.data?.detail || 'Varredura interrompida.');
+          }
+          if (['RADAR', 'PROGRESSO', 'INDICADORES', 'DADOS', 'ALPHA', 'SETUP', 'ENTRY', 'EXECUTABLE'].includes(msg.data?.status)) {
+            setIsScanning(true);
+          }
           if (msg.data?.status === 'PROGRESSO') {
             const stats = msg.data.stats;
             if (stats && stats.total > 0) {
@@ -160,6 +167,16 @@ const Index = () => {
         case 'SCAN_COMPLETE':
           setIsScanning(false);
           setScanProgress(100);
+          if (Array.isArray(msg.data?.results) && msg.data.results.length > 0) {
+            const normalizedResults = msg.data.results.map(normalizeCryptoAsset);
+            setScanResults(normalizedResults);
+            toast.success(`Varredura concluida: ${normalizedResults.length} sinais publicados.`);
+            break;
+          }
+          if (Number(msg.data?.signals || 0) === 0) {
+            toast.info(msg.data?.detail || "Varredura concluida. Nenhum setup operacional no momento.");
+            break;
+          }
           console.log("🏁 [WS] Scan Sequence Completed");
           toast.success(msg.data?.detail || "Varredura concluída com sucesso.");
           break;

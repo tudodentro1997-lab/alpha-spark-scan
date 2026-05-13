@@ -24,7 +24,10 @@ class ExchangeService {
     }
 
     // 1. Configuração da Binance Spot
-    const binanceSpotConfig = { ...commonConfig };
+    const binanceSpotConfig = {
+      ...commonConfig,
+      options: { defaultType: 'spot', fetchMarkets: { types: ['spot'] } }
+    };
     if (process.env.BINANCE_API_KEY) {
       binanceSpotConfig.apiKey = process.env.BINANCE_API_KEY;
       binanceSpotConfig.secret = process.env.BINANCE_API_SECRET;
@@ -34,7 +37,7 @@ class ExchangeService {
     // 2. Configuração da Binance Futures
     const binanceFuturesConfig = { 
       ...commonConfig, 
-      options: { defaultType: 'future' } 
+      options: { defaultType: 'future', fetchMarkets: { types: ['linear'] } } 
     };
     if (process.env.BINANCE_API_KEY) {
       binanceFuturesConfig.apiKey = process.env.BINANCE_API_KEY;
@@ -93,19 +96,47 @@ class ExchangeService {
     
     try {
       const tasks = [
-        this.binanceSpot.loadMarkets(),
-        this.binanceFutures.loadMarkets()
+        { name: 'binanceSpot', client: this.binanceSpot, required: false },
+        { name: 'binanceFutures', client: this.binanceFutures, required: false }
       ];
 
       // Só carregar Bybit se houver chaves para economizar RAM
       if (process.env.BYBIT_API_KEY && process.env.BYBIT_API_SECRET) {
-        tasks.push(this.bybitSpot.loadMarkets());
-        tasks.push(this.bybitFutures.loadMarkets());
+        tasks.push({ name: 'bybitSpot', client: this.bybitSpot, required: false });
+        tasks.push({ name: 'bybitFutures', client: this.bybitFutures, required: false });
       } else {
         logger.info('ℹ️ [ENGINE] Bybit ignorada (sem chaves) para economizar memória.');
       }
 
-      await Promise.allSettled(tasks);
+      const results = await Promise.allSettled(tasks.map(task => task.client.loadMarkets(true)));
+      const failedRequired = [];
+      results.forEach((result, index) => {
+        const task = tasks[index];
+        const marketCount = Object.keys(task.client.markets || {}).length;
+        if (result.status === 'rejected' || marketCount === 0) {
+          const message = result.status === 'rejected' ? result.reason?.message : '0 mercados carregados';
+          const logMessage = `[ENGINE] Falha ao carregar mercados ${task.name}: ${message}`;
+          if (task.required) {
+            failedRequired.push(task.name);
+            logger.error(logMessage);
+          } else {
+            logger.warn(logMessage);
+          }
+        } else {
+          logger.info(`[ENGINE] ${task.name} carregou ${marketCount} mercados.`);
+        }
+      });
+
+      const loadedBinanceClients = tasks.filter(task =>
+        task.name.startsWith('binance') &&
+        Object.keys(task.client.markets || {}).length > 0
+      );
+
+      if (loadedBinanceClients.length === 0) {
+        this.marketsLoaded = false;
+        logger.error('[ENGINE] Inicializacao abortada: nenhum mercado Binance foi carregado.');
+        return false;
+      }
       // Limpeza agressiva em Spot e Futuros para economizar RAM
       [this.binanceSpot, this.binanceFutures].forEach(client => {
         const allSymbols = Object.keys(client.markets || {});

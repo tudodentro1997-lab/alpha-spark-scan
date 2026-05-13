@@ -58,7 +58,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
       return [...results].sort((a, b) => (b.confidenceScore || 0) - (a.confidenceScore || 0))[0];
     }, [results]);
 
-    const stats = logs.find(l => l.type === 'PROGRESSO')?.stats || {
+    const stats = [...logs].reverse().find(l => l.stats)?.stats || {
       analyzed: 0,
       total: 0,
       signals: foundCount,
@@ -116,6 +116,11 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                     <span className="text-xl font-mono font-black text-white">{stats.analyzed}</span>
                     <span className="text-slate-600 font-mono text-[10px]">/ {stats.total || "..."}</span>
                   </div>
+                  {(stats.candidates || stats.finalists) && (
+                    <p className="mt-1 text-[8px] uppercase tracking-wider text-slate-500">
+                      {stats.candidates || 0} candidatas · {stats.finalists || 0} finalistas
+                    </p>
+                  )}
                 </div>
 
                 <div className={`group p-3 border rounded-2xl transition-all duration-500 ${foundCount > 0 ? 'bg-primary/5 border-primary/30 shadow-[0_0_20px_rgba(0,255,156,0.05)]' : 'bg-slate-900/40 border-slate-800/60'}`}>

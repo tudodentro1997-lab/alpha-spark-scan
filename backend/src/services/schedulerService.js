@@ -50,7 +50,7 @@ class SchedulerService {
       logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'futures' });
+        await runRotatingScanner({ mode: 'safe', market: 'futures', source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
       }
@@ -68,7 +68,7 @@ class SchedulerService {
       this.status = 'SCANNING';
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'futures' });
+        await runRotatingScanner({ mode: 'safe', market: 'futures', source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       } finally {

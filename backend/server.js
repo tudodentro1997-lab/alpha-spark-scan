@@ -31,7 +31,13 @@ const startServer = async () => {
     
     // Conectar o scanner oficial V2 ao WebSocket.
     webSocketService.setOnScanRequested((payload = {}) => {
-      runRotatingScanner({ ...normalizeScanPayload(payload), executeBebel: true })
+      runRotatingScanner({
+        ...normalizeScanPayload(payload),
+        executeBebel: true,
+        source: 'ws_scan',
+        scanScope: 'full',
+        respectFocus: false
+      })
         .catch(error => logger.error(`[SCAN-V2] Falha na varredura via WS: ${error.message}`));
     });
     webSocketService.setOnStopRequested(stopRotatingScanner);

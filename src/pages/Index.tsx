@@ -11,6 +11,7 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
 import { AuthModal, LoginWall, UpgradeWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
 import { LanguageSelector } from "@/components/LanguageSelector";
+import { RadarPanel } from "@/components/RadarPanel";
 import { 
   Zap, Brain, Shield, Star, Crown, Settings, 
   TrendingUp, TrendingDown, Clock, Search, 
@@ -400,6 +401,7 @@ const Index = () => {
                 {[
                   { id: 'overview', label: t("overview"), icon: Eye },
                   { id: 'signals', label: t("signals"), icon: TrendingUp },
+                  { id: 'radar', label: "Alpha Radar", icon: Radar },
                   { id: 'live', label: t("live_pro"), icon: Zap },
                   ...(isAdmin ? [{ id: 'bebel_history', label: "Bebel History", icon: History }] : []),
                   { id: 'analysis', label: t("analysis"), icon: BarChart3 },
@@ -533,6 +535,9 @@ const Index = () => {
                 </div>
               )}
             </div>
+          )}
+          {activeTab === 'radar' && (
+             isAuthenticated ? <RadarPanel /> : <LoginWall feature="Alpha Proactive Radar" />
           )}
           {activeTab === 'live' && (
             isAuthenticated ? (

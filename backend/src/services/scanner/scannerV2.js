@@ -11,6 +11,7 @@ import { RotationEngine } from './rotation.js';
 import { riskGuard } from '../riskGuard.js';
 import { canPublishSignal, markSignalPublished } from './signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
+import { radarService } from './radarService.js';
 
 let isScanning = false;
 let isStopRequested = false;
@@ -368,6 +369,11 @@ export async function runRotatingScanner(options = {}) {
           const shouldPublishSetup = publishableStages.includes(analysis.signalStage)
             && analysis.rawSignal !== 'NO_TRADE';
           const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
+
+          // Alpha Radar: Se o sinal for promissor (>70) mas bloqueado, adiciona ao monitoramento rápido
+          if (!shouldQueueForBebel && analysis.confidenceScore >= 70) {
+            await radarService.addToRadar(analysis);
+          }
 
           if (shouldPublishSetup) {
             const cooldown = canPublishSignal(analysis);

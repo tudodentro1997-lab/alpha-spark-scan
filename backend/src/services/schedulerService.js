@@ -11,6 +11,7 @@ class SchedulerService {
     this.heartbeatTimer = null;
     this.dailyHeartbeatTimer = null;
     this.tradeLoggerTimer = null;
+    this.radarTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
@@ -39,6 +40,7 @@ class SchedulerService {
     if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
     if (this.dailyHeartbeatTimer) { clearInterval(this.dailyHeartbeatTimer); this.dailyHeartbeatTimer = null; }
     if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
+    if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
   }
 
   start() {
@@ -100,6 +102,18 @@ class SchedulerService {
         }
       }, 60000); // 1 minuto
       logger.info('📊 [SCHEDULER] Logger de Trades (Performance Real) iniciado (1m).');
+    }
+
+    if (!this.radarTimer) {
+      this.radarTimer = setInterval(async () => {
+        try {
+          const { radarService } = await import('./scanner/radarService.js');
+          await radarService.scanRadar();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no radarService: ${e.message}`);
+        }
+      }, 180000); // 3 minutos
+      logger.info('🎯 [SCHEDULER] Radar Proativo (Fast Scan) iniciado (3m).');
     }
 
     if (!this.heartbeatTimer) {

@@ -166,7 +166,7 @@ export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures'
     return Array.isArray(data) ? data.map(normalizeCryptoAsset) : [];
   } catch (error) {
     console.error("⚠️ Erro ao realizar varredura no Hub:", error);
-    return [];
+    throw error;
   }
 }
 

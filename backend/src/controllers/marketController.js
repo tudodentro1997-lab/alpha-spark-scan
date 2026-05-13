@@ -340,7 +340,9 @@ export const getScan = async (req, res) => {
       executeBebel: false,
       source: 'rest_scan',
       scanScope: 'full',
-      respectFocus: false
+      respectFocus: false,
+      refreshUniverse: true,
+      forceRestart: true
     });
 
     sendSuccess(res, scanResult?.results || []);

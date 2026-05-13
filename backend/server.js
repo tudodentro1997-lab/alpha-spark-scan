@@ -36,7 +36,9 @@ const startServer = async () => {
         executeBebel: true,
         source: 'ws_scan',
         scanScope: 'full',
-        respectFocus: false
+        respectFocus: false,
+        refreshUniverse: true,
+        forceRestart: true
       })
         .catch(error => logger.error(`[SCAN-V2] Falha na varredura via WS: ${error.message}`));
     });

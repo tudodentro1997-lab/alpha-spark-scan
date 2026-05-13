@@ -2,6 +2,8 @@ import { Radar } from '../../models/Radar.js';
 import logger from '../../utils/logger.js';
 import { analyzeAsset } from '../analysis/index.js';
 import { exchange } from '../exchange.js';
+import { binanceExecutor } from '../binanceExecutor.js';
+import { Settings } from '../../models/Settings.js';
 
 /**
  * RadarService: Monitora ativos "quentes" que ainda não atingiram o score de execução.
@@ -95,13 +97,30 @@ export class RadarService {
 
         // 3. Verificar se virou executável
         if (result.isExecutable) {
-          logger.info(`🚀 [RADAR] GATILHO ATINGIDO em ${entry.symbol}! Encaminhando para execução.`);
+          logger.info(`🚀 [RADAR] GATILHO ATINGIDO em ${entry.symbol}! Verificando permissão de execução.`);
           
-          // Aqui integraríamos com o bot de execução (Bebel)
-          // Para este MVP, vamos apenas marcar como executado e emitir log
-          await Radar.updateOne({ symbol: entry.symbol }, { status: 'EXECUTED' });
+          const botSettings = await Settings.findOne({ key: 'bot_settings' }).then(s => s?.value || { enabled: false, max_simultaneous: 3 });
           
-          // TODO: Chamar bebelExecutor.execute(result)
+          if (botSettings.enabled) {
+            // Verificar slots disponíveis
+            let activeCount = 0;
+            try {
+              const positions = await binanceExecutor.fetchCurrentPositions();
+              activeCount = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0).length;
+            } catch (e) {
+              logger.warn(`[RADAR] Erro ao checar posições: ${e.message}`);
+            }
+
+            if (activeCount < botSettings.max_simultaneous) {
+              logger.info(`🤖 [RADAR] Executando trade automática para ${entry.symbol} (Score: ${result.score100})`);
+              await binanceExecutor.executeTrade(result);
+              await Radar.updateOne({ symbol: entry.symbol }, { status: 'EXECUTED' });
+            } else {
+              logger.info(`🤖 [RADAR] Gatilho em ${entry.symbol} atingido, mas o limite de ${botSettings.max_simultaneous} trades está cheio.`);
+            }
+          } else {
+            logger.info(`🤖 [RADAR] Gatilho em ${entry.symbol} atingido, mas a Bebel está DESLIGADA.`);
+          }
         } else {
           // Atualizar score no Radar
           await Radar.updateOne({ symbol: entry.symbol }, { 

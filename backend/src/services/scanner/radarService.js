@@ -24,10 +24,13 @@ export class RadarService {
     if (score100 < 70 || analysis.isExecutable) return;
 
     try {
+      // Garantir que o símbolo está no formato correto (ex: BTC/USDT)
+      const fullSymbol = symbol.includes('/') ? symbol : `${symbol}/USDT`;
+
       // 1. Verificar se já existe no radar
-      const existing = await Radar.findOne({ symbol });
+      const existing = await Radar.findOne({ symbol: fullSymbol });
       if (existing) {
-        await Radar.updateOne({ symbol }, {
+        await Radar.updateOne({ symbol: fullSymbol }, {
           score100,
           alphaScore: scoreObj.rawScore,
           reason: aiResult.reason || existing.reason,
@@ -41,21 +44,17 @@ export class RadarService {
       const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
 
       if (count >= 10) {
-        // Encontrar a moeda com o menor score no radar
         const weakest = await Radar.findOne({ status: 'MONITORING' }).sort({ score100: 1 });
-        
         if (weakest && score100 > weakest.score100) {
-          logger.info(`♻️ [RADAR] Substituindo ${weakest.symbol} (Score ${weakest.score100}) por ${symbol} (Score ${score100}) por melhor confluência.`);
           await Radar.deleteOne({ _id: weakest._id });
         } else {
-          // A nova moeda é pior que todas as que já estão no radar
           return;
         }
       }
 
       // 3. Adicionar nova moeda
       await Radar.create({
-        symbol,
+        symbol: fullSymbol,
         base,
         signal,
         reason: aiResult.reason || 'Aguardando confluência matemática',
@@ -84,16 +83,22 @@ export class RadarService {
     for (const entry of activeRadar) {
       try {
         // 1. Buscar dados frescos
-        const klines = await exchange.fetchOHLCV(entry.symbol, '15m', 150, 'binance', 'futures');
-        if (!klines || klines.length < 50) continue;
+        const klines15m = await exchange.fetchOHLCV(entry.symbol, '15m', 150, 'binance', 'futures');
+        if (!klines15m || klines15m.length < 50) continue;
 
-        // 2. Re-analisar
-        const result = await analyzeAsset({ base: entry.base, source: 'binance' }, klines, {
-          mode: 'safe',
-          market: 'futures',
-          respectFocus: false,
-          isFocused: true // Tratamos radar como foco para ser mais detalhado
-        });
+        // 2. Re-analisar com dados básicos (Simulando o payload do scanner)
+        const ticker = await exchange.fetchTicker(entry.symbol, 'binance', 'futures');
+        const klines1h = await exchange.fetchOHLCV(entry.symbol, '1h', 150, 'binance', 'futures');
+
+        const analysisData = {
+          ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage },
+          klines15m,
+          klines1h,
+          klines4h: await exchange.fetchOHLCV(entry.symbol, '4h', 150, 'binance', 'futures').catch(() => []),
+          klines1d: await exchange.fetchOHLCV(entry.symbol, '1d', 150, 'binance', 'futures').catch(() => [])
+        };
+
+        const result = await analyzeAsset(entry.symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
 
         // 3. Verificar se virou executável
         if (result.isExecutable) {

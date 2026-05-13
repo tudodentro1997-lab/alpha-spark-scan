@@ -519,7 +519,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
 }
 export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timeframe, macd, options = {}) {
   if (!klines || klines.length === 0) {
-    return { signal: 'WAIT', entry: 0, stopLoss: 0, confidenceScore: 0, reason: 'Dados ausentes' };
+    return { signal: 'NO_TRADE', entry: 0, stopLoss: 0, confidenceScore: 0, reason: 'Dados ausentes' };
   }
   
   const lastCandle = klines[klines.length - 1];
@@ -527,10 +527,11 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   
   const safeStages = stages || {};
   const stage1 = safeStages.stage1 || { trend: 'ranging' };
+  const directionalDecision = safeStages.directionalDecision || scoreObj?.directionalDecision || null;
   const atr = calculateATR(klines, 14);
   
-  let signal = 'WAIT';
-  let reason = scoreObj.confidence;
+  let signal = 'NO_TRADE';
+  let reason = directionalDecision?.primaryReason || scoreObj?.confidence || 'NO_TRADE';
   let executionBlocked = false;
   let executionBlocker = null;
   const executionWarnings = [];
@@ -539,7 +540,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) {
     return {
-      signal: 'WAIT',
+      signal: 'NO_TRADE',
       entry: 0,
       stopLoss: 0,
       takeProfit1: 0,
@@ -555,7 +556,16 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     };
   }
 
-  if (scoreObj.rawScore >= 5.0) {
+  if (directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT') {
+    signal = directionalDecision.signal;
+    reason = directionalDecision.primaryReason || `${directionalDecision.setupType}_${signal}`;
+  } else if (directionalDecision?.signal === 'NO_TRADE') {
+    signal = 'NO_TRADE';
+    reason = directionalDecision.primaryReason || 'NO_TRADE';
+    if (reason === 'RANGE_PREMOVEMENT_NO_EXECUTION') {
+      logger.info('ðŸŽ¯ [RANGE RADAR] Setup lateral monitorado, sem execuÃ§Ã£o automÃ¡tica.');
+    }
+  } else if (scoreObj.rawScore >= 5.0) {
     if (stage1.trend !== 'ranging') {
       signal = stage1.trend === 'bullish' ? 'LONG' : 'SHORT';
     } else if (scoreObj.rawScore >= 7.5) {
@@ -567,17 +577,17 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // --- 🛡️ HTF TREND GUARD (ABSOLUTE FILTER) ---
   const htfTrend = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || 'neutral';
   if (signal === 'SHORT' && htfTrend === 'bullish') {
-    signal = 'WAIT';
+    signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
   } else if (signal === 'LONG' && htfTrend === 'bearish') {
-    signal = 'WAIT';
+    signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
   }
 
   // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
-  if (signal !== 'WAIT') {
+  if (signal !== 'NO_TRADE') {
     const obZones = stages?.stage3?.orderBlocks || stages?.zones?.orderBlocks || [];
     const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
     
@@ -606,7 +616,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     }
   }
 
-  if (signal === 'WAIT') {
+  if (signal === 'NO_TRADE') {
     return {
       signal,
       entry: 0,

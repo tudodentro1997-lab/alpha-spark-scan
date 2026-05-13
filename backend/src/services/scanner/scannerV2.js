@@ -236,7 +236,7 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
-    const h1Data = await batchFetchOHLCV(candidates, '1h', 50, marketType);
+    const h1Data = await batchFetchOHLCV(candidates, '1h', 150, marketType);
     const passedStage1 = [];
 
     for (const item of h1Data) {
@@ -319,12 +319,13 @@ export async function runRotatingScanner(options = {}) {
           const client = exchange.getClient(finalist.asset.source, marketType);
 
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
-          const [ticker, k5m, k15m, k4h, k1d, derivatives] = await Promise.all([
+          const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
             client.fetchTicker(symbolFormatted),
             exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '4h', 100, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '1d', 150, finalist.asset.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
             exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
               { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
             ))
@@ -346,6 +347,7 @@ export async function runRotatingScanner(options = {}) {
             klines1h: finalist.klines1h, 
             klines4h: k4h, 
             klines1d: k1d,
+            klines1w: k1w,
             derivatives
           };
 
@@ -364,7 +366,7 @@ export async function runRotatingScanner(options = {}) {
             ? ['WATCHING', 'SETUP', 'ENTRY', 'EXECUTABLE']
             : ['SETUP', 'ENTRY', 'EXECUTABLE'];
           const shouldPublishSetup = publishableStages.includes(analysis.signalStage)
-            && (fullScan ? analysis.confidenceScore >= 55 : analysis.rawSignal !== 'NO_TRADE');
+            && analysis.rawSignal !== 'NO_TRADE';
           const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
 
           if (shouldPublishSetup) {
@@ -421,7 +423,7 @@ export async function runRotatingScanner(options = {}) {
               recordSignal(analysis, {
                 source: `${journalSource}_rejected`,
                 decisionStatus: 'REJECTED',
-                rejectionReason: analysis.executionBlockers?.[0] || analysis.guardReason || analysis.rawSignal || analysis.setupQuality || 'NO_PUBLISHABLE_SETUP'
+                rejectionReason: analysis.noTradeReason || analysis.executionBlockers?.[0] || analysis.guardReason || analysis.rawSignal || analysis.setupQuality || 'NO_PUBLISHABLE_SETUP'
               });
             }
             webSocketService.broadcast('SCAN_UPDATE', { 

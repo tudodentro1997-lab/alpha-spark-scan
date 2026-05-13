@@ -3,7 +3,7 @@ const lastSignals = new Map();
 
 function keyFor(signal) {
   const symbol = String(signal?.symbol || '').toUpperCase();
-  const direction = signal?.rawSignal || signal?.signal || 'WAIT';
+  const direction = signal?.rawSignal || signal?.signal || 'NO_TRADE';
   return `${symbol}:${direction}`;
 }
 

@@ -2,6 +2,7 @@
 import { backtestDataService } from './backtestDataService.js';
 import logger from '../../utils/logger.js';
 import { analyzeAsset } from '../analysis/index.js';
+import fs from 'fs';
 
 export class BacktestEngineReal {
   constructor(options = {}) {
@@ -12,6 +13,7 @@ export class BacktestEngineReal {
     this.feeRate = 0.0004; // Taker fee Binance Futures
     this.slippage = 0.0005; // 0.05% slippage
     this.entryScoreThreshold = options.entryScoreThreshold ?? 85;
+    this.progressLogPath = options.progressLogPath || null;
     
     this.positions = [];
     this.history = [];
@@ -32,15 +34,18 @@ export class BacktestEngineReal {
     const endTime = new Date(endStr).getTime();
 
     logger.info(`🔥 [AUDIT-BEBEL] Iniciando auditoria real para ${symbol}`);
+    this.writeProgress(`[${new Date().toISOString()}] START ${symbol} ${startStr} -> ${endStr}`);
     await backtestDataService.init();
     
-    const timeframes = ['1m', '5m', '15m', '1h', '4h', '1d'];
+    const timeframes = ['1m', '5m', '15m', '1h', '4h'];
     const data = {};
     
     for (const tf of timeframes) {
         const offset = this.getOffsetMs(tf, 250);
         data[`klines${tf}`] = await backtestDataService.fetchFullHistory(symbol, tf, startTime - offset, endTime);
     }
+    data.klines1d = this.buildDailyFromIntraday(data.klines1h);
+    this.writeProgress(`[${new Date().toISOString()}] DATA ${symbol} 1m=${data.klines1m.length} 5m=${data.klines5m.length} 15m=${data.klines15m.length} 1h=${data.klines1h.length} 4h=${data.klines4h.length} 1d=${data.klines1d.length}`);
 
     let btcData = null;
     if (!symbol.startsWith('BTC')) {
@@ -105,7 +110,9 @@ export class BacktestEngineReal {
           backtestMode: true
       });
       analysis.symbol = symbol;
-      const signal = analysis.rawSignal || (analysis.signal === 'LONG' || analysis.signal === 'SHORT' ? analysis.signal : 'WAIT');
+      const signal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT'
+        ? analysis.rawSignal
+        : 'NO_TRADE';
       const executionGate = this.getExecutionGate(analysis, signal);
 
       // 4. Auditoria de Sinais
@@ -152,11 +159,23 @@ export class BacktestEngineReal {
       this.equityCurve.push({ time: currentTime, equity: this.balance + unrealized });
 
       if (i % 1000 === 0) {
-        logger.info(`[AUDIT] ${symbol} | Progresso: ${((i/h1.length)*100).toFixed(1)}% | Saldo: $${this.balance.toFixed(2)} | Trades: ${this.history.length}`);
+        const progressLine = `[AUDIT] ${symbol} | Progresso: ${((i/h1.length)*100).toFixed(1)}% | Saldo: $${this.balance.toFixed(2)} | Trades: ${this.history.length}`;
+        logger.info(progressLine);
+        this.writeProgress(`[${new Date().toISOString()}] ${progressLine}`);
       }
     }
 
+    this.writeProgress(`[${new Date().toISOString()}] DONE ${symbol} trades=${this.history.length} balance=${this.balance.toFixed(2)}`);
     return this.generateReport(symbol);
+  }
+
+  writeProgress(message) {
+      if (!this.progressLogPath) return;
+      try {
+          fs.appendFileSync(this.progressLogPath, `${message}\n`, 'utf8');
+      } catch {
+          // Progress logging must never break a backtest run.
+      }
   }
 
   calculateRealBtcBias(h1, h4) {
@@ -167,6 +186,32 @@ export class BacktestEngineReal {
           return last > ema ? 'bullish' : 'bearish';
       };
       return { trend1h: getTrend(h1), trend4h: getTrend(h4) };
+  }
+
+  buildDailyFromIntraday(klines = []) {
+      if (!Array.isArray(klines) || klines.length === 0) return [];
+      const byDay = new Map();
+      for (const candle of klines) {
+          const day = new Date(candle.time).toISOString().slice(0, 10);
+          const existing = byDay.get(day);
+          if (!existing) {
+              byDay.set(day, {
+                  time: Date.parse(`${day}T00:00:00Z`),
+                  openTime: Date.parse(`${day}T00:00:00Z`),
+                  open: candle.open,
+                  high: candle.high,
+                  low: candle.low,
+                  close: candle.close,
+                  volume: candle.volume || 0
+              });
+          } else {
+              existing.high = Math.max(existing.high, candle.high);
+              existing.low = Math.min(existing.low, candle.low);
+              existing.close = candle.close;
+              existing.volume += candle.volume || 0;
+          }
+      }
+      return [...byDay.values()].sort((a, b) => a.time - b.time);
   }
 
   getOffsetMs(tf, count) {
@@ -204,7 +249,7 @@ export class BacktestEngineReal {
         && !hasPureMathematicalTarget;
 
       let reason = 'OK';
-      if (!directional) reason = 'NO_DIRECTION';
+      if (!directional) reason = signal === 'NO_TRADE' ? 'NO_TRADE' : 'NO_DIRECTION';
       else if (analysis?.confidenceScore < this.entryScoreThreshold) reason = 'SCORE_BELOW_THRESHOLD';
       else if (executionBlockers.length > 0) reason = executionBlockers[0];
       else if (hasPureMathematicalTarget) reason = 'MATHEMATICAL_TP_NOT_EXECUTABLE';

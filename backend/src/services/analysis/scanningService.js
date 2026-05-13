@@ -97,7 +97,7 @@ export async function runStreamingScan(options = {}) {
           const symbolFormatted = exchange.normalizeSymbol(assetObj.base, marketType);
           const client = exchange.getClient(assetObj.source, marketType);
           
-          const k1h_fast = await exchange.fetchOHLCV(symbolFormatted, '1h', 50, assetObj.source, marketType);
+          const k1h_fast = await exchange.fetchOHLCV(symbolFormatted, '1h', 150, assetObj.source, marketType);
           const screen = analysisService.stageOneQuickScan(assetObj, k1h_fast, { mode });
           
           analyzedCount++;
@@ -108,12 +108,13 @@ export async function runStreamingScan(options = {}) {
 
           if (!screen.pass) return;
 
-          const [ticker, k5m, k15m, k4h, k1d] = await Promise.all([
+          const [ticker, k5m, k15m, k4h, k1d, k1w] = await Promise.all([
             client.fetchTicker(symbolFormatted),
             exchange.fetchOHLCV(symbolFormatted, '5m', 50, assetObj.source, marketType),
             exchange.fetchOHLCV(symbolFormatted, '15m', 50, assetObj.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '4h', 100, assetObj.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '1d', 150, assetObj.source, marketType)
+            exchange.fetchOHLCV(symbolFormatted, '4h', 150, assetObj.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '1d', 200, assetObj.source, marketType),
+            exchange.fetchOHLCV(symbolFormatted, '1w', 52, assetObj.source, marketType)
           ]);
 
           let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
@@ -139,6 +140,7 @@ export async function runStreamingScan(options = {}) {
             klines1h: k1h_fast, 
             klines4h: k4h, 
             klines1d: k1d,
+            klines1w: k1w,
             derivatives
           };
 

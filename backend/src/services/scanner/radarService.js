@@ -4,6 +4,11 @@ import { analyzeAsset } from '../analysis/index.js';
 import { exchange } from '../exchange.js';
 import { binanceExecutor } from '../binanceExecutor.js';
 import { Settings } from '../../models/Settings.js';
+import { riskGuard } from '../riskGuard.js';
+
+const MAX_RADAR_SLOTS = 10;
+const DEFAULT_ALPHA_ENTRY_SCORE = 85;
+const DEFAULT_RADAR_MIN_SCORE = 70;
 
 /**
  * RadarService: monitora ativos quentes que ainda nao atingiram score de execucao.
@@ -17,11 +22,19 @@ export class RadarService {
     const symbol = analysis.symbol || analysis.asset?.symbol;
     const base = analysis.asset?.base || symbol?.split('/')[0];
     const signal = normalizeRadarSignal(analysis.rawSignal || analysis.signal);
-    const score100 = analysis.score100 || analysis.confidenceScore || 0;
+    const score100 = Number(analysis.score100 ?? analysis.confidenceScore ?? 0);
     const scoreObj = analysis.scoreObj || {};
     const aiResult = analysis.aiResult || {};
+    const alphaEntryScore = getAlphaEntryScore();
+    const radarMinScore = getRadarMinScore(alphaEntryScore);
 
-    if (!symbol || score100 < 70 || analysis.isExecutable) return;
+    if (
+      !symbol ||
+      (signal !== 'LONG' && signal !== 'SHORT') ||
+      score100 < radarMinScore ||
+      score100 >= alphaEntryScore ||
+      analysis.isExecutable
+    ) return;
 
     try {
       const fullSymbol = exchange.normalizeSymbol(symbol, 'futures');
@@ -34,7 +47,7 @@ export class RadarService {
           alphaScore: scoreObj.rawScore,
           signal,
           reason: aiResult.reason || existing.reason,
-          data: { scoreObj, aiResult },
+          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore },
         });
         return;
       }
@@ -43,10 +56,11 @@ export class RadarService {
       const count = await Radar.countDocuments({ status: 'MONITORING' });
       const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
 
-      if (count >= 10) {
+      if (count >= MAX_RADAR_SLOTS) {
         const weakest = await Radar.findOne({ status: 'MONITORING' }).sort({ score100: 1 });
         if (weakest && score100 > weakest.score100) {
           await Radar.deleteOne({ _id: weakest._id });
+          logger.info(`[RADAR] Slot reciclado: ${fullSymbol} (${score100}) substituiu ${weakest.symbol} (${weakest.score100}).`);
         } else {
           return;
         }
@@ -62,7 +76,7 @@ export class RadarService {
         alphaScore: scoreObj.rawScore,
         expiresAt,
         status: 'MONITORING',
-        data: { scoreObj, aiResult },
+        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore },
       });
 
       logger.info(`[RADAR] Ativo ${fullSymbol} adicionado ao Radar (slot ocupado).`);
@@ -109,33 +123,60 @@ export class RadarService {
         if (result.isExecutable) {
           logger.info(`[RADAR] Gatilho atingido em ${entry.symbol}. Verificando permissao de execucao.`);
 
-          const botSettings = await Settings.findOne({ key: 'bot_settings' }).then(s => s?.value || { enabled: false, max_simultaneous: 3 });
+          const botStatus = await Settings.findOne({ key: 'bot_active' });
+          const isBotActive = botStatus?.value === true;
 
-          if (botSettings.enabled) {
+          if (isBotActive) {
+            const riskConfig = riskGuard.getConfig();
+            const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
             let activeCount = 0;
             try {
-              const positions = await binanceExecutor.fetchCurrentPositions();
+              const positions = await exchange.binanceFutures.fetchPositions();
               activeCount = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0).length;
             } catch (e) {
               logger.warn(`[RADAR] Erro ao checar posicoes: ${e.message}`);
             }
 
-            if (activeCount < botSettings.max_simultaneous) {
+            if (activeCount < maxSimultaneous) {
               logger.info(`[RADAR] Executando trade automatica para ${entry.symbol} (Score: ${result.score100})`);
-              await binanceExecutor.executeTrade(result);
-              await Radar.updateOne({ symbol: entry.symbol }, { status: 'EXECUTED' });
+              const execution = await binanceExecutor.executeTrade(result);
+
+              if (execution?.success) {
+                await Radar.updateOne({ symbol: entry.symbol }, {
+                  status: 'EXECUTED',
+                  score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+                  alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                  reason: 'Executado pela Bebel apos atingir o score Alpha.',
+                });
+              } else {
+                await Radar.updateOne({ symbol: entry.symbol }, {
+                  score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+                  alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                  signal: normalizeRadarSignal(result.rawSignal || result.signal),
+                  reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
+                });
+              }
             } else {
-              logger.info(`[RADAR] Gatilho em ${entry.symbol} atingido, mas o limite de ${botSettings.max_simultaneous} trades esta cheio.`);
+              logger.info(`[RADAR] Gatilho em ${entry.symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${entry.symbol} atingido, mas a Bebel esta desligada.`);
           }
         } else {
+          const updatedScore = Number(result.score100 ?? result.confidenceScore ?? entry.score100);
+          const radarMinScore = getRadarMinScore(getAlphaEntryScore());
+
+          if (updatedScore < radarMinScore) {
+            await Radar.deleteOne({ symbol: entry.symbol });
+            logger.info(`[RADAR] ${entry.symbol} removido: score caiu para ${updatedScore}, abaixo do minimo ${radarMinScore}.`);
+            continue;
+          }
+
           await Radar.updateOne({ symbol: entry.symbol }, {
-            score100: result.score100,
-            alphaScore: result.scoreObj.rawScore,
+            score100: updatedScore,
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             signal: normalizeRadarSignal(result.rawSignal || result.signal),
-            reason: result.aiResult.reason,
+            reason: result.aiResult?.reason || result.noTradeReason || entry.reason,
           });
         }
       } catch (err) {
@@ -153,7 +194,7 @@ export class RadarService {
   }
 
   async getActive() {
-    return await Radar.find({ status: 'MONITORING' }).sort({ createdAt: -1 });
+    return await Radar.find({ status: 'MONITORING' }).sort({ score100: -1, createdAt: -1 });
   }
 }
 
@@ -163,4 +204,18 @@ function normalizeRadarSignal(signal) {
   const upper = String(signal || '').toUpperCase();
   if (upper === 'LONG' || upper === 'SHORT') return upper;
   return 'NO_TRADE';
+}
+
+function getAlphaEntryScore() {
+  const value = Number(riskGuard.getConfig()?.MIN_SCORE_ENTRY);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_ALPHA_ENTRY_SCORE;
+}
+
+function getRadarMinScore(alphaEntryScore) {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.RADAR_MIN_SCORE ?? config.MIN_RADAR_SCORE);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+
+  if (Number(alphaEntryScore) <= DEFAULT_RADAR_MIN_SCORE) return Math.max(1, Number(alphaEntryScore) - 1);
+  return DEFAULT_RADAR_MIN_SCORE;
 }

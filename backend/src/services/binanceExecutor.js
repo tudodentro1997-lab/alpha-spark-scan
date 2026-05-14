@@ -281,56 +281,7 @@ class BinanceExecutor {
       let leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
       if (!Number.isFinite(leverage) || leverage <= 0) leverage = 3;
 
-      // ── TRAVAS DE SEGURANÇA ─────────────────────────────────
-      const positions = await this.client.fetchPositions([symbol]);
-      const hasPosition = positions.some(p => parseFloat(p.contracts || p.size) !== 0);
 
-      if (hasPosition) {
-        logger.warn(`[EXECUTOR] Já existe uma posição aberta para ${symbol}. Ignorando novo sinal.`);
-        return { success: false, error: 'ALREADY_OPEN' };
-      }
-
-      const allPositions = await this.client.fetchPositions();
-      const activePositionsCount = allPositions.filter(p => parseFloat(p.contracts || p.size) !== 0).length;
-      
-      const riskConfig = await Settings.findOne({ key: 'risk_config' });
-      const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
-
-      if (activePositionsCount >= maxPositions) {
-        logger.warn(`[EXECUTOR] Limite de ${maxPositions} posições atingido. Ignorando sinal em ${symbol}.`);
-        return { success: false, error: 'MAX_POSITIONS_REACHED' };
-      }
-
-      // ✅ FIX V3.0: Trava de Correlação Direcional (Usando o banco de dados para precisão do lado)
-      const openDbTrades = await Trade.find({ status: 'OPEN', mode: isTestMode ? 'TEST' : 'REAL' });
-      const sameDirectionCount = openDbTrades.filter(t => t.type === signalType).length;
-      
-      // Máximo de 2 posições na mesma direção
-      if (sameDirectionCount >= 2) {
-        logger.warn(`[EXECUTOR] 🛡️ Trava de Correlação: Já existem ${sameDirectionCount} posições abertas na direção ${signalType}. Ignorando sinal em ${symbol}.`);
-        return { success: false, error: 'DIRECTIONAL_LIMIT_REACHED' };
-      }
-
-      // ✅ FIX V3.0: Tilt Guard (Pausa por Drawdown Direcional)
-      // Checar os últimos 3 trades fechados
-      const recentTrades = await Trade.find({ status: 'CLOSED', mode: isTestMode ? 'TEST' : 'REAL' }).sort({ closedAt: -1 }).limit(3);
-      if (recentTrades.length >= 2) {
-        // Quantos dos recentes foram LOSS na MESMA direção do sinal atual?
-        const lastLossesSameDir = recentTrades.filter(t => t.type === signalType && t.pnl < 0);
-        if (lastLossesSameDir.length >= 2) {
-          const lastLossTime = lastLossesSameDir[0].closedAt;
-          const hoursSinceLastLoss = (new Date() - new Date(lastLossTime)) / (1000 * 60 * 60);
-          
-          if (hoursSinceLastLoss < 4) {
-            logger.warn(`[EXECUTOR] 🛑 Tilt Guard Ativado: ${lastLossesSameDir.length} stops recentes em ${signalType}. Pausando operações nessa direção por 4h.`);
-            return { success: false, error: 'TILT_GUARD_ACTIVE' };
-          }
-        }
-      }
-
-      // Alavancagem configurável (prioridade para a UI)
-      let leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
-      if (!Number.isFinite(leverage) || leverage <= 0) leverage = 3;
 
       try {
         await this.client.setLeverage(leverage, symbol);

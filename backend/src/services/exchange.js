@@ -224,6 +224,12 @@ class ExchangeService {
     }
   }
 
+  async fetchTicker(symbol, exchangeName = "binance", marketType = 'spot') {
+    const client = this.getClient(exchangeName, marketType);
+    const normalized = this.normalizeSymbol(symbol, marketType);
+    return await client.fetchTicker(normalized);
+  }
+
   async fetchFundingRate(symbol, exchangeName = "binance", marketType = 'futures') {
     try {
       const client = this.getClient(exchangeName, marketType);

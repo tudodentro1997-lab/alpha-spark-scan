@@ -154,18 +154,23 @@ export async function runStreamingScan(options = {}) {
           if (shouldPublishSetup) {
             const cooldown = canPublishSignal(analysis);
             if (!cooldown.allowed) {
-              logger.info(`[SCAN] Sinal repetido suprimido: ${cooldown.reason}`);
-              return;
+              if (!shouldQueueForBebel) {
+                logger.info(`[SCAN] Sinal repetido suprimido: ${cooldown.reason}`);
+                return;
+              }
+              logger.info(`[SCAN] Sinal repetido suprimido na UI, mas mantido na fila da Bebel: ${analysis.symbol} (${cooldown.reason})`);
             }
-            markSignalPublished(analysis);
-            recordSignal(analysis, { source: 'streaming_scanner' });
-            logger.info(`🎯 [SCAN] ${shouldQueueForBebel ? 'EXECUTABLE' : analysis.signalStage}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
-            // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
-            analysis.fundamentals = null;
+            if (cooldown.allowed) {
+              markSignalPublished(analysis);
+              recordSignal(analysis, { source: 'streaming_scanner' });
+              logger.info(`🎯 [SCAN] ${shouldQueueForBebel ? 'EXECUTABLE' : analysis.signalStage}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
+              // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
+              analysis.fundamentals = null;
+              lastScanResults.push(analysis);
+              if (lastScanResults.length > 20) lastScanResults.shift();
+              webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+            }
             if (shouldQueueForBebel) signalsFoundCount++;
-            lastScanResults.push(analysis);
-            if (lastScanResults.length > 20) lastScanResults.shift();
-            webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva (Apenas Score 85+)
             const eliteByUnifiedRule = shouldQueueForBebel && getEliteSignals([analysis], 85).length > 0;
@@ -173,8 +178,12 @@ export async function runStreamingScan(options = {}) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');
-                binanceExecutor.executeTrade(analysis);
-                logger.info(`🤖 [BEBEL] Ordem enviada para ${analysis.symbol} - Sinal de Elite!`);
+                const execution = await binanceExecutor.executeTrade(analysis);
+                if (execution?.success) {
+                  logger.info(`[BEBEL] Execucao aceita para ${analysis.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
+                } else {
+                  logger.warn(`[BEBEL] Execucao nao abriu ordem para ${analysis.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
+                }
               } else {
                 logger.info(`🤖 [BEBEL] Sinal de elite para ${analysis.symbol} ignorado (Bot DESLIGADO).`);
               }

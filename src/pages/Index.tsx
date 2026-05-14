@@ -525,7 +525,7 @@ const Index = () => {
                   
                   <div className="mt-8">
                     <TabsContent value="radar">
-                      {isAuthenticated ? <RadarPanel /> : <LoginWall feature="Alpha Radar" />}
+                      {isAuthenticated ? <RadarPanel onAnalyzeAsset={triggerManualAnalysis} /> : <LoginWall feature="Alpha Radar" />}
                     </TabsContent>
                     <TabsContent value="history">
                       {isAuthenticated ? <BebelHistory /> : <LoginWall feature="Histórico de Trades" />}

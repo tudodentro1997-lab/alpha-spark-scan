@@ -101,27 +101,60 @@ export class RadarService {
 
     for (const entry of activeRadar) {
       try {
+        const symbol = exchange.normalizeSymbol(entry.symbol, 'futures');
+
         // 1. Buscar dados frescos
-        const klines15m = await exchange.fetchOHLCV(entry.symbol, '15m', 150, 'binance', 'futures');
-        if (!klines15m || klines15m.length < 50) continue;
-
-        // 2. Re-analisar com dados basicos, simulando o payload do scanner
-        const ticker = await exchange.fetchTicker(entry.symbol, 'binance', 'futures');
-        const klines1h = await exchange.fetchOHLCV(entry.symbol, '1h', 150, 'binance', 'futures');
-
-        const analysisData = {
-          ticker: { lastPrice: ticker.last, priceChangePercent: ticker.percentage },
+        const [
+          ticker,
+          klines5m,
           klines15m,
           klines1h,
-          klines4h: await exchange.fetchOHLCV(entry.symbol, '4h', 150, 'binance', 'futures').catch(() => []),
-          klines1d: await exchange.fetchOHLCV(entry.symbol, '1d', 150, 'binance', 'futures').catch(() => []),
+          klines4h,
+          klines1d,
+          klines1w,
+          derivatives
+        ] = await Promise.all([
+          exchange.fetchTicker(symbol, 'binance', 'futures'),
+          exchange.fetchOHLCV(symbol, '5m', 50, 'binance', 'futures'),
+          exchange.fetchOHLCV(symbol, '15m', 50, 'binance', 'futures'),
+          exchange.fetchOHLCV(symbol, '1h', 150, 'binance', 'futures'),
+          exchange.fetchOHLCV(symbol, '4h', 150, 'binance', 'futures').catch(() => []),
+          exchange.fetchOHLCV(symbol, '1d', 200, 'binance', 'futures').catch(() => []),
+          exchange.fetchOHLCV(symbol, '1w', 52, 'binance', 'futures').catch(() => []),
+          exchange.fetchDerivatives(symbol, 'binance', 'futures').catch(() => (
+            { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+          ))
+        ]);
+
+        if (!klines15m || klines15m.length < 20 || !klines1h || klines1h.length < 50) continue;
+
+        try {
+          derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', 'futures');
+        } catch (flowErr) {
+          derivatives.orderFlow = { available: false, reason: flowErr.message };
+        }
+
+        // 2. Re-analisar com dados basicos, simulando o payload do scanner
+        const analysisData = {
+          ticker: {
+            lastPrice: ticker.last,
+            priceChangePercent: ticker.percentage,
+            quoteVolume: ticker.quoteVolume || 0
+          },
+          klines5m,
+          klines15m,
+          klines1h,
+          klines4h,
+          klines1d,
+          klines1w,
+          derivatives
         };
 
-        const result = await analyzeAsset(entry.symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
+        const result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
 
         // 3. Verificar se virou executavel
         if (result.isExecutable) {
-          logger.info(`[RADAR] Gatilho atingido em ${entry.symbol}. Verificando permissao de execucao.`);
+          logger.info(`[RADAR] Gatilho atingido em ${symbol}. Verificando permissao de execucao.`);
 
           const botStatus = await Settings.findOne({ key: 'bot_active' });
           const isBotActive = botStatus?.value === true;
@@ -138,7 +171,7 @@ export class RadarService {
             }
 
             if (activeCount < maxSimultaneous) {
-              logger.info(`[RADAR] Executando trade automatica para ${entry.symbol} (Score: ${result.score100})`);
+              logger.info(`[RADAR] Executando trade automatica para ${symbol} (Score: ${result.score100 ?? result.confidenceScore})`);
               const execution = await binanceExecutor.executeTrade(result);
 
               if (execution?.success) {
@@ -157,10 +190,10 @@ export class RadarService {
                 });
               }
             } else {
-              logger.info(`[RADAR] Gatilho em ${entry.symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
+              logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
             }
           } else {
-            logger.info(`[RADAR] Gatilho em ${entry.symbol} atingido, mas a Bebel esta desligada.`);
+            logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas a Bebel esta desligada.`);
           }
         } else {
           const updatedScore = Number(result.score100 ?? result.confidenceScore ?? entry.score100);

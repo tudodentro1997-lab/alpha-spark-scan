@@ -1,5 +1,12 @@
 const DEFAULT_COOLDOWN_MS = 20 * 60 * 1000;
 const lastSignals = new Map();
+const STAGE_RANK = {
+  NEUTRAL: 0,
+  WATCHING: 1,
+  SETUP: 2,
+  ENTRY: 3,
+  EXECUTABLE: 4,
+};
 
 function keyFor(signal) {
   const symbol = String(signal?.symbol || '').toUpperCase();
@@ -19,8 +26,9 @@ export function canPublishSignal(signal, options = {}) {
   const age = now - previous.timestamp;
   const score = Number(signal?.confidenceScore || 0);
   const improvedEnough = score >= Number(previous.score || 0) + minScoreDelta;
+  const advancedStage = (STAGE_RANK[signal?.signalStage] || 0) > (STAGE_RANK[previous.stage] || 0);
 
-  if (age < cooldownMs && !improvedEnough) {
+  if (age < cooldownMs && !improvedEnough && !advancedStage) {
     return {
       allowed: false,
       reason: `Cooldown ativo para ${key} (${Math.ceil((cooldownMs - age) / 60000)} min restantes).`,

@@ -21,7 +21,11 @@ interface RadarAsset {
   };
 }
 
-export const RadarPanel = () => {
+interface RadarPanelProps {
+  onAnalyzeAsset?: (symbol: string) => void;
+}
+
+export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
   const [radarAssets, setRadarAssets] = useState<RadarAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +72,12 @@ export const RadarPanel = () => {
     } catch (err) {
       toast.error("Erro ao cancelar monitoramento.");
     }
+  };
+
+  const handleAnalyze = (asset: RadarAsset) => {
+    const symbol = asset.base || asset.symbol.split('/')[0] || asset.symbol;
+    if (!symbol || !onAnalyzeAsset) return;
+    onAnalyzeAsset(symbol);
   };
 
   if (isLoading && radarAssets.length === 0) {
@@ -132,7 +142,20 @@ export const RadarPanel = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {radarAssets.map((asset) => (
-            <div key={asset._id} className="glass-premium p-6 border-white/5 hover:border-primary/30 transition-all group relative">
+            <div
+              key={asset._id}
+              role="button"
+              tabIndex={0}
+              aria-label={`Analisar grafico de ${asset.base || asset.symbol.split('/')[0] || asset.symbol}`}
+              onClick={() => handleAnalyze(asset)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  handleAnalyze(asset);
+                }
+              }}
+              className="glass-premium p-6 border-white/5 hover:border-primary/30 transition-all group relative cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
               {/* Radar Animation Pulse */}
               <div className="absolute top-4 right-4 flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
@@ -185,7 +208,10 @@ export const RadarPanel = () => {
 
               <div className="flex gap-3 pt-2">
                 <Button 
-                  onClick={() => handleCancel(asset.symbol)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleCancel(asset.symbol);
+                  }}
                   variant="outline" 
                   className="flex-1 border-white/10 text-white/40 hover:text-white hover:bg-destructive/10 hover:border-destructive/20 h-10 text-[10px] font-black uppercase tracking-widest rounded-xl"
                 >

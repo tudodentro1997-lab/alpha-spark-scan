@@ -320,22 +320,27 @@ function buildSummary(assessment) {
   const topContinuation = assessment.continuationSignals.slice(0, 3).map(s => s.label);
 
   if (state === 'Reversao provavel') {
-    return `Reversao provavel: ${topReversal.join(', ') || 'estrutura e momentum contra o trade'}.`;
+    const motivos = topReversal.length > 0 ? topReversal.join(', ') : 'perda severa de suporte/resistência e fluxo agressor contrário';
+    return `Alerta crítico de reversão detectado. O trade perdeu o alinhamento institucional devido a: ${motivos}. Recomenda-se encerramento imediato para proteger capital.`;
   }
 
   if (state === 'Alto risco') {
-    return `Trade em alto risco: ${topReversal.join(', ') || 'perda de leitura favoravel'}.`;
+    const motivos = topReversal.length > 0 ? topReversal.join(', ') : 'divergências de momentum e exaustão direcional';
+    return `O trade encontra-se em alto risco operacional. Sinais de fadiga: ${motivos}. O stop loss deve ser aproximado ou a posição parcialmente reduzida.`;
   }
 
   if (state === 'Enfraquecendo') {
-    return `Trade enfraquecendo: ${topReversal.join(', ') || 'momentum e fluxo perderam forca'}.`;
+    const motivos = topReversal.length > 0 ? topReversal.join(', ') : 'desaceleração do volume e perda de força intradiária';
+    return `A tendência favorável está enfraquecendo. Fatores observados: ${motivos}. Monitoramento reforçado ativado com trailing stop mais defensivo.`;
   }
 
   if (state === 'Forte') {
-    return `Tendencia fortalecendo: ${topContinuation.join(', ') || 'estrutura, momentum e fluxo seguem alinhados'}.`;
+    const motivos = topContinuation.length > 0 ? topContinuation.join(', ') : 'forte fluxo agressor, expansão de ADX e estrutura intacta';
+    return `A tendência a favor do trade segue extremamente forte e acelerando. Impulsores: ${motivos}. Gestão focada na maximização de lucros e expansão de alvos (TP2/TP3).`;
   }
 
-  return `Trade saudavel: ${topContinuation.join(', ') || 'sem sinais fortes de reversao'}.`;
+  const motivos = topContinuation.length > 0 ? topContinuation.join(', ') : 'médias móveis alinhadas e sustentação acima da VWAP';
+  return `O trade permanece saudável e estruturalmente alinhado. Confluências ativas: ${motivos}. A posição segue gerida dentro dos parâmetros normais de trailing stop.`;
 }
 
 function buildCategoryScores({

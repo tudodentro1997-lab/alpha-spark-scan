@@ -34,6 +34,7 @@ import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { BebelHistory } from "@/components/BebelHistory";
+import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -513,8 +514,11 @@ const Index = () => {
               )}
 
               <div className="flex justify-center">
-                <Tabs defaultValue="radar" className="w-full max-w-4xl">
-                  <TabsList className="grid w-full grid-cols-2 bg-white/5 border border-white/10 p-1 rounded-2xl h-14">
+                <Tabs defaultValue="monitor" className="w-full max-w-4xl">
+                  <TabsList className="grid w-full grid-cols-3 bg-white/5 border border-white/10 p-1 rounded-2xl h-14">
+                    <TabsTrigger value="monitor" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
+                      <ShieldCheck size={14} /> Controle do Trade
+                    </TabsTrigger>
                     <TabsTrigger value="radar" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
                       <Radar size={14} /> Alpha Radar
                     </TabsTrigger>
@@ -524,6 +528,9 @@ const Index = () => {
                   </TabsList>
                   
                   <div className="mt-8">
+                    <TabsContent value="monitor">
+                      {isAuthenticated ? <TradeMonitorPanel /> : <LoginWall feature="Controle do Trade Bebel" />}
+                    </TabsContent>
                     <TabsContent value="radar">
                       {isAuthenticated ? <RadarPanel onAnalyzeAsset={triggerManualAnalysis} /> : <LoginWall feature="Alpha Radar" />}
                     </TabsContent>

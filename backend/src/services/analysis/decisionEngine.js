@@ -33,6 +33,7 @@ function getDirectionalPatternSide(pattern) {
 
 function inferSetupType({ candidate, stages, scoreObj, state }) {
   const stage1 = stages?.stage1 || {};
+  const phase = stage1.phase || null;
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
   const bestPattern = getBestPattern(stages?.stage5?.patterns || []);
   const patternSide = getDirectionalPatternSide(bestPattern);
@@ -45,8 +46,10 @@ function inferSetupType({ candidate, stages, scoreObj, state }) {
       : false;
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) return 'CHOP';
-  if (stage1.trend === 'ranging') return adx > 0 && adx < 20 ? 'CHOP' : 'RANGE';
+  if (stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') return adx > 0 && adx < 20 ? 'CHOP' : 'RANGE';
   if (stage1.bos && adx > 0 && adx < 20) return 'FAKEOUT_RISK';
+  if (phase === 'reversal_warning' || stage1.isReversalWarning) return 'REVERSAL';
+  if (phase === 'pullback' || stage1.isPullback) return 'PULLBACK';
 
   const patternIsReversal = bestPattern?.type === 'reversal' && patternSide === candidate;
   const divergenceAligned = (candidate === 'LONG' && divergenceType === 'bullish')
@@ -80,6 +83,8 @@ function addDirectionalStructureScores(state, stages, scoreObj) {
   if (stage1.choch && trend === 'bearish') addScore(state, 'SHORT', 18, 'bearish_choch');
   if (stage1.bos && trend === 'bullish') addScore(state, 'LONG', 10, 'bullish_bos_continuation');
   if (stage1.bos && trend === 'bearish') addScore(state, 'SHORT', 10, 'bearish_bos_continuation');
+  if (stage1.phase === 'pullback' && trend === 'bullish') addScore(state, 'LONG', 6, 'bullish_pullback_protected_low_intact');
+  if (stage1.phase === 'pullback' && trend === 'bearish') addScore(state, 'SHORT', 6, 'bearish_pullback_protected_high_intact');
 }
 
 function addLocationScores(state, stages, klines, vwapAnalysis = null) {
@@ -180,7 +185,9 @@ function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore }
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) blockers.push('HARD_CHOP_REGIME');
   if (rawScore < 5.0) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
-  if (stage1.trend === 'ranging') blockers.push(rawScore >= 7.5 ? 'RANGE_PREMOVEMENT_NO_EXECUTION' : 'RANGING_STRUCTURE');
+  if (stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') {
+    blockers.push(rawScore >= 7.5 ? 'RANGE_PREMOVEMENT_NO_EXECUTION' : 'RANGING_STRUCTURE');
+  }
   if (stage1.bos && adx > 0 && adx < 18) blockers.push('BOS_IN_LOW_ADX_FAKEOUT_RISK');
   if (!candidate) blockers.push('NO_DIRECTIONAL_CANDIDATE');
   if (selectedScore < 45) blockers.push('DIRECTIONAL_SCORE_TOO_LOW');
@@ -247,6 +254,9 @@ export function buildDirectionalDecision({
       .slice(0, 16),
     diagnostics: {
       trend: stages?.stage1?.trend || 'ranging',
+      phase: stages?.stage1?.phase || null,
+      protectedHigh: stages?.stage1?.protectedHigh ?? null,
+      protectedLow: stages?.stage1?.protectedLow ?? null,
       adx: stages?.adx?.value ?? stages?.adx?.adx ?? 0,
       nearBullishOB: state.nearBullishOB,
       nearBearishOB: state.nearBearishOB,

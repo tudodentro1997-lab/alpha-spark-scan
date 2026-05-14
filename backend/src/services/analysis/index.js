@@ -512,7 +512,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     marketScenario: {
       trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',
-      situation: stage1_exec.choch ? 'Reversao estrutural (CHoCH)' : stage1_exec.bos ? 'Rompimento estrutural (BOS)' : 'Consolidacao / sem rompimento',
+      situation: stage1_exec.choch ? 'Reversao estrutural (CHoCH)' : stage1_exec.bos ? 'Rompimento estrutural (BOS)' : stage1_exec.phase === 'pullback' ? 'Pullback estrutural protegido' : 'Consolidacao / sem rompimento',
       description: `Estrutura SMC (${execTF.toUpperCase()}): ${stage1_exec.trend}. 4H: ${stage1_4h.trend}. 1D: ${stage1_1d.trend}. Alvo TP2 institucional: ${(aiResult.takeProfit2 || 0).toFixed(2)}.`,
     },
 
@@ -529,6 +529,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
       tpSource:         aiResult.tpSource,
       hasStructuralTarget,
+      hasStructuralTP1:  aiResult.hasStructuralTP1 === true,
+      hasHigherStructuralTarget: aiResult.hasHigherStructuralTarget === true,
+      qualifiedMathematicalTP: aiResult.qualifiedMathematicalTP === true,
       trailMarkers:     aiResult.trailMarkers,
       lifecycle:        aiResult.lifecycle || null,
     },
@@ -550,7 +553,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     smartMoneyData: {
       trend: stage1_exec.trend,
-      structure: stage1_exec.choch ? 'CHoCH' : stage1_exec.bos ? 'BOS' : 'RANGE',
+      phase: stage1_exec.phase,
+      regime: stage1_exec.regime,
+      structure: stage1_exec.choch ? 'CHoCH' : stage1_exec.bos ? 'BOS' : stage1_exec.phase === 'pullback' ? 'PULLBACK' : 'RANGE',
       setupType: directionalDecision.setupType,
       longScore: directionalDecision.longScore,
       shortScore: directionalDecision.shortScore,
@@ -560,6 +565,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       chochDetected: !!stage1_exec.choch,
       lastHigh: stage1_exec.lastHigh,
       lastLow: stage1_exec.lastLow,
+      protectedHigh: stage1_exec.protectedHigh,
+      protectedLow: stage1_exec.protectedLow,
+      structureEvents: stage1_exec.events || [],
       orderBlocks: stage3.orderBlocks.map(ob => ({
         type: ob.type,
         price: ob.midpoint.toFixed(2),
@@ -685,9 +693,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 export function stageOneQuickScan(asset, klines, options = {}) {
   if (!klines || klines.length < 20) return { pass: false, reason: 'Dados insuficientes' };
   const mode      = options.mode || 'safe';
-  const structure = smartMoney.detectStructure(klines, '1h');
-  const lastCandle = klines[klines.length - 1];
-  const avgRange   = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+  const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
+  const structure = smartMoney.detectStructure(closedKlines, '1h');
+  const lastCandle = closedKlines[closedKlines.length - 1];
+  const avgRange   = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
   
   // ✅ FIX V3.0: Endurecimento do Chop Filter. Em mercado lateral, exige pelo menos 0.5% de range para operar os extremos
   if (mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005) {
@@ -698,8 +707,8 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   if (avgRange < lastCandle.close * 0.0025) return { pass: false, reason: 'Baixa volatilidade institucional' };
 
   // FILTRO ANTI-FOMO LONG: Se já subiu demais nas últimas 20h, não é mais "início de movimento"
-  const low20  = Math.min(...klines.slice(-20).map(k => k.low));
-  const high20 = Math.max(...klines.slice(-20).map(k => k.high));
+  const low20  = Math.min(...closedKlines.slice(-20).map(k => k.low));
+  const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));
   const maxExpansion = (high20 - low20) / low20 * 100;
   if (structure.trend === 'bullish' && maxExpansion > 10.0) {
     return { pass: false, reason: 'Movimento de alta exaurido (Anti-FOMO Long)' };

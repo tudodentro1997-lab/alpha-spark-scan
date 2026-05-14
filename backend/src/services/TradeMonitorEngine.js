@@ -1,0 +1,1252 @@
+import logger from '../utils/logger.js';
+import { Trade } from '../models/Trade.js';
+import { BotLog } from '../models/BotLog.js';
+import { exchange } from './exchange.js';
+import { binanceExecutor } from './binanceExecutor.js';
+import { riskGuard } from './riskGuard.js';
+import { telegramService } from './telegramService.js';
+import { recordTradeOutcome } from './signalJournal.js';
+import {
+  calcADX,
+  calcATR,
+  calcEMA,
+  calcMACD,
+  calcRSI,
+  calcVWAP,
+  calcVolumeMomentum
+} from './analysis/indicators.js';
+import {
+  calculateSqueeze,
+  detectDerivativesAndVolume,
+  detectLiquidity,
+  detectStructure
+} from './analysis/smartMoney.js';
+
+const DEFAULT_CONFIG = {
+  minActionIntervalMs: 10 * 60 * 1000,
+  maxChangesPerTrade: 5,
+  minAgeBeforeActionMs: 2 * 60 * 1000,
+  reentryBlockMs: 45 * 60 * 1000,
+  partialReducePct: 0.25,
+  minReversalConfirmations: 2,
+  minCloseConfirmations: 4,
+  minContinuationConfirmations: 3,
+  minStructuralConfirmations: 1,
+  weakStopAtrMultiplier: 1.35,
+  highRiskStopAtrMultiplier: 0.95,
+  reversalCloseProbability: 85,
+  protectedWinnerCloseProbability: 92
+};
+
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function numberOr(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function clamp(value, min = 0, max = 100) {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+function average(values) {
+  const nums = (values || []).filter(isFiniteNumber);
+  if (!nums.length) return 0;
+  return nums.reduce((sum, value) => sum + value, 0) / nums.length;
+}
+
+function last(values) {
+  return Array.isArray(values) && values.length ? values[values.length - 1] : null;
+}
+
+function sumWeights(signals) {
+  return (signals || []).reduce((sum, signal) => sum + numberOr(signal.weight), 0);
+}
+
+function trendAlignsWithTrade(trend, type) {
+  if (type === 'LONG') return trend === 'bullish';
+  if (type === 'SHORT') return trend === 'bearish';
+  return false;
+}
+
+function trendOpposesTrade(trend, type) {
+  if (type === 'LONG') return trend === 'bearish';
+  if (type === 'SHORT') return trend === 'bullish';
+  return false;
+}
+
+function favorableSigned(value, type) {
+  const n = numberOr(value);
+  return type === 'LONG' ? n : -n;
+}
+
+function directionLabel(type) {
+  return type === 'LONG' ? 'bullish' : 'bearish';
+}
+
+function oppositeDirectionLabel(type) {
+  return type === 'LONG' ? 'bearish' : 'bullish';
+}
+
+function getClosedCandles(candles, alreadyClosed = false) {
+  if (!Array.isArray(candles)) return [];
+  const valid = candles.filter(c =>
+    isFiniteNumber(c.open) &&
+    isFiniteNumber(c.high) &&
+    isFiniteNumber(c.low) &&
+    isFiniteNumber(c.close) &&
+    isFiniteNumber(c.volume)
+  );
+  if (alreadyClosed) return valid;
+  return valid.length > 1 ? valid.slice(0, -1) : [];
+}
+
+function getHealthState(score) {
+  if (score >= 80) return 'Forte';
+  if (score >= 60) return 'Saudavel';
+  if (score >= 40) return 'Enfraquecendo';
+  if (score >= 20) return 'Alto risco';
+  return 'Reversao provavel';
+}
+
+function buildIndicators(klines) {
+  const candles = Array.isArray(klines) ? klines : [];
+  const current = last(candles);
+  const previous = candles.length >= 2 ? candles[candles.length - 2] : null;
+  const closes = candles.map(k => k.close).filter(isFiniteNumber);
+  const volumes = candles.map(k => k.volume).filter(isFiniteNumber);
+  const ema21Array = calcEMA(closes, 21);
+  const ema50Array = calcEMA(closes, 50);
+  const ema200Array = calcEMA(closes, 200);
+  const rsiArray = calcRSI(closes, 14, true);
+  const macdArrays = calcMACD(closes, true);
+  const adx = calcADX(candles, 14);
+  const previousAdx = calcADX(candles.slice(0, -1), 14);
+  const atr = calcATR(candles, 14);
+  const vwap = calcVWAP(candles);
+  const avgVolume20 = average(volumes.slice(-20));
+  const avgVolume5 = average(volumes.slice(-5));
+  const avgRange10 = average(candles.slice(-10).map(k => k.high - k.low));
+
+  const macdLast = macdArrays ? {
+    macd: last(macdArrays.macd),
+    signal: last(macdArrays.signal),
+    histogram: last(macdArrays.histogram)
+  } : null;
+
+  return {
+    current,
+    previous,
+    closes,
+    ema21: last(ema21Array),
+    ema50: last(ema50Array),
+    ema200: last(ema200Array),
+    rsi: last(rsiArray),
+    rsiArray,
+    macd: macdLast,
+    macdArrays,
+    adx,
+    previousAdx,
+    atr,
+    vwap,
+    avgVolume20,
+    avgVolume5,
+    avgRange10,
+    volumeMomentum: calcVolumeMomentum(candles.slice(-30)),
+    atrPct: current?.close ? (numberOr(atr) / current.close) * 100 : 0
+  };
+}
+
+function findPivots(klines, oscillatorValues, mode = 'high', lookback = 3) {
+  const pivots = [];
+  if (!Array.isArray(klines) || klines.length < lookback * 2 + 5) return pivots;
+
+  for (let i = lookback; i < klines.length - lookback; i++) {
+    const value = mode === 'high' ? klines[i].high : klines[i].low;
+    let isPivot = true;
+    for (let j = 1; j <= lookback; j++) {
+      if (mode === 'high') {
+        if (klines[i - j].high >= value || klines[i + j].high > value) isPivot = false;
+      } else if (klines[i - j].low <= value || klines[i + j].low < value) {
+        isPivot = false;
+      }
+    }
+
+    const oscillator = oscillatorValues?.[i];
+    if (isPivot && isFiniteNumber(oscillator)) {
+      pivots.push({ index: i, price: value, oscillator });
+    }
+  }
+
+  return pivots;
+}
+
+function detectDivergence(klines, oscillatorValues, type, label) {
+  const mode = type === 'LONG' ? 'high' : 'low';
+  const pivots = findPivots(klines, oscillatorValues, mode)
+    .filter(p => p.index >= klines.length - 55);
+
+  if (pivots.length < 2) {
+    return { detected: false, label };
+  }
+
+  const prev = pivots[pivots.length - 2];
+  const curr = pivots[pivots.length - 1];
+  const minPriceMove = prev.price * 0.001;
+  const minOscMove = Math.max(Math.abs(prev.oscillator) * 0.05, label === 'RSI' ? 2 : 0.0001);
+
+  const bearish = type === 'LONG'
+    && curr.price > prev.price + minPriceMove
+    && curr.oscillator < prev.oscillator - minOscMove;
+  const bullish = type === 'SHORT'
+    && curr.price < prev.price - minPriceMove
+    && curr.oscillator > prev.oscillator + minOscMove;
+
+  return {
+    detected: bearish || bullish,
+    label,
+    kind: type === 'LONG' ? 'bearish_divergence' : 'bullish_divergence',
+    previous: prev,
+    current: curr
+  };
+}
+
+function detectReversalCandle(klines, type) {
+  const candle = last(klines);
+  const previous = klines.length >= 2 ? klines[klines.length - 2] : null;
+  if (!candle || !previous) return false;
+
+  const range = Math.max(candle.high - candle.low, candle.close * 0.0001);
+  const body = Math.abs(candle.close - candle.open);
+  const upperWick = candle.high - Math.max(candle.open, candle.close);
+  const lowerWick = Math.min(candle.open, candle.close) - candle.low;
+  const midpoint = candle.low + range * 0.5;
+
+  const bearishEngulfing = candle.close < candle.open
+    && previous.close > previous.open
+    && candle.open >= previous.close
+    && candle.close <= previous.open;
+  const bullishEngulfing = candle.close > candle.open
+    && previous.close < previous.open
+    && candle.open <= previous.close
+    && candle.close >= previous.open;
+
+  if (type === 'LONG') {
+    return bearishEngulfing || (
+      candle.close < candle.open &&
+      upperWick >= body * 1.25 &&
+      upperWick >= range * 0.35 &&
+      candle.close < midpoint
+    );
+  }
+
+  return bullishEngulfing || (
+    candle.close > candle.open &&
+    lowerWick >= body * 1.25 &&
+    lowerWick >= range * 0.35 &&
+    candle.close > midpoint
+  );
+}
+
+function detectBreakoutConfirmed(klines, type) {
+  if (!Array.isArray(klines) || klines.length < 30) return false;
+  const candle = last(klines);
+  const prior = klines.slice(-31, -1);
+  const high = Math.max(...prior.map(k => k.high));
+  const low = Math.min(...prior.map(k => k.low));
+  const avgVolume = average(prior.slice(-20).map(k => k.volume));
+
+  if (type === 'LONG') {
+    return candle.close > high && candle.volume >= avgVolume * 1.1;
+  }
+  return candle.close < low && candle.volume >= avgVolume * 1.1;
+}
+
+function detectValidRetest(indicators, type) {
+  const candle = indicators.current;
+  if (!candle) return false;
+  const ema21 = numberOr(indicators.ema21);
+  const vwap = numberOr(indicators.vwap?.vwap);
+  const reference = vwap > 0 ? vwap : ema21;
+  if (!reference) return false;
+
+  const tolerance = Math.max(reference * 0.0015, numberOr(indicators.atr) * 0.15);
+  if (type === 'LONG') {
+    return candle.low <= reference + tolerance
+      && candle.close > reference
+      && candle.close > candle.open;
+  }
+  return candle.high >= reference - tolerance
+    && candle.close < reference
+    && candle.close < candle.open;
+}
+
+function signal(key, label, weight, options = {}) {
+  return {
+    key,
+    label,
+    weight,
+    structural: options.structural === true,
+    timeframe: options.timeframe || null,
+    evidence: options.evidence || null
+  };
+}
+
+function getRMultiple(trade, currentPrice) {
+  const risk = Math.abs(numberOr(trade.entryPrice) - numberOr(trade.stopLoss));
+  if (!risk) return 0;
+  const move = trade.type === 'LONG'
+    ? currentPrice - trade.entryPrice
+    : trade.entryPrice - currentPrice;
+  return move / risk;
+}
+
+function getAdverseSweeps(liquidity, type) {
+  const adverseType = type === 'LONG' ? 'BEARISH_SWEEP' : 'BULLISH_SWEEP';
+  return (liquidity?.sweeps || []).filter(sweep => sweep.type === adverseType);
+}
+
+function getFavorableSweeps(liquidity, type) {
+  const favorableType = type === 'LONG' ? 'BULLISH_SWEEP' : 'BEARISH_SWEEP';
+  return (liquidity?.sweeps || []).filter(sweep => sweep.type === favorableType);
+}
+
+function buildSummary(assessment) {
+  const state = assessment.state;
+  const topReversal = assessment.reversalSignals.slice(0, 3).map(s => s.label);
+  const topContinuation = assessment.continuationSignals.slice(0, 3).map(s => s.label);
+
+  if (state === 'Reversao provavel') {
+    return `Reversao provavel: ${topReversal.join(', ') || 'estrutura e momentum contra o trade'}.`;
+  }
+
+  if (state === 'Alto risco') {
+    return `Trade em alto risco: ${topReversal.join(', ') || 'perda de leitura favoravel'}.`;
+  }
+
+  if (state === 'Enfraquecendo') {
+    return `Trade enfraquecendo: ${topReversal.join(', ') || 'momentum e fluxo perderam forca'}.`;
+  }
+
+  if (state === 'Forte') {
+    return `Tendencia fortalecendo: ${topContinuation.join(', ') || 'estrutura, momentum e fluxo seguem alinhados'}.`;
+  }
+
+  return `Trade saudavel: ${topContinuation.join(', ') || 'sem sinais fortes de reversao'}.`;
+}
+
+function buildCategoryScores({
+  type,
+  currentPrice,
+  structures,
+  indicators,
+  btc,
+  conditions,
+  reversalSignals,
+  continuationSignals
+}) {
+  const aligned15 = trendAlignsWithTrade(structures.s15?.trend, type);
+  const aligned1h = trendAlignsWithTrade(structures.s1h?.trend, type);
+  const adverse15 = trendOpposesTrade(structures.s15?.trend, type);
+  const adverse1h = trendOpposesTrade(structures.s1h?.trend, type);
+  const emaStackAligned = conditions.emaStackAligned;
+  const emaLoss = conditions.emaLoss;
+  const rsi = numberOr(indicators.i5.rsi, 50);
+  const rsiAligned = type === 'LONG' ? rsi >= 52 && rsi <= 78 : rsi <= 48 && rsi >= 22;
+  const rsiDanger = type === 'LONG' ? rsi < 42 || rsi > 82 : rsi > 58 || rsi < 18;
+  const macdHist = numberOr(indicators.i5.macd?.histogram);
+  const macdAligned = favorableSigned(macdHist, type) > 0;
+  const adx = numberOr(indicators.i5.adx?.value);
+  const adxExpanding = conditions.adxExpanding;
+  const flowAligned = conditions.flowAligned;
+  const btcAligned = btc.aligned;
+  const btcAdverse = btc.adverse;
+  const atrPct = numberOr(indicators.i5.atrPct);
+  const rangeOk = atrPct >= 0.15 && atrPct <= 4.5;
+  const lowVolNoise = conditions.lowVolNoise;
+  const exhaustionPenalty = sumWeights(reversalSignals.filter(s =>
+    ['volume_climax', 'rsi_divergence', 'macd_divergence', 'local_top_bottom', 'funding_extreme'].includes(s.key)
+  ));
+
+  return {
+    estrutura: clamp(
+      50
+      + (aligned15 ? 14 : 0)
+      + (aligned1h ? 12 : 0)
+      + (conditions.alignedBos ? 12 : 0)
+      - (adverse15 ? 18 : 0)
+      - (adverse1h ? 16 : 0)
+      - (conditions.adverseChoch ? 24 : 0)
+    ),
+    momentum: clamp(
+      52
+      + (rsiAligned ? 12 : 0)
+      + (macdAligned ? 12 : 0)
+      + (conditions.volumeRising ? 8 : 0)
+      + (conditions.microMomentumAligned ? 6 : 0)
+      - (rsiDanger ? 14 : 0)
+      - (conditions.microMomentumAdverse ? 8 : 0)
+      - (conditions.rsiDivergence ? 20 : 0)
+      - (conditions.macdDivergence ? 18 : 0)
+    ),
+    tendencia: clamp(
+      50
+      + (emaStackAligned ? 18 : 0)
+      + (adx >= 25 ? 12 : adx >= 18 ? 5 : -10)
+      + (adxExpanding ? 10 : 0)
+      - (emaLoss ? 20 : 0)
+      - (conditions.adxWeakening ? 12 : 0)
+    ),
+    fluxo: clamp(
+      50
+      + (flowAligned ? 18 : 0)
+      + (conditions.volumeRising ? 10 : 0)
+      + (conditions.oiAligned ? 8 : 0)
+      - (conditions.flowAdverse ? 18 : 0)
+      - (conditions.oiExplosiveAdverse ? 14 : 0)
+      - (conditions.fundingExtreme ? 10 : 0)
+    ),
+    liquidez: clamp(
+      55
+      + (conditions.favorableSweep ? 10 : 0)
+      + (conditions.validRetest ? 8 : 0)
+      - (conditions.adverseSweep ? 22 : 0)
+      - (conditions.localTopBottom ? 16 : 0)
+    ),
+    btcContexto: clamp(55 + (btcAligned ? 18 : 0) - (btcAdverse ? 24 : 0)),
+    volatilidade: clamp(55 + (rangeOk ? 12 : 0) + (conditions.squeezeExpansion ? 8 : 0) - (lowVolNoise ? 26 : 0)),
+    exaustao: clamp(86 - exhaustionPenalty)
+  };
+}
+
+function weightedHealthScore(scores) {
+  const weights = {
+    estrutura: 0.18,
+    momentum: 0.16,
+    tendencia: 0.16,
+    fluxo: 0.12,
+    liquidez: 0.12,
+    btcContexto: 0.10,
+    volatilidade: 0.08,
+    exaustao: 0.08
+  };
+
+  return Math.round(Object.entries(weights).reduce((sum, [key, weight]) => {
+    return sum + numberOr(scores[key], 50) * weight;
+  }, 0));
+}
+
+function buildRecommendedActions(assessment) {
+  if (assessment.state === 'Reversao provavel') {
+    return ['fechar_trade', 'bloquear_reentrada_imediata'];
+  }
+  if (assessment.state === 'Alto risco') {
+    return ['aproximar_stop', 'reduzir_posicao'];
+  }
+  if (assessment.state === 'Enfraquecendo') {
+    return ['aproximar_stop', 'trailing_mais_agressivo'];
+  }
+  if (assessment.state === 'Forte') {
+    return ['expandir_tp2_tp3', 'trailing_mais_flexivel'];
+  }
+  return ['manter_gestao_atual'];
+}
+
+export function buildTradeMonitorAssessment(input = {}) {
+  const trade = input.trade || {};
+  const marketData = input.marketData || input;
+  const alreadyClosed = input.closedCandleData === true;
+  const type = trade.type === 'SHORT' ? 'SHORT' : 'LONG';
+
+  const c1m = getClosedCandles(marketData.candles1m, alreadyClosed);
+  const c5m = getClosedCandles(marketData.candles5m, alreadyClosed);
+  const c15m = getClosedCandles(marketData.candles15m, alreadyClosed);
+  const c1h = getClosedCandles(marketData.candles1h, alreadyClosed);
+  const btc1hCandles = getClosedCandles(marketData.btc1h, alreadyClosed);
+  const btc4hCandles = getClosedCandles(marketData.btc4h, alreadyClosed);
+
+  const primary = c5m.length >= 60 ? c5m : c15m;
+  const confirmation = c15m.length >= 60 ? c15m : c1h;
+  const higher = c1h.length >= 60 ? c1h : confirmation;
+  const currentPrice = numberOr(
+    marketData.ticker?.last ?? marketData.ticker?.close ?? last(primary)?.close,
+    numberOr(trade.entryPrice)
+  );
+
+  if (!primary.length || !confirmation.length || !currentPrice) {
+    return {
+      available: false,
+      tradeHealthScore: 0,
+      state: 'Dados insuficientes',
+      reversalProbability: 0,
+      continuationProbability: 0,
+      trendStrength: 0,
+      protectionReason: 'Dados insuficientes para monitorar o trade.',
+      summary: 'Dados insuficientes para monitorar o trade.',
+      categoryScores: {},
+      reversalSignals: [],
+      continuationSignals: [],
+      recommendedActions: [],
+      currentPrice,
+      closedCandleOnly: true
+    };
+  }
+
+  const i1m = buildIndicators(c1m);
+  const i5 = buildIndicators(primary);
+  const i15 = buildIndicators(confirmation);
+  const i1h = buildIndicators(higher);
+  const iBtc1h = buildIndicators(btc1hCandles);
+  const iBtc4h = buildIndicators(btc4hCandles);
+
+  const s15 = detectStructure(confirmation, '15m');
+  const s1h = detectStructure(higher, '1h');
+  const btcS1h = detectStructure(btc1hCandles, '1h');
+  const btcS4h = detectStructure(btc4hCandles, '4h');
+  const liquidity5m = detectLiquidity(primary);
+
+  const rsiDivergence = detectDivergence(primary, i5.rsiArray, type, 'RSI');
+  const macdDivergence = detectDivergence(primary, i5.macdArrays?.histogram, type, 'MACD');
+  const reversalCandle = detectReversalCandle(primary, type);
+  const adverseSweeps = getAdverseSweeps(liquidity5m, type);
+  const favorableSweeps = getFavorableSweeps(liquidity5m, type);
+  const derivativeVolume = detectDerivativesAndVolume(primary, marketData.ticker || {}, marketData.derivatives || {});
+
+  const ema21 = numberOr(i5.ema21);
+  const ema50 = numberOr(i5.ema50);
+  const emaLoss = type === 'LONG'
+    ? currentPrice < ema21 || currentPrice < ema50
+    : currentPrice > ema21 || currentPrice > ema50;
+  const emaStackAligned = type === 'LONG'
+    ? currentPrice > ema21 && ema21 > ema50
+    : currentPrice < ema21 && ema21 < ema50;
+
+  const vwapPrice = numberOr(i5.vwap?.vwap);
+  const vwapLoss = vwapPrice > 0
+    ? (type === 'LONG' ? currentPrice < vwapPrice : currentPrice > vwapPrice)
+    : false;
+  const vwapHold = vwapPrice > 0
+    ? (type === 'LONG' ? currentPrice >= vwapPrice : currentPrice <= vwapPrice)
+    : false;
+
+  const currentAdx = numberOr(i5.adx?.value);
+  const previousAdx = numberOr(i5.previousAdx?.value);
+  const adxWeakening = previousAdx > 0 && currentAdx < previousAdx - 2;
+  const adxExpanding = currentAdx >= 20 && previousAdx > 0 && currentAdx > previousAdx + 2;
+  const volumeRising = i5.avgVolume20 > 0 && i5.avgVolume5 >= i5.avgVolume20 * 1.12;
+  const volumeClimax = i5.avgVolume20 > 0 && numberOr(i5.current?.volume) >= i5.avgVolume20 * 2 && reversalCandle;
+  const microMomentumAdverse = c1m.length >= 40
+    && favorableSigned(numberOr(i1m.current?.close) - numberOr(i1m.ema21), type) < 0
+    && favorableSigned(numberOr(i1m.macd?.histogram), type) < 0;
+  const microMomentumAligned = c1m.length >= 40
+    && favorableSigned(numberOr(i1m.current?.close) - numberOr(i1m.ema21), type) > 0
+    && favorableSigned(numberOr(i1m.macd?.histogram), type) > 0;
+  const breakoutConfirmed = detectBreakoutConfirmed(primary, type);
+  const validRetest = detectValidRetest(i5, type);
+  const squeezeNow = calculateSqueeze(primary, 20);
+  const squeezePrev = calculateSqueeze(primary.slice(0, -1), 20);
+  const squeezeExpansion = squeezePrev.isSqueeze === true && squeezeNow.isSqueeze === false && numberOr(i5.atr) > 0;
+
+  const fundingRate = numberOr(marketData.derivatives?.fundingRate);
+  const fundingExtreme = type === 'LONG' ? fundingRate > 0.0007 : fundingRate < -0.0007;
+  const oiChangePct = numberOr(marketData.derivatives?.oiChangePct ?? marketData.derivatives?.openInterestChangePct);
+  const shortMove = type === 'LONG'
+    ? currentPrice - numberOr(i5.previous?.close, currentPrice)
+    : numberOr(i5.previous?.close, currentPrice) - currentPrice;
+  const oiExplosiveAdverse = Math.abs(oiChangePct) >= 6 && shortMove < 0;
+  const oiAligned = oiChangePct > 1.5 && shortMove > 0;
+
+  const flowDeltaRatio = numberOr(marketData.aggressorFlow?.deltaRatio);
+  const proxyFlow = i5.volumeMomentum;
+  const flowAligned = marketData.aggressorFlow?.available
+    ? favorableSigned(flowDeltaRatio, type) > 0.08
+    : favorableSigned(proxyFlow, type) > 0;
+  const flowAdverse = marketData.aggressorFlow?.available
+    ? favorableSigned(flowDeltaRatio, type) < -0.08
+    : favorableSigned(proxyFlow, type) < 0;
+
+  const adverseChoch = (s15.choch && trendOpposesTrade(s15.trend, type))
+    || (s1h.choch && trendOpposesTrade(s1h.trend, type));
+  const adverseBos = (s15.bos && trendOpposesTrade(s15.trend, type))
+    || (s1h.bos && trendOpposesTrade(s1h.trend, type));
+  const alignedBos = (s15.bos && trendAlignsWithTrade(s15.trend, type))
+    || (s1h.bos && trendAlignsWithTrade(s1h.trend, type));
+
+  const btcTrendAdverse = trendOpposesTrade(btcS1h.trend, type) || trendOpposesTrade(btcS4h.trend, type);
+  const btcTrendAligned = trendAlignsWithTrade(btcS1h.trend, type) || trendAlignsWithTrade(btcS4h.trend, type);
+  const btcEmaAligned = type === 'LONG'
+    ? numberOr(iBtc1h.current?.close) > numberOr(iBtc1h.ema50) || numberOr(iBtc4h.current?.close) > numberOr(iBtc4h.ema50)
+    : numberOr(iBtc1h.current?.close) < numberOr(iBtc1h.ema50) || numberOr(iBtc4h.current?.close) < numberOr(iBtc4h.ema50);
+  const btcAligned = btcTrendAligned || btcEmaAligned;
+  const btcAdverse = btcTrendAdverse && !btcEmaAligned;
+
+  const positionInZone = numberOr(s15.positionInZone, 0.5);
+  const localTopBottom = type === 'LONG'
+    ? positionInZone > 0.84 && (adverseSweeps.length > 0 || reversalCandle || volumeClimax)
+    : positionInZone < 0.16 && (adverseSweeps.length > 0 || reversalCandle || volumeClimax);
+  const lowVolNoise = numberOr(i5.atrPct) < 0.12 && currentAdx > 0 && currentAdx < 18 && !volumeRising;
+
+  const reversalSignals = [];
+  if (adverseChoch) reversalSignals.push(signal('choch', `CHOCH ${oppositeDirectionLabel(type)} em candle fechado`, 18, { structural: true, timeframe: '15m/1h' }));
+  if (adverseBos) reversalSignals.push(signal('adverse_bos', `BOS contra ${directionLabel(type)}`, 14, { structural: true, timeframe: '15m/1h' }));
+  if (rsiDivergence.detected) reversalSignals.push(signal('rsi_divergence', `divergencia ${oppositeDirectionLabel(type)} no RSI`, 12, { timeframe: '5m/15m' }));
+  if (macdDivergence.detected) reversalSignals.push(signal('macd_divergence', `divergencia ${oppositeDirectionLabel(type)} no MACD`, 10, { timeframe: '5m/15m' }));
+  if (adverseSweeps.length > 0) reversalSignals.push(signal('liquidity_sweep', 'liquidity sweep contra a posicao', 12, { structural: true, timeframe: '5m/15m' }));
+  if (volumeClimax) reversalSignals.push(signal('volume_climax', 'volume climax com candle de reversao', 10, { timeframe: '5m/15m' }));
+  if (fundingExtreme) reversalSignals.push(signal('funding_extreme', 'funding extremo contra o trade', 8));
+  if (oiExplosiveAdverse) reversalSignals.push(signal('oi_explosive', 'OI explosivo com preco contra', 8));
+  if (reversalCandle) reversalSignals.push(signal('reversal_candle', 'candle de reversao confirmado', 8, { timeframe: '5m/15m' }));
+  if (microMomentumAdverse) reversalSignals.push(signal('micro_momentum_loss', '1m perdeu momentum a favor', 4, { timeframe: '1m' }));
+  if (emaLoss) reversalSignals.push(signal('ema_loss', 'perda de EMA importante', 10, { structural: true, timeframe: '5m/15m' }));
+  if (vwapLoss) reversalSignals.push(signal('vwap_loss', 'perda da VWAP', 8, { structural: true, timeframe: '5m/15m' }));
+  if (adxWeakening) reversalSignals.push(signal('adx_weakening', 'ADX enfraquecendo', 6));
+  if (btcAdverse) reversalSignals.push(signal('btc_context', 'BTC contra o trade', 6, { structural: true, timeframe: 'BTC 1h/4h' }));
+  if (localTopBottom) reversalSignals.push(signal('local_top_bottom', type === 'LONG' ? 'topo local provavel' : 'fundo local provavel', 8, { structural: true }));
+
+  const continuationSignals = [];
+  if (alignedBos) continuationSignals.push(signal('bos', `novo BOS ${directionLabel(type)}`, 18, { structural: true, timeframe: '15m/1h' }));
+  if (adxExpanding) continuationSignals.push(signal('adx_expanding', 'ADX expandindo', 12));
+  if (volumeRising) continuationSignals.push(signal('volume_rising', 'volume crescente', 10));
+  if (microMomentumAligned) continuationSignals.push(signal('micro_momentum_aligned', '1m acelerando a favor', 4, { timeframe: '1m' }));
+  if (breakoutConfirmed) continuationSignals.push(signal('breakout_confirmed', 'breakout confirmado', 14, { structural: true, timeframe: '5m/15m' }));
+  if (validRetest) continuationSignals.push(signal('valid_retest', 'reteste valido de EMA/VWAP', 12, { structural: true, timeframe: '5m/15m' }));
+  if (squeezeExpansion) continuationSignals.push(signal('squeeze_expansion', 'squeeze expansion', 10));
+  if (emaStackAligned) continuationSignals.push(signal('ema_stack', 'EMAs alinhadas com a tendencia', 10));
+  if (vwapHold) continuationSignals.push(signal('vwap_hold', 'preco sustentando VWAP', 8));
+  if (btcAligned) continuationSignals.push(signal('btc_aligned', 'BTC alinhado no macro', 8, { timeframe: 'BTC 1h/4h' }));
+  if (flowAligned) continuationSignals.push(signal('flow_aligned', 'fluxo agressor a favor', 8));
+
+  const conditions = {
+    adverseChoch,
+    adverseBos,
+    alignedBos,
+    rsiDivergence: rsiDivergence.detected,
+    macdDivergence: macdDivergence.detected,
+    adverseSweep: adverseSweeps.length > 0,
+    favorableSweep: favorableSweeps.length > 0,
+    volumeClimax,
+    fundingExtreme,
+    oiExplosiveAdverse,
+    oiAligned,
+    reversalCandle,
+    microMomentumAdverse,
+    microMomentumAligned,
+    emaLoss,
+    emaStackAligned,
+    vwapLoss,
+    vwapHold,
+    adxWeakening,
+    adxExpanding,
+    volumeRising,
+    breakoutConfirmed,
+    validRetest,
+    squeezeExpansion,
+    flowAligned,
+    flowAdverse,
+    localTopBottom,
+    lowVolNoise
+  };
+
+  const categoryScores = buildCategoryScores({
+    type,
+    currentPrice,
+    structures: { s15, s1h },
+    indicators: { i1m, i5, i15, i1h },
+    btc: { aligned: btcAligned, adverse: btcAdverse },
+    conditions,
+    reversalSignals,
+    continuationSignals
+  });
+
+  const tradeHealthScore = weightedHealthScore(categoryScores);
+  const rawReversal = sumWeights(reversalSignals);
+  const rawContinuation = sumWeights(continuationSignals);
+  const reversalProbability = Math.round(clamp(rawReversal + (tradeHealthScore < 40 ? 8 : 0) - (rawContinuation > 55 ? 6 : 0)));
+  const continuationProbability = Math.round(clamp(rawContinuation + (tradeHealthScore >= 70 ? 5 : 0) - (rawReversal > 55 ? 8 : 0)));
+  const trendStrength = Math.round(clamp((categoryScores.estrutura + categoryScores.tendencia + categoryScores.momentum) / 3));
+  const state = getHealthState(tradeHealthScore);
+  const structuralConfirmations = reversalSignals.filter(s => s.structural).length;
+  const continuationStructuralConfirmations = continuationSignals.filter(s => s.structural).length;
+
+  const assessment = {
+    available: true,
+    currentPrice,
+    tradeHealthScore,
+    state,
+    reversalProbability,
+    continuationProbability,
+    trendStrength,
+    categoryScores,
+    reversalSignals,
+    continuationSignals,
+    reversalConfirmations: reversalSignals.length,
+    continuationConfirmations: continuationSignals.length,
+    structuralConfirmations,
+    continuationStructuralConfirmations,
+    closedCandleOnly: true,
+    lowVolNoise,
+    rMultiple: getRMultiple(trade, currentPrice),
+    protectionReason: '',
+    summary: '',
+    recommendedActions: [],
+    timeframes: {
+      execution: ['1m', '5m'],
+      confirmation: ['15m', '1h'],
+      macro: ['BTC 1h', 'BTC 4h']
+    },
+    structures: {
+      confirmation15m: s15,
+      confirmation1h: s1h,
+      btc1h: btcS1h,
+      btc4h: btcS4h
+    },
+    indicatorSnapshot: {
+      rsi: i5.rsi,
+      macdHistogram: i5.macd?.histogram,
+      adx: i5.adx?.value,
+      atr: i5.atr,
+      atrPct: i5.atrPct,
+      vwap: i5.vwap?.vwap,
+      ema21: i5.ema21,
+      ema50: i5.ema50,
+      oiChangePct,
+      fundingRate,
+      flowDeltaRatio: marketData.aggressorFlow?.available ? flowDeltaRatio : null,
+      proxyVolumeMomentum: proxyFlow
+    }
+  };
+
+  assessment.summary = buildSummary(assessment);
+  assessment.protectionReason = assessment.summary;
+  assessment.recommendedActions = buildRecommendedActions(assessment);
+  return assessment;
+}
+
+function getProtectiveStop(trade, assessment, multiplier) {
+  const currentPrice = numberOr(assessment.currentPrice);
+  const entry = numberOr(trade.entryPrice);
+  const oldStop = numberOr(trade.stopLoss);
+  const atr = Math.max(numberOr(assessment.indicatorSnapshot?.atr), currentPrice * 0.0015);
+  if (!currentPrice || !entry || !oldStop || !atr) return null;
+
+  let nextStop;
+  if (trade.type === 'LONG') {
+    nextStop = currentPrice - atr * multiplier;
+    if (assessment.rMultiple >= 0.4) nextStop = Math.max(nextStop, entry * 1.0002);
+    if (nextStop <= oldStop * 1.001) return null;
+    if (nextStop >= currentPrice - atr * 0.2) return null;
+  } else {
+    nextStop = currentPrice + atr * multiplier;
+    if (assessment.rMultiple >= 0.4) nextStop = Math.min(nextStop, entry * 0.9998);
+    if (nextStop >= oldStop * 0.999) return null;
+    if (nextStop <= currentPrice + atr * 0.2) return null;
+  }
+
+  return nextStop;
+}
+
+function buildExpandedTargets(trade, assessment) {
+  const currentPrice = numberOr(assessment.currentPrice);
+  const entry = numberOr(trade.entryPrice);
+  const stop = numberOr(trade.stopLoss);
+  const atr = Math.max(numberOr(assessment.indicatorSnapshot?.atr), currentPrice * 0.002);
+  const risk = Math.max(Math.abs(entry - stop), atr);
+  const tp1 = numberOr(trade.takeProfit) || (trade.type === 'LONG' ? entry + risk * 2 : entry - risk * 2);
+
+  if (trade.type === 'LONG') {
+    const takeProfit2 = Math.max(numberOr(trade.takeProfit2), tp1 + atr * 1.5, currentPrice + risk * 0.8);
+    const takeProfit3 = Math.max(numberOr(trade.takeProfit3), takeProfit2 + atr * 2.0, currentPrice + risk * 1.6);
+    return { takeProfit2, takeProfit3 };
+  }
+
+  const takeProfit2 = Math.min(numberOr(trade.takeProfit2) || tp1, tp1 - atr * 1.5, currentPrice - risk * 0.8);
+  const takeProfit3 = Math.min(numberOr(trade.takeProfit3) || takeProfit2, takeProfit2 - atr * 2.0, currentPrice - risk * 1.6);
+  return { takeProfit2, takeProfit3 };
+}
+
+function getActionBlocker(trade, assessment, config, mode = 'reversal') {
+  if (!assessment.available) return 'ASSESSMENT_UNAVAILABLE';
+  if (!assessment.closedCandleOnly) return 'OPEN_CANDLE_BLOCK';
+  if (assessment.lowVolNoise) return 'LOW_VOLATILITY_NOISE';
+
+  const now = Date.now();
+  const ageMs = now - new Date(trade.timestamp || now).getTime();
+  if (ageMs < config.minAgeBeforeActionMs) return 'TRADE_TOO_NEW';
+
+  const count = numberOr(trade.monitorActionCount);
+  if (count >= config.maxChangesPerTrade) return 'MAX_CHANGES_REACHED';
+
+  const lastActionAt = trade.monitorLastActionAt ? new Date(trade.monitorLastActionAt).getTime() : 0;
+  if (lastActionAt && now - lastActionAt < config.minActionIntervalMs) return 'ACTION_COOLDOWN';
+
+  if (mode === 'continuation') {
+    if (assessment.continuationConfirmations < config.minContinuationConfirmations) return 'INSUFFICIENT_CONTINUATION_CONFIRMATIONS';
+    if (assessment.continuationStructuralConfirmations < config.minStructuralConfirmations) return 'NO_STRUCTURAL_CONFIRMATION';
+    return null;
+  }
+
+  if (assessment.reversalConfirmations < config.minReversalConfirmations) return 'INSUFFICIENT_REVERSAL_CONFIRMATIONS';
+  if (assessment.structuralConfirmations < config.minStructuralConfirmations) return 'NO_STRUCTURAL_CONFIRMATION';
+  return null;
+}
+
+export function planTradeManagementActions(trade, assessment, config = DEFAULT_CONFIG) {
+  const actions = [];
+  const reversalBlocker = getActionBlocker(trade, assessment, config, 'reversal');
+  const continuationBlocker = getActionBlocker(trade, assessment, config, 'continuation');
+  const strongWinner = assessment.rMultiple >= 1.2;
+
+  if (assessment.state === 'Reversao provavel' || assessment.reversalProbability >= config.reversalCloseProbability) {
+    if (
+      !reversalBlocker &&
+      assessment.reversalConfirmations >= config.minCloseConfirmations &&
+      assessment.structuralConfirmations >= config.minStructuralConfirmations &&
+      (!strongWinner || (
+        assessment.reversalProbability >= config.protectedWinnerCloseProbability &&
+        assessment.reversalConfirmations >= config.minCloseConfirmations + 1
+      ))
+    ) {
+      actions.push({
+        type: 'CLOSE_TRADE',
+        reason: assessment.summary,
+        blockReentry: true
+      });
+      return actions;
+    }
+
+    if (!reversalBlocker) {
+      if (!trade.partialApplied && !trade.monitor?.adaptivePartialApplied) {
+        actions.push({
+          type: 'REDUCE_POSITION',
+          pct: config.partialReducePct,
+          reason: assessment.summary
+        });
+      }
+      const stopPrice = getProtectiveStop(trade, assessment, config.highRiskStopAtrMultiplier);
+      if (stopPrice) {
+        actions.push({
+          type: 'MOVE_STOP',
+          stopPrice,
+          reason: assessment.summary
+        });
+      }
+    }
+    return actions;
+  }
+
+  if (assessment.state === 'Alto risco' || assessment.reversalProbability >= 70) {
+    if (!reversalBlocker) {
+      const stopPrice = getProtectiveStop(trade, assessment, config.highRiskStopAtrMultiplier);
+      if (stopPrice) actions.push({ type: 'MOVE_STOP', stopPrice, reason: assessment.summary });
+      if (!trade.partialApplied && !trade.monitor?.adaptivePartialApplied && assessment.rMultiple >= 0.3) {
+        actions.push({ type: 'REDUCE_POSITION', pct: config.partialReducePct, reason: assessment.summary });
+      }
+    }
+    return actions;
+  }
+
+  if (assessment.state === 'Enfraquecendo') {
+    if (!reversalBlocker) {
+      const stopPrice = getProtectiveStop(trade, assessment, config.weakStopAtrMultiplier);
+      if (stopPrice) actions.push({ type: 'MOVE_STOP', stopPrice, reason: assessment.summary });
+    }
+    return actions;
+  }
+
+  if (assessment.state === 'Forte' && assessment.continuationProbability >= 70) {
+    if (!continuationBlocker) {
+      actions.push({
+        type: 'EXPAND_TARGETS',
+        targets: buildExpandedTargets(trade, assessment),
+        reason: assessment.summary
+      });
+    }
+  }
+
+  return actions;
+}
+
+class TradeMonitorEngine {
+  constructor(config = DEFAULT_CONFIG) {
+    this.config = config;
+    this.running = false;
+    this.lastRunAt = null;
+    this.lastResults = [];
+  }
+
+  async runCycle({ source = 'scheduler' } = {}) {
+    if (this.running) {
+      return { success: false, skipped: true, reason: 'ALREADY_RUNNING', results: this.lastResults };
+    }
+
+    this.running = true;
+    this.lastRunAt = new Date();
+
+    try {
+      const openTrades = await Trade.find({ status: 'OPEN' }).sort({ timestamp: 1 });
+      const results = [];
+
+      for (const trade of openTrades) {
+        const result = await this.monitorTrade(trade, { source }).catch(error => ({
+          success: false,
+          symbol: trade.symbol,
+          error: error.message
+        }));
+        results.push(result);
+      }
+
+      this.lastResults = results;
+      return { success: true, count: results.length, results };
+    } finally {
+      this.running = false;
+    }
+  }
+
+  async monitorTrade(trade, { source = 'manual' } = {}) {
+    const marketData = await this.fetchMarketData(trade.symbol);
+    const previousScore = trade.monitor?.healthScore ?? null;
+    const assessment = buildTradeMonitorAssessment({
+      trade: trade.toObject ? trade.toObject() : trade,
+      marketData,
+      closedCandleData: false
+    });
+
+    await this.persistAssessment(trade, assessment, previousScore, [], source);
+
+    const plannedActions = planTradeManagementActions(trade, assessment, this.config);
+    const executedActions = await this.executeActions(trade, assessment, plannedActions);
+
+    if (executedActions.length > 0) {
+      await this.persistAssessment(trade, assessment, previousScore, executedActions, source);
+    }
+
+    return {
+      success: true,
+      symbol: trade.symbol,
+      tradeId: trade._id?.toString(),
+      score: assessment.tradeHealthScore,
+      state: assessment.state,
+      reversalProbability: assessment.reversalProbability,
+      continuationProbability: assessment.continuationProbability,
+      plannedActions: plannedActions.map(action => action.type),
+      executedActions: executedActions.map(action => action.type)
+    };
+  }
+
+  async fetchMarketData(symbol) {
+    const normalized = exchange.normalizeSymbol(symbol, 'futures');
+    const btcSymbol = exchange.normalizeSymbol('BTC/USDT', 'futures');
+    const safe = promise => promise.catch(error => {
+      logger.warn(`[TRADE-MONITOR] Falha ao buscar dado de mercado (${symbol}): ${error.message}`);
+      return null;
+    });
+
+    const [
+      ticker,
+      candles1m,
+      candles5m,
+      candles15m,
+      candles1h,
+      btc1h,
+      btc4h,
+      derivatives,
+      aggressorFlow
+    ] = await Promise.all([
+      safe(exchange.fetchTicker(normalized, 'binance', 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '1m', 140, 'binance', 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '5m', 180, 'binance', 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '15m', 180, 'binance', 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '1h', 180, 'binance', 'futures')),
+      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, 'binance', 'futures')),
+      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, 'binance', 'futures')),
+      safe(exchange.fetchDerivatives(normalized, 'binance', 'futures')),
+      safe(exchange.fetchAggressorFlow(normalized, 'binance', 'futures', 500))
+    ]);
+
+    return {
+      ticker,
+      candles1m: candles1m || [],
+      candles5m: candles5m || [],
+      candles15m: candles15m || [],
+      candles1h: candles1h || [],
+      btc1h: btc1h || [],
+      btc4h: btc4h || [],
+      derivatives: derivatives || {},
+      aggressorFlow: aggressorFlow || { available: false }
+    };
+  }
+
+  async persistAssessment(trade, assessment, previousScore, actions = [], source = 'scheduler') {
+    const monitor = trade.monitor || {};
+    const actionLog = Array.isArray(monitor.actionLog) ? monitor.actionLog : [];
+    const newActionEntries = actions.map(action => ({
+      type: action.type,
+      reason: action.reason,
+      scoreBefore: previousScore,
+      scoreAfter: assessment.tradeHealthScore,
+      at: new Date()
+    }));
+
+    trade.monitor = {
+      ...monitor,
+      source,
+      lastCheckedAt: new Date(),
+      healthScore: assessment.tradeHealthScore,
+      previousHealthScore: previousScore,
+      state: assessment.state,
+      reversalProbability: assessment.reversalProbability,
+      continuationProbability: assessment.continuationProbability,
+      trendStrength: assessment.trendStrength,
+      protectionReason: assessment.protectionReason,
+      summary: assessment.summary,
+      categoryScores: assessment.categoryScores,
+      reversalSignals: assessment.reversalSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })),
+      continuationSignals: assessment.continuationSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })),
+      recommendedActions: assessment.recommendedActions,
+      timeframes: assessment.timeframes,
+      currentPrice: assessment.currentPrice,
+      rMultiple: assessment.rMultiple,
+      closedCandleOnly: assessment.closedCandleOnly,
+      lowVolNoise: assessment.lowVolNoise,
+      indicatorSnapshot: assessment.indicatorSnapshot,
+      lastExecutedActions: actions.map(action => action.type),
+      actionLog: [...newActionEntries, ...actionLog].slice(0, 25)
+    };
+    trade.markModified('monitor');
+    await trade.save();
+
+    if (actions.length > 0) {
+      const message = `[TRADE-MONITOR] ${trade.symbol} ${assessment.state} | score ${previousScore ?? 'N/A'} -> ${assessment.tradeHealthScore} | ${assessment.summary}`;
+      await this.recordLog(actions.some(a => a.type === 'CLOSE_TRADE') ? 'WARNING' : 'STATUS', message);
+    }
+  }
+
+  async executeActions(trade, assessment, actions) {
+    const executed = [];
+
+    for (const action of actions) {
+      try {
+        let result = false;
+        if (action.type === 'MOVE_STOP') result = await this.moveStop(trade, action.stopPrice, action.reason);
+        if (action.type === 'REDUCE_POSITION') result = await this.reducePosition(trade, action.pct, action.reason);
+        if (action.type === 'CLOSE_TRADE') result = await this.closeTrade(trade, assessment, action.reason, action.blockReentry);
+        if (action.type === 'EXPAND_TARGETS') result = await this.expandTargets(trade, action.targets, action.reason);
+
+        if (result) {
+          trade.monitorActionCount = numberOr(trade.monitorActionCount) + 1;
+          trade.monitorLastActionAt = new Date();
+          executed.push(action);
+          await trade.save();
+        }
+      } catch (error) {
+        logger.error(`[TRADE-MONITOR] Falha ao executar ${action.type} em ${trade.symbol}: ${error.message}`);
+        await this.recordLog('ERROR', `[TRADE-MONITOR] Falha ao executar ${action.type} em ${trade.symbol}: ${error.message}`);
+      }
+    }
+
+    return executed;
+  }
+
+  async moveStop(trade, stopPrice, reason) {
+    if (!isFiniteNumber(stopPrice) || stopPrice <= 0) return false;
+    const oldStop = numberOr(trade.stopLoss);
+
+    if (trade.mode === 'REAL') {
+      const ok = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, stopPrice, null, oldStop || null);
+      if (!ok) return false;
+    }
+
+    trade.stopLoss = stopPrice;
+    trade.monitor = {
+      ...(trade.monitor || {}),
+      lastProtectionReason: reason,
+      dynamicStopLoss: stopPrice
+    };
+    trade.markModified('monitor');
+    logger.info(`[TRADE-MONITOR] Stop ajustado em ${trade.symbol}: ${oldStop} -> ${stopPrice}. Motivo: ${reason}`);
+    return true;
+  }
+
+  async reducePosition(trade, pct, reason) {
+    const reducePct = clamp(numberOr(pct), 0.05, 0.5);
+    let openAmount = numberOr(trade.amount);
+
+    if (trade.mode === 'REAL') {
+      const client = exchange.getClient('binance', 'futures');
+      const position = await this.fetchPosition(client, trade.symbol);
+      openAmount = numberOr(position.amount);
+      if (openAmount <= 0) return false;
+
+      const amount = Number(client.amountToPrecision(trade.symbol, openAmount * reducePct));
+      if (!amount || amount <= 0) return false;
+      const side = trade.type === 'LONG' ? 'sell' : 'buy';
+      await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
+      trade.amount = Math.max(0, openAmount - amount);
+    } else {
+      const amount = openAmount * reducePct;
+      trade.amount = Math.max(0, openAmount - amount);
+    }
+
+    trade.partialApplied = true;
+    trade.monitor = {
+      ...(trade.monitor || {}),
+      adaptivePartialApplied: true,
+      lastProtectionReason: reason
+    };
+    trade.markModified('monitor');
+    logger.warn(`[TRADE-MONITOR] Parcial defensiva em ${trade.symbol} (${(reducePct * 100).toFixed(0)}%). Motivo: ${reason}`);
+    return true;
+  }
+
+  async closeTrade(trade, assessment, reason, blockReentry = true) {
+    const currentPrice = numberOr(assessment.currentPrice, trade.entryPrice);
+    let closeAmount = numberOr(trade.amount);
+
+    if (trade.mode === 'REAL') {
+      const client = exchange.getClient('binance', 'futures');
+      const position = await this.fetchPosition(client, trade.symbol);
+      closeAmount = numberOr(position.amount);
+      if (closeAmount <= 0) return false;
+
+      const amount = Number(client.amountToPrecision(trade.symbol, closeAmount));
+      if (!amount || amount <= 0) return false;
+      const side = trade.type === 'LONG' ? 'sell' : 'buy';
+      await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
+      await this.cancelRemainingOrders(client, trade.symbol);
+    }
+
+    const pnl = trade.type === 'LONG'
+      ? (currentPrice - trade.entryPrice) * closeAmount
+      : (trade.entryPrice - currentPrice) * closeAmount;
+
+    trade.status = 'CLOSED';
+    trade.pnl = pnl;
+    trade.closedAt = new Date();
+    trade.closeReason = reason;
+    if (blockReentry) {
+      trade.reentryBlockedUntil = new Date(Date.now() + this.config.reentryBlockMs);
+    }
+    trade.monitor = {
+      ...(trade.monitor || {}),
+      closeReason: reason,
+      reentryBlockedUntil: trade.reentryBlockedUntil
+    };
+    trade.markModified('monitor');
+
+    recordTradeOutcome({
+      symbol: trade.symbol,
+      direction: trade.type,
+      pnl,
+      outcome: pnl >= 0 ? 'TP' : 'SL',
+      mfe: trade.type === 'LONG'
+        ? ((trade.highestPrice || currentPrice) - trade.entryPrice) * closeAmount
+        : (trade.entryPrice - (trade.lowestPrice || currentPrice)) * closeAmount,
+      mae: trade.type === 'LONG'
+        ? ((trade.lowestPrice || currentPrice) - trade.entryPrice) * closeAmount
+        : (trade.entryPrice - (trade.highestPrice || currentPrice)) * closeAmount,
+      timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now())
+    });
+
+    await riskGuard.reportTradeResult(pnl, pnl >= 0).catch(error => {
+      logger.warn(`[TRADE-MONITOR] RiskGuard nao recebeu fechamento de ${trade.symbol}: ${error.message}`);
+    });
+
+    await telegramService.notifyTradeClose({
+      symbol: trade.symbol,
+      type: trade.type,
+      pnl,
+      entryPrice: trade.entryPrice,
+      closePrice: currentPrice,
+      mode: trade.mode
+    }).catch(() => {});
+
+    logger.warn(`[TRADE-MONITOR] Trade fechado em ${trade.symbol}. Motivo: ${reason}`);
+    return true;
+  }
+
+  async expandTargets(trade, targets, reason) {
+    if (!targets?.takeProfit2 || !targets?.takeProfit3) return false;
+
+    trade.takeProfit2 = targets.takeProfit2;
+    trade.takeProfit3 = targets.takeProfit3;
+    trade.monitor = {
+      ...(trade.monitor || {}),
+      dynamicTargetsExpanded: true,
+      lastContinuationReason: reason
+    };
+    trade.markModified('monitor');
+    logger.info(`[TRADE-MONITOR] TP2/TP3 expandidos em ${trade.symbol}. Motivo: ${reason}`);
+    return true;
+  }
+
+  async fetchPosition(client, symbol) {
+    const positions = await client.fetchPositions([symbol]);
+    const compact = symbol.replace('/', '').replace(':USDT', '');
+    const position = (positions || []).find(p =>
+      p.symbol === symbol ||
+      p.info?.symbol === compact ||
+      p.info?.symbol === compact.replace(':USDT', '')
+    );
+    const amount = Math.abs(numberOr(position?.contracts ?? position?.size ?? position?.info?.positionAmt));
+    return { position, amount };
+  }
+
+  async cancelRemainingOrders(client, symbol) {
+    try {
+      if (client.has?.cancelAllOrders) {
+        await client.cancelAllOrders(symbol);
+        return;
+      }
+      const orders = await client.fetchOpenOrders(symbol);
+      await Promise.all((orders || []).map(order => client.cancelOrder(order.id, symbol).catch(() => null)));
+    } catch (error) {
+      logger.warn(`[TRADE-MONITOR] Nao foi possivel cancelar ordens restantes em ${symbol}: ${error.message}`);
+    }
+  }
+
+  async recordLog(type, message) {
+    try {
+      await BotLog.create({ type, message, timestamp: new Date() });
+    } catch (error) {
+      logger.warn(`[TRADE-MONITOR] Falha ao gravar BotLog: ${error.message}`);
+    }
+  }
+
+  async getStatus() {
+    const openTrades = await Trade.find({ status: 'OPEN' }).sort({ timestamp: -1 }).limit(25).lean();
+    return {
+      running: this.running,
+      lastRunAt: this.lastRunAt,
+      config: {
+        minActionIntervalMs: this.config.minActionIntervalMs,
+        maxChangesPerTrade: this.config.maxChangesPerTrade,
+        minReversalConfirmations: this.config.minReversalConfirmations,
+        minStructuralConfirmations: this.config.minStructuralConfirmations
+      },
+      trades: openTrades.map(trade => ({
+        id: trade._id?.toString(),
+        symbol: trade.symbol,
+        type: trade.type,
+        side: trade.side,
+        mode: trade.mode,
+        amount: trade.amount,
+        entryPrice: trade.entryPrice,
+        stopLoss: trade.stopLoss,
+        takeProfit: trade.takeProfit,
+        takeProfit2: trade.takeProfit2,
+        takeProfit3: trade.takeProfit3,
+        timestamp: trade.timestamp,
+        monitorActionCount: trade.monitorActionCount || 0,
+        monitorLastActionAt: trade.monitorLastActionAt,
+        reentryBlockedUntil: trade.reentryBlockedUntil,
+        monitor: trade.monitor || {}
+      })),
+      lastResults: this.lastResults
+    };
+  }
+}
+
+export const tradeMonitorEngine = new TradeMonitorEngine();

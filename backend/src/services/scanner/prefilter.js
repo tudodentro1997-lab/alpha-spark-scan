@@ -26,7 +26,8 @@ export function structurePrefilter(asset, klines, options = {}) {
   }
 
   const mode = options.mode || 'safe';
-  const structure = smartMoney.detectStructure(klines, '1h');
+  const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
+  const structure = smartMoney.detectStructure(closedKlines, '1h');
 
   // 1. Tendência (Pular se for focado)
   if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging') {
@@ -34,8 +35,8 @@ export function structurePrefilter(asset, klines, options = {}) {
   }
 
   // 2. Volatilidade Mínima e Chop Filter
-  const lastCandle = klines[klines.length - 1];
-  const avgRange = klines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+  const lastCandle = closedKlines[closedKlines.length - 1];
+  const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
   
   // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
   if (avgRange < lastCandle.close * 0.0025) {
@@ -47,8 +48,8 @@ export function structurePrefilter(asset, klines, options = {}) {
   }
 
   // 3. Filtro Anti-FOMO
-  const low20 = Math.min(...klines.slice(-20).map(k => k.low));
-  const high20 = Math.max(...klines.slice(-20).map(k => k.high));
+  const low20 = Math.min(...closedKlines.slice(-20).map(k => k.low));
+  const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));
   const maxExpansion = (high20 - low20) / low20 * 100;
   
   if (maxExpansion > 15.0) {

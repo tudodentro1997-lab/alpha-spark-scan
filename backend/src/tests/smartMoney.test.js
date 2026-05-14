@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   calculateFinalScore,
+  detectStructure,
   detectLiquidity,
   detectDerivativesAndVolume,
   getAiSignal
@@ -22,6 +23,31 @@ const makeKlines = (length = 60, start = 100, step = 0.25) => (
   })
 );
 
+const makePathKlines = (points, steps = 7) => {
+  const closes = [];
+  for (let p = 0; p < points.length - 1; p++) {
+    const start = points[p];
+    const end = points[p + 1];
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      closes.push(start + ((end - start) * t));
+    }
+  }
+  closes.push(points[points.length - 1]);
+
+  return closes.map((close, i) => {
+    const open = i > 0 ? closes[i - 1] : close;
+    return {
+      open,
+      high: Math.max(open, close) + 0.35,
+      low: Math.min(open, close) - 0.35,
+      close,
+      volume: 1000 + i * 5,
+      time: i * 3600000
+    };
+  });
+};
+
 const liquidity = {
   internal: {
     highs: [120, 130, 145],
@@ -29,6 +55,48 @@ const liquidity = {
   },
   liquidityZones: []
 };
+
+test('detectStructure keeps bullish trend alive during protected pullback', () => {
+  const structure = detectStructure(
+    makePathKlines([100, 112, 105, 120, 111, 128, 118]),
+    '1h'
+  );
+
+  assert.strictEqual(structure.trend, 'bullish');
+  assert.strictEqual(structure.phase, 'pullback');
+  assert.strictEqual(structure.regime, 'trend');
+  assert.strictEqual(structure.bos, false);
+  assert.strictEqual(structure.choch, false);
+  assert.ok(structure.protectedLow > 0);
+  assert.ok(structure.events.includes('BULLISH_PULLBACK_PROTECTED_LOW_INTACT'));
+});
+
+test('detectStructure flags bearish reversal warning when protected low is lost', () => {
+  const structure = detectStructure(
+    makePathKlines([100, 112, 105, 120, 111, 128, 108]),
+    '1h'
+  );
+
+  assert.strictEqual(structure.trend, 'bearish');
+  assert.strictEqual(structure.phase, 'reversal_warning');
+  assert.strictEqual(structure.regime, 'transition');
+  assert.strictEqual(structure.choch, true);
+  assert.strictEqual(structure.chochDirection, 'bearish');
+  assert.ok(structure.events.includes('BEARISH_CHOCH_PROTECTED_LOW_LOST'));
+});
+
+test('detectStructure classifies overlapping swings as range instead of pullback', () => {
+  const structure = detectStructure(
+    makePathKlines([100, 105, 99, 104, 100, 105, 99, 104, 101]),
+    '1h'
+  );
+
+  assert.strictEqual(structure.trend, 'ranging');
+  assert.strictEqual(structure.phase, 'range');
+  assert.strictEqual(structure.regime, 'range');
+  assert.strictEqual(structure.isRange, true);
+  assert.ok(structure.events.includes('RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE'));
+});
 
 test('detectDerivativesAndVolume uses real OI change instead of treating snapshot as bullish', () => {
   const klines = makeKlines();
@@ -246,6 +314,39 @@ test('getAiSignal blocks execution when TP1 is only mathematical despite farther
   assert.strictEqual(result.executionBlocker, 'TP1_MATHEMATICAL_NOT_EXECUTABLE');
   assert.strictEqual(result.hasStructuralTP, false);
   assert.strictEqual(result.hasAnyStructuralTP, true);
+});
+
+test('getAiSignal allows qualified mathematical TP1 when farther structural targets and flow confirm', () => {
+  const klines = makeKlines();
+  const currentPrice = klines[klines.length - 1].close;
+  const stages = {
+    stage1: { trend: 'bullish', bos: true },
+    stage1_4h: { trend: 'bullish' },
+    stage3: {
+      orderBlocks: [{ type: 'bullish', bottom: currentPrice - 3, top: currentPrice - 0.7, midpoint: currentPrice - 1.2 }],
+      fairValueGaps: []
+    },
+    stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' },
+    institutionalFlow: { score: 7 },
+    adx: { value: 31 }
+  };
+
+  const result = getAiSignal(
+    klines,
+    liquidity,
+    liquidity,
+    liquidity,
+    { rawScore: 9.2, confidence: 'high' },
+    stages
+  );
+
+  assert.strictEqual(result.signal, 'LONG');
+  assert.strictEqual(result.executionBlocked, false);
+  assert.strictEqual(result.tpSource, 'Mathematical RR 3:1');
+  assert.strictEqual(result.hasStructuralTP1, false);
+  assert.strictEqual(result.hasStructuralTP, true);
+  assert.strictEqual(result.qualifiedMathematicalTP, true);
+  assert.ok(result.executionWarnings.includes('TP1_MATHEMATICAL_ALLOWED_WITH_STRUCTURAL_TP2_TP3'));
 });
 
 test('calcVWAP uses openTime candles from live exchange and resets by day', () => {

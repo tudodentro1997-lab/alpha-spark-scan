@@ -220,6 +220,16 @@ class BinanceExecutor {
 
       const side = signalType === 'LONG' ? 'buy' : 'sell';
 
+      const reentryBlock = await Trade.findOne({
+        symbol,
+        reentryBlockedUntil: { $gt: new Date() }
+      }).sort({ reentryBlockedUntil: -1 });
+
+      if (reentryBlock) {
+        logger.warn(`[EXECUTOR] Reentrada bloqueada pelo TradeMonitorEngine em ${symbol} ate ${new Date(reentryBlock.reentryBlockedUntil).toLocaleTimeString('pt-BR')}.`);
+        return { success: false, error: 'TRADE_MONITOR_REENTRY_BLOCKED', reason: 'Reentrada bloqueada apos reversao provavel.' };
+      }
+
       // ── TRAVAS DE SEGURANÇA ─────────────────────────────────
       const positions = await this.client.fetchPositions([symbol]);
       const hasPosition = positions.some(p => parseFloat(p.contracts || p.size) !== 0);
@@ -445,6 +455,8 @@ class BinanceExecutor {
           entryPrice: ticker.last,
           stopLoss: stopPriceSignal,
           takeProfit: signal.tradeStrategy?.takeProfit,
+          takeProfit2: signal.tradeStrategy?.takeProfit2,
+          takeProfit3: signal.tradeStrategy?.takeProfit3,
           score: signal.confidenceScore,
           reason: signal.reason || 'Sinal institucional SMC',
           riskLevel: signal.riskLevel,

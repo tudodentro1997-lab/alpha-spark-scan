@@ -93,10 +93,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [showVolume, setShowVolume] = useLocalStorage("chart_show_volume", true);
   const [showBB, setShowBB] = useLocalStorage("chart_show_bb", false);
   const [showVWAP, setShowVWAP] = useLocalStorage("chart_show_vwap", false);
-  const [showLiquidations, setShowLiquidations] = useLocalStorage("chart_show_liquidations", true);
+  const [showLiquidations, setShowLiquidations] = useLocalStorage("chart_show_liquidations", false);
   const [showLiquidity, setShowLiquidity] = useLocalStorage("chart_show_liquidity", true);
-  const [showOrderBlocks, setShowOrderBlocks] = useLocalStorage("chart_show_ob", true);
-  const [showFVG, setShowFVG] = useLocalStorage("chart_show_fvg", true);
+  const [showOrderBlocks, setShowOrderBlocks] = useLocalStorage("chart_show_ob", false);
+  const [showFVG, setShowFVG] = useLocalStorage("chart_show_fvg", false);
   const [showStructure, setShowStructure] = useLocalStorage("chart_show_structure", true);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
@@ -654,11 +654,18 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     liqSeriesRefs.current = [];
     
     // We'll use price lines for Liquidity Zones
+    const numericPrice = (value: any) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? n : null;
+    };
+
     if (showLiquidity) {
-      const zones = analysis.smartMoneyData.liquidityZones || [];
+      const zones = (analysis.smartMoneyData.liquidityZones || []).slice(0, 5);
       zones.forEach((z: any) => {
+        const price = numericPrice(z.price);
+        if (price == null) return;
         const pl = candleSeriesRef.current?.createPriceLine({
-          price: z.price,
+          price,
           color: z.type === 'high_liq' ? "rgba(239, 83, 80, 0.5)" : "rgba(33, 150, 243, 0.5)",
           lineWidth: z.strength === 'HIGH' ? 2 : 1,
           lineStyle: LineStyle.Dashed,
@@ -674,17 +681,49 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     obSeriesRefs.current.forEach(l => candleSeriesRef.current?.removePriceLine(l));
     obSeriesRefs.current = [];
     if (showOrderBlocks) {
-      const obs = analysis.smartMoneyData.orderBlocks || [];
+      const obs = (analysis.smartMoneyData.orderBlocks || []).slice(0, 3);
       obs.forEach((ob: any) => {
+        const price = numericPrice(ob.midpoint ?? ob.price);
+        if (price == null) return;
         const pl = candleSeriesRef.current?.createPriceLine({
-          price: ob.midpoint,
+          price,
           color: ob.type === 'bullish' ? "rgba(38, 166, 154, 0.8)" : "rgba(239, 83, 80, 0.8)",
-          lineWidth: 3,
+          lineWidth: 2,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
           title: `OB ${ob.type === 'bullish' ? 'Bull' : 'Bear'}`
         });
         if (pl) obSeriesRefs.current.push(pl);
+      });
+    }
+
+    fvgSeriesRefs.current.forEach(l => candleSeriesRef.current?.removePriceLine(l));
+    fvgSeriesRefs.current = [];
+    if (showFVG) {
+      const parseGap = (fvg: any) => {
+        const top = numericPrice(fvg.top);
+        const bottom = numericPrice(fvg.bottom);
+        if (top != null && bottom != null) return { top: Math.max(top, bottom), bottom: Math.min(top, bottom) };
+        const nums = String(fvg.gap || '').match(/-?\d+(?:\.\d+)?/g)?.map(Number).filter(Number.isFinite) || [];
+        if (nums.length >= 2) return { top: Math.max(nums[0], nums[1]), bottom: Math.min(nums[0], nums[1]) };
+        return null;
+      };
+
+      const fvgs = (analysis.smartMoneyData.fvgs || []).slice(0, 2);
+      fvgs.forEach((fvg: any) => {
+        const gap = parseGap(fvg);
+        if (!gap) return;
+        [gap.top, gap.bottom].forEach((price) => {
+          const pl = candleSeriesRef.current?.createPriceLine({
+            price,
+            color: fvg.type === 'bullish' ? "rgba(34, 197, 94, 0.45)" : "rgba(239, 68, 68, 0.45)",
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: false,
+            title: `FVG ${fvg.type || ''}`
+          });
+          if (pl) fvgSeriesRefs.current.push(pl);
+        });
       });
     }
 

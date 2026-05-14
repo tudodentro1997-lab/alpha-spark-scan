@@ -12,6 +12,81 @@ const CHART_H = HEIGHT - PADDING.top - PADDING.bottom;
 
 const LOOKBACK_BY_TF = { '1m': 3, '5m': 4, '15m': 5, '1h': 5, '4h': 7, '1d': 10 };
 
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function escapeSvg(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function annotationPrices(annotations, offset, lastLocalIndex) {
+  const prices = [];
+  for (const ann of annotations || []) {
+    const localX = (idx) => idx - offset;
+    if (ann.type === 'line') {
+      const x1 = localX(ann.x1);
+      const x2 = localX(ann.x2);
+      if (x1 <= lastLocalIndex && x2 >= 0) {
+        if (isFiniteNumber(ann.y1)) prices.push(ann.y1);
+        if (isFiniteNumber(ann.y2)) prices.push(ann.y2);
+      }
+    }
+    if (ann.type === 'hline' && isFiniteNumber(ann.price)) prices.push(ann.price);
+    if ((ann.type === 'circle' || ann.type === 'label') && isFiniteNumber(ann.y)) {
+      const x = localX(ann.x);
+      if (x >= 0 && x <= lastLocalIndex) prices.push(ann.y);
+    }
+    if (ann.type === 'arrow') {
+      const x = localX(ann.x);
+      if (x >= 0 && x <= lastLocalIndex) {
+        if (isFiniteNumber(ann.y1)) prices.push(ann.y1);
+        if (isFiniteNumber(ann.y2)) prices.push(ann.y2);
+      }
+    }
+    if (ann.type === 'zone') {
+      if (isFiniteNumber(ann.top)) prices.push(ann.top);
+      if (isFiniteNumber(ann.bottom)) prices.push(ann.bottom);
+    }
+  }
+  return prices;
+}
+
+function clipLineToViewport(ann, offset, lastLocalIndex) {
+  let x1 = ann.x1 - offset;
+  let x2 = ann.x2 - offset;
+  let y1 = ann.y1;
+  let y2 = ann.y2;
+
+  if (![x1, x2, y1, y2].every(isFiniteNumber)) return null;
+  if ((x1 < 0 && x2 < 0) || (x1 > lastLocalIndex && x2 > lastLocalIndex) || x1 === x2) return null;
+
+  const interpolate = (targetX) => y1 + ((y2 - y1) * (targetX - x1)) / (x2 - x1);
+
+  if (x1 < 0) {
+    y1 = interpolate(0);
+    x1 = 0;
+  }
+  if (x2 < 0) {
+    y2 = interpolate(0);
+    x2 = 0;
+  }
+  if (x1 > lastLocalIndex) {
+    y1 = interpolate(lastLocalIndex);
+    x1 = lastLocalIndex;
+  }
+  if (x2 > lastLocalIndex) {
+    y2 = interpolate(lastLocalIndex);
+    x2 = lastLocalIndex;
+  }
+
+  return { x1, y1, x2, y2 };
+}
+
 /**
  * Renderiza um SVG com candlesticks + anotações do padrão
  * @param {Array} klines - Array de candles { open, high, low, close, time }
@@ -26,12 +101,18 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
   // Usar últimas 60 candles para contexto
   const candles = klines.slice(-60);
   const n = candles.length;
+  const offset = klines.length - n;
+  const annotations = getPatternAnnotations(klines, pattern, timeframe);
 
   // Calcular range de preço
-  const allHighs = candles.map(c => c.high);
-  const allLows = candles.map(c => c.low);
-  const priceMax = Math.max(...allHighs) * 1.002;
-  const priceMin = Math.min(...allLows) * 0.998;
+  const annotationLevels = annotationPrices(annotations, offset, n - 1);
+  const allHighs = [...candles.map(c => c.high), ...annotationLevels];
+  const allLows = [...candles.map(c => c.low), ...annotationLevels];
+  const rawMax = Math.max(...allHighs);
+  const rawMin = Math.min(...allLows);
+  const pad = Math.max((rawMax - rawMin) * 0.05, Math.abs(rawMax) * 0.001, 1e-9);
+  const priceMax = rawMax + pad;
+  const priceMin = rawMin - pad;
   const priceRange = priceMax - priceMin || 1;
 
   // Helpers de coordenadas
@@ -71,36 +152,38 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
   }
 
   // Desenhar anotações do padrão (usa klines completos para achar os pontos certos)
-  const annotations = getPatternAnnotations(klines, pattern, timeframe);
-  
   // Offset para mapear índices de klines (ex: 150) para candles (ex: 60)
-  const offset = klines.length - n;
   const mapX = (idx) => idx - offset;
 
   for (const ann of annotations) {
     if (ann.type === 'line') {
-      const x1 = mapX(ann.x1);
-      const x2 = mapX(ann.x2);
-      svg += `<line x1="${x(x1)}" y1="${y(ann.y1)}" x2="${x(x2)}" y2="${y(ann.y2)}" stroke="${ann.color || '#fbbf24'}" stroke-width="${ann.width || 1.5}" stroke-dasharray="${ann.dash || ''}" opacity="0.85"/>`;
+      const clipped = clipLineToViewport(ann, offset, n - 1);
+      if (!clipped) continue;
+      svg += `<line x1="${x(clipped.x1)}" y1="${y(clipped.y1)}" x2="${x(clipped.x2)}" y2="${y(clipped.y2)}" stroke="${ann.color || '#fbbf24'}" stroke-width="${ann.width || 1.5}" stroke-dasharray="${ann.dash || ''}" opacity="0.85"/>`;
+      if (ann.label) {
+        svg += `<text x="${x(clipped.x2)}" y="${y(clipped.y2) - 5}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="end">${escapeSvg(ann.label)}</text>`;
+      }
     }
     if (ann.type === 'hline') {
       svg += `<line x1="${PADDING.left}" y1="${y(ann.price)}" x2="${WIDTH - PADDING.right}" y2="${y(ann.price)}" stroke="${ann.color || '#fbbf24'}" stroke-width="1" stroke-dasharray="6,3" opacity="0.7"/>`;
-      svg += `<text x="${PADDING.left + 4}" y="${y(ann.price) - 4}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold">${ann.label || ''}</text>`;
+      svg += `<text x="${PADDING.left + 4}" y="${y(ann.price) - 4}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold">${escapeSvg(ann.label || '')}</text>`;
     }
     if (ann.type === 'circle') {
       const cx = mapX(ann.x);
-      if (cx >= 0) {
+      if (cx >= 0 && cx <= n - 1) {
         svg += `<circle cx="${x(cx)}" cy="${y(ann.y)}" r="${ann.r || 4}" fill="none" stroke="${ann.color || '#60a5fa'}" stroke-width="1.5" opacity="0.9"/>`;
       }
     }
     if (ann.type === 'label') {
       const lx = mapX(ann.x);
-      if (lx >= 0) {
-        svg += `<text x="${x(lx)}" y="${y(ann.y) - 8}" fill="${ann.color || '#94a3b8'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="middle">${ann.text}</text>`;
+      if (lx >= 0 && lx <= n - 1) {
+        svg += `<text x="${x(lx)}" y="${y(ann.y) - 8}" fill="${ann.color || '#94a3b8'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="middle">${escapeSvg(ann.text)}</text>`;
       }
     }
     if (ann.type === 'arrow') {
-      const ax = x(mapX(ann.x));
+      const localX = mapX(ann.x);
+      if (localX < 0 || localX > n - 1) continue;
+      const ax = x(localX);
       const ay1 = y(ann.y1);
       const ay2 = y(ann.y2);
       const arrowColor = ann.color || (ann.y2 > ann.y1 ? '#22c55e' : '#ef4444');
@@ -110,17 +193,22 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
       svg += `<polygon points="${ax},${ay2} ${ax-4},${ay2 - dir*8} ${ax+4},${ay2 - dir*8}" fill="${arrowColor}" opacity="0.8"/>`;
     }
     if (ann.type === 'zone') {
-      svg += `<rect x="${PADDING.left}" y="${y(ann.top)}" width="${CHART_W}" height="${y(ann.bottom) - y(ann.top)}" fill="${ann.color || '#3b82f6'}" opacity="0.08" rx="2"/>`;
+      const zx1 = isFiniteNumber(ann.x1) ? Math.max(0, mapX(ann.x1)) : 0;
+      const zx2 = isFiniteNumber(ann.x2) ? Math.min(n - 1, mapX(ann.x2)) : n - 1;
+      if (zx2 < 0 || zx1 > n - 1) continue;
+      const top = Math.max(ann.top, ann.bottom);
+      const bottom = Math.min(ann.top, ann.bottom);
+      svg += `<rect x="${x(zx1)}" y="${y(top)}" width="${Math.max(2, x(zx2) - x(zx1))}" height="${Math.max(1, y(bottom) - y(top))}" fill="${ann.color || '#3b82f6'}" opacity="0.08" rx="2"/>`;
     }
   }
 
   // Header: Symbol + Timeframe + Pattern name
   const statusColor = pattern.confirmed ? '#22c55e' : '#fbbf24';
-  const statusText = pattern.confirmed ? '✓ CONFIRMADO' : '⏳ EM FORMAÇÃO';
+  const statusText = pattern.confirmed ? 'CONFIRMADO' : 'EM FORMACAO';
   const dirColor = pattern.direction === 'LONG' ? '#22c55e' : pattern.direction === 'SHORT' ? '#ef4444' : '#94a3b8';
 
-  svg += `<text x="${PADDING.left + 4}" y="14" fill="#94a3b8" font-size="10" font-family="sans-serif" font-weight="bold">${symbol} · ${timeframe}</text>`;
-  svg += `<text x="${WIDTH / 2}" y="14" fill="${dirColor}" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">${pattern.name}</text>`;
+  svg += `<text x="${PADDING.left + 4}" y="14" fill="#94a3b8" font-size="10" font-family="sans-serif" font-weight="bold">${escapeSvg(symbol)} - ${escapeSvg(timeframe)}</text>`;
+  svg += `<text x="${WIDTH / 2}" y="14" fill="${dirColor}" font-size="10" font-family="sans-serif" font-weight="bold" text-anchor="middle">${escapeSvg(pattern.name)}</text>`;
   svg += `<text x="${WIDTH - PADDING.right}" y="14" fill="${statusColor}" font-size="9" font-family="sans-serif" font-weight="bold" text-anchor="end">${statusText}</text>`;
 
   svg += '</svg>';
@@ -131,6 +219,10 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
  * Gera anotações visuais baseadas no tipo de padrão
  */
 function getPatternAnnotations(candles, pattern, timeframe) {
+  if (Array.isArray(pattern?.details?.annotations) && pattern.details.annotations.length) {
+    return pattern.details.annotations.filter(Boolean);
+  }
+
   const n = candles.length;
   const annotations = [];
   

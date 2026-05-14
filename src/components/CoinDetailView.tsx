@@ -1832,7 +1832,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                       "text-[9px] px-2 py-0.5 rounded-full font-black uppercase",
                       p.confirmed ? "bg-success/20 text-success border border-success/30" : "bg-warning/20 text-warning border border-warning/30"
                     )}>
-                      {p.confirmed ? "✓ Confirmado" : "⏳ Formando"}
+                      {p.confirmed ? "Confirmado" : "Formando"}
                     </span>
                   )}
                   <span className="text-xs text-muted-foreground font-bold">{p.confidence ? `${(p.confidence * 10).toFixed(0)}%` : ''}</span>

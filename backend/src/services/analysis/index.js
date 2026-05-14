@@ -509,6 +509,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         direction:  p.direction,
         confidence: p.confidence,
         confirmed:  p.confirmed,
+        description: p.description || '',
         details:    p.details || {},
         imageUrl:   patternImageMap[p.name] || null,
         chartSvg:   svgToDataUri(svgChart),
@@ -543,9 +544,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     },
 
     indicators: [
-      { name: `RSI (${execTF})`,    value: (rsiMain || 50).toFixed(2), signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal' },
-      { name: 'ADX Trend',          value: (adxData?.value || 20).toFixed(2), signal: 'Neutral', interpretation: adxData?.interpretation || 'Lateral' },
-      { name: 'MACD Histograma',    value: (macdData?.histogram || 0).toFixed(4), signal: (macdData?.histogram || 0) > 0 ? 'Long' : 'Short', interpretation: (macdData?.histogram || 0) > 0 ? 'Momentum positivo' : 'Momentum negativo' },
+      { name: `RSI (${execTF})`,    value: Number.isFinite(rsiMain) ? rsiMain.toFixed(2) : 'N/D', signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: Number.isFinite(rsiMain) ? (rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal') : 'Dados insuficientes' },
+      { name: 'ADX Trend',          value: Number.isFinite(adxData?.value) ? adxData.value.toFixed(2) : 'N/D', signal: 'Neutral', interpretation: adxData?.interpretation || 'Dados insuficientes' },
+      { name: 'MACD Histograma',    value: Number.isFinite(macdData?.histogram) ? macdData.histogram.toFixed(4) : 'N/D', signal: macdData?.histogram > 0 ? 'Long' : macdData?.histogram < 0 ? 'Short' : 'Neutral', interpretation: Number.isFinite(macdData?.histogram) ? (macdData.histogram > 0 ? 'Momentum positivo' : 'Momentum negativo') : 'Dados insuficientes' },
       { name: 'Vol. Strength',      value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
       { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('EXPANDING') ? 'Long' : 'Neutral' },
       { name: 'Momentum Loss',      value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
@@ -554,7 +555,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     patterns: (stage5.patterns || []).map(p => ({
       name: p.name, type: p.type, direction: p.direction,
       confidence: p.confidence, confirmed: p.confirmed,
-      description: p.confirmed ? `${p.name} confirmado via rompimento.` : `${p.name} detectado. Aguardando confirmação.`,
+      description: p.description || (p.confirmed ? `${p.name} confirmado via fechamento.` : `${p.name} detectado. Aguardando confirmacao.`),
     })),
 
     smartMoneyData: {
@@ -576,6 +577,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       structureEvents: stage1_exec.events || [],
       orderBlocks: stage3.orderBlocks.map(ob => ({
         type: ob.type,
+        top: ob.top,
+        bottom: ob.bottom,
+        midpoint: ob.midpoint,
         price: ob.midpoint.toFixed(2),
         range: `${ob.bottom.toFixed(2)} — ${ob.top.toFixed(2)}`,
         strength: ob.volume_score > 1.5 ? 'Forte' : 'Moderada',

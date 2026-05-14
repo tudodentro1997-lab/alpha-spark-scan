@@ -34,10 +34,14 @@ function assertKlines(klines, min = 2) {
 export function calcEMA(data, period) {
   if (!assertCloses(data, period)) return null;
 
-  const k   = 2 / (period + 1);
-  const ema = [data[0]];
-  for (let i = 1; i < data.length; i++) {
-    ema[i] = data[i] * k + ema[i - 1] * (1 - k);
+  const k = 2 / (period + 1);
+  const ema = Array(data.length).fill(null);
+  let current = data.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  ema[period - 1] = current;
+
+  for (let i = period; i < data.length; i++) {
+    current = data[i] * k + current * (1 - k);
+    ema[i] = current;
   }
   return ema;
 }
@@ -93,16 +97,37 @@ export function calcMACD(closes, returnArrays = false) {
   if (!ema12 || !ema26) return null;
 
   // Alinhar arrays (ema12 e ema26 já têm o mesmo tamanho que closes)
-  const macdLine = ema12.map((v, i) => v - ema26[i]);
-  const signalLine = calcEMA(macdLine, 9);
-  
-  const histogram = macdLine.map((v, i) => v - (signalLine[i] || 0));
+  const macdLine = closes.map((_, i) =>
+    isValidNumber(ema12[i]) && isValidNumber(ema26[i]) ? ema12[i] - ema26[i] : null
+  );
+
+  const macdValues = [];
+  const macdIndexes = [];
+  macdLine.forEach((value, index) => {
+    if (isValidNumber(value)) {
+      macdValues.push(value);
+      macdIndexes.push(index);
+    }
+  });
+
+  const compactSignal = calcEMA(macdValues, 9);
+  const signalLine = Array(closes.length).fill(null);
+  if (compactSignal) {
+    compactSignal.forEach((value, i) => {
+      signalLine[macdIndexes[i]] = value;
+    });
+  }
+
+  const histogram = macdLine.map((value, i) =>
+    isValidNumber(value) && isValidNumber(signalLine[i]) ? value - signalLine[i] : null
+  );
 
   if (returnArrays) {
     return { macd: macdLine, signal: signalLine, histogram };
   }
 
-  const last = macdLine.length - 1;
+  const last = histogram.map((value, i) => (isValidNumber(value) ? i : -1)).filter(i => i >= 0).at(-1);
+  if (last == null) return null;
   return {
     macd: macdLine[last],
     signal: signalLine[last],
@@ -148,11 +173,13 @@ export function calcADX(klines, period = 14) {
   // 3. ADX = Wilder's Smoothing (RMA) do DX
   if (dxValues.length < period) return null;
   let adx = dxValues.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  const adxValues = [adx];
   for (let i = period; i < dxValues.length; i++) {
     adx = ((adx * (period - 1)) + dxValues[i]) / period;
+    adxValues.push(adx);
   }
 
-  const prevAdx = dxValues.length >= 2 ? dxValues[dxValues.length - 2] : adx;
+  const prevAdx = adxValues.length >= 2 ? adxValues[adxValues.length - 2] : adx;
   const interpretation = adx > 40 ? "Tendência forte" : adx > 20 ? "Tendência" : "Lateral";
   return { value: adx, prevValue: prevAdx, interpretation };
 }

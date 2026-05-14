@@ -304,6 +304,7 @@ export interface CryptoAsset {
     direction: string;
     confidence: number;
     confirmed: boolean;
+    description?: string;
     details: any;
     imageUrl: string | null;
     chartSvg: string | null;

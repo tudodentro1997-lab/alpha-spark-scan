@@ -116,42 +116,51 @@ function calcMACDSeries(
   slow = 26,
   signal = 9
 ): { macdLine: IndicatorPoint[]; signalLine: IndicatorPoint[]; histogram: IndicatorPoint[] } {
-  const kFast = 2 / (fast + 1);
-  const kSlow = 2 / (slow + 1);
-  const kSignal = 2 / (signal + 1);
-
   if (closes.length < slow + signal) {
     return { macdLine: [], signalLine: [], histogram: [] };
   }
 
-  let emaFast = closes.slice(0, fast).reduce((a, b) => a + b, 0) / fast;
-  let emaSlow = closes.slice(0, slow).reduce((a, b) => a + b, 0) / slow;
+  const emaAligned = (values: number[], period: number): Array<number | null> => {
+    if (values.length < period) return Array(values.length).fill(null);
+    const k = 2 / (period + 1);
+    const out: Array<number | null> = Array(values.length).fill(null);
+    let ema = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+    out[period - 1] = ema;
+    for (let i = period; i < values.length; i++) {
+      ema = values[i] * k + ema * (1 - k);
+      out[i] = ema;
+    }
+    return out;
+  };
 
-  for (let i = fast; i < slow; i++) {
-    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
-  }
+  const emaFast = emaAligned(closes, fast);
+  const emaSlow = emaAligned(closes, slow);
+  const macdValues: Array<number | null> = closes.map((_, i) =>
+    emaFast[i] != null && emaSlow[i] != null ? emaFast[i]! - emaSlow[i]! : null
+  );
 
-  const macdValues: number[] = [];
-  const macdTimes: number[] = [];
+  const compactMacd = macdValues.filter((v): v is number => v != null);
+  const compactSignal = emaAligned(compactMacd, signal);
+  const signalValues: Array<number | null> = Array(closes.length).fill(null);
+  let compactIndex = 0;
+  macdValues.forEach((value, i) => {
+    if (value != null) {
+      signalValues[i] = compactSignal[compactIndex] ?? null;
+      compactIndex += 1;
+    }
+  });
 
-  for (let i = slow; i < closes.length; i++) {
-    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
-    emaSlow = closes[i] * kSlow + emaSlow * (1 - kSlow);
-    macdValues.push(emaFast - emaSlow);
-    macdTimes.push(times[i]);
-  }
-
-  // Signal line EMA of MACD
-  let sigEma = macdValues.slice(0, signal).reduce((a, b) => a + b, 0) / signal;
   const macdLine: IndicatorPoint[] = [];
   const signalLine: IndicatorPoint[] = [];
   const histogram: IndicatorPoint[] = [];
 
-  for (let i = signal; i < macdValues.length; i++) {
-    sigEma = macdValues[i] * kSignal + sigEma * (1 - kSignal);
-    macdLine.push({ time: macdTimes[i], value: macdValues[i] });
-    signalLine.push({ time: macdTimes[i], value: sigEma });
-    histogram.push({ time: macdTimes[i], value: macdValues[i] - sigEma });
+  for (let i = 0; i < closes.length; i++) {
+    const macd = macdValues[i];
+    const sig = signalValues[i];
+    if (macd == null || sig == null) continue;
+    macdLine.push({ time: times[i], value: macd });
+    signalLine.push({ time: times[i], value: sig });
+    histogram.push({ time: times[i], value: macd - sig });
   }
 
   return { macdLine, signalLine, histogram };
@@ -248,12 +257,6 @@ export function useTradingChart(
     const closes = candles.map((c) => c.close);
     const times = candles.map((c) => c.time);
 
-    const volume: VolumeBar[] = candles.map((c) => ({
-      time: c.time,
-      value: 0, // will be set separately
-      color: c.close >= c.open ? "rgba(38,166,154,0.8)" : "rgba(239,83,80,0.8)",
-    }));
-
     const ema14 = calcEMASeries(closes, times, 14);
     const ema24 = calcEMASeries(closes, times, 24);
     const ema100 = calcEMASeries(closes, times, 100);
@@ -272,7 +275,7 @@ export function useTradingChart(
         : null;
 
     return { 
-      volume, ema14, ema24, ema100, ema200, rsiSeries, 
+      ema14, ema24, ema100, ema200, rsiSeries, 
       macdLine, macdSignal: signalLine, macdHistogram: histogram,
       bbUpper, bbLower, bbMiddle, vwap,
       lastPrice, lastChange 
@@ -512,4 +515,3 @@ export function useTradingChart(
 
   return data;
 }
-

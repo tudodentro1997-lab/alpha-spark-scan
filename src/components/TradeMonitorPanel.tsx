@@ -1,0 +1,682 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  ShieldCheck, AlertTriangle, Play, RefreshCw, 
+  TrendingUp, TrendingDown, Clock, Database, 
+  Activity, Cpu, CheckCircle2, XCircle, ArrowUpRight, ArrowDownRight, Zap
+} from 'lucide-react';
+import { 
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, 
+  Tooltip, ResponsiveContainer 
+} from 'recharts';
+import { RiskGuardPanel } from './RiskGuardPanel';
+import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+
+interface IndicatorSnapshot {
+  rsi?: number;
+  macdHistogram?: number;
+  adx?: number;
+  atr?: number;
+  atrPct?: number;
+  vwap?: number;
+  ema21?: number;
+  ema50?: number;
+  oiChangePct?: number;
+  fundingRate?: number;
+  flowDeltaRatio?: number | null;
+  proxyVolumeMomentum?: number;
+}
+
+interface ActionLogEntry {
+  type: string;
+  reason: string;
+  scoreBefore?: number | null;
+  scoreAfter?: number;
+  at: string;
+}
+
+interface SignalItem {
+  key: string;
+  label: string;
+  weight: number;
+  structural: boolean;
+  timeframe: string | null;
+}
+
+interface MonitorData {
+  healthScore?: number;
+  previousHealthScore?: number | null;
+  state?: string;
+  reversalProbability?: number;
+  continuationProbability?: number;
+  trendStrength?: number;
+  protectionReason?: string;
+  summary?: string;
+  categoryScores?: Record<string, number>;
+  reversalSignals?: SignalItem[];
+  continuationSignals?: SignalItem[];
+  recommendedActions?: string[];
+  lastExecutedActions?: string[];
+  indicatorSnapshot?: IndicatorSnapshot;
+  actionLog?: ActionLogEntry[];
+  dynamicStopLoss?: number;
+  dynamicTargetsExpanded?: boolean;
+  adaptivePartialApplied?: boolean;
+}
+
+interface OpenTrade {
+  id: string;
+  symbol: string;
+  type: 'LONG' | 'SHORT';
+  side: string;
+  mode: 'REAL' | 'TEST';
+  amount: number;
+  entryPrice: number;
+  stopLoss?: number;
+  takeProfit?: number;
+  takeProfit2?: number;
+  takeProfit3?: number;
+  timestamp: string;
+  monitorActionCount: number;
+  monitorLastActionAt?: string;
+  monitor?: MonitorData;
+}
+
+export const TradeMonitorPanel: React.FC = () => {
+  const [trades, setTrades] = useState<OpenTrade[]>([]);
+  const [isRunningCycle, setIsRunningCycle] = useState(false);
+  const [lastRunAt, setLastRunAt] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // General Bot Activity State (Moved from Janela do Bot)
+  const [tradingMode, setTradingMode] = useState<'TEST' | 'REAL'>('TEST');
+  const [simBalance, setSimBalance] = useState(100.00);
+  const [simProfit, setSimProfit] = useState(0.00);
+  const [botLogs, setBotLogs] = useState<any[]>([]);
+  const [equityData, setEquityData] = useState<any[]>([]);
+  const [scanInterval, setScanInterval] = useState(15);
+  const [nextRunTime, setNextRunTime] = useState<number | null>(null);
+  const [remainingTime, setRemainingTime] = useState<string>("00:00");
+  const [botStatus, setBotStatus] = useState<'IDLE' | 'SCANNING'>('IDLE');
+
+  const fetchMonitorData = async () => {
+    try {
+      setIsRefreshing(true);
+      const res = await fetch('/api/bot/trade-monitor');
+      const data = await res.json();
+      if (data.success) {
+        setTrades(data.trades || []);
+        if (data.lastRunAt) {
+          setLastRunAt(new Date(data.lastRunAt).toLocaleTimeString());
+        }
+      }
+    } catch (err) {
+      console.error('Erro ao buscar dados do TradeMonitorEngine:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const fetchGeneralActivity = async () => {
+    try {
+      const savedMode = localStorage.getItem('alpha_bot_mode') as 'TEST' | 'REAL' || 'TEST';
+      const logsRes = await fetch('/api/bot/logs');
+      const logsData = await logsRes.json();
+      
+      if (logsData.success !== false) {
+        const currentMode = logsData.mode || savedMode;
+        setTradingMode(currentMode);
+        if (logsData.logs) setBotLogs(logsData.logs);
+        if (logsData.balance !== undefined) setSimBalance(logsData.balance);
+        if (logsData.profit !== undefined) setSimProfit(logsData.profit);
+
+        const equityRes = await fetch(`/api/bot/equity?mode=${currentMode}`);
+        const equityDataJson = await equityRes.json();
+        if (equityDataJson.success) setEquityData(equityDataJson.data);
+      }
+
+      const schedRes = await fetch('/api/bot/scheduler');
+      const schedData = await schedRes.json();
+      if (schedData.success) {
+        setScanInterval(schedData.interval);
+        setNextRunTime(schedData.nextRunTime);
+        setBotStatus(schedData.status || 'IDLE');
+      }
+    } catch (err) {
+      console.error("Erro ao buscar atividades gerais da Bebel:", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchMonitorData();
+    fetchGeneralActivity();
+
+    const interval = setInterval(() => {
+      fetchMonitorData();
+      fetchGeneralActivity();
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // Timer para o cronômetro regressivo da próxima varredura geral
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (botStatus === 'SCANNING') {
+        setRemainingTime("ESCANEANDO...");
+        return;
+      }
+      if (nextRunTime) {
+        const diff = nextRunTime - Date.now();
+        if (diff <= 0) {
+          setRemainingTime("AGUARDANDO...");
+        } else {
+          const mins = Math.floor(diff / 60000);
+          const secs = Math.floor((diff % 60000) / 1000);
+          setRemainingTime(`${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`);
+        }
+      } else {
+        setRemainingTime("00:00");
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [nextRunTime, botStatus]);
+
+  const handleRunManualCycle = async () => {
+    if (isRunningCycle) return;
+    setIsRunningCycle(true);
+    try {
+      const res = await fetch('/api/bot/trade-monitor/run', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(`Ciclo executado: ${data.count || 0} trades analisados.`);
+        fetchMonitorData();
+      } else if (data.skipped) {
+        toast.info('Ciclo já está em andamento em segundo plano.');
+      } else {
+        toast.error(data.error || 'Falha ao executar ciclo de monitoramento.');
+      }
+    } catch (err) {
+      toast.error('Erro de conexão ao solicitar ciclo.');
+    } finally {
+      setIsRunningCycle(false);
+    }
+  };
+
+  const getStateColor = (state?: string) => {
+    switch (state) {
+      case 'Forte': return 'text-primary border-primary/30 bg-primary/10';
+      case 'Saudavel': return 'text-emerald-400 border-emerald-400/30 bg-emerald-400/10';
+      case 'Enfraquecendo': return 'text-amber-400 border-amber-400/30 bg-amber-400/10';
+      case 'Alto risco': return 'text-orange-500 border-orange-500/30 bg-orange-500/10';
+      case 'Reversao provavel': return 'text-destructive border-destructive/30 bg-destructive/10';
+      default: return 'text-white/60 border-white/10 bg-white/5';
+    }
+  };
+
+  const getHealthScoreColor = (score: number) => {
+    if (score >= 80) return 'bg-primary shadow-[0_0_12px_rgba(0,255,156,0.5)]';
+    if (score >= 60) return 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.5)]';
+    if (score >= 40) return 'bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.5)]';
+    if (score >= 20) return 'bg-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.5)]';
+    return 'bg-destructive shadow-[0_0_12px_rgba(239,68,68,0.5)]';
+  };
+
+  const translateAction = (act: string) => {
+    switch (act) {
+      case 'manter_gestao_atual': return 'Manter Posição';
+      case 'expandir_tp2_tp3': return 'Alvos Expandidos (TP2/TP3)';
+      case 'trailing_mais_flexivel': return 'Trailing Flexível';
+      case 'aproximar_stop': return 'Aproximar Stop Loss';
+      case 'trailing_mais_agressivo': return 'Trailing Agressivo';
+      case 'reduzir_posicao': return 'Reduzir Posição (Parcial)';
+      case 'fechar_trade': return 'Fechar Emergencialmente';
+      case 'bloquear_reentrada_imediata': return 'Bloquear Reentrada';
+      case 'MOVE_STOP': return 'Stop Loss Movido';
+      case 'REDUCE_POSITION': return 'Posição Reduzida';
+      case 'CLOSE_TRADE': return 'Trade Encerrado';
+      case 'EXPAND_TARGETS': return 'Alvos Expandidos';
+      default: return act;
+    }
+  };
+
+  return (
+    <div className="space-y-8 pb-12">
+      {/* HEADER DE CONTROLE */}
+      <div className="glass-premium p-6 rounded-[2rem] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-primary/20 bg-primary/5">
+        <div>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center text-primary">
+              <ShieldCheck size={22} className="animate-pulse" />
+            </div>
+            <div>
+              <h2 className="text-lg md:text-xl font-black uppercase italic tracking-tight">
+                Controle do Trade — <span className="text-primary">Bebel</span>
+              </h2>
+              <p className="text-[10px] text-white/50 font-bold uppercase tracking-widest">
+                Gestão Pós-Entrada & Defesa Institucional em Tempo Real
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+          {lastRunAt && (
+            <span className="text-[10px] text-white/40 font-mono hidden sm:inline">
+              Último ciclo: {lastRunAt}
+            </span>
+          )}
+          <Button 
+            onClick={fetchMonitorData} 
+            variant="outline" 
+            size="icon" 
+            disabled={isRefreshing}
+            className="h-11 w-11 rounded-xl border-white/10 bg-white/5 hover:bg-white/10 text-white"
+          >
+            <RefreshCw size={16} className={cn(isRefreshing ? "animate-spin text-primary" : "")} />
+          </Button>
+          <Button 
+            onClick={handleRunManualCycle}
+            disabled={isRunningCycle}
+            className="h-11 px-5 rounded-xl bg-primary hover:bg-primary/90 text-black font-black uppercase tracking-widest text-xs shadow-lg shadow-primary/20 transition-all flex items-center gap-2"
+          >
+            <Play size={14} fill="currentColor" />
+            {isRunningCycle ? 'Analisando...' : 'Forçar Varredura do Trade'}
+          </Button>
+        </div>
+      </div>
+
+      {/* SECÇÃO 1: TRADES ATIVOS EM MONITORAMENTO */}
+      <div className="space-y-4">
+        <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2 px-2">
+          <Activity size={14} className="text-primary" />
+          Posições Abertas em Monitoramento ({trades.length})
+        </h3>
+
+        {trades.length === 0 ? (
+          <div className="glass-premium p-12 text-center rounded-[2.5rem] border-white/5 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-white/20">
+              <ShieldCheck size={32} className="animate-pulse" />
+            </div>
+            <div className="space-y-1 max-w-md mx-auto">
+              <h4 className="text-sm font-black uppercase tracking-widest text-white/80">
+                Nenhum Trade Aberto no Momento
+              </h4>
+              <p className="text-xs text-white/40 leading-relaxed">
+                A Bebel está aguardando ativamente que o Alpha Radar ou a varredura global publiquem um sinal de alta confluência para entrar e iniciar a proteção avançada.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6">
+            {trades.map((trade) => {
+              const monitor = trade.monitor || {};
+              const score = monitor.healthScore ?? 50;
+              const state = monitor.state || 'Desconhecido';
+              const durationMs = Date.now() - new Date(trade.timestamp).getTime();
+              const durationMins = Math.floor(durationMs / 60000);
+              const durationHours = Math.floor(durationMins / 60);
+              const rMultiple = monitor.rMultiple ?? 0;
+
+              return (
+                <div 
+                  key={trade.id} 
+                  className="glass-premium p-6 md:p-8 rounded-[2.5rem] border border-white/10 space-y-6 relative overflow-hidden transition-all hover:border-white/20"
+                >
+                  {/* Faixa de Risco Atmosférica */}
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+
+                  {/* Topo do Card: Moeda, Direção, Alavancagem e Status */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/5 pb-4">
+                    <div className="flex items-center gap-3">
+                      <div className={cn(
+                        "px-3 py-1.5 rounded-xl font-black text-xs uppercase tracking-widest border flex items-center gap-1.5",
+                        trade.type === 'LONG' 
+                          ? "bg-primary/10 text-primary border-primary/30" 
+                          : "bg-destructive/10 text-destructive border-destructive/30"
+                      )}>
+                        {trade.type === 'LONG' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+                        {trade.type}
+                      </div>
+                      <div>
+                        <h4 className="text-lg md:text-xl font-black tracking-tight flex items-center gap-2">
+                          {trade.symbol}
+                          <span className="text-xs font-bold text-white/40 font-mono">({trade.mode})</span>
+                        </h4>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-mono text-white/40">
+                        Tempo: {durationHours > 0 ? `${durationHours}h ` : ''}{durationMins % 60}m
+                      </span>
+                      <div className={cn("px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wider border", getStateColor(state))}>
+                        {state}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Grid Principal de Saúde e Probabilidades */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
+                    {/* Coluna 1: Trade Health Score */}
+                    <div className="space-y-3 bg-black/40 p-4 rounded-2xl border border-white/5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-white/40">
+                          Trade Health Score
+                        </span>
+                        <span className="text-lg font-black font-mono">
+                          {score}<span className="text-xs text-white/40">/100</span>
+                        </span>
+                      </div>
+                      {/* Barra de Progresso Customizada */}
+                      <div className="w-full h-3 bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
+                        <div 
+                          className={cn("h-full rounded-full transition-all duration-1000", getHealthScoreColor(score))}
+                          style={{ width: `${score}%` }}
+                        />
+                      </div>
+                      <p className="text-[9px] text-white/40 italic line-clamp-1">
+                        Força geral ponderada de estrutura, fluxo e momentum.
+                      </p>
+                    </div>
+
+                    {/* Coluna 2: Probabilidade de Continuação */}
+                    <div className="space-y-3 bg-black/40 p-4 rounded-2xl border border-white/5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-white/40">
+                          Prob. Continuação
+                        </span>
+                        <span className="text-lg font-black font-mono text-emerald-400">
+                          {monitor.continuationProbability ?? 0}%
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
+                        <div 
+                          className="h-full bg-emerald-400 rounded-full transition-all duration-500"
+                          style={{ width: `${monitor.continuationProbability ?? 0}%` }}
+                        />
+                      </div>
+                      <div className="flex gap-1 flex-wrap">
+                        {monitor.continuationSignals?.slice(0, 2).map((sig, i) => (
+                          <span key={i} className="text-[8px] bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                            {sig.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Coluna 3: Probabilidade de Reversão */}
+                    <div className="space-y-3 bg-black/40 p-4 rounded-2xl border border-white/5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-white/40">
+                          Prob. Reversão
+                        </span>
+                        <span className="text-lg font-black font-mono text-destructive">
+                          {monitor.reversalProbability ?? 0}%
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
+                        <div 
+                          className="h-full bg-destructive rounded-full transition-all duration-500"
+                          style={{ width: `${monitor.reversalProbability ?? 0}%` }}
+                        />
+                      </div>
+                      <div className="flex gap-1 flex-wrap">
+                        {monitor.reversalSignals?.slice(0, 2).map((sig, i) => (
+                          <span key={i} className="text-[8px] bg-destructive/10 text-destructive px-1.5 py-0.5 rounded border border-destructive/20">
+                            {sig.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Informações de Preço, Entradas e Distâncias */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5">
+                    <div>
+                      <span className="text-[9px] font-bold text-white/30 uppercase block">Entrada</span>
+                      <span className="text-xs font-mono font-bold">{trade.entryPrice}</span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] font-bold text-white/30 uppercase block">Preço Atual</span>
+                      <span className="text-xs font-mono font-bold text-primary">{monitor.currentPrice ?? trade.entryPrice}</span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] font-bold text-white/30 uppercase block">Stop Loss Atual</span>
+                      <span className="text-xs font-mono font-bold text-amber-500">{trade.stopLoss ?? 'Não definido'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] font-bold text-white/30 uppercase block">R-Múltiplo</span>
+                      <span className={cn("text-xs font-mono font-bold", rMultiple >= 0 ? "text-emerald-400" : "text-destructive")}>
+                        {rMultiple >= 0 ? '+' : ''}{rMultiple.toFixed(2)}R
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Decisão da Bebel & Raciocínio Técnico */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-black/20 p-4 rounded-2xl border border-white/5">
+                    <div className="space-y-1.5 md:border-r border-white/5 pr-4">
+                      <span className="text-[9px] font-black uppercase tracking-widest text-white/40 block">
+                        Decisão da Bebel
+                      </span>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {monitor.recommendedActions && monitor.recommendedActions.length > 0 ? (
+                          monitor.recommendedActions.map((act, i) => (
+                            <span 
+                              key={i} 
+                              className={cn(
+                                "text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded border",
+                                act.includes('fechar') 
+                                  ? "bg-destructive/20 text-destructive border-destructive/40" 
+                                  : act.includes('reduzir') || act.includes('stop')
+                                  ? "bg-amber-400/10 text-amber-400 border-amber-400/30"
+                                  : "bg-primary/10 text-primary border-primary/30"
+                              )}
+                            >
+                              {translateAction(act)}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-white/60 font-medium">Monitorando estabilidade...</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="md:col-span-2 space-y-1">
+                      <span className="text-[9px] font-black uppercase tracking-widest text-white/40 block">
+                        Justificativa Técnica Operacional
+                      </span>
+                      <p className="text-xs text-white/80 leading-relaxed font-medium">
+                        {monitor.summary || monitor.protectionReason || 'Aguardando consolidação de dados ou fechamento do candle para emitir parecer técnico.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Eventos Recentes / Timeline de Intervenções */}
+                  <div className="space-y-2">
+                    <span className="text-[9px] font-black uppercase tracking-widest text-white/30 block px-1">
+                      Timeline de Intervenções do Robô
+                    </span>
+                    {monitor.actionLog && monitor.actionLog.length > 0 ? (
+                      <div className="max-h-32 overflow-y-auto space-y-1.5 custom-scrollbar pr-2">
+                        {monitor.actionLog.map((log, i) => (
+                          <div key={i} className="flex items-start gap-2 text-[10px] font-mono bg-white/[0.01] p-2 rounded-lg border border-white/5">
+                            <span className="text-white/30 shrink-0">[{new Date(log.at).toLocaleTimeString()}]</span>
+                            <span className="text-primary font-bold shrink-0">{translateAction(log.type)}:</span>
+                            <span className="text-white/70">{log.reason}</span>
+                            {log.scoreAfter !== undefined && (
+                              <span className="ml-auto text-white/40 shrink-0">Score: {log.scoreAfter}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-white/30 italic px-1">
+                        Nenhuma intervenção protetiva ou ajuste de alvo aplicado até o momento.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* SECÇÃO 2: PAINEL DE ATIVIDADES GERAIS & PERFORMANCE DA BEBEL */}
+      {/* (Movido da antiga Janela do Bot para centralizar o acompanhamento operacional) */}
+      <div className="space-y-6 pt-6 border-t border-white/5">
+        <div className="space-y-1 px-2">
+          <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
+            <Cpu size={14} className="text-accent" />
+            Performance Global & Atividades da Automação
+          </h3>
+          <p className="text-[10px] text-white/40 italic">
+            Monitoramento centralizado de risco, evolução patrimonial e console de execução geral.
+          </p>
+        </div>
+
+        {/* Componente de Proteção de Risco em Tempo Real */}
+        <RiskGuardPanel />
+
+        {/* Gráfico de Evolução do Patrimônio e Grid de Estatísticas */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Gráfico Ocupando 2 Colunas */}
+          <div className="lg:col-span-2 p-6 rounded-[2.5rem] bg-black/40 border border-white/5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                <TrendingUp size={12} className="text-primary" /> Curva de Evolução Patrimonial
+              </h4>
+              <span className="text-[9px] font-bold text-primary uppercase px-2 py-0.5 rounded bg-primary/10 border border-primary/20">
+                PnL Acumulado ({tradingMode})
+              </span>
+            </div>
+
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={equityData}>
+                  <defs>
+                    <linearGradient id="colorMonitorBalance" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#00ff9c" stopOpacity={0.3}/>
+                      <stop offset="95%" stopColor="#00ff9c" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" vertical={false} />
+                  <XAxis 
+                    dataKey="date" 
+                    axisLine={false} 
+                    tickLine={false} 
+                    tick={{fontSize: 9, fill: '#ffffff30', fontWeight: 'bold'}}
+                  />
+                  <YAxis hide domain={['auto', 'auto']} />
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: '#0D1117', 
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: '1rem',
+                      fontSize: '10px',
+                      color: '#fff'
+                    }}
+                    itemStyle={{ color: '#00ff9c', fontWeight: 'bold' }}
+                  />
+                  <Area 
+                    type="monotone" 
+                    dataKey="balance" 
+                    stroke="#00ff9c" 
+                    strokeWidth={3}
+                    fillOpacity={1} 
+                    fill="url(#colorMonitorBalance)" 
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Grid de Estatísticas Laterais */}
+          <div className="space-y-4 flex flex-col justify-between">
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-primary/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <TrendingUp size={14} className="text-primary" />
+                <span className="text-[8px] font-black text-white/30 uppercase">Resultado Diário</span>
+              </div>
+              <p className="text-2xl font-black number-mono text-primary">
+                {tradingMode === 'REAL' ? '' : '+'}{simProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                {tradingMode === 'REAL' ? 'PnL de Hoje' : 'Banca Simulação'}
+              </p>
+            </div>
+
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-accent/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <Database size={14} className="text-accent" />
+                <span className="text-[8px] font-black text-white/30 uppercase">Disponível</span>
+              </div>
+              <p className="text-2xl font-black number-mono">
+                {tradingMode === 'REAL' ? '$' : 'R$'} {simBalance.toFixed(2)}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Banca Atual'}
+              </p>
+            </div>
+
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-blue-500/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <Clock size={14} className="text-blue-500" />
+                <span className="text-[8px] font-black text-white/30 uppercase">Próximo Scan Geral</span>
+              </div>
+              <p className="text-xl font-black number-mono text-blue-500">
+                {remainingTime}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                Ciclo Geral a cada {scanInterval}m
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Console de Log Geral */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+              <Activity size={12} /> Console de Atividade Global Bebel
+            </span>
+            <div className="flex items-center gap-1.5">
+              <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+              <span className="text-[8px] font-bold text-white/20 uppercase tracking-widest">
+                Stream de Execução
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
+            {botLogs.length > 0 ? (
+              botLogs.map((log, i) => (
+                <div key={i} className="flex gap-3">
+                  <span className="text-white/20 whitespace-nowrap hidden sm:inline">[{log.timestamp}]</span>
+                  <span className={cn(
+                    "font-bold",
+                    log.type === 'BUY' ? "text-primary" : 
+                    log.type === 'SELL' ? "text-accent" : 
+                    log.type === 'ERROR' ? "text-destructive" : "text-white/60"
+                  )}>
+                    {log.message}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-2">
+                <Activity size={24} className="animate-pulse" />
+                <p className="text-[9px] font-black uppercase tracking-widest">
+                  Aguardando eventos operacionais do sistema...
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+export default TradeMonitorPanel;

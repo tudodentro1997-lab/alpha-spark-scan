@@ -321,4 +321,24 @@ router.get('/btc-macro-compass', async (req, res) => {
   }
 });
 
+router.get('/trade-monitor', async (req, res) => {
+  try {
+    const { tradeMonitorEngine } = await import('../services/TradeMonitorEngine.js');
+    const status = await tradeMonitorEngine.getStatus();
+    res.json({ success: true, ...status });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/trade-monitor/run', async (req, res) => {
+  try {
+    const { tradeMonitorEngine } = await import('../services/TradeMonitorEngine.js');
+    const result = await tradeMonitorEngine.runCycle({ source: 'manual_api' });
+    res.json({ success: true, ...result });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 export default router;

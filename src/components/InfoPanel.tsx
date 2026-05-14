@@ -34,6 +34,7 @@ interface InfoPanelProps {
   currentClose: number;
   symbol: string;
   isMobile?: boolean;
+  className?: string;
 }
 
 export const InfoPanel: React.FC<InfoPanelProps> = ({
@@ -48,6 +49,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   currentClose,
   symbol,
   isMobile,
+  className,
 }) => {
   if (!indicators) return null;
 
@@ -96,7 +98,8 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
   return (
     <div className={cn(
       "bg-[#0B0F14]/95 backdrop-blur-3xl border border-white/5 text-gray-200 p-6 flex flex-col gap-6 overflow-y-auto scrollbar-hide shadow-2xl relative transition-all",
-      isMobile ? "w-full h-full rounded-none" : "w-[360px] h-full rounded-[32px]"
+      isMobile ? "w-full h-full rounded-none" : "w-[360px] h-full rounded-[32px]",
+      className
     )}>
       {/* Decorative Scanline */}
       <div className="absolute inset-0 pointer-events-none bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.1)_50%),linear-gradient(90deg,rgba(255,0,0,0.02),rgba(0,255,0,0.01),rgba(0,0,255,0.02))] z-50 bg-[length:100%_2px,3px_100%] opacity-20" />

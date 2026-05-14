@@ -4,6 +4,7 @@ import { InfoPanel } from '../components/InfoPanel';
 import { AlertToast, useAlertSound } from '../components/AlertToast';
 import { DataFeed } from '../modules/DataFeed';
 import { LiveHeader } from './LiveHeader';
+import { TradeMonitorPanel } from './TradeMonitorPanel';
 import { fetchMarketOverview } from '../lib/exchange-hub-api';
 import { MultiTimeframeEngine, TrendStatus } from '../engines/MultiTimeframeEngine';
 import { IndicatorsEngine, IndicatorData } from '../engines/IndicatorsEngine';
@@ -399,6 +400,7 @@ export const LiveTradingEngine: React.FC = () => {
                           symbol={selectedSymbol}
                           isMobile={true}
                         />
+                        <TradeMonitorPanel symbol={selectedSymbol} compact className="mt-4" />
                       </div>
                     </DrawerContent>
                   </Drawer>
@@ -421,7 +423,8 @@ export const LiveTradingEngine: React.FC = () => {
 
         {/* RIGHT COLUMN: ANALYTICAL COCKPIT (Hidden on Mobile) */}
         {!isMobile && (
-          <div className="w-[380px] h-full flex flex-col gap-6 animate-in slide-in-from-right duration-700">
+          <div className="w-[380px] h-full flex flex-col gap-4 overflow-y-auto pr-1 animate-in slide-in-from-right duration-700">
+            <TradeMonitorPanel symbol={selectedSymbol} />
             <InfoPanel 
                 currentSignal={currentSignal}
                 trend1h={trend1h}
@@ -433,6 +436,7 @@ export const LiveTradingEngine: React.FC = () => {
                 openInterestStatus={openInterestStatus}
                 currentClose={lastClose}
                 symbol={selectedSymbol}
+                className="h-auto min-h-[520px]"
               />
           </div>
         )}

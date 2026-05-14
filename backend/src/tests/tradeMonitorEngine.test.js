@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { planTradeManagementActions } from '../services/TradeMonitorEngine.js';
+
+const oldTrade = (overrides = {}) => ({
+  symbol: 'XRP/USDT:USDT',
+  type: 'LONG',
+  side: 'buy',
+  entryPrice: 100,
+  stopLoss: 90,
+  takeProfit: 125,
+  amount: 10,
+  partialApplied: false,
+  monitor: {},
+  monitorActionCount: 0,
+  timestamp: new Date(Date.now() - 60 * 60 * 1000),
+  ...overrides
+});
+
+const baseAssessment = (overrides = {}) => ({
+  available: true,
+  closedCandleOnly: true,
+  lowVolNoise: false,
+  state: 'Saudavel',
+  summary: 'Leitura de teste',
+  currentPrice: 105,
+  rMultiple: 0.5,
+  tradeHealthScore: 62,
+  reversalProbability: 30,
+  continuationProbability: 45,
+  reversalConfirmations: 0,
+  structuralConfirmations: 0,
+  continuationConfirmations: 0,
+  continuationStructuralConfirmations: 0,
+  indicatorSnapshot: { atr: 2 },
+  ...overrides
+});
+
+test('TradeMonitorEngine blocks management on a single unconfirmed indicator', () => {
+  const actions = planTradeManagementActions(
+    oldTrade(),
+    baseAssessment({
+      state: 'Alto risco',
+      reversalProbability: 78,
+      reversalConfirmations: 1,
+      structuralConfirmations: 0
+    })
+  );
+
+  assert.deepStrictEqual(actions, []);
+});
+
+test('TradeMonitorEngine tightens stop only after multiple closed-candle confirmations', () => {
+  const actions = planTradeManagementActions(
+    oldTrade(),
+    baseAssessment({
+      state: 'Enfraquecendo',
+      reversalProbability: 64,
+      reversalConfirmations: 3,
+      structuralConfirmations: 1,
+      currentPrice: 105,
+      rMultiple: 0.5,
+      indicatorSnapshot: { atr: 2 }
+    })
+  );
+
+  assert.strictEqual(actions.length, 1);
+  assert.strictEqual(actions[0].type, 'MOVE_STOP');
+  assert.ok(actions[0].stopPrice > 90);
+  assert.ok(actions[0].stopPrice < 105);
+});
+
+test('TradeMonitorEngine closes and blocks reentry only on high-confidence reversal', () => {
+  const actions = planTradeManagementActions(
+    oldTrade(),
+    baseAssessment({
+      state: 'Reversao provavel',
+      reversalProbability: 88,
+      reversalConfirmations: 5,
+      structuralConfirmations: 2,
+      currentPrice: 96,
+      rMultiple: -0.4
+    })
+  );
+
+  assert.strictEqual(actions.length, 1);
+  assert.strictEqual(actions[0].type, 'CLOSE_TRADE');
+  assert.strictEqual(actions[0].blockReentry, true);
+});
+
+test('TradeMonitorEngine does not over-close protected winners without stronger proof', () => {
+  const actions = planTradeManagementActions(
+    oldTrade({ partialApplied: true }),
+    baseAssessment({
+      state: 'Reversao provavel',
+      reversalProbability: 88,
+      reversalConfirmations: 4,
+      structuralConfirmations: 2,
+      currentPrice: 114,
+      rMultiple: 1.4
+    })
+  );
+
+  assert.ok(actions.every(action => action.type !== 'CLOSE_TRADE'));
+});
+
+test('TradeMonitorEngine expands dynamic targets when continuation strengthens', () => {
+  const actions = planTradeManagementActions(
+    oldTrade({ stopLoss: 98, takeProfit: 112 }),
+    baseAssessment({
+      state: 'Forte',
+      currentPrice: 116,
+      continuationProbability: 78,
+      continuationConfirmations: 4,
+      continuationStructuralConfirmations: 2,
+      indicatorSnapshot: { atr: 3 }
+    })
+  );
+
+  assert.strictEqual(actions.length, 1);
+  assert.strictEqual(actions[0].type, 'EXPAND_TARGETS');
+  assert.ok(actions[0].targets.takeProfit2 > 112);
+  assert.ok(actions[0].targets.takeProfit3 > actions[0].targets.takeProfit2);
+});

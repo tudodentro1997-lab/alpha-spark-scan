@@ -1,4 +1,5 @@
 import logger from '../../utils/logger.js';
+import { analyzeMarketStructure } from './marketStructureEngine.js';
 
 // --- HELPERS ---
 export function calculateATR(candles, period = 14) {
@@ -115,7 +116,7 @@ export function detectLiquiditySweeps(klines) {
   return sweeps;
 }
 
-export function detectStructure(klines, timeframe = '1h') {
+function detectStructureLegacy(klines, timeframe = '1h') {
   if (!klines || klines.length < 5) {
     return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
   }
@@ -178,6 +179,17 @@ export function detectStructure(klines, timeframe = '1h') {
   }
 
   return { trend, bos, choch, positionInZone, rangeHigh, rangeLow, lastHigh, lastLow };
+}
+
+export function detectStructure(klines, timeframe = '1h') {
+  const structure = analyzeMarketStructure(klines, timeframe);
+  if (structure.bos) {
+    logger.debug(`[SMC] BOS ${structure.bosDirection} por fechamento estrutural em ${timeframe}`);
+  }
+  if (structure.choch) {
+    logger.debug(`[SMC] CHOCH ${structure.chochDirection} por perda/recuperacao de estrutura protegida em ${timeframe}`);
+  }
+  return structure;
 }
 
 export function detectSmartMoneyZones(klines) {
@@ -288,6 +300,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   const isRanging = adx > 0 && adx < 20;
   const isTrending = adx >= 25;
   const trend = stage1?.trend || 'ranging';
+  const structuralRange = stage1?.regime === 'range' || stage1?.isRange === true || trend === 'ranging';
   const currentPrice = klines?.[klines.length - 1]?.close || 0;
   const atr = calculateATR(klines, 14) || (currentPrice * 0.01);
   const stage3 = stages?.stage3 || stages?.zones || {};
@@ -299,7 +312,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   const vol20 = klines.slice(-20).map(k => Number(k.volume || 0));
   const avgVol20 = vol20.length ? vol20.reduce((a, b) => a + b, 0) / vol20.length : 0;
   const avgVol5 = vol20.slice(-5).length ? vol20.slice(-5).reduce((a, b) => a + b, 0) / vol20.slice(-5).length : 0;
-  const hardChopRegime = trend === 'ranging'
+  const hardChopRegime = structuralRange
     && adx > 0
     && adx < 18
     && avgRangePct > 0
@@ -325,6 +338,10 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
         addScore(0.75, 'bos_with_strong_adx');
       }
     }
+  }
+
+  if (stage1.phase === 'pullback' && trend !== 'ranging') {
+    addScore(0.75, 'protected_structure_pullback');
   }
 
   // --- V5 UPGRADE: VCP SQUEEZE ---
@@ -471,7 +488,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
 
   const classifyFamily = (reason) => {
     if (/penalty|against|opposing|extended|missing|divergence|exhaustion|no_/.test(reason)) return 'penalty';
-    if (/choch|bos/.test(reason)) return 'structure';
+    if (/choch|bos|protected_structure/.test(reason)) return 'structure';
     if (/zone|order_block|fvg/.test(reason)) return 'location';
     if (/volume|oi|institutional_flow/.test(reason)) return 'flow';
     if (/4h|1d|multi_timeframe/.test(reason)) return 'htf';
@@ -720,15 +737,45 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // Execução só é liberada quando o primeiro alvo continua estrutural após todas as validações.
   // TP2/TP3 estruturais ajudam a leitura, mas não justificam entrada se o primeiro saque é matemático.
+  const higherStructuralTargets = [structuralTP2, structuralTP3].filter(Boolean);
+  const hasHigherStructuralTargetBeyondMin = higherStructuralTargets.some(target =>
+    signal === 'LONG' ? target >= minTarget : target <= minTarget
+  );
+  const directionalFlowScore = signal === 'LONG'
+    ? Number(stages?.institutionalFlow?.score || 0)
+    : Number(stages?.institutionalFlowShort?.score || 0);
+  const adxValue = Number(stages?.adx?.value || stages?.adx?.adx || 0);
+  const stage4Flow = stages?.stage4 || {};
+  const hasStrongFlowOrTrend =
+    directionalFlowScore >= 6 ||
+    stage4Flow.volumeSpike === true ||
+    stage4Flow.oiConfirmation === 'OI_EXPANDING' ||
+    adxValue >= 25;
+  const structuralContinuationOk =
+    stage1.trend !== 'ranging' &&
+    (stage1.bos || stage1.choch || stages?.stage1_4h?.trend === stage1.trend);
+  const qualifiedMathematicalTP =
+    tpSource === 'Mathematical RR 3:1' &&
+    hasHigherStructuralTargetBeyondMin &&
+    scoreObj.rawScore >= 8.8 &&
+    riskAmount > 0 &&
+    hasStrongFlowOrTrend &&
+    structuralContinuationOk &&
+    !executionBlocked;
+
   const hasStructuralTP1 = tpSource === 'Structural Liquidity' && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
-  const targetExecutionBlocked = !hasStructuralTP1;
+  const hasQualifiedTarget = hasStructuralTP1 || qualifiedMathematicalTP;
+  const targetExecutionBlocked = !hasQualifiedTarget;
   if (targetExecutionBlocked) {
     executionBlocked = true;
     executionBlocker = tpSource === 'Mathematical RR 3:1'
       ? 'TP1_MATHEMATICAL_NOT_EXECUTABLE'
       : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
     reason = executionBlocker;
+  } else if (qualifiedMathematicalTP) {
+    executionWarnings.push('TP1_MATHEMATICAL_ALLOWED_WITH_STRUCTURAL_TP2_TP3');
+    reason = 'QUALIFIED_MATHEMATICAL_TP1_STRUCTURAL_EXTENSION';
   }
 
   return {
@@ -742,8 +789,11 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
     reason: reason,
     tpSource,
-    hasStructuralTP: hasStructuralTP1,
+    hasStructuralTP: hasQualifiedTarget,
+    hasStructuralTP1,
     hasAnyStructuralTP,
+    hasHigherStructuralTarget: hasHigherStructuralTargetBeyondMin,
+    qualifiedMathematicalTP,
     management: {
       partialAtR: 1.0,
       partialWeight: 0.5,

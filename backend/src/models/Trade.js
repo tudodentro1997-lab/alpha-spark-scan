@@ -8,6 +8,8 @@ const tradeSchema = new mongoose.Schema({
   entryPrice: { type: Number, required: true },
   stopLoss: { type: Number },
   takeProfit: { type: Number },
+  takeProfit2: { type: Number },
+  takeProfit3: { type: Number },
   highestPrice: { type: Number },
   lowestPrice: { type: Number },
   score: { type: Number },
@@ -19,6 +21,12 @@ const tradeSchema = new mongoose.Schema({
   pnl: { type: Number, default: 0 },
   partialApplied: { type: Boolean, default: false },
   breakevenApplied: { type: Boolean, default: false },
+  monitor: { type: mongoose.Schema.Types.Mixed, default: {} },
+  monitorActionCount: { type: Number, default: 0 },
+  monitorLastActionAt: { type: Date },
+  reentryBlockedUntil: { type: Date },
+  closeReason: { type: String },
+  closedAt: { type: Date },
   timestamp: { type: Date, default: Date.now }
 });
 

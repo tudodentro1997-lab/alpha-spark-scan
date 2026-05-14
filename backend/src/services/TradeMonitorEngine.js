@@ -994,17 +994,24 @@ class TradeMonitorEngine {
       scoreAfter: assessment.tradeHealthScore,
       at: new Date()
     }));
+    const hasFreshAssessment = assessment.available !== false;
+    const nextHealthScore = hasFreshAssessment ? assessment.tradeHealthScore : (monitor.healthScore ?? null);
+    const nextState = hasFreshAssessment ? assessment.state : (monitor.state || 'Dados insuficientes');
+    const nextReversalProbability = hasFreshAssessment ? assessment.reversalProbability : (monitor.reversalProbability ?? 0);
+    const nextContinuationProbability = hasFreshAssessment ? assessment.continuationProbability : (monitor.continuationProbability ?? 0);
 
     trade.monitor = {
       ...monitor,
       source,
       lastCheckedAt: new Date(),
-      healthScore: assessment.tradeHealthScore,
+      dataStale: !hasFreshAssessment,
+      dataStaleReason: hasFreshAssessment ? null : assessment.summary,
+      healthScore: nextHealthScore,
       previousHealthScore: previousScore,
-      state: assessment.state,
-      reversalProbability: assessment.reversalProbability,
-      continuationProbability: assessment.continuationProbability,
-      trendStrength: assessment.trendStrength,
+      state: nextState,
+      reversalProbability: nextReversalProbability,
+      continuationProbability: nextContinuationProbability,
+      trendStrength: hasFreshAssessment ? assessment.trendStrength : (monitor.trendStrength ?? 0),
       protectionReason: assessment.protectionReason,
       summary: assessment.summary,
       categoryScores: assessment.categoryScores,
@@ -1090,16 +1097,24 @@ class TradeMonitorEngine {
       const side = trade.type === 'LONG' ? 'sell' : 'buy';
       await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
       trade.amount = Math.max(0, openAmount - amount);
+      trade.remainingAmount = trade.amount;
+      trade.tpOrderIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
+        { price: trade.takeProfit, pct: 0.20, label: 'TP1 realinhado apos parcial defensiva' },
+        { price: trade.takeProfit2, pct: 0.15, label: 'TP2 realinhado apos parcial defensiva' },
+        { price: trade.takeProfit3, pct: 0.15, label: 'TP3 realinhado apos parcial defensiva' }
+      ]);
     } else {
       const amount = openAmount * reducePct;
       trade.amount = Math.max(0, openAmount - amount);
+      trade.remainingAmount = trade.amount;
     }
 
     trade.partialApplied = true;
     trade.monitor = {
       ...(trade.monitor || {}),
       adaptivePartialApplied: true,
-      lastProtectionReason: reason
+      lastProtectionReason: reason,
+      tpOrdersRealignedAt: trade.mode === 'REAL' ? new Date() : trade.monitor?.tpOrdersRealignedAt
     };
     trade.markModified('monitor');
     logger.warn(`[TRADE-MONITOR] Parcial defensiva em ${trade.symbol} (${(reducePct * 100).toFixed(0)}%). Motivo: ${reason}`);
@@ -1109,6 +1124,7 @@ class TradeMonitorEngine {
   async closeTrade(trade, assessment, reason, blockReentry = true) {
     const currentPrice = numberOr(assessment.currentPrice, trade.entryPrice);
     let closeAmount = numberOr(trade.amount);
+    let pnlResult = null;
 
     if (trade.mode === 'REAL') {
       const client = exchange.getClient('binance', 'futures');
@@ -1121,14 +1137,27 @@ class TradeMonitorEngine {
       const side = trade.type === 'LONG' ? 'sell' : 'buy';
       await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
       await this.cancelRemainingOrders(client, trade.symbol);
+      pnlResult = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, {
+        currentPrice,
+        amount: closeAmount
+      });
     }
 
-    const pnl = trade.type === 'LONG'
+    const estimatedPnl = trade.type === 'LONG'
       ? (currentPrice - trade.entryPrice) * closeAmount
       : (trade.entryPrice - currentPrice) * closeAmount;
+    const pnl = pnlResult?.source && pnlResult.source !== 'UNRESOLVED_ZERO'
+      ? pnlResult.pnl
+      : estimatedPnl;
 
     trade.status = 'CLOSED';
+    trade.orderState = 'CLOSED_BY_TRADE_MONITOR';
     trade.pnl = pnl;
+    trade.feesPaid = pnlResult?.fees || trade.feesPaid || 0;
+    trade.realizedPnlSource = pnlResult?.source || (trade.mode === 'REAL' ? 'TRADE_MONITOR_ESTIMATE' : 'SIMULATION');
+    trade.pnlReliable = trade.mode === 'REAL' ? Boolean(pnlResult?.reliable) : true;
+    trade.remainingAmount = 0;
+    trade.lastSyncAt = new Date();
     trade.closedAt = new Date();
     trade.closeReason = reason;
     if (blockReentry) {
@@ -1177,10 +1206,24 @@ class TradeMonitorEngine {
 
     trade.takeProfit2 = targets.takeProfit2;
     trade.takeProfit3 = targets.takeProfit3;
+    if (trade.mode === 'REAL') {
+      const client = exchange.getClient('binance', 'futures');
+      const position = await this.fetchPosition(client, trade.symbol);
+      const openAmount = numberOr(position.amount, numberOr(trade.amount));
+      if (openAmount <= 0) return false;
+      trade.tpOrderIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, openAmount, [
+        { price: trade.takeProfit, pct: 0.20, label: 'TP1 mantido apos expansao' },
+        { price: trade.takeProfit2, pct: 0.15, label: 'TP2 expandido' },
+        { price: trade.takeProfit3, pct: 0.15, label: 'TP3 expandido' }
+      ]);
+      trade.remainingAmount = openAmount;
+      trade.amount = openAmount;
+    }
     trade.monitor = {
       ...(trade.monitor || {}),
       dynamicTargetsExpanded: true,
-      lastContinuationReason: reason
+      lastContinuationReason: reason,
+      tpOrdersRealignedAt: trade.mode === 'REAL' ? new Date() : trade.monitor?.tpOrdersRealignedAt
     };
     trade.markModified('monitor');
     logger.info(`[TRADE-MONITOR] TP2/TP3 expandidos em ${trade.symbol}. Motivo: ${reason}`);

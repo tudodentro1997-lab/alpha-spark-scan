@@ -1,7 +1,8 @@
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
+import { webSocketService } from '../websocket/index.js';
 
-const FETCH_TIMEOUT_MS = 12000; // 12s por ativo — evita que um lento trave o chunk
+const FETCH_TIMEOUT_MS = 20000; // 20s por ativo — permite o enfileiramento seguro no CCXT rate limiter
 
 /**
  * Busca de dados em paralelo controlado com timeout individual.
@@ -9,7 +10,7 @@ const FETCH_TIMEOUT_MS = 12000; // 12s por ativo — evita que um lento trave o 
  */
 export async function batchFetchOHLCV(assets, timeframe, limit, marketType) {
   const results = [];
-  const CONCURRENCY = 5;
+  const CONCURRENCY = 10; // Aumentado para 10 para acelerar a leitura dos 268 ativos sem travar
 
   for (let i = 0; i < assets.length; i += CONCURRENCY) {
     const chunk = assets.slice(i, i + CONCURRENCY);
@@ -35,8 +36,29 @@ export async function batchFetchOHLCV(assets, timeframe, limit, marketType) {
     }));
 
     results.push(...chunkResults);
+
+    // 📢 Transmitir progresso via WebSocket para atualizar a UI em tempo real e evitar a sensação de travamento
+    const processedCount = Math.min(i + CONCURRENCY, assets.length);
+    const progressPercent = Math.min(34, Math.round(15 + (processedCount / assets.length) * 19));
+
+    webSocketService.broadcast('SCAN_UPDATE', {
+      status: 'PROGRESSO',
+      detail: `Leitura 1H em andamento: ${processedCount}/${assets.length} ativos processados...`,
+      stats: {
+        analyzed: assets.length,
+        total: assets.length,
+        routeSize: assets.length,
+        candidates: assets.length,
+        finalists: 0,
+        signals: 0,
+        executable: 0,
+        avgQuality: 0,
+        progressPercent
+      }
+    }, 'scans');
+
     if (i + CONCURRENCY < assets.length) {
-      await new Promise(r => setTimeout(r, 100));
+      await new Promise(r => setTimeout(r, 50)); // Reduzido o intervalo entre chunks de 100ms para 50ms
     }
   }
 

@@ -28,22 +28,24 @@ export function structurePrefilter(asset, klines, options = {}) {
   const mode = options.mode || 'safe';
   const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
   const structure = smartMoney.detectStructure(closedKlines, '1h');
+  const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
+  const isSqueeze = squeezeObj?.isSqueeze || false;
 
-  // 1. Tendência (Pular se for focado)
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging') {
+  // 1. Tendência (Pular se for focado ou candidato a Squeeze)
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze) {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 
-  // 2. Volatilidade Mínima e Chop Filter
+  // 2. Volatilidade Mínima e Chop Filter (Pular se for Squeeze em compressão preparatória)
   const lastCandle = closedKlines[closedKlines.length - 1];
   const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
   
   // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
-  if (avgRange < lastCandle.close * 0.0025) {
+  if (avgRange < lastCandle.close * 0.0025 && !isSqueeze) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
   }
   
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze) {
     return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
@@ -56,5 +58,5 @@ export function structurePrefilter(asset, klines, options = {}) {
     return { pass: false, reason: 'Movimento exaurido (Anti-FOMO > 15%)' };
   }
 
-  return { pass: true, structure };
+  return { pass: true, structure, isSqueezeCandidate: isSqueeze };
 }

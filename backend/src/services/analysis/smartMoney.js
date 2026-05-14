@@ -11,7 +11,7 @@ export function calculateATR(candles, period = 14) {
   return trs.slice(-period).reduce((sum, tr) => sum + tr, 0) / period;
 }
 
-function findSwings(klines, lookback = 5) {
+export function findSwings(klines, lookback = 5) {
   const highs = [], lows = [];
   for (let i = lookback; i < klines.length - lookback; i++) {
     const ch = klines[i].high, cl = klines[i].low;
@@ -732,6 +732,30 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       tp1 = minOperationalTP; // Mínimo 1.5% de alvo
       tpSource = 'Mathematical RR 3:1';
       tp1AdjustedForMinimum = true;
+    }
+  }
+
+  // --- 🛡️ ADR LIMIT GUARD (P0 PRIORIDADE) ---
+  // Evitar Take Profits matemáticos inatingíveis limitando a 80% do Average Daily Range
+  let adr = 0;
+  if (stages?.klines1d && stages.klines1d.length > 1) {
+    const dKlines = stages.klines1d.slice(-14);
+    adr = dKlines.reduce((sum, c) => sum + (c.high - c.low), 0) / dKlines.length;
+  } else {
+    adr = atr * 4.89; // Aproximação determinística de ADR para array intradiário de 1H (~sqrt(24))
+  }
+  
+  const maxAdrDistance = adr * 0.80;
+  if (tpSource === 'Mathematical RR 3:1' && maxAdrDistance > 0) {
+    const requestedDistance = Math.abs(tp1 - currentPrice);
+    if (requestedDistance > maxAdrDistance) {
+      tp1 = signal === 'LONG' ? currentPrice + maxAdrDistance : currentPrice - maxAdrDistance;
+      executionWarnings.push('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT');
+      if (!options.backtestMode) logger.info(`🛡️ [ADR GUARD] TP1 Matemático excedia 80% do ADR. Ajustado para o teto realizável de ${(maxAdrDistance / currentPrice * 100).toFixed(2)}%.`);
+      
+      // Reajustar extensões TP2/TP3 se baseadas no TP1 anterior
+      if (!structuralTP2) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
+      if (!structuralTP3) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
     }
   }
 

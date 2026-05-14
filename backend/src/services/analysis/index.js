@@ -175,7 +175,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     indicators: { rsi: rsiMain, macd: macdData },
     htfBias: { trend4h: stage1_4h.trend, trend1d: stage1_1d.trend },
     adx: adxData,
-    atr: atrArray?.[atrArray.length - 1] || 0
+    atr: atrArray?.[atrArray.length - 1] || 0,
+    klines1d: data.klines1d
   };
 
   const smcScoreObj = smartMoney.calculateFinalScore(
@@ -237,11 +238,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   let vwapBonus      = vwapAnalysis.scoreBonus || 0;
   
   // ✅ FIX V3.0: Imunidade de Score Base. Só aplica bônus se o Setup Técnico for forte (>= 8.0)
-  if (rawScore < 8.0) {
-    sessionAdj = 0;
-    obScoreBonus = 0;
-    vwapBonus = 0;
+  // --- 📈 RAMP-UP SUAVE DE PONTUAÇÃO (P0 PRIORIDADE) ---
+  let rampFactor = 1.0;
+  if (rawScore < 7.0) {
+    rampFactor = 0.0;
+  } else if (rawScore < 8.0) {
+    rampFactor = (rawScore - 7.0) / 1.0;
   }
+  sessionAdj *= rampFactor;
+  obScoreBonus *= rampFactor;
+  vwapBonus *= rampFactor;
 
   // Multiplicador fracionado para os bônus não estourarem a nota para 100 tão facilmente
   // Bônus institucionais agora empurram a nota suavemente para o limite

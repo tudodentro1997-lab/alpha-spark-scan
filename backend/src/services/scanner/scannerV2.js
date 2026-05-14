@@ -497,12 +497,33 @@ export async function runRotatingScanner(options = {}) {
         // ── SELEÇÃO DOS MELHORES (TOP SELECTION) ──────────────
         const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
         
-        // Buscamos quantas posições já estão abertas
+        // --- 🛡️ MAPA DE SETORES E POSIÇÕES ATIVAS (P0 PRIORIDADE) ---
+        const sectorMap = {
+          'MEMES': ['PEPE', 'FLOKI', 'SHIB', 'DOGE', 'WIF', 'BONK', 'BOME', 'PEOPLE'],
+          'IA': ['RENDER', 'FET', 'AGIX', 'WLD', 'NEAR', 'FIL', 'GRT', 'IO'],
+          'L1_L2': ['SOL', 'AVAX', 'ADA', 'MATIC', 'ARB', 'OP', 'SUI', 'APT', 'INJ', 'FTM'],
+          'DEFI': ['LINK', 'UNI', 'AAVE', 'CRV', 'MKR', 'SNX']
+        };
+        
+        function getSector(sym) {
+          if (!sym) return 'GENERAL';
+          const clean = sym.toUpperCase().replace(/USDT|BUSD|USD/g, '');
+          for (const [sec, coins] of Object.entries(sectorMap)) {
+            if (coins.includes(clean)) return sec;
+          }
+          return 'GENERAL';
+        }
+
         let activeCount = 0;
+        const activeSectors = new Set();
         try {
           const exchangeClient = exchange.binanceFutures;
           const positions = await exchangeClient.fetchPositions();
-          activeCount = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0).length;
+          const activePositions = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0);
+          activeCount = activePositions.length;
+          activePositions.forEach(p => {
+            activeSectors.add(getSector(p.symbol));
+          });
         } catch (e) {
           logger.warn(`[BEBEL] Erro ao checar posições atuais: ${e.message}. Usando 0 como padrão.`);
         }
@@ -512,10 +533,24 @@ export async function runRotatingScanner(options = {}) {
         if (slotsAvailable === 0) {
           logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
         } else {
-          // Selecionamos apenas os N melhores que cabem nos slots disponíveis
-          const selected = elite.slice(0, slotsAvailable);
+          // --- 🛡️ FILTRO DE DESCORRELAÇÃO DE SETORES ---
+          const selected = [];
+          const currentSectors = new Set(activeSectors);
           
-          logger.info(`🤖 [BEBEL] Selecionados ${selected.length} melhores sinais de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
+          for (const signal of elite) {
+            if (selected.length >= slotsAvailable) break;
+            
+            const sigSector = getSector(signal.symbol);
+            if (sigSector !== 'GENERAL' && currentSectors.has(sigSector)) {
+              logger.info(`🛡️ [CORRELATION GUARD] Sinal Elite ignorado para ${signal.symbol} (Setor ${sigSector} já possui posição ativa).`);
+              continue;
+            }
+            
+            selected.push(signal);
+            if (sigSector !== 'GENERAL') currentSectors.add(sigSector);
+          }
+          
+          logger.info(`🤖 [BEBEL] Selecionados ${selected.length} sinais descorrelacionados de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
           
           for (const signal of selected) {
             logger.info(`🤖 [BEBEL] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);

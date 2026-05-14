@@ -3,6 +3,7 @@
  * Retorna níveis de exaustão e absorção para contextualizar o Smart Money Engine.
  * Não define direção nem aprova trades.
  */
+import { findSwings } from './smartMoney.js';
 
 export function detectReversal(candles5m, candles15m, candles1h, candles4h, indicators) {
   // Verificação de dados mínimos
@@ -22,23 +23,51 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
 
   // ── EXAUSTÃO ──────────────────────────────────────────
 
-  // 1. RSI Divergence (Divergência Real)
+  // 1. RSI Divergence (Divergência Geométrica baseada em Pivôs Reais)
   const rsi = indicators.rsi;
+  let divergenceType = 'none';
   if (Array.isArray(rsi) && rsi.length > 10) {
-    const prevLow = Math.min(...closes.slice(-10, -3));
-    const currLow = closes[lastIdx];
-    const rsiPrevLow = Math.min(...rsi.slice(-10, -3).filter(v => v !== null));
-    const rsiCurrLow = rsi[lastIdx];
+    const swings = findSwings(candles1h, 5);
+    
+    // Divergência Bullish nos fundos reais
+    if (swings.lows.length >= 2) {
+      const lastLow = swings.lows[swings.lows.length - 1];
+      const prevLow = swings.lows[swings.lows.length - 2];
+      const rsiLastLow = rsi[lastLow.index];
+      const rsiPrevLow = rsi[prevLow.index];
+      
+      if (lastLow.price < prevLow.price && rsiLastLow > rsiPrevLow && rsiLastLow !== null) {
+        signals.exhaustion.rsiDivergence = 100;
+        divergenceType = 'bullish';
+      }
+      
+      const currLow = lastCandle.low;
+      const rsiCurr = rsi[lastIdx];
+      if (currLow < lastLow.price && rsiCurr > rsiLastLow && rsiCurr !== null) {
+        signals.exhaustion.rsiDivergence = 100;
+        divergenceType = 'bullish';
+      }
+    }
 
-    const prevHigh = Math.max(...closes.slice(-10, -3));
-    const currHigh = closes[lastIdx];
-    const rsiPrevHigh = Math.max(...rsi.slice(-10, -3).filter(v => v !== null));
-    const rsiCurrHigh = rsi[lastIdx];
-
-    signals.exhaustion.rsiDivergence =
-      (currLow < prevLow && rsiCurrLow > rsiPrevLow) ? 100 // Bullish div
-      : (currHigh > prevHigh && rsiCurrHigh < rsiPrevHigh) ? 100 // Bearish div
-      : 0;
+    // Divergência Bearish nos topos reais
+    if (swings.highs.length >= 2) {
+      const lastHigh = swings.highs[swings.highs.length - 1];
+      const prevHigh = swings.highs[swings.highs.length - 2];
+      const rsiLastHigh = rsi[lastHigh.index];
+      const rsiPrevHigh = rsi[prevHigh.index];
+      
+      if (lastHigh.price > prevHigh.price && rsiLastHigh < rsiPrevHigh && rsiLastHigh !== null) {
+        signals.exhaustion.rsiDivergence = 100;
+        divergenceType = 'bearish';
+      }
+      
+      const currHigh = lastCandle.high;
+      const rsiCurr = rsi[lastIdx];
+      if (currHigh > lastHigh.price && rsiCurr < rsiLastHigh && rsiCurr !== null) {
+        signals.exhaustion.rsiDivergence = 100;
+        divergenceType = 'bearish';
+      }
+    }
   }
 
   // 2. Volume Climax (Esforço vs Resultado)
@@ -85,19 +114,7 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
     ? absorptionValues.reduce((a, b) => a + b, 0) / absorptionValues.length
     : 0;
 
-  // Extrair o divergenceType real para o motor de score
-  let divergenceType = 'none';
-  if (signals.exhaustion.rsiDivergence === 100) {
-    // Bullish divergence occurs at lows, Bearish at highs.
-    // O código anterior colocou 100 para ambos, vamos checar a estrutura
-    const prevLow = Math.min(...closes.slice(-10, -3));
-    const currLow = closes[lastIdx];
-    if (currLow < prevLow) {
-      divergenceType = 'bullish';
-    } else {
-      divergenceType = 'bearish';
-    }
-  }
+  // divergenceType já extraído geometricamente nos pivôs reais
 
   // ExhaustionScore normalizado (0 a 1) para o motor SMC
   const exhaustionScore = Math.min(1, Math.max(0, exhaustionLevel / 100));

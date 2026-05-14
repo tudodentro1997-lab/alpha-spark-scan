@@ -19,6 +19,7 @@ class BinanceExecutor {
   constructor() {
     // ✅ FIX: Não guardamos referência direta — usamos getter dinâmico
     this.activeMonitors = new Map();
+    this.executionLocks = new Map();
   }
 
   sleep(ms) {
@@ -28,6 +29,239 @@ class BinanceExecutor {
   // ✅ FIX: Getter dinâmico — sempre aponta para o cliente atual, mesmo após refreshClients()
   get client() {
     return exchange.binanceFutures;
+  }
+
+  getActiveStatuses() {
+    return ['PENDING', 'OPEN'];
+  }
+
+  getExecutionLockKey(symbol, signalType, mode) {
+    return `${mode}:${symbol}:${signalType}`;
+  }
+
+  tryAcquireExecutionLock(key, ttlMs = 120000) {
+    const now = Date.now();
+    const expiresAt = this.executionLocks.get(key);
+    if (expiresAt && expiresAt > now) return false;
+    this.executionLocks.set(key, now + ttlMs);
+    return true;
+  }
+
+  releaseExecutionLock(key) {
+    if (key) this.executionLocks.delete(key);
+  }
+
+  buildClientOrderId(symbol, signalType) {
+    const compact = String(symbol || '')
+      .replace(/[^A-Z0-9]/gi, '')
+      .slice(0, 12)
+      .toUpperCase();
+    const side = signalType === 'LONG' ? 'L' : 'S';
+    return `BEBEL${Date.now().toString(36).toUpperCase()}${side}${compact}`.slice(0, 36);
+  }
+
+  getPositionContracts(position) {
+    const amount = Number(position?.contracts ?? position?.size ?? position?.info?.positionAmt ?? 0);
+    return Number.isFinite(amount) ? amount : 0;
+  }
+
+  getPositionAmount(position) {
+    return Math.abs(this.getPositionContracts(position));
+  }
+
+  matchPositionSymbol(position, symbol) {
+    const compact = String(symbol).replace('/', '').replace(':USDT', '');
+    return position?.symbol === symbol ||
+      position?.info?.symbol === compact ||
+      position?.info?.symbol === compact.replace(':USDT', '');
+  }
+
+  extractOrderAmount(order, fallback) {
+    const amount = Number(order?.filled ?? order?.amount ?? order?.info?.executedQty ?? order?.info?.origQty ?? fallback);
+    return Number.isFinite(amount) && amount > 0 ? amount : Number(fallback) || 0;
+  }
+
+  extractOrderAverage(order, fallback) {
+    const price = Number(order?.average ?? order?.price ?? order?.info?.avgPrice ?? order?.info?.price ?? fallback);
+    return Number.isFinite(price) && price > 0 ? price : Number(fallback) || 0;
+  }
+
+  async fetchFreshOrder(symbol, orderId) {
+    if (!orderId || !this.client?.has?.fetchOrder) return null;
+    try {
+      return await this.client.fetchOrder(orderId, symbol);
+    } catch (error) {
+      logger.warn(`[BEBEL] Nao foi possivel reconciliar ordem ${orderId} em ${symbol}: ${error.message}`);
+      return null;
+    }
+  }
+
+  async getOpenPositionAmount(symbol) {
+    const positions = await this.client.fetchPositions([symbol]).catch(() => []);
+    const position = (positions || []).find(p => this.matchPositionSymbol(p, symbol));
+    return this.getPositionAmount(position);
+  }
+
+  async fetchRealizedIncome(symbol, since) {
+    const client = this.client;
+    const compact = String(symbol).replace('/', '').replace(':USDT', '');
+    const startTime = Number.isFinite(Number(since)) ? Number(since) : Date.now() - 24 * 60 * 60 * 1000;
+    let incomeEvents = [];
+
+    try {
+      if (client?.has?.fetchIncome) {
+        incomeEvents = await client.fetchIncome(undefined, startTime, 1000, {
+          incomeType: 'REALIZED_PNL',
+          symbol: compact,
+          startTime
+        });
+      } else if (client?.fapiPrivateGetIncome) {
+        const raw = await client.fapiPrivateGetIncome({
+          symbol: compact,
+          incomeType: 'REALIZED_PNL',
+          startTime,
+          limit: 1000
+        });
+        incomeEvents = (raw || []).map(event => ({
+          info: event,
+          symbol: client.safeSymbol?.(event.symbol, undefined, undefined, 'swap') || exchange.normalizeSymbol(event.symbol, 'futures'),
+          amount: Number(event.income),
+          timestamp: Number(event.time),
+          id: event.tranId || event.tradeId
+        }));
+      }
+    } catch (error) {
+      logger.warn(`[BEBEL] Falha ao buscar income REALIZED_PNL de ${symbol}: ${error.message}`);
+      return { pnl: 0, source: null, events: [] };
+    }
+
+    const relevant = (incomeEvents || []).filter(event => {
+      const eventSymbol = exchange.normalizeSymbol(event.symbol || event.info?.symbol, 'futures');
+      const eventCompact = String(eventSymbol || '').replace('/', '').replace(':USDT', '');
+      const timestamp = Number(event.timestamp ?? event.info?.time ?? 0);
+      const amount = Number(event.amount ?? event.info?.income ?? 0);
+      return eventCompact === compact && timestamp >= startTime - 30000 && Number.isFinite(amount);
+    });
+
+    const pnl = relevant.reduce((sum, event) => sum + Number(event.amount ?? event.info?.income ?? 0), 0);
+    return { pnl, source: relevant.length ? 'BINANCE_INCOME_REALIZED_PNL' : null, events: relevant };
+  }
+
+  async fetchRealizedPnlFromTrades(symbol, trade, since) {
+    const closingSide = trade.type === 'LONG' ? 'sell' : 'buy';
+    const startTime = Number.isFinite(Number(since)) ? Number(since) : Date.now() - 24 * 60 * 60 * 1000;
+    const entryPrice = Number(trade.actualEntryPrice || trade.entryPrice || 0);
+    let trades = [];
+
+    try {
+      trades = await this.client.fetchMyTrades(symbol, startTime, 1000);
+    } catch (error) {
+      logger.warn(`[BEBEL] Falha ao buscar fills de ${symbol}: ${error.message}`);
+      return { pnl: 0, fees: 0, source: null, fills: [] };
+    }
+
+    const fills = (trades || []).filter(fill => {
+      const timestamp = Number(fill.timestamp ?? fill.info?.time ?? 0);
+      const realized = Number(fill.info?.realizedPnl ?? fill.info?.realised_pnl ?? 0);
+      const reduceOnly = fill.info?.reduceOnly === true || fill.info?.reduce_only === true || fill.info?.reduceOnly === 'true';
+      return timestamp >= startTime - 30000 && (fill.side === closingSide || reduceOnly || realized !== 0);
+    });
+
+    let pnl = 0;
+    let fees = 0;
+    let usedExchangePnl = false;
+
+    for (const fill of fills) {
+      const realized = Number(fill.info?.realizedPnl ?? fill.info?.realised_pnl);
+      const fee = Number(fill.fee?.cost ?? fill.info?.commission ?? 0);
+      if (Number.isFinite(fee)) fees += Math.abs(fee);
+      if (Number.isFinite(realized)) {
+        pnl += realized;
+        usedExchangePnl = true;
+        continue;
+      }
+
+      const price = Number(fill.price ?? fill.info?.price ?? 0);
+      const amount = Number(fill.amount ?? fill.info?.qty ?? 0);
+      if (entryPrice > 0 && price > 0 && amount > 0) {
+        pnl += trade.type === 'LONG'
+          ? (price - entryPrice) * amount
+          : (entryPrice - price) * amount;
+      }
+    }
+
+    if (fees > 0 && !usedExchangePnl) pnl -= fees;
+    return { pnl, fees, source: fills.length ? (usedExchangePnl ? 'BINANCE_FILLS_REALIZED_PNL' : 'BOT_FILL_RECONSTRUCTION') : null, fills };
+  }
+
+  async resolveClosedTradePnl(symbol, trade, fallback = {}) {
+    const since = Math.max(0, new Date(trade.timestamp || Date.now()).getTime() - 5 * 60 * 1000);
+    const income = await this.fetchRealizedIncome(symbol, since);
+    if (income.source) {
+      return { pnl: income.pnl, fees: 0, source: income.source, reliable: true };
+    }
+
+    const fills = await this.fetchRealizedPnlFromTrades(symbol, trade, since);
+    if (fills.source) {
+      return { pnl: fills.pnl, fees: fills.fees, source: fills.source, reliable: fills.source !== 'BOT_FILL_RECONSTRUCTION' };
+    }
+
+    const fallbackPrice = Number(fallback.currentPrice);
+    const amount = Number(fallback.amount ?? trade.amount ?? 0);
+    const entry = Number(trade.actualEntryPrice || trade.entryPrice || 0);
+    if (fallbackPrice > 0 && amount > 0 && entry > 0) {
+      const pnl = trade.type === 'LONG'
+        ? (fallbackPrice - entry) * amount
+        : (entry - fallbackPrice) * amount;
+      return { pnl, fees: 0, source: 'BOT_PRICE_ESTIMATE', reliable: false };
+    }
+
+    return { pnl: 0, fees: 0, source: 'UNRESOLVED_ZERO', reliable: false };
+  }
+
+  async replaceTakeProfitOrders(symbol, side, amount, targets = []) {
+    const client = this.client;
+    if (!client || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return [];
+
+    const tpSide = side === 'buy' ? 'sell' : 'buy';
+    const isTakeProfitOrder = order => {
+      const type = String(order.type || order.info?.type || '').toUpperCase();
+      return type.includes('TAKE_PROFIT') && order.side === tpSide;
+    };
+
+    try {
+      const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
+      for (const order of openOrders.filter(isTakeProfitOrder)) {
+        await client.cancelOrder(order.id, symbol).catch(error => {
+          logger.warn(`[BEBEL] Nao foi possivel cancelar TP antigo ${order.id} em ${symbol}: ${error.message}`);
+          return null;
+        });
+      }
+
+      const created = [];
+      for (const target of targets || []) {
+        const price = Number(target.price);
+        const pct = Number(target.pct);
+        if (!(price > 0) || !(pct > 0)) continue;
+
+        const targetAmount = Number(client.amountToPrecision(symbol, Number(amount) * pct));
+        if (!(targetAmount > 0)) continue;
+
+        const order = await client.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, targetAmount, null, {
+          stopPrice: client.priceToPrecision(symbol, price),
+          reduceOnly: true,
+          closePosition: false,
+          workingType: 'MARK_PRICE'
+        });
+        if (order?.id) created.push(order.id);
+        logger.info(`[BEBEL] TP realinhado em ${symbol}: ${target.label || 'TP'} @ ${price}`);
+      }
+
+      return created;
+    } catch (error) {
+      logger.error(`[BEBEL] Falha ao realinhar TPs de ${symbol}: ${error.message}`);
+      return [];
+    }
   }
 
   async getIsTestMode() {
@@ -209,6 +443,9 @@ class BinanceExecutor {
       return { success: false, error: 'API_MISSING' };
     }
 
+    let executionLockKey = null;
+    let pendingTrade = null;
+
     try {
       const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
       const signalType = signal.rawSignal || signal.signal;
@@ -219,6 +456,24 @@ class BinanceExecutor {
       }
 
       const side = signalType === 'LONG' ? 'buy' : 'sell';
+      const mode = isTestMode ? 'TEST' : 'REAL';
+      executionLockKey = this.getExecutionLockKey(symbol, signalType, mode);
+
+      if (!this.tryAcquireExecutionLock(executionLockKey)) {
+        logger.warn(`[EXECUTOR] Execucao duplicada bloqueada por lock ativo: ${executionLockKey}`);
+        return { success: false, error: 'EXECUTION_LOCK_ACTIVE' };
+      }
+
+      const existingDbTrade = await Trade.findOne({
+        symbol,
+        mode,
+        status: { $in: this.getActiveStatuses() }
+      }).sort({ timestamp: -1 });
+
+      if (existingDbTrade) {
+        logger.warn(`[EXECUTOR] Ja existe trade ativo/pendente no Mongo para ${symbol}. Estado: ${existingDbTrade.status}/${existingDbTrade.orderState || 'N/A'}`);
+        return { success: false, error: 'DB_TRADE_ALREADY_ACTIVE' };
+      }
 
       const reentryBlock = await Trade.findOne({
         symbol,
@@ -232,7 +487,7 @@ class BinanceExecutor {
 
       // ── TRAVAS DE SEGURANÇA ─────────────────────────────────
       const positions = await this.client.fetchPositions([symbol]);
-      const hasPosition = positions.some(p => parseFloat(p.contracts || p.size) !== 0);
+      const hasPosition = positions.some(p => this.matchPositionSymbol(p, symbol) && this.getPositionAmount(p) > 0);
 
       if (hasPosition) {
         logger.warn(`[EXECUTOR] Já existe uma posição aberta para ${symbol}. Ignorando novo sinal.`);
@@ -240,7 +495,7 @@ class BinanceExecutor {
       }
 
       const allPositions = await this.client.fetchPositions();
-      const activePositionsCount = allPositions.filter(p => parseFloat(p.contracts || p.size) !== 0).length;
+      const activePositionsCount = allPositions.filter(p => this.getPositionAmount(p) > 0).length;
       
       const riskConfig = await Settings.findOne({ key: 'risk_config' });
       const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
@@ -251,7 +506,7 @@ class BinanceExecutor {
       }
 
       // ✅ FIX V3.0: Trava de Correlação Direcional (Usando o banco de dados para precisão do lado)
-      const openDbTrades = await Trade.find({ status: 'OPEN', mode: isTestMode ? 'TEST' : 'REAL' });
+      const openDbTrades = await Trade.find({ status: { $in: this.getActiveStatuses() }, mode });
       const sameDirectionCount = openDbTrades.filter(t => t.type === signalType).length;
       
       // Máximo de 2 posições na mesma direção
@@ -262,7 +517,7 @@ class BinanceExecutor {
 
       // ✅ FIX V3.0: Tilt Guard (Pausa por Drawdown Direcional)
       // Checar os últimos 3 trades fechados
-      const recentTrades = await Trade.find({ status: 'CLOSED', mode: isTestMode ? 'TEST' : 'REAL' }).sort({ closedAt: -1 }).limit(3);
+      const recentTrades = await Trade.find({ status: 'CLOSED', mode }).sort({ closedAt: -1 }).limit(3);
       if (recentTrades.length >= 2) {
         // Quantos dos recentes foram LOSS na MESMA direção do sinal atual?
         const lastLossesSameDir = recentTrades.filter(t => t.type === signalType && t.pnl < 0);
@@ -411,15 +666,71 @@ class BinanceExecutor {
 
       logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${userRisk}%`);
 
+      const clientOrderId = this.buildClientOrderId(symbol, signalType);
+      pendingTrade = await Trade.create({
+        symbol,
+        type: signalType,
+        side,
+        amount: parseFloat(amount),
+        requestedAmount: parseFloat(amount),
+        entryPrice: ticker.last,
+        stopLoss: stopPriceSignal,
+        takeProfit: signal.tradeStrategy?.takeProfit,
+        takeProfit2: signal.tradeStrategy?.takeProfit2,
+        takeProfit3: signal.tradeStrategy?.takeProfit3,
+        score: signal.confidenceScore,
+        reason: signal.reason || 'Sinal institucional SMC',
+        riskLevel: signal.riskLevel,
+        mode,
+        status: 'PENDING',
+        orderState: 'PENDING_ENTRY',
+        clientOrderId,
+        executionLockKey,
+        executionEvents: [{
+          type: 'PENDING_CREATED',
+          at: new Date(),
+          requestedAmount: parseFloat(amount),
+          expectedEntry: ticker.last
+        }]
+      });
+
       // Ordem de Entrada
-      const order = await this.client.createOrder(symbol, 'market', side, amount);
+      const order = await this.client.createOrder(symbol, 'market', side, amount, null, { newClientOrderId: clientOrderId });
+      const freshOrder = await this.fetchFreshOrder(symbol, order.id);
+      const reconciledOrder = freshOrder || order;
+      const positionAmount = await this.getOpenPositionAmount(symbol);
+      const actualAmount = positionAmount > 0 ? positionAmount : this.extractOrderAmount(reconciledOrder, amount);
+      const actualEntryPrice = this.extractOrderAverage(reconciledOrder, ticker.last);
+      pendingTrade.status = 'OPEN';
+      pendingTrade.orderState = 'ENTRY_FILLED';
+      pendingTrade.orderId = order.id;
+      pendingTrade.amount = actualAmount;
+      pendingTrade.remainingAmount = actualAmount;
+      pendingTrade.actualEntryAmount = actualAmount;
+      pendingTrade.entryPrice = actualEntryPrice;
+      pendingTrade.actualEntryPrice = actualEntryPrice;
+      pendingTrade.executionEvents = [
+        ...(pendingTrade.executionEvents || []),
+        {
+          type: 'ENTRY_FILLED',
+          at: new Date(),
+          orderId: order.id,
+          actualAmount,
+          actualEntryPrice
+        }
+      ];
       logger.info(`[BEBEL] ✅ Posição aberta ID: ${order.id}`);
 
       // ✅ FIX: await obrigatório para garantir SL antes dos TPs
-      const slOk = await this.ensureStopLoss(symbol, side, stopPriceSignal, amount);
+      const slOk = await this.ensureStopLoss(symbol, side, stopPriceSignal, actualAmount);
       if (!slOk) {
+        pendingTrade.orderState = 'PROTECTION_FAILED';
         logger.error(`[BEBEL] 🚨 Stop Loss não foi posicionado para ${symbol}!`);
       }
+
+      if (slOk) pendingTrade.orderState = 'PROTECTED';
+
+      let tpOrderIds = [];
 
       // Take Profit em Escada
       if (signal.tradeStrategy?.takeProfit) {
@@ -427,6 +738,8 @@ class BinanceExecutor {
         const tp1 = signal.tradeStrategy.takeProfit;
         const tp2 = signal.tradeStrategy.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
         const tp3 = signal.tradeStrategy.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
+        pendingTrade.takeProfit2 = tp2;
+        pendingTrade.takeProfit3 = tp3;
 
         const mgt = signal.management || { partialWeight: 0.5, tp1_weight: 0.20, tp2_weight: 0.15, tp3_weight: 0.15 };
         const targets = [
@@ -434,58 +747,43 @@ class BinanceExecutor {
           { price: tp2, pct: mgt.tp2_weight, label: `TP2 (${(mgt.tp2_weight * 100).toFixed(0)}%)` },
           { price: tp3, pct: mgt.tp3_weight, label: `TP3 (${(mgt.tp3_weight * 100).toFixed(0)}%)` }
         ];
-
         for (const target of targets) {
           try {
             const targetPrice = this.client.priceToPrecision(symbol, target.price);
-            const targetAmount = this.client.amountToPrecision(symbol, parseFloat(amount) * target.pct);
+            const targetAmount = this.client.amountToPrecision(symbol, parseFloat(actualAmount) * target.pct);
 
             if (parseFloat(targetAmount) <= 0) continue;
 
-            await this.client.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, targetAmount, null, {
+            const tpOrder = await this.client.createOrder(symbol, 'TAKE_PROFIT_MARKET', tpSide, targetAmount, null, {
               stopPrice: targetPrice,
               reduceOnly: true,
               closePosition: false, // ✅ FIX: false para TPs parciais
               workingType: 'MARK_PRICE'
             });
+            if (tpOrder?.id) tpOrderIds.push(tpOrder.id);
             logger.info(`[BEBEL] 🎯 Alvo ${target.label} posicionado em ${targetPrice}`);
           } catch (e) {
             logger.error(`[BEBEL] Erro ao colocar ${target.label}: ${e.message}`);
           }
         }
+        pendingTrade.tpOrderIds = tpOrderIds;
       }
 
       // Salvar no Histórico
       try {
-        const tradeRecord = new Trade({
-          symbol,
-          type: signalType,
-          side,
-          amount: parseFloat(amount),
-          entryPrice: ticker.last,
-          stopLoss: stopPriceSignal,
-          takeProfit: signal.tradeStrategy?.takeProfit,
-          takeProfit2: signal.tradeStrategy?.takeProfit2,
-          takeProfit3: signal.tradeStrategy?.takeProfit3,
-          score: signal.confidenceScore,
-          reason: signal.reason || 'Sinal institucional SMC',
-          riskLevel: signal.riskLevel,
-          mode: isTestMode ? 'TEST' : 'REAL',
-          orderId: order.id,
-          status: 'OPEN'
-        });
-        await tradeRecord.save();
+        pendingTrade.lastSyncAt = new Date();
+        await pendingTrade.save();
         logger.info(`[BEBEL] 📊 Trade registrado no histórico.`);
 
         // 📢 Notificar Telegram
         await telegramService.notifyTradeOpen({
           symbol,
           type: signalType,
-          entry: ticker.last,
+          entry: actualEntryPrice,
           stopLoss: stopPriceSignal,
           takeProfit: signal.tradeStrategy?.takeProfit,
           score: signal.confidenceScore,
-          mode: isTestMode ? 'TEST' : 'REAL',
+          mode,
         });
 
         try {
@@ -505,8 +803,21 @@ class BinanceExecutor {
       return { success: true, orderId: order.id };
     } catch (error) {
       logger.error(`[EXECUTOR] ERRO NA EXECUÇÃO: ${error.message}`);
+      if (pendingTrade) {
+        pendingTrade.status = 'ERROR';
+        pendingTrade.orderState = 'EXECUTION_ERROR';
+        pendingTrade.executionEvents = [
+          ...(pendingTrade.executionEvents || []),
+          { type: 'EXECUTION_ERROR', at: new Date(), message: error.message }
+        ].slice(-20);
+        await pendingTrade.save().catch(saveError => {
+          logger.error(`[EXECUTOR] Erro ao marcar trade pendente como ERROR: ${saveError.message}`);
+        });
+      }
       await telegramService.notifyError({ symbol: signal?.symbol, error: error.message });
       return { success: false, error: error.message };
+    } finally {
+      this.releaseExecutionLock(executionLockKey);
     }
   }
 
@@ -523,9 +834,9 @@ class BinanceExecutor {
           if (trade.mode === 'REAL' && this.client) {
             const symbol = trade.symbol;
             const positions = await this.client.fetchPositions([symbol]);
-            const pos = positions.find(p => p.symbol === symbol || p.info.symbol === symbol.replace('/', ''));
+            const pos = positions.find(p => this.matchPositionSymbol(p, symbol));
 
-            const contracts = parseFloat(pos?.contracts || pos?.size || 0);
+            const contracts = this.getPositionAmount(pos);
 
             if (contracts === 0) {
               logger.info(`[BEBEL] Detectado fechamento de posição real: ${symbol}`);
@@ -550,8 +861,17 @@ class BinanceExecutor {
                 logger.warn(`[SYNC] Não foi possível calcular PnL real para ${symbol}: ${pnlErr.message}`);
               }
 
+              const pnlResult = await this.resolveClosedTradePnl(symbol, trade);
+              realPnl = pnlResult.pnl;
+
               trade.status = 'CLOSED';
+              trade.orderState = 'CLOSED_CONFIRMED';
               trade.pnl = realPnl;
+              trade.feesPaid = pnlResult.fees || 0;
+              trade.realizedPnlSource = pnlResult.source;
+              trade.pnlReliable = pnlResult.reliable;
+              trade.remainingAmount = 0;
+              trade.lastSyncAt = new Date();
               trade.closedAt = new Date();
               await trade.save();
               recordTradeOutcome({
@@ -571,7 +891,11 @@ class BinanceExecutor {
 
               // Reportar ao Risk Guard e notificar Telegram
               const isWin = realPnl >= 0;
-              await riskGuard.reportTradeResult(realPnl, isWin);
+              if (pnlResult.source !== 'UNRESOLVED_ZERO') {
+                await riskGuard.reportTradeResult(realPnl, isWin);
+              } else {
+                logger.error(`[BEBEL] PnL de ${symbol} ficou nao resolvido. RiskGuard nao sera atualizado para evitar falso win/loss.`);
+              }
               await telegramService.notifyTradeClose({
                 symbol,
                 type: trade.type,
@@ -584,6 +908,9 @@ class BinanceExecutor {
               // Monitoramento de posição aberta (Trailing + Breakeven)
               const ticker = await this.client.fetchTicker(trade.symbol);
               const currentPrice = ticker.last;
+              trade.remainingAmount = contracts;
+              trade.amount = contracts;
+              trade.lastSyncAt = new Date();
 
               // 🚀 Atualizar os extremos (Highest/Lowest) para o Trailing Stop Dinâmico
               let highest = trade.highestPrice || trade.entryPrice;
@@ -608,9 +935,9 @@ class BinanceExecutor {
                 logger.info(`[BEBEL] 💰 1.0R atingido em ${trade.symbol}. Executando SCALP PARCIAL de 50%.`);
                 try {
                   const positions = await this.client.fetchPositions([trade.symbol]);
-                  const pos = positions.find(p => p.symbol === trade.symbol && parseFloat(p.contracts || p.size) !== 0);
+                  const pos = positions.find(p => this.matchPositionSymbol(p, trade.symbol) && this.getPositionAmount(p) > 0);
                   if (pos) {
-                     const currentSize = Math.abs(parseFloat(pos.contracts || pos.size));
+                     const currentSize = this.getPositionAmount(pos);
                      const initialSize = Math.abs(parseFloat(trade.amount || currentSize));
                      const partialAmount = Math.min(currentSize, initialSize * 0.5); // 50% do lote inicial, limitado ao saldo aberto
                      const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
@@ -623,7 +950,8 @@ class BinanceExecutor {
                      await this.client.createMarketOrder(trade.symbol, partialSide, partialAmount, { reduceOnly: true });
                      
                      trade.partialApplied = true;
-                     trade.amount = currentSize - partialAmount; 
+                     trade.amount = currentSize - partialAmount;
+                     trade.remainingAmount = trade.amount;
                      
                      // Move para Breakeven imediatamente após o parcial
                       const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
@@ -632,6 +960,14 @@ class BinanceExecutor {
                         trade.stopLoss = bePrice;
                         trade.breakevenApplied = true;
                       }
+
+                     if (trade.takeProfit || trade.takeProfit2 || trade.takeProfit3) {
+                       trade.tpOrderIds = await this.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
+                         { price: trade.takeProfit, pct: 0.20, label: 'TP1 realinhado' },
+                         { price: trade.takeProfit2, pct: 0.15, label: 'TP2 realinhado' },
+                         { price: trade.takeProfit3, pct: 0.15, label: 'TP3 realinhado' }
+                       ]);
+                     }
 
                      await trade.save();
                      
@@ -793,6 +1129,8 @@ class BinanceExecutor {
       }
 
       logger.info(`[BEBEL] Saldo real: Wallet=$${finalBalance.toFixed(2)} | Disponível=$${availableBalance.toFixed(2)}`);
+
+      riskGuard.updateAccountBalance(finalBalance);
 
       return {
         success: true,

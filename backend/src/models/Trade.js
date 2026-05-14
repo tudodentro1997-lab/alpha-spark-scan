@@ -15,9 +15,24 @@ const tradeSchema = new mongoose.Schema({
   score: { type: Number },
   reason: { type: String },
   riskLevel: { type: String },
-  status: { type: String, enum: ['OPEN', 'CLOSED'], default: 'OPEN' },
+  status: { type: String, enum: ['PENDING', 'OPEN', 'CLOSED', 'ERROR'], default: 'OPEN' },
   mode: { type: String, enum: ['REAL', 'TEST'], default: 'TEST' },
   orderId: { type: String },
+  clientOrderId: { type: String },
+  orderState: { type: String, default: 'OPEN' },
+  requestedAmount: { type: Number },
+  actualEntryAmount: { type: Number },
+  actualEntryPrice: { type: Number },
+  remainingAmount: { type: Number },
+  tpOrderIds: { type: [String], default: [] },
+  stopOrderId: { type: String },
+  feesPaid: { type: Number, default: 0 },
+  realizedPnlSource: { type: String },
+  pnlReliable: { type: Boolean, default: true },
+  lastSyncAt: { type: Date },
+  lastExchangeSync: { type: mongoose.Schema.Types.Mixed, default: {} },
+  executionLockKey: { type: String },
+  executionEvents: { type: [mongoose.Schema.Types.Mixed], default: [] },
   pnl: { type: Number, default: 0 },
   partialApplied: { type: Boolean, default: false },
   breakevenApplied: { type: Boolean, default: false },
@@ -29,5 +44,9 @@ const tradeSchema = new mongoose.Schema({
   closedAt: { type: Date },
   timestamp: { type: Date, default: Date.now }
 });
+
+tradeSchema.index({ status: 1, mode: 1, symbol: 1 });
+tradeSchema.index({ clientOrderId: 1 }, { sparse: true });
+tradeSchema.index({ executionLockKey: 1 }, { sparse: true });
 
 export const Trade = mongoose.model('Trade', tradeSchema);

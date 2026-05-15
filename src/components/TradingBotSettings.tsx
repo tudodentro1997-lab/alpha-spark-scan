@@ -14,7 +14,7 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
-export const TradingBotSettings = () => {
+export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (active: boolean) => void }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isBotActive, setIsBotActive] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -36,7 +36,6 @@ export const TradingBotSettings = () => {
   // Modo de Varredura
   const [scanMode, setScanMode] = useState<'GLOBAL' | 'FOCUS'>('GLOBAL');
   const [focusedAssets, setFocusedAssets] = useState<string>('');
-
   useEffect(() => {
     const fetchInitialStatus = async () => {
       try {
@@ -78,15 +77,13 @@ export const TradingBotSettings = () => {
       }
     };
 
-    if (isOpen) {
-      fetchInitialStatus();
-    }
+    fetchInitialStatus();
 
     const savedMode = localStorage.getItem('alpha_bot_mode') as 'TEST' | 'REAL' || 'TEST';
     const savedRisk = parseInt(localStorage.getItem('alpha_bot_risk') || '2');
     setTradingMode(savedMode);
     setRiskPerTrade(savedRisk);
-  }, [isOpen]);
+  }, []);
 
   const handleToggleBot = async (checked: boolean) => {
     setIsPending(true);
@@ -102,6 +99,7 @@ export const TradingBotSettings = () => {
       const data = await res.json();
       
       if (data.success) {
+        onStatusChange?.(checked);
         if (checked) {
           toast.success('🤖 Automação BEBEL ATIVADA!', {
             description: `Vigiando o mercado em modo ${tradingMode}.`,

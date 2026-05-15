@@ -1776,7 +1776,7 @@ const translations = {
 } as const;
 
 export type Locale = keyof typeof translations;
-export type TranslationKey = keyof typeof translations["pt"];
+export type TranslationKey = keyof typeof translations["pt"] | (string & {});
 
 interface I18nContextType {
   locale: Locale;

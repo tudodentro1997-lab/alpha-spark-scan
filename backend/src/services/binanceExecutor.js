@@ -487,7 +487,7 @@ class BinanceExecutor {
 
       const allPositions = await this.client.fetchPositions();
       const activePositionsCount = allPositions.filter(p => this.getPositionAmount(p) > 0).length;
-      
+
       const riskConfig = await Settings.findOne({ key: 'risk_config' });
       const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
 
@@ -499,7 +499,7 @@ class BinanceExecutor {
       // ✅ FIX V3.0: Trava de Correlação Direcional (Usando o banco de dados para precisão do lado)
       const openDbTrades = await Trade.find({ status: { $in: this.getActiveStatuses() }, mode });
       const sameDirectionCount = openDbTrades.filter(t => t.type === signalType).length;
-      
+
       // Máximo de 2 posições na mesma direção
       if (sameDirectionCount >= 2) {
         logger.warn(`[EXECUTOR] 🛡️ Trava de Correlação: Já existem ${sameDirectionCount} posições abertas na direção ${signalType}. Ignorando sinal em ${symbol}.`);
@@ -515,7 +515,7 @@ class BinanceExecutor {
         if (lastLossesSameDir.length >= 2) {
           const lastLossTime = lastLossesSameDir[0].closedAt;
           const hoursSinceLastLoss = (new Date() - new Date(lastLossTime)) / (1000 * 60 * 60);
-          
+
           if (hoursSinceLastLoss < 4) {
             logger.warn(`[EXECUTOR] 🛑 Tilt Guard Ativado: ${lastLossesSameDir.length} stops recentes em ${signalType}. Pausando operações nessa direção por 4h.`);
             return { success: false, error: 'TILT_GUARD_ACTIVE' };
@@ -545,32 +545,49 @@ class BinanceExecutor {
 
       const ticker = await this.client.fetchTicker(symbol);
       const entryPrice = ticker.last;
-      
+
       // --- 🛡️ SLIPPAGE GUARD DINÂMICO POR SETOR/VOLATILIDADE (P0 UPGRADE) ---
       // Concede tolerância estendida para Meme coins e moedas de alta volatilidade intradiária
       const expectedEntry = Number(signal.entryPrice || signal.tradeStrategy?.entry || 0);
       if (Number.isFinite(expectedEntry) && expectedEntry > 0) {
-         const delaySlippage = Math.abs(entryPrice - expectedEntry) / expectedEntry;
-         
-         // Identificação limpa de moedas ultra-voláteis
-         const isMemeOrVolatile = /BONK|PEPE|WIF|FLOKI|SHIB|DOGE|BOME|PEOPLE|RENDER|FET|SOL|INJ/.test(symbol.toUpperCase());
-         const allowedSlippage = isMemeOrVolatile ? 0.0085 : 0.0035; // 0.85% para Memes/Voláteis, 0.35% padrão
-         
-         if (delaySlippage > allowedSlippage) {
-             logger.warn(`[BEBEL] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage*100).toFixed(2)}% desde a varredura (Teto permitido: ${(allowedSlippage*100).toFixed(2)}%). Abortando entrada para evitar compra de topo intradiário.`);
-             return { success: false, error: 'LATE_EXECUTION' };
-         } else if (delaySlippage > 0.002) {
-             logger.info(`[BEBEL] 🛡️ [SLIPPAGE DINÂMICO] Derrapagem de ${(delaySlippage*100).toFixed(2)}% aceita para a moeda volátil ${symbol} (Teto: ${(allowedSlippage*100).toFixed(2)}%).`);
-         }
+        const delaySlippage = Math.abs(entryPrice - expectedEntry) / expectedEntry;
+
+        // Identificação limpa de moedas ultra-voláteis
+        const isMemeOrVolatile = /BONK|PEPE|WIF|FLOKI|SHIB|DOGE|BOME|PEOPLE|RENDER|FET|SOL|INJ/.test(symbol.toUpperCase());
+        const allowedSlippage = isMemeOrVolatile ? 0.0085 : 0.0035; // 0.85% para Memes/Voláteis, 0.35% padrão
+
+        if (delaySlippage > allowedSlippage) {
+          logger.warn(`[BEBEL] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage * 100).toFixed(2)}% desde a varredura (Teto permitido: ${(allowedSlippage * 100).toFixed(2)}%). Abortando entrada para evitar compra de topo intradiário.`);
+          return { success: false, error: 'LATE_EXECUTION' };
+        } else if (delaySlippage > 0.002) {
+          logger.info(`[BEBEL] 🛡️ [SLIPPAGE DINÂMICO] Derrapagem de ${(delaySlippage * 100).toFixed(2)}% aceita para a moeda volátil ${symbol} (Teto: ${(allowedSlippage * 100).toFixed(2)}%).`);
+        }
       }
 
       const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
 
       // BUSCAR CONFIGURAÇÕES DINÂMICAS DO BANCO (UI)
       const riskSetting = await Settings.findOne({ key: 'risk_per_trade' });
-      const userRisk = riskSetting?.value || parseFloat(process.env.RISK_PER_TRADE || '2');
-      
-      let rawAmount = this.calculatePositionSize(usdtBalance, userRisk, entryPrice, stopPriceSignal);
+      const userRisk = parseFloat(riskSetting?.value || process.env.RISK_PER_TRADE || '2');
+
+      // 🚀 POSITION SIZING DINÂMICO (Kelly Criterion Adaptado)
+      // Ajusta a exposição ao risco baseado na probabilidade/força institucional do setup
+      let dynamicRisk = userRisk;
+      if (signal.confidenceScore >= 92) {
+        dynamicRisk = userRisk * 1.5; // Alta convicção: Entra mais pesado (+50%)
+        logger.info(`[BEBEL] 📈 Sizing Dinâmico: Risco AUMENTADO para ${dynamicRisk.toFixed(2)}% (Score Extraordinário: ${signal.confidenceScore})`);
+      } else if (signal.confidenceScore >= 82) {
+        dynamicRisk = userRisk * 1.0; // Convicção normal: Risco padrão
+        logger.info(`[BEBEL] ⚖️ Sizing Dinâmico: Risco MANTIDO em ${dynamicRisk.toFixed(2)}% (Score Forte: ${signal.confidenceScore})`);
+      } else if (signal.confidenceScore >= 75) {
+        dynamicRisk = userRisk * 0.5; // Convicção moderada: Corta o lote pela metade
+        logger.info(`[BEBEL] 📉 Sizing Dinâmico: Risco REDUZIDO para ${dynamicRisk.toFixed(2)}% (Score Moderado: ${signal.confidenceScore})`);
+      } else {
+        dynamicRisk = userRisk * 0.25; // Risco alto: Lote mínimo
+        logger.info(`[BEBEL] 🛡️ Sizing Dinâmico: Risco MINIMIZADO para ${dynamicRisk.toFixed(2)}% (Score Arriscado: ${signal.confidenceScore})`);
+      }
+
+      let rawAmount = this.calculatePositionSize(usdtBalance, dynamicRisk, entryPrice, stopPriceSignal);
 
       // ── TRAVA DE SEGURANÇA: Limite de Margem por Trade ────
       const riskConfigs = riskGuard.getConfig();
@@ -610,18 +627,18 @@ class BinanceExecutor {
       let askVol = 0;
       book.bids.forEach(b => bidVol += b[1]);
       book.asks.forEach(a => askVol += a[1]);
-      
+
       const totalVol = bidVol + askVol;
       if (totalVol > 0) {
         const bidPct = bidVol / totalVol;
         const askPct = askVol / totalVol;
-        
+
         if (side === 'buy' && askPct > 0.75) {
-          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Vendedora detectada: ${(askPct*100).toFixed(1)}% do book é ASK. Abortando LONG.`);
+          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Vendedora detectada: ${(askPct * 100).toFixed(1)}% do book é ASK. Abortando LONG.`);
           return { success: false, error: 'OBI_TRAP' };
         }
         if (side === 'sell' && bidPct > 0.75) {
-          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Compradora detectada: ${(bidPct*100).toFixed(1)}% do book é BID. Abortando SHORT.`);
+          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Compradora detectada: ${(bidPct * 100).toFixed(1)}% do book é BID. Abortando SHORT.`);
           return { success: false, error: 'OBI_TRAP' };
         }
       }
@@ -655,7 +672,7 @@ class BinanceExecutor {
         }
       }
 
-      logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco: ${userRisk}%`);
+      logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} | Qtd: ${amount} | Risco Dinâmico: ${dynamicRisk.toFixed(2)}%`);
 
       const clientOrderId = this.buildClientOrderId(symbol, signalType);
       pendingTrade = await Trade.create({
@@ -808,7 +825,12 @@ class BinanceExecutor {
       await telegramService.notifyError({ symbol: signal?.symbol, error: error.message });
       return { success: false, error: error.message };
     } finally {
-      this.releaseExecutionLock(executionLockKey);
+      // 🚀 LOCK INSTITUCIONAL: Libera o lock APENAS se a execução falhou. 
+      // Se teve sucesso, o lock expira sozinho pelo TTL (120s), impedindo que o Radar e o Scanner 
+      // abram duas ordens duplicadas no milissegundo de gap antes do banco de dados salvar o Trade.
+      if (!pendingTrade || pendingTrade.status === 'ERROR') {
+        this.releaseExecutionLock(executionLockKey);
+      }
     }
   }
 
@@ -817,6 +839,17 @@ class BinanceExecutor {
    */
   async syncPositions() {
     try {
+      // 🚀 RISK GUARD FIX: Atualiza o saldo real periodicamente na memória para o Risk Guard nunca ficar "cego"
+      if (this.client) {
+        try {
+          const balance = await this.client.fetchBalance({ type: 'future' });
+          const usdtBalance = balance.total?.USDT || 0;
+          if (usdtBalance > 0) riskGuard.updateAccountBalance(usdtBalance);
+        } catch (balErr) {
+          logger.warn(`[SYNC] Nao foi possivel atualizar saldo para o Risk Guard: ${balErr.message}`);
+        }
+      }
+
       const openTrades = await Trade.find({ status: 'OPEN' });
       if (openTrades.length === 0) return;
 
@@ -906,7 +939,7 @@ class BinanceExecutor {
               // 🚀 Atualizar os extremos (Highest/Lowest) para o Trailing Stop Dinâmico
               let highest = trade.highestPrice || trade.entryPrice;
               let lowest = trade.lowestPrice || trade.entryPrice;
-              
+
               if (currentPrice > highest) {
                 highest = currentPrice;
                 trade.highestPrice = highest;
@@ -928,43 +961,43 @@ class BinanceExecutor {
                   const positions = await this.client.fetchPositions([trade.symbol]);
                   const pos = positions.find(p => this.matchPositionSymbol(p, trade.symbol) && this.getPositionAmount(p) > 0);
                   if (pos) {
-                     const currentSize = this.getPositionAmount(pos);
-                     const initialSize = Math.abs(parseFloat(trade.amount || currentSize));
-                     const partialAmount = Math.min(currentSize, initialSize * 0.5); // 50% do lote inicial, limitado ao saldo aberto
-                     const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
+                    const currentSize = this.getPositionAmount(pos);
+                    const initialSize = Math.abs(parseFloat(trade.amount || currentSize));
+                    const partialAmount = Math.min(currentSize, initialSize * 0.5); // 50% do lote inicial, limitado ao saldo aberto
+                    const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
 
-                     if (!Number.isFinite(partialAmount) || partialAmount <= 0) {
-                       logger.warn(`[BEBEL] Parcial ignorada em ${trade.symbol}: tamanho inválido (${partialAmount}).`);
-                       continue;
-                     }
-                     
-                     await this.client.createMarketOrder(trade.symbol, partialSide, partialAmount, { reduceOnly: true });
-                     
-                     trade.partialApplied = true;
-                     trade.amount = currentSize - partialAmount;
-                     trade.remainingAmount = trade.amount;
-                     
-                     // Move para Breakeven imediatamente após o parcial
-                      const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
-                      const beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
-                      if (beOk) {
-                        trade.stopLoss = bePrice;
-                        trade.breakevenApplied = true;
-                      }
+                    if (!Number.isFinite(partialAmount) || partialAmount <= 0) {
+                      logger.warn(`[BEBEL] Parcial ignorada em ${trade.symbol}: tamanho inválido (${partialAmount}).`);
+                      continue;
+                    }
 
-                     if (trade.takeProfit || trade.takeProfit2 || trade.takeProfit3) {
-                       trade.tpOrderIds = await this.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
-                         { price: trade.takeProfit, pct: 0.20, label: 'TP1 realinhado' },
-                         { price: trade.takeProfit2, pct: 0.15, label: 'TP2 realinhado' },
-                         { price: trade.takeProfit3, pct: 0.15, label: 'TP3 realinhado' }
-                       ]);
-                     }
+                    await this.client.createMarketOrder(trade.symbol, partialSide, partialAmount, { reduceOnly: true });
 
-                     await trade.save();
-                     
-                     const capturedPnl = (move * partialAmount);
-                     await telegramService.notifyPartial({ symbol: trade.symbol, amount: partialAmount, pnl: capturedPnl });
-                     logger.info(`[BEBEL] 🛡️ Stop movido para Breakeven após Parcial em ${trade.symbol}`);
+                    trade.partialApplied = true;
+                    trade.amount = currentSize - partialAmount;
+                    trade.remainingAmount = trade.amount;
+
+                    // Move para Breakeven imediatamente após o parcial
+                    const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
+                    const beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
+                    if (beOk) {
+                      trade.stopLoss = bePrice;
+                      trade.breakevenApplied = true;
+                    }
+
+                    if (trade.takeProfit || trade.takeProfit2 || trade.takeProfit3) {
+                      trade.tpOrderIds = await this.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
+                        { price: trade.takeProfit, pct: 0.20, label: 'TP1 realinhado' },
+                        { price: trade.takeProfit2, pct: 0.15, label: 'TP2 realinhado' },
+                        { price: trade.takeProfit3, pct: 0.15, label: 'TP3 realinhado' }
+                      ]);
+                    }
+
+                    await trade.save();
+
+                    const capturedPnl = (move * partialAmount);
+                    await telegramService.notifyPartial({ symbol: trade.symbol, amount: partialAmount, pnl: capturedPnl });
+                    logger.info(`[BEBEL] 🛡️ Stop movido para Breakeven após Parcial em ${trade.symbol}`);
                   }
                 } catch (err) {
                   logger.error(`[BEBEL] Falha ao executar Parcial v3.5: ${err.message}`);
@@ -994,7 +1027,7 @@ class BinanceExecutor {
                   // Buscamos as últimas 15 velas de 15m para calcular a volatilidade exata agora
                   const klines = await this.client.fetchOHLCV(trade.symbol, '15m', undefined, 20);
                   const atr = calculateATR(klines, 14);
-                  
+
                   // Chandelier Exit: Protege o lucro descontando 2.5x a volatilidade atual do pico máximo
                   let newStop;
                   if (trade.type === 'LONG') {
@@ -1004,7 +1037,7 @@ class BinanceExecutor {
                   }
 
                   const shouldUpdate = (trade.type === 'LONG' && newStop > trade.stopLoss) ||
-                                       (trade.type === 'SHORT' && newStop < trade.stopLoss);
+                    (trade.type === 'SHORT' && newStop < trade.stopLoss);
 
                   if (shouldUpdate) {
                     logger.info(`[BEBEL] 👣 ATR Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)} (ATR: ${atr.toFixed(4)})`);
@@ -1041,7 +1074,7 @@ class BinanceExecutor {
               }
 
               if (!trade.breakevenApplied && trade.takeProfit &&
-                  currentPrice >= (trade.entryPrice + (trade.takeProfit - trade.entryPrice) * 0.5)) {
+                currentPrice >= (trade.entryPrice + (trade.takeProfit - trade.entryPrice) * 0.5)) {
                 trade.stopLoss = trade.entryPrice;
                 trade.breakevenApplied = true;
                 await trade.save();
@@ -1057,7 +1090,7 @@ class BinanceExecutor {
               }
 
               if (!trade.breakevenApplied && trade.takeProfit &&
-                  currentPrice <= (trade.entryPrice - (trade.entryPrice - trade.takeProfit) * 0.5)) {
+                currentPrice <= (trade.entryPrice - (trade.entryPrice - trade.takeProfit) * 0.5)) {
                 trade.stopLoss = trade.entryPrice;
                 trade.breakevenApplied = true;
                 await trade.save();

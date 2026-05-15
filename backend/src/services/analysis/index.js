@@ -17,6 +17,7 @@ import { getScoreBucket } from '../signalJournal.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildDirectionalDecision } from './decisionEngine.js';
 import logger from '../../utils/logger.js';
+import { cvdStreamService } from '../cvdStreamService.js';
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
 let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', timestamp: 0 };
@@ -75,12 +76,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
     // ── Closed klines (anti-repainting) ──────────────────────
-    const closed5m  = safeSlice(klines5m);
+    const closed5m = safeSlice(klines5m);
     const closed15m = safeSlice(klines15m);
-    const closed1h  = safeSlice(klines1h);
-    const closed4h  = safeSlice(klines4h);
-    const closed1d  = safeSlice(klines1d);
-    const closed1w  = safeSlice(klines1w?.length ? klines1w : klines1d);
+    const closed1h = safeSlice(klines1h);
+    const closed4h = safeSlice(klines4h);
+    const closed1d = safeSlice(klines1d);
+    const closed1w = safeSlice(klines1w?.length ? klines1w : klines1d);
+
+    // Inscreve a moeda no motor de CVD via WebSocket
+    cvdStreamService.subscribe(symbol);
 
     // ── Execution TF (SL + entry): always 1h for multi ───────
     let execTF, execKlines;
@@ -101,31 +105,31 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const displayPrice = tickerPrice || closedExecutionPrice;
 
     // ── Classic Indicators (execution TF) ────────────────────
-    const closesExec  = execKlines.map(k => k.close);
-    const rsiMain     = indicators.calcRSI(closesExec);
-    const adxData     = indicators.calcADX(execKlines);
-    const macdData    = indicators.calcMACD(closesExec);
+    const closesExec = execKlines.map(k => k.close);
+    const rsiMain = indicators.calcRSI(closesExec);
+    const adxData = indicators.calcADX(execKlines);
+    const macdData = indicators.calcMACD(closesExec);
 
     // Arrays for reversalDetector
-    const rsiArray    = indicators.calcRSI(closesExec, 14, true);
-    const macdArrays  = indicators.calcMACD(closesExec, true);
-    const atrArray    = indicators.calcATR(execKlines, 14, true);
-    const obvData     = indicators.calcOBV(execKlines);
-    const bbArrays    = indicators.calcBollingerBands(closesExec, 20, true);
-    const vwapData    = indicators.calcVWAP(execKlines);
+    const rsiArray = indicators.calcRSI(closesExec, 14, true);
+    const macdArrays = indicators.calcMACD(closesExec, true);
+    const atrArray = indicators.calcATR(execKlines, 14, true);
+    const obvData = indicators.calcOBV(execKlines);
+    const bbArrays = indicators.calcBollingerBands(closesExec, 20, true);
+    const vwapData = indicators.calcVWAP(execKlines);
     const vwapAnalysis = indicators.analyzeVWAPPosition(currentPrice, vwapData);
 
     // ── Stage 1: Structure ────────────────────────────────────
     const stage1_exec = smartMoney.detectStructure(execKlines, execTF);
-    const stage1_4h   = smartMoney.detectStructure(closed4h, '4h');
-    const stage1_1d   = smartMoney.detectStructure(closed1d, '1d');
-    const htfBias     = { stage1_4h, stage1_1d };
+    const stage1_4h = smartMoney.detectStructure(closed4h, '4h');
+    const stage1_1d = smartMoney.detectStructure(closed1d, '1d');
+    const htfBias = { stage1_4h, stage1_1d };
 
     // ── Stage 2: Liquidity (separate for TP layering) ─────────
     // TP1 = 1h internal, TP2 = 4h institutional, TP3 = 1d extreme
-    const stage2_exec = smartMoney.detectLiquidity(execKlines)  || FALLBACK_STAGE2(currentPrice, 1.02);
-    const stage2_4h   = smartMoney.detectLiquidity(closed4h)    || FALLBACK_STAGE2(currentPrice, 1.05);
-    const stage2_1d   = smartMoney.detectLiquidity(closed1d)    || FALLBACK_STAGE2(currentPrice, 1.10);
+    const stage2_exec = smartMoney.detectLiquidity(execKlines) || FALLBACK_STAGE2(currentPrice, 1.02);
+    const stage2_4h = smartMoney.detectLiquidity(closed4h) || FALLBACK_STAGE2(currentPrice, 1.05);
+    const stage2_1d = smartMoney.detectLiquidity(closed1d) || FALLBACK_STAGE2(currentPrice, 1.10);
 
     // ── Stage 3: OB + FVG ─────────────────────────────────────
     const stage3 = smartMoney.detectSmartMoneyZones(execKlines) || { orderBlocks: [], fairValueGaps: [] };
@@ -165,11 +169,17 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       fundingRate: derivatives?.fundingRate || 0
     });
 
+    // Busca o dado ao vivo do CVD WebSocket
+    const realCvd = cvdStreamService.getCvdData(symbol);
+    if (realCvd && derivatives) {
+      derivatives.orderFlow = { ...derivatives.orderFlow, realCvd };
+    }
+
     // ── Score + Signal ────────────────────────────────────────
-    const stages = { 
-      stage1: stage1_exec, stage1_4h, stage1_1d, 
-      stage2: stage2_exec, stage3, stage4, stage5, stage6, 
-      institutionalFlow: stageInst, 
+    const stages = {
+      stage1: stage1_exec, stage1_4h, stage1_1d,
+      stage2: stage2_exec, stage3, stage4, stage5, stage6,
+      institutionalFlow: stageInst,
       institutionalFlowShort: stageInstShort,
       orderFlow: derivatives?.orderFlow,
       indicators: { rsi: rsiMain, macd: macdData },
@@ -211,7 +221,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // ── ORDER BOOK (PASSIVE LIQUIDITY) ──────────────────────
     let obAnalysis = null;
     let obScoreBonus = 0;
-    
+
     const backtestMode = options.backtestMode || false;
 
     if (!backtestMode) {
@@ -235,8 +245,21 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ? { name: 'Backtest', emoji: 'BT', quality: 'Neutra' }
       : sessionFilter.getCurrentSession();
     let sessionAdj = backtestMode ? 0 : sessionFilter.getSessionScoreAdjustment();
-    let vwapBonus      = vwapAnalysis.scoreBonus || 0;
-    
+    let vwapBonus = vwapAnalysis.scoreBonus || 0;
+
+    // ── CVD ABSORPTION BONUS (Real-Time) ──
+    let cvdBonus = 0;
+    let cvdReason = '';
+    if (realCvd) {
+      if (aiResult.signal === 'LONG' && realCvd.absorption === 'BULLISH') {
+        cvdBonus = 2.0;
+        cvdReason = 'Absorção Institucional Compradora (CVD Real divergindo do Preço)';
+      } else if (aiResult.signal === 'SHORT' && realCvd.absorption === 'BEARISH') {
+        cvdBonus = 2.0;
+        cvdReason = 'Absorção Institucional Vendedora (CVD Real divergindo do Preço)';
+      }
+    }
+
     // ✅ FIX V3.0: Imunidade de Score Base. Só aplica bônus se o Setup Técnico for forte (>= 8.0)
     // --- 📈 RAMP-UP SUAVE DE PONTUAÇÃO (P0 PRIORIDADE) ---
     let rampFactor = 1.0;
@@ -248,14 +271,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     sessionAdj *= rampFactor;
     obScoreBonus *= rampFactor;
     vwapBonus *= rampFactor;
+    cvdBonus *= rampFactor;
 
     // Multiplicador fracionado para os bônus não estourarem a nota para 100 tão facilmente
     // Bônus institucionais agora empurram a nota suavemente para o limite
-    const totalBonus = (sessionAdj + vwapBonus) * 0.4;
-    const adjustedScore  = Math.max(0, Math.min(10, rawScore + totalBonus));
+    const totalBonus = (sessionAdj + vwapBonus + cvdBonus) * 0.4;
+    const adjustedScore = Math.max(0, Math.min(10, rawScore + totalBonus));
 
     if (totalBonus !== 0) {
-      logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | OrderBookLive(${obScoreBonus}, ignored_in_score) | Final: ${adjustedScore.toFixed(2)}`);
+      logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | CVD_Abs(${cvdBonus}) | Final: ${adjustedScore.toFixed(2)}`);
     }
 
     // ── NEWS GUARD: Bloquear operações em janelas de alto risco macro ──
@@ -305,9 +329,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const priceStr = (p) => {
       if (!p || isNaN(p)) return '—';
       if (p < 0.0001) return p.toFixed(8);
-      if (p < 0.01)   return p.toFixed(6);
-      if (p < 1)      return p.toFixed(5);
-      if (p < 10)     return p.toFixed(4);
+      if (p < 0.01) return p.toFixed(6);
+      if (p < 1) return p.toFixed(5);
+      if (p < 10) return p.toFixed(4);
       return p.toFixed(2);
     };
     // Pre-calculate guards for UI mapping
@@ -350,14 +374,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const setupQuality = blockedByGuard && hasDirectionalIntent
       ? 'Sinal tecnico detectado; execucao pausada por guarda de risco'
       : signalStage === 'ENTRY'
-      ? 'Entrada candidata'
-      : signalStage === 'EXECUTABLE'
-        ? 'Executavel pela Bebel'
-      : signalStage === 'SETUP'
-        ? 'Setup em formacao'
-        : signalStage === 'WATCHING'
-          ? 'Pre-movimento em observacao'
-          : 'Sem vantagem clara';
+        ? 'Entrada candidata'
+        : signalStage === 'EXECUTABLE'
+          ? 'Executavel pela Bebel'
+          : signalStage === 'SETUP'
+            ? 'Setup em formacao'
+            : signalStage === 'WATCHING'
+              ? 'Pre-movimento em observacao'
+              : 'Sem vantagem clara';
 
     // Volume Momentum proxy. CVD real exige trades/aggressor side.
     let volumeMomentum = 0;
@@ -367,8 +391,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     const result = {
       symbol: baseSymbol,
-      name:   baseSymbol,
-      price:  displayPrice,
+      name: baseSymbol,
+      price: displayPrice,
       analysisPrice: currentPrice,
       change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : (ticker.change24h || 0),
       volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
@@ -378,8 +402,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         long: stageInst,
         short: stageInstShort,
         adx: adxData,
-        cvd: null,
-        cvdStatus: 'unavailable_without_aggtrades',
+        cvd: realCvd ? realCvd.delta : null,
+        cvdStatus: realCvd ? 'live_aggtrades_connected' : 'unavailable_without_aggtrades',
+        realCvd: realCvd,
         flowLabel: 'Volume Momentum Proxy',
         volumeMomentum,
         orderFlow: derivatives?.orderFlow || { available: false, reason: 'Order flow real indisponivel para este ativo.' },
@@ -389,7 +414,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       // Meta
       analysisMode: isMulti ? 'multi' : execTF,
       requestedTimeframe: options.requestedTimeframe || targetTimeframe,
-      executionTF:  execTF,
+      executionTF: execTF,
       signalStage,
       setupQuality,
       scoreBucket: getScoreBucket(score100),
@@ -411,22 +436,23 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreFamilies: smcScoreObj?.familyScores || {},
 
       // Core Signals
-      signal:         finalSignal,
-      rawSignal:      aiResult.signal,
-      
-      entryPrice:     aiResult.entry || 0,
-      signalReason:   aiResult.reason || 'Confluência de indicadores e estrutura de mercado.',
+      signal: finalSignal,
+      rawSignal: aiResult.signal,
+
+      entryPrice: aiResult.entry || 0,
+      signalReason: aiResult.reason || 'Confluência de indicadores e estrutura de mercado.',
       setup: {
-        name:         isActiveSignal ? (aiResult.signal === 'LONG' ? 'Sniper Long Breakout' : 'Sniper Short Reversal') : 'Aguardando Setup',
-        description:  isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
+        name: isActiveSignal ? (aiResult.signal === 'LONG' ? 'Sniper Long Breakout' : 'Sniper Short Reversal') : 'Aguardando Setup',
+        description: isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
       },
       decisionFilter: {
-        action:       blockedByGuard ? 'Nao executar' : isActiveSignal ? 'Entrar' : 'Esperar',
-        reasons:      isActiveSignal ? [
+        action: blockedByGuard ? 'Nao executar' : isActiveSignal ? 'Entrar' : 'Esperar',
+        reasons: isActiveSignal ? [
           ...(blockedByGuard ? [`Execucao bloqueada: ${guardReason || 'guarda de risco ativo'}`] : []),
           `Score de Confiança: ${score100}/100`,
           `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
           `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`
+      ...(cvdReason ? [cvdReason] : [])
         ] : [
           guardReason || aiResult.reason || 'Aguardando confirmação institucional',
           setupQuality
@@ -434,21 +460,21 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       },
       confidenceScore: score100,
       blockedByGuard: blockedByGuard,
-      guardReason:    guardReason,
+      guardReason: guardReason,
       sessionInfo: {
-        name:    currentSession?.name || 'Sessão Desconhecida',
-        emoji:   currentSession?.emoji || '🌐',
+        name: currentSession?.name || 'Sessão Desconhecida',
+        emoji: currentSession?.emoji || '🌐',
         quality: currentSession?.quality || 'Média',
         scoreAdj: sessionAdj || 0,
       },
-      riskLevel:       smcScoreObj?.confidence === 'high' ? 'Baixo' : smcScoreObj?.confidence === 'medium' ? 'Médio' : 'Alto',
-      potentialMove:   isActiveSignal ? parseFloat((Math.abs((aiResult?.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)) : 0,
-      change24h:       parseFloat(ticker?.priceChangePercent || ticker?.change24h || 0),
-      volume24h:       parseFloat(ticker?.quoteVolume || ticker?.volume || 0),
-      management:      isActiveSignal ? aiResult?.management : null,
+      riskLevel: smcScoreObj?.confidence === 'high' ? 'Baixo' : smcScoreObj?.confidence === 'medium' ? 'Médio' : 'Alto',
+      potentialMove: isActiveSignal ? parseFloat((Math.abs((aiResult?.takeProfit1 || currentPrice) - currentPrice) / currentPrice * 100).toFixed(2)) : 0,
+      change24h: parseFloat(ticker?.priceChangePercent || ticker?.change24h || 0),
+      volume24h: parseFloat(ticker?.quoteVolume || ticker?.volume || 0),
+      management: isActiveSignal ? aiResult?.management : null,
 
       multiTFConfluence: {
-        score:   mtfConfluence.score,
+        score: mtfConfluence.score,
         reasons: mtfConfluence.reasons,
         htfBias: {
           trend4h: stage1_4h.trend,
@@ -459,18 +485,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
       detectedPatterns: stages.stage5?.patterns?.map(p => {
         const patternImageMap = {
-          'Ascending Triangle':                '/patterns/triangle.png',
-          'Descending Triangle':               '/patterns/triangle.png',
-          'Symmetrical Triangle':              '/patterns/triangle.png',
-          'Bull Flag':                         '/patterns/flags.png',
-          'Bear Flag':                         '/patterns/flags.png',
-          'Double Top':                        '/patterns/double.png',
-          'Double Bottom':                     '/patterns/double.png',
-          'Breakout Up':                       '/patterns/breakout.png',
-          'Breakout Down':                     '/patterns/breakout.png',
-          'Head & Shoulders (OCO)':            '/patterns/oco.png',
-          'Inverse Head & Shoulders (OCOI)':   '/patterns/ocoi.png',
-          'Rising Wedge (Cunha Ascendente)':   '/patterns/rising_wedge.png',
+          'Ascending Triangle': '/patterns/triangle.png',
+          'Descending Triangle': '/patterns/triangle.png',
+          'Symmetrical Triangle': '/patterns/triangle.png',
+          'Bull Flag': '/patterns/flags.png',
+          'Bear Flag': '/patterns/flags.png',
+          'Double Top': '/patterns/double.png',
+          'Double Bottom': '/patterns/double.png',
+          'Breakout Up': '/patterns/breakout.png',
+          'Breakout Down': '/patterns/breakout.png',
+          'Head & Shoulders (OCO)': '/patterns/oco.png',
+          'Inverse Head & Shoulders (OCOI)': '/patterns/ocoi.png',
+          'Rising Wedge (Cunha Ascendente)': '/patterns/rising_wedge.png',
           'Falling Wedge (Cunha Descendente)': '/patterns/falling_wedge.png',
         };
 
@@ -480,16 +506,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         }
 
         return {
-          name:       p.name,
-          type:       p.type,
-          direction:  p.direction,
+          name: p.name,
+          type: p.type,
+          direction: p.direction,
           confidence: p.confidence,
-          confirmed:  p.confirmed,
+          confirmed: p.confirmed,
           description: p.description || '',
-          details:    p.details || {},
-          imageUrl:   patternImageMap[p.name] || null,
-          chartSvg:   svgToDataUri(svgChart),
-          timeframe:  execTF.toUpperCase(),
+          details: p.details || {},
+          imageUrl: patternImageMap[p.name] || null,
+          chartSvg: svgToDataUri(svgChart),
+          timeframe: execTF.toUpperCase(),
         };
       }) || [],
 
@@ -500,31 +526,31 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       },
 
       tradeStrategy: {
-        entry:    aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
-        takeProfit:  aiResult.takeProfit1 > 0 ? aiResult.takeProfit1 : 0,
+        entry: aiResult.entry > 0 ? priceStr(aiResult.entry) : 'Aguardar confirmação',
+        takeProfit: aiResult.takeProfit1 > 0 ? aiResult.takeProfit1 : 0,
         takeProfit2: aiResult.takeProfit2 > 0 ? aiResult.takeProfit2 : 0,
         takeProfit3: aiResult.takeProfit3 > 0 ? aiResult.takeProfit3 : 0,
-        stopLoss:    aiResult.stopLoss > 0 ? aiResult.stopLoss : 0,
-        riskReward:  aiResult.riskRewardRatio > 0 ? aiResult.riskRewardRatio.toFixed(2) : '—',
-        riskLevel:   smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
+        stopLoss: aiResult.stopLoss > 0 ? aiResult.stopLoss : 0,
+        riskReward: aiResult.riskRewardRatio > 0 ? aiResult.riskRewardRatio.toFixed(2) : '—',
+        riskLevel: smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
         takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
-        stopLossReason:   `Estrutura ${execTF} ± Buffer ATR adaptativo`,
-        tpSource:         aiResult.tpSource,
+        stopLossReason: `Estrutura ${execTF} ± Buffer ATR adaptativo`,
+        tpSource: aiResult.tpSource,
         hasStructuralTarget,
-        hasStructuralTP1:  aiResult.hasStructuralTP1 === true,
+        hasStructuralTP1: aiResult.hasStructuralTP1 === true,
         hasHigherStructuralTarget: aiResult.hasHigherStructuralTarget === true,
         qualifiedMathematicalTP: aiResult.qualifiedMathematicalTP === true,
-        trailMarkers:     aiResult.trailMarkers,
-        lifecycle:        aiResult.lifecycle || null,
+        trailMarkers: aiResult.trailMarkers,
+        lifecycle: aiResult.lifecycle || null,
       },
 
       indicators: [
-        { name: `RSI (${execTF})`,    value: Number.isFinite(rsiMain) ? rsiMain.toFixed(2) : 'N/D', signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: Number.isFinite(rsiMain) ? (rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal') : 'Dados insuficientes' },
-        { name: 'ADX Trend',          value: Number.isFinite(adxData?.value) ? adxData.value.toFixed(2) : 'N/D', signal: 'Neutral', interpretation: adxData?.interpretation || 'Dados insuficientes' },
-        { name: 'MACD Histograma',    value: Number.isFinite(macdData?.histogram) ? macdData.histogram.toFixed(4) : 'N/D', signal: macdData?.histogram > 0 ? 'Long' : macdData?.histogram < 0 ? 'Short' : 'Neutral', interpretation: Number.isFinite(macdData?.histogram) ? (macdData.histogram > 0 ? 'Momentum positivo' : 'Momentum negativo') : 'Dados insuficientes' },
-        { name: 'Vol. Strength',      value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
-        { name: 'OI Conf.',           value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('EXPANDING') ? 'Long' : 'Neutral' },
-        { name: 'Momentum Loss',      value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
+        { name: `RSI (${execTF})`, value: Number.isFinite(rsiMain) ? rsiMain.toFixed(2) : 'N/D', signal: rsiMain > 60 ? 'Long' : rsiMain < 40 ? 'Short' : 'Neutral', interpretation: Number.isFinite(rsiMain) ? (rsiMain > 70 ? 'Sobrecompra' : rsiMain < 30 ? 'Sobrevenda' : 'Normal') : 'Dados insuficientes' },
+        { name: 'ADX Trend', value: Number.isFinite(adxData?.value) ? adxData.value.toFixed(2) : 'N/D', signal: 'Neutral', interpretation: adxData?.interpretation || 'Dados insuficientes' },
+        { name: 'MACD Histograma', value: Number.isFinite(macdData?.histogram) ? macdData.histogram.toFixed(4) : 'N/D', signal: macdData?.histogram > 0 ? 'Long' : macdData?.histogram < 0 ? 'Short' : 'Neutral', interpretation: Number.isFinite(macdData?.histogram) ? (macdData.histogram > 0 ? 'Momentum positivo' : 'Momentum negativo') : 'Dados insuficientes' },
+        { name: 'Vol. Strength', value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
+        { name: 'OI Conf.', value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('EXPANDING') ? 'Long' : 'Neutral' },
+        { name: 'Momentum Loss', value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
       ],
 
       patterns: (stages.stage5?.patterns || []).map(p => ({
@@ -543,7 +569,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         shortScore: directionalDecision.shortScore,
         directionalEdge: directionalDecision.edgeDelta,
         noTradeReason,
-        bosDetected:   !!stage1_exec.bos,
+        bosDetected: !!stage1_exec.bos,
         chochDetected: !!stage1_exec.choch,
         lastHigh: stage1_exec.lastHigh,
         lastLow: stage1_exec.lastLow,
@@ -567,9 +593,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         })),
       },
 
-      supports:    stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
+      supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
       resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top),
-      traps:       stage2_exec.stopHuntDetected ? [{ type: 'Stop Hunt', description: 'Liquidez capturada em zona de topos/fundos iguais.' }] : [],
+      traps: stage2_exec.stopHuntDetected ? [{ type: 'Stop Hunt', description: 'Liquidez capturada em zona de topos/fundos iguais.' }] : [],
 
       stepByStep: isActiveSignal ? [
         `1. Estrutura SMC no ${execTF}: ${stage1_exec.trend} (4H: ${stage1_4h.trend}, 1D: ${stage1_1d.trend})`,
@@ -590,10 +616,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         indicators: { rsi: rsiMain, macdHistogram: macdData?.histogram },
         trade: { entry: aiResult.entry, tp1: aiResult.takeProfit1, tp2: aiResult.takeProfit2, stopLoss: aiResult.stopLoss },
         structure: {
-          supports:    stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
+          supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
           resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top),
         },
-        scoreData:    { score: rawScore },
+        scoreData: { score: rawScore },
         tradeContext: aiResult.tradeContext,
         smc: stage1_exec,
         instFlow: aiResult.signal === 'SHORT' ? stageInstShort : stageInst
@@ -650,7 +676,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     return result;
   } catch (error) {
     logger.error(`❌ [ANALYSIS ERROR] Falha crítica ao analisar ${symbol}: ${error.message}`);
-    
+
     // Se for análise manual, queremos que o erro chegue ao controlador para informar o usuário corretamente
     if (options.source === 'manual') {
       throw error;
@@ -677,19 +703,19 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
  */
 export function stageOneQuickScan(asset, klines, options = {}) {
   if (!klines || klines.length < 20) return { pass: false, reason: 'Dados insuficientes' };
-  const mode      = options.mode || 'safe';
+  const mode = options.mode || 'safe';
   const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
   const structure = smartMoney.detectStructure(closedKlines, '1h');
   const lastCandle = closedKlines[closedKlines.length - 1];
-  const avgRange   = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
-  
+  const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+
   if (mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005) {
     return { pass: false, reason: 'Mercado lateral com volatilidade perigosa (Chop severo)' };
   }
-  
+
   if (avgRange < lastCandle.close * 0.0025) return { pass: false, reason: 'Baixa volatilidade institucional' };
 
-  const low20  = Math.min(...closedKlines.slice(-20).map(k => k.low));
+  const low20 = Math.min(...closedKlines.slice(-20).map(k => k.low));
   const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));
   const maxExpansion = (high20 - low20) / low20 * 100;
   if (structure.trend === 'bullish' && maxExpansion > 10.0) {

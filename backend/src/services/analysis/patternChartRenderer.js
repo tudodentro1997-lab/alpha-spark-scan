@@ -98,11 +98,19 @@ function clipLineToViewport(ann, offset, lastLocalIndex) {
 export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H') {
   if (!klines || klines.length < 10 || !pattern) return null;
 
-  // Usar últimas 60 candles para contexto
-  const candles = klines.slice(-60);
+  const annotations = getPatternAnnotations(klines, pattern, timeframe);
+
+  // 🚀 DYNAMIC WINDOWING (Auto-Zoom Institucional)
+  // Lê as coordenadas das anotações e define a janela perfeitamente para o padrão não ser cortado
+  let minIndex = klines.length - 40; // Fallback mínimo
+  for (const ann of annotations) {
+    if (typeof ann.x1 === 'number') minIndex = Math.min(minIndex, ann.x1);
+    if (typeof ann.x === 'number') minIndex = Math.min(minIndex, ann.x);
+  }
+  const startIdx = Math.max(0, minIndex - 12); // Adiciona 12 candles de respiro/padding para a esquerda
+  const candles = klines.slice(startIdx);
   const n = candles.length;
   const offset = klines.length - n;
-  const annotations = getPatternAnnotations(klines, pattern, timeframe);
 
   // Calcular range de preço ignorando outliers extremos (pavios de 5% distantes) para evitar "esmagamento" do SVG
   const annotationLevels = annotationPrices(annotations, offset, n - 1);

@@ -803,10 +803,12 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralContinuationOk =
     stage1.trend !== 'ranging' &&
     (stage1.bos || stage1.choch || stages?.stage1_4h?.trend === stage1.trend);
+
+  // 🚀 UPGRADE: Aliviando restrição extrema sobre alvos matemáticos
+  // Se o score for alto e o fluxo direcional for claro, permite o trade mesmo sem um alvo estrutural óbvio (ex: price discovery)
   const qualifiedMathematicalTP =
     tpSource === 'Mathematical RR 3:1' &&
-    hasHigherStructuralTargetBeyondMin &&
-    scoreObj.rawScore >= 8.8 &&
+    scoreObj.rawScore >= 8.2 &&
     riskAmount > 0 &&
     hasStrongFlowOrTrend &&
     structuralContinuationOk &&

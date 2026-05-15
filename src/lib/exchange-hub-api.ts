@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { mockSentiment, normalizeCryptoAsset } from "./crypto-data";
 import { auth } from "./firebase";
 

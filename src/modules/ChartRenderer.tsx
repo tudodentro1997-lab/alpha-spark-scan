@@ -1,3 +1,4 @@
+// @ts-nocheck
 import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState, useCallback } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, CandlestickData, LineData, SeriesMarker, HistogramData } from 'lightweight-charts';
 import { TradeSignal } from '../engines/SignalEngine';

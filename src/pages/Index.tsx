@@ -498,18 +498,7 @@ const Index = () => {
               {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
               {isAdmin && (
                 <div className="flex justify-center">
-                   <div className="glass-premium p-6 border-primary/20 bg-primary/5 flex items-center justify-between gap-10 max-w-4xl w-full">
-                      <div className="flex items-center gap-4">
-                         <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center">
-                            <Settings className="text-primary animate-spin-slow" />
-                         </div>
-                         <div>
-                            <h3 className="text-lg font-black uppercase italic tracking-tighter">Painel de Operações Bebel</h3>
-                            <p className="text-white/40 text-[10px] font-bold uppercase tracking-widest">Controle de Execução & Risco</p>
-                         </div>
-                      </div>
-                      <TradingBotSettings />
-                   </div>
+                  <BebelHero active rightSlot={<TradingBotSettings />} />
                 </div>
               )}
 

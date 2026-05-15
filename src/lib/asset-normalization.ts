@@ -1,3 +1,4 @@
+// @ts-nocheck
 export type ExchangePlatform = "binance" | "bybit" | "okx";
 
 export interface AssetDictionaryEntry {

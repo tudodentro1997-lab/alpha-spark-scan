@@ -117,6 +117,9 @@ export interface DetailedAnalysis {
     requiredConfirmation: string;
   };
   indicatorExplanations?: string[];
+  tradeContextLabel?: string;
+  tradeContextWarning?: string;
+  [key: string]: any;
 }
 
 export interface CockpitData {

@@ -77,6 +77,20 @@ const Index = () => {
 
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [searchTimeframe, setSearchTimeframe] = useState("multi");
+  const [isBotActive, setIsBotActive] = useState(false);
+
+  useEffect(() => {
+    const checkBotStatus = async () => {
+      try {
+        const res = await fetch('/api/bot/status');
+        const data = await res.json();
+        if (data.success) setIsBotActive(data.active);
+      } catch (e) {
+        console.error("Erro ao checar status da Bebel", e);
+      }
+    };
+    checkBotStatus();
+  }, []);
   const aiBrainRef = useRef<any>(null);
   const isMobile = useIsMobile();
 
@@ -500,7 +514,7 @@ const Index = () => {
               {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
               {isAdmin && (
                 <div className="flex justify-center">
-                  <BebelHero active rightSlot={<TradingBotSettings />} />
+                  <BebelHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
                 </div>
               )}
 

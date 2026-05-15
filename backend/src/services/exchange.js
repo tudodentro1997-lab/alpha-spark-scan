@@ -191,11 +191,23 @@ class ExchangeService {
 
     // 5. Ajuste fino para Futuros (Padrão CCXT Unificado para Swaps)
     const isFutures = marketType === 'futures' || marketType === 'future';
-    if (isFutures && !normalized.includes(':')) {
-      const parts = normalized.split('/');
-      const base = parts[0];
-      const quote = parts[1] || 'USDT';
-      return `${base}/${quote}:${quote}`;
+    if (isFutures) {
+      let [base, quote] = normalized.split('/');
+      if (!quote) quote = 'USDT';
+
+      // Correção para ativos com prefixo 1000 na Binance (SHIB1000 -> 1000SHIB)
+      const symbolsWith1000 = ['SHIB', 'PEPE', 'FLOKI', 'BONK', 'LUNC', 'XEC', 'SATS', 'RATS'];
+      for (const s of symbolsWith1000) {
+        if (base === `${s}1000` || base === `${s}_1000`) {
+          base = `1000${s}`;
+          break;
+        }
+      }
+
+      if (!normalized.includes(':')) {
+        return `${base}/${quote}:${quote}`;
+      }
+      return `${base}/${quote}`;
     }
 
     return normalized;
@@ -219,7 +231,7 @@ class ExchangeService {
         volume: parseFloat(c[5])
       }));
     } catch (error) {
-      logger.error(`[CCXT] Erro ao buscar OHLCV (${symbol}, ${timeframe}, ${exchangeName}):`, error.message);
+      logger.error(`❌ [CCXT] Erro ao buscar OHLCV (${symbol}, ${timeframe}, ${exchangeName}): ${error.message}`);
       return [];
     }
   }

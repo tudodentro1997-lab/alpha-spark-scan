@@ -25,7 +25,16 @@ export class BacktestEngineReal {
         profitFactor: 0,
         totalTrades: 0,
         maxConsecutiveLosses: 0,
-        currentConsecutiveLosses: 0
+        currentConsecutiveLosses: 0,
+        sharpeRatio: 0,
+        expectancy: 0,
+        avgRR: 0,
+        counts: {
+            win: 0,
+            loss: 0,
+            breakeven: 0,
+            expired: 0
+        }
     };
   }
 
@@ -488,6 +497,7 @@ export class BacktestEngineReal {
     if (!p) return;
     const netPnl = p.realizedPnl || 0;
 
+    const duration = (time - p.entryTime) / 3600000;
     this.history.push({
         ...p,
         exitPrice: price,
@@ -496,8 +506,10 @@ export class BacktestEngineReal {
         closeNetPnl,
         netPnl,
         balanceAfter: this.balance,
-        duration: (time - p.entryTime) / 3600000
+        duration: duration
     });
+
+    logger.info(`✅ [AUDIT] Closed ${p.direction} ${p.symbol} at ${price} | Reason: ${reason} | PnL: ${netPnl.toFixed(2)} | Duration: ${duration.toFixed(1)}h`);
 
     if (netPnl < 0) {
         this.metrics.currentConsecutiveLosses++;
@@ -519,6 +531,7 @@ export class BacktestEngineReal {
     const netPnl = (p.realizedPnl || 0) + closeNetPnl;
     this.balance += closeNetPnl;
 
+    const duration = (time - p.entryTime) / 3600000;
     this.history.push({
         ...p,
         exitPrice,
@@ -527,8 +540,10 @@ export class BacktestEngineReal {
         closeNetPnl,
         netPnl,
         balanceAfter: this.balance,
-        duration: (time - p.entryTime) / 3600000
+        duration: duration
     });
+
+    logger.info(`✅ [AUDIT] Closed ${p.direction} ${p.symbol} at ${exitPrice} | Reason: ${reason} | PnL: ${netPnl.toFixed(2)} | Duration: ${duration.toFixed(1)}h`);
 
     if (netPnl < 0) {
         this.metrics.currentConsecutiveLosses++;
@@ -540,30 +555,61 @@ export class BacktestEngineReal {
     this.positions.splice(index, 1);
   }
 
+  calculateSharpeRatio() {
+    if (this.equityCurve.length < 2) return 0;
+    const returns = [];
+    for (let i = 1; i < this.equityCurve.length; i++) {
+        const prev = this.equityCurve[i-1].equity;
+        const curr = this.equityCurve[i].equity;
+        if (prev > 0) returns.push((curr - prev) / prev);
+    }
+    if (returns.length === 0) return 0;
+    const avgReturn = returns.reduce((a, b) => a + b, 0) / returns.length;
+    const stdDev = Math.sqrt(returns.reduce((a, b) => a + Math.pow(b - avgReturn, 2), 0) / returns.length);
+    return stdDev === 0 ? 0 : (avgReturn / stdDev) * Math.sqrt(252 * 24); // Anualizado para crypto 24/7
+  }
+
   generateReport(symbol) {
     const wins = this.history.filter(t => t.netPnl > 0);
-    const losses = this.history.filter(t => t.netPnl <= 0);
+    const losses = this.history.filter(t => t.netPnl < 0);
+    const breakevens = this.history.filter(t => t.netPnl === 0);
+    
     const grossProfit = wins.reduce((s, t) => s + t.netPnl, 0);
     const grossLoss = Math.abs(losses.reduce((s, t) => s + t.netPnl, 0));
+    const netProfit = this.balance - this.initialBalance;
+
     const acceptedSignals = this.auditLogs.filter(log => log.accepted);
     const rejectedSignals = this.auditLogs.filter(log => !log.accepted);
     const scoreBuckets = this.finalizeScoreBuckets(this.buildScoreBuckets());
+    
     const rejectedByReason = rejectedSignals.reduce((acc, log) => {
         const key = log.rejectReason || 'UNKNOWN';
         acc[key] = (acc[key] || 0) + 1;
         return acc;
     }, {});
+
+    const totalTrades = this.history.length || 1;
+    const avgRR = wins.length > 0 ? (grossProfit / wins.length) / (grossLoss / (losses.length || 1)) : 0;
     
     return {
         symbol,
         summary: {
             initialBalance: this.initialBalance,
             finalBalance: this.balance,
-            netProfit: this.balance - this.initialBalance,
-            netProfitPct: ((this.balance - this.initialBalance) / this.initialBalance) * 100,
-            winRate: (wins.length / (this.history.length || 1)) * 100,
+            netProfit: netProfit,
+            netProfitPct: (netProfit / this.initialBalance) * 100,
+            winRate: (wins.length / totalTrades) * 100,
             profitFactor: grossLoss === 0 ? grossProfit : grossProfit / grossLoss,
+            expectancy: netProfit / totalTrades,
+            sharpeRatio: this.calculateSharpeRatio(),
+            avgRR: avgRR,
             totalTrades: this.history.length,
+            counts: {
+                win: wins.length,
+                loss: losses.length,
+                breakeven: breakevens.length,
+                expired: 0 // No robô original o vencimento não é comum no backtest 1m
+            },
             maxDrawdown: this.calculateMaxDrawdown(),
             auditedSignals: this.auditLogs.length,
             acceptedSignals: acceptedSignals.length,
@@ -571,7 +617,7 @@ export class BacktestEngineReal {
             rejectedByReason,
             scoreBuckets,
             maxConsecutiveLosses: this.metrics.maxConsecutiveLosses,
-            avgDuration: this.history.reduce((s, t) => s + t.duration, 0) / (this.history.length || 1)
+            avgDuration: this.history.reduce((s, t) => s + t.duration, 0) / totalTrades
         },
         trades: this.history,
         auditLogs: this.auditLogs,

@@ -389,15 +389,6 @@ class BinanceExecutor {
       return false;
     }
 
-    logger.error(`[BEBEL] 🚨 FALHA CRÍTICA: Não foi possível blindar o Stop Loss de ${symbol}. Executando FECHAMENTO DE EMERGÊNCIA.`);
-    try {
-      if (Number(amount) > 0) {
-        await this.client.createOrder(symbol, 'market', stopSide, amount, null, { reduceOnly: true });
-      }
-    } catch (e) {
-      logger.error(`[BEBEL] 💀 ERRO NO FECHAMENTO DE EMERGÊNCIA: ${e.message}`);
-      logger.error(`[CRITICAL ALERT] 🚨 POSIÇÃO EM ${symbol} TOTALMENTE DESPROTEGIDA! INTERVENÇÃO MANUAL NECESSÁRIA! 🚨`);
-    }
     return false;
   }
 

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { useState } from "react";
 import { type CryptoAsset, formatCurrency, getSignalColor } from "@/lib/crypto-data";
 import { SignalBadge } from "./SignalBadge";

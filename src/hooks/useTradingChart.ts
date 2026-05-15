@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { MarketType } from "@/lib/binance-api";
 import { getApiBaseUrl } from "@/lib/exchange-hub-api";

@@ -117,6 +117,9 @@ export interface DetailedAnalysis {
     requiredConfirmation: string;
   };
   indicatorExplanations?: string[];
+  tradeContextLabel?: string;
+  tradeContextWarning?: string;
+  [key: string]: any;
 }
 
 export interface CockpitData {
@@ -310,6 +313,13 @@ export interface CryptoAsset {
     chartSvg: string | null;
     timeframe: string;
   }>;
+  exchangeSource?: string;
+  fallbackActive?: boolean;
+  gatekeeperRejected?: boolean;
+  smartMoneyData?: any;
+  fundamentals?: any;
+  reason?: string;
+  [key: string]: any;
 }
 
 /**

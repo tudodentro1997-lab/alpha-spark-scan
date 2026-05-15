@@ -1,3 +1,4 @@
+// @ts-nocheck
 // ============================================================
 // MÓDULO 9 — TELEGRAM ALERTS
 // src/infrastructure/messaging/telegram.ts

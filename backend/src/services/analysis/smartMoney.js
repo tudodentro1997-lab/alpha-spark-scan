@@ -18,10 +18,10 @@ export function findSwings(klines, lookback = 5) {
     let isHigh = true, isLow = true;
     for (let j = 1; j <= lookback; j++) {
       if (klines[i - j].high >= ch || klines[i + j].high > ch) isHigh = false;
-      if (klines[i - j].low  <= cl || klines[i + j].low  < cl) isLow  = false;
+      if (klines[i - j].low <= cl || klines[i + j].low < cl) isLow = false;
     }
     if (isHigh) highs.push({ price: ch, index: i });
-    if (isLow)  lows.push({ price: cl, index: i });
+    if (isLow) lows.push({ price: cl, index: i });
   }
   return { highs, lows };
 }
@@ -33,14 +33,14 @@ export function calculateVPOC(klines, bins = 20) {
   const minPrice = Math.min(...klines.map(k => k.low));
   const binSize = (maxPrice - minPrice) / bins;
   if (binSize <= 0) return (maxPrice + minPrice) / 2;
-  
+
   const volumeBins = new Array(bins).fill(0);
   klines.forEach(k => {
     const typicalPrice = (k.high + k.low + k.close) / 3;
     const binIndex = Math.max(0, Math.min(Math.floor((typicalPrice - minPrice) / binSize), bins - 1));
     volumeBins[binIndex] += k.volume;
   });
-  
+
   let maxVol = -1, maxVolIndex = 0;
   volumeBins.forEach((vol, idx) => { if (vol > maxVol) { maxVol = vol; maxVolIndex = idx; } });
   return minPrice + (maxVolIndex * binSize) + (binSize / 2);
@@ -49,15 +49,15 @@ export function calculateVPOC(klines, bins = 20) {
 export function calculateSqueeze(klines, period = 20) {
   if (!klines || klines.length < period + 1) return { isSqueeze: false };
   const closes = klines.slice(-period).map(k => k.close);
-  const sma20 = closes.reduce((a,b) => a+b, 0) / period;
+  const sma20 = closes.reduce((a, b) => a + b, 0) / period;
   const stdDev20 = Math.sqrt(closes.reduce((sq, val) => sq + Math.pow(val - sma20, 2), 0) / period);
   const bbUpper = sma20 + (2 * stdDev20);
   const bbLower = sma20 - (2 * stdDev20);
-  
+
   const atr20 = calculateATR(klines, period);
   const kcUpper = sma20 + (1.5 * atr20);
   const kcLower = sma20 - (1.5 * atr20);
-  
+
   const isSqueeze = (bbUpper < kcUpper) && (bbLower > kcLower);
   return { isSqueeze, bbUpper, bbLower, kcUpper, kcLower };
 }
@@ -68,7 +68,7 @@ export function detectLiquidity(klines) {
   if (!klines || klines.length < 20) return { internal: { highs: [], lows: [] }, external: { rangeHigh: 0, rangeLow: 0 }, liquidityZones: [] };
   const swings = findSwings(klines, 10);
   const sweeps = detectLiquiditySweeps(klines);
-  
+
   const liquidityZones = [
     ...swings.highs.map(h => ({ price: h.price, type: 'BSL (Buy Side Liquidity)' })),
     ...swings.lows.map(l => ({ price: l.price, type: 'SSL (Sell Side Liquidity)' }))
@@ -120,10 +120,10 @@ function detectStructureLegacy(klines, timeframe = '1h') {
   if (!klines || klines.length < 5) {
     return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
   }
-  
+
   const lastCandle = klines[klines.length - 1];
   if (!lastCandle) return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
-  
+
   const currentPrice = lastCandle.close;
   const recentRange = klines.slice(-Math.min(klines.length, 100));
   const rangeHigh = Math.max(...recentRange.map(k => k.high));
@@ -199,8 +199,8 @@ export function detectSmartMoneyZones(klines) {
   const atr = calculateATR(klines, 14);
 
   for (let i = 1; i < lookback.length - 3; i++) {
-    const c1 = lookback[i-1], c2 = lookback[i], c3 = lookback[i+1];
-    
+    const c1 = lookback[i - 1], c2 = lookback[i], c3 = lookback[i + 1];
+
     // FVG (Fair Value Gap) - Adicionado filtro de tamanho mínimo (volatilidade)
     const bullishGapSize = c3.low - c1.high;
     const bearishGapSize = c1.low - c3.high;
@@ -210,9 +210,9 @@ export function detectSmartMoneyZones(klines) {
     if (c1.low > c3.high && bearishGapSize > (atr * 0.5)) {
       fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: bearishGapSize });
     }
-    
+
     // OB (Order Block) - Exige Displacement (movimento institucional forte de pelo menos 1.0x ATR)
-    const next3 = lookback.slice(i+1, i+4);
+    const next3 = lookback.slice(i + 1, i + 4);
     const moveSize = Math.abs(next3[next3.length - 1].close - c2.close);
 
     if (c2.close < c2.open && next3.every(c => c.close > c.open) && moveSize > atr) {
@@ -250,14 +250,14 @@ export function detectSmartMoneyZones(klines) {
 
 export function detectDerivativesAndVolume(klines, ticker, derivatives) {
   if (!klines || klines.length === 0) return { volumeSpike: false, volumeStrength: 'NORMAL', oiConfirmation: 'NEUTRAL' };
-  
+
   const volumes = klines.slice(-20).map(k => k.volume);
   const avgVol = volumes.reduce((a, b) => a + b, 0) / volumes.length;
-  const lastVol = klines[klines.length-1].volume;
-  
+  const lastVol = klines[klines.length - 1].volume;
+
   const volumeSpike = lastVol > avgVol * 1.5;
   const volumeStrength = volumeSpike ? 'STRONG' : 'NORMAL';
-  
+
   // Lógica simples de OI se disponível
   const oi = Number(derivatives?.openInterest || derivatives?.openInterestUsd || 0);
   const oiChangePct = Number(
@@ -414,6 +414,18 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     addScore(-0.45, 'opposing_institutional_flow');
   }
 
+  // 🚀 PENALIZAÇÃO CRUZADA INSTITUCIONAL (Cross Penalty)
+  // Trava a colinearidade limitando scores altos caso o fluxo indique manipulação contrária
+  const instFlowScore = stages?.institutionalFlow?.score || 0;
+  const instShortFlowScore = stages?.institutionalFlowShort?.score || 0;
+
+  if (trend === 'bullish' && instShortFlowScore > instFlowScore + 2 && adx < 25) {
+    addScore(-3.5, 'cross_penalty_bullish_structure_with_bearish_flow');
+  }
+  if (trend === 'bearish' && instFlowScore > instShortFlowScore + 2 && adx < 25) {
+    addScore(-3.5, 'cross_penalty_bearish_structure_with_bullish_flow');
+  }
+
   // 2. ALINHAMENTO HTF (4H/1D)
   if (htfBias) {
     if (trend === htfBias.stage1_4h.trend) addScore(isTrending ? 2.0 : 1.5, 'aligned_4h_bias');
@@ -444,7 +456,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   if (detectedPatterns.length > 0) {
     // Pegar o padrão de maior confiança
     const bestPattern = detectedPatterns[0]; // já vem sorted por confidence desc
-    const patternAligned = 
+    const patternAligned =
       (trend === 'bullish' && bestPattern.direction === 'LONG') ||
       (trend === 'bearish' && bestPattern.direction === 'SHORT');
     const patternContraTrend =
@@ -538,15 +550,15 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (!klines || klines.length === 0) {
     return { signal: 'NO_TRADE', entry: 0, stopLoss: 0, confidenceScore: 0, reason: 'Dados ausentes' };
   }
-  
+
   const lastCandle = klines[klines.length - 1];
   const currentPrice = lastCandle ? lastCandle.close : 0;
-  
+
   const safeStages = stages || {};
   const stage1 = safeStages.stage1 || { trend: 'ranging' };
   const directionalDecision = safeStages.directionalDecision || scoreObj?.directionalDecision || null;
   const atr = calculateATR(klines, 14);
-  
+
   let signal = 'NO_TRADE';
   let reason = directionalDecision?.primaryReason || scoreObj?.confidence || 'NO_TRADE';
   let executionBlocked = false;
@@ -607,28 +619,28 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (signal !== 'NO_TRADE') {
     const obZones = stages?.stage3?.orderBlocks || stages?.zones?.orderBlocks || [];
     const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
-    
+
     if (relevantOBs.length > 0) {
       // Busca o OB mais próximo para calcular o Pullback real
       const closestOB = relevantOBs.reduce((prev, curr) => {
         return Math.abs(curr.midpoint - currentPrice) < Math.abs(prev.midpoint - currentPrice) ? curr : prev;
       });
-      
+
       const distToOB = Math.abs(currentPrice - closestOB.midpoint) / closestOB.midpoint;
       // Distancia do OB e um aviso de timing, nao um cancelamento automatico.
       // Breakouts validos frequentemente nao voltam ao OB; o executor ainda valida slippage real no momento da ordem.
       const warningDistancePct = Math.max(0.004, Math.min(0.015, (atr * 0.45) / currentPrice));
       const severeDistancePct = Math.max(0.018, Math.min(0.04, (atr * 1.2) / currentPrice));
-      
+
       if (distToOB > severeDistancePct) {
-         executionBlocked = true;
-         executionBlocker = 'LATE_ENTRY_SEVERE';
-         reason = 'LATE_ENTRY_SEVERE';
-         if (!backtestMode) logger.info(`🚨 [TIMING GUARD] Execucao bloqueada. Preco escapou ${(distToOB * 100).toFixed(2)}% do OB (Severo ${(severeDistancePct*100).toFixed(2)}%).`);
+        executionBlocked = true;
+        executionBlocker = 'LATE_ENTRY_SEVERE';
+        reason = 'LATE_ENTRY_SEVERE';
+        if (!backtestMode) logger.info(`🚨 [TIMING GUARD] Execucao bloqueada. Preco escapou ${(distToOB * 100).toFixed(2)}% do OB (Severo ${(severeDistancePct * 100).toFixed(2)}%).`);
       } else if (distToOB > warningDistancePct) {
-         executionWarnings.push('EXTENDED_FROM_ORDER_BLOCK');
-         reason = 'EXTENDED_FROM_ORDER_BLOCK';
-         if (!backtestMode) logger.info(`⚠️ [TIMING GUARD] Preco estendido ${(distToOB * 100).toFixed(2)}% do OB, mas sinal mantido para breakout/continuacao.`);
+        executionWarnings.push('EXTENDED_FROM_ORDER_BLOCK');
+        reason = 'EXTENDED_FROM_ORDER_BLOCK';
+        if (!backtestMode) logger.info(`⚠️ [TIMING GUARD] Preco estendido ${(distToOB * 100).toFixed(2)}% do OB, mas sinal mantido para breakout/continuacao.`);
       }
     }
   }
@@ -654,17 +666,17 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // --- DINAMIC LIQUIDITY TARGETS ---
   const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
-  
+
   const getClosestTarget = (zones, direction, minPrice) => {
     // ✅ FIX: detectLiquidity() retorna { internal: { highs, lows }, ... }
     const highs = zones?.internal?.highs || zones?.highs || [];
-    const lows  = zones?.internal?.lows  || zones?.lows  || [];
+    const lows = zones?.internal?.lows || zones?.lows || [];
     if (highs.length === 0 && lows.length === 0) return null;
-    
-    const candidates = direction === 'LONG' 
+
+    const candidates = direction === 'LONG'
       ? highs.filter(p => p > minPrice + buffer)
       : lows.filter(p => p < minPrice - buffer);
-    
+
     if (candidates.length === 0) return null;
     return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
   };
@@ -672,19 +684,19 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // 1. STOP LOSS ESTRUTURAL (via Swing Points reais)
   // ✅ FIX: Usar findSwings() para achar pivôs reais em vez do min/max genérico
   const slSwings = findSwings(klines, 5);
-  const recentSwingLows  = slSwings.lows.filter(s => s.index >= klines.length - 30).map(s => s.price);
+  const recentSwingLows = slSwings.lows.filter(s => s.index >= klines.length - 30).map(s => s.price);
   const recentSwingHighs = slSwings.highs.filter(s => s.index >= klines.length - 30).map(s => s.price);
-  
+
   // Fallback: se não há swing points recentes, usar min/max das últimas 20 velas
-  const lastSwingLow  = recentSwingLows.length > 0 
-    ? Math.min(...recentSwingLows) 
+  const lastSwingLow = recentSwingLows.length > 0
+    ? Math.min(...recentSwingLows)
     : Math.min(...klines.slice(-20).map(k => k.low));
-  const lastSwingHigh = recentSwingHighs.length > 0 
-    ? Math.max(...recentSwingHighs) 
+  const lastSwingHigh = recentSwingHighs.length > 0
+    ? Math.max(...recentSwingHighs)
     : Math.max(...klines.slice(-20).map(k => k.high));
-  
-  let stopLoss = signal === 'LONG' 
-    ? Math.min(lastSwingLow - (atr * 0.5), currentPrice - (currentPrice * 0.008)) 
+
+  let stopLoss = signal === 'LONG'
+    ? Math.min(lastSwingLow - (atr * 0.5), currentPrice - (currentPrice * 0.008))
     : Math.max(lastSwingHigh + (atr * 0.5), currentPrice + (currentPrice * 0.008));
 
   // Proteção contra Stop Loss muito longo (> 5%)
@@ -744,7 +756,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   } else {
     adr = atr * 4.89; // Aproximação determinística de ADR para array intradiário de 1H (~sqrt(24))
   }
-  
+
   const maxAdrDistance = adr * 0.80;
   if (tpSource === 'Mathematical RR 3:1' && maxAdrDistance > 0) {
     const requestedDistance = Math.abs(tp1 - currentPrice);
@@ -752,7 +764,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       tp1 = signal === 'LONG' ? currentPrice + maxAdrDistance : currentPrice - maxAdrDistance;
       executionWarnings.push('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT');
       if (!options.backtestMode) logger.info(`🛡️ [ADR GUARD] TP1 Matemático excedia 80% do ADR. Ajustado para o teto realizável de ${(maxAdrDistance / currentPrice * 100).toFixed(2)}%.`);
-      
+
       // Reajustar extensões TP2/TP3 se baseadas no TP1 anterior
       if (!structuralTP2) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
       if (!structuralTP3) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);

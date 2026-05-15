@@ -266,10 +266,18 @@ export function analyzeMarketStructure(klines, timeframe = '1h', options = {}) {
     ? numberOr((labels.lastLH || lastHighSwing)?.price, null)
     : null;
 
-  const bullishBreak = !!lastHighSwing && currentPrice > lastHighSwing.price + breakBuffer;
-  const bearishBreak = !!lastLowSwing && currentPrice < lastLowSwing.price - breakBuffer;
-  const bullishProtectedBreak = protectedHigh !== null && currentPrice > protectedHigh + breakBuffer;
-  const bearishProtectedBreak = protectedLow !== null && currentPrice < protectedLow - breakBuffer;
+  // VALIDAÇÃO DE DESLOCAMENTO (Displacement): Rompimento exige corpo de vela decisivo e volume, não apenas pavio ou micropreço
+  const breakoutBody = Math.abs(last.close - last.open);
+  const breakoutRange = Math.max(last.high - last.low, 0.0001);
+  const bodyRatio = breakoutBody / breakoutRange;
+  const avgVol = klines.slice(-20).reduce((sum, k) => sum + numberOr(k.volume), 0) / 20;
+  const hasVolume = numberOr(last.volume) > avgVol * 0.8;
+  const hasDisplacement = bodyRatio >= 0.55 && hasVolume;
+
+  const bullishBreak = !!lastHighSwing && currentPrice > lastHighSwing.price + breakBuffer && hasDisplacement;
+  const bearishBreak = !!lastLowSwing && currentPrice < lastLowSwing.price - breakBuffer && hasDisplacement;
+  const bullishProtectedBreak = protectedHigh !== null && currentPrice > protectedHigh + breakBuffer && hasDisplacement;
+  const bearishProtectedBreak = protectedLow !== null && currentPrice < protectedLow - breakBuffer && hasDisplacement;
 
   let bos = false;
   let bosDirection = null;
@@ -316,6 +324,12 @@ export function analyzeMarketStructure(klines, timeframe = '1h', options = {}) {
     phase = 'range';
     regime = 'range';
     events.push('RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE');
+  } else if (!hasDisplacement && (currentPrice > (lastHighSwing?.price || Infinity) || currentPrice < (lastLowSwing?.price || 0))) {
+    // Se passou do nível mas não teve deslocamento de corpo, é Liquidity Sweep (Fakeout) e mantemos a estrutura intacta
+    trend = swingBias === 'unknown' ? 'ranging' : swingBias;
+    phase = 'range';
+    regime = trend === 'ranging' ? 'range' : 'trend';
+    events.push('LIQUIDITY_SWEEP_REJECTION');
   } else if (trend === 'bullish') {
     regime = 'trend';
     const drawdownFromHigh = lastHighSwing?.price ? lastHighSwing.price - currentPrice : 0;

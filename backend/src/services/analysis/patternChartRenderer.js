@@ -104,12 +104,16 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
   const offset = klines.length - n;
   const annotations = getPatternAnnotations(klines, pattern, timeframe);
 
-  // Calcular range de preço
+  // Calcular range de preço ignorando outliers extremos (pavios de 5% distantes) para evitar "esmagamento" do SVG
   const annotationLevels = annotationPrices(annotations, offset, n - 1);
   const allHighs = [...candles.map(c => c.high), ...annotationLevels];
   const allLows = [...candles.map(c => c.low), ...annotationLevels];
-  const rawMax = Math.max(...allHighs);
-  const rawMin = Math.min(...allLows);
+
+  const sortedHighs = [...allHighs].sort((a, b) => a - b);
+  const sortedLows = [...allLows].sort((a, b) => a - b);
+  const rawMax = sortedHighs[Math.floor(sortedHighs.length * 0.98)] || Math.max(...allHighs);
+  const rawMin = sortedLows[Math.floor(sortedLows.length * 0.02)] || Math.min(...allLows);
+
   const pad = Math.max((rawMax - rawMin) * 0.05, Math.abs(rawMax) * 0.001, 1e-9);
   const priceMax = rawMax + pad;
   const priceMin = rawMin - pad;
@@ -121,7 +125,12 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
   const candleWidth = Math.max(2, Math.floor(CHART_W / n * 0.65));
 
   // Iniciar SVG
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}" style="background:#0d1117;border-radius:12px">`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}" style="background:#0d1117;border-radius:12px">
+    <defs>
+      <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="1" dy="1" stdDeviation="1.5" flood-color="#000" flood-opacity="0.8"/>
+      </filter>
+    </defs>`;
 
   // Grid lines (3 linhas horizontais)
   const gridLevels = 4;
@@ -148,7 +157,7 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
     // Wick
     svg += `<line x1="${cx}" y1="${y(c.high)}" x2="${cx}" y2="${y(c.low)}" stroke="${color}" stroke-width="1" opacity="0.7"/>`;
     // Body
-    svg += `<rect x="${cx - candleWidth/2}" y="${bodyTop}" width="${candleWidth}" height="${bodyH}" fill="${fillColor}" rx="0.5" opacity="0.9"/>`;
+    svg += `<rect x="${cx - candleWidth / 2}" y="${bodyTop}" width="${candleWidth}" height="${bodyH}" fill="${fillColor}" rx="0.5" opacity="0.9"/>`;
   }
 
   // Desenhar anotações do padrão (usa klines completos para achar os pontos certos)
@@ -161,12 +170,12 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
       if (!clipped) continue;
       svg += `<line x1="${x(clipped.x1)}" y1="${y(clipped.y1)}" x2="${x(clipped.x2)}" y2="${y(clipped.y2)}" stroke="${ann.color || '#fbbf24'}" stroke-width="${ann.width || 1.5}" stroke-dasharray="${ann.dash || ''}" opacity="0.85"/>`;
       if (ann.label) {
-        svg += `<text x="${x(clipped.x2)}" y="${y(clipped.y2) - 5}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="end">${escapeSvg(ann.label)}</text>`;
+        svg += `<text x="${x(clipped.x2)}" y="${y(clipped.y2) - 5}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="end" filter="url(#shadow)">${escapeSvg(ann.label)}</text>`;
       }
     }
     if (ann.type === 'hline') {
       svg += `<line x1="${PADDING.left}" y1="${y(ann.price)}" x2="${WIDTH - PADDING.right}" y2="${y(ann.price)}" stroke="${ann.color || '#fbbf24'}" stroke-width="1" stroke-dasharray="6,3" opacity="0.7"/>`;
-      svg += `<text x="${PADDING.left + 4}" y="${y(ann.price) - 4}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold">${escapeSvg(ann.label || '')}</text>`;
+      svg += `<text x="${PADDING.left + 4}" y="${y(ann.price) - 4}" fill="${ann.color || '#fbbf24'}" font-size="8" font-family="sans-serif" font-weight="bold" filter="url(#shadow)">${escapeSvg(ann.label || '')}</text>`;
     }
     if (ann.type === 'circle') {
       const cx = mapX(ann.x);
@@ -177,7 +186,7 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
     if (ann.type === 'label') {
       const lx = mapX(ann.x);
       if (lx >= 0 && lx <= n - 1) {
-        svg += `<text x="${x(lx)}" y="${y(ann.y) - 8}" fill="${ann.color || '#94a3b8'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="middle">${escapeSvg(ann.text)}</text>`;
+        svg += `<text x="${x(lx)}" y="${y(ann.y) - 8}" fill="${ann.color || '#94a3b8'}" font-size="8" font-family="sans-serif" font-weight="bold" text-anchor="middle" filter="url(#shadow)">${escapeSvg(ann.text)}</text>`;
       }
     }
     if (ann.type === 'arrow') {
@@ -190,7 +199,7 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
       svg += `<line x1="${ax}" y1="${ay1}" x2="${ax}" y2="${ay2}" stroke="${arrowColor}" stroke-width="2" opacity="0.8"/>`;
       // Arrow head
       const dir = ay2 < ay1 ? -1 : 1;
-      svg += `<polygon points="${ax},${ay2} ${ax-4},${ay2 - dir*8} ${ax+4},${ay2 - dir*8}" fill="${arrowColor}" opacity="0.8"/>`;
+      svg += `<polygon points="${ax},${ay2} ${ax - 4},${ay2 - dir * 8} ${ax + 4},${ay2 - dir * 8}" fill="${arrowColor}" opacity="0.8"/>`;
     }
     if (ann.type === 'zone') {
       const zx1 = isFiniteNumber(ann.x1) ? Math.max(0, mapX(ann.x1)) : 0;
@@ -225,7 +234,7 @@ function getPatternAnnotations(candles, pattern, timeframe) {
 
   const n = candles.length;
   const annotations = [];
-  
+
   const findSwings = (type, count = 5) => {
     const swings = [];
     const lookback = LOOKBACK_BY_TF[timeframe.toLowerCase()] || 5;
@@ -233,9 +242,9 @@ function getPatternAnnotations(candles, pattern, timeframe) {
       let isMatch = true;
       for (let j = 1; j <= lookback; j++) {
         if (type === 'high') {
-          if (candles[i-j].high >= candles[i].high || candles[i+j].high > candles[i].high) isMatch = false;
+          if (candles[i - j].high >= candles[i].high || candles[i + j].high > candles[i].high) isMatch = false;
         } else {
-          if (candles[i-j].low <= candles[i].low || candles[i+j].low < candles[i].low) isMatch = false;
+          if (candles[i - j].low <= candles[i].low || candles[i + j].low < candles[i].low) isMatch = false;
         }
       }
       if (isMatch) swings.push({ price: type === 'high' ? candles[i].high : candles[i].low, index: i });
@@ -252,9 +261,9 @@ function getPatternAnnotations(candles, pattern, timeframe) {
   if (name.includes('Triangle')) {
     if (highs.length >= 2 && lows.length >= 2) {
       // Resistance trendline
-      annotations.push({ type: 'line', x1: highs[0].index, y1: highs[0].price, x2: highs[highs.length-1].index, y2: highs[highs.length-1].price, color: '#ef4444', dash: '4,2' });
+      annotations.push({ type: 'line', x1: highs[0].index, y1: highs[0].price, x2: highs[highs.length - 1].index, y2: highs[highs.length - 1].price, color: '#ef4444', dash: '4,2' });
       // Support trendline
-      annotations.push({ type: 'line', x1: lows[0].index, y1: lows[0].price, x2: lows[lows.length-1].index, y2: lows[lows.length-1].price, color: '#22c55e', dash: '4,2' });
+      annotations.push({ type: 'line', x1: lows[0].index, y1: lows[0].price, x2: lows[lows.length - 1].index, y2: lows[lows.length - 1].price, color: '#22c55e', dash: '4,2' });
       // Swing points
       for (const h of highs) annotations.push({ type: 'circle', x: h.index, y: h.price, color: '#ef4444', r: 3 });
       for (const l of lows) annotations.push({ type: 'circle', x: l.index, y: l.price, color: '#22c55e', r: 3 });
@@ -269,8 +278,8 @@ function getPatternAnnotations(candles, pattern, timeframe) {
     // Channel zone
     annotations.push({ type: 'zone', top: consHigh, bottom: consLow, color: '#8b5cf6' });
     // Channel lines
-    annotations.push({ type: 'line', x1: split, y1: consHigh, x2: n-1, y2: consHigh, color: '#8b5cf6', dash: '4,2' });
-    annotations.push({ type: 'line', x1: split, y1: consLow, x2: n-1, y2: consLow, color: '#8b5cf6', dash: '4,2' });
+    annotations.push({ type: 'line', x1: split, y1: consHigh, x2: n - 1, y2: consHigh, color: '#8b5cf6', dash: '4,2' });
+    annotations.push({ type: 'line', x1: split, y1: consLow, x2: n - 1, y2: consLow, color: '#8b5cf6', dash: '4,2' });
     annotations.push({ type: 'label', x: Math.floor((split + n) / 2), y: consHigh, text: 'Consolidação', color: '#8b5cf6' });
     // Impulse label
     annotations.push({ type: 'label', x: Math.floor(split - 10), y: candles[Math.max(0, split - 10)].high, text: 'Impulso', color: '#60a5fa' });
@@ -284,8 +293,8 @@ function getPatternAnnotations(candles, pattern, timeframe) {
       annotations.push({ type: 'circle', x: p1.index, y: p1.price, color: '#ef4444', r: 5 });
       annotations.push({ type: 'circle', x: p2.index, y: p2.price, color: '#ef4444', r: 5 });
       annotations.push({ type: 'line', x1: p1.index, y1: p1.price, x2: p2.index, y2: p2.price, color: '#ef4444', dash: '6,3' });
-      annotations.push({ type: 'label', x: p1.index, y: p1.price, text: 'Topo 1', color: '#ef4444' });
-      annotations.push({ type: 'label', x: p2.index, y: p2.price, text: 'Topo 2', color: '#ef4444' });
+      annotations.push({ type: 'label', x: p1.index, y: p1.price + (rawMax * 0.01), text: 'Topo 1', color: '#ef4444' });
+      annotations.push({ type: 'label', x: p2.index, y: p2.price + (rawMax * 0.01), text: 'Topo 2', color: '#ef4444' });
       if (pattern.details?.neckline) {
         annotations.push({ type: 'hline', price: pattern.details.neckline, color: '#fbbf24', label: 'Neckline' });
       }
@@ -298,8 +307,8 @@ function getPatternAnnotations(candles, pattern, timeframe) {
       annotations.push({ type: 'circle', x: p1.index, y: p1.price, color: '#22c55e', r: 5 });
       annotations.push({ type: 'circle', x: p2.index, y: p2.price, color: '#22c55e', r: 5 });
       annotations.push({ type: 'line', x1: p1.index, y1: p1.price, x2: p2.index, y2: p2.price, color: '#22c55e', dash: '6,3' });
-      annotations.push({ type: 'label', x: p1.index, y: p1.price, text: 'Fundo 1', color: '#22c55e' });
-      annotations.push({ type: 'label', x: p2.index, y: p2.price, text: 'Fundo 2', color: '#22c55e' });
+      annotations.push({ type: 'label', x: p1.index, y: p1.price - (rawMax * 0.01), text: 'Fundo 1', color: '#22c55e' });
+      annotations.push({ type: 'label', x: p2.index, y: p2.price - (rawMax * 0.01), text: 'Fundo 2', color: '#22c55e' });
       if (pattern.details?.neckline) {
         annotations.push({ type: 'hline', price: pattern.details.neckline, color: '#fbbf24', label: 'Neckline' });
       }
@@ -358,19 +367,19 @@ function getPatternAnnotations(candles, pattern, timeframe) {
   else if (name.includes('Wedge') || name.includes('Cunha')) {
     if (highs.length >= 2 && lows.length >= 2) {
       // Upper trendline
-      annotations.push({ type: 'line', x1: highs[0].index, y1: highs[0].price, x2: highs[highs.length-1].index, y2: highs[highs.length-1].price, color: '#ef4444', dash: '4,2', width: 1.5 });
+      annotations.push({ type: 'line', x1: highs[0].index, y1: highs[0].price, x2: highs[highs.length - 1].index, y2: highs[highs.length - 1].price, color: '#ef4444', dash: '4,2', width: 1.5 });
       // Lower trendline
-      annotations.push({ type: 'line', x1: lows[0].index, y1: lows[0].price, x2: lows[lows.length-1].index, y2: lows[lows.length-1].price, color: '#22c55e', dash: '4,2', width: 1.5 });
+      annotations.push({ type: 'line', x1: lows[0].index, y1: lows[0].price, x2: lows[lows.length - 1].index, y2: lows[lows.length - 1].price, color: '#22c55e', dash: '4,2', width: 1.5 });
       // Zone between
       for (const h of highs) annotations.push({ type: 'circle', x: h.index, y: h.price, color: '#ef4444', r: 3 });
       for (const l of lows) annotations.push({ type: 'circle', x: l.index, y: l.price, color: '#22c55e', r: 3 });
       // Breakout arrow
       if (pattern.confirmed) {
-        const lastPrice = candles[n-1].close;
+        const lastPrice = candles[n - 1].close;
         if (pattern.direction === 'LONG') {
-          annotations.push({ type: 'arrow', x: n - 2, y1: highs[highs.length-1].price, y2: lastPrice, color: '#22c55e' });
+          annotations.push({ type: 'arrow', x: n - 2, y1: highs[highs.length - 1].price, y2: lastPrice, color: '#22c55e' });
         } else {
-          annotations.push({ type: 'arrow', x: n - 2, y1: lows[lows.length-1].price, y2: lastPrice, color: '#ef4444' });
+          annotations.push({ type: 'arrow', x: n - 2, y1: lows[lows.length - 1].price, y2: lastPrice, color: '#ef4444' });
         }
       }
     }
@@ -388,9 +397,9 @@ function getPatternAnnotations(candles, pattern, timeframe) {
     annotations.push({ type: 'hline', price: rangeLow, color: '#22c55e', label: 'Suporte' });
 
     if (pattern.direction === 'LONG') {
-      annotations.push({ type: 'arrow', x: n - 2, y1: rangeHigh, y2: candles[n-1].high, color: '#22c55e' });
+      annotations.push({ type: 'arrow', x: n - 2, y1: rangeHigh, y2: candles[n - 1].high, color: '#22c55e' });
     } else {
-      annotations.push({ type: 'arrow', x: n - 2, y1: rangeLow, y2: candles[n-1].low, color: '#ef4444' });
+      annotations.push({ type: 'arrow', x: n - 2, y1: rangeLow, y2: candles[n - 1].low, color: '#ef4444' });
     }
   }
 

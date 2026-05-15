@@ -96,6 +96,22 @@ function lineValue(line, index) {
   return line.y1 + line.slope * (index - line.x1);
 }
 
+function strictAntiCross(candles, line, type) {
+  if (!line || !candles) return false;
+  // Impede que os corpos das velas perfurem as linhas de tendência (invalida desenhos tortos)
+  for (let i = Math.floor(line.x1) + 1; i < Math.floor(line.x2); i++) {
+    const expectedY = lineValue(line, i);
+    const c = candles[i];
+    if (!c) continue;
+    if (type === 'high' || type === 'resistance') {
+      if (Math.max(c.open, c.close) > expectedY) return false;
+    } else {
+      if (Math.min(c.open, c.close) < expectedY) return false;
+    }
+  }
+  return true;
+}
+
 function fitError(points, line, atr) {
   if (!points?.length || !line || atr <= 0) return 999;
   return average(points.map(point => Math.abs(point.price - lineValue(line, point.index)) / atr));
@@ -178,6 +194,9 @@ function detectTriangle(candles, timeframe) {
   const lastGap = Math.abs(last(highs).price - last(lows).price);
   const converging = firstGap > atr && lastGap < firstGap * 0.92;
   const fit = (fitError(highs, highLine, atr) + fitError(lows, lowLine, atr)) / 2;
+
+  // Validação Estrita: Padrão não pode atravessar corpos de candle no meio do caminho
+  if (!strictAntiCross(candles, highLine, 'high') || !strictAntiCross(candles, lowLine, 'low')) return null;
   if (!converging || fit > 1.6) return null;
 
   let result = null;
@@ -576,6 +595,8 @@ function detectWedge(candles, stage1, timeframe) {
   const lastGap = Math.abs(last(highs).price - last(lows).price);
   const converging = firstGap > atr && lastGap < firstGap * 0.88;
   const fit = (fitError(highs, highLine, atr) + fitError(lows, lowLine, atr)) / 2;
+
+  if (!strictAntiCross(candles, highLine, 'high') || !strictAntiCross(candles, lowLine, 'low')) return null;
   if (!converging || fit > 1.7) return null;
 
   let result = null;

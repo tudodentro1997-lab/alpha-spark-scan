@@ -96,6 +96,23 @@ export default {
           "0%, 100%": { opacity: "1" },
           "50%": { opacity: "0" },
         },
+        "bebel-scan": {
+          "0%": { transform: "translateX(-100%)", opacity: "0" },
+          "50%": { opacity: "1" },
+          "100%": { transform: "translateX(100%)", opacity: "0" },
+        },
+        "bebel-spin-slow": {
+          from: { transform: "rotate(0deg)" },
+          to: { transform: "rotate(360deg)" },
+        },
+        "bebel-spin-reverse": {
+          from: { transform: "rotate(360deg)" },
+          to: { transform: "rotate(0deg)" },
+        },
+        "bebel-shimmer": {
+          "0%": { backgroundPosition: "0% center" },
+          "100%": { backgroundPosition: "200% center" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -105,6 +122,10 @@ export default {
         "scan-down": "scan-down 3s linear infinite",
         "spin-slow": "spin 4s linear infinite",
         "blink": "blink 1s step-end infinite",
+        "bebel-scan": "bebel-scan 3s ease-in-out infinite",
+        "bebel-spin-slow": "bebel-spin-slow 12s linear infinite",
+        "bebel-spin-reverse": "bebel-spin-reverse 8s linear infinite",
+        "bebel-shimmer": "bebel-shimmer 3s linear infinite",
       },
     },
   },

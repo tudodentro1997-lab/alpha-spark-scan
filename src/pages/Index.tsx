@@ -34,6 +34,7 @@ import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { BebelHistory } from "@/components/BebelHistory";
+import { BebelHero } from "@/components/BebelHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";

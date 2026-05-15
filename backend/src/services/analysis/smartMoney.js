@@ -667,10 +667,19 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // --- DINAMIC LIQUIDITY TARGETS ---
   const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
 
-  const getClosestTarget = (zones, direction, minPrice) => {
+  const getClosestTarget = (zones, direction, minPrice, structure = null) => {
     // ✅ FIX: detectLiquidity() retorna { internal: { highs, lows }, ... }
-    const highs = zones?.internal?.highs || zones?.highs || [];
-    const lows = zones?.internal?.lows || zones?.lows || [];
+    const highs = [...(zones?.internal?.highs || zones?.highs || [])];
+    const lows = [...(zones?.internal?.lows || zones?.lows || [])];
+
+    // 🚀 UPGRADE SMC: Ancorando alvos nos topos/fundos estruturais reais do timeframe
+    if (structure) {
+      if (structure.lastHigh) highs.push(structure.lastHigh);
+      if (structure.rangeHigh) highs.push(structure.rangeHigh);
+      if (structure.lastLow) lows.push(structure.lastLow);
+      if (structure.rangeLow) lows.push(structure.rangeLow);
+    }
+
     if (highs.length === 0 && lows.length === 0) return null;
 
     const candidates = direction === 'LONG'
@@ -695,9 +704,13 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     ? Math.max(...recentSwingHighs)
     : Math.max(...klines.slice(-20).map(k => k.high));
 
+  // 🚀 SL INSTITUCIONAL: Ancorado na "Protected Structure" do SMC para não ser caçado cedo
+  const baseSlLong = stage1.protectedLow || lastSwingLow;
+  const baseSlShort = stage1.protectedHigh || lastSwingHigh;
+
   let stopLoss = signal === 'LONG'
-    ? Math.min(lastSwingLow - (atr * 0.5), currentPrice - (currentPrice * 0.008))
-    : Math.max(lastSwingHigh + (atr * 0.5), currentPrice + (currentPrice * 0.008));
+    ? Math.min(baseSlLong - (atr * 0.5), currentPrice - (currentPrice * 0.006))
+    : Math.max(baseSlShort + (atr * 0.5), currentPrice + (currentPrice * 0.006));
 
   // Proteção contra Stop Loss muito longo (> 5%)
   const slPercent = Math.abs(currentPrice - stopLoss) / currentPrice;
@@ -706,9 +719,9 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   }
 
   // 2. TAKE PROFITS BASEADOS EM LIQUIDEZ
-  let tp1 = getClosestTarget(liq1h, signal, currentPrice);
-  let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice);
-  let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice);
+  let tp1 = getClosestTarget(liq1h, signal, currentPrice, stage1);
+  let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice, stages?.stage1_4h);
+  let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice, stages?.stage1_1d);
   const structuralTP1 = tp1;
   const structuralTP2 = tp2;
   const structuralTP3 = tp3;

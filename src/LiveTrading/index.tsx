@@ -263,7 +263,7 @@ export const LiveTradingEngine: React.FC = () => {
 
     // Background sync for OI every 60s
     const oiInterval = setInterval(async () => {
-      const oi = await e.feed.fetchOpenInterest(selectedSymbol);
+      const oi = await engines.current.feed.fetchOpenInterest(selectedSymbol);
       if (oi && stateRef.current.lastOI) {
          if (oi > stateRef.current.lastOI * 1.02) setOpenInterestStatus('rising');
          else if (oi < stateRef.current.lastOI * 0.98) setOpenInterestStatus('falling');

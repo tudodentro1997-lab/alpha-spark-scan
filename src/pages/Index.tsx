@@ -506,17 +506,20 @@ const Index = () => {
 
               <div className="flex justify-center">
                 <Tabs defaultValue="monitor" className="w-full max-w-4xl">
-                  <TabsList className="grid w-full grid-cols-3 bg-white/5 border border-white/10 p-1 rounded-2xl h-14">
-                    <TabsTrigger value="monitor" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
-                      <ShieldCheck size={14} /> Controle do Trade
-                    </TabsTrigger>
-                    <TabsTrigger value="radar" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
-                      <Radar size={14} /> Alpha Radar
-                    </TabsTrigger>
-                    <TabsTrigger value="history" className="rounded-xl data-[state=active]:bg-primary data-[state=active]:text-black font-black uppercase text-[10px] tracking-widest gap-2">
-                      <History size={14} /> Histórico
-                    </TabsTrigger>
-                  </TabsList>
+                  <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
+                    <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-bebel-scan" />
+                    <TabsList className="grid w-full grid-cols-3 bg-transparent p-0 h-12 gap-1">
+                      <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                        <ShieldCheck size={14} /> Controle
+                      </TabsTrigger>
+                      <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                        <Radar size={14} /> Alpha Radar
+                      </TabsTrigger>
+                      <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                        <History size={14} /> Histórico
+                      </TabsTrigger>
+                    </TabsList>
+                  </div>
                   
                   <div className="mt-8">
                     <TabsContent value="monitor">

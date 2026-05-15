@@ -102,6 +102,8 @@ export async function sendScanSummary(results: ScanResult[], total: number): Pro
   } catch (err) {
     console.error(`[telegram] Erro ao enviar resumo:`, err)
   }
+}
+
 // ---- Envio Genérico ----
 
 export async function sendTelegramMessage(text: string): Promise<void> {

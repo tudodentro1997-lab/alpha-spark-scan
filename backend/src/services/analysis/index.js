@@ -451,8 +451,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           ...(blockedByGuard ? [`Execucao bloqueada: ${guardReason || 'guarda de risco ativo'}`] : []),
           `Score de Confiança: ${score100}/100`,
           `Risco Recompensa: ${aiResult.riskRewardRatio.toFixed(1)}:1`,
-          `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`
-      ...(cvdReason ? [cvdReason] : [])
+          `Estrutura ${stage1_exec.trend.toUpperCase()} confirmada`,
+          ...(cvdReason ? [cvdReason] : [])
         ] : [
           guardReason || aiResult.reason || 'Aguardando confirmação institucional',
           setupQuality

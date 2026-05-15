@@ -167,25 +167,44 @@ export const TradingBotSettings = () => {
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger asChild>
-        <button 
+        <button
           className={cn(
-            "relative px-4 py-2 rounded-xl border transition-all flex items-center gap-3 group overflow-hidden",
-            isBotActive 
-              ? "bg-primary/10 border-primary/40 text-primary shadow-[0_0_20px_rgba(0,255,156,0.15)]" 
-              : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:text-white"
+            "relative px-4 py-2.5 rounded-2xl border transition-all flex items-center gap-3 group overflow-hidden backdrop-blur-xl",
+            isBotActive
+              ? "bg-gradient-to-r from-primary/15 via-accent/10 to-primary/15 border-primary/40 text-primary shadow-[0_0_25px_rgba(0,255,156,0.25)]"
+              : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:text-white hover:border-white/20"
           )}
         >
-          <div className={cn(
-            "w-2 h-2 rounded-full",
-            isBotActive ? "bg-primary animate-pulse" : "bg-white/20"
-          )} />
-          <Bot size={18} className={cn("transition-transform group-hover:scale-110", isBotActive ? "animate-bounce" : "")} />
-          <span className="text-[10px] font-black uppercase tracking-widest hidden lg:inline">
-            {isBotActive ? 'Bebel ON' : 'Bebel OFF'}
-          </span>
-          
+          {/* Scan line on active */}
           {isBotActive && (
-            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:animate-shimmer" />
+            <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-bebel-scan" />
+          )}
+
+          {/* Animated core */}
+          <span className="relative h-5 w-5 shrink-0">
+            {isBotActive && (
+              <span className="absolute inset-0 rounded-full border border-primary/40 animate-bebel-spin-slow">
+                <span className="absolute -top-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary shadow-[0_0_6px_hsl(var(--primary))]" />
+              </span>
+            )}
+            <span
+              className={cn(
+                "absolute inset-1 rounded-full flex items-center justify-center",
+                isBotActive
+                  ? "bg-gradient-to-br from-primary to-accent shadow-[0_0_12px_hsl(var(--primary)/0.6)] animate-pulse-glow"
+                  : "bg-white/10"
+              )}
+            >
+              <Bot size={10} className={isBotActive ? "text-black" : "text-white/40"} />
+            </span>
+          </span>
+
+          <span className="text-[10px] font-black uppercase tracking-widest hidden lg:inline">
+            {isBotActive ? "Bebel ON" : "Bebel OFF"}
+          </span>
+
+          {isBotActive && (
+            <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
           )}
         </button>
       </DialogTrigger>

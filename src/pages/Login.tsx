@@ -189,8 +189,8 @@ const Login = () => {
         <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4 text-white">
             <Card className="w-full max-w-md bg-[#161b22] border-[#30363d] text-white">
                 <CardHeader className="text-center">
-                    <div className="mx-auto bg-[#4CAF50]/10 p-3 rounded-full w-fit mb-4">
-                        <ShieldCheck className="w-10 h-10 text-[#4CAF50]" />
+                    <div className="mx-auto w-16 h-16 rounded-2xl border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] mb-4 overflow-hidden">
+                        <img src="/alpha-logo.png" alt="Alpha Spark" className="w-full h-full object-cover" />
                     </div>
                     <CardTitle className="text-2xl font-bold">Alpha Spark Scan</CardTitle>
                     <CardDescription className="text-gray-400">

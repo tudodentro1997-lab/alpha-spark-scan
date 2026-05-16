@@ -358,3 +358,17 @@ header.sticky {
   -webkit-user-select: none;
   user-select: none;
 }
+
+@keyframes ticker {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-ticker {
+  animation: ticker 100s linear infinite;
+  display: flex;
+}
+
+.pause:hover {
+  animation-play-state: paused;
+}

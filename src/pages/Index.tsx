@@ -47,6 +47,7 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { Skeleton } from "@/components/ui/skeleton";
 import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
+import { MarketTicker } from "@/components/MarketTicker";
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -311,6 +312,7 @@ const Index = () => {
   if (selectedAsset) {
     return (
       <div className="min-h-screen bg-[#0B0F14]">
+        <MarketTicker />
         {isMobile ? (
           <div className="embla overflow-hidden h-screen" ref={emblaRef}>
             <div className="embla__container flex h-full">
@@ -347,6 +349,7 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-[#0B0F14] text-white selection:bg-primary/30 no-select pb-20 relative overflow-x-hidden">
+      <MarketTicker />
       {/* 🌐 Futuristic World Map background — rotates per active tab */}
       <TechWorldMap
         rotationIndex={['overview','signals','bebel','live','analysis','ico','news'].indexOf(activeTab)}

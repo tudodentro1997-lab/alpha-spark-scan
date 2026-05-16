@@ -10,7 +10,7 @@ import { recordTradeOutcome } from './signalJournal.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   BEBEL — BINANCE EXECUTION ENGINE (v2.3 - Patched)
+ *   NEXUS — BINANCE EXECUTION ENGINE (v2.3 - Patched)
  *   Responsável por converter sinais em ordens REAIS.
  * ═══════════════════════════════════════════════════════
  */
@@ -57,7 +57,7 @@ class BinanceExecutor {
       .slice(0, 12)
       .toUpperCase();
     const side = signalType === 'LONG' ? 'L' : 'S';
-    return `BEBEL${Date.now().toString(36).toUpperCase()}${side}${compact}`.slice(0, 36);
+    return `NEXUS${Date.now().toString(36).toUpperCase()}${side}${compact}`.slice(0, 36);
   }
 
   getPositionContracts(position) {
@@ -91,7 +91,7 @@ class BinanceExecutor {
     try {
       return await this.client.fetchOrder(orderId, symbol);
     } catch (error) {
-      logger.warn(`[BEBEL] Nao foi possivel reconciliar ordem ${orderId} em ${symbol}: ${error.message}`);
+      logger.warn(`[NEXUS] Nao foi possivel reconciliar ordem ${orderId} em ${symbol}: ${error.message}`);
       return null;
     }
   }
@@ -131,7 +131,7 @@ class BinanceExecutor {
         }));
       }
     } catch (error) {
-      logger.warn(`[BEBEL] Falha ao buscar income REALIZED_PNL de ${symbol}: ${error.message}`);
+      logger.warn(`[NEXUS] Falha ao buscar income REALIZED_PNL de ${symbol}: ${error.message}`);
       return { pnl: 0, source: null, events: [] };
     }
 
@@ -156,7 +156,7 @@ class BinanceExecutor {
     try {
       trades = await this.client.fetchMyTrades(symbol, startTime, 1000);
     } catch (error) {
-      logger.warn(`[BEBEL] Falha ao buscar fills de ${symbol}: ${error.message}`);
+      logger.warn(`[NEXUS] Falha ao buscar fills de ${symbol}: ${error.message}`);
       return { pnl: 0, fees: 0, source: null, fills: [] };
     }
 
@@ -234,14 +234,14 @@ class BinanceExecutor {
       const ticker = await client.fetchTicker(symbol).catch(() => null);
       const currentPrice = ticker ? ticker.last : null;
       if (!currentPrice) {
-        logger.warn(`[BEBEL] Preço atual indisponível para ${symbol}. Abortando realinhamento de TPs para evitar Market Order acidental.`);
+        logger.warn(`[NEXUS] Preço atual indisponível para ${symbol}. Abortando realinhamento de TPs para evitar Market Order acidental.`);
         return [];
       }
 
       const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
       for (const order of openOrders.filter(isTakeProfitOrder)) {
         await client.cancelOrder(order.id, symbol).catch(error => {
-          logger.warn(`[BEBEL] Nao foi possivel cancelar TP antigo ${order.id} em ${symbol}: ${error.message}`);
+          logger.warn(`[NEXUS] Nao foi possivel cancelar TP antigo ${order.id} em ${symbol}: ${error.message}`);
           return null;
         });
       }
@@ -255,11 +255,11 @@ class BinanceExecutor {
         // 🚀 SAFEGUARD: Verifica se o alvo ainda faz sentido na direção do trade.
         // Recriar um alvo que já foi ultrapassado gera uma execução a mercado instantânea na Binance, destruindo o trade!
         if (side === 'buy' && price <= currentPrice) {
-          logger.info(`[BEBEL] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
+          logger.info(`[NEXUS] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
           continue;
         }
         if (side === 'sell' && price >= currentPrice) {
-          logger.info(`[BEBEL] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
+          logger.info(`[NEXUS] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
           continue;
         }
 
@@ -273,12 +273,12 @@ class BinanceExecutor {
           workingType: 'MARK_PRICE'
         });
         if (order?.id) created.push(order.id);
-        logger.info(`[BEBEL] TP realinhado em ${symbol}: ${target.label || 'TP'} @ ${price}`);
+        logger.info(`[NEXUS] TP realinhado em ${symbol}: ${target.label || 'TP'} @ ${price}`);
       }
 
       return created;
     } catch (error) {
-      logger.error(`[BEBEL] Falha ao realinhar TPs de ${symbol}: ${error.message}`);
+      logger.error(`[NEXUS] Falha ao realinhar TPs de ${symbol}: ${error.message}`);
       return [];
     }
   }
@@ -299,24 +299,24 @@ class BinanceExecutor {
         throw new Error('binanceFutures não inicializado no ExchangeService');
       }
       const isTestMode = await this.getIsTestMode();
-      logger.info(`[BEBEL] Conector unificado inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
+      logger.info(`[NEXUS] Conector unificado inicializado. Modo: ${isTestMode ? 'TESTE' : 'REAL'}`);
 
       // Inicializar Risk Guard com dados do MongoDB (recovery após restart)
       await riskGuard.initFromDatabase();
     } catch (error) {
-      logger.error(`[BEBEL] Falha na unificação do conector: ${error.message}`);
+      logger.error(`[NEXUS] Falha na unificação do conector: ${error.message}`);
     }
   }
 
   async reinit() {
-    logger.info('[BEBEL] Atualizando credenciais da exchange...');
+    logger.info('[NEXUS] Atualizando credenciais da exchange...');
     exchange.refreshClients();
 
     try {
       const { geminiService } = await import('./analysis/geminiService.js');
       geminiService.reinit();
     } catch (e) {
-      logger.warn(`[BEBEL] Não foi possível reiniciar GeminiService: ${e.message}`);
+      logger.warn(`[NEXUS] Não foi possível reiniciar GeminiService: ${e.message}`);
     }
 
     await this.init();
@@ -352,7 +352,7 @@ class BinanceExecutor {
         const hasStop = openOrders.some(isStopOrder);
 
         if (hasStop && !oldStopPrice) {
-          logger.info(`[BEBEL] ✅ Verificação: Stop Loss já posicionado para ${symbol}`);
+          logger.info(`[NEXUS] ✅ Verificação: Stop Loss já posicionado para ${symbol}`);
           return true;
         }
 
@@ -379,7 +379,7 @@ class BinanceExecutor {
           stopParams.closePosition = false;
         }
 
-        logger.warn(`[BEBEL] 🛡️ Blindagem: Criando/atualizando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
+        logger.warn(`[NEXUS] 🛡️ Blindagem: Criando/atualizando Stop Loss para ${symbol} (Tentativa ${attempts + 1})`);
         const newStopOrder = await this.client.createOrder(symbol, 'STOP_MARKET', stopSide, orderAmount, null, stopParams);
 
         if (oldStopPrice) {
@@ -392,19 +392,19 @@ class BinanceExecutor {
           });
           if (oldStopOrder) {
             await this.client.cancelOrder(oldStopOrder.id, symbol);
-            logger.info(`[BEBEL] 🗑️ Stop Loss antigo cancelado somente apos novo SL confirmado (ID: ${oldStopOrder.id})`);
+            logger.info(`[NEXUS] 🗑️ Stop Loss antigo cancelado somente apos novo SL confirmado (ID: ${oldStopOrder.id})`);
           }
         }
         return true;
       } catch (e) {
         attempts++;
-        logger.error(`[BEBEL] Erro na blindagem de SL (${symbol}): ${e.message}`);
+        logger.error(`[NEXUS] Erro na blindagem de SL (${symbol}): ${e.message}`);
         await this.sleep(2000);
       }
     }
 
     if (oldStopPrice) {
-      logger.error(`[BEBEL] 🚨 Falha ao mover Stop Loss de ${symbol}. Mantendo stop antigo ativo; sem fechamento emergencial para evitar cancelamento prematuro.`);
+      logger.error(`[NEXUS] 🚨 Falha ao mover Stop Loss de ${symbol}. Mantendo stop antigo ativo; sem fechamento emergencial para evitar cancelamento prematuro.`);
       return false;
     }
 
@@ -420,24 +420,24 @@ class BinanceExecutor {
       && signal.tradeStrategy?.hasStructuralTarget !== true;
     if (signal.isExecutable !== true || signal.signalStage !== 'EXECUTABLE' || hasPureMathematicalTarget || executionBlockers.length > 0) {
       const reason = executionBlockers[0] || (hasPureMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SIGNAL_NOT_EXECUTABLE');
-      logger.warn(`[BEBEL] Sinal bloqueado antes da execucao: ${reason}`);
+      logger.warn(`[NEXUS] Sinal bloqueado antes da execucao: ${reason}`);
       return { success: false, error: 'SIGNAL_NOT_EXECUTABLE', reason };
     }
 
-    logger.info(`[BEBEL] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
+    logger.info(`[NEXUS] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
 
     // ── RISK GUARD: verificar se pode operar ──────────────
     const riskCheck = riskGuard.canTrade();
     if (!riskCheck.allowed) {
-      logger.warn(`[BEBEL] 🚫 Trade bloqueado pelo Risk Guard: ${riskCheck.reason}`);
+      logger.warn(`[NEXUS] 🚫 Trade bloqueado pelo Risk Guard: ${riskCheck.reason}`);
       return { success: false, error: 'RISK_GUARD_BLOCKED', reason: riskCheck.reason };
     }
 
     // ── SESSION FILTER: verificar qualidade do horário ────
     const sessionCheck = sessionFilter.isGoodTradingTime({ strict: false });
-    logger.info(`[BEBEL] ${sessionCheck.session.emoji} Sessão atual: ${sessionCheck.session.name} (qualidade: ${sessionCheck.session.quality})`);
+    logger.info(`[NEXUS] ${sessionCheck.session.emoji} Sessão atual: ${sessionCheck.session.name} (qualidade: ${sessionCheck.session.quality})`);
     if (!sessionCheck.allowed) {
-      logger.warn(`[BEBEL] ⏰ Horário desfavorável: ${sessionCheck.reason}`);
+      logger.warn(`[NEXUS] ⏰ Horário desfavorável: ${sessionCheck.reason}`);
       return { success: false, error: 'BAD_SESSION', reason: sessionCheck.reason };
     }
 
@@ -550,7 +550,7 @@ class BinanceExecutor {
 
       try {
         await this.client.setLeverage(leverage, symbol);
-        logger.info(`[BEBEL] Alavancagem ajustada para ${leverage}x em ${symbol}`);
+        logger.info(`[NEXUS] Alavancagem ajustada para ${leverage}x em ${symbol}`);
       } catch (e) {
         logger.warn(`[EXECUTOR] Não foi possível ajustar alavancagem: ${e.message}`);
       }
@@ -576,10 +576,10 @@ class BinanceExecutor {
         const allowedSlippage = isMemeOrVolatile ? 0.0085 : 0.0035; // 0.85% para Memes/Voláteis, 0.35% padrão
 
         if (delaySlippage > allowedSlippage) {
-          logger.warn(`[BEBEL] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage * 100).toFixed(2)}% desde a varredura (Teto permitido: ${(allowedSlippage * 100).toFixed(2)}%). Abortando entrada para evitar compra de topo intradiário.`);
+          logger.warn(`[NEXUS] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage * 100).toFixed(2)}% desde a varredura (Teto permitido: ${(allowedSlippage * 100).toFixed(2)}%). Abortando entrada para evitar compra de topo intradiário.`);
           return { success: false, error: 'LATE_EXECUTION' };
         } else if (delaySlippage > 0.002) {
-          logger.info(`[BEBEL] 🛡️ [SLIPPAGE DINÂMICO] Derrapagem de ${(delaySlippage * 100).toFixed(2)}% aceita para a moeda volátil ${symbol} (Teto: ${(allowedSlippage * 100).toFixed(2)}%).`);
+          logger.info(`[NEXUS] 🛡️ [SLIPPAGE DINÂMICO] Derrapagem de ${(delaySlippage * 100).toFixed(2)}% aceita para a moeda volátil ${symbol} (Teto: ${(allowedSlippage * 100).toFixed(2)}%).`);
         }
       }
 
@@ -594,16 +594,16 @@ class BinanceExecutor {
       let dynamicRisk = userRisk;
       if (signal.confidenceScore >= 92) {
         dynamicRisk = userRisk * 1.5; // Alta convicção: Entra mais pesado (+50%)
-        logger.info(`[BEBEL] 📈 Sizing Dinâmico: Risco AUMENTADO para ${dynamicRisk.toFixed(2)}% (Score Extraordinário: ${signal.confidenceScore})`);
+        logger.info(`[NEXUS] 📈 Sizing Dinâmico: Risco AUMENTADO para ${dynamicRisk.toFixed(2)}% (Score Extraordinário: ${signal.confidenceScore})`);
       } else if (signal.confidenceScore >= 82) {
         dynamicRisk = userRisk * 1.0; // Convicção normal: Risco padrão
-        logger.info(`[BEBEL] ⚖️ Sizing Dinâmico: Risco MANTIDO em ${dynamicRisk.toFixed(2)}% (Score Forte: ${signal.confidenceScore})`);
+        logger.info(`[NEXUS] ⚖️ Sizing Dinâmico: Risco MANTIDO em ${dynamicRisk.toFixed(2)}% (Score Forte: ${signal.confidenceScore})`);
       } else if (signal.confidenceScore >= 75) {
         dynamicRisk = userRisk * 0.5; // Convicção moderada: Corta o lote pela metade
-        logger.info(`[BEBEL] 📉 Sizing Dinâmico: Risco REDUZIDO para ${dynamicRisk.toFixed(2)}% (Score Moderado: ${signal.confidenceScore})`);
+        logger.info(`[NEXUS] 📉 Sizing Dinâmico: Risco REDUZIDO para ${dynamicRisk.toFixed(2)}% (Score Moderado: ${signal.confidenceScore})`);
       } else {
         dynamicRisk = userRisk * 0.25; // Risco alto: Lote mínimo
-        logger.info(`[BEBEL] 🛡️ Sizing Dinâmico: Risco MINIMIZADO para ${dynamicRisk.toFixed(2)}% (Score Arriscado: ${signal.confidenceScore})`);
+        logger.info(`[NEXUS] 🛡️ Sizing Dinâmico: Risco MINIMIZADO para ${dynamicRisk.toFixed(2)}% (Score Arriscado: ${signal.confidenceScore})`);
       }
 
       let rawAmount = this.calculatePositionSize(usdtBalance, dynamicRisk, entryPrice, stopPriceSignal);
@@ -621,7 +621,7 @@ class BinanceExecutor {
       const maxAmountByMargin = Math.max(0, Math.min(maxAmountByRiskMargin, maxAmountByAvailable));
 
       if (rawAmount > maxAmountByMargin) {
-        logger.info(`[BEBEL] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo e ${Math.round((1 - safetyBuffer) * 100)}% de buffer).`);
+        logger.info(`[NEXUS] 🛡️ Limitador de Margem: Reduzindo lote de ${rawAmount.toFixed(4)} para ${maxAmountByMargin.toFixed(4)} (Máximo ${maxMarginPct}% do saldo e ${Math.round((1 - safetyBuffer) * 100)}% de buffer).`);
         rawAmount = maxAmountByMargin;
       }
 
@@ -631,13 +631,13 @@ class BinanceExecutor {
       const bestBid = book.bids[0]?.[0];
 
       if (!bestAsk || !bestBid) {
-        logger.warn(`[BEBEL] ⚠️ Livro de ofertas vazio para ${symbol}. Cancelando entrada.`);
+        logger.warn(`[NEXUS] ⚠️ Livro de ofertas vazio para ${symbol}. Cancelando entrada.`);
         return { success: false, error: 'EMPTY_ORDER_BOOK' };
       }
 
       const spread = ((bestAsk - bestBid) / bestBid) * 100;
       if (spread > 0.3) {
-        logger.warn(`[BEBEL] ⚠️ Spread abusivo (${spread.toFixed(2)}%). Cancelando.`);
+        logger.warn(`[NEXUS] ⚠️ Spread abusivo (${spread.toFixed(2)}%). Cancelando.`);
         return { success: false, error: 'HIGH_SPREAD' };
       }
 
@@ -653,11 +653,11 @@ class BinanceExecutor {
         const askPct = askVol / totalVol;
 
         if (side === 'buy' && askPct > 0.75) {
-          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Vendedora detectada: ${(askPct * 100).toFixed(1)}% do book é ASK. Abortando LONG.`);
+          logger.warn(`[NEXUS] 🧱 [OBI GUARD] Parede Vendedora detectada: ${(askPct * 100).toFixed(1)}% do book é ASK. Abortando LONG.`);
           return { success: false, error: 'OBI_TRAP' };
         }
         if (side === 'sell' && bidPct > 0.75) {
-          logger.warn(`[BEBEL] 🧱 [OBI GUARD] Parede Compradora detectada: ${(bidPct * 100).toFixed(1)}% do book é BID. Abortando SHORT.`);
+          logger.warn(`[NEXUS] 🧱 [OBI GUARD] Parede Compradora detectada: ${(bidPct * 100).toFixed(1)}% do book é BID. Abortando SHORT.`);
           return { success: false, error: 'OBI_TRAP' };
         }
       }
@@ -746,13 +746,13 @@ class BinanceExecutor {
           actualEntryPrice
         }
       ];
-      logger.info(`[BEBEL] ✅ Posição aberta ID: ${order.id}`);
+      logger.info(`[NEXUS] ✅ Posição aberta ID: ${order.id}`);
 
       // ✅ FIX: await obrigatório para garantir SL antes dos TPs
       const slOk = await this.ensureStopLoss(symbol, side, stopPriceSignal, actualAmount);
       if (!slOk) {
         pendingTrade.orderState = 'PROTECTION_FAILED';
-        logger.error(`[BEBEL] 🚨 Stop Loss não foi posicionado para ${symbol}!`);
+        logger.error(`[NEXUS] 🚨 Stop Loss não foi posicionado para ${symbol}!`);
       }
 
       if (slOk) pendingTrade.orderState = 'PROTECTED';
@@ -788,9 +788,9 @@ class BinanceExecutor {
               workingType: 'MARK_PRICE'
             });
             if (tpOrder?.id) tpOrderIds.push(tpOrder.id);
-            logger.info(`[BEBEL] 🎯 Alvo ${target.label} posicionado em ${targetPrice}`);
+            logger.info(`[NEXUS] 🎯 Alvo ${target.label} posicionado em ${targetPrice}`);
           } catch (e) {
-            logger.error(`[BEBEL] Erro ao colocar ${target.label}: ${e.message}`);
+            logger.error(`[NEXUS] Erro ao colocar ${target.label}: ${e.message}`);
           }
         }
         pendingTrade.tpOrderIds = tpOrderIds;
@@ -800,7 +800,7 @@ class BinanceExecutor {
       try {
         pendingTrade.lastSyncAt = new Date();
         await pendingTrade.save();
-        logger.info(`[BEBEL] 📊 Trade registrado no histórico.`);
+        logger.info(`[NEXUS] 📊 Trade registrado no histórico.`);
 
         // 📢 Notificar Telegram
         await telegramService.notifyTradeOpen({
@@ -882,7 +882,7 @@ class BinanceExecutor {
             const contracts = this.getPositionAmount(pos);
 
             if (contracts === 0) {
-              logger.info(`[BEBEL] Detectado fechamento de posição real: ${symbol}`);
+              logger.info(`[NEXUS] Detectado fechamento de posição real: ${symbol}`);
 
               // ✅ FIX: PnL real via unrealizedPnl ou via histórico de trades
               let realPnl = 0;
@@ -930,14 +930,14 @@ class BinanceExecutor {
                   : (trade.entryPrice - (trade.highestPrice || trade.entryPrice)) * trade.amount,
                 timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
               });
-              logger.info(`[BEBEL] 📊 ${symbol} fechado. PnL Real: $${realPnl.toFixed(4)}`);
+              logger.info(`[NEXUS] 📊 ${symbol} fechado. PnL Real: $${realPnl.toFixed(4)}`);
 
               // Reportar ao Risk Guard e notificar Telegram
               const isWin = realPnl >= 0;
               if (pnlResult.source !== 'UNRESOLVED_ZERO') {
                 await riskGuard.reportTradeResult(realPnl, isWin);
               } else {
-                logger.error(`[BEBEL] PnL de ${symbol} ficou nao resolvido. RiskGuard nao sera atualizado para evitar falso win/loss.`);
+                logger.error(`[NEXUS] PnL de ${symbol} ficou nao resolvido. RiskGuard nao sera atualizado para evitar falso win/loss.`);
               }
               await telegramService.notifyTradeClose({
                 symbol,
@@ -975,7 +975,7 @@ class BinanceExecutor {
 
               // ✅ CALIBRAGEM v3.5: Parcial de 50% em 1.0R (Garante lucro da mão)
               if (!trade.partialApplied && move >= (risk * 1.0)) {
-                logger.info(`[BEBEL] 💰 1.0R atingido em ${trade.symbol}. Executando SCALP PARCIAL de 50%.`);
+                logger.info(`[NEXUS] 💰 1.0R atingido em ${trade.symbol}. Executando SCALP PARCIAL de 50%.`);
                 try {
                   const positions = await this.client.fetchPositions([trade.symbol]);
                   const pos = positions.find(p => this.matchPositionSymbol(p, trade.symbol) && this.getPositionAmount(p) > 0);
@@ -986,7 +986,7 @@ class BinanceExecutor {
                     const partialSide = trade.type === 'LONG' ? 'sell' : 'buy';
 
                     if (!Number.isFinite(partialAmount) || partialAmount <= 0) {
-                      logger.warn(`[BEBEL] Parcial ignorada em ${trade.symbol}: tamanho inválido (${partialAmount}).`);
+                      logger.warn(`[NEXUS] Parcial ignorada em ${trade.symbol}: tamanho inválido (${partialAmount}).`);
                       continue;
                     }
 
@@ -1016,16 +1016,16 @@ class BinanceExecutor {
 
                     const capturedPnl = (move * partialAmount);
                     await telegramService.notifyPartial({ symbol: trade.symbol, amount: partialAmount, pnl: capturedPnl });
-                    logger.info(`[BEBEL] 🛡️ Stop movido para Breakeven após Parcial em ${trade.symbol}`);
+                    logger.info(`[NEXUS] 🛡️ Stop movido para Breakeven após Parcial em ${trade.symbol}`);
                   }
                 } catch (err) {
-                  logger.error(`[BEBEL] Falha ao executar Parcial v3.5: ${err.message}`);
+                  logger.error(`[NEXUS] Falha ao executar Parcial v3.5: ${err.message}`);
                 }
               }
 
               // ✅ CALIBRAGEM v3.5: Breakeven Antecipado em 0.7R (Proteção antes do TP1)
               if (!trade.breakevenApplied && move >= (risk * 0.7)) {
-                logger.info(`[BEBEL] 🛡️ 0.7R atingido em ${trade.symbol}. Protegendo capital (Breakeven).`);
+                logger.info(`[NEXUS] 🛡️ 0.7R atingido em ${trade.symbol}. Protegendo capital (Breakeven).`);
                 try {
                   const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
                   const beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss);
@@ -1036,7 +1036,7 @@ class BinanceExecutor {
                     await telegramService.notifyBreakeven({ symbol: trade.symbol, newStop: bePrice });
                   }
                 } catch (beErr) {
-                  logger.error(`[BEBEL] Falha ao mover para Breakeven 0.7R: ${beErr.message}`);
+                  logger.error(`[NEXUS] Falha ao mover para Breakeven 0.7R: ${beErr.message}`);
                 }
               }
 
@@ -1059,7 +1059,7 @@ class BinanceExecutor {
                     (trade.type === 'SHORT' && newStop < trade.stopLoss);
 
                   if (shouldUpdate) {
-                    logger.info(`[BEBEL] 👣 ATR Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)} (ATR: ${atr.toFixed(4)})`);
+                    logger.info(`[NEXUS] 👣 ATR Trailing Stop em ${trade.symbol}: ${newStop.toFixed(4)} (ATR: ${atr.toFixed(4)})`);
                     const trailOk = await this.ensureStopLoss(trade.symbol, trade.side, newStop, null, trade.stopLoss);
                     if (trailOk) {
                       trade.stopLoss = newStop;
@@ -1067,7 +1067,7 @@ class BinanceExecutor {
                     }
                   }
                 } catch (e) {
-                  logger.error(`[BEBEL] Erro no ATR Trailing Stop para ${trade.symbol}: ${e.message}`);
+                  logger.error(`[NEXUS] Erro no ATR Trailing Stop para ${trade.symbol}: ${e.message}`);
                 }
               }
             }
@@ -1097,7 +1097,7 @@ class BinanceExecutor {
                 trade.stopLoss = trade.entryPrice;
                 trade.breakevenApplied = true;
                 await trade.save();
-                logger.info(`[BEBEL] [SIM] 🛡️ Breakeven aplicado em ${trade.symbol}`);
+                logger.info(`[NEXUS] [SIM] 🛡️ Breakeven aplicado em ${trade.symbol}`);
               }
             } else {
               if (trade.takeProfit && currentPrice <= trade.takeProfit) {
@@ -1113,7 +1113,7 @@ class BinanceExecutor {
                 trade.stopLoss = trade.entryPrice;
                 trade.breakevenApplied = true;
                 await trade.save();
-                logger.info(`[BEBEL] [SIM] 🛡️ Breakeven aplicado em ${trade.symbol}`);
+                logger.info(`[NEXUS] [SIM] 🛡️ Breakeven aplicado em ${trade.symbol}`);
               }
             }
 
@@ -1135,7 +1135,7 @@ class BinanceExecutor {
                   : (trade.entryPrice - (trade.highestPrice || currentPrice)) * trade.amount,
                 timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
               });
-              logger.info(`[BEBEL] [SIM] Trade em ${trade.symbol} fechado @ ${currentPrice}. PnL: ${pnl.toFixed(2)}`);
+              logger.info(`[NEXUS] [SIM] Trade em ${trade.symbol} fechado @ ${currentPrice}. PnL: ${pnl.toFixed(2)}`);
             }
           }
         } catch (innerErr) {
@@ -1171,7 +1171,7 @@ class BinanceExecutor {
         }
       }
 
-      logger.info(`[BEBEL] Saldo real: Wallet=$${finalBalance.toFixed(2)} | Disponível=$${availableBalance.toFixed(2)}`);
+      logger.info(`[NEXUS] Saldo real: Wallet=$${finalBalance.toFixed(2)} | Disponível=$${availableBalance.toFixed(2)}`);
 
       riskGuard.updateAccountBalance(finalBalance);
 

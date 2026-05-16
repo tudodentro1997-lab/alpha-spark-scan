@@ -73,7 +73,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           setMaxMarginPct(riskData.limits.maxMarginPctPerTrade || 10);
         }
       } catch (e) { 
-        console.error("Erro ao carregar status de configuração da Bebel", e); 
+        console.error("Erro ao carregar status de configuração do Nexus", e); 
       }
     };
 
@@ -101,12 +101,12 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
       if (data.success) {
         onStatusChange?.(checked);
         if (checked) {
-          toast.success('🤖 Automação BEBEL ATIVADA!', {
+          toast.success('🤖 Automação NEXUS ATIVADA!', {
             description: `Vigiando o mercado em modo ${tradingMode}.`,
           });
         } else {
           toast.info('🤖 Automação desativada.', {
-            description: 'A Bebel não executará novos trades.',
+            description: 'O Nexus não executará novos trades.',
           });
         }
       } else {
@@ -175,13 +175,13 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
         >
           {/* Scan line on active */}
           {isBotActive && (
-            <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-bebel-scan" />
+            <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
           )}
 
           {/* Animated core */}
           <span className="relative h-5 w-5 shrink-0">
             {isBotActive && (
-              <span className="absolute inset-0 rounded-full border border-primary/40 animate-bebel-spin-slow">
+              <span className="absolute inset-0 rounded-full border border-primary/40 animate-nexus-spin-slow">
                 <span className="absolute -top-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary shadow-[0_0_6px_hsl(var(--primary))]" />
               </span>
             )}
@@ -198,7 +198,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           </span>
 
           <span className="text-[10px] font-black uppercase tracking-widest hidden lg:inline">
-            {isBotActive ? "Bebel ON" : "Bebel OFF"}
+            {isBotActive ? "Nexus ON" : "Nexus OFF"}
           </span>
 
           {isBotActive && (
@@ -218,7 +218,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
               </div>
               <div>
                 <h3 className="text-base md:text-xl font-black uppercase tracking-tight flex items-center gap-2">
-                  Parâmetros de Operação Bebel
+                  Parâmetros de Operação Nexus
                   {isBotActive && <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />}
                 </h3>
                 <p className="text-[9px] md:text-[10px] text-white/40 font-medium italic mt-0.5">

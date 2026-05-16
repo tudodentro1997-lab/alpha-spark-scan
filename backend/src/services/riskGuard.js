@@ -161,7 +161,7 @@ async function evaluateRisk() {
     const resumeTime = new Date(state.pauseUntil).toLocaleTimeString('pt-BR');
     logger.warn(`[RISK-GUARD] ⏸️ ${CONFIG.MAX_CONSECUTIVE_LOSSES} losses seguidos. Pausando por ${CONFIG.PAUSE_DURATION_HOURS}h. Retoma às ${resumeTime}`);
     await telegramService.sendMessage(
-      `⏸️ <b>Pausa Automática — BEBEL</b>\n\n` +
+      `⏸️ <b>Pausa Automática — NEXUS</b>\n\n` +
       `${CONFIG.MAX_CONSECUTIVE_LOSSES} perdas consecutivas detectadas.\n` +
       `Bot pausado por ${CONFIG.PAUSE_DURATION_HOURS} horas para evitar overtrading em mercado desfavorável.\n` +
       `▶️ Retoma às: <b>${resumeTime}</b>`

@@ -137,7 +137,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
       <DialogContent className="max-w-md bg-[#04070a] border-slate-800 text-slate-100 shadow-2xl shadow-[#00ff9c]/10 p-0 overflow-hidden rounded-xl" aria-describedby="manual-analysis-description">
         <DialogTitle className="sr-only">Análise Profunda Institucional</DialogTitle>
         <DialogDescription id="manual-analysis-description" className="sr-only">
-          O motor Bebel está realizando uma varredura institucional no ativo.
+          O motor Nexus está realizando uma varredura institucional no ativo.
         </DialogDescription>
         <div className="relative p-5 space-y-5 overflow-hidden">
           {/* Background Ambient Effect */}

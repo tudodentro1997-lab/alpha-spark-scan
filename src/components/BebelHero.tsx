@@ -80,7 +80,7 @@ export function NexusHero({ active = true, rightSlot }: NexusHeroProps) {
             </div>
 
             <h3 className="text-xl md:text-3xl font-black uppercase italic tracking-tighter leading-none">
-              <span className="bg-gradient-to-r from-primary via-accent to-primary bg-[length:200%_auto] bg-clip-text text-transparent animate-nexus-shimmer">
+              <span className="bg-gradient-to-r from-primary via-accent to-primary bg-[length:200%_auto] bg-clip-text text-transparent animate-nexus-shimmer pr-2">
                 NEXUS
               </span>
               <span className="text-white/90"> AI TRADER</span>

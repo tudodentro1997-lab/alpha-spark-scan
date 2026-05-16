@@ -13,6 +13,7 @@ class SchedulerService {
     this.tradeLoggerTimer = null;
     this.radarTimer = null;
     this.tradeMonitorTimer = null;
+    this.overviewTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
@@ -43,6 +44,7 @@ class SchedulerService {
     if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
     if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
     if (this.tradeMonitorTimer) { clearInterval(this.tradeMonitorTimer); this.tradeMonitorTimer = null; }
+    if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
   }
 
   start() {
@@ -134,6 +136,21 @@ class SchedulerService {
       this.heartbeatTimer = setInterval(() => {
         logger.debug('💓 Heartbeat: Bebel operando em segundo plano.');
       }, 600000);
+    }
+
+    if (!this.overviewTimer) {
+      this.overviewTimer = setInterval(async () => {
+        try {
+          const { getOverviewData } = await import('../controllers/marketController.js');
+          const data = await getOverviewData();
+          const { webSocketService } = await import('./websocket/index.js');
+          webSocketService.sendMarketOverview(data);
+          logger.info('📊 [SCHEDULER] Market Overview broadcasted via WS.');
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no overviewTimer: ${e.message}`);
+        }
+      }, 60000); // 1 minuto para o ticker se manter vivo
+      logger.info('📊 [SCHEDULER] Broadcast de Overview iniciado (1m).');
     }
 
     // 📢 Heartbeat diário via Telegram (09:00 UTC)

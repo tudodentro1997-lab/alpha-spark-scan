@@ -108,6 +108,10 @@ class WebSocketService {
     this.broadcast('PRICE_UPDATE', { exchange, symbol, price }, `price:${symbol}`);
   }
 
+  sendMarketOverview(data) {
+    this.broadcast('MARKET_OVERVIEW_UPDATE', data);
+  }
+
   setOnScanRequested(callback) {
     this.onScanRequested = callback;
   }

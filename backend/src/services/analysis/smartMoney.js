@@ -64,20 +64,60 @@ export function calculateSqueeze(klines, period = 20) {
 
 // --- CORE SMC FUNCTIONS ---
 
+export function buildLiquidityClusters(points, atr, clusterDistanceMultiplier = 0.25) {
+  if (!points || points.length === 0) return [];
+  const sortedPoints = [...points].sort((a, b) => a.price - b.price);
+  const clusters = [];
+  let currentCluster = [sortedPoints[0]];
+  const threshold = atr * clusterDistanceMultiplier;
+
+  for (let i = 1; i < sortedPoints.length; i++) {
+    const pt = sortedPoints[i];
+    const prev = currentCluster[currentCluster.length - 1];
+    if (pt.price - prev.price <= threshold) {
+      currentCluster.push(pt);
+    } else {
+      clusters.push([...currentCluster]);
+      currentCluster = [pt];
+    }
+  }
+  if (currentCluster.length > 0) {
+    clusters.push(currentCluster);
+  }
+
+  return clusters.map(cluster => {
+    const min = Math.min(...cluster.map(p => p.price));
+    const max = Math.max(...cluster.map(p => p.price));
+    return {
+      price: cluster[0].type.includes('BSL') ? min : max, // BSL (resistência) ancora na base do cluster para ser tocada, SSL ancora no topo
+      min,
+      max,
+      points: cluster.length,
+      type: cluster[0].type
+    };
+  });
+}
+
 export function detectLiquidity(klines) {
   if (!klines || klines.length < 20) return { internal: { highs: [], lows: [] }, external: { rangeHigh: 0, rangeLow: 0 }, liquidityZones: [] };
   const swings = findSwings(klines, 10);
   const sweeps = detectLiquiditySweeps(klines);
+  const atr = calculateATR(klines, 14);
 
-  const liquidityZones = [
-    ...swings.highs.map(h => ({ price: h.price, type: 'BSL (Buy Side Liquidity)' })),
-    ...swings.lows.map(l => ({ price: l.price, type: 'SSL (Sell Side Liquidity)' }))
-  ];
+  const rawHighs = swings.highs.map(h => ({ price: h.price, type: 'BSL (Buy Side Liquidity)' }));
+  const rawLows = swings.lows.map(l => ({ price: l.price, type: 'SSL (Sell Side Liquidity)' }));
+
+  const clusteredHighs = buildLiquidityClusters(rawHighs, atr, 0.25);
+  const clusteredLows = buildLiquidityClusters(rawLows, atr, 0.25);
+
+  const liquidityZones = [...clusteredHighs, ...clusteredLows];
 
   return {
     internal: {
-      highs: swings.highs.map(h => h.price),
-      lows: swings.lows.map(h => h.price)
+      highs: clusteredHighs.map(h => h.price),
+      lows: clusteredLows.map(l => l.price),
+      highClusters: clusteredHighs,
+      lowClusters: clusteredLows
     },
     external: {
       rangeHigh: Math.max(...klines.map(k => k.high)),
@@ -136,50 +176,58 @@ export function detectSmartMoneyZones(klines) {
   const lookback = klines.slice(-60);
   const atr = calculateATR(klines, 14);
 
+  // TRUE ORIGIN: OBs só são válidos se ancorados em Swings Estruturais Reais
+  const swings = findSwings(lookback, 4);
+  const swingLows = new Set(swings.lows.map(s => s.index));
+  const swingHighs = new Set(swings.highs.map(s => s.index));
+
   for (let i = 1; i < lookback.length - 3; i++) {
     const c1 = lookback[i - 1], c2 = lookback[i], c3 = lookback[i + 1];
 
-    // FVG (Fair Value Gap) - Adicionado filtro de tamanho mínimo (volatilidade)
+    // FVG (Fair Value Gap) - Filtro de tamanho mínimo (volatilidade)
     const bullishGapSize = c3.low - c1.high;
     const bearishGapSize = c1.low - c3.high;
     if (c1.high < c3.low && bullishGapSize > (atr * 0.5)) {
-      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: bullishGapSize });
+      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: bullishGapSize, index: i });
     }
     if (c1.low > c3.high && bearishGapSize > (atr * 0.5)) {
-      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: bearishGapSize });
+      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: bearishGapSize, index: i });
     }
 
-    // OB (Order Block) - Exige Displacement (movimento institucional forte de pelo menos 1.0x ATR)
+    // OB (Order Block) - Exige Displacement e ser raiz do movimento (Swing)
     const next3 = lookback.slice(i + 1, i + 4);
     const moveSize = Math.abs(next3[next3.length - 1].close - c2.close);
 
     if (c2.close < c2.open && next3.every(c => c.close > c.open) && moveSize > atr) {
-      orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2 });
+      if (swingLows.has(i) || swingLows.has(i - 1) || swingLows.has(i + 1)) {
+        orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2, index: i });
+      }
     }
     if (c2.close > c2.open && next3.every(c => c.close < c.open) && moveSize > atr) {
-      orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2 });
+      if (swingHighs.has(i) || swingHighs.has(i - 1) || swingHighs.has(i + 1)) {
+        orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2, index: i });
+      }
     }
   }
 
-  // INVALIDAÇÃO: OBs mitigados (preço já retestou e atravessou a zona)
-  const currentClosePrice = klines[klines.length - 1].close;
+  // TRUE MITIGATION: Varredura temporal
+  // Se qualquer vela depois da criação furou a zona, a zona é invalidada.
   const validOBs = orderBlocks.filter(ob => {
-    if (ob.type === 'bullish') {
-      return currentClosePrice > ob.bottom; // Ainda acima da zona
-    } else {
-      return currentClosePrice < ob.top; // Ainda abaixo da zona
+    for (let j = ob.index + 1; j < lookback.length; j++) {
+      const k = lookback[j];
+      if (ob.type === 'bullish' && k.low < ob.bottom) return false;
+      if (ob.type === 'bearish' && k.high > ob.top) return false;
     }
+    return true;
   });
 
-  // INVALIDAÇÃO: FVGs preenchidos (preço já retornou e fechou o gap)
   const validFVGs = fvgs.filter(fvg => {
-    if (fvg.type === 'bullish') {
-      // FVG bullish preenchido se preço voltou e fechou abaixo do bottom
-      return currentClosePrice > fvg.bottom;
-    } else {
-      // FVG bearish preenchido se preço voltou e fechou acima do top
-      return currentClosePrice < fvg.top;
+    for (let j = fvg.index + 1; j < lookback.length; j++) {
+      const k = lookback[j];
+      if (fvg.type === 'bullish' && k.low < fvg.bottom) return false;
+      if (fvg.type === 'bearish' && k.high > fvg.top) return false;
     }
+    return true;
   });
 
   const vpoc = calculateVPOC(klines);
@@ -602,39 +650,11 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     };
   }
 
-  // --- DINAMIC LIQUIDITY TARGETS ---
-  const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
-
-  const getClosestTarget = (zones, direction, minPrice, structure = null) => {
-    // ✅ FIX: detectLiquidity() retorna { internal: { highs, lows }, ... }
-    const highs = [...(zones?.internal?.highs || zones?.highs || [])];
-    const lows = [...(zones?.internal?.lows || zones?.lows || [])];
-
-    // 🚀 UPGRADE SMC: Ancorando alvos nos topos/fundos estruturais reais do timeframe
-    if (structure) {
-      if (structure.lastHigh) highs.push(structure.lastHigh);
-      if (structure.rangeHigh) highs.push(structure.rangeHigh);
-      if (structure.lastLow) lows.push(structure.lastLow);
-      if (structure.rangeLow) lows.push(structure.rangeLow);
-    }
-
-    if (highs.length === 0 && lows.length === 0) return null;
-
-    const candidates = direction === 'LONG'
-      ? highs.filter(p => p > minPrice + buffer)
-      : lows.filter(p => p < minPrice - buffer);
-
-    if (candidates.length === 0) return null;
-    return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
-  };
-
   // 1. STOP LOSS ESTRUTURAL (via Swing Points reais)
-  // ✅ FIX: Usar findSwings() para achar pivôs reais em vez do min/max genérico
   const slSwings = findSwings(klines, 5);
   const recentSwingLows = slSwings.lows.filter(s => s.index >= klines.length - 30).map(s => s.price);
   const recentSwingHighs = slSwings.highs.filter(s => s.index >= klines.length - 30).map(s => s.price);
 
-  // Fallback: se não há swing points recentes, usar min/max das últimas 20 velas
   const lastSwingLow = recentSwingLows.length > 0
     ? Math.min(...recentSwingLows)
     : Math.min(...klines.slice(-20).map(k => k.low));
@@ -642,7 +662,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     ? Math.max(...recentSwingHighs)
     : Math.max(...klines.slice(-20).map(k => k.high));
 
-  // 🚀 SL INSTITUCIONAL: Ancorado na "Protected Structure" do SMC para não ser caçado cedo
+  // SL INSTITUCIONAL: Ancorado na "Protected Structure" do SMC para não ser caçado cedo
   const baseSlLong = stage1.protectedLow || lastSwingLow;
   const baseSlShort = stage1.protectedHigh || lastSwingHigh;
 
@@ -656,7 +676,46 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     stopLoss = signal === 'LONG' ? currentPrice * 0.95 : currentPrice * 1.05;
   }
 
-  // 2. TAKE PROFITS BASEADOS EM LIQUIDEZ
+  const riskAmount = Math.abs(currentPrice - stopLoss);
+
+  // --- DINAMIC LIQUIDITY TARGETS ---
+  const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
+
+  const getClosestTarget = (zones, direction, minPrice, structure = null) => {
+    // Consumindo Liquidity Clusters (Piscinas)
+    const highs = [...(zones?.internal?.highClusters || zones?.internal?.highs || zones?.highs || [])];
+    const lows = [...(zones?.internal?.lowClusters || zones?.internal?.lows || zones?.lows || [])];
+
+    if (structure) {
+      if (structure.lastHigh) highs.push({ price: structure.lastHigh, type: 'BSL' });
+      if (structure.rangeHigh) highs.push({ price: structure.rangeHigh, type: 'BSL' });
+      if (structure.lastLow) lows.push({ price: structure.lastLow, type: 'SSL' });
+      if (structure.rangeLow) lows.push({ price: structure.rangeLow, type: 'SSL' });
+    }
+
+    if (highs.length === 0 && lows.length === 0) return null;
+
+    const getPrice = (obj) => typeof obj === 'number' ? obj : obj.price;
+    const candidates = direction === 'LONG'
+      ? highs.map(getPrice).filter(p => p > minPrice + buffer)
+      : lows.map(getPrice).filter(p => p < minPrice - buffer);
+
+    if (candidates.length === 0) return null;
+
+    // SNAPPING LOGIC: Atrair o alvo para piscinas reais de liquidez a partir de RR 2.5:1
+    const flexibleDist = riskAmount * 2.5;
+    const flexibleCandidates = direction === 'LONG'
+      ? candidates.filter(p => p >= currentPrice + flexibleDist)
+      : candidates.filter(p => p <= currentPrice - flexibleDist);
+    
+    if (flexibleCandidates.length > 0) {
+      return direction === 'LONG' ? Math.min(...flexibleCandidates) : Math.max(...flexibleCandidates);
+    }
+
+    return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
+  };
+
+  // 2. TAKE PROFITS BASEADOS EM LIQUIDEZ (POOLS)
   let tp1 = getClosestTarget(liq1h, signal, currentPrice, stage1);
   let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice, stages?.stage1_4h);
   let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice, stages?.stage1_1d);
@@ -664,13 +723,13 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralTP2 = tp2;
   const structuralTP3 = tp3;
 
-  // 3. VALIDAÇÃO DE RR 3:1 (Mínimo Institucional)
-  const riskAmount = Math.abs(currentPrice - stopLoss);
-  const minTarget = currentPrice + (signal === 'LONG' ? riskAmount * 3 : -riskAmount * 3);
+  // 3. VALIDAÇÃO DE RR (Flexível 2.5:1)
+  const minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * 3 : -riskAmount * 3);
+  const minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * 2.5 : -riskAmount * 2.5);
 
-  let tpSource = 'Structural Liquidity';
-  if (!tp1 || (signal === 'LONG' ? tp1 < minTarget : tp1 > minTarget)) {
-    tp1 = minTarget;
+  let tpSource = 'Structural Liquidity Pool';
+  if (!tp1 || (signal === 'LONG' ? tp1 < minTargetFlexible : tp1 > minTargetFlexible)) {
+    tp1 = minTargetStrict;
     tpSource = 'Mathematical RR 3:1';
   }
 
@@ -726,7 +785,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // TP2/TP3 estruturais ajudam a leitura, mas não justificam entrada se o primeiro saque é matemático.
   const higherStructuralTargets = [structuralTP2, structuralTP3].filter(Boolean);
   const hasHigherStructuralTargetBeyondMin = higherStructuralTargets.some(target =>
-    signal === 'LONG' ? target >= minTarget : target <= minTarget
+    signal === 'LONG' ? target >= minTargetFlexible : target <= minTargetFlexible
   );
   const directionalFlowScore = signal === 'LONG'
     ? Number(stages?.institutionalFlow?.score || 0)

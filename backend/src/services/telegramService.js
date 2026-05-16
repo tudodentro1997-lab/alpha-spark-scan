@@ -49,7 +49,9 @@ async function sendMessage(text, parseMode = 'HTML') {
 
 // ── Notificações de Trade ──────────────────────────────
 
+/**
  * Trade aberto pelo NEXUS
+ */
 export async function notifyTradeOpen({ symbol, type, entry, stopLoss, takeProfit, score, mode }) {
   const emoji = type === 'LONG' ? '🟢' : '🔴';
   const modeTag = mode === 'TEST' ? ' <i>[SIMULAÇÃO]</i>' : '';

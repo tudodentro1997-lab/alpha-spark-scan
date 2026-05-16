@@ -362,8 +362,8 @@ const Index = () => {
           
           {/* Logo & Status Left Section */}
           <div className="flex items-center gap-3 md:gap-6">
-            <div className="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-secondary border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-transform hover:scale-105 active:scale-95 cursor-pointer">
-              <Zap size={isMobile ? 20 : 24} className="text-primary drop-shadow-[0_0_8px_rgba(0,255,156,0.4)]" />
+            <div className="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-secondary border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
+              <img src="/alpha-logo.png" alt="Alpha Spark" className="w-full h-full object-cover" />
             </div>
             <div className="space-y-0.5 md:space-y-1">
               <h1 className="text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">

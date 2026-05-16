@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { LucideIcon } from "lucide-react";
-import { getApiBaseUrl } from "./api-config"; // Assumindo que este helper existe no projeto, caso não ajustaremos na importação
+
 
 export type ICOLinks = {
   website: string | null;
@@ -202,14 +202,7 @@ export const mockICOs: ICOAnalysisResult[] = [
 
 export async function scanICOs(): Promise<ICOAnalysisResult[]> {
   try {
-    // Usamos chamada real se o projeto possuir getApiBaseUrl.
-    // Como getApiBaseUrl as vezes é importado dinamicamente, faremos um fallback simples.
-    let API_BASE = "http://localhost:3000/api";
-    try {
-      const apiModule = await import("./api-config");
-      API_BASE = apiModule.getApiBaseUrl();
-    } catch(e) {}
-    
+    const API_BASE = import.meta.env?.VITE_API_URL || "http://localhost:3000/api";
     const res = await fetch(`${API_BASE}/market/scan-icos`);
 
     if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");

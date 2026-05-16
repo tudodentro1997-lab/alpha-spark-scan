@@ -41,6 +41,7 @@ import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
 import { DigitalGlobe } from "@/components/DigitalGlobe";
+import { TechWorldMap } from "@/components/TechWorldMap";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -346,8 +347,11 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-[#0B0F14] text-white selection:bg-primary/30 no-select pb-20 relative overflow-x-hidden">
-      {/* 🔮 Background Atmospheric Enhancements */}
-      <DigitalGlobe />
+      {/* 🌐 Futuristic World Map background — rotates per active tab */}
+      <TechWorldMap
+        rotationIndex={['overview','signals','bebel','live','analysis','ico','news'].indexOf(activeTab)}
+        total={7}
+      />
       <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-primary/5 blur-[140px] rounded-full pointer-events-none z-0" />
       <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-accent/5 blur-[160px] rounded-full pointer-events-none z-0" />
       <header className="border-b border-white/5 bg-[#0B0F14]/80 backdrop-blur-3xl sticky top-0 z-50 py-2 md:py-4">

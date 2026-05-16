@@ -17,34 +17,34 @@ export default {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
-        background: "#0B0F14",
+        background: "#0a0a1a",
         foreground: "#ffffff",
         primary: {
           DEFAULT: "#00FF9C",
           foreground: "#000000",
         },
         secondary: {
-          DEFAULT: "#11161D",
-          foreground: "#8B9CAD",
+          DEFAULT: "#141432",
+          foreground: "#9CA3D4",
         },
         destructive: {
-          DEFAULT: "#FF4D4F",
+          DEFAULT: "#FF4D6D",
           foreground: "#ffffff",
         },
         muted: {
-          DEFAULT: "#8B9CAD",
-          foreground: "rgba(139, 156, 173, 0.5)",
+          DEFAULT: "#9CA3D4",
+          foreground: "rgba(156, 163, 212, 0.55)",
         },
         accent: {
-          DEFAULT: "#00D1FF",
-          foreground: "#000000",
+          DEFAULT: "#4F46E5",
+          foreground: "#ffffff",
         },
         popover: {
           DEFAULT: "hsl(var(--popover))",
           foreground: "hsl(var(--popover-foreground))",
         },
         card: {
-          DEFAULT: "#11161D",
+          DEFAULT: "#141432",
           foreground: "#ffffff",
         },
         success: {

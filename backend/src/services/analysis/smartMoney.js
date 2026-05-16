@@ -116,70 +116,8 @@ export function detectLiquiditySweeps(klines) {
   return sweeps;
 }
 
-function detectStructureLegacy(klines, timeframe = '1h') {
-  if (!klines || klines.length < 5) {
-    return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
-  }
-
-  const lastCandle = klines[klines.length - 1];
-  if (!lastCandle) return { trend: 'ranging', bos: false, choch: false, positionInZone: 0.5, rangeHigh: 0, rangeLow: 0 };
-
-  const currentPrice = lastCandle.close;
-  const recentRange = klines.slice(-Math.min(klines.length, 100));
-  const rangeHigh = Math.max(...recentRange.map(k => k.high));
-  const rangeLow = Math.min(...recentRange.map(k => k.low));
-  const positionInZone = (currentPrice - rangeLow) / (rangeHigh - rangeLow || 0.0001);
-
-  const swings = findSwings(klines, 5);
-  const lastHigh = swings.highs[swings.highs.length - 1]?.price || currentPrice;
-  const lastLow = swings.lows[swings.lows.length - 1]?.price || currentPrice;
-
-  let trend = 'ranging';
-  let bos = false;
-  let choch = false;
-
-  const sweeps = detectLiquiditySweeps(klines);
-  const lastSweep = sweeps[sweeps.length - 1];
-
-  // BOS (Break of Structure) Profissional: Exige FECHAMENTO acima/abaixo da estrutura externa
-  if (currentPrice > lastHigh) {
-    trend = 'bullish';
-    bos = true;
-    logger.debug(`[SMC] BOS Bullish detectado por fechamento acima de ${lastHigh}`);
-  } else if (currentPrice < lastLow) {
-    trend = 'bearish';
-    bos = true;
-    logger.debug(`[SMC] BOS Bearish detectado por fechamento abaixo de ${lastLow}`);
-  }
-
-  // CHoCH ROBUSTO: Exige inversão fractal real (não apenas último candle)
-  if (lastSweep && swings.highs.length >= 2 && swings.lows.length >= 2) {
-    const lastTwoHighs = swings.highs.slice(-2);
-    const lastTwoLows = swings.lows.slice(-2);
-
-    // Bullish CHoCH: estava fazendo LH, agora fez HL + preço acima do último LH
-    if (lastSweep.type === 'BULLISH_SWEEP') {
-      const wasDowntrend = lastTwoHighs[1].price < lastTwoHighs[0].price;
-      const madeHL = lastTwoLows[1].price > lastTwoLows[0].price;
-      if (wasDowntrend && madeHL && currentPrice > lastTwoHighs[1].price) {
-        choch = true;
-        trend = 'bullish';
-      }
-    }
-
-    // Bearish CHoCH: estava fazendo HL, agora fez LH + preço abaixo do último HL
-    if (lastSweep.type === 'BEARISH_SWEEP') {
-      const wasUptrend = lastTwoLows[1].price > lastTwoLows[0].price;
-      const madeLH = lastTwoHighs[1].price < lastTwoHighs[0].price;
-      if (wasUptrend && madeLH && currentPrice < lastTwoLows[1].price) {
-        choch = true;
-        trend = 'bearish';
-      }
-    }
-  }
-
-  return { trend, bos, choch, positionInZone, rangeHigh, rangeLow, lastHigh, lastLow };
-}
+// AUDIT: detectStructureLegacy removida — dead code substituído por analyzeMarketStructure()
+// que tem displacement validation, trend memory e liquidity sweep rejection.
 
 export function detectStructure(klines, timeframe = '1h') {
   const structure = analyzeMarketStructure(klines, timeframe);

@@ -8,6 +8,15 @@
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round = (value, digits = 1) => Number(Number(value || 0).toFixed(digits));
 
+// ── Family caps para evitar inflação de score por colinearidade ──
+const FAMILY_CAPS = {
+  structure: 30,    // structure_bullish + choch + bos + pullback
+  location: 16,     // discount/premium + OB + FVG + VWAP
+  flow: 14,         // institutional flow + volume spike + order flow
+  momentum: 18,     // ADX + pattern + divergence + MTF
+  htf: 18,          // 4h + 1d alignment
+};
+
 function addScore(state, side, points, reason) {
   if (!Number.isFinite(points) || points === 0) return;
   const key = side === 'SHORT' ? 'shortScore' : 'longScore';
@@ -70,21 +79,27 @@ function addDirectionalStructureScores(state, stages, scoreObj) {
   const stage1 = stages?.stage1 || {};
   const raw = Number(scoreObj?.rawScore || 0);
   const trend = stage1.trend || 'ranging';
+  let familyLong = 0, familyShort = 0;
+  const cap = FAMILY_CAPS.structure;
 
   if (trend === 'bullish') {
-    addScore(state, 'LONG', 22, 'structure_bullish');
-    addScore(state, 'LONG', raw * 4, 'base_score_supports_bullish_structure');
+    familyLong += 18; // structure base
+    familyLong += Math.min(raw * 1.5, 12); // base score support (was raw * 4, now capped)
   } else if (trend === 'bearish') {
-    addScore(state, 'SHORT', 22, 'structure_bearish');
-    addScore(state, 'SHORT', raw * 4, 'base_score_supports_bearish_structure');
+    familyShort += 18;
+    familyShort += Math.min(raw * 1.5, 12);
   }
 
-  if (stage1.choch && trend === 'bullish') addScore(state, 'LONG', 18, 'bullish_choch');
-  if (stage1.choch && trend === 'bearish') addScore(state, 'SHORT', 18, 'bearish_choch');
-  if (stage1.bos && trend === 'bullish') addScore(state, 'LONG', 10, 'bullish_bos_continuation');
-  if (stage1.bos && trend === 'bearish') addScore(state, 'SHORT', 10, 'bearish_bos_continuation');
-  if (stage1.phase === 'pullback' && trend === 'bullish') addScore(state, 'LONG', 6, 'bullish_pullback_protected_low_intact');
-  if (stage1.phase === 'pullback' && trend === 'bearish') addScore(state, 'SHORT', 6, 'bearish_pullback_protected_high_intact');
+  if (stage1.choch && trend === 'bullish') familyLong += 12;
+  if (stage1.choch && trend === 'bearish') familyShort += 12;
+  if (stage1.bos && trend === 'bullish') familyLong += 8;
+  if (stage1.bos && trend === 'bearish') familyShort += 8;
+  if (stage1.phase === 'pullback' && trend === 'bullish') familyLong += 5;
+  if (stage1.phase === 'pullback' && trend === 'bearish') familyShort += 5;
+
+  // Apply family cap to prevent structure from dominating the score
+  if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'structure_family');
+  if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'structure_family');
 }
 
 function addLocationScores(state, stages, klines, vwapAnalysis = null) {
@@ -94,9 +109,11 @@ function addLocationScores(state, stages, klines, vwapAnalysis = null) {
   const position = Number(stage1.positionInZone);
   state.positionInDiscount = Number.isFinite(position) && position < 0.4;
   state.positionInPremium = Number.isFinite(position) && position > 0.6;
+  let familyLong = 0, familyShort = 0;
+  const cap = FAMILY_CAPS.location;
 
-  if (state.positionInDiscount) addScore(state, 'LONG', 8, 'discount_location');
-  if (state.positionInPremium) addScore(state, 'SHORT', 8, 'premium_location');
+  if (state.positionInDiscount) familyLong += 6;
+  if (state.positionInPremium) familyShort += 6;
 
   const orderBlocks = stages?.stage3?.orderBlocks || [];
   const zoneBuffer = Math.max((atr || 0) * 0.75, price * 0.004);
@@ -105,64 +122,83 @@ function addLocationScores(state, stages, klines, vwapAnalysis = null) {
     const near = Math.abs(price - ob.midpoint) <= zoneBuffer;
     if (near && ob.type === 'bullish') {
       state.nearBullishOB = true;
-      addScore(state, 'LONG', 8, 'near_bullish_order_block');
+      familyLong += 7;
     }
     if (near && ob.type === 'bearish') {
       state.nearBearishOB = true;
-      addScore(state, 'SHORT', 8, 'near_bearish_order_block');
+      familyShort += 7;
     }
   }
 
   const fvgs = stages?.stage3?.fairValueGaps || [];
-  if (fvgs.some(fvg => fvg.type === 'bullish')) addScore(state, 'LONG', 3, 'bullish_fvg_context');
-  if (fvgs.some(fvg => fvg.type === 'bearish')) addScore(state, 'SHORT', 3, 'bearish_fvg_context');
+  if (fvgs.some(fvg => fvg.type === 'bullish')) familyLong += 3;
+  if (fvgs.some(fvg => fvg.type === 'bearish')) familyShort += 3;
 
-  if (vwapAnalysis?.scoreBonus > 0 && vwapAnalysis.bias === 'bullish') addScore(state, 'LONG', 5, 'vwap_bullish_support');
-  if (vwapAnalysis?.scoreBonus > 0 && vwapAnalysis.bias === 'bearish') addScore(state, 'SHORT', 5, 'vwap_bearish_resistance');
-  if (vwapAnalysis?.scoreBonus < 0 && vwapAnalysis.bias === 'bullish') addScore(state, 'LONG', vwapAnalysis.scoreBonus * 2, 'vwap_long_overextension_penalty');
-  if (vwapAnalysis?.scoreBonus < 0 && vwapAnalysis.bias === 'bearish') addScore(state, 'SHORT', vwapAnalysis.scoreBonus * 2, 'vwap_short_overextension_penalty');
+  if (vwapAnalysis?.scoreBonus > 0 && vwapAnalysis.bias === 'bullish') familyLong += 4;
+  if (vwapAnalysis?.scoreBonus > 0 && vwapAnalysis.bias === 'bearish') familyShort += 4;
+  if (vwapAnalysis?.scoreBonus < 0 && vwapAnalysis.bias === 'bullish') familyLong += Math.max(vwapAnalysis.scoreBonus * 2, -4);
+  if (vwapAnalysis?.scoreBonus < 0 && vwapAnalysis.bias === 'bearish') familyShort += Math.max(vwapAnalysis.scoreBonus * 2, -4);
+
+  // Apply family cap
+  if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'location_family');
+  if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'location_family');
+  if (familyLong < 0) addScore(state, 'LONG', familyLong, 'location_penalty');
+  if (familyShort < 0) addScore(state, 'SHORT', familyShort, 'location_penalty');
 }
 
 function addFlowScores(state, stages) {
+  let familyLong = 0, familyShort = 0;
+  const cap = FAMILY_CAPS.flow;
+
   const longFlow = Number(stages?.institutionalFlow?.score || 0);
   const shortFlow = Number(stages?.institutionalFlowShort?.score || 0);
-  if (longFlow > 0) addScore(state, 'LONG', clamp(longFlow, 0, 10) * 1.4, 'long_institutional_flow');
-  if (shortFlow > 0) addScore(state, 'SHORT', clamp(shortFlow, 0, 10) * 1.4, 'short_institutional_flow');
+  if (longFlow > 0) familyLong += clamp(longFlow, 0, 10) * 1.0;
+  if (shortFlow > 0) familyShort += clamp(shortFlow, 0, 10) * 1.0;
 
   const stage4 = stages?.stage4 || {};
   const trend = stages?.stage1?.trend;
   if (stage4.volumeSpike || stage4.oiConfirmation === 'OI_EXPANDING') {
-    if (trend === 'bullish') addScore(state, 'LONG', 6, 'flow_confirms_bullish_structure');
-    if (trend === 'bearish') addScore(state, 'SHORT', 6, 'flow_confirms_bearish_structure');
+    if (trend === 'bullish') familyLong += 5;
+    if (trend === 'bearish') familyShort += 5;
   }
 
   const orderFlow = stages?.institutionalFlow?.orderFlow || stages?.orderFlow;
   if (orderFlow?.available) {
-    if (orderFlow.deltaRatio > 0.12) addScore(state, 'LONG', 5, 'real_aggressor_flow_buying');
-    if (orderFlow.deltaRatio < -0.12) addScore(state, 'SHORT', 5, 'real_aggressor_flow_selling');
+    if (orderFlow.deltaRatio > 0.12) familyLong += 4;
+    if (orderFlow.deltaRatio < -0.12) familyShort += 4;
   }
+
+  if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'flow_family');
+  if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'flow_family');
 }
 
 function addMomentumScores(state, stages, mtf = null) {
   const stage1 = stages?.stage1 || {};
+  let familyLong = 0, familyShort = 0;
+  const cap = FAMILY_CAPS.momentum;
+
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
-  if (adx >= 25 && stage1.trend === 'bullish') addScore(state, 'LONG', 6, 'strong_adx_bullish');
-  if (adx >= 25 && stage1.trend === 'bearish') addScore(state, 'SHORT', 6, 'strong_adx_bearish');
+  if (adx >= 25 && stage1.trend === 'bullish') familyLong += 5;
+  if (adx >= 25 && stage1.trend === 'bearish') familyShort += 5;
 
   const bestPattern = getBestPattern(stages?.stage5?.patterns || []);
   const patternSide = getDirectionalPatternSide(bestPattern);
-  if (patternSide) {
-    addScore(state, patternSide, bestPattern.confirmed ? 10 : 5, `pattern_${bestPattern.name || patternSide}`);
-  }
+  if (patternSide === 'LONG') familyLong += bestPattern.confirmed ? 8 : 4;
+  if (patternSide === 'SHORT') familyShort += bestPattern.confirmed ? 8 : 4;
 
+  // RSI divergence — NÃO contar aqui se já contado no institutional flow
+  // Isso resolve a colinearidade: divergência só soma no momentum, RSI expansion só no flow
   const divergenceType = stages?.stage6?.divergenceType || 'none';
-  if (divergenceType === 'bullish') addScore(state, 'LONG', 8, 'bullish_divergence');
-  if (divergenceType === 'bearish') addScore(state, 'SHORT', 8, 'bearish_divergence');
+  if (divergenceType === 'bullish') familyLong += 6;
+  if (divergenceType === 'bearish') familyShort += 6;
 
   if (mtf?.score >= 60) {
-    if (stage1.trend === 'bullish') addScore(state, 'LONG', 6, 'mtf_reversal_confluence_bullish');
-    if (stage1.trend === 'bearish') addScore(state, 'SHORT', 6, 'mtf_reversal_confluence_bearish');
+    if (stage1.trend === 'bullish') familyLong += 5;
+    if (stage1.trend === 'bearish') familyShort += 5;
   }
+
+  if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'momentum_family');
+  if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'momentum_family');
 
   state.squeeze = stages?.squeeze?.isSqueeze === true || Boolean(stages?.scoreBreakdown?.some?.(item => item.reason === 'volatility_squeeze'));
 }
@@ -170,11 +206,16 @@ function addMomentumScores(state, stages, mtf = null) {
 function addHtfScores(state, stages, htfBias) {
   const trend4h = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || htfBias?.stage1_4h?.trend;
   const trend1d = stages?.stage1_1d?.trend || stages?.htfBias?.trend1d || htfBias?.stage1_1d?.trend;
+  let familyLong = 0, familyShort = 0;
+  const cap = FAMILY_CAPS.htf;
 
-  if (trend4h === 'bullish') addScore(state, 'LONG', 14, 'htf_4h_bullish');
-  if (trend4h === 'bearish') addScore(state, 'SHORT', 14, 'htf_4h_bearish');
-  if (trend1d === 'bullish') addScore(state, 'LONG', 6, 'htf_1d_bullish');
-  if (trend1d === 'bearish') addScore(state, 'SHORT', 6, 'htf_1d_bearish');
+  if (trend4h === 'bullish') familyLong += 12;
+  if (trend4h === 'bearish') familyShort += 12;
+  if (trend1d === 'bullish') familyLong += 6;
+  if (trend1d === 'bearish') familyShort += 6;
+
+  if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'htf_family');
+  if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'htf_family');
 }
 
 function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore }) {

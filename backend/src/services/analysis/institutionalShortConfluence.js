@@ -110,7 +110,7 @@ export function institutionalShortConfluence({
   if (longSqueeze) score += 2;
   if (volumeExpanding) score += 1.5;
   if (breakdown) score += 2;
-  if (rsiFalling) score += 1;
+  // AUDIT FIX: RSI NÃO soma mais no score (anti-colinearidade — já contado no reversalDetector)
   if (volumeMomentumBearish && (volumeExpanding || breakdown || oiExpansion)) score += 0.5;
 
   // ─────────────────────────────

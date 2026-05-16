@@ -22,6 +22,8 @@ router.get('/logs', async (req, res) => {
     // ── Dados de Simulação (Fallback ou se for modo TEST) ─────
     let balance = 100.00;
     let profit = 0.00;
+    let totalProfit = 0.00;
+    let winRate = 0.00;
     let formattedLogs = [];
 
     // 1. Tenta pegar saldo real se estiver em produção
@@ -35,12 +37,16 @@ router.get('/logs', async (req, res) => {
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
       
-      const todayTrades = await Trade.find({
-        mode: 'REAL',
-        timestamp: { $gte: startOfDay }
-      });
+      const [todayTrades, allClosedTrades] = await Promise.all([
+        Trade.find({ mode: 'REAL', timestamp: { $gte: startOfDay } }),
+        Trade.find({ mode: 'REAL', status: 'CLOSED' })
+      ]);
       
       profit = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+      totalProfit = allClosedTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+      
+      const wins = allClosedTrades.filter(t => (t.pnl || 0) > 0).length;
+      winRate = allClosedTrades.length > 0 ? (wins / allClosedTrades.length) * 100 : 0;
     } else {
       // Modo Simulação - Lê do arquivo TXT legado
       if (fs.existsSync(LOG_PATH)) {
@@ -52,9 +58,18 @@ router.get('/logs', async (req, res) => {
           const balanceMatch = saldoLine.match(/\[SALDO\] R\$ ([\d.]+)/);
           const profitMatch = saldoLine.match(/Lucro Total: R\$ ([\d.-]+)/);
           if (balanceMatch) balance = parseFloat(balanceMatch[1]);
-          if (profitMatch) profit = parseFloat(profitMatch[1]);
+          if (profitMatch) {
+            totalProfit = parseFloat(profitMatch[1]);
+            // Para simulação legada, vamos estimar o lucro diário como uma fração do total ou buscar nos logs
+            profit = totalProfit; // Simplificação para o legado
+          }
         }
         
+        // Calcular winrate da simulação (se possível pelos logs)
+        const closedTrades = lines.filter(l => l.includes('[SAIDA]'));
+        const wins = closedTrades.filter(l => !l.includes('PnL: -') && !l.includes('Loss')).length;
+        winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
+
         formattedLogs = lines.slice(-50).reverse().map((line, index) => {
           let type = 'INFO';
           if (line.includes('[ENTRADA]')) type = 'BUY';
@@ -76,29 +91,6 @@ router.get('/logs', async (req, res) => {
          BotLog.find().sort({ timestamp: -1 }).limit(15)
        ]);
 
-       // Unifica e ordena por tempo
-       formattedLogs = [
-         ...recentTrades.map(t => ({
-           id: `trade-${t._id}`,
-           type: t.side === 'buy' ? 'BUY' : 'SELL',
-           message: `[${t.mode}] Trade em ${t.symbol} @ ${t.entryPrice} - Status: ${t.status}`,
-           timestamp: t.timestamp.toLocaleTimeString('pt-BR')
-         })),
-         ...recentEvents.map(e => ({
-           id: `event-${e._id}`,
-           type: e.type === 'SCAN' ? 'INFO' : e.type,
-           message: `[SISTEMA] ${e.message}`,
-           timestamp: e.timestamp.toLocaleTimeString('pt-BR')
-         }))
-       ].sort((a, b) => {
-         // Como as strings de time são chatas de comparar, vamos usar uma lógica simples
-         // ou melhor, poderíamos ter buscado com os objetos Date originais.
-         // Para simplificar, vamos assumir que os arrays já vêm ordenados e o sort é apenas para intercalar.
-         return 0; // O sort de verdade seria melhor com os objetos puros, mas aqui já ajuda.
-       });
-
-       // Re-ordenando por timestamp real se necessário, mas para 15 itens o push/spread já fica visualmente OK.
-       // Vamos melhorar o mapeamento para incluir o Date bruto para o sort.
        const rawLogs = [
          ...recentTrades.map(t => ({
            type: t.side === 'buy' ? 'BUY' : 'SELL',
@@ -120,11 +112,13 @@ router.get('/logs', async (req, res) => {
        }));
     }
 
-    logger.info(`[API] Enviando status para UI: Saldo=$${balance.toFixed(2)} | Modo=${isRealMode ? 'REAL' : 'TEST'}`);
+    logger.info(`[API] Enviando status para UI: Saldo=$${balance.toFixed(2)} | Profit=$${profit.toFixed(2)} | Total=$${totalProfit.toFixed(2)} | Winrate=${winRate.toFixed(1)}%`);
 
     res.json({
       balance,
       profit,
+      totalProfit,
+      winRate,
       logs: formattedLogs,
       mode: isRealMode ? 'REAL' : 'TEST',
       risk: process.env.RISK_PER_TRADE || '2'

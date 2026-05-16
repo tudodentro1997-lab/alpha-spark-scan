@@ -1,4 +1,4 @@
-import { ArrowLeft, ShieldAlert, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, ExternalLink, Activity, Lock, Files, Users, TrendingUp } from "lucide-react";
+import { ArrowLeft, ShieldAlert, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, ExternalLink, Activity, Lock, Files, Users, TrendingUp, PieChart, Flame, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ICOAnalysisResult } from "@/lib/ico-analyzer";
 import { useI18n } from "@/lib/i18n";
@@ -122,50 +122,129 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             </p>
             
             <div className="space-y-4">
-              <h4 className="text-sm font-bold uppercase tracking-wider text-foreground/50 border-b border-border/50 pb-2 mb-4">{t("weighted_metrics")}</h4>
+              <h4 className="text-sm font-bold uppercase tracking-wider text-foreground/50 border-b border-border/50 pb-2 mb-4">Core Scores</h4>
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><Lock size={14}/> {t("security_audit")} (Peso 3)</span>
-                    <span className={ico.metrics.securityAndAudit >= 7 ? "text-success" : "text-warning"}>{ico.metrics.securityAndAudit}/10</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><Lock size={14}/> Security Score</span>
+                    <span className={ico.scores.security >= 7 ? "text-success" : ico.scores.security >= 4 ? "text-warning" : "text-destructive"}>{ico.scores.security}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
-                    <div className={`h-full ${ico.metrics.securityAndAudit >= 7 ? "bg-success" : "bg-warning"}`} style={{ width: `${ico.metrics.securityAndAudit * 10}%` }} />
+                    <div className={`h-full ${ico.scores.security >= 7 ? "bg-success" : ico.scores.security >= 4 ? "bg-warning" : "bg-destructive"}`} style={{ width: `${ico.scores.security * 10}%` }} />
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><Activity size={14}/> {t("fundamentals")} (Peso 2)</span>
-                    <span className="text-primary">{ico.metrics.fundamentals}/10</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><Activity size={14}/> Fundamentals</span>
+                    <span className="text-primary">{ico.scores.fundamentals}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
-                    <div className="h-full bg-primary" style={{ width: `${ico.metrics.fundamentals * 10}%` }} />
+                    <div className="h-full bg-primary" style={{ width: `${ico.scores.fundamentals * 10}%` }} />
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><TrendingUp size={14}/> Tokenomics (Peso 2)</span>
-                    <span className="text-primary">{ico.metrics.tokenomics}/10</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><TrendingUp size={14}/> Tokenomics</span>
+                    <span className="text-primary">{ico.scores.tokenomics}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
-                    <div className="h-full bg-primary" style={{ width: `${ico.metrics.tokenomics * 10}%` }} />
+                    <div className="h-full bg-primary" style={{ width: `${ico.scores.tokenomics * 10}%` }} />
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground flex items-center gap-1.5"><Users size={14}/> {t("team")} (Peso 2)</span>
-                    <span className={ico.metrics.team >= 7 ? "text-primary" : "text-destructive"}>{ico.metrics.team}/10</span>
+                    <span className="text-muted-foreground flex items-center gap-1.5"><Flame size={14}/> Hype Score</span>
+                    <span className={ico.scores.hype >= 7 ? "text-primary" : "text-destructive"}>{ico.scores.hype}/10</span>
                   </div>
                   <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
-                    <div className={`h-full ${ico.metrics.team >= 7 ? "bg-primary" : "bg-destructive"}`} style={{ width: `${ico.metrics.team * 10}%` }} />
+                    <div className={`h-full ${ico.scores.hype >= 7 ? "bg-primary" : "bg-destructive"}`} style={{ width: `${ico.scores.hype * 10}%` }} />
                   </div>
                 </div>
               </div>
             </div>
+
+            {/* PAINEL INSTITUCIONAL V2 */}
+            {ico.institutionalData && (
+              <div className="mt-8 space-y-6 border-t border-border/50 pt-6">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+                    <PieChart size={18} /> Inteligência Institucional
+                  </h3>
+                  {ico.institutionalData.isSimulated && (
+                    <span className="text-[10px] bg-warning/20 text-warning px-2 py-1 rounded border border-warning/30 font-bold uppercase tracking-wider">
+                      Dados Simulados
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Tokenomics Breakdown */}
+                  <div className="bg-card/40 border border-border/50 rounded-lg p-4">
+                    <h4 className="text-xs uppercase font-bold text-muted-foreground mb-3 flex items-center gap-1.5">
+                      <PieChart size={14}/> Tokenomics (Alocação)
+                    </h4>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between"><span className="text-muted-foreground">Team & Advisors:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.team}%</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Investors / VC:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.investors}%</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Community & Ecosystem:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.community}%</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Treasury:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.treasury}%</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Liquidity:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.liquidity}%</span></div>
+                    </div>
+                  </div>
+
+                  {/* Social Heatmap */}
+                  <div className="bg-card/40 border border-border/50 rounded-lg p-4">
+                    <h4 className="text-xs uppercase font-bold text-muted-foreground mb-3 flex items-center gap-1.5">
+                      <Flame size={14}/> Social Heatmap
+                    </h4>
+                    <div className="space-y-3">
+                      <div>
+                        <span className="text-xs text-muted-foreground block">Twitter/X Volume 24h</span>
+                        <span className="text-lg font-bold">{ico.institutionalData.socialHeatmap.twitterVolume.toLocaleString()} mentions</span>
+                      </div>
+                      <div>
+                        <span className="text-xs text-muted-foreground block">Sentiment</span>
+                        <span className={`text-sm font-bold ${
+                          ico.institutionalData.socialHeatmap.sentiment === 'Bullish' ? 'text-success' : 
+                          ico.institutionalData.socialHeatmap.sentiment === 'Bearish' ? 'text-destructive' : 'text-warning'
+                        }`}>{ico.institutionalData.socialHeatmap.sentiment}</span>
+                      </div>
+                      <div>
+                        <span className="text-xs text-muted-foreground block">Bot Activity</span>
+                        <span className={`text-sm font-bold ${
+                          ico.institutionalData.socialHeatmap.botActivity === 'Normal' ? 'text-success' : 'text-destructive'
+                        }`}>{ico.institutionalData.socialHeatmap.botActivity}</span>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {/* Unlock Timeline */}
+                  <div className="md:col-span-2 bg-card/40 border border-border/50 rounded-lg p-4">
+                     <h4 className="text-xs uppercase font-bold text-muted-foreground mb-3 flex items-center gap-1.5">
+                      <Clock size={14}/> Unlock Timeline Estimada
+                    </h4>
+                    <div className="flex flex-col space-y-3 relative before:absolute before:inset-0 before:ml-[5px] before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-border before:to-transparent">
+                      {ico.institutionalData.unlockTimeline.map((ev, i) => (
+                        <div key={i} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
+                           <div className="flex items-center justify-center w-3 h-3 rounded-full border-2 border-primary bg-background shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 shadow" />
+                           <div className="w-[calc(100%-1.5rem)] md:w-[calc(50%-1.5rem)] p-3 rounded border border-border bg-card/50 shadow-sm">
+                             <div className="flex items-center justify-between mb-1">
+                               <div className="font-bold text-sm text-foreground">{ev.event}</div>
+                               <time className="font-mono text-xs text-muted-foreground">{ev.date}</time>
+                             </div>
+                             <div className="text-xs text-primary font-medium">Unlock: {ev.percent}%</div>
+                           </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -249,6 +328,17 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                   <ul className="text-xs text-warning bg-warning/10 p-3 rounded space-y-1 border border-warning/20">
                     {ico.security.anomaliesFound.map((anomaly, idx) => (
                       <li key={idx}>• {anomaly}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              
+              {ico.security.contractRisks && ico.security.contractRisks.length > 0 && (
+                <div>
+                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Contract Risks (GoPlus/TokenSniffer)</span>
+                  <ul className="text-xs text-destructive bg-destructive/10 p-3 rounded space-y-1 border border-destructive/20 font-medium">
+                    {ico.security.contractRisks.map((risk, idx) => (
+                      <li key={idx} className="flex items-center gap-1.5"><XCircle size={12}/> {risk}</li>
                     ))}
                   </ul>
                 </div>

@@ -279,40 +279,118 @@ class ICOService {
   }
 
   // =========================================================
-  // ENGINE: Scoring, Deduplicação e Ordenação
+  // ENGINE: Scoring, Deduplicação e Ordenação (INSTITUCIONAL V2)
   // =========================================================
   scoreAndSort(items) {
     return items
       .map(item => {
-        const m = item.metrics || {};
-        // Peso maior para Segurança (4x) e Engajamento (2x) - Com fallbacks seguros
-        const fundamentals = m.fundamentals || 5;
-        const tokenomics = m.tokenomics || 5;
-        const team = m.team || 5;
-        const engagement = m.engagement || 5;
-        const securityAndAudit = m.securityAndAudit || 3;
+        // 1. Validação de Links
+        const missingLinks = [];
+        if (!item.links?.website) missingLinks.push("Site Oficial");
+        if (!item.links?.twitter) missingLinks.push("Twitter (X)");
+        if (!item.links?.telegram) missingLinks.push("Telegram");
+        if (!item.links?.whitepaper) missingLinks.push("Whitepaper");
+        if (!item.links?.cryptototem) missingLinks.push("Página Agregadora");
 
-        const raw = (fundamentals * 2 + tokenomics * 2 + team * 1 + engagement * 2 + securityAndAudit * 4) / 11;
-        const score = parseFloat(raw.toFixed(1));
-        const rug = item.security?.rugPullRisk || 'MÉDIO';
+        // 2. Risco Real de Contrato (Rug Pull Risk)
         const isAudited = item.security?.audited || false;
+        const hasContract = item.security?.contractAvailable || false;
+        
+        let rugPullRisk = 'DESCONHECIDO';
+        if (!hasContract && !isAudited) rugPullRisk = 'ALTO'; // Presale sem contrato visível e sem auditoria
+        else if (hasContract && !isAudited) rugPullRisk = 'MÉDIO'; // Contrato existe, mas ninguém checou
+        else if (isAudited) rugPullRisk = 'BAIXO'; // Auditado
 
+        // Penalidade severa por falta de links ou auditoria
+        const isScamSuspicion = missingLinks.length >= 2 || rugPullRisk === 'ALTO';
+
+        // 3. Scores Especializados
+        // Hype Score (Engajamento Social, rank, etc)
+        const hypeScore = item.metrics?.engagement || 5;
+        
+        // Security Score (Auditoria, contrato)
+        let securityScore = isAudited ? 9 : (hasContract ? 4 : 2);
+        if (missingLinks.length > 0) securityScore -= missingLinks.length; // Perde ponto por cada link faltando
+        securityScore = Math.max(0, securityScore);
+
+        // Tokenomics Score (Simulado com base em Fundamentals e Team)
+        const tokenomicsScore = item.metrics?.tokenomics || 5;
+        
+        // Fundamentals Score
+        const fundamentalsScore = item.metrics?.fundamentals || 5;
+
+        // Overall Score (Backend é a ÚNICA fonte de verdade)
+        const rawScore = (
+          (fundamentalsScore * 2) + 
+          (tokenomicsScore * 2) + 
+          (hypeScore * 1) + 
+          (securityScore * 4)
+        ) / 9;
+        
+        const score = parseFloat(rawScore.toFixed(1));
+
+        // 4. Veredito Oficial
         let verdict = 'CAUTELA';
-        const isGem = score >= 7.0 && (item._sourceCount || 1) >= 2 && fundamentals >= 7;
+        if (missingLinks.length >= 3) {
+          verdict = 'DESCARTADO AUTOMATICAMENTE';
+        } else if (isScamSuspicion || score < 4) {
+          verdict = 'EVITAR';
+        } else if (score >= 7.5 && isAudited) {
+          verdict = 'ENTRAR FORTE';
+        } else if (score >= 6.5 && hypeScore < 6 && isAudited) {
+          verdict = 'GEMA DETECTADA'; // Bons fundamentos, baixa visibilidade (verdadeira Gema)
+        } else if (score >= 5.0) {
+          verdict = 'OPORTUNIDADE';
+        }
 
-        if (rug === 'ALTO' || score < 4) verdict = 'EVITAR';
-        else if (isGem) verdict = 'GEMA DETECTADA';
-        else if (score >= 7.5 && isAudited) verdict = 'ENTRAR FORTE';
-        else if (score >= 5.5) verdict = 'OPORTUNIDADE';
-        else verdict = 'CAUTELA';
+        // 5. Mock Dados Institucionais (Tokenomics, Heatmap)
+        // Geramos randomicamente dados consistentes baseados no id para manter estável
+        const hash = String(item.id).split('').reduce((a, b) => a + b.charCodeAt(0), 0);
+        
+        const mockTokenomics = {
+          team: 10 + (hash % 10), // 10-19%
+          investors: 15 + (hash % 15), // 15-29%
+          community: 30 + (hash % 20), // 30-49%
+          treasury: 10 + (hash % 15), // 10-24%
+          liquidity: 10 + (hash % 5), // 10-14%
+        };
+        
+        const mockTimeline = [
+          { date: "TGE", event: "Initial Unlock", percent: 15 + (hash % 5) },
+          { date: "TGE + 3M", event: "Cliff Ends", percent: 0 },
+          { date: "TGE + 6M", event: "Linear Vesting", percent: 25 },
+          { date: "TGE + 12M", event: "Team Unlock", percent: 20 },
+        ];
 
         return {
           ...item,
           score,
+          scores: {
+            hype: hypeScore,
+            security: securityScore,
+            tokenomics: tokenomicsScore,
+            fundamentals: fundamentalsScore
+          },
           verdict,
-          isGem,
-          missingLinks: [],
-          isScamSuspicion: rug === 'ALTO' || score < 3,
+          isGem: verdict === 'GEMA DETECTADA',
+          missingLinks,
+          isScamSuspicion,
+          security: {
+            ...item.security,
+            rugPullRisk,
+            // Mock GoPlus/TokenSniffer insights
+            contractRisks: isAudited ? [] : (hasContract ? ['Código não verificado', 'Possível fee oculto'] : ['Contrato indisponível para análise on-chain']),
+          },
+          institutionalData: {
+            isSimulated: true, // Aviso legal
+            tokenomicsChart: mockTokenomics,
+            unlockTimeline: mockTimeline,
+            socialHeatmap: {
+              twitterVolume: hypeScore * 1000 + (hash % 500),
+              sentiment: hypeScore >= 7 ? 'Bullish' : (hypeScore <= 4 ? 'Bearish' : 'Neutral'),
+              botActivity: hypeScore >= 8 && missingLinks.length > 0 ? 'High (Suspicious)' : 'Normal'
+            }
+          },
           _sourceCount: item._sourceCount || 1,
           _sources: item._sources || [item.source],
           _consensusLevel: item._consensusLevel || 'BAIXA',
@@ -325,8 +403,11 @@ class ICOService {
   deduplicate(items) {
     const seen = new Map();
     for (const item of items) {
-      const key = item.symbol?.toLowerCase();
-      if (!key) continue;
+      const sym = item.symbol?.toLowerCase() || '';
+      const nameHash = item.name?.toLowerCase().substring(0, 4) || '';
+      if (!sym) continue;
+      
+      const key = `${sym}-${nameHash}`; // Deduplicação mais inteligente (Symbol + Name)
       
       if (!seen.has(key)) {
         seen.set(key, { 
@@ -341,8 +422,11 @@ class ICOService {
           existing._sources.push(item.source);
           existing._sourceCount = existing._sources.length;
           existing._consensusLevel = existing._sourceCount >= 3 ? 'ALTA' : existing._sourceCount === 2 ? 'MÉDIA' : 'BAIXA';
-          // Mescla score favorecendo a fonte com maior valor
-          existing.score = Math.max(existing.score || 0, item.score || 0);
+          // Mescla score mantendo o mais seguro/validado
+          existing.metrics.engagement = Math.max(existing.metrics.engagement || 0, item.metrics?.engagement || 0);
+          if (item.security?.audited) existing.security.audited = true;
+          if (item.security?.contractAvailable) existing.security.contractAvailable = true;
+          existing.links = { ...existing.links, ...item.links }; // Junta links encontrados
         }
       }
     }

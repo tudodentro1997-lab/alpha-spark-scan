@@ -114,14 +114,26 @@ export function ICOScanner() {
                     <span className="font-bold text-foreground">{ico.score.toFixed(1)}/10</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground text-xs">{t("audit")}:</span>
-                    {ico.security.audited ? (
-                      <span className="text-success text-xs font-medium flex items-center gap-1">
-                        <ShieldCheck size={12} /> OK ({ico.security.auditorList.join(", ")})
+                    <span className="text-muted-foreground text-xs">Security / Hype:</span>
+                    <span className="font-medium text-xs">
+                      <span className={ico.scores?.security >= 7 ? "text-success" : ico.scores?.security >= 4 ? "text-warning" : "text-destructive"}>{ico.scores?.security}/10</span>
+                      {" "}•{" "}
+                      <span className="text-primary">{ico.scores?.hype}/10</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-sm pt-1 border-t border-border/30">
+                    <span className="text-muted-foreground text-xs">Risco do Contrato:</span>
+                    {ico.security.rugPullRisk === "BAIXO" ? (
+                      <span className="text-success text-xs font-bold flex items-center gap-1">
+                        <ShieldCheck size={12} /> {ico.security.rugPullRisk}
+                      </span>
+                    ) : ico.security.rugPullRisk === "MÉDIO" ? (
+                      <span className="text-warning text-xs font-bold flex items-center gap-1">
+                        <AlertTriangle size={12} /> {ico.security.rugPullRisk}
                       </span>
                     ) : (
-                      <span className="text-destructive text-xs font-medium flex items-center gap-1">
-                        <ShieldAlert size={12} /> {t("absent")}
+                      <span className="text-destructive text-xs font-bold flex items-center gap-1">
+                        <ShieldAlert size={12} /> {ico.security.rugPullRisk}
                       </span>
                     )}
                   </div>

@@ -128,11 +128,17 @@
   }
   
   .glass-premium {
-    @apply bg-[#11161D]/60 backdrop-blur-[20px] border border-white/10 rounded-2xl shadow-[0_8px_32px_0_rgba(0,0,0,0.37)];
+    @apply backdrop-blur-[24px] border rounded-2xl;
+    background: linear-gradient(135deg, rgba(20, 20, 50, 0.55) 0%, rgba(10, 10, 26, 0.65) 100%);
+    border-color: rgba(79, 70, 229, 0.18);
+    box-shadow: 0 8px 32px 0 rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.04);
   }
 
   .glass-premium-hover {
-    @apply glass-premium transition-all duration-300 hover:border-primary/40 hover:shadow-primary/10 hover:shadow-[0_0_30px_rgba(0,255,156,0.05)];
+    @apply glass-premium transition-all duration-300 hover:border-accent/40;
+  }
+  .glass-premium-hover:hover {
+    box-shadow: 0 8px 32px 0 rgba(0,0,0,0.45), 0 0 30px rgba(79, 70, 229, 0.18), inset 0 1px 0 rgba(255,255,255,0.06);
   }
 
   .neon-border-primary {
@@ -277,6 +283,29 @@ body {
   padding-bottom: var(--safe-area-bottom);
   padding-left: var(--safe-area-left);
   padding-right: var(--safe-area-right);
+  /* Midnight Indigo cosmic background */
+  background-color: #0a0a1a;
+  background-image:
+    radial-gradient(ellipse 80% 60% at 15% 0%, rgba(79, 70, 229, 0.18), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 85% 10%, rgba(0, 209, 255, 0.10), transparent 60%),
+    radial-gradient(ellipse 90% 70% at 50% 100%, rgba(30, 30, 90, 0.45), transparent 70%),
+    linear-gradient(180deg, #0a0a1a 0%, #0d0d24 50%, #0a0a1a 100%);
+  background-attachment: fixed;
+}
+
+/* Subtle animated grid overlay for futuristic feel */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(79, 70, 229, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(79, 70, 229, 0.04) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 30%, #000 30%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 30%, #000 30%, transparent 80%);
 }
 
 /* Previne zoom automático em inputs no iOS/Android */

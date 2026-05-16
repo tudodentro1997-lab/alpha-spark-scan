@@ -94,6 +94,8 @@ export const TradeMonitorPanel: React.FC = () => {
   const [tradingMode, setTradingMode] = useState<'TEST' | 'REAL'>('TEST');
   const [simBalance, setSimBalance] = useState(100.00);
   const [simProfit, setSimProfit] = useState(0.00);
+  const [totalProfit, setTotalProfit] = useState(0.00);
+  const [winRate, setWinRate] = useState(0.00);
   const [botLogs, setBotLogs] = useState<any[]>([]);
   const [equityData, setEquityData] = useState<any[]>([]);
   const [scanInterval, setScanInterval] = useState(15);
@@ -131,6 +133,8 @@ export const TradeMonitorPanel: React.FC = () => {
         if (logsData.logs) setBotLogs(logsData.logs);
         if (logsData.balance !== undefined) setSimBalance(logsData.balance);
         if (logsData.profit !== undefined) setSimProfit(logsData.profit);
+        if (logsData.totalProfit !== undefined) setTotalProfit(logsData.totalProfit);
+        if (logsData.winRate !== undefined) setWinRate(logsData.winRate);
 
         const equityRes = await fetch(`/api/bot/equity?mode=${currentMode}`);
         const equityDataJson = await equityRes.json();
@@ -595,85 +599,112 @@ export const TradeMonitorPanel: React.FC = () => {
           </div>
 
           {/* Grid de Estatísticas Laterais */}
-          <div className="space-y-4 flex flex-col justify-between">
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-4 flex-1">
             <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-primary/20 transition-all">
               <div className="flex items-center justify-between mb-1">
                 <TrendingUp size={14} className="text-primary" />
                 <span className="text-[8px] font-black text-white/30 uppercase">Resultado Diário</span>
               </div>
-              <p className="text-2xl font-black number-mono text-primary">
-                {tradingMode === 'REAL' ? '' : '+'}{simProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              <p className={cn("text-2xl font-black number-mono", simProfit >= 0 ? "text-primary" : "text-destructive")}>
+                {simProfit >= 0 ? '+' : ''}{simProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
               </p>
               <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                {tradingMode === 'REAL' ? 'PnL de Hoje' : 'Banca Simulação'}
+                {tradingMode === 'REAL' ? 'PnL de Hoje' : 'Lucro Hoje'}
+              </p>
+            </div>
+
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-emerald-500/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <CheckCircle2 size={14} className="text-emerald-500" />
+                <span className="text-[8px] font-black text-white/30 uppercase">PnL Total</span>
+              </div>
+              <p className={cn("text-2xl font-black number-mono", totalProfit >= 0 ? "text-emerald-500" : "text-destructive")}>
+                {totalProfit >= 0 ? '+' : ''}{totalProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                Resultado Acumulado
+              </p>
+            </div>
+
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-amber-400/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <Zap size={14} className="text-amber-400" />
+                <span className="text-[8px] font-black text-white/30 uppercase">Taxa de Acerto</span>
+              </div>
+              <p className="text-2xl font-black number-mono text-amber-400">
+                {winRate.toFixed(1)}%
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                Winrate Operacional
               </p>
             </div>
 
             <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-accent/20 transition-all">
               <div className="flex items-center justify-between mb-1">
                 <Database size={14} className="text-accent" />
-                <span className="text-[8px] font-black text-white/30 uppercase">Disponível</span>
+                <span className="text-[8px] font-black text-white/30 uppercase">Banca Atual</span>
               </div>
               <p className="text-2xl font-black number-mono">
-                {tradingMode === 'REAL' ? '$' : 'R$'} {simBalance.toFixed(2)}
+                ${simBalance.toFixed(2)}
               </p>
               <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Banca Atual'}
-              </p>
-            </div>
-
-            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-blue-500/20 transition-all">
-              <div className="flex items-center justify-between mb-1">
-                <Clock size={14} className="text-blue-500" />
-                <span className="text-[8px] font-black text-white/30 uppercase">Próximo Scan Geral</span>
-              </div>
-              <p className="text-xl font-black number-mono text-blue-500">
-                {remainingTime}
-              </p>
-              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                Ciclo Geral a cada {scanInterval}m
+                {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Banca Simulação'}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Console de Log Geral */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
-              <Activity size={12} /> Console de Atividade Global Bebel
-            </span>
-            <div className="flex items-center gap-1.5">
-              <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-              <span className="text-[8px] font-bold text-white/20 uppercase tracking-widest">
-                Stream de Execução
+        {/* Console de Log Geral & Timer */}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          <div className="lg:col-span-3 space-y-3">
+            <div className="flex items-center justify-between px-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                <Activity size={12} /> Console de Atividade Global Bebel
               </span>
+              <div className="flex items-center gap-1.5">
+                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                <span className="text-[8px] font-bold text-white/20 uppercase tracking-widest">
+                  Stream de Execução
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
+              {botLogs.length > 0 ? (
+                botLogs.map((log, i) => (
+                  <div key={i} className="flex gap-3">
+                    <span className="text-white/20 whitespace-nowrap hidden sm:inline">[{log.timestamp}]</span>
+                    <span className={cn(
+                      "font-bold",
+                      log.type === 'BUY' ? "text-primary" : 
+                      log.type === 'SELL' ? "text-accent" : 
+                      log.type === 'ERROR' ? "text-destructive" : "text-white/60"
+                    )}>
+                      {log.message}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-2">
+                  <Activity size={24} className="animate-pulse" />
+                  <p className="text-[9px] font-black uppercase tracking-widest">
+                    Aguardando eventos operacionais do sistema...
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
-            {botLogs.length > 0 ? (
-              botLogs.map((log, i) => (
-                <div key={i} className="flex gap-3">
-                  <span className="text-white/20 whitespace-nowrap hidden sm:inline">[{log.timestamp}]</span>
-                  <span className={cn(
-                    "font-bold",
-                    log.type === 'BUY' ? "text-primary" : 
-                    log.type === 'SELL' ? "text-accent" : 
-                    log.type === 'ERROR' ? "text-destructive" : "text-white/60"
-                  )}>
-                    {log.message}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-2">
-                <Activity size={24} className="animate-pulse" />
-                <p className="text-[9px] font-black uppercase tracking-widest">
-                  Aguardando eventos operacionais do sistema...
-                </p>
-              </div>
-            )}
+          {/* Coluna do Cronômetro */}
+          <div className="p-6 rounded-[2.5rem] bg-black/40 border border-white/5 flex flex-col items-center justify-center space-y-4 group hover:border-blue-500/20 transition-all">
+            <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500">
+              <Clock size={24} />
+            </div>
+            <div className="text-center space-y-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-white/30">Próxima Varredura</p>
+              <p className="text-3xl font-black number-mono text-blue-500">{remainingTime}</p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-widest">Intervalo: {scanInterval}m</p>
+            </div>
           </div>
         </div>
       </div>

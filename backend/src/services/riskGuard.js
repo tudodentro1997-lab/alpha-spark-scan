@@ -25,7 +25,7 @@ let CONFIG = {
   MAX_CONSECUTIVE_LOSSES: 3,    // 3 perdas seguidas
   MAX_TRADES_PER_DAY:     5,    // 5 trades/dia
   PAUSE_DURATION_HOURS:   4,    // 4h de pausa após losses
-  MIN_SCORE_ENTRY:        85,   // Score mínimo para entrar
+  MIN_SCORE_ENTRY:        75,   // Score mínimo para entrar
   MAX_MARGIN_PCT_PER_TRADE: 10, // Máximo de 10% do saldo por trade
 };
 

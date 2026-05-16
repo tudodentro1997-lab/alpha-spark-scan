@@ -230,6 +230,14 @@ class BinanceExecutor {
     };
 
     try {
+      // 🚀 SAFEGUARD INSTITUCIONAL: Buscar preço atual para evitar recriar um TP obsoleto
+      const ticker = await client.fetchTicker(symbol).catch(() => null);
+      const currentPrice = ticker ? ticker.last : null;
+      if (!currentPrice) {
+        logger.warn(`[BEBEL] Preço atual indisponível para ${symbol}. Abortando realinhamento de TPs para evitar Market Order acidental.`);
+        return [];
+      }
+
       const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
       for (const order of openOrders.filter(isTakeProfitOrder)) {
         await client.cancelOrder(order.id, symbol).catch(error => {
@@ -243,6 +251,17 @@ class BinanceExecutor {
         const price = Number(target.price);
         const pct = Number(target.pct);
         if (!(price > 0) || !(pct > 0)) continue;
+
+        // 🚀 SAFEGUARD: Verifica se o alvo ainda faz sentido na direção do trade.
+        // Recriar um alvo que já foi ultrapassado gera uma execução a mercado instantânea na Binance, destruindo o trade!
+        if (side === 'buy' && price <= currentPrice) {
+          logger.info(`[BEBEL] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
+          continue;
+        }
+        if (side === 'sell' && price >= currentPrice) {
+          logger.info(`[BEBEL] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
+          continue;
+        }
 
         const targetAmount = Number(client.amountToPrecision(symbol, Number(amount) * pct));
         if (!(targetAmount > 0)) continue;

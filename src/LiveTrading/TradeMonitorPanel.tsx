@@ -142,7 +142,7 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
         <div className="flex min-w-0 items-center gap-2">
           <ShieldCheck size={16} className="shrink-0 text-primary" />
           <h3 className="truncate text-[10px] font-black uppercase tracking-[0.24em] text-white">
-            Bebel Trade Monitor
+            Nexus Trade Monitor
           </h3>
         </div>
         <div className="flex shrink-0 items-center gap-2 text-[9px] font-bold uppercase tracking-widest text-white/35">

@@ -90,7 +90,7 @@ export async function runRotatingScanner(options = {}) {
   lastScanResults = [];
   const marketType = options.market || 'futures';
   const mode = options.mode || 'safe';
-  const shouldExecuteBebel = options.executeBebel !== false;
+  const shouldExecuteNexus = options.executeNexus !== false;
   const journalSource = options.source || 'rotating_scanner';
   const scanScope = options.scanScope || 'rotation';
   const fullScan = scanScope === 'full';
@@ -368,10 +368,10 @@ export async function runRotatingScanner(options = {}) {
             : ['SETUP', 'ENTRY', 'EXECUTABLE'];
           const shouldPublishSetup = publishableStages.includes(analysis.signalStage)
             && analysis.rawSignal !== 'NO_TRADE';
-          const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
+          const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
           // Alpha Radar: Se o sinal for promissor (>70) mas bloqueado, adiciona ao monitoramento rápido
-          if (!shouldQueueForBebel) {
+          if (!shouldQueueForNexus) {
             await radarService.addToRadar(analysis);
           }
 
@@ -379,9 +379,9 @@ export async function runRotatingScanner(options = {}) {
             const cooldown = canPublishSignal(analysis);
             const publishDespiteCooldown = fullScan && !cooldown.allowed;
             if (!cooldown.allowed && !publishDespiteCooldown) {
-              if (shouldQueueForBebel) {
+              if (shouldQueueForNexus) {
                 executableSignals.push(analysis);
-                logger.info(`[SCAN-V2] Sinal repetido suprimido na UI, mas mantido na fila da Bebel: ${analysis.symbol} (${cooldown.reason})`);
+                logger.info(`[SCAN-V2] Sinal repetido suprimido na UI, mas mantido na fila da Nexus: ${analysis.symbol} (${cooldown.reason})`);
               } else {
                 logger.info(`[SCAN-V2] Sinal repetido suprimido: ${cooldown.reason}`);
               }
@@ -389,7 +389,7 @@ export async function runRotatingScanner(options = {}) {
             }
             if (cooldown.allowed) {
               markSignalPublished(analysis);
-              recordSignal(analysis, { source: journalSource, decisionStatus: shouldQueueForBebel ? 'EXECUTABLE' : 'PUBLISHED' });
+              recordSignal(analysis, { source: journalSource, decisionStatus: shouldQueueForNexus ? 'EXECUTABLE' : 'PUBLISHED' });
             } else {
               analysis.scanCooldown = cooldown.reason;
               analysis.executionWarnings = [...(analysis.executionWarnings || []), cooldown.reason];
@@ -398,15 +398,15 @@ export async function runRotatingScanner(options = {}) {
             publishedSignals.push(analysis);
             lastScanResults.push(analysis);
             if (lastScanResults.length > 50) lastScanResults.shift();
-            if (shouldQueueForBebel) executableSignals.push(analysis);
+            if (shouldQueueForNexus) executableSignals.push(analysis);
             const avgQuality = publishedSignals.length > 0
               ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
               : quality;
             
             webSocketService.broadcast('SCAN_UPDATE', { 
-              status: shouldQueueForBebel ? 'ALPHA' : analysis.signalStage,
-              detail: shouldQueueForBebel
-                ? `🚀 EXECUTABLE: ${finalist.asset.base} - Score ${quality} (Bebel liberada)`
+              status: shouldQueueForNexus ? 'ALPHA' : analysis.signalStage,
+              detail: shouldQueueForNexus
+                ? `🚀 EXECUTABLE: ${finalist.asset.base} - Score ${quality} (Nexus liberada)`
                 : `👀 ${analysis.signalStage}: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
               stats: {
                 analyzed: batch.length,
@@ -478,7 +478,7 @@ export async function runRotatingScanner(options = {}) {
     }
 
 
-    // 6. Ranking e Execução Bebel
+    // 6. Ranking e Execução Nexus
     const riskConfig = riskGuard.getConfig();
     const ranked = rankAssets(executableSignals);
     const elite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
@@ -487,10 +487,10 @@ export async function runRotatingScanner(options = {}) {
     const isBotActive = botStatus && botStatus.value === true;
 
     if (executableSignals.length > 0 && elite.length === 0) {
-      logger.info(`🤖 [BEBEL] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= 85 + Flow).`);
+      logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= 85 + Flow).`);
     }
 
-    if (shouldExecuteBebel && elite.length > 0) {
+    if (shouldExecuteNexus && elite.length > 0) {
       if (isBotActive) {
         const { binanceExecutor } = await import('../binanceExecutor.js');
         
@@ -525,13 +525,13 @@ export async function runRotatingScanner(options = {}) {
             activeSectors.add(getSector(p.symbol));
           });
         } catch (e) {
-          logger.warn(`[BEBEL] Erro ao checar posições atuais: ${e.message}. Usando 0 como padrão.`);
+          logger.warn(`[NEXUS] Erro ao checar posições atuais: ${e.message}. Usando 0 como padrão.`);
         }
 
         const slotsAvailable = Math.max(0, maxSimultaneous - activeCount);
         
         if (slotsAvailable === 0) {
-          logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
+          logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
         } else {
           // --- 🛡️ FILTRO DE DESCORRELAÇÃO DE SETORES ---
           const selected = [];
@@ -550,24 +550,24 @@ export async function runRotatingScanner(options = {}) {
             if (sigSector !== 'GENERAL') currentSectors.add(sigSector);
           }
           
-          logger.info(`🤖 [BEBEL] Selecionados ${selected.length} sinais descorrelacionados de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
+          logger.info(`🤖 [NEXUS] Selecionados ${selected.length} sinais descorrelacionados de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
           
           for (const signal of selected) {
-            logger.info(`🤖 [BEBEL] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
+            logger.info(`🤖 [NEXUS] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
             // Nota: executeTrade já faz uma verificação interna final de segurança
             const execution = await binanceExecutor.executeTrade(signal);
             if (execution?.success) {
-              logger.info(`[BEBEL] Execucao aceita para ${signal.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
+              logger.info(`[NEXUS] Execucao aceita para ${signal.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
             } else {
-              logger.warn(`[BEBEL] Execucao nao abriu ordem para ${signal.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
+              logger.warn(`[NEXUS] Execucao nao abriu ordem para ${signal.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
             }
           }
         }
       } else {
-        logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);
+        logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);
       }
-    } else if (!shouldExecuteBebel && elite.length > 0) {
-      logger.info(`🤖 [BEBEL] ${elite.length} sinais de elite detectados, mas execucao desabilitada para esta chamada.`);
+    } else if (!shouldExecuteNexus && elite.length > 0) {
+      logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite detectados, mas execucao desabilitada para esta chamada.`);
     }
 
     const detail = `Ciclo concluído. ${publishedSignals.length} setups publicados, ${executableSignals.length} executaveis. Proxima rota em breve.`;

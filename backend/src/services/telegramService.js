@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════
- *   TELEGRAM NOTIFICATION SERVICE — Alpha Spark BEBEL
+ *   TELEGRAM NOTIFICATION SERVICE — Alpha Spark NEXUS
  *   API Gratuita. Zero custo.
  *   Setup: criar bot no @BotFather e adicionar ao .env:
  *     TELEGRAM_BOT_TOKEN=xxxx
@@ -49,15 +49,13 @@ async function sendMessage(text, parseMode = 'HTML') {
 
 // ── Notificações de Trade ──────────────────────────────
 
-/**
- * Trade aberto pelo BEBEL
- */
+ * Trade aberto pelo NEXUS
 export async function notifyTradeOpen({ symbol, type, entry, stopLoss, takeProfit, score, mode }) {
   const emoji = type === 'LONG' ? '🟢' : '🔴';
   const modeTag = mode === 'TEST' ? ' <i>[SIMULAÇÃO]</i>' : '';
 
   await sendMessage(
-    `${emoji} <b>BEBEL — Trade Aberto${modeTag}</b>\n\n` +
+    `${emoji} <b>NEXUS — Trade Aberto${modeTag}</b>\n\n` +
     `📌 <b>${symbol}</b> — ${type}\n` +
     `💰 Entrada: <code>${parseFloat(entry).toFixed(4)}</code>\n` +
     `🛡️ Stop Loss: <code>${parseFloat(stopLoss).toFixed(4)}</code>\n` +
@@ -77,7 +75,7 @@ export async function notifyTradeClose({ symbol, type, pnl, entryPrice, closePri
   const modeTag = mode === 'TEST' ? ' <i>[SIMULAÇÃO]</i>' : '';
 
   await sendMessage(
-    `${emoji} <b>BEBEL — Trade Fechado${modeTag}</b>\n\n` +
+    `${emoji} <b>NEXUS — Trade Fechado${modeTag}</b>\n\n` +
     `📌 <b>${symbol}</b> — ${type}\n` +
     `📈 Entrada: <code>${parseFloat(entryPrice).toFixed(4)}</code>\n` +
     `📉 Fechamento: <code>${parseFloat(closePrice || 0).toFixed(4)}</code>\n` +
@@ -125,7 +123,7 @@ export async function notifyTrailingStop({ symbol, newStop, pnlR }) {
 export async function notifyCircuitBreaker({ dailyLoss, limitPct }) {
   await sendMessage(
     `🚨 <b>CIRCUIT BREAKER ATIVADO</b>\n\n` +
-    `O BEBEL foi pausado automaticamente.\n\n` +
+    `O NEXUS foi pausado automaticamente.\n\n` +
     `📉 Perda do dia: <b>$${Math.abs(dailyLoss).toFixed(2)}</b>\n` +
     `🔴 Limite configurado: <b>${limitPct}% da conta</b>\n\n` +
     `O bot retomará automaticamente amanhã às 00:00 UTC.\n` +
@@ -138,7 +136,7 @@ export async function notifyCircuitBreaker({ dailyLoss, limitPct }) {
  */
 export async function notifyError({ symbol, error }) {
   await sendMessage(
-    `⚠️ <b>Erro Crítico — BEBEL</b>\n\n` +
+    `⚠️ <b>Erro Crítico — NEXUS</b>\n\n` +
     `Símbolo: <code>${symbol || 'N/A'}</code>\n` +
     `Erro: <code>${String(error).substring(0, 200)}</code>\n` +
     `🕐 ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`

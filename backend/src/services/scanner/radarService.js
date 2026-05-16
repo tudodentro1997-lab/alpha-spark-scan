@@ -179,7 +179,7 @@ export class RadarService {
                   status: 'EXECUTED',
                   score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
-                  reason: 'Executado pela Bebel apos atingir o score Alpha.',
+                  reason: 'Executado pelo Nexus apos atingir o score Alpha.',
                 });
               } else {
                 await Radar.updateOne({ symbol: entry.symbol }, {
@@ -193,7 +193,7 @@ export class RadarService {
               logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
             }
           } else {
-            logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas a Bebel esta desligada.`);
+            logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
           }
         } else {
           const updatedScore = Number(result.score100 ?? result.confidenceScore ?? entry.score100);

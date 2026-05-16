@@ -102,7 +102,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
         <div className="space-y-2 text-center md:text-left">
           <h2 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter">Alpha Proactive Radar</h2>
           <p className="text-white/60 text-xs md:text-sm max-w-2xl leading-relaxed">
-            Aqui o robô monitora em <span className="text-primary font-bold">ciclos rápidos (3 min)</span> os ativos que já possuem padrão gráfico, mas aguardam confluência matemática. Se o Score Alpha bater o alvo, a Bebel executa na hora.
+            Aqui o robô monitora em <span className="text-primary font-bold">ciclos rápidos (3 min)</span> os ativos que já possuem padrão gráfico, mas aguardam confluência matemática. Se o Score Alpha bater o alvo, o Nexus executa na hora.
           </p>
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">

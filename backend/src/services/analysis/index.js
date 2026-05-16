@@ -380,7 +380,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       : signalStage === 'ENTRY'
         ? 'Entrada candidata'
         : signalStage === 'EXECUTABLE'
-          ? 'Executavel pela Bebel'
+          ? 'Executavel pelo Nexus'
           : signalStage === 'SETUP'
             ? 'Setup em formacao'
             : signalStage === 'WATCHING'

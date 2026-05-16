@@ -34,8 +34,8 @@ import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
-import { BebelHistory } from "@/components/BebelHistory";
-import { BebelHero } from "@/components/BebelHero";
+import { NexusHistory } from "@/components/BebelHistory";
+import { NexusHero } from "@/components/BebelHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
@@ -88,7 +88,7 @@ const Index = () => {
         const data = await res.json();
         if (data.success) setIsBotActive(data.active);
       } catch (e) {
-        console.error("Erro ao checar status da Bebel", e);
+        console.error("Erro ao checar status do Nexus", e);
       }
     };
     checkBotStatus();
@@ -425,7 +425,7 @@ const Index = () => {
                 {[
                   { id: 'overview', label: "OVERVIEW", icon: Eye },
                   { id: 'signals', label: "SINAIS", icon: TrendingUp },
-                  { id: 'bebel', label: "BEBEL", icon: ShieldCheck, isBot: true },
+                  { id: 'nexus', label: "NEXUS", icon: ShieldCheck, isBot: true },
                   { id: 'live', label: "LIVE PRO", icon: Zap },
                   { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
                   { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
@@ -516,19 +516,19 @@ const Index = () => {
             </div>
           )}
 
-          <div className={cn(activeTab === 'bebel' ? "block" : "hidden")}>
+          <div className={cn(activeTab === 'nexus' ? "block" : "hidden")}>
             <div className="space-y-8">
               {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
               {isAdmin && (
                 <div className="flex justify-center">
-                  <BebelHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
+                  <NexusHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
                 </div>
               )}
 
               <div className="flex justify-center">
                 <Tabs defaultValue="monitor" className="w-full max-w-4xl">
                   <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
-                    <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-bebel-scan" />
+                    <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
                     <TabsList className="grid w-full grid-cols-3 bg-transparent p-0 h-12 gap-1">
                       <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                         <ShieldCheck size={14} /> Controle
@@ -544,13 +544,13 @@ const Index = () => {
                   
                   <div className="mt-8">
                     <TabsContent value="monitor">
-                      {isAuthenticated ? <TradeMonitorPanel /> : <LoginWall feature="Controle do Trade Bebel" />}
+                      {isAuthenticated ? <TradeMonitorPanel /> : <LoginWall feature="Controle do Trade Nexus" />}
                     </TabsContent>
                     <TabsContent value="radar">
                       {isAuthenticated ? <RadarPanel onAnalyzeAsset={triggerManualAnalysis} /> : <LoginWall feature="Alpha Radar" />}
                     </TabsContent>
                     <TabsContent value="history">
-                      {isAuthenticated ? <BebelHistory /> : <LoginWall feature="Histórico de Trades" />}
+                      {isAuthenticated ? <NexusHistory /> : <LoginWall feature="Histórico de Trades" />}
                     </TabsContent>
                   </div>
                 </Tabs>

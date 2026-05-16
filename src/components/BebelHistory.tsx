@@ -16,7 +16,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 
-export const BebelHistory = () => {
+export const NexusHistory = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'history'>('overview');
   const [metrics, setMetrics] = useState<any>(null);
   const [equityData, setEquityData] = useState<any[]>([]);
@@ -121,7 +121,7 @@ export const BebelHistory = () => {
             </div>
             <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Performance Dashboard</span>
           </div>
-          <h2 className="text-4xl font-black uppercase tracking-tighter leading-none">Bebel Analytics</h2>
+          <h2 className="text-4xl font-black uppercase tracking-tighter leading-none">Nexus Analytics</h2>
           <p className="text-white/40 text-[10px] font-bold uppercase tracking-widest mt-2">Métricas de Performance Real integradas via API</p>
         </div>
         

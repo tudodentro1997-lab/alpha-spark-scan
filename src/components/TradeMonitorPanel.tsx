@@ -149,7 +149,7 @@ export const TradeMonitorPanel: React.FC = () => {
         setBotStatus(schedData.status || 'IDLE');
       }
     } catch (err) {
-      console.error("Erro ao buscar atividades gerais da Bebel:", err);
+      console.error("Erro ao buscar atividades gerais do Nexus:", err);
     }
   };
 
@@ -257,7 +257,7 @@ export const TradeMonitorPanel: React.FC = () => {
             </div>
             <div>
               <h2 className="text-lg md:text-xl font-black uppercase italic tracking-tight">
-                Controle do Trade — <span className="text-primary">Bebel</span>
+                Controle do Trade — <span className="text-primary">Nexus</span>
               </h2>
               <p className="text-[10px] text-white/50 font-bold uppercase tracking-widest">
                 Gestão Pós-Entrada & Defesa Institucional em Tempo Real
@@ -309,7 +309,7 @@ export const TradeMonitorPanel: React.FC = () => {
                 Nenhum Trade Aberto no Momento
               </h4>
               <p className="text-xs text-white/40 leading-relaxed">
-                A Bebel está aguardando ativamente que o Alpha Radar ou a varredura global publiquem um sinal de alta confluência para entrar e iniciar a proteção avançada.
+                O Nexus está aguardando ativamente que o Alpha Radar ou a varredura global publiquem um sinal de alta confluência para entrar e iniciar a proteção avançada.
               </p>
             </div>
           </div>
@@ -459,11 +459,11 @@ export const TradeMonitorPanel: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Decisão da Bebel & Raciocínio Técnico */}
+                  {/* Decisão do Nexus & Raciocínio Técnico */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-black/20 p-4 rounded-2xl border border-white/5">
                     <div className="space-y-1.5 md:border-r border-white/5 pr-4">
                       <span className="text-[9px] font-black uppercase tracking-widest text-white/40 block">
-                        Decisão da Bebel
+                        Decisão do Nexus
                       </span>
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {monitor.recommendedActions && monitor.recommendedActions.length > 0 ? (
@@ -529,7 +529,7 @@ export const TradeMonitorPanel: React.FC = () => {
         )}
       </div>
 
-      {/* SECÇÃO 2: PAINEL DE ATIVIDADES GERAIS & PERFORMANCE DA BEBEL */}
+      {/* SECÇÃO 2: PAINEL DE ATIVIDADES GERAIS & PERFORMANCE DO NEXUS */}
       {/* (Movido da antiga Janela do Bot para centralizar o acompanhamento operacional) */}
       <div className="space-y-6 pt-6 border-t border-white/5">
         <div className="space-y-1 px-2">
@@ -659,7 +659,7 @@ export const TradeMonitorPanel: React.FC = () => {
           <div className="lg:col-span-3 space-y-3">
             <div className="flex items-center justify-between px-2">
               <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
-                <Activity size={12} /> Console de Atividade Global Bebel
+                <Activity size={12} /> Console de Atividade Global Nexus
               </span>
               <div className="flex items-center gap-1.5">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />

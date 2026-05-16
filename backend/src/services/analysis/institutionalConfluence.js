@@ -70,18 +70,14 @@ export function institutionalConfluence({
     last.close > resistance &&
     body > avgBody;
 
-  // ─────────────────────────────
-  // ⚡ 5. RSI EXPANSION
-  // ─────────────────────────────
+  // AUDIT FIX: RSI expansion removido do score para eliminar colinearidade.
+  // RSI divergência já é contada no reversalDetector → decisionEngine momentum family.
+  // Manter apenas como informação diagnóstica, sem impacto no score.
   let rsiExpanding = false;
-
   if (rsiArray && rsiArray.length > 5) {
     const rsiNow  = rsiArray[rsiArray.length - 1];
     const rsiPrev = rsiArray[rsiArray.length - 3];
-
-    if (rsiNow - rsiPrev > 5) {
-      rsiExpanding = true;
-    }
+    if (rsiNow - rsiPrev > 5) rsiExpanding = true;
   }
 
   // ─────────────────────────────
@@ -101,16 +97,12 @@ export function institutionalConfluence({
 
   const volumeMomentumBullish = volumeMomentum > volumeMomentumPrev;
 
-  // ──────────────────────────────
-  // 🎯 SCORE FINAL
-  // ──────────────────────────────
   let score = 0;
-
   if (oiExpansion) score += 2;
   if (shortSqueeze) score += 2;
   if (volumeExpanding) score += 1.5;
   if (breakout) score += 2;
-  if (rsiExpanding) score += 1;
+  // RSI NÃO soma mais no score (anti-colinearidade)
   if (volumeMomentumBullish && (volumeExpanding || breakout || oiExpansion)) score += 0.5;
 
   // ✅ FIX: Remover filtros anti-fake excessivos que descartavam sinais válidos

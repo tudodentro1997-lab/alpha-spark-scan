@@ -362,17 +362,21 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       && executionBlockers.length === 0
       && hasStructuralTarget;
     const entryThreshold = Math.max(60, userMinScore - 5);
-    const signalStage = isExecutable
-      ? 'EXECUTABLE'
-      : hasDirectionalIntent && score100 >= entryThreshold
-        ? 'ENTRY'
-        : score100 >= 70
-          ? 'SETUP'
-          : score100 >= 60
-            ? 'WATCHING'
-            : 'NEUTRAL';
-    const setupQuality = blockedByGuard && hasDirectionalIntent
-      ? 'Sinal tecnico detectado; execucao pausada por guarda de risco'
+    // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
+    // para que o usuário entenda que o score é técnico mas a execução está pausada
+    const signalStage = blockedByGuard && hasDirectionalIntent
+      ? 'GUARD_BLOCKED'
+      : isExecutable
+        ? 'EXECUTABLE'
+        : hasDirectionalIntent && score100 >= entryThreshold
+          ? 'ENTRY'
+          : score100 >= 70
+            ? 'SETUP'
+            : score100 >= 60
+              ? 'WATCHING'
+              : 'NEUTRAL';
+    const setupQuality = signalStage === 'GUARD_BLOCKED'
+      ? `Score tecnico ${score100}/100 valido, mas execucao pausada: ${guardReason || 'guarda de risco ativo'}`
       : signalStage === 'ENTRY'
         ? 'Entrada candidata'
         : signalStage === 'EXECUTABLE'

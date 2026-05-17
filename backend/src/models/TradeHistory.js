@@ -10,7 +10,7 @@ const tradeHistorySchema = new mongoose.Schema({
   entryPrice: { type: Number, required: true },
   exitPrice: { type: Number, required: true },
   quantity: { type: Number, required: true },
-  status: { type: String, enum: ['OPEN', 'CLOSED'], default: 'OPEN' },
+  status: { type: String, enum: ['PENDING', 'OPEN', 'CLOSED', 'ERROR'], default: 'OPEN' },
   result: { type: String, enum: ['WIN', 'LOSS', 'BREAKEVEN'], required: true },
   pnl: { type: Number, required: true },
   pnlPercentage: { type: Number, required: true },

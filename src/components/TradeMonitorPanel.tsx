@@ -13,6 +13,7 @@ import { RiskGuardPanel } from './RiskGuardPanel';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { checkHealth, getApiBaseUrl } from '@/lib/exchange-hub-api';
 
 interface IndicatorSnapshot {
   rsi?: number;
@@ -84,6 +85,20 @@ interface OpenTrade {
   monitor?: MonitorData;
 }
 
+const apiFetch = (path: string, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  headers.set('Bypass-Tunnel-Reminder', 'true');
+  return fetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
+};
+
+const waitForApiReady = async (attempts = 12, delayMs = 750) => {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (await checkHealth()) return true;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+  return false;
+};
+
 export const TradeMonitorPanel: React.FC = () => {
   const [trades, setTrades] = useState<OpenTrade[]>([]);
   const [isRunningCycle, setIsRunningCycle] = useState(false);
@@ -106,7 +121,7 @@ export const TradeMonitorPanel: React.FC = () => {
   const fetchMonitorData = async () => {
     try {
       setIsRefreshing(true);
-      const res = await fetch('/api/bot/trade-monitor');
+      const res = await apiFetch('/bot/trade-monitor');
       const data = await res.json();
       if (data.success) {
         setTrades(data.trades || []);
@@ -124,7 +139,7 @@ export const TradeMonitorPanel: React.FC = () => {
   const fetchGeneralActivity = async () => {
     try {
       const savedMode = localStorage.getItem('alpha_bot_mode') as 'TEST' | 'REAL' || 'TEST';
-      const logsRes = await fetch('/api/bot/logs');
+      const logsRes = await apiFetch('/bot/logs');
       const logsData = await logsRes.json();
       
       if (logsData.success !== false) {
@@ -136,12 +151,12 @@ export const TradeMonitorPanel: React.FC = () => {
         if (logsData.totalProfit !== undefined) setTotalProfit(logsData.totalProfit);
         if (logsData.winRate !== undefined) setWinRate(logsData.winRate);
 
-        const equityRes = await fetch(`/api/bot/equity?mode=${currentMode}`);
+        const equityRes = await apiFetch(`/bot/equity?mode=${currentMode}`);
         const equityDataJson = await equityRes.json();
         if (equityDataJson.success) setEquityData(equityDataJson.data);
       }
 
-      const schedRes = await fetch('/api/bot/scheduler');
+      const schedRes = await apiFetch('/bot/scheduler');
       const schedData = await schedRes.json();
       if (schedData.success) {
         setScanInterval(schedData.interval);
@@ -154,15 +169,31 @@ export const TradeMonitorPanel: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchMonitorData();
-    fetchGeneralActivity();
+    let cancelled = false;
+    let interval: ReturnType<typeof setInterval> | null = null;
 
-    const interval = setInterval(() => {
+    const refreshAll = () => {
+      if (cancelled) return;
       fetchMonitorData();
       fetchGeneralActivity();
-    }, 10000);
+    };
 
-    return () => clearInterval(interval);
+    const startPolling = async () => {
+      const ready = await waitForApiReady();
+      if (cancelled) return;
+      if (!ready) {
+        console.warn('[TradeMonitorPanel] API ainda indisponivel apos health checks; polling mantido em modo tolerante.');
+      }
+      refreshAll();
+      interval = setInterval(refreshAll, 10000);
+    };
+
+    startPolling();
+
+    return () => {
+      cancelled = true;
+      if (interval) clearInterval(interval);
+    };
   }, []);
 
   // Timer para o cronômetro regressivo da próxima varredura geral
@@ -192,7 +223,7 @@ export const TradeMonitorPanel: React.FC = () => {
     if (isRunningCycle) return;
     setIsRunningCycle(true);
     try {
-      const res = await fetch('/api/bot/trade-monitor/run', { method: 'POST' });
+      const res = await apiFetch('/bot/trade-monitor/run', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
         toast.success(`Ciclo executado: ${data.count || 0} trades analisados.`);

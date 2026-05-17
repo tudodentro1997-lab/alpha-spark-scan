@@ -62,6 +62,7 @@ test('BinanceExecutor realigns take-profit orders without canceling stop loss', 
   const created = [];
 
   await withMockFuturesClient({
+    fetchTicker: async () => ({ last: 1.1 }),
     fetchOpenOrders: async () => [
       { id: 'tp-sell', type: 'TAKE_PROFIT_MARKET', side: 'sell' },
       { id: 'sl-sell', type: 'STOP_MARKET', side: 'sell' },

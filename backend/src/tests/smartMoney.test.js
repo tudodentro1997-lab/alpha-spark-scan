@@ -8,6 +8,7 @@ import {
   getAiSignal
 } from '../services/analysis/smartMoney.js';
 import { buildDirectionalDecision } from '../services/analysis/decisionEngine.js';
+import { buildZoneMap } from '../services/analysis/zoneEngine.js';
 import { calcVWAP } from '../services/analysis/indicators.js';
 
 const makeKlines = (length = 60, start = 100, step = 0.25) => (
@@ -151,6 +152,29 @@ test('calculateFinalScore returns capped family scores to reduce collinearity', 
   assert.ok(score.familyScores.htf <= 2);
 });
 
+test('buildZoneMap exposes operational support and resistance zones', () => {
+  const klines = makePathKlines([100, 112, 103, 116, 106, 119, 109], 5);
+  const currentPrice = klines[klines.length - 1].close;
+  const structure = detectStructure(klines, '1h');
+  const liq = detectLiquidity(klines);
+  const zoneMap = buildZoneMap({
+    currentPrice,
+    contexts: [{
+      timeframe: '1h',
+      candles: klines,
+      structure,
+      liquidity: liq,
+      smartMoneyZones: { orderBlocks: [], fairValueGaps: [] }
+    }]
+  });
+
+  assert.ok(zoneMap.supports.length > 0);
+  assert.ok(zoneMap.resistances.length > 0);
+  assert.ok(zoneMap.primarySupport.midpoint < currentPrice);
+  assert.ok(zoneMap.primaryResistance.midpoint > currentPrice);
+  assert.strictEqual(zoneMap.version, 'zone-engine-v1');
+});
+
 test('getAiSignal emits directional setup only when score and structure allow it', () => {
   const klines = makeKlines();
   const stages = {
@@ -165,6 +189,59 @@ test('getAiSignal emits directional setup only when score and structure allow it
   assert.strictEqual(highScore.signal, 'LONG');
   assert.ok(highScore.takeProfit1 > highScore.entry);
   assert.ok(highScore.stopLoss < highScore.entry);
+});
+
+test('getAiSignal prefers operational zones for TP and SL when zoneMap is available', () => {
+  const klines = makeKlines();
+  const currentPrice = klines[klines.length - 1].close;
+  const zoneMap = {
+    currentPrice,
+    supports: [{
+      role: 'support',
+      source: 'swing_cluster',
+      timeframe: '1h',
+      bottom: currentPrice - 2.6,
+      top: currentPrice - 1.1,
+      midpoint: currentPrice - 1.8,
+      score: 84,
+      touches: 3
+    }],
+    resistances: [{
+      role: 'resistance',
+      source: 'swing_cluster',
+      timeframe: '1h',
+      bottom: currentPrice + 6.8,
+      top: currentPrice + 7.4,
+      midpoint: currentPrice + 7.1,
+      score: 88,
+      touches: 3
+    }],
+    liquidityAbove: [],
+    liquidityBelow: []
+  };
+  const stages = {
+    stage1: { trend: 'bullish', bos: true },
+    stage1_4h: { trend: 'bullish' },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    zoneMap
+  };
+
+  const result = getAiSignal(
+    klines,
+    { internal: { highs: [], lows: [] }, liquidityZones: [] },
+    { internal: { highs: [], lows: [] }, liquidityZones: [] },
+    { internal: { highs: [], lows: [] }, liquidityZones: [] },
+    { rawScore: 8.6, confidence: 'high' },
+    stages
+  );
+
+  assert.strictEqual(result.signal, 'LONG');
+  assert.strictEqual(result.executionBlocked, false);
+  assert.strictEqual(result.tpSource, 'Operational Zone');
+  assert.strictEqual(result.hasStructuralTP1, true);
+  assert.ok(result.stopLoss < zoneMap.supports[0].bottom);
+  assert.strictEqual(result.takeProfit1, zoneMap.resistances[0].bottom);
+  assert.strictEqual(result.entryZone, zoneMap.supports[0]);
 });
 
 test('getAiSignal keeps range setups as radar, not executable trades', () => {
@@ -288,7 +365,7 @@ test('getAiSignal keeps moderately extended OB entries as warning, not full blin
   assert.ok(result.executionWarnings.includes('EXTENDED_FROM_ORDER_BLOCK'));
 });
 
-test('getAiSignal blocks execution when TP1 is only mathematical despite farther structural targets', () => {
+test('getAiSignal uses farther structural liquidity instead of forcing mathematical TP1', () => {
   const klines = makeKlines();
   const currentPrice = klines[klines.length - 1].close;
   const stages = {
@@ -310,9 +387,10 @@ test('getAiSignal blocks execution when TP1 is only mathematical despite farther
   );
 
   assert.strictEqual(result.signal, 'LONG');
-  assert.strictEqual(result.executionBlocked, true);
-  assert.strictEqual(result.executionBlocker, 'TP1_MATHEMATICAL_NOT_EXECUTABLE');
-  assert.strictEqual(result.hasStructuralTP, false);
+  assert.strictEqual(result.executionBlocked, false);
+  assert.strictEqual(result.tpSource, 'Structural Liquidity Pool');
+  assert.strictEqual(result.hasStructuralTP, true);
+  assert.strictEqual(result.hasStructuralTP1, true);
   assert.strictEqual(result.hasAnyStructuralTP, true);
 });
 
@@ -333,9 +411,9 @@ test('getAiSignal allows qualified mathematical TP1 when farther structural targ
 
   const result = getAiSignal(
     klines,
-    liquidity,
-    liquidity,
-    liquidity,
+    { internal: { highs: [], lows: [] }, liquidityZones: [] },
+    { internal: { highs: [], lows: [] }, liquidityZones: [] },
+    { internal: { highs: [], lows: [] }, liquidityZones: [] },
     { rawScore: 9.2, confidence: 'high' },
     stages
   );
@@ -346,7 +424,7 @@ test('getAiSignal allows qualified mathematical TP1 when farther structural targ
   assert.strictEqual(result.hasStructuralTP1, false);
   assert.strictEqual(result.hasStructuralTP, true);
   assert.strictEqual(result.qualifiedMathematicalTP, true);
-  assert.ok(result.executionWarnings.includes('TP1_MATHEMATICAL_ALLOWED_WITH_STRUCTURAL_TP2_TP3'));
+  assert.ok(result.executionWarnings.includes('TP1_MATHEMATICAL_ALLOWED_WITH_STRONG_FLOW'));
 });
 
 test('calcVWAP uses openTime candles from live exchange and resets by day', () => {

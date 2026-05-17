@@ -16,6 +16,7 @@ import { newsGuard } from './newsGuard.js';
 import { getScoreBucket } from '../signalJournal.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildDirectionalDecision } from './decisionEngine.js';
+import { buildZoneMap } from './zoneEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 
@@ -133,6 +134,34 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // ── Stage 3: OB + FVG ─────────────────────────────────────
     const stage3 = smartMoney.detectSmartMoneyZones(execKlines) || { orderBlocks: [], fairValueGaps: [] };
+    const stage3_4h = smartMoney.detectSmartMoneyZones(closed4h) || { orderBlocks: [], fairValueGaps: [] };
+    const stage3_1d = smartMoney.detectSmartMoneyZones(closed1d) || { orderBlocks: [], fairValueGaps: [] };
+    const zoneMap = buildZoneMap({
+      currentPrice,
+      contexts: [
+        {
+          timeframe: execTF,
+          candles: execKlines,
+          structure: stage1_exec,
+          liquidity: stage2_exec,
+          smartMoneyZones: stage3
+        },
+        {
+          timeframe: '4h',
+          candles: closed4h,
+          structure: stage1_4h,
+          liquidity: stage2_4h,
+          smartMoneyZones: stage3_4h
+        },
+        {
+          timeframe: '1d',
+          candles: closed1d,
+          structure: stage1_1d,
+          liquidity: stage2_1d,
+          smartMoneyZones: stage3_1d
+        }
+      ]
+    });
 
     // ── Stage 4: Derivatives + Volume ─────────────────────────
     const stage4 = smartMoney.detectDerivativesAndVolume(execKlines, ticker, derivatives);
@@ -178,7 +207,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // ── Score + Signal ────────────────────────────────────────
     const stages = {
       stage1: stage1_exec, stage1_4h, stage1_1d,
-      stage2: stage2_exec, stage3, stage4, stage5, stage6,
+      stage2: stage2_exec, stage3, zoneMap, stage4, stage5, stage6,
       institutionalFlow: stageInst,
       institutionalFlowShort: stageInstShort,
       orderFlow: derivatives?.orderFlow,
@@ -334,6 +363,31 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       if (p < 10) return p.toFixed(4);
       return p.toFixed(2);
     };
+    const formatZoneForUi = (zone) => zone ? ({
+      id: zone.id,
+      type: zone.type,
+      role: zone.role,
+      side: zone.side,
+      top: zone.top,
+      bottom: zone.bottom,
+      midpoint: zone.midpoint,
+      price: priceStr(zone.midpoint),
+      range: `${priceStr(zone.bottom)} - ${priceStr(zone.top)}`,
+      timeframe: zone.timeframe,
+      timeframes: zone.timeframes || [zone.timeframe],
+      source: zone.source,
+      sources: zone.sourceLabels || [zone.source],
+      score: Math.round(zone.score || 0),
+      touches: zone.touches || 0,
+      distancePct: Number.isFinite(zone.distancePct) ? Number((zone.distancePct * 100).toFixed(2)) : null,
+      status: zone.status || 'valid'
+    }) : null;
+    const supportZones = (zoneMap.supports || []).map(formatZoneForUi);
+    const resistanceZones = (zoneMap.resistances || []).map(formatZoneForUi);
+    const liquidityAboveZones = (zoneMap.liquidityAbove || []).map(formatZoneForUi);
+    const liquidityBelowZones = (zoneMap.liquidityBelow || []).map(formatZoneForUi);
+    const supportLevels = (zoneMap.supports || []).map(zone => zone.midpoint);
+    const resistanceLevels = (zoneMap.resistances || []).map(zone => zone.midpoint);
     // Pre-calculate guards for UI mapping
     const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
     const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
@@ -537,9 +591,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         stopLoss: aiResult.stopLoss > 0 ? aiResult.stopLoss : 0,
         riskReward: aiResult.riskRewardRatio > 0 ? aiResult.riskRewardRatio.toFixed(2) : '—',
         riskLevel: smcScoreObj.confidence === 'high' ? 'Conservador' : 'Agressivo',
-        takeProfitReason: 'TP1: Liquidez 1H | TP2: Liquidez 4H | TP3: Liquidez 1D',
-        stopLossReason: `Estrutura ${execTF} ± Buffer ATR adaptativo`,
+        takeProfitReason: aiResult.tpReason || 'TP1/TP2/TP3 ancorados em zonas operacionais e liquidez estrutural',
         tpSource: aiResult.tpSource,
+        stopLossReason: aiResult.slReason || `Estrutura ${execTF} com buffer ATR adaptativo`,
+        entryZone: aiResult.entryZone ? formatZoneForUi(aiResult.entryZone) : null,
+        stopZone: aiResult.stopZone ? formatZoneForUi(aiResult.stopZone) : null,
+        targetZones: (aiResult.targetZones || []).map(formatZoneForUi),
+        plannedEntry: aiResult.plannedEntry || aiResult.entry || 0,
         hasStructuralTarget,
         hasStructuralTP1: aiResult.hasStructuralTP1 === true,
         hasHigherStructuralTarget: aiResult.hasHigherStructuralTarget === true,
@@ -595,15 +653,29 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         liquidityZones: stage2_exec.liquidityZones.map(liq => ({
           price: liq.price.toFixed(2), type: liq.type,
         })),
+        zoneMap: {
+          version: zoneMap.version,
+          diagnostics: zoneMap.diagnostics,
+          primarySupport: formatZoneForUi(zoneMap.primarySupport),
+          primaryResistance: formatZoneForUi(zoneMap.primaryResistance),
+          supports: supportZones,
+          resistances: resistanceZones,
+          liquidityAbove: liquidityAboveZones,
+          liquidityBelow: liquidityBelowZones,
+        },
+        supportZones,
+        resistanceZones,
+        liquidityAbove: liquidityAboveZones,
+        liquidityBelow: liquidityBelowZones,
       },
 
-      supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
-      resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top),
+      supports: supportLevels,
+      resistances: resistanceLevels,
       traps: stage2_exec.stopHuntDetected ? [{ type: 'Stop Hunt', description: 'Liquidez capturada em zona de topos/fundos iguais.' }] : [],
 
       stepByStep: isActiveSignal ? [
         `1. Estrutura SMC no ${execTF}: ${stage1_exec.trend} (4H: ${stage1_4h.trend}, 1D: ${stage1_1d.trend})`,
-        `2. Entrada próxima ao Order Block em ${priceStr(aiResult.entry)}`,
+        `2. Entrada validada por zona operacional em ${priceStr(aiResult.entry)}${aiResult.entryZone ? ` (${aiResult.entryZone.source}/${aiResult.entryZone.timeframe})` : ''}`,
         `3. Stop Loss adaptativo em ${priceStr(aiResult.stopLoss)} (buffer ATR ${execTF}) — ${aiResult.slAnchor || 'estrutural'}`,
         `4. TP1 (1H): ${priceStr(aiResult.takeProfit1)} → Mover SL para breakeven`,
         `5. TP2 (4H Liquidez Institucional): ${priceStr(aiResult.takeProfit2)}`,
@@ -620,8 +692,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         indicators: { rsi: rsiMain, macdHistogram: macdData?.histogram },
         trade: { entry: aiResult.entry, tp1: aiResult.takeProfit1, tp2: aiResult.takeProfit2, stopLoss: aiResult.stopLoss },
         structure: {
-          supports: stage3.orderBlocks.filter(ob => ob.type === 'bullish').map(ob => ob.bottom),
-          resistances: stage3.orderBlocks.filter(ob => ob.type === 'bearish').map(ob => ob.top),
+          supports: supportLevels,
+          resistances: resistanceLevels,
+          supportZones,
+          resistanceZones,
         },
         scoreData: { score: rawScore },
         tradeContext: aiResult.tradeContext,

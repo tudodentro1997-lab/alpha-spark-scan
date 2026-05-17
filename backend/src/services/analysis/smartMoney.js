@@ -1,5 +1,12 @@
 import logger from '../../utils/logger.js';
 import { analyzeMarketStructure } from './marketStructureEngine.js';
+import {
+  distanceToZonePct,
+  getZoneTargetPrice,
+  selectEntryZone,
+  selectStopZone,
+  selectTargetZones
+} from './zoneEngine.js';
 
 // --- HELPERS ---
 export function calculateATR(candles, period = 14) {
@@ -544,6 +551,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const stage1 = safeStages.stage1 || { trend: 'ranging' };
   const directionalDecision = safeStages.directionalDecision || scoreObj?.directionalDecision || null;
   const atr = calculateATR(klines, 14);
+  const zoneMap = safeStages.zoneMap || null;
+  let entryZone = null;
 
   let signal = 'NO_TRADE';
   let reason = directionalDecision?.primaryReason || scoreObj?.confidence || 'NO_TRADE';
@@ -602,7 +611,28 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   }
 
   // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
-  if (signal !== 'NO_TRADE') {
+  if (signal !== 'NO_TRADE' && zoneMap) {
+    entryZone = selectEntryZone(zoneMap, signal, currentPrice);
+    if (entryZone) {
+      const distToZone = distanceToZonePct(currentPrice, entryZone) || 0;
+      const warningDistancePct = Math.max(0.004, Math.min(0.015, (atr * 0.45) / currentPrice));
+      const severeDistancePct = Math.max(0.018, Math.min(0.045, (atr * 1.35) / currentPrice));
+      const continuationOk = stage1.bos || stage1.phase === 'pullback' || safeStages?.stage1_4h?.trend === stage1.trend;
+
+      if (distToZone > severeDistancePct && !continuationOk) {
+        executionBlocked = true;
+        executionBlocker = 'ENTRY_AWAY_FROM_OPERATIONAL_ZONE';
+        reason = 'ENTRY_AWAY_FROM_OPERATIONAL_ZONE';
+        if (!backtestMode) logger.info(`[TIMING GUARD] Execucao bloqueada. Preco ${(distToZone * 100).toFixed(2)}% longe da zona operacional ${entryZone.source}/${entryZone.timeframe}.`);
+      } else if (distToZone > warningDistancePct) {
+        executionWarnings.push('EXTENDED_FROM_OPERATIONAL_ZONE');
+        reason = 'EXTENDED_FROM_OPERATIONAL_ZONE';
+        if (!backtestMode) logger.info(`[TIMING GUARD] Preco ${(distToZone * 100).toFixed(2)}% longe da zona operacional, sinal mantido como continuacao/pullback valido.`);
+      }
+    }
+  }
+
+  if (signal !== 'NO_TRADE' && !entryZone) {
     const obZones = stages?.stage3?.orderBlocks || stages?.zones?.orderBlocks || [];
     const relevantOBs = signal === 'LONG' ? obZones.filter(ob => ob.type === 'bullish') : obZones.filter(ob => ob.type === 'bearish');
 
@@ -666,14 +696,31 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const baseSlLong = stage1.protectedLow || lastSwingLow;
   const baseSlShort = stage1.protectedHigh || lastSwingHigh;
 
+  const stopZone = zoneMap ? selectStopZone(zoneMap, signal, currentPrice, entryZone) : null;
+  const stopBuffer = Math.max(atr * 0.35, currentPrice * 0.002);
+  let slAnchor = 'protected_structure';
   let stopLoss = signal === 'LONG'
     ? Math.min(baseSlLong - (atr * 0.5), currentPrice - (currentPrice * 0.006))
     : Math.max(baseSlShort + (atr * 0.5), currentPrice + (currentPrice * 0.006));
 
+  if (stopZone) {
+    stopLoss = signal === 'LONG'
+      ? Math.min(stopZone.bottom - stopBuffer, currentPrice - (currentPrice * 0.006))
+      : Math.max(stopZone.top + stopBuffer, currentPrice + (currentPrice * 0.006));
+    slAnchor = `${stopZone.source}_${stopZone.timeframe}`;
+  }
+
   // Proteção contra Stop Loss muito longo (> 5%)
   const slPercent = Math.abs(currentPrice - stopLoss) / currentPrice;
   if (slPercent > 0.05) {
-    stopLoss = signal === 'LONG' ? currentPrice * 0.95 : currentPrice * 1.05;
+    if (stopZone) {
+      executionBlocked = true;
+      executionBlocker = 'STRUCTURAL_STOP_TOO_WIDE';
+      reason = 'STRUCTURAL_STOP_TOO_WIDE';
+    } else {
+      stopLoss = signal === 'LONG' ? currentPrice * 0.95 : currentPrice * 1.05;
+      slAnchor = 'risk_cap_5pct';
+    }
   }
 
   const riskAmount = Math.abs(currentPrice - stopLoss);
@@ -715,20 +762,45 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     return direction === 'LONG' ? Math.min(...candidates) : Math.max(...candidates);
   };
 
-  // 2. TAKE PROFITS BASEADOS EM LIQUIDEZ (POOLS)
-  let tp1 = getClosestTarget(liq1h, signal, currentPrice, stage1);
-  let tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice, stages?.stage1_4h);
-  let tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice, stages?.stage1_1d);
-  const structuralTP1 = tp1;
-  const structuralTP2 = tp2;
-  const structuralTP3 = tp3;
+  // 2. TAKE PROFITS baseados em zonas operacionais reais; liquidez antiga fica como fallback.
+  const targetZones = zoneMap ? selectTargetZones(zoneMap, signal, currentPrice, { minDistance: buffer }) : [];
+  let tpSource = 'Structural Liquidity Pool';
+  let tp1 = null;
+  let tp2 = null;
+  let tp3 = null;
+  let structuralTP1 = null;
+  let structuralTP2 = null;
+  let structuralTP3 = null;
+
+  if (targetZones.length > 0) {
+    tp1 = getZoneTargetPrice(targetZones[0], signal);
+    tp2 = targetZones[1] ? getZoneTargetPrice(targetZones[1], signal) : null;
+    tp3 = targetZones[2] ? getZoneTargetPrice(targetZones[2], signal) : null;
+    structuralTP1 = tp1;
+    structuralTP2 = tp2;
+    structuralTP3 = tp3;
+    tpSource = 'Operational Zone';
+  }
+
+  if (!tp1) {
+    tp1 = getClosestTarget(liq1h, signal, currentPrice, stage1);
+    tp2 = getClosestTarget(liq4h, signal, tp1 || currentPrice, stages?.stage1_4h);
+    tp3 = getClosestTarget(liq1d, signal, tp2 || tp1 || currentPrice, stages?.stage1_1d);
+    structuralTP1 = tp1;
+    structuralTP2 = tp2;
+    structuralTP3 = tp3;
+  }
 
   // 3. VALIDAÇÃO DE RR (Flexível 2.5:1)
   const minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * 3 : -riskAmount * 3);
   const minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * 2.5 : -riskAmount * 2.5);
 
-  let tpSource = 'Structural Liquidity Pool';
-  if (!tp1 || (signal === 'LONG' ? tp1 < minTargetFlexible : tp1 > minTargetFlexible)) {
+  const minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * 1.2 : -riskAmount * 1.2);
+  if (tpSource === 'Operational Zone' && (signal === 'LONG' ? tp1 < minTargetZone : tp1 > minTargetZone)) {
+    executionBlocked = true;
+    executionBlocker = 'TARGET_ZONE_RR_TOO_LOW';
+    reason = 'TARGET_ZONE_RR_TOO_LOW';
+  } else if (!tp1 || (tpSource !== 'Operational Zone' && (signal === 'LONG' ? tp1 < minTargetFlexible : tp1 > minTargetFlexible))) {
     tp1 = minTargetStrict;
     tpSource = 'Mathematical RR 3:1';
   }
@@ -742,7 +814,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (signal === 'LONG') {
     if (stopLoss >= currentPrice) stopLoss = currentPrice - (currentPrice * 0.01);
     const minOperationalTP = currentPrice + (currentPrice * 0.015);
-    if (tp1 < minOperationalTP) {
+    if (tpSource !== 'Operational Zone' && tp1 < minOperationalTP) {
       tp1 = minOperationalTP; // Mínimo 1.5% de alvo
       tpSource = 'Mathematical RR 3:1';
       tp1AdjustedForMinimum = true;
@@ -750,7 +822,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   } else if (signal === 'SHORT') {
     if (stopLoss <= currentPrice) stopLoss = currentPrice + (currentPrice * 0.01);
     const minOperationalTP = currentPrice - (currentPrice * 0.015);
-    if (tp1 > minOperationalTP) {
+    if (tpSource !== 'Operational Zone' && tp1 > minOperationalTP) {
       tp1 = minOperationalTP; // Mínimo 1.5% de alvo
       tpSource = 'Mathematical RR 3:1';
       tp1AdjustedForMinimum = true;
@@ -811,7 +883,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     structuralContinuationOk &&
     !executionBlocked;
 
-  const hasStructuralTP1 = tpSource === 'Structural Liquidity' && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
+  const structuralTpSources = ['Structural Liquidity', 'Structural Liquidity Pool', 'Operational Zone'];
+  const hasStructuralTP1 = structuralTpSources.includes(tpSource) && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
   const hasQualifiedTarget = hasStructuralTP1 || qualifiedMathematicalTP;
   const targetExecutionBlocked = !hasQualifiedTarget;
@@ -822,8 +895,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
     reason = executionBlocker;
   } else if (qualifiedMathematicalTP) {
-    executionWarnings.push('TP1_MATHEMATICAL_ALLOWED_WITH_STRUCTURAL_TP2_TP3');
-    reason = 'QUALIFIED_MATHEMATICAL_TP1_STRUCTURAL_EXTENSION';
+    executionWarnings.push('TP1_MATHEMATICAL_ALLOWED_WITH_STRONG_FLOW');
+    reason = 'QUALIFIED_MATHEMATICAL_TP1_STRONG_FLOW';
   }
 
   return {
@@ -837,6 +910,19 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
     reason: reason,
     tpSource,
+    tpReason: tpSource === 'Operational Zone'
+      ? 'TP ancorado na proxima zona operacional rankeada'
+      : tpSource === 'Structural Liquidity Pool'
+        ? 'TP ancorado em piscina estrutural de liquidez'
+        : 'TP matematico usado apenas como fallback qualificado',
+    slAnchor,
+    slReason: stopZone
+      ? `SL atras da zona operacional ${stopZone.source}/${stopZone.timeframe}`
+      : 'SL atras da estrutura protegida com buffer ATR',
+    plannedEntry: entryZone?.midpoint || currentPrice,
+    entryZone,
+    stopZone,
+    targetZones: targetZones.slice(0, 3),
     hasStructuralTP: hasQualifiedTarget,
     hasStructuralTP1,
     hasAnyStructuralTP,

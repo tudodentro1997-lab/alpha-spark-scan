@@ -33,11 +33,13 @@ export const getWsUrl = () => {
  */
 export const checkHealth = async () => {
   try {
-    const response = await fetch(`${getApiBaseUrl()}/market/health`, {
+    const response = await fetch(`${getApiBaseUrl()}/system/ready`, {
       method: 'GET',
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
-    return response.ok;
+    if (!response.ok) return false;
+    const payload = await response.json().catch(() => null);
+    return payload?.ready !== false;
   } catch (err) {
     return false;
   }

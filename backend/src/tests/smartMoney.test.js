@@ -4,13 +4,17 @@ import {
   calculateFinalScore,
   detectStructure,
   detectLiquidity,
+  detectSmartMoneyZones,
   detectDerivativesAndVolume,
   getAiSignal,
-  assessExecutionQuality
+  assessExecutionQuality,
+  classifySmcZoneLifecycle
 } from '../services/analysis/smartMoney.js';
 import { buildDirectionalDecision } from '../services/analysis/decisionEngine.js';
 import { buildZoneMap } from '../services/analysis/zoneEngine.js';
 import { calcVWAP } from '../services/analysis/indicators.js';
+import { buildAntiRepaintLedger } from '../services/analysis/antiRepaintLedger.js';
+import { calibrateFinalScore } from '../services/analysis/scoreCalibration.js';
 
 const makeKlines = (length = 60, start = 100, step = 0.25) => (
   Array.from({ length }).map((_, i) => {
@@ -517,4 +521,147 @@ test('assessExecutionQuality separates late timing from risk reward quality', ()
   assert.ok(quality.timingScore < 65);
   assert.ok(quality.riskRewardScore >= 70);
   assert.ok(quality.warnings.includes('ENTRY_FAR_FROM_ORDER_BLOCK'));
+});
+
+test('buildAntiRepaintLedger records discarded current candles per timeframe', () => {
+  const raw1h = makeKlines(4, 100, 1).map((candle, i) => ({ ...candle, time: i * 3600000 }));
+  const closed1h = raw1h.slice(0, -1);
+  const raw4h = makeKlines(3, 100, 4).map((candle, i) => ({ ...candle, time: i * 14400000 }));
+  const closed4h = raw4h.slice(0, -1);
+
+  const ledger = buildAntiRepaintLedger({
+    executionTF: '1h',
+    asOfTime: closed1h[closed1h.length - 1].time,
+    analysisPrice: closed1h[closed1h.length - 1].close,
+    displayPrice: raw1h[raw1h.length - 1].close,
+    timeframes: {
+      '1h': { raw: raw1h, closed: closed1h },
+      '4h': { raw: raw4h, closed: closed4h }
+    }
+  });
+
+  assert.strictEqual(ledger.timeframes['1h'].discardedCurrentCandle, true);
+  assert.strictEqual(ledger.timeframes['1h'].role, 'execution');
+  assert.strictEqual(ledger.timeframes['4h'].role, 'confirmation');
+  assert.ok(ledger.warnings.includes('LIVE_TICKER_DISPLAY_ONLY_NOT_SIGNAL_PRICE'));
+  assert.strictEqual(ledger.verdict.lookaheadProtected, true);
+});
+
+test('classifySmcZoneLifecycle distinguishes active, mitigated, invalidated and stale zones', () => {
+  const candles = makeKlines(8, 100, 0.5).map((candle, i) => ({ ...candle, time: i }));
+  candles[3] = { ...candles[3], low: 99.7, high: 101.2 };
+  candles[4] = { ...candles[4], low: 99.2, high: 101.5 };
+  candles[5] = { ...candles[5], low: 98.6, high: 101.6 };
+
+  const baseZone = { type: 'bullish', top: 100, bottom: 99, midpoint: 99.5, localIndex: 2 };
+  const active = classifySmcZoneLifecycle({ ...baseZone, localIndex: 6 }, candles, 'orderBlock');
+  const mitigated = classifySmcZoneLifecycle(baseZone, candles.slice(0, 5), 'orderBlock');
+  const invalidated = classifySmcZoneLifecycle(baseZone, candles, 'orderBlock');
+  const stale = classifySmcZoneLifecycle({ type: 'bullish', top: 80, bottom: 79, midpoint: 79.5, localIndex: 0 }, candles, 'orderBlock', { staleAfter: 3 });
+
+  assert.strictEqual(active.status, 'active');
+  assert.strictEqual(active.tradable, true);
+  assert.strictEqual(mitigated.status, 'mitigated');
+  assert.strictEqual(mitigated.tradable, false);
+  assert.strictEqual(invalidated.status, 'invalidated');
+  assert.strictEqual(invalidated.tradable, false);
+  assert.strictEqual(stale.status, 'stale');
+});
+
+test('detectSmartMoneyZones exposes lifecycle collections without using relative lookback index as age', () => {
+  const klines = makeKlines(80, 100, 0.1);
+  const zones = detectSmartMoneyZones(klines);
+  const allZones = [...(zones.allOrderBlocks || []), ...(zones.allFairValueGaps || [])];
+
+  assert.ok(zones.lifecycleSummary);
+  for (const zone of allZones) {
+    assert.ok(zone.lifecycle);
+    assert.ok(zone.index >= 20);
+    assert.ok(zone.lifecycle.age <= 59);
+  }
+});
+
+test('calibrateFinalScore caps high confluence when timing is poor', () => {
+  const calibrated = calibrateFinalScore({
+    baseScore: 92,
+    technicalConfluence: 94,
+    directionalEdge: 91,
+    signal: 'LONG',
+    stages: {
+      stage3: {
+        orderBlocks: [{ type: 'bullish', status: 'active', tradable: true }],
+        fairValueGaps: []
+      },
+      institutionalFlow: { score: 8 },
+      stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' }
+    },
+    executionQuality: {
+      timingScore: 42,
+      riskRewardScore: 90,
+      label: 'poor_timing'
+    },
+    antiRepaintLedger: { warnings: [], verdict: { lookaheadProtected: true } },
+    aiResult: { hasStructuralTP: true, entryZone: { metadata: { lifecycle: { status: 'active', tradable: true } } } },
+    hasStructuralTarget: true
+  });
+
+  assert.ok(calibrated.finalConfidence <= 58);
+  assert.ok(calibrated.caps.some(cap => cap.reason === 'POOR_EXECUTION_TIMING'));
+});
+
+test('calibrateFinalScore rewards clean timing but requires flow and data integrity', () => {
+  const baseCalibrationInput = {
+    baseScore: 90,
+    technicalConfluence: 90,
+    directionalEdge: 88,
+    signal: 'SHORT',
+    stages: {
+      stage3: {
+        orderBlocks: [{ type: 'bearish', status: 'active', tradable: true }],
+        fairValueGaps: [{ type: 'bearish', status: 'touched', tradable: true }]
+      },
+      institutionalFlowShort: { score: 8 },
+      stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' }
+    },
+    executionQuality: {
+      timingScore: 86,
+      riskRewardScore: 88,
+      label: 'institutional_timing'
+    },
+    antiRepaintLedger: { warnings: [], verdict: { lookaheadProtected: true } },
+    aiResult: {
+      hasStructuralTP: true,
+      entryZone: { metadata: { lifecycle: { status: 'active', tradable: true } } },
+      targetZones: []
+    },
+    hasStructuralTarget: true,
+    derivatives: { orderFlow: { available: true } },
+    realCvd: { absorption: 'BEARISH' }
+  };
+  const clean = calibrateFinalScore(baseCalibrationInput);
+
+  const dirty = calibrateFinalScore({
+    ...baseCalibrationInput,
+    antiRepaintLedger: {
+      warnings: ['TIME_ALIGNMENT_SUSPECT_4h'],
+      verdict: { lookaheadProtected: false }
+    },
+    stages: {
+      stage3: {
+        allOrderBlocks: [
+          { type: 'bearish', status: 'invalidated', tradable: false },
+          { type: 'bearish', status: 'mitigated', tradable: false }
+        ],
+        allFairValueGaps: []
+      },
+      institutionalFlowShort: { score: 2 },
+      stage4: { volumeSpike: false, oiConfirmation: 'NEUTRAL' }
+    },
+    realCvd: null,
+    derivatives: { orderFlow: { available: false } }
+  });
+
+  assert.ok(clean.finalConfidence >= 80);
+  assert.ok(dirty.finalConfidence < clean.finalConfidence);
+  assert.ok(dirty.caps.some(cap => cap.reason === 'LOW_DATA_INTEGRITY'));
 });

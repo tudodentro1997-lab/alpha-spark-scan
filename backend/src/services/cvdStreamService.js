@@ -9,6 +9,11 @@ class CvdStreamService {
         this.symbols = new Set();
         this.cvdData = new Map();
         this.reconnectTimer = null;
+        this.lastOpenAt = null;
+        this.lastCloseAt = null;
+        this.lastMessageAt = null;
+        this.lastSnapshotAt = null;
+        this.lastError = null;
 
         // Inicializa a conexão
         this.connect();
@@ -26,12 +31,15 @@ class CvdStreamService {
         this.ws = new WebSocket(WS_URL);
 
         this.ws.on('open', () => {
+            this.lastOpenAt = Date.now();
+            this.lastError = null;
             logger.info('✅ [CVD WS] Conectado com sucesso.');
             this.resubscribeAll();
         });
 
         this.ws.on('message', (data) => {
             try {
+                this.lastMessageAt = Date.now();
                 const payload = JSON.parse(data);
                 if (payload.data && payload.data.e === 'aggTrade') {
                     this.processTrade(payload.data);
@@ -40,12 +48,14 @@ class CvdStreamService {
         });
 
         this.ws.on('close', () => {
+            this.lastCloseAt = Date.now();
             logger.warn('⚠️ [CVD WS] Conexão encerrada. Tentando reconectar em 5s...');
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = setTimeout(() => this.connect(), 5000);
         });
 
         this.ws.on('error', (err) => {
+            this.lastError = err.message;
             logger.error(`❌ [CVD WS] Erro na conexão: ${err.message}`);
         });
     }
@@ -110,6 +120,7 @@ class CvdStreamService {
     }
 
     takeSnapshots() {
+        this.lastSnapshotAt = Date.now();
         for (const [symbol, data] of this.cvdData.entries()) {
             data.history.push({ price: data.lastPrice, cvd: data.cvd, time: Date.now() });
             if (data.history.length > 30) {
@@ -147,7 +158,30 @@ class CvdStreamService {
             buyVol: data.buyVol,
             sellVol: data.sellVol,
             delta: data.buyVol - data.sellVol,
-            absorption
+            absorption,
+            updatedAt: this.lastMessageAt
+        };
+    }
+
+    getStatus() {
+        const readyState = this.ws?.readyState ?? WebSocket.CLOSED;
+        const stateName = {
+            [WebSocket.CONNECTING]: 'CONNECTING',
+            [WebSocket.OPEN]: 'OPEN',
+            [WebSocket.CLOSING]: 'CLOSING',
+            [WebSocket.CLOSED]: 'CLOSED'
+        }[readyState] || 'UNKNOWN';
+
+        return {
+            connected: readyState === WebSocket.OPEN,
+            state: stateName,
+            subscribedSymbols: this.symbols.size,
+            trackedSymbols: this.cvdData.size,
+            lastOpenAt: this.lastOpenAt,
+            lastCloseAt: this.lastCloseAt,
+            lastMessageAt: this.lastMessageAt,
+            lastSnapshotAt: this.lastSnapshotAt,
+            lastError: this.lastError
         };
     }
 }

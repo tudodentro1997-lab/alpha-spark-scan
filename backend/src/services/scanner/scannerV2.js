@@ -36,6 +36,21 @@ export function getLastScanResults() {
   return lastScanResults;
 }
 
+export function getScannerStatus() {
+  return {
+    running: isScanning,
+    stopRequested: isStopRequested,
+    lastSignals: lastScanResults.length,
+    executableSignals: lastScanResults.filter(signal => signal.isExecutable === true).length,
+    rotation: rotationEngine ? {
+      mode: rotationEngine._mode || null,
+      market: rotationEngine._market || null,
+      createdAt: rotationEngine._createdAt || null,
+      universe: Array.isArray(rotationEngine.masterList) ? rotationEngine.masterList.length : 0
+    } : null
+  };
+}
+
 export function stopRotatingScanner() {
   isStopRequested = true;
   logger.warn('🛑 [SCAN-V2] Interrupcao manual solicitada pelo usuario.');

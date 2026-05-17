@@ -153,14 +153,124 @@ export function detectLiquiditySweeps(klines) {
     const lowerWick = Math.min(current.open, current.close) - current.low;
     const volumeOk = !avgVolume || current.volume >= avgVolume * 0.8;
 
+    const age = klines.length - 1 - i;
+    const lifecycle = {
+      status: age <= 3 ? 'fresh' : age <= 6 ? 'active' : 'stale',
+      age,
+      tradable: age <= 6
+    };
+
     if (current.high > highest + tolerance && current.close < highest && upperWick >= body * 0.5 && volumeOk) {
-      sweeps.push({ type: 'BEARISH_SWEEP', price: current.high, sweptLevel: highest, time: current.time ?? current.openTime });
+      sweeps.push({ type: 'BEARISH_SWEEP', price: current.high, sweptLevel: highest, time: current.time ?? current.openTime, index: i, age, lifecycle });
     }
     if (current.low < lowest - tolerance && current.close > lowest && lowerWick >= body * 0.5 && volumeOk) {
-      sweeps.push({ type: 'BULLISH_SWEEP', price: current.low, sweptLevel: lowest, time: current.time ?? current.openTime });
+      sweeps.push({ type: 'BULLISH_SWEEP', price: current.low, sweptLevel: lowest, time: current.time ?? current.openTime, index: i, age, lifecycle });
     }
   }
   return sweeps;
+}
+
+function normalizeSmcBounds(zone = {}) {
+  const top = Math.max(Number(zone.top), Number(zone.bottom));
+  const bottom = Math.min(Number(zone.top), Number(zone.bottom));
+  return {
+    top,
+    bottom,
+    midpoint: Number.isFinite(Number(zone.midpoint)) ? Number(zone.midpoint) : (top + bottom) / 2
+  };
+}
+
+function candleTouchesBounds(candle, bounds) {
+  return Number(candle?.low) <= bounds.top && Number(candle?.high) >= bounds.bottom;
+}
+
+export function classifySmcZoneLifecycle(zone = {}, candles = [], kind = 'orderBlock', options = {}) {
+  const localIndex = Number.isFinite(Number(zone.localIndex))
+    ? Number(zone.localIndex)
+    : Number.isFinite(Number(zone.index))
+      ? Number(zone.index)
+      : null;
+  const staleAfter = Number(options.staleAfter ?? 42);
+  const bounds = normalizeSmcBounds(zone);
+  const age = localIndex === null ? null : Math.max(0, candles.length - 1 - localIndex);
+  let touches = 0;
+  let lastTouchIndex = null;
+  let mitigatedAt = null;
+  let invalidatedAt = null;
+  let reason = 'ZONE_ACTIVE_UNTOUCHED';
+
+  if (!Number.isFinite(bounds.top) || !Number.isFinite(bounds.bottom) || localIndex === null) {
+    return {
+      status: 'unknown',
+      tradable: false,
+      age,
+      touches,
+      createdIndex: localIndex,
+      reason: 'ZONE_LIFECYCLE_UNCLASSIFIED'
+    };
+  }
+
+  for (let j = localIndex + 1; j < candles.length; j += 1) {
+    const candle = candles[j];
+    if (!candleTouchesBounds(candle, bounds)) continue;
+    touches += 1;
+    lastTouchIndex = j;
+
+    if (zone.type === 'bullish') {
+      if (Number(candle.low) < bounds.bottom) {
+        invalidatedAt = j;
+        reason = kind === 'fairValueGap' ? 'BULLISH_FVG_FILLED_THROUGH' : 'BULLISH_ZONE_BREACHED';
+        break;
+      }
+      if (mitigatedAt === null && Number(candle.low) <= bounds.midpoint) {
+        mitigatedAt = j;
+      }
+    } else if (zone.type === 'bearish') {
+      if (Number(candle.high) > bounds.top) {
+        invalidatedAt = j;
+        reason = kind === 'fairValueGap' ? 'BEARISH_FVG_FILLED_THROUGH' : 'BEARISH_ZONE_BREACHED';
+        break;
+      }
+      if (mitigatedAt === null && Number(candle.high) >= bounds.midpoint) {
+        mitigatedAt = j;
+      }
+    }
+  }
+
+  let status = 'active';
+  if (invalidatedAt !== null) status = 'invalidated';
+  else if (age !== null && age > staleAfter) status = 'stale';
+  else if (mitigatedAt !== null) status = 'mitigated';
+  else if (touches > 0) status = 'touched';
+
+  if (status === 'active') reason = 'ZONE_ACTIVE_UNTOUCHED';
+  if (status === 'touched') reason = 'ZONE_TOUCHED_NOT_MITIGATED';
+  if (status === 'mitigated') reason = 'ZONE_MITIGATED_MIDPOINT_REACHED';
+  if (status === 'stale') reason = 'ZONE_STALE_BY_AGE';
+
+  return {
+    status,
+    tradable: status === 'active' || status === 'touched',
+    age,
+    touches,
+    createdIndex: localIndex,
+    lastTouchIndex,
+    mitigatedAt,
+    invalidatedAt,
+    createdTime: getCandleTime(candles[localIndex]),
+    lastTouchTime: lastTouchIndex !== null ? getCandleTime(candles[lastTouchIndex]) : null,
+    mitigatedTime: mitigatedAt !== null ? getCandleTime(candles[mitigatedAt]) : null,
+    invalidatedTime: invalidatedAt !== null ? getCandleTime(candles[invalidatedAt]) : null,
+    reason
+  };
+}
+
+function summarizeLifecycle(zones = []) {
+  return zones.reduce((acc, zone) => {
+    const status = zone.lifecycle?.status || zone.status || 'unknown';
+    acc[status] = (acc[status] || 0) + 1;
+    return acc;
+  }, {});
 }
 
 // AUDIT: detectStructureLegacy removida — dead code substituído por analyzeMarketStructure()
@@ -181,6 +291,7 @@ export function detectSmartMoneyZones(klines) {
   const orderBlocks = [];
   const fvgs = [];
   const lookback = klines.slice(-60);
+  const offset = klines.length - lookback.length;
   const atr = calculateATR(klines, 14);
 
   // TRUE ORIGIN: OBs só são válidos se ancorados em Swings Estruturais Reais
@@ -195,10 +306,10 @@ export function detectSmartMoneyZones(klines) {
     const bullishGapSize = c3.low - c1.high;
     const bearishGapSize = c1.low - c3.high;
     if (c1.high < c3.low && bullishGapSize > (atr * 0.5)) {
-      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: bullishGapSize, index: i });
+      fvgs.push({ type: 'bullish', top: c3.low, bottom: c1.high, size: bullishGapSize, index: offset + i, localIndex: i, time: getCandleTime(c2) });
     }
     if (c1.low > c3.high && bearishGapSize > (atr * 0.5)) {
-      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: bearishGapSize, index: i });
+      fvgs.push({ type: 'bearish', top: c1.low, bottom: c3.high, size: bearishGapSize, index: offset + i, localIndex: i, time: getCandleTime(c2) });
     }
 
     // OB (Order Block) - Exige Displacement e ser raiz do movimento (Swing)
@@ -207,38 +318,52 @@ export function detectSmartMoneyZones(klines) {
 
     if (c2.close < c2.open && next3.every(c => c.close > c.open) && moveSize > atr) {
       if (swingLows.has(i) || swingLows.has(i - 1) || swingLows.has(i + 1)) {
-        orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2, index: i });
+        orderBlocks.push({ type: 'bullish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2, index: offset + i, localIndex: i, time: getCandleTime(c2) });
       }
     }
     if (c2.close > c2.open && next3.every(c => c.close < c.open) && moveSize > atr) {
       if (swingHighs.has(i) || swingHighs.has(i - 1) || swingHighs.has(i + 1)) {
-        orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2, index: i });
+        orderBlocks.push({ type: 'bearish', top: c2.high, bottom: c2.low, midpoint: (c2.high + c2.low) / 2, volume_score: 1.2, index: offset + i, localIndex: i, time: getCandleTime(c2) });
       }
     }
   }
 
   // TRUE MITIGATION: Varredura temporal
   // Se qualquer vela depois da criação furou a zona, a zona é invalidada.
-  const validOBs = orderBlocks.filter(ob => {
-    for (let j = ob.index + 1; j < lookback.length; j++) {
-      const k = lookback[j];
-      if (ob.type === 'bullish' && k.low < ob.bottom) return false;
-      if (ob.type === 'bearish' && k.high > ob.top) return false;
-    }
-    return true;
-  });
+  const annotateZone = (zone, kind) => {
+    const lifecycle = classifySmcZoneLifecycle(zone, lookback, kind);
+    return {
+      ...zone,
+      lifecycle,
+      status: lifecycle.status,
+      lifecycleStatus: lifecycle.status,
+      touches: lifecycle.touches,
+      age: lifecycle.age,
+      tradable: lifecycle.tradable
+    };
+  };
 
-  const validFVGs = fvgs.filter(fvg => {
-    for (let j = fvg.index + 1; j < lookback.length; j++) {
-      const k = lookback[j];
-      if (fvg.type === 'bullish' && k.low < fvg.bottom) return false;
-      if (fvg.type === 'bearish' && k.high > fvg.top) return false;
-    }
-    return true;
-  });
+  const allOrderBlocks = orderBlocks.map(zone => annotateZone(zone, 'orderBlock'));
+  const allFairValueGaps = fvgs.map(zone => annotateZone(zone, 'fairValueGap'));
+  const validOBs = allOrderBlocks.filter(zone => zone.tradable);
+  const validFVGs = allFairValueGaps.filter(zone => zone.tradable);
 
   const vpoc = calculateVPOC(klines);
-  return { orderBlocks: validOBs, fairValueGaps: validFVGs, vpoc };
+  return {
+    orderBlocks: validOBs,
+    fairValueGaps: validFVGs,
+    allOrderBlocks,
+    allFairValueGaps,
+    invalidatedOrderBlocks: allOrderBlocks.filter(zone => zone.status === 'invalidated'),
+    mitigatedOrderBlocks: allOrderBlocks.filter(zone => zone.status === 'mitigated'),
+    invalidatedFairValueGaps: allFairValueGaps.filter(zone => zone.status === 'invalidated'),
+    mitigatedFairValueGaps: allFairValueGaps.filter(zone => zone.status === 'mitigated'),
+    lifecycleSummary: {
+      orderBlocks: summarizeLifecycle(allOrderBlocks),
+      fairValueGaps: summarizeLifecycle(allFairValueGaps)
+    },
+    vpoc
+  };
 }
 
 export function detectDerivativesAndVolume(klines, ticker, derivatives) {

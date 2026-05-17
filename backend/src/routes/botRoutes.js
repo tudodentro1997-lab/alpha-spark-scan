@@ -227,7 +227,7 @@ router.post('/status', async (req, res) => {
     
     // Se ligar, dispara uma varredura imediata para não precisar esperar os 15 min
     if (active) {
-      runRotatingScanner({ mode: 'safe', market: 'futures', executeBebel: true, source: 'bot_activation_scan', scanScope: 'rotation', respectFocus: true }).catch(err => {
+      runRotatingScanner({ mode: 'safe', market: 'futures', executeBebel: true, executeNexus: false, source: 'bot_activation_scan', scanScope: 'rotation', respectFocus: true }).catch(err => {
         logger.error(`[BEBEL] Erro ao disparar scan inicial: ${err.message}`);
       });
     }

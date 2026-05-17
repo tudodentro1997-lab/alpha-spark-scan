@@ -1,0 +1,184 @@
+const WATCHER_PHASE = 'watcher';
+const TRIGGER_PHASE = 'trigger';
+const DEFAULT_ALPHA_ENTRY_SCORE = 85;
+const DEFAULT_STRICT_TIMING_MIN_SCORE = 60;
+const DEFAULT_STRICT_MTF_OPPOSING_LIMIT = 35;
+const DEFAULT_STRICT_TRIGGER_SCORE_MIN = 75;
+
+function normalizeSignal(signal) {
+  const upper = String(signal || '').toUpperCase();
+  if (upper === 'LONG' || upper === 'SHORT') return upper;
+  return 'NO_TRADE';
+}
+
+export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE') {
+  const direction = normalizeSignal(signal);
+  const candles = Array.isArray(klines1m) && klines1m.length > 1 ? klines1m.slice(0, -1) : [];
+  if (candles.length < 10 || (direction !== 'LONG' && direction !== 'SHORT')) {
+    return {
+      version: 'micro-trigger-v1',
+      available: false,
+      confirmed: false,
+      direction,
+      score: 0,
+      reason: 'MICRO_DATA_UNAVAILABLE'
+    };
+  }
+
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const lookback = candles.slice(-12, -2);
+  const lowRef = Math.min(...lookback.map(k => Number(k.low || Infinity)));
+  const highRef = Math.max(...lookback.map(k => Number(k.high || 0)));
+  const avgVolume = lookback.reduce((sum, k) => sum + Number(k.volume || 0), 0) / Math.max(1, lookback.length);
+  const lastOpen = Number(last.open);
+  const lastHigh = Number(last.high);
+  const lastLow = Number(last.low);
+  const lastClose = Number(last.close);
+  const prevHigh = Number(prev.high);
+  const prevLow = Number(prev.low);
+  const prevClose = Number(prev.close);
+  const bodyPct = lastOpen > 0 ? Math.abs(lastClose - lastOpen) / lastOpen : 0;
+  const volumeExpansion = avgVolume > 0 && Number(last.volume || 0) >= avgVolume * 1.15;
+  const currentBullishSweep = lastLow < lowRef && lastClose > lowRef && lastClose > lastOpen;
+  const currentBearishSweep = lastHigh > highRef && lastClose < highRef && lastClose < lastOpen;
+  const previousBullishSweep = prevLow < lowRef && prevClose > lowRef;
+  const previousBearishSweep = prevHigh > highRef && prevClose < highRef;
+  const bullishReclaim = lastClose > prevHigh && lastClose > lastOpen;
+  const bearishReclaim = lastClose < prevLow && lastClose < lastOpen;
+  const impulse = bodyPct >= 0.001 || volumeExpansion;
+
+  const bullishSweepReclaim = (currentBullishSweep || previousBullishSweep) && bullishReclaim && impulse;
+  const bearishSweepReclaim = (currentBearishSweep || previousBearishSweep) && bearishReclaim && impulse;
+  const confirmed = direction === 'LONG'
+    ? bullishSweepReclaim
+    : bearishSweepReclaim;
+  const reasons = [];
+  if (confirmed) reasons.push('one_minute_sweep_reclaim_confirmed');
+  if ((currentBullishSweep || previousBullishSweep) && direction === 'LONG') reasons.push('one_minute_bullish_liquidity_sweep_detected');
+  if ((currentBearishSweep || previousBearishSweep) && direction === 'SHORT') reasons.push('one_minute_bearish_liquidity_sweep_detected');
+  if (bullishReclaim && direction === 'LONG') reasons.push('one_minute_bullish_reclaim');
+  if (bearishReclaim && direction === 'SHORT') reasons.push('one_minute_bearish_reclaim');
+  if (volumeExpansion) reasons.push('one_minute_volume_expansion');
+  if (impulse) reasons.push('one_minute_displacement');
+
+  return {
+    version: 'micro-trigger-v2',
+    available: true,
+    confirmed,
+    direction,
+    score: Math.min(100, (confirmed ? 55 : 0) + (volumeExpansion ? 20 : 0) + (impulse ? 15 : 0)),
+    reason: reasons[0] || 'MICRO_TRIGGER_NOT_CONFIRMED',
+    reasons,
+    references: {
+      lowRef,
+      highRef,
+      lastClose,
+      lastVolume: Number(last.volume || 0),
+      avgVolume,
+      currentBullishSweep,
+      currentBearishSweep,
+      previousBullishSweep,
+      previousBearishSweep,
+      bullishReclaim,
+      bearishReclaim
+    }
+  };
+}
+
+export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options = {}) {
+  const phase = options.phase || WATCHER_PHASE;
+  const signal = normalizeSignal(result.rawSignal || result.signal || radarEntry.signal);
+  const score = Number(result.score100 ?? result.confidenceScore ?? 0);
+  const alphaEntryScore = Number(options.alphaEntryScore || DEFAULT_ALPHA_ENTRY_SCORE);
+  const strictTimingMinScore = Number(options.strictTimingMinScore || DEFAULT_STRICT_TIMING_MIN_SCORE);
+  const strictMtfOpposingLimit = Number(options.strictMtfOpposingLimit || DEFAULT_STRICT_MTF_OPPOSING_LIMIT);
+  const strictTriggerScoreMin = Number(options.strictTriggerScoreMin || DEFAULT_STRICT_TRIGGER_SCORE_MIN);
+  const microTrigger = options.microTrigger || { available: false, confirmed: false, score: 0 };
+  const blockers = [
+    ...(Array.isArray(result.executionBlockers) ? result.executionBlockers : []),
+    ...(result.blockedByGuard ? [result.guardReason || 'RISK_GUARD_BLOCKED'] : []),
+  ].filter(Boolean);
+
+  const mtf = result.multiTimeframeComposite || result.manualMultiTimeframe || result.multiTFConfluence?.composite || {};
+  const tf5 = Array.isArray(mtf.timeframes) ? mtf.timeframes.find(tf => tf.timeframe === '5m') : null;
+  const tf15 = Array.isArray(mtf.timeframes) ? mtf.timeframes.find(tf => tf.timeframe === '15m') : null;
+  const microStructureConfirmed = Boolean(
+    result.smartMoneyData?.chochDetected ||
+    result.smartMoneyData?.bosDetected ||
+    tf5?.structure?.choch ||
+    tf5?.structure?.bos
+  );
+  const timingScore = Number(result.executionQuality?.timingScore || result.scoreComponents?.executionTiming || 0);
+  const flowScore = Number(result.scoreComponents?.flowConfirmation || 0);
+  const mtfOpposingPct = Number(mtf.opposingPct || 0);
+  const mtfAgreement = mtf.agreement || 'unknown';
+  const directionChanged = radarEntry.signal && normalizeSignal(radarEntry.signal) !== signal;
+  const hasDirectionalSignal = signal === 'LONG' || signal === 'SHORT';
+  const hasExecutionIntent = result.isExecutable === true && hasDirectionalSignal;
+  const microConfirmed = microTrigger.available === true && microTrigger.confirmed === true;
+  const alignedFastTf = !tf15 || tf15.direction === signal || tf15.direction === 'NEUTRAL';
+
+  let triggerScore = 0;
+  const reasons = [];
+  const add = (points, reason) => {
+    if (points <= 0) return;
+    triggerScore += points;
+    reasons.push(reason);
+  };
+
+  if (hasExecutionIntent) add(25, 'execution_engine_ready');
+  if (score >= alphaEntryScore) add(15, 'alpha_score_reached');
+  if (microTrigger.confirmed) add(25, microTrigger.reason || 'micro_trigger_confirmed');
+  else if (microStructureConfirmed) add(8, 'micro_structure_context_only');
+  if (timingScore >= 70) add(15, 'timing_near_operational_zone');
+  else if (timingScore >= strictTimingMinScore) add(8, 'timing_clean_enough');
+  if (flowScore >= 65) add(10, 'flow_confirmed');
+  else if (flowScore >= 50) add(5, 'flow_partial');
+  if (mtfAgreement === 'aligned') add(8, 'mtf_aligned');
+  else if (mtfAgreement === 'mixed' && mtfOpposingPct <= strictMtfOpposingLimit) add(4, 'mtf_mixed_not_opposing');
+  if (alignedFastTf) add(5, 'fast_timeframe_not_opposing');
+
+  const hardReason = (() => {
+    if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
+    if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
+    if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
+    if (!hasExecutionIntent) return result.noTradeReason || 'EXECUTION_ENGINE_NOT_READY';
+    if (score < alphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${alphaEntryScore}`;
+    if (blockers.length > 0) return blockers[0];
+    if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
+    if (!microConfirmed) return 'ONE_MINUTE_SWEEP_RECLAIM_REQUIRED';
+    if (timingScore <= 0) return 'TIMING_SCORE_REQUIRED_FOR_STRICT_REVERSAL';
+    if (timingScore < strictTimingMinScore) return 'TIMING_NOT_CLEAN_ENOUGH_FOR_REVERSAL';
+    if (triggerScore < strictTriggerScoreMin) return `HYBRID_TRIGGER_SCORE_BELOW_STRICT_${strictTriggerScoreMin}`;
+    return null;
+  })();
+
+  return {
+    version: 'hybrid-trigger-v2',
+    phase,
+    allowed: !hardReason,
+    signal,
+    score,
+    alphaEntryScore,
+    triggerScore: Math.min(100, Math.round(triggerScore)),
+    reason: hardReason || reasons[0] || 'HYBRID_TRIGGER_CONFIRMED',
+    reasons,
+    blockers,
+    checks: {
+      isExecutable: result.isExecutable === true,
+      microConfirmed,
+      microTrigger,
+      microStructureConfirmed,
+      timingScore,
+      flowScore,
+      mtfAgreement,
+      mtfOpposingPct,
+      strictTimingMinScore,
+      strictMtfOpposingLimit,
+      strictTriggerScoreMin,
+      alignedFastTf,
+      directionChanged
+    }
+  };
+}

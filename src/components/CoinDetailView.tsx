@@ -42,6 +42,21 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
     short: { confluences: [], cvdBearish: false, volumeMomentumBearish: false, longSqueeze: false },
     adx: { value: 0, prevValue: 0 }
   };
+  const mtfComposite = asset.multiTimeframeComposite || asset.manualMultiTimeframe || asset.multiTFConfluence?.composite || null;
+  const timeframeRows = mtfComposite?.timeframes?.length
+    ? mtfComposite.timeframes.map((tf: any) => ({
+        label: tf.timeframe?.toUpperCase?.() || tf.timeframe,
+        value: tf.signal || "Aguardar",
+        confidence: tf.confidence || 0,
+        selected: tf.isExecutionTimeframe,
+      }))
+    : [
+        { label: "5M", value: asset.timeframeConsensus?.m5 || "Aguardar", confidence: 0, selected: asset.executionTF === "5m" },
+        { label: "15M", value: asset.timeframeConsensus?.m15 || "Aguardar", confidence: 0, selected: asset.executionTF === "15m" },
+        { label: "1H", value: asset.timeframeConsensus?.h1 || "Aguardar", confidence: 0, selected: asset.executionTF === "1h" },
+        { label: "4H", value: asset.timeframeConsensus?.h4 || "Aguardar", confidence: 0, selected: asset.executionTF === "4h" },
+        { label: "1D", value: asset.timeframeConsensus?.daily || "Aguardar", confidence: 0, selected: asset.executionTF === "1d" },
+      ];
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {
@@ -1933,18 +1948,29 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
 
       {/* Consenso Timeframes */}
       <CollapsibleSection title="Consenso por Timeframe" icon={<BarChart3 size={18} className="text-primary" />} isOpen={expandedSections.has("tf")} onToggle={() => toggle("tf")}>
-        <div className="flex flex-wrap gap-3">
-          {[
-            { label: "Semanal (50%)", value: asset.timeframeConsensus.weekly },
-            { label: "Diário (30%)", value: asset.timeframeConsensus.daily },
-            { label: "4h (15%)", value: asset.timeframeConsensus.h4 },
-            { label: "1h (5%)", value: asset.timeframeConsensus.h1 },
-          ].map(tf => (
-            <div key={tf.label} className="flex items-center gap-2 p-2 rounded-lg bg-secondary/30">
-              <span className="text-xs text-muted-foreground">{tf.label}</span>
-              <SignalBadge signal={tf.value} size="sm" />
+        <div className="space-y-3">
+          {mtfComposite && (
+            <div className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
+              <span className="text-xs text-muted-foreground">Resultado MTF</span>
+              <SignalBadge signal={mtfComposite.signal || asset.timeframeConsensus?.composite || "Aguardar"} size="sm" />
+              <span className="text-xs number-mono text-primary">{mtfComposite.confidence || 0}/100</span>
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                Execucao {String(asset.executionTF || mtfComposite.executionTimeframe || "1h").toUpperCase()}
+              </span>
             </div>
-          ))}
+          )}
+          <div className="flex flex-wrap gap-3">
+            {timeframeRows.map(tf => (
+              <div key={tf.label} className={cn(
+                "flex items-center gap-2 p-2 rounded-lg bg-secondary/30 border",
+                tf.selected ? "border-primary/40" : "border-transparent"
+              )}>
+                <span className="text-xs text-muted-foreground">{tf.label}</span>
+                <SignalBadge signal={tf.value} size="sm" />
+                {tf.confidence > 0 && <span className="text-[10px] number-mono text-muted-foreground">{tf.confidence}%</span>}
+              </div>
+            ))}
+          </div>
         </div>
       </CollapsibleSection>
 

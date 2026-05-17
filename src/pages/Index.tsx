@@ -49,6 +49,14 @@ import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
 import { MarketTicker } from "@/components/MarketTicker";
 
+const MANUAL_TIMEFRAMES = [
+  { value: "5m", label: "5M" },
+  { value: "15m", label: "15M" },
+  { value: "1h", label: "1H" },
+  { value: "4h", label: "4H" },
+  { value: "1d", label: "1D" },
+];
+
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
   const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
@@ -78,7 +86,7 @@ const Index = () => {
   }, [pendingManualResult]);
 
   const [showUpgrade, setShowUpgrade] = useState(false);
-  const [searchTimeframe, setSearchTimeframe] = useState("multi");
+  const [searchTimeframe, setSearchTimeframe] = useState("1h");
   const [isBotActive, setIsBotActive] = useState(false);
 
   useEffect(() => {
@@ -481,21 +489,40 @@ const Index = () => {
                         e.preventDefault();
                         if (!isSearching && searchQuery.trim()) handleSearch();
                       }}
-                      className="flex gap-3 md:gap-4 w-full"
+                      className="space-y-3 w-full"
                     >
-                      <Input 
-                        placeholder="Buscar ativo (Ex: BTC, SOL...)" 
-                        value={searchQuery} 
-                        onChange={(e) => setSearchQuery(e.target.value)} 
-                        className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30" 
-                      />
-                      <Button 
-                        type="submit"
-                        disabled={isSearching || !searchQuery.trim()} 
-                        className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
-                      >
-                        {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
-                      </Button>
+                      <div className="flex gap-3 md:gap-4 w-full">
+                        <Input
+                          placeholder="Buscar ativo (Ex: BTC, SOL...)"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30"
+                        />
+                        <Button
+                          type="submit"
+                          disabled={isSearching || !searchQuery.trim()}
+                          className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
+                        >
+                          {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5 rounded-xl bg-white/5 p-1 border border-white/10">
+                        {MANUAL_TIMEFRAMES.map(tf => (
+                          <button
+                            key={tf.value}
+                            type="button"
+                            onClick={() => setSearchTimeframe(tf.value)}
+                            className={cn(
+                              "h-8 rounded-lg text-[10px] font-black tracking-widest transition-all",
+                              searchTimeframe === tf.value
+                                ? "bg-primary text-black shadow-[0_0_16px_rgba(0,255,156,0.22)]"
+                                : "text-[#8B9CAD] hover:bg-white/5 hover:text-white"
+                            )}
+                          >
+                            {tf.label}
+                          </button>
+                        ))}
+                      </div>
                     </form>
                  </div>
               </div>

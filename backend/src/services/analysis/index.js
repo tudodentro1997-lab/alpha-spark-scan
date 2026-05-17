@@ -60,6 +60,250 @@ const FALLBACK_STAGE2 = (price, mult = 1.05) => ({
   nearestLiquidityBelow: price * (2 - mult),
 });
 
+const SUPPORTED_EXECUTION_TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d', '1w', 'multi'];
+const MANUAL_MTF_ORDER = ['5m', '15m', '1h', '4h', '1d'];
+const MANUAL_MTF_WEIGHTS = {
+  '5m': 0.85,
+  '15m': 1.0,
+  '1h': 1.25,
+  '4h': 1.55,
+  '1d': 1.75,
+};
+
+const clampNumber = (value, min, max) => Math.max(min, Math.min(max, value));
+const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+const lastFinite = (values = []) => [...values].reverse().find(isFiniteNumber);
+const toUiSignal = (direction) => (
+  direction === 'LONG' ? 'Long' : direction === 'SHORT' ? 'Short' : 'Aguardar'
+);
+
+function buildZoneContexts(contexts = []) {
+  const seen = new Set();
+  return contexts.filter((context) => {
+    if (!context?.timeframe || seen.has(context.timeframe)) return false;
+    seen.add(context.timeframe);
+    return Array.isArray(context.candles) && context.candles.length >= 20;
+  });
+}
+
+function buildTimeframeReading(timeframe, candles = [], selectedTimeframe = '1h') {
+  if (!Array.isArray(candles) || candles.length < 20) {
+    return {
+      timeframe,
+      available: false,
+      candleCount: Array.isArray(candles) ? candles.length : 0,
+      reason: 'insufficient_closed_candles',
+      weight: MANUAL_MTF_WEIGHTS[timeframe] || 1,
+      signal: 'Aguardar',
+      direction: 'NEUTRAL',
+      confidence: 0,
+      biasScore: 0,
+      longScore: 0,
+      shortScore: 0,
+    };
+  }
+
+  const closes = candles.map(k => Number(k.close)).filter(Number.isFinite);
+  const last = candles[candles.length - 1];
+  const structure = smartMoney.detectStructure(candles, timeframe) || {};
+  const rsi = indicators.calcRSI(closes);
+  const macd = indicators.calcMACD(closes);
+  const adx = indicators.calcADX(candles);
+  const ema21 = lastFinite(indicators.calcEMA(closes, 21) || []);
+  const ema50 = lastFinite(indicators.calcEMA(closes, 50) || []);
+  const currentClose = Number(last?.close || closes[closes.length - 1] || 0);
+  const volumeWindow = candles.slice(-20).map(k => Number(k.volume || 0));
+  const avgVolume = volumeWindow.length
+    ? volumeWindow.reduce((sum, value) => sum + value, 0) / volumeWindow.length
+    : 0;
+  const lastVolume = Number(last?.volume || 0);
+  const reasons = [];
+  let longScore = 0;
+  let shortScore = 0;
+
+  if (structure.trend === 'bullish') {
+    longScore += 34;
+    reasons.push('structure_bullish');
+  } else if (structure.trend === 'bearish') {
+    shortScore += 34;
+    reasons.push('structure_bearish');
+  } else {
+    reasons.push('structure_ranging');
+  }
+
+  if (structure.bos && structure.trend === 'bullish') {
+    longScore += 12;
+    reasons.push('bos_bullish');
+  }
+  if (structure.bos && structure.trend === 'bearish') {
+    shortScore += 12;
+    reasons.push('bos_bearish');
+  }
+  if (structure.choch && structure.trend === 'bullish') {
+    longScore += 10;
+    reasons.push('choch_bullish');
+  }
+  if (structure.choch && structure.trend === 'bearish') {
+    shortScore += 10;
+    reasons.push('choch_bearish');
+  }
+  if (structure.phase === 'pullback' && structure.trend === 'bullish') longScore += 5;
+  if (structure.phase === 'pullback' && structure.trend === 'bearish') shortScore += 5;
+
+  if (isFiniteNumber(rsi)) {
+    if (rsi >= 55 && rsi <= 72) longScore += 10;
+    if (rsi <= 45 && rsi >= 28) shortScore += 10;
+    if (rsi > 72) {
+      longScore += 4;
+      reasons.push('rsi_overheated');
+    }
+    if (rsi < 28) {
+      shortScore += 4;
+      reasons.push('rsi_oversold');
+    }
+  }
+
+  if (isFiniteNumber(macd?.histogram)) {
+    if (macd.histogram > 0) longScore += 9;
+    if (macd.histogram < 0) shortScore += 9;
+  }
+
+  if (isFiniteNumber(currentClose) && isFiniteNumber(ema21) && isFiniteNumber(ema50)) {
+    if (currentClose > ema21 && ema21 > ema50) {
+      longScore += 12;
+      reasons.push('ema_stack_bullish');
+    }
+    if (currentClose < ema21 && ema21 < ema50) {
+      shortScore += 12;
+      reasons.push('ema_stack_bearish');
+    }
+  }
+
+  const adxValue = adx?.value ?? adx?.adx;
+  if (isFiniteNumber(adxValue)) {
+    if (adxValue >= 25 && structure.trend === 'bullish') longScore += 8;
+    if (adxValue >= 25 && structure.trend === 'bearish') shortScore += 8;
+    if (adxValue > 0 && adxValue < 18) reasons.push('low_adx_chop_risk');
+  }
+
+  if (avgVolume > 0 && lastVolume > avgVolume * 1.15) {
+    if (longScore > shortScore) longScore += 4;
+    if (shortScore > longScore) shortScore += 4;
+    reasons.push('volume_expansion');
+  }
+
+  const weight = (MANUAL_MTF_WEIGHTS[timeframe] || 1) + (selectedTimeframe === timeframe ? 0.35 : 0);
+  longScore = clampNumber(longScore, 0, 100);
+  shortScore = clampNumber(shortScore, 0, 100);
+  const biasScore = clampNumber(longScore - shortScore, -100, 100);
+  const direction = biasScore >= 8 ? 'LONG' : biasScore <= -8 ? 'SHORT' : 'NEUTRAL';
+  const confidence = direction === 'NEUTRAL'
+    ? clampNumber(Math.round(45 - Math.min(15, Math.abs(biasScore))), 0, 100)
+    : clampNumber(Math.round(42 + Math.abs(biasScore) * 0.7 + (adxValue >= 25 ? 6 : 0)), 0, 100);
+
+  return {
+    timeframe,
+    available: true,
+    candleCount: candles.length,
+    isExecutionTimeframe: selectedTimeframe === timeframe,
+    weight: Number(weight.toFixed(2)),
+    direction,
+    signal: toUiSignal(direction),
+    confidence,
+    biasScore,
+    longScore,
+    shortScore,
+    close: currentClose,
+    structure: {
+      trend: structure.trend || 'ranging',
+      phase: structure.phase || 'unknown',
+      regime: structure.regime || null,
+      bos: !!structure.bos,
+      choch: !!structure.choch,
+      positionInZone: structure.positionInZone,
+    },
+    indicators: {
+      rsi: isFiniteNumber(rsi) ? Number(rsi.toFixed(2)) : null,
+      macdHistogram: isFiniteNumber(macd?.histogram) ? Number(macd.histogram.toFixed(8)) : null,
+      adx: isFiniteNumber(adxValue) ? Number(adxValue.toFixed(2)) : null,
+      ema21: isFiniteNumber(ema21) ? ema21 : null,
+      ema50: isFiniteNumber(ema50) ? ema50 : null,
+    },
+    reasons,
+  };
+}
+
+function buildMultiTimeframeComposite({
+  selectedTimeframe,
+  executionTimeframe,
+  closed5m,
+  closed15m,
+  closed1h,
+  closed4h,
+  closed1d,
+}) {
+  const tfCandles = {
+    '5m': closed5m,
+    '15m': closed15m,
+    '1h': closed1h,
+    '4h': closed4h,
+    '1d': closed1d,
+  };
+  const effectiveSelected = selectedTimeframe === 'multi' ? executionTimeframe : selectedTimeframe;
+  const readings = MANUAL_MTF_ORDER.map(tf => buildTimeframeReading(tf, tfCandles[tf], effectiveSelected));
+  const available = readings.filter(item => item.available);
+  const totalWeight = available.reduce((sum, item) => sum + item.weight, 0) || 1;
+  const weightedLong = available.reduce((sum, item) => sum + item.longScore * item.weight, 0) / totalWeight;
+  const weightedShort = available.reduce((sum, item) => sum + item.shortScore * item.weight, 0) / totalWeight;
+  const weightedBias = available.reduce((sum, item) => sum + item.biasScore * item.weight, 0) / totalWeight;
+  const direction = weightedBias >= 8 ? 'LONG' : weightedBias <= -8 ? 'SHORT' : 'NEUTRAL';
+  const alignedWeight = direction === 'NEUTRAL'
+    ? 0
+    : available
+      .filter(item => item.direction === direction)
+      .reduce((sum, item) => sum + item.weight, 0);
+  const opposingWeight = direction === 'NEUTRAL'
+    ? 0
+    : available
+      .filter(item => item.direction !== 'NEUTRAL' && item.direction !== direction)
+      .reduce((sum, item) => sum + item.weight, 0);
+  const alignmentPct = totalWeight > 0 ? alignedWeight / totalWeight : 0;
+  const opposingPct = totalWeight > 0 ? opposingWeight / totalWeight : 0;
+  const confidence = direction === 'NEUTRAL'
+    ? clampNumber(Math.round(45 - Math.min(20, Math.abs(weightedBias) * 0.4)), 0, 100)
+    : clampNumber(Math.round(35 + Math.abs(weightedBias) * 0.55 + alignmentPct * 35 - opposingPct * 10), 0, 100);
+  const dominant = available.reduce((best, item) => (
+    !best || Math.abs(item.biasScore * item.weight) > Math.abs(best.biasScore * best.weight) ? item : best
+  ), null);
+  const consensus = {
+    m5: toUiSignal(readings.find(item => item.timeframe === '5m')?.direction),
+    m15: toUiSignal(readings.find(item => item.timeframe === '15m')?.direction),
+    h1: toUiSignal(readings.find(item => item.timeframe === '1h')?.direction),
+    h4: toUiSignal(readings.find(item => item.timeframe === '4h')?.direction),
+    daily: toUiSignal(readings.find(item => item.timeframe === '1d')?.direction),
+    weekly: 'Aguardar',
+    composite: toUiSignal(direction),
+  };
+
+  return {
+    version: 'manual-mtf-composite-v1',
+    selectedTimeframe,
+    executionTimeframe,
+    direction,
+    signal: toUiSignal(direction),
+    confidence,
+    weightedBias: Number(weightedBias.toFixed(2)),
+    weightedLong: Number(weightedLong.toFixed(2)),
+    weightedShort: Number(weightedShort.toFixed(2)),
+    alignmentPct: Number((alignmentPct * 100).toFixed(1)),
+    opposingPct: Number((opposingPct * 100).toFixed(1)),
+    agreement: alignmentPct >= 0.72 ? 'aligned' : opposingPct >= 0.35 ? 'conflicted' : 'mixed',
+    dominantTimeframe: dominant?.timeframe || null,
+    timeframes: readings,
+    consensus,
+  };
+}
+
 // ─── Main Export ──────────────────────────────────────────────
 /**
  * @param {string} symbol
@@ -74,7 +318,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     if (!symbol || typeof symbol !== 'string') throw new Error('Symbol inválido ou ausente');
     const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
-    const isMulti = targetTimeframe === 'multi';
+    const normalizedTargetTimeframe = SUPPORTED_EXECUTION_TIMEFRAMES.includes(targetTimeframe) ? targetTimeframe : '1h';
+    const isMulti = normalizedTargetTimeframe === 'multi';
     const backtestMode = options.backtestMode || false;
     const tickerPrice = Number(ticker.lastPrice || ticker.last || 0);
     const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
@@ -97,9 +342,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     if (isMulti) {
       execTF = '1h'; execKlines = closed1h;
     } else {
-      execTF = targetTimeframe;
-      const map = { '15m': closed15m, '1h': closed1h, '4h': closed4h, '1d': closed1d, '1w': closed1w };
-      execKlines = map[targetTimeframe] || closed1h;
+      execTF = normalizedTargetTimeframe;
+      const map = { '5m': closed5m, '15m': closed15m, '1h': closed1h, '4h': closed4h, '1d': closed1d, '1w': closed1w };
+      execKlines = map[normalizedTargetTimeframe] || closed1h;
     }
 
     if (!execKlines || execKlines.length < 20) {
@@ -186,7 +431,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const stage3_1d = smartMoney.detectSmartMoneyZones(closed1d) || { orderBlocks: [], fairValueGaps: [] };
     const zoneMap = buildZoneMap({
       currentPrice,
-      contexts: [
+      contexts: buildZoneContexts([
         {
           timeframe: execTF,
           candles: execKlines,
@@ -208,7 +453,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           liquidity: stage2_1d,
           smartMoneyZones: stage3_1d
         }
-      ]
+      ])
     });
 
     // ── Stage 4: Derivatives + Volume ─────────────────────────
@@ -228,6 +473,17 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // ── Multi-TF Confluence (now active) ─────────────────────
     const mtfConfluence = getMultiTFReversalConfluence(closed5m, closed15m, closed1h, closed4h, closed1d);
+    const selectedTimeframe = options.manualSelectedTimeframe || options.requestedTimeframe || normalizedTargetTimeframe;
+    const multiTimeframeComposite = buildMultiTimeframeComposite({
+      selectedTimeframe,
+      executionTimeframe: execTF,
+      closed5m,
+      closed15m,
+      closed1h,
+      closed4h,
+      closed1d,
+    });
+    const useMtfConfluence = isMulti || options.source === 'manual' || options.useMtfConfluence === true;
 
     // ── Stage: Institutional Confluence (FLOW) ────────────────
     const stageInst = institutionalConfluence({
@@ -263,11 +519,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       htfBias: { trend4h: stage1_4h.trend, trend1d: stage1_1d.trend },
       adx: adxData,
       atr: atrArray?.[atrArray.length - 1] || 0,
+      multiTimeframeComposite,
       klines1d: closed1d
     };
 
     const smcScoreObj = smartMoney.calculateFinalScore(
-      stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null, options
+      stages, execKlines, htfBias, macdData, useMtfConfluence ? mtfConfluence : null, options
     );
     stages.scoreBreakdown = smcScoreObj?.breakdown || [];
     stages.scoreObj = smcScoreObj;
@@ -277,7 +534,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       klines: execKlines,
       scoreObj: smcScoreObj,
       htfBias,
-      mtf: isMulti ? mtfConfluence : null,
+      mtf: useMtfConfluence ? mtfConfluence : null,
       vwapAnalysis
     });
     stages.directionalDecision = directionalDecision;
@@ -557,8 +814,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
       // Meta
       analysisMode: isMulti ? 'multi' : execTF,
-      requestedTimeframe: options.requestedTimeframe || targetTimeframe,
+      requestedTimeframe: selectedTimeframe,
+      selectedTimeframe,
       executionTF: execTF,
+      timeframeConsensus: multiTimeframeComposite.consensus,
+      multiTimeframeComposite,
+      manualMultiTimeframe: multiTimeframeComposite,
       marketSnapshot,
       antiRepaintLedger,
       signalStage,
@@ -628,6 +889,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       multiTFConfluence: {
         score: mtfConfluence.score,
         reasons: mtfConfluence.reasons,
+        composite: multiTimeframeComposite,
         htfBias: {
           trend4h: stage1_4h.trend,
           trend1d: stage1_1d.trend,

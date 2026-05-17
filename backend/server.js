@@ -34,6 +34,7 @@ const startServer = async () => {
       runRotatingScanner({
         ...normalizeScanPayload(payload),
         executeBebel: true,
+        executeNexus: false,
         source: 'ws_scan',
         scanScope: 'full',
         respectFocus: false,

@@ -91,6 +91,7 @@ function createZone({
   age = 0,
   index = null,
   time = null,
+  status = 'valid',
   metadata = {}
 }) {
   const bounds = normalizeZoneBounds(top, bottom);
@@ -119,7 +120,7 @@ function createZone({
     timeframe,
     source,
     sourceLabels: [source],
-    status: 'valid',
+    status,
     score,
     touches,
     index,
@@ -248,6 +249,8 @@ function buildSmartMoneyZones({ smartMoneyZones = {}, timeframe, currentPrice, a
   const pad = Math.max(atr * 0.08, currentPrice * 0.0004);
 
   for (const ob of smartMoneyZones.orderBlocks || []) {
+    if (ob.lifecycle && ob.lifecycle.tradable === false) continue;
+    if (['invalidated', 'mitigated', 'stale'].includes(ob.status)) continue;
     const role = ob.type === 'bullish' ? 'support' : 'resistance';
     const side = ob.type === 'bullish' ? 'LONG' : 'SHORT';
     const bounds = normalizeZoneBounds(ob.top, ob.bottom);
@@ -267,10 +270,12 @@ function buildSmartMoneyZones({ smartMoneyZones = {}, timeframe, currentPrice, a
       source: 'order_block',
       currentPrice,
       touches: 2,
-      age: index === null ? 10 : Math.max(candlesLength - 1 - index, 0),
+      age: Number.isFinite(Number(ob.lifecycle?.age)) ? Number(ob.lifecycle.age) : index === null ? 10 : Math.max(candlesLength - 1 - index, 0),
       index,
+      status: ob.status || ob.lifecycle?.status || 'valid',
       metadata: {
         original: ob,
+        lifecycle: ob.lifecycle || null,
         volumeScore: numberOr(ob.volume_score, 1) * 4
       }
     });
@@ -278,6 +283,8 @@ function buildSmartMoneyZones({ smartMoneyZones = {}, timeframe, currentPrice, a
   }
 
   for (const fvg of smartMoneyZones.fairValueGaps || []) {
+    if (fvg.lifecycle && fvg.lifecycle.tradable === false) continue;
+    if (['invalidated', 'mitigated', 'stale'].includes(fvg.status)) continue;
     const role = fvg.type === 'bullish' ? 'support' : 'resistance';
     const side = fvg.type === 'bullish' ? 'LONG' : 'SHORT';
     const bounds = normalizeZoneBounds(fvg.top, fvg.bottom);
@@ -297,9 +304,10 @@ function buildSmartMoneyZones({ smartMoneyZones = {}, timeframe, currentPrice, a
       source: 'fair_value_gap',
       currentPrice,
       touches: 1,
-      age: index === null ? 12 : Math.max(candlesLength - 1 - index, 0),
+      age: Number.isFinite(Number(fvg.lifecycle?.age)) ? Number(fvg.lifecycle.age) : index === null ? 12 : Math.max(candlesLength - 1 - index, 0),
       index,
-      metadata: { original: fvg, gapSize: fvg.size }
+      status: fvg.status || fvg.lifecycle?.status || 'valid',
+      metadata: { original: fvg, lifecycle: fvg.lifecycle || null, gapSize: fvg.size }
     });
     if (zone) zones.push(zone);
   }

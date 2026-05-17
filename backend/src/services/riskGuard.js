@@ -44,7 +44,11 @@ export async function loadConfig() {
       CONFIG.MAX_CONSECUTIVE_LOSSES = parseInt(process.env.MAX_CONSECUTIVE_LOSSES || '3');
       CONFIG.MAX_TRADES_PER_DAY = parseInt(process.env.MAX_TRADES_PER_DAY || '5');
     }
+    operationalState.configLoaded = true;
+    operationalState.lastConfigLoadAt = Date.now();
+    operationalState.lastError = null;
   } catch (err) {
+    operationalState.lastError = err.message;
     logger.error('❌ [RISK-GUARD] Erro ao carregar config:', err.message);
   }
 }
@@ -58,6 +62,14 @@ let state = {
   pauseUntil:       null,
   lastResetDate:    new Date().toISOString().split('T')[0], // 'YYYY-MM-DD'
   accountBalance:   0, // atualizado pelo executor
+};
+
+let operationalState = {
+  configLoaded: false,
+  databaseInitialized: false,
+  lastConfigLoadAt: null,
+  lastDatabaseInitAt: null,
+  lastError: null,
 };
 
 // ── Reset diário automático ────────────────────────────
@@ -203,6 +215,21 @@ export function getRiskStatus() {
   };
 }
 
+export function getOperationalStatus() {
+  const tradeCheck = canTrade();
+  return {
+    configLoaded: operationalState.configLoaded,
+    databaseInitialized: operationalState.databaseInitialized,
+    ready: operationalState.configLoaded && operationalState.databaseInitialized,
+    lastConfigLoadAt: operationalState.lastConfigLoadAt,
+    lastDatabaseInitAt: operationalState.lastDatabaseInitAt,
+    lastError: operationalState.lastError,
+    canTrade: tradeCheck.allowed,
+    tradeBlockReason: tradeCheck.reason,
+    risk: getRiskStatus()
+  };
+}
+
 /**
  * Reseta o circuit breaker manualmente (pelo painel admin)
  */
@@ -244,7 +271,11 @@ export async function initFromDatabase() {
 
     // Re-avaliar risco (pode reativar circuit breaker se necessário)
     await evaluateRisk();
+    operationalState.databaseInitialized = true;
+    operationalState.lastDatabaseInitAt = Date.now();
+    operationalState.lastError = null;
   } catch (err) {
+    operationalState.lastError = err.message;
     logger.warn(`[RISK-GUARD] Falha ao carregar dados do banco: ${err.message}`);
   }
 }
@@ -254,6 +285,7 @@ export const riskGuard = {
   updateAccountBalance,
   reportTradeResult,
   getRiskStatus,
+  getOperationalStatus,
   resetCircuitBreaker,
   initFromDatabase,
   loadConfig,

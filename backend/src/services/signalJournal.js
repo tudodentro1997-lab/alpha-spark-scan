@@ -97,6 +97,13 @@ export function buildSignalRecord(analysis, meta = {}) {
     executionWarnings: analysis?.executionWarnings || [],
     features: {
       scoreFamilies: analysis?.scoreFamilies || {},
+      scoreComponents: analysis?.scoreComponents || {},
+      scoreCalibration: analysis?.scoreCalibration ? {
+        version: analysis.scoreCalibration.version,
+        preCapScore: analysis.scoreCalibration.preCapScore,
+        finalConfidence: analysis.scoreCalibration.finalConfidence,
+        caps: analysis.scoreCalibration.caps || []
+      } : null,
       reasons: extractReasons(analysis),
       smc: {
         trend: analysis?.smartMoneyData?.trend || null,

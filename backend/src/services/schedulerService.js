@@ -17,6 +17,9 @@ class SchedulerService {
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
+    this.initialized = false;
+    this.startedAt = null;
+    this.lastInitError = null;
   }
 
   async init() {
@@ -29,7 +32,11 @@ class SchedulerService {
       }
       logger.info(`⏰ [SCHEDULER] Inicializado com sucesso. Intervalo: ${this.intervalMinutes}m. Próxima: ${this.nextRunTime ? new Date(this.nextRunTime).toLocaleTimeString() : 'N/A'}`);
       this.start();
+      this.initialized = true;
+      this.startedAt = Date.now();
+      this.lastInitError = null;
     } catch (err) {
+      this.lastInitError = err.message;
       logger.error(`[SCHEDULER] Erro crítico na inicialização: ${err.message}`);
       this.start();
     }
@@ -192,7 +199,18 @@ class SchedulerService {
       interval: this.intervalMinutes,
       nextRunTime: this.status === 'SCANNING' ? null : this.nextRunTime,
       remainingMs: this.status === 'SCANNING' ? 0 : Math.max(0, this.nextRunTime - Date.now()),
-      status: this.status
+      status: this.status,
+      initialized: this.initialized,
+      startedAt: this.startedAt,
+      lastInitError: this.lastInitError,
+      timers: {
+        scan: Boolean(this.timer),
+        sync: Boolean(this.syncTimer),
+        tradeLogger: Boolean(this.tradeLoggerTimer),
+        radar: Boolean(this.radarTimer),
+        tradeMonitor: Boolean(this.tradeMonitorTimer),
+        overview: Boolean(this.overviewTimer)
+      }
     };
   }
 }

@@ -1,0 +1,189 @@
+const clamp = (value, min = 0, max = 100) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return min;
+  return Math.max(min, Math.min(max, n));
+};
+
+const round1 = (value) => Number(clamp(value).toFixed(1));
+
+function scoreFlowConfirmation({ signal, stages = {}, realCvd = null, derivatives = {} } = {}) {
+  if (signal !== 'LONG' && signal !== 'SHORT') return 0;
+
+  const directionalFlowScore = signal === 'LONG'
+    ? Number(stages?.institutionalFlow?.score || 0)
+    : Number(stages?.institutionalFlowShort?.score || 0);
+  const stage4 = stages?.stage4 || {};
+  const orderFlow = derivatives?.orderFlow || stages?.orderFlow || {};
+
+  let score = clamp(directionalFlowScore * 10, 0, 72);
+  if (stage4.volumeSpike === true) score += 8;
+  if (stage4.oiConfirmation === 'OI_EXPANDING') score += 12;
+  else if (stage4.oiConfirmation === 'OI_PRESENT') score += 4;
+  if (Number(stage4.oiChangePct || 0) > 3) score += 4;
+  if (orderFlow.available === true) score += 8;
+
+  if (realCvd) {
+    const cvdAligned =
+      (signal === 'LONG' && realCvd.absorption === 'BULLISH') ||
+      (signal === 'SHORT' && realCvd.absorption === 'BEARISH');
+    const cvdOpposed =
+      (signal === 'LONG' && realCvd.absorption === 'BEARISH') ||
+      (signal === 'SHORT' && realCvd.absorption === 'BULLISH');
+    if (cvdAligned) score += 8;
+    if (cvdOpposed) score -= 14;
+  }
+
+  return round1(score);
+}
+
+function scoreDataIntegrity(antiRepaintLedger = {}) {
+  let score = 100;
+  const warnings = antiRepaintLedger?.warnings || [];
+  for (const warning of warnings) {
+    if (String(warning).startsWith('TIME_ALIGNMENT')) score -= 35;
+    else if (String(warning).startsWith('NO_CLOSED_CANDLES')) score -= 25;
+    else if (warning === 'LIVE_TICKER_DISPLAY_ONLY_NOT_SIGNAL_PRICE') score -= 4;
+    else score -= 8;
+  }
+  if (antiRepaintLedger?.verdict?.lookaheadProtected === false) score -= 40;
+  return round1(score);
+}
+
+function scoreSmcLifecycleQuality({ stages = {}, entryZone = null, targetZones = [] } = {}) {
+  const stage3 = stages?.stage3 || {};
+  const allZones = [
+    ...(stage3.allOrderBlocks || stage3.orderBlocks || []),
+    ...(stage3.allFairValueGaps || stage3.fairValueGaps || [])
+  ];
+  const tradableZones = allZones.filter(zone => zone.tradable !== false && !['invalidated', 'mitigated', 'stale'].includes(zone.status));
+
+  if (!allZones.length) return 62;
+
+  const tradableRatio = tradableZones.length / allZones.length;
+  let score = 42 + (tradableRatio * 42);
+  const entryLifecycle = entryZone?.metadata?.lifecycle || entryZone?.lifecycle || null;
+  if (entryLifecycle?.status === 'active') score += 8;
+  if (entryLifecycle?.status === 'touched') score += 4;
+  if (entryLifecycle && entryLifecycle.tradable === false) score -= 25;
+  if ((targetZones || []).some(zone => zone?.metadata?.lifecycle?.tradable === false)) score -= 10;
+
+  const summary = stage3.lifecycleSummary || {};
+  const invalidated = Number(summary.orderBlocks?.invalidated || 0) + Number(summary.fairValueGaps?.invalidated || 0);
+  const mitigated = Number(summary.orderBlocks?.mitigated || 0) + Number(summary.fairValueGaps?.mitigated || 0);
+  const stale = Number(summary.orderBlocks?.stale || 0) + Number(summary.fairValueGaps?.stale || 0);
+  score -= Math.min(18, invalidated * 2 + mitigated * 1.5 + stale);
+
+  return round1(score);
+}
+
+function applyCaps(score, {
+  signal,
+  executionQuality = {},
+  executionBlockers = [],
+  hardBlockers = [],
+  hasStructuralTarget = false,
+  dataIntegrity = 100,
+  smcLifecycleQuality = 100,
+  flowConfirmation = 0,
+  aiResult = {}
+} = {}) {
+  const caps = [];
+  let capped = score;
+  const addCap = (cap, reason) => {
+    if (capped > cap) {
+      capped = cap;
+      caps.push({ cap, reason });
+    }
+  };
+
+  if (signal !== 'LONG' && signal !== 'SHORT') addCap(55, 'NO_DIRECTIONAL_SIGNAL');
+  if (hardBlockers.length > 0) addCap(45, 'HARD_BLOCKER');
+  if (executionBlockers.length > 0 || aiResult.executionBlocked === true) addCap(58, 'EXECUTION_BLOCKED');
+  if (signal !== 'NO_TRADE' && !hasStructuralTarget) addCap(74, 'NO_QUALIFIED_TARGET');
+
+  if (executionQuality.label === 'poor_timing') addCap(58, 'POOR_EXECUTION_TIMING');
+  else if (executionQuality.label === 'late_or_fragile') addCap(76, 'LATE_OR_FRAGILE_TIMING');
+  else if (Number(executionQuality.timingScore || 0) < 55 && signal !== 'NO_TRADE') addCap(68, 'LOW_TIMING_SCORE');
+
+  if (Number(executionQuality.riskRewardScore || 0) < 50 && signal !== 'NO_TRADE') addCap(70, 'LOW_RISK_REWARD_QUALITY');
+  if (dataIntegrity < 70) addCap(72, 'LOW_DATA_INTEGRITY');
+  if (smcLifecycleQuality < 55) addCap(76, 'WEAK_SMC_LIFECYCLE');
+  if (flowConfirmation < 25 && signal !== 'NO_TRADE') addCap(74, 'FLOW_ABSENT_OR_WEAK');
+  else if (flowConfirmation < 35 && signal !== 'NO_TRADE') addCap(82, 'FLOW_NOT_CONFIRMED');
+
+  return {
+    score: Math.round(clamp(capped)),
+    caps
+  };
+}
+
+export function calibrateFinalScore({
+  baseScore = 0,
+  technicalConfluence = 0,
+  directionalEdge = 0,
+  signal = 'NO_TRADE',
+  stages = {},
+  executionQuality = {},
+  antiRepaintLedger = {},
+  aiResult = {},
+  executionBlockers = [],
+  hardBlockers = [],
+  hasStructuralTarget = false,
+  realCvd = null,
+  derivatives = {}
+} = {}) {
+  const flowConfirmation = scoreFlowConfirmation({ signal, stages, realCvd, derivatives });
+  const dataIntegrity = scoreDataIntegrity(antiRepaintLedger);
+  const smcLifecycleQuality = scoreSmcLifecycleQuality({
+    stages,
+    entryZone: aiResult.entryZone,
+    targetZones: aiResult.targetZones || []
+  });
+
+  const directional = signal === 'LONG' || signal === 'SHORT';
+  const preCapScore = directional
+    ? (
+      (clamp(technicalConfluence) * 0.22) +
+      (clamp(directionalEdge) * 0.25) +
+      (clamp(executionQuality.timingScore) * 0.18) +
+      (clamp(executionQuality.riskRewardScore) * 0.14) +
+      (flowConfirmation * 0.12) +
+      (dataIntegrity * 0.05) +
+      (smcLifecycleQuality * 0.04)
+    )
+    : clamp(baseScore);
+
+  const capped = applyCaps(preCapScore, {
+    signal,
+    executionQuality,
+    executionBlockers,
+    hasStructuralTarget,
+    hardBlockers,
+    dataIntegrity,
+    smcLifecycleQuality,
+    flowConfirmation,
+    aiResult
+  });
+
+  return {
+    version: 'score-calibration-v1',
+    baseScore: Math.round(clamp(baseScore)),
+    preCapScore: Math.round(clamp(preCapScore)),
+    finalConfidence: capped.score,
+    caps: capped.caps,
+    components: {
+      flowConfirmation,
+      dataIntegrity,
+      smcLifecycleQuality
+    },
+    weights: directional ? {
+      technicalConfluence: 0.22,
+      directionalEdge: 0.25,
+      executionTiming: 0.18,
+      riskRewardQuality: 0.14,
+      flowConfirmation: 0.12,
+      dataIntegrity: 0.05,
+      smcLifecycleQuality: 0.04
+    } : null
+  };
+}

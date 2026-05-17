@@ -17,6 +17,8 @@ import { getScoreBucket } from '../signalJournal.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildDirectionalDecision } from './decisionEngine.js';
 import { buildZoneMap } from './zoneEngine.js';
+import { buildAntiRepaintLedger } from './antiRepaintLedger.js';
+import { calibrateFinalScore } from './scoreCalibration.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 
@@ -111,6 +113,21 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ?? execKlines?.[execKlines.length - 1]?.openTime
       ?? execKlines?.[execKlines.length - 1]?.timestamp
       ?? null;
+    const antiRepaintLedger = buildAntiRepaintLedger({
+      executionTF: execTF,
+      asOfTime,
+      backtestMode,
+      analysisPrice: currentPrice,
+      displayPrice,
+      timeframes: {
+        '5m': { raw: klines5m, closed: closed5m },
+        '15m': { raw: klines15m, closed: closed15m },
+        '1h': { raw: klines1h, closed: closed1h },
+        '4h': { raw: klines4h, closed: closed4h },
+        '1d': { raw: klines1d, closed: closed1d },
+        '1w': { raw: klines1w?.length ? klines1w : klines1d, closed: closed1w }
+      }
+    });
     const marketSnapshot = {
       version: 'market-snapshot-v1',
       backtestMode,
@@ -130,7 +147,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         usesClosedCandles: true,
         liveCvdAllowed: !backtestMode,
         adrUsesClosedDailyCandles: true
-      }
+      },
+      antiRepaintLedgerVersion: antiRepaintLedger.version,
+      repaintRisk: antiRepaintLedger.verdict.repaintRisk,
+      ledgerWarnings: antiRepaintLedger.warnings
     };
 
     // ── Classic Indicators (execution TF) ────────────────────
@@ -250,6 +270,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       stages, execKlines, htfBias, macdData, isMulti ? mtfConfluence : null, options
     );
     stages.scoreBreakdown = smcScoreObj?.breakdown || [];
+    stages.scoreObj = smcScoreObj;
 
     const directionalDecision = buildDirectionalDecision({
       stages,
@@ -344,6 +365,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       directionalEdgeDelta: Number(directionalDecision.edgeDelta || 0),
       executionTiming: Number(executionQuality.timingScore || 0),
       riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
+      flowConfirmation: null,
+      dataIntegrity: null,
+      smcLifecycleQuality: null,
       finalConfidence: null
     };
 
@@ -420,7 +444,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       score: Math.round(zone.score || 0),
       touches: zone.touches || 0,
       distancePct: Number.isFinite(zone.distancePct) ? Number((zone.distancePct * 100).toFixed(2)) : null,
-      status: zone.status || 'valid'
+      status: zone.status || 'valid',
+      lifecycle: zone.metadata?.lifecycle || zone.lifecycle || null
     }) : null;
     const supportZones = (zoneMap.supports || []).map(formatZoneForUi);
     const resistanceZones = (zoneMap.resistances || []).map(formatZoneForUi);
@@ -432,10 +457,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
     const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
     const baseScore100 = Math.round((adjustedScore || 0) * 10);
-    const score100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
+    const preCalibrationScore100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
       ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
       : Math.max(0, Math.min(100, baseScore100));
-    scoreComponents.finalConfidence = score100;
     const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
     const executionBlockers = [
       ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
@@ -443,6 +467,27 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
     ];
     const hasStructuralTarget = aiResult.hasStructuralTP === true;
+    const scoreCalibration = calibrateFinalScore({
+      baseScore: preCalibrationScore100,
+      technicalConfluence: scoreComponents.technicalConfluence,
+      directionalEdge: scoreComponents.directionalEdge,
+      signal: aiResult.signal,
+      stages,
+      executionQuality,
+      antiRepaintLedger,
+      aiResult,
+      executionBlockers,
+      hardBlockers: smcScoreObj?.hardBlockers || [],
+      hasStructuralTarget,
+      realCvd,
+      derivatives
+    });
+    const score100 = scoreCalibration.finalConfidence;
+    scoreComponents.flowConfirmation = scoreCalibration.components.flowConfirmation;
+    scoreComponents.dataIntegrity = scoreCalibration.components.dataIntegrity;
+    scoreComponents.smcLifecycleQuality = scoreCalibration.components.smcLifecycleQuality;
+    scoreComponents.preCalibrationConfidence = preCalibrationScore100;
+    scoreComponents.finalConfidence = score100;
     const noTradeReason = aiResult.signal === 'NO_TRADE'
       ? (aiResult.reason || directionalDecision.primaryReason || 'NO_TRADE')
       : null;
@@ -515,6 +560,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       requestedTimeframe: options.requestedTimeframe || targetTimeframe,
       executionTF: execTF,
       marketSnapshot,
+      antiRepaintLedger,
       signalStage,
       setupQuality,
       scoreBucket: getScoreBucket(score100),
@@ -538,6 +584,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreBreakdown: smcScoreObj?.breakdown || [],
       scoreFamilies: smcScoreObj?.familyScores || {},
       scoreComponents,
+      scoreCalibration,
       executionQuality,
 
       // Core Signals
@@ -693,12 +740,24 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           price: ob.midpoint.toFixed(2),
           range: `${ob.bottom.toFixed(2)} — ${ob.top.toFixed(2)}`,
           strength: ob.volume_score > 1.5 ? 'Forte' : 'Moderada',
+          status: ob.status || ob.lifecycle?.status || 'active',
+          lifecycle: ob.lifecycle || null,
         })),
         fvgs: stage3.fairValueGaps.map(fvg => ({
-          type: fvg.type, gap: `${fvg.bottom.toFixed(2)} — ${fvg.top.toFixed(2)}`,
+          type: fvg.type,
+          gap: `${fvg.bottom.toFixed(2)} — ${fvg.top.toFixed(2)}`,
+          status: fvg.status || fvg.lifecycle?.status || 'active',
+          lifecycle: fvg.lifecycle || null,
         })),
         liquidityZones: stage2_exec.liquidityZones.map(liq => ({
           price: liq.price.toFixed(2), type: liq.type,
+        })),
+        liquiditySweeps: (stage2_exec.sweeps || []).map(sweep => ({
+          type: sweep.type,
+          price: sweep.price,
+          sweptLevel: sweep.sweptLevel,
+          age: sweep.age,
+          lifecycle: sweep.lifecycle || null,
         })),
         zoneMap: {
           version: zoneMap.version,
@@ -714,6 +773,22 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         resistanceZones,
         liquidityAbove: liquidityAboveZones,
         liquidityBelow: liquidityBelowZones,
+        lifecycleSummary: stage3.lifecycleSummary || null,
+        inactiveOrderBlocks: (stage3.allOrderBlocks || []).filter(ob => ob.tradable === false).map(ob => ({
+          type: ob.type,
+          top: ob.top,
+          bottom: ob.bottom,
+          midpoint: ob.midpoint,
+          status: ob.status || ob.lifecycle?.status || 'unknown',
+          lifecycle: ob.lifecycle || null,
+        })),
+        inactiveFvgs: (stage3.allFairValueGaps || []).filter(fvg => fvg.tradable === false).map(fvg => ({
+          type: fvg.type,
+          top: fvg.top,
+          bottom: fvg.bottom,
+          status: fvg.status || fvg.lifecycle?.status || 'unknown',
+          lifecycle: fvg.lifecycle || null,
+        })),
       },
 
       supports: supportLevels,

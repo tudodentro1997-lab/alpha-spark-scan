@@ -8,6 +8,11 @@ const radarSchema = new mongoose.Schema({
   score100: { type: Number, default: 0 },
   alphaScore: { type: Number, default: 0 },
   timeframe: { type: String, default: '15m' },
+  phase: { type: String, enum: ['WATCHER', 'TRIGGER'], default: 'WATCHER' },
+  triggerScore: { type: Number, default: 0 },
+  triggerReason: { type: String, default: '' },
+  lastCheckedAt: { type: Date },
+  lastTriggeredAt: { type: Date },
   status: { type: String, enum: ['MONITORING', 'EXECUTED', 'CANCELLED', 'EXPIRED'], default: 'MONITORING' },
   data: { type: mongoose.Schema.Types.Mixed }, // Snapshot dos dados de análise
   expiresAt: { type: Date, required: true },

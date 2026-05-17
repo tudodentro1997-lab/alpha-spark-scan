@@ -12,10 +12,14 @@ class SchedulerService {
     this.dailyHeartbeatTimer = null;
     this.tradeLoggerTimer = null;
     this.radarTimer = null;
+    this.radarTriggerTimer = null;
     this.tradeMonitorTimer = null;
     this.overviewTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
+    this.minMacroIntervalMinutes = 15;
+    this.setupWatcherIntervalMs = 3 * 60 * 1000;
+    this.triggerEngineIntervalMs = 60 * 1000;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
     this.initialized = false;
     this.startedAt = null;
@@ -26,7 +30,7 @@ class SchedulerService {
     try {
       const setting = await Settings.findOne({ key: 'scan_interval' });
       if (setting) {
-        this.intervalMinutes = parseInt(setting.value);
+        this.intervalMinutes = Math.max(this.minMacroIntervalMinutes, parseInt(setting.value) || this.minMacroIntervalMinutes);
       } else {
         await Settings.create({ key: 'scan_interval', value: 15 });
       }
@@ -50,6 +54,7 @@ class SchedulerService {
     if (this.dailyHeartbeatTimer) { clearInterval(this.dailyHeartbeatTimer); this.dailyHeartbeatTimer = null; }
     if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
     if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
+    if (this.radarTriggerTimer) { clearInterval(this.radarTriggerTimer); this.radarTriggerTimer = null; }
     if (this.tradeMonitorTimer) { clearInterval(this.tradeMonitorTimer); this.tradeMonitorTimer = null; }
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
   }
@@ -119,12 +124,24 @@ class SchedulerService {
       this.radarTimer = setInterval(async () => {
         try {
           const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar();
+          await radarService.scanRadar({ phase: 'watcher' });
         } catch (e) {
-          logger.error(`[SCHEDULER] Erro no radarService: ${e.message}`);
+          logger.error(`[SCHEDULER] Erro no Setup Watcher: ${e.message}`);
         }
-      }, 180000); // 3 minutos
-      logger.info('🎯 [SCHEDULER] Radar Proativo (Fast Scan) iniciado (3m).');
+      }, this.setupWatcherIntervalMs);
+      logger.info('[SCHEDULER] Setup Watcher iniciado (3m).');
+    }
+
+    if (!this.radarTriggerTimer) {
+      this.radarTriggerTimer = setInterval(async () => {
+        try {
+          const { radarService } = await import('./scanner/radarService.js');
+          await radarService.scanRadar({ phase: 'trigger' });
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no Trigger Engine: ${e.message}`);
+        }
+      }, this.triggerEngineIntervalMs);
+      logger.info('[SCHEDULER] Trigger Engine iniciado (60s).');
     }
 
     if (!this.tradeMonitorTimer) {
@@ -183,7 +200,7 @@ class SchedulerService {
   }
 
   async updateInterval(minutes) {
-    if (minutes < 1) minutes = 1;
+    if (minutes < this.minMacroIntervalMinutes) minutes = this.minMacroIntervalMinutes;
     this.intervalMinutes = minutes;
     await Settings.findOneAndUpdate(
       { key: 'scan_interval' },
@@ -208,8 +225,15 @@ class SchedulerService {
         sync: Boolean(this.syncTimer),
         tradeLogger: Boolean(this.tradeLoggerTimer),
         radar: Boolean(this.radarTimer),
+        radarTrigger: Boolean(this.radarTriggerTimer),
         tradeMonitor: Boolean(this.tradeMonitorTimer),
         overview: Boolean(this.overviewTimer)
+      },
+      hybridScanner: {
+        macroIntervalMinutes: this.intervalMinutes,
+        minMacroIntervalMinutes: this.minMacroIntervalMinutes,
+        setupWatcherIntervalMs: this.setupWatcherIntervalMs,
+        triggerEngineIntervalMs: this.triggerEngineIntervalMs
       }
     };
   }

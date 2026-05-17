@@ -105,7 +105,9 @@ export async function runRotatingScanner(options = {}) {
   lastScanResults = [];
   const marketType = options.market || 'futures';
   const mode = options.mode || 'safe';
-  const shouldExecuteNexus = options.executeNexus !== false;
+  const shouldExecuteNexus = options.executeNexus === false
+    ? false
+    : (options.executeNexus === true || options.executeBebel === true);
   const journalSource = options.source || 'rotating_scanner';
   const scanScope = options.scanScope || 'rotation';
   const fullScan = scanScope === 'full';
@@ -385,10 +387,8 @@ export async function runRotatingScanner(options = {}) {
             && analysis.rawSignal !== 'NO_TRADE';
           const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
-          // Alpha Radar: Se o sinal for promissor (>70) mas bloqueado, adiciona ao monitoramento rápido
-          if (!shouldQueueForNexus) {
-            await radarService.addToRadar(analysis);
-          }
+          // Hybrid Radar: todo setup direcional promissor vira candidato para o Trigger Engine.
+          await radarService.addToRadar(analysis);
 
           if (shouldPublishSetup) {
             const cooldown = canPublishSignal(analysis);

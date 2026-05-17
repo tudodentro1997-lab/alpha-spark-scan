@@ -5,10 +5,17 @@ import { exchange } from '../exchange.js';
 import { binanceExecutor } from '../binanceExecutor.js';
 import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
+import { buildHybridTriggerDecision, detectMicroReversalTrigger } from './hybridTrigger.js';
 
 const MAX_RADAR_SLOTS = 10;
+const MAX_TRIGGER_ASSETS = 6;
 const DEFAULT_ALPHA_ENTRY_SCORE = 85;
 const DEFAULT_RADAR_MIN_SCORE = 70;
+const WATCHER_PHASE = 'watcher';
+const TRIGGER_PHASE = 'trigger';
+
+let isRadarScanning = false;
+let activeRadarPhase = null;
 
 /**
  * RadarService: monitora ativos quentes que ainda nao atingiram score de execucao.
@@ -31,9 +38,7 @@ export class RadarService {
     if (
       !symbol ||
       (signal !== 'LONG' && signal !== 'SHORT') ||
-      score100 < radarMinScore ||
-      score100 >= alphaEntryScore ||
-      analysis.isExecutable
+      score100 < radarMinScore
     ) return;
 
     try {
@@ -46,6 +51,9 @@ export class RadarService {
           score100,
           alphaScore: scoreObj.rawScore,
           signal,
+          phase: analysis.isExecutable ? 'TRIGGER' : 'WATCHER',
+          triggerReason: analysis.isExecutable ? 'Aguardando Trigger Engine confirmar microestrutura.' : existing.triggerReason,
+          lastCheckedAt: new Date(),
           reason: aiResult.reason || existing.reason,
           data: { scoreObj, aiResult, radarMinScore, alphaEntryScore },
         });
@@ -74,6 +82,8 @@ export class RadarService {
         reason: aiResult.reason || 'Aguardando confluencia matematica',
         score100,
         alphaScore: scoreObj.rawScore,
+        phase: analysis.isExecutable ? 'TRIGGER' : 'WATCHER',
+        triggerReason: analysis.isExecutable ? 'Aguardando Trigger Engine confirmar microestrutura.' : '',
         expiresAt,
         status: 'MONITORING',
         data: { scoreObj, aiResult, radarMinScore, alphaEntryScore },
@@ -93,11 +103,24 @@ export class RadarService {
   /**
    * Ciclo de varredura rapida do Radar.
    */
-  async scanRadar() {
-    const activeRadar = await Radar.find({ status: 'MONITORING' });
-    if (activeRadar.length === 0) return;
+  async scanRadar(options = {}) {
+    const phase = options.phase === TRIGGER_PHASE ? TRIGGER_PHASE : WATCHER_PHASE;
+    if (isRadarScanning) {
+      logger.info(`[RADAR] Ciclo ${phase} ignorado: ${activeRadarPhase || 'outro ciclo'} ainda em execucao.`);
+      return { skipped: true, reason: 'RADAR_BUSY', phase };
+    }
 
-    logger.info(`[RADAR] Iniciando varredura rapida de ${activeRadar.length} ativos...`);
+    isRadarScanning = true;
+    activeRadarPhase = phase;
+
+    try {
+      const query = Radar.find({ status: 'MONITORING' }).sort({ score100: -1, createdAt: -1 });
+      const activeRadar = phase === TRIGGER_PHASE
+        ? await query.limit(MAX_TRIGGER_ASSETS)
+        : await query;
+      if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0 };
+
+      logger.info(`[RADAR] Iniciando ${phase === TRIGGER_PHASE ? 'Trigger Engine' : 'Setup Watcher'} de ${activeRadar.length} ativos...`);
 
     for (const entry of activeRadar) {
       try {
@@ -106,6 +129,7 @@ export class RadarService {
         // 1. Buscar dados frescos
         const [
           ticker,
+          klines1m,
           klines5m,
           klines15m,
           klines1h,
@@ -115,6 +139,7 @@ export class RadarService {
           derivatives
         ] = await Promise.all([
           exchange.fetchTicker(symbol, 'binance', 'futures'),
+          phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', 'futures').catch(() => []) : Promise.resolve([]),
           exchange.fetchOHLCV(symbol, '5m', 50, 'binance', 'futures'),
           exchange.fetchOHLCV(symbol, '15m', 50, 'binance', 'futures'),
           exchange.fetchOHLCV(symbol, '1h', 150, 'binance', 'futures'),
@@ -150,11 +175,23 @@ export class RadarService {
           derivatives
         };
 
-        const result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', 'multi', { skipAI: true });
+        const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
+        const result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', targetTimeframe, {
+          skipAI: true,
+          source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
+          useMtfConfluence: true
+        });
+        const microTrigger = detectMicroReversalTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal));
+        const hybridDecision = buildHybridTriggerDecision(result, entry, {
+          phase,
+          microTrigger,
+          alphaEntryScore: getAlphaEntryScore()
+        });
+        result.hybridTrigger = hybridDecision;
 
         // 3. Verificar se virou executavel
-        if (result.isExecutable) {
-          logger.info(`[RADAR] Gatilho atingido em ${symbol}. Verificando permissao de execucao.`);
+        if (hybridDecision.allowed) {
+          logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
           const botStatus = await Settings.findOne({ key: 'bot_active' });
           const isBotActive = botStatus?.value === true;
@@ -179,21 +216,50 @@ export class RadarService {
                   status: 'EXECUTED',
                   score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
-                  reason: 'Executado pelo Nexus apos atingir o score Alpha.',
+                  phase: 'TRIGGER',
+                  triggerScore: hybridDecision.triggerScore,
+                  triggerReason: hybridDecision.reason,
+                  lastCheckedAt: new Date(),
+                  lastTriggeredAt: new Date(),
+                  reason: 'Executado pelo Nexus apos gatilho hibrido confirmado.',
                 });
               } else {
                 await Radar.updateOne({ symbol: entry.symbol }, {
                   score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                   signal: normalizeRadarSignal(result.rawSignal || result.signal),
+                  phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
+                  triggerScore: hybridDecision.triggerScore,
+                  triggerReason: execution?.reason || execution?.error || hybridDecision.reason,
+                  lastCheckedAt: new Date(),
                   reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
                 });
               }
             } else {
               logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
+              await Radar.updateOne({ symbol: entry.symbol }, {
+                score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+                alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                phase: 'TRIGGER',
+                triggerScore: hybridDecision.triggerScore,
+                triggerReason: 'MAX_CONCURRENT_TRADES_REACHED',
+                lastCheckedAt: new Date(),
+                lastTriggeredAt: new Date(),
+                reason: `Gatilho confirmado, mas limite de ${maxSimultaneous} trades cheio.`,
+              });
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
+            await Radar.updateOne({ symbol: entry.symbol }, {
+              score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+              alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+              phase: 'TRIGGER',
+              triggerScore: hybridDecision.triggerScore,
+              triggerReason: 'BOT_INACTIVE',
+              lastCheckedAt: new Date(),
+              lastTriggeredAt: new Date(),
+              reason: 'Gatilho confirmado, mas Nexus esta desligado.',
+            });
           }
         } else {
           const updatedScore = Number(result.score100 ?? result.confidenceScore ?? entry.score100);
@@ -209,7 +275,13 @@ export class RadarService {
             score100: updatedScore,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             signal: normalizeRadarSignal(result.rawSignal || result.signal),
-            reason: result.aiResult?.reason || result.noTradeReason || entry.reason,
+            phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
+            triggerScore: hybridDecision.triggerScore,
+            triggerReason: hybridDecision.reason,
+            lastCheckedAt: new Date(),
+            reason: phase === TRIGGER_PHASE
+              ? hybridDecision.reason
+              : result.aiResult?.reason || result.noTradeReason || entry.reason,
           });
         }
       } catch (err) {
@@ -218,6 +290,11 @@ export class RadarService {
           stack: err.stack,
         });
       }
+    }
+    return { skipped: false, phase, monitored: activeRadar.length };
+    } finally {
+      isRadarScanning = false;
+      activeRadarPhase = null;
     }
   }
 

@@ -13,6 +13,30 @@ import { analysisCache } from '../utils/cache.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
 
+const normalizeAnalysisTimeframe = (value = '1h') => {
+  const tf = String(value || '1h').trim().toLowerCase();
+  const aliases = {
+    '5': '5m',
+    'm5': '5m',
+    '15': '15m',
+    'm15': '15m',
+    'h1': '1h',
+    'h4': '4h',
+    'd': '1d',
+    '1day': '1d',
+    'day': '1d',
+    'daily': '1d',
+    'diario': '1d',
+    'diário': '1d',
+    'multi-timeframe': 'multi',
+    'multitimeframe': 'multi',
+    'mtf': 'multi',
+  };
+  const normalized = aliases[tf] || tf;
+  const validTFs = ['5m', '15m', '1h', '4h', '1d', '1w', 'multi'];
+  return validTFs.includes(normalized) ? normalized : '1h';
+};
+
 export const getHealth = (req, res) => {
   sendSuccess(res, { status: "ok", uptime: process.uptime() });
 };
@@ -142,9 +166,8 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, `Ativo não encontrado.`, 404);
     }
 
-    const validTFs = ['15m', '1h', '4h', '1d', '1w', 'multi'];
-    const resolvedTF = validTFs.includes(timeframe) ? timeframe : '1h';
-    const engineTF = 'multi';
+    const resolvedTF = normalizeAnalysisTimeframe(timeframe);
+    const engineTF = resolvedTF;
 
     const cacheKey = `${finalSymbol}_${marketType}_${engineTF}_${resolvedTF}`;
     const cachedResult = analysisCache.get(cacheKey);
@@ -192,6 +215,7 @@ export const getAnalyze = async (req, res) => {
     try {
       const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, engineTF, {
         requestedTimeframe: resolvedTF,
+        manualSelectedTimeframe: resolvedTF,
         source: 'manual'
       });
       

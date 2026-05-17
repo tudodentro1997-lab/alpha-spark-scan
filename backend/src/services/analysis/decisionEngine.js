@@ -5,6 +5,8 @@
  * decisions. The goal is to avoid a single generic score deciding direction.
  */
 
+import { distanceToZonePct } from './zoneEngine.js';
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round = (value, digits = 1) => Number(Number(value || 0).toFixed(digits));
 
@@ -114,6 +116,21 @@ function addLocationScores(state, stages, klines, vwapAnalysis = null) {
 
   if (state.positionInDiscount) familyLong += 6;
   if (state.positionInPremium) familyShort += 6;
+
+  const zoneMap = stages?.zoneMap || null;
+  if (zoneMap && price > 0) {
+    const zoneBufferPct = Math.max(0.004, Math.min(0.018, ((atr || price * 0.01) * 0.75) / price));
+    const nearSupport = (zoneMap.supports || []).some(zone => (distanceToZonePct(price, zone) ?? Infinity) <= zoneBufferPct);
+    const nearResistance = (zoneMap.resistances || []).some(zone => (distanceToZonePct(price, zone) ?? Infinity) <= zoneBufferPct);
+    if (nearSupport) {
+      state.nearBullishOB = true;
+      familyLong += 7;
+    }
+    if (nearResistance) {
+      state.nearBearishOB = true;
+      familyShort += 7;
+    }
+  }
 
   const orderBlocks = stages?.stage3?.orderBlocks || [];
   const zoneBuffer = Math.max((atr || 0) * 0.75, price * 0.004);
@@ -301,6 +318,8 @@ export function buildDirectionalDecision({
       adx: stages?.adx?.value ?? stages?.adx?.adx ?? 0,
       nearBullishOB: state.nearBullishOB,
       nearBearishOB: state.nearBearishOB,
+      primarySupport: stages?.zoneMap?.primarySupport?.midpoint ?? null,
+      primaryResistance: stages?.zoneMap?.primaryResistance?.midpoint ?? null,
       positionInDiscount: state.positionInDiscount,
       positionInPremium: state.positionInPremium,
       nearestLongLiquidityPct: nearestDistancePct(stages?.stage2?.internal?.highs, klines?.at?.(-1)?.close, p => p > klines?.at?.(-1)?.close),

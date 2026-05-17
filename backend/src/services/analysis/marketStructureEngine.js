@@ -320,21 +320,34 @@ export function analyzeMarketStructure(klines, timeframe = '1h', options = {}) {
     protectedHigh = lastHighSwing?.price ?? protectedHigh;
     events.push(swingBias === 'bullish' ? 'BEARISH_REVERSAL_BREAK' : 'BEARISH_BOS_CONTINUATION');
   } else if (rangeState.isRange && !bullishBreak && !bearishBreak && !bullishProtectedBreak && !bearishProtectedBreak) {
-    // 🚀 UPGRADE SMC: Persistência de Tendência (Trend Memory)
-    // Impede que pullbacks saudáveis sejam lidos cegamente como "ranging", matando o trade prematuramente.
-    if (trend === 'bullish' && (protectedLow === null || currentPrice > protectedLow + breakBuffer)) {
-      phase = 'pullback';
-      regime = 'trend';
-      events.push('BULLISH_CONSOLIDATION_PULLBACK');
-    } else if (trend === 'bearish' && (protectedHigh === null || currentPrice < protectedHigh - breakBuffer)) {
-      phase = 'pullback';
-      regime = 'trend';
-      events.push('BEARISH_CONSOLIDATION_PULLBACK');
-    } else {
+    const rangeOverride =
+      rangeState.confidence >= 5 ||
+      (rangeState.confidence >= 4 && rangeState.middleZone && rangeState.compressed && rangeState.enoughAlternation) ||
+      (rangeState.directionalProgress < 0.28 && rangeState.enoughAlternation);
+    if (rangeOverride) {
       trend = 'ranging';
       phase = 'range';
       regime = 'range';
+      protectedLow = null;
+      protectedHigh = null;
       events.push('RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE');
+    } else {
+      // 🚀 UPGRADE SMC: Persistência de Tendência (Trend Memory)
+      // Impede que pullbacks saudáveis sejam lidos cegamente como "ranging", matando o trade prematuramente.
+      if (trend === 'bullish' && (protectedLow === null || currentPrice > protectedLow + breakBuffer)) {
+        phase = 'pullback';
+        regime = 'trend';
+        events.push('BULLISH_CONSOLIDATION_PULLBACK');
+      } else if (trend === 'bearish' && (protectedHigh === null || currentPrice < protectedHigh - breakBuffer)) {
+        phase = 'pullback';
+        regime = 'trend';
+        events.push('BEARISH_CONSOLIDATION_PULLBACK');
+      } else {
+        trend = 'ranging';
+        phase = 'range';
+        regime = 'range';
+        events.push('RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE');
+      }
     }
   } else if (!hasDisplacement && (currentPrice > (lastHighSwing?.price || Infinity) || currentPrice < (lastLowSwing?.price || 0))) {
     // Se passou do nível mas não teve deslocamento de corpo, é Liquidity Sweep (Fakeout) e mantemos a estrutura intacta

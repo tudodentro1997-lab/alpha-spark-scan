@@ -69,57 +69,83 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
 
   if (isMobile) {
     return (
-      <div className="w-full h-full bg-[#0B0F14] flex flex-col overflow-hidden relative">
-        {/* Mobile Header - Critical Info */}
-        <header className="p-4 border-b border-white/5 flex items-center justify-between bg-[#0B0F14]/80 backdrop-blur-xl">
-          <div className="flex items-center gap-3">
-            <button onClick={onBack} className="p-2 -ml-2 text-white/40 hover:text-white transition-colors">
-              <ChevronDown size={20} className="rotate-90" />
-            </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-black text-white">{asset.symbol}</h2>
-                <button 
-                  onClick={() => setIsQuickTrade(!isQuickTrade)}
-                  className={cn(
-                    "text-[8px] font-black px-1.5 py-0.5 rounded-full border transition-all",
-                    isQuickTrade ? "bg-primary text-black border-primary" : "text-white/20 border-white/10"
-                  )}
-                >
-                  {t('quick_trade')}
-                </button>
+      <div className="w-full h-full bg-[#05060f] flex flex-col overflow-hidden relative">
+        {/* Ambient backdrop */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-32 -left-24 w-72 h-72 bg-[#4F46E5]/20 rounded-full blur-[100px]" />
+          <div className="absolute -top-24 -right-24 w-72 h-72 bg-[#00D1FF]/15 rounded-full blur-[100px]" />
+          <div
+            className="absolute inset-0 opacity-[0.05]"
+            style={{
+              backgroundImage:
+                "linear-gradient(rgba(79,70,229,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(79,70,229,0.5) 1px, transparent 1px)",
+              backgroundSize: "32px 32px",
+              maskImage: "radial-gradient(ellipse at top, black 30%, transparent 75%)",
+            }}
+          />
+        </div>
+
+        {/* Futuristic Header */}
+        <header className="relative z-10 px-4 pt-4 pb-3 border-b border-[#4F46E5]/15 bg-gradient-to-b from-[#0a0a1a]/95 to-[#05060f]/70 backdrop-blur-xl">
+          <div className="absolute bottom-0 left-4 right-4 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                onClick={onBack}
+                className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.03] border border-white/10 text-white/60 hover:text-white hover:border-[#00D1FF]/40 hover:bg-[#4F46E5]/10 transition-all"
+                aria-label="Voltar"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-black text-white tracking-wide truncate">{asset.symbol}</h2>
+                  <button
+                    onClick={() => setIsQuickTrade(!isQuickTrade)}
+                    className={cn(
+                      "text-[8px] font-black px-1.5 py-0.5 rounded-md border tracking-widest uppercase transition-all",
+                      isQuickTrade
+                        ? "bg-[#00D1FF] text-[#05060f] border-[#00D1FF] shadow-[0_0_10px_rgba(0,209,255,0.5)]"
+                        : "text-[#9CA3D4] border-white/10 hover:border-[#4F46E5]/50"
+                    )}
+                  >
+                    {t('quick_trade')}
+                  </button>
+                </div>
+                <p className="text-[10px] font-mono text-[#9CA3D4]/70 leading-none mt-1 tracking-wider uppercase truncate">{asset.name}</p>
               </div>
-              <p className="text-[10px] font-bold text-white/40 leading-none">{asset.name}</p>
             </div>
-          </div>
-          <div className="text-right">
-            <p className="text-sm font-black number-mono text-white leading-none">{formatCurrency(asset.price)}</p>
-            <p className={cn("text-[10px] font-bold number-mono", (asset.change24h || 0) >= 0 ? "text-success" : "text-destructive")}>
-              {(asset.change24h || 0) >= 0 ? "+" : ""}{(asset.change24h || 0).toFixed(2)}%
-            </p>
+            <div className="text-right pl-2">
+              <p className="text-base font-black number-mono text-white leading-none tabular-nums">{formatCurrency(asset.price)}</p>
+              <p className={cn(
+                "text-[10px] font-bold number-mono tabular-nums mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border",
+                (asset.change24h || 0) >= 0
+                  ? "text-[#00FF9C] border-[#00FF9C]/30 bg-[#00FF9C]/10"
+                  : "text-destructive border-destructive/30 bg-destructive/10"
+              )}>
+                {(asset.change24h || 0) >= 0 ? "▲" : "▼"} {(asset.change24h || 0).toFixed(2)}%
+              </p>
+            </div>
           </div>
         </header>
 
-        {/* Above the Fold: Signal & Score */}
-        <div className="px-4 py-2 flex items-center justify-between border-b border-white/5 bg-secondary/10">
-            <div className="flex items-center gap-2">
-              <SignalBadge signal={asset.signal} size="sm" />
-              <div className="w-1 h-1 rounded-full bg-white/10" />
-              <div className="flex items-center gap-1">
-                <Zap size={12} className="text-primary" />
-                <span className="text-[11px] font-black uppercase text-white">{t('confidence')}: {asset.confidenceScore || 0}%</span>
-              </div>
-              {asset.sessionInfo && (
-                <>
-                  <div className="w-1 h-1 rounded-full bg-white/10" />
-                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-primary/10 border border-primary/20">
-                    <span className="text-[9px]">{asset.sessionInfo.emoji}</span>
-                    <span className="text-[9px] font-black text-white/80 uppercase">{asset.sessionInfo.name}</span>
-                  </div>
-                </>
-              )}
+        {/* HUD strip */}
+        <div className="relative z-10 px-4 py-2.5 flex items-center justify-between gap-2 border-b border-white/5 bg-[#0a0a1a]/40 backdrop-blur-md">
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+            <SignalBadge signal={asset.signal} size="sm" />
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-gradient-to-br from-[#4F46E5]/15 to-[#00D1FF]/5 border border-[#4F46E5]/30 shadow-[0_0_12px_rgba(79,70,229,0.15)]">
+              <Zap size={11} className="text-[#00D1FF]" />
+              <span className="text-[10px] font-black tabular-nums text-white tracking-wider">{asset.confidenceScore || 0}%</span>
+              <span className="text-[8px] font-mono text-[#9CA3D4] uppercase tracking-widest">conf</span>
             </div>
-           <RiskIndicator level={asset.riskLevel} />
+            {asset.sessionInfo && (
+              <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-white/[0.03] border border-white/10">
+                <span className="text-[10px]">{asset.sessionInfo.emoji}</span>
+                <span className="text-[9px] font-black text-white/70 uppercase tracking-wider">{asset.sessionInfo.name}</span>
+              </div>
+            )}
+          </div>
+          <RiskIndicator level={asset.riskLevel} />
         </div>
 
         {/* Central Graphic Element - Focused in Quick Trade */}
@@ -190,8 +216,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           </div>
         ) : (
           /* Scrollable Modular Cards (Bottom Sheet Style) */
-          <div className="h-[55%] bg-[#0B0F14] border-t border-white/10 rounded-t-[32px] shadow-[0_-20px_40px_rgba(0,0,0,0.6)] z-10 overflow-hidden flex flex-col shrink-0">
-            <div className="w-12 h-1 bg-white/10 rounded-full mx-auto my-3 shrink-0" />
+          <div className="relative h-[55%] bg-gradient-to-b from-[#0a0a1a] to-[#05060f] border-t border-[#4F46E5]/25 rounded-t-[32px] shadow-[0_-20px_60px_rgba(79,70,229,0.15)] z-10 overflow-hidden flex flex-col shrink-0">
+            <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
+            <div className="w-12 h-1 bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] rounded-full mx-auto my-3 shrink-0 shadow-[0_0_8px_rgba(0,209,255,0.6)]" />
             
             <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">
               {asset.cockpit ? (

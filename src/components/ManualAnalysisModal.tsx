@@ -149,8 +149,8 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
           O motor Nexus está realizando uma varredura institucional no ativo.
         </DialogDescription>
 
-        {/* Outer holographic frame */}
-        <div className="relative rounded-2xl p-[1px] bg-[conic-gradient(from_0deg,#4F46E5,#00D1FF,#4F46E5,#7C3AED,#4F46E5)] animate-[spin_8s_linear_infinite]">
+        {/* Outer holographic frame (static gradient border) */}
+        <div className="relative rounded-2xl p-[1px] bg-gradient-to-br from-[#4F46E5]/60 via-[#00D1FF]/40 to-[#7C3AED]/60 shadow-[0_0_40px_rgba(79,70,229,0.25)]">
           <div className="relative rounded-2xl bg-[#05060f]/95 backdrop-blur-xl overflow-hidden">
 
             {/* Ambient background */}

@@ -539,6 +539,235 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     uncappedScore: Math.max(0, Math.min(10, score))
   };
 }
+
+function clampScore(value, min = 0, max = 100) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return min;
+  return Math.max(min, Math.min(max, n));
+}
+
+function getCandleTime(candle) {
+  return candle?.time ?? candle?.openTime ?? candle?.timestamp ?? null;
+}
+
+function pctDistanceFromPrice(price, target) {
+  const p = Number(price);
+  const t = Number(target);
+  if (!Number.isFinite(p) || p <= 0 || !Number.isFinite(t)) return null;
+  return Math.abs(p - t) / p;
+}
+
+function distanceToZoneBoundsPct(price, zone) {
+  if (!zone || !Number.isFinite(Number(price)) || Number(price) <= 0) return null;
+  const top = Number(zone.top);
+  const bottom = Number(zone.bottom);
+  if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
+  const high = Math.max(top, bottom);
+  const low = Math.min(top, bottom);
+  if (price >= low && price <= high) return 0;
+  return Math.min(Math.abs(price - low), Math.abs(price - high)) / price;
+}
+
+function getNearestDirectionalZoneDistance(zones = [], signal, price, selector) {
+  const relevant = (zones || []).filter(selector);
+  if (!relevant.length) return null;
+  const distances = relevant
+    .map(zone => {
+      if (Number.isFinite(Number(zone.midpoint))) return pctDistanceFromPrice(price, zone.midpoint);
+      return distanceToZoneBoundsPct(price, zone);
+    })
+    .filter(value => Number.isFinite(value));
+  return distances.length ? Math.min(...distances) : null;
+}
+
+function getLatestFavorableSweepAge(klines = [], sweeps = [], signal) {
+  const favorableType = signal === 'LONG' ? 'BULLISH_SWEEP' : signal === 'SHORT' ? 'BEARISH_SWEEP' : null;
+  if (!favorableType || !Array.isArray(sweeps) || !sweeps.length) return null;
+  const favorable = sweeps.filter(sweep => sweep.type === favorableType);
+  if (!favorable.length) return null;
+  const latest = favorable[favorable.length - 1];
+  const sweepTime = latest.time ?? latest.openTime ?? latest.timestamp ?? null;
+  if (!sweepTime) return null;
+  const idx = klines.findIndex(candle => getCandleTime(candle) === sweepTime);
+  return idx >= 0 ? Math.max(0, klines.length - 1 - idx) : null;
+}
+
+function getLastSwingAge(klines = [], structure = {}) {
+  const combined = structure?.swings?.combined || [];
+  if (!combined.length) return null;
+  const lastSwing = combined[combined.length - 1];
+  return Number.isFinite(Number(lastSwing.index))
+    ? Math.max(0, klines.length - 1 - Number(lastSwing.index))
+    : null;
+}
+
+export function assessExecutionQuality({
+  signal,
+  klines = [],
+  stages = {},
+  currentPrice = 0,
+  entryZone = null,
+  riskRewardRatio = 0,
+  stopLoss = 0,
+  tpSource = null,
+  hasStructuralTP1 = false,
+  qualifiedMathematicalTP = false,
+  executionWarnings = []
+} = {}) {
+  if (signal !== 'LONG' && signal !== 'SHORT') {
+    return {
+      timingScore: 0,
+      riskRewardScore: 0,
+      label: 'no_trade',
+      warnings: [],
+      metrics: {}
+    };
+  }
+
+  const stage1 = stages?.stage1 || {};
+  const stage3 = stages?.stage3 || {};
+  const stage2 = stages?.stage2 || {};
+  const adx = Number(stages?.adx?.value ?? stages?.adx?.adx ?? 0);
+  const trend4h = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || null;
+  const warnings = [];
+  const reasons = [];
+
+  const entryZoneDistancePct = entryZone ? (distanceToZonePct(currentPrice, entryZone) ?? null) : null;
+  const obDistancePct = getNearestDirectionalZoneDistance(
+    stage3.orderBlocks,
+    signal,
+    currentPrice,
+    zone => signal === 'LONG' ? zone.type === 'bullish' : zone.type === 'bearish'
+  );
+  const fvgDistancePct = getNearestDirectionalZoneDistance(
+    stage3.fairValueGaps,
+    signal,
+    currentPrice,
+    zone => signal === 'LONG' ? zone.type === 'bullish' : zone.type === 'bearish'
+  );
+  const sweepAge = getLatestFavorableSweepAge(klines, stage2.sweeps, signal);
+  const swingAge = getLastSwingAge(klines, stage1);
+  const recent = klines.slice(-20);
+  const avgRange = recent.length
+    ? recent.reduce((sum, candle) => sum + Math.max((candle.high || 0) - (candle.low || 0), 0), 0) / recent.length
+    : 0;
+  const last = klines[klines.length - 1] || {};
+  const lastRange = Math.max((last.high || 0) - (last.low || 0), 0);
+  const expansionRatio = avgRange > 0 ? lastRange / avgRange : 0;
+  const closePosition = lastRange > 0 ? (currentPrice - last.low) / lastRange : 0.5;
+  const chaseCandle =
+    expansionRatio >= 1.8 &&
+    ((signal === 'LONG' && closePosition >= 0.78) || (signal === 'SHORT' && closePosition <= 0.22)) &&
+    (stage1.bos || adx >= 25);
+  const htfAligned = trend4h === stage1.trend;
+  const htfOpposed = trend4h && trend4h !== 'ranging' && trend4h !== stage1.trend;
+
+  let timingScore = 70;
+  if (entryZoneDistancePct !== null) {
+    if (entryZoneDistancePct <= 0.004) {
+      timingScore += 12;
+      reasons.push('near_entry_zone');
+    } else if (entryZoneDistancePct <= 0.015) {
+      timingScore += 5;
+      reasons.push('acceptable_entry_zone_distance');
+    } else if (entryZoneDistancePct <= 0.03) {
+      timingScore -= 15;
+      warnings.push('ENTRY_TIMING_EXTENDED_FROM_ZONE');
+    } else {
+      timingScore -= 35;
+      warnings.push('ENTRY_TIMING_LATE_FROM_ZONE');
+    }
+  } else if (obDistancePct === null && fvgDistancePct === null) {
+    timingScore -= 8;
+    warnings.push('NO_OPERATIONAL_ZONE_FOR_TIMING');
+  }
+
+  if (obDistancePct !== null) {
+    if (obDistancePct <= 0.008) timingScore += 8;
+    else if (obDistancePct > 0.03) {
+      timingScore -= 20;
+      warnings.push('ENTRY_FAR_FROM_ORDER_BLOCK');
+    }
+  }
+
+  if (fvgDistancePct !== null && fvgDistancePct <= 0.006) {
+    timingScore += 5;
+  }
+
+  if (stage1.phase === 'pullback') timingScore += 8;
+  if (stage1.choch) timingScore += 4;
+  if (stage1.bos && expansionRatio > 1.8) {
+    timingScore -= 12;
+    warnings.push('BOS_AFTER_LARGE_EXPANSION');
+  }
+  if (chaseCandle) {
+    timingScore -= 18;
+    warnings.push('CHASE_CANDLE_RISK');
+  }
+  if (sweepAge !== null) {
+    if (sweepAge <= 3) timingScore += 8;
+    else if (sweepAge <= 6) timingScore += 2;
+    else {
+      timingScore -= 12;
+      warnings.push('LIQUIDITY_SWEEP_STALE');
+    }
+  }
+  if (htfAligned) timingScore += 5;
+  if (htfOpposed) timingScore -= 10;
+  if ((executionWarnings || []).some(w => /LATE|EXTENDED|AWAY/.test(String(w)))) timingScore -= 10;
+
+  const rr = Number(riskRewardRatio || 0);
+  let riskRewardScore = rr >= 4 ? 100
+    : rr >= 3 ? 90
+      : rr >= 2.5 ? 78
+        : rr >= 2 ? 66
+          : rr >= 1.5 ? 50
+            : rr >= 1 ? 35
+              : 15;
+
+  const stopDistancePct = pctDistanceFromPrice(currentPrice, stopLoss);
+  if (hasStructuralTP1) riskRewardScore += 10;
+  if (tpSource === 'Mathematical RR 3:1') riskRewardScore += qualifiedMathematicalTP ? 2 : -12;
+  if (stopDistancePct !== null && stopDistancePct > 0.05) riskRewardScore -= 30;
+  else if (stopDistancePct !== null && stopDistancePct > 0.035) riskRewardScore -= 12;
+  else if (stopDistancePct !== null && stopDistancePct < 0.004) {
+    riskRewardScore -= 10;
+    warnings.push('STOP_TOO_TIGHT_FOR_FUTURES_NOISE');
+  }
+  if ((executionWarnings || []).includes('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT')) riskRewardScore -= 5;
+
+  timingScore = Math.round(clampScore(timingScore));
+  riskRewardScore = Math.round(clampScore(riskRewardScore));
+  const label = timingScore >= 80 && riskRewardScore >= 75
+    ? 'institutional_timing'
+    : timingScore >= 65 && riskRewardScore >= 60
+      ? 'acceptable'
+      : timingScore >= 45
+        ? 'late_or_fragile'
+        : 'poor_timing';
+
+  return {
+    timingScore,
+    riskRewardScore,
+    label,
+    warnings: [...new Set(warnings)],
+    reasons,
+    metrics: {
+      entryZoneDistancePct,
+      orderBlockDistancePct: obDistancePct,
+      fvgDistancePct,
+      candlesSinceFavorableSweep: sweepAge,
+      candlesSinceLastConfirmedSwing: swingAge,
+      expansionRatio: Number(expansionRatio.toFixed(2)),
+      closePositionInCandle: Number(closePosition.toFixed(2)),
+      htfAligned,
+      htfOpposed,
+      rr,
+      stopDistancePct
+    }
+  };
+}
+
 export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timeframe, macd, options = {}) {
   if (!klines || klines.length === 0) {
     return { signal: 'NO_TRADE', entry: 0, stopLoss: 0, confidenceScore: 0, reason: 'Dados ausentes' };
@@ -561,6 +790,13 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const executionWarnings = [];
 
   const backtestMode = options.backtestMode || false;
+  const noTradeQuality = (label = 'no_trade') => ({
+    timingScore: 0,
+    riskRewardScore: 0,
+    label,
+    warnings: [],
+    metrics: {}
+  });
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) {
     return {
@@ -576,7 +812,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       tpSource: null,
       hasStructuralTP: false,
       executionBlocked: true,
-      executionBlocker: 'HARD_CHOP_REGIME'
+      executionBlocker: 'HARD_CHOP_REGIME',
+      executionQuality: noTradeQuality('hard_chop')
     };
   }
 
@@ -600,14 +837,30 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // --- 🛡️ HTF TREND GUARD (ABSOLUTE FILTER) ---
   const htfTrend = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || 'neutral';
-  if (signal === 'SHORT' && htfTrend === 'bullish') {
+  const directionalFlowEarly = signal === 'LONG'
+    ? Number(safeStages?.institutionalFlow?.score || 0)
+    : signal === 'SHORT'
+      ? Number(safeStages?.institutionalFlowShort?.score || 0)
+      : 0;
+  const favorableSweepType = signal === 'LONG' ? 'BULLISH_SWEEP' : signal === 'SHORT' ? 'BEARISH_SWEEP' : null;
+  const hasFreshDirectionalSweep = favorableSweepType
+    ? (safeStages?.stage2?.sweeps || []).some(sweep => sweep.type === favorableSweepType)
+    : false;
+  const reversalAgainstHtfAllowed =
+    directionalDecision?.setupType === 'REVERSAL' &&
+    (stage1.choch || stage1.isReversalWarning) &&
+    directionalFlowEarly >= 4 &&
+    hasFreshDirectionalSweep;
+  if (signal === 'SHORT' && htfTrend === 'bullish' && !reversalAgainstHtfAllowed) {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
-  } else if (signal === 'LONG' && htfTrend === 'bearish') {
+  } else if (signal === 'LONG' && htfTrend === 'bearish' && !reversalAgainstHtfAllowed) {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
+  } else if (reversalAgainstHtfAllowed) {
+    executionWarnings.push('HTF_REVERSAL_EXCEPTION_REQUIRES_FAST_CONFIRMATION');
   }
 
   // --- 🛡️ SLIPPAGE GUARD (LATE ENTRY PREVENTION) ---
@@ -676,7 +929,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       hasStructuralTP: false,
       executionBlocked: true,
       executionBlocker: reason,
-      executionWarnings
+      executionWarnings,
+      executionQuality: noTradeQuality(reason)
     };
   }
 
@@ -899,6 +1153,21 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     reason = 'QUALIFIED_MATHEMATICAL_TP1_STRONG_FLOW';
   }
 
+  const riskRewardRatio = Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss);
+  const executionQuality = assessExecutionQuality({
+    signal,
+    klines,
+    stages: safeStages,
+    currentPrice,
+    entryZone,
+    riskRewardRatio,
+    stopLoss,
+    tpSource,
+    hasStructuralTP1,
+    qualifiedMathematicalTP,
+    executionWarnings
+  });
+
   return {
     signal,
     entry: currentPrice,
@@ -907,7 +1176,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     takeProfit2: tp2,
     takeProfit3: tp3,
     confidenceScore: scoreObj.rawScore * 10,
-    riskRewardRatio: Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss),
+    riskRewardRatio,
     reason: reason,
     tpSource,
     tpReason: tpSource === 'Operational Zone'
@@ -938,7 +1207,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     },
     executionBlocked,
     executionBlocker,
-    executionWarnings
+    executionWarnings,
+    executionQuality
   };
 }
 

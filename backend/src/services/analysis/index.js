@@ -73,6 +73,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
     const isMulti = targetTimeframe === 'multi';
+    const backtestMode = options.backtestMode || false;
     const tickerPrice = Number(ticker.lastPrice || ticker.last || 0);
     const baseSymbol = (symbol || '').includes('/') ? symbol.split('/')[0] : (symbol || '').replace('USDT', '');
 
@@ -84,8 +85,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const closed1d = safeSlice(klines1d);
     const closed1w = safeSlice(klines1w?.length ? klines1w : klines1d);
 
-    // Inscreve a moeda no motor de CVD via WebSocket
-    cvdStreamService.subscribe(symbol);
+    // CVD live nunca deve contaminar replay historico/backtest.
+    if (!backtestMode) {
+      cvdStreamService.subscribe(symbol);
+    }
 
     // ── Execution TF (SL + entry): always 1h for multi ───────
     let execTF, execKlines;
@@ -104,6 +107,31 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const closedExecutionPrice = execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0;
     const currentPrice = closedExecutionPrice;
     const displayPrice = tickerPrice || closedExecutionPrice;
+    const asOfTime = execKlines?.[execKlines.length - 1]?.time
+      ?? execKlines?.[execKlines.length - 1]?.openTime
+      ?? execKlines?.[execKlines.length - 1]?.timestamp
+      ?? null;
+    const marketSnapshot = {
+      version: 'market-snapshot-v1',
+      backtestMode,
+      asOfTime,
+      executionTF: execTF,
+      analysisPrice: currentPrice,
+      displayPrice,
+      closedCandles: {
+        '5m': closed5m.length,
+        '15m': closed15m.length,
+        '1h': closed1h.length,
+        '4h': closed4h.length,
+        '1d': closed1d.length,
+        '1w': closed1w.length
+      },
+      dataPolicy: {
+        usesClosedCandles: true,
+        liveCvdAllowed: !backtestMode,
+        adrUsesClosedDailyCandles: true
+      }
+    };
 
     // ── Classic Indicators (execution TF) ────────────────────
     const closesExec = execKlines.map(k => k.close);
@@ -198,8 +226,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       fundingRate: derivatives?.fundingRate || 0
     });
 
-    // Busca o dado ao vivo do CVD WebSocket
-    const realCvd = cvdStreamService.getCvdData(symbol);
+    // Busca o dado ao vivo do CVD WebSocket somente em producao/live.
+    const realCvd = backtestMode ? null : cvdStreamService.getCvdData(symbol);
     if (realCvd && derivatives) {
       derivatives.orderFlow = { ...derivatives.orderFlow, realCvd };
     }
@@ -215,7 +243,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       htfBias: { trend4h: stage1_4h.trend, trend1d: stage1_1d.trend },
       adx: adxData,
       atr: atrArray?.[atrArray.length - 1] || 0,
-      klines1d: data.klines1d
+      klines1d: closed1d
     };
 
     const smcScoreObj = smartMoney.calculateFinalScore(
@@ -250,8 +278,6 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // ── ORDER BOOK (PASSIVE LIQUIDITY) ──────────────────────
     let obAnalysis = null;
     let obScoreBonus = 0;
-
-    const backtestMode = options.backtestMode || false;
 
     if (!backtestMode) {
       try {
@@ -306,6 +332,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Bônus institucionais agora empurram a nota suavemente para o limite
     const totalBonus = (sessionAdj + vwapBonus + cvdBonus) * 0.4;
     const adjustedScore = Math.max(0, Math.min(10, rawScore + totalBonus));
+    const executionQuality = aiResult.executionQuality || {
+      timingScore: 0,
+      riskRewardScore: 0,
+      label: aiResult.signal === 'NO_TRADE' ? 'no_trade' : 'unknown',
+      warnings: []
+    };
+    const scoreComponents = {
+      technicalConfluence: Number((adjustedScore * 10).toFixed(1)),
+      directionalEdge: Number(directionalDecision.selectedScore || 0),
+      directionalEdgeDelta: Number(directionalDecision.edgeDelta || 0),
+      executionTiming: Number(executionQuality.timingScore || 0),
+      riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
+      finalConfidence: null
+    };
 
     if (totalBonus !== 0) {
       logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | CVD_Abs(${cvdBonus}) | Final: ${adjustedScore.toFixed(2)}`);
@@ -395,6 +435,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const score100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
       ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
       : Math.max(0, Math.min(100, baseScore100));
+    scoreComponents.finalConfidence = score100;
     const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
     const executionBlockers = [
       ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
@@ -443,8 +484,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // Volume Momentum proxy. CVD real exige trades/aggressor side.
     let volumeMomentum = 0;
-    if (data.klines5m && data.klines5m.length > 0) {
-      volumeMomentum = indicators.calcVolumeMomentum(data.klines5m);
+    if (closed5m && closed5m.length > 0) {
+      volumeMomentum = indicators.calcVolumeMomentum(closed5m);
     }
 
     const result = {
@@ -461,7 +502,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         short: stageInstShort,
         adx: adxData,
         cvd: realCvd ? realCvd.delta : null,
-        cvdStatus: realCvd ? 'live_aggtrades_connected' : 'unavailable_without_aggtrades',
+        cvdStatus: backtestMode ? 'disabled_in_backtest' : realCvd ? 'live_aggtrades_connected' : 'unavailable_without_aggtrades',
         realCvd: realCvd,
         flowLabel: 'Volume Momentum Proxy',
         volumeMomentum,
@@ -473,12 +514,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       analysisMode: isMulti ? 'multi' : execTF,
       requestedTimeframe: options.requestedTimeframe || targetTimeframe,
       executionTF: execTF,
+      marketSnapshot,
       signalStage,
       setupQuality,
       scoreBucket: getScoreBucket(score100),
       isExecutable,
       executionBlockers,
-      executionWarnings: aiResult.executionWarnings || [],
+      executionWarnings: [
+        ...(aiResult.executionWarnings || []),
+        ...((executionQuality.warnings || []).filter(Boolean))
+      ],
       unifiedAnalysisVersion: 'alpha-unified-v4',
       decisionEngineVersion: directionalDecision.version,
       setupType: directionalDecision.setupType,
@@ -492,6 +537,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       noTradeReason,
       scoreBreakdown: smcScoreObj?.breakdown || [],
       scoreFamilies: smcScoreObj?.familyScores || {},
+      scoreComponents,
+      executionQuality,
 
       // Core Signals
       signal: finalSignal,

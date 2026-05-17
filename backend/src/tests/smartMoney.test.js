@@ -5,7 +5,8 @@ import {
   detectStructure,
   detectLiquidity,
   detectDerivativesAndVolume,
-  getAiSignal
+  getAiSignal,
+  assessExecutionQuality
 } from '../services/analysis/smartMoney.js';
 import { buildDirectionalDecision } from '../services/analysis/decisionEngine.js';
 import { buildZoneMap } from '../services/analysis/zoneEngine.js';
@@ -474,4 +475,46 @@ test('detectLiquidity exposes sweep metadata for trap display', () => {
 
   assert.strictEqual(result.stopHuntDetected, true);
   assert.ok(result.sweeps.some(s => s.type === 'BEARISH_SWEEP'));
+});
+
+test('assessExecutionQuality separates late timing from risk reward quality', () => {
+  const klines = makeKlines(60, 100, 0.05);
+  const currentPrice = klines[klines.length - 1].close;
+  const stages = {
+    stage1: {
+      trend: 'bullish',
+      phase: 'impulse',
+      bos: true,
+      swings: { combined: [{ index: 20 }, { index: 40 }] }
+    },
+    stage1_4h: { trend: 'bullish' },
+    stage2: { sweeps: [] },
+    stage3: {
+      orderBlocks: [{ type: 'bullish', bottom: currentPrice * 0.94, top: currentPrice * 0.95, midpoint: currentPrice * 0.945 }],
+      fairValueGaps: []
+    },
+    adx: { value: 28 }
+  };
+  klines[klines.length - 1] = {
+    ...klines[klines.length - 1],
+    open: currentPrice * 0.97,
+    high: currentPrice * 1.01,
+    low: currentPrice * 0.965,
+    close: currentPrice,
+  };
+
+  const quality = assessExecutionQuality({
+    signal: 'LONG',
+    klines,
+    stages,
+    currentPrice,
+    riskRewardRatio: 3,
+    stopLoss: currentPrice * 0.98,
+    tpSource: 'Mathematical RR 3:1',
+    hasStructuralTP1: false
+  });
+
+  assert.ok(quality.timingScore < 65);
+  assert.ok(quality.riskRewardScore >= 70);
+  assert.ok(quality.warnings.includes('ENTRY_FAR_FROM_ORDER_BLOCK'));
 });

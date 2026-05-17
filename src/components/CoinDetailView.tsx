@@ -216,8 +216,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           </div>
         ) : (
           /* Scrollable Modular Cards (Bottom Sheet Style) */
-          <div className="h-[55%] bg-[#0B0F14] border-t border-white/10 rounded-t-[32px] shadow-[0_-20px_40px_rgba(0,0,0,0.6)] z-10 overflow-hidden flex flex-col shrink-0">
-            <div className="w-12 h-1 bg-white/10 rounded-full mx-auto my-3 shrink-0" />
+          <div className="relative h-[55%] bg-gradient-to-b from-[#0a0a1a] to-[#05060f] border-t border-[#4F46E5]/25 rounded-t-[32px] shadow-[0_-20px_60px_rgba(79,70,229,0.15)] z-10 overflow-hidden flex flex-col shrink-0">
+            <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
+            <div className="w-12 h-1 bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] rounded-full mx-auto my-3 shrink-0 shadow-[0_0_8px_rgba(0,209,255,0.6)]" />
             
             <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">
               {asset.cockpit ? (

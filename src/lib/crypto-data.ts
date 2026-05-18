@@ -237,10 +237,13 @@ export interface MarketRegimeModule {
   direction: "LONG" | "SHORT" | "NEUTRAL";
   action: string;
   status: "VALID" | "WATCH" | "INVALID";
+  rawScore?: number;
   score: number;
+  regimeScore?: number;
   score100: number;
   reasons: string[];
   invalidations?: string[];
+  appliedInvalidations?: Array<{ reason: string; cap?: number; status?: string; hard?: boolean }>;
   metadata?: Record<string, any>;
 }
 
@@ -252,6 +255,8 @@ export interface MarketRegimeAnalysis {
   dominantModule?: string;
   action: string;
   confidence: number;
+  regimeScore?: number;
+  executionScore?: number;
   direction: "LONG" | "SHORT" | "NEUTRAL";
   nextTrigger?: string;
   conflicts?: Array<{ type: string; severity: string; message: string }>;
@@ -264,9 +269,14 @@ export interface MarketRegimeAnalysis {
     rangeScore: number;
   };
   executionPolicy?: {
+    version?: string;
     mode: "shadow";
     allowsAutoExecution: boolean;
     reason: string;
+    regimeAllowsExecution?: boolean;
+    executionScore?: number;
+    requiredTrigger?: string;
+    blockers?: string[];
     suggestedRouter: string;
   };
   dataPolicy?: {

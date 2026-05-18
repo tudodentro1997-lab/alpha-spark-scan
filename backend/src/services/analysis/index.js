@@ -770,6 +770,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       stage4,
       stage5,
       stage6,
+      rsi: rsiMain,
       adxData,
       macdData,
       derivatives,

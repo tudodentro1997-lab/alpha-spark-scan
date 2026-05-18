@@ -132,6 +132,14 @@ export class BacktestEngineReal {
               score: analysis.confidenceScore,
               signal: signal,
               stage: analysis.signalStage,
+              setupType: analysis.setupType || null,
+              directionalScores: analysis.directionalScores || null,
+              regime: analysis.marketRegime?.dominantRegime || null,
+              regimeAction: analysis.marketRegime?.action || null,
+              regimeScore: analysis.marketRegime?.regimeScore ?? null,
+              regimeExecutionScore: analysis.marketRegime?.executionScore ?? null,
+              regimeScores: analysis.marketRegime?.scoreVector || null,
+              regimeConflicts: (analysis.marketRegime?.conflicts || []).map(conflict => conflict.type || conflict),
               accepted: executionGate.allowed,
               rejectReason: executionGate.reason,
               blockers: analysis.executionBlockers || []
@@ -371,6 +379,22 @@ export class BacktestEngineReal {
       initialStop: stopLoss,
       entryTime: execution.time ?? candle.time,
       score: analysis.confidenceScore,
+      setupType: analysis.setupType || null,
+      directionalScores: analysis.directionalScores || null,
+      marketRegime: analysis.marketRegime ? {
+        dominantRegime: analysis.marketRegime.dominantRegime,
+        action: analysis.marketRegime.action,
+        confidence: analysis.marketRegime.confidence,
+        regimeScore: analysis.marketRegime.regimeScore,
+        executionScore: analysis.marketRegime.executionScore,
+        scoreVector: analysis.marketRegime.scoreVector || {},
+        conflicts: (analysis.marketRegime.conflicts || []).map(conflict => conflict.type || conflict),
+        policy: analysis.marketRegime.executionPolicy ? {
+          suggestedRouter: analysis.marketRegime.executionPolicy.suggestedRouter,
+          regimeAllowsExecution: analysis.marketRegime.executionPolicy.regimeAllowsExecution,
+          blockers: analysis.marketRegime.executionPolicy.blockers || []
+        } : null
+      } : null,
       management,
       tp1Hit: false,
       tp2Hit: false,
@@ -590,6 +614,33 @@ export class BacktestEngineReal {
 
     const totalTrades = this.history.length || 1;
     const avgRR = wins.length > 0 ? (grossProfit / wins.length) / (grossLoss / (losses.length || 1)) : 0;
+    const regimeBuckets = this.history.reduce((acc, trade) => {
+        const key = trade.marketRegime?.dominantRegime || 'UNKNOWN';
+        if (!acc[key]) {
+            acc[key] = { trades: 0, wins: 0, losses: 0, grossProfit: 0, grossLoss: 0, expectancy: 0, profitFactor: null };
+        }
+        const pnl = Number(trade.netPnl || 0);
+        acc[key].trades++;
+        if (pnl > 0) {
+            acc[key].wins++;
+            acc[key].grossProfit += pnl;
+        } else if (pnl < 0) {
+            acc[key].losses++;
+            acc[key].grossLoss += Math.abs(pnl);
+        }
+        return acc;
+    }, {});
+    for (const bucket of Object.values(regimeBuckets)) {
+        const net = bucket.grossProfit - bucket.grossLoss;
+        bucket.winRate = bucket.trades ? (bucket.wins / bucket.trades) * 100 : null;
+        bucket.expectancy = bucket.trades ? net / bucket.trades : null;
+        bucket.profitFactor = bucket.grossLoss > 0 ? bucket.grossProfit / bucket.grossLoss : (bucket.grossProfit > 0 ? Infinity : null);
+    }
+    const rejectedByRegime = rejectedSignals.reduce((acc, log) => {
+        const key = log.regime || 'UNKNOWN';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+    }, {});
     
     return {
         symbol,
@@ -615,7 +666,9 @@ export class BacktestEngineReal {
             acceptedSignals: acceptedSignals.length,
             rejectedSignals: rejectedSignals.length,
             rejectedByReason,
+            rejectedByRegime,
             scoreBuckets,
+            regimeBuckets,
             maxConsecutiveLosses: this.metrics.maxConsecutiveLosses,
             avgDuration: this.history.reduce((s, t) => s + t.duration, 0) / totalTrades
         },

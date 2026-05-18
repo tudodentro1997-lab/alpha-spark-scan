@@ -85,6 +85,11 @@ export function buildSignalRecord(analysis, meta = {}) {
     rejectionReason: meta.rejectionReason || null,
     executionTF: analysis?.executionTF || null,
     analysisMode: analysis?.analysisMode || null,
+    dominantRegime: analysis?.marketRegime?.dominantRegime || null,
+    regimeAction: analysis?.marketRegime?.action || null,
+    regimeConfidence: analysis?.marketRegime?.confidence ?? null,
+    regimeScore: analysis?.marketRegime?.regimeScore ?? null,
+    regimeExecutionScore: analysis?.marketRegime?.executionScore ?? null,
     entry: Number(analysis?.entryPrice || analysis?.price || 0),
     stopLoss: Number(analysis?.tradeStrategy?.stopLoss || 0),
     takeProfit1: Number(analysis?.tradeStrategy?.takeProfit || 0),
@@ -121,6 +126,24 @@ export function buildSignalRecord(analysis, meta = {}) {
         volumeMomentum: analysis?.institutionalFlow?.volumeMomentum ?? null,
         orderFlowAvailable: analysis?.institutionalFlow?.orderFlow?.available === true,
       },
+      marketRegime: analysis?.marketRegime ? {
+        version: analysis.marketRegime.version,
+        dominantRegime: analysis.marketRegime.dominantRegime,
+        action: analysis.marketRegime.action,
+        confidence: analysis.marketRegime.confidence,
+        regimeScore: analysis.marketRegime.regimeScore,
+        executionScore: analysis.marketRegime.executionScore,
+        direction: analysis.marketRegime.direction,
+        scoreVector: analysis.marketRegime.scoreVector || {},
+        conflicts: (analysis.marketRegime.conflicts || []).map(conflict => conflict.type || conflict),
+        policy: analysis.marketRegime.executionPolicy ? {
+          version: analysis.marketRegime.executionPolicy.version,
+          suggestedRouter: analysis.marketRegime.executionPolicy.suggestedRouter,
+          regimeAllowsExecution: analysis.marketRegime.executionPolicy.regimeAllowsExecution,
+          requiredTrigger: analysis.marketRegime.executionPolicy.requiredTrigger,
+          blockers: analysis.marketRegime.executionPolicy.blockers || []
+        } : null
+      } : null,
       decision: {
         setupType: analysis?.setupType || null,
         longScore: analysis?.directionalScores?.long ?? null,

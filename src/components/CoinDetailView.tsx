@@ -713,79 +713,6 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     {/* 🚀 NOVO COCKPIT DE DECISÃO (v3.0) */}
                     {asset.cockpit ? (
                       <div className="p-8 space-y-8">
-                        {/* 1. CONTEXTO & 2. ZONAS */}
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                          {/* 📍 CONTEXTO DO MOVIMENTO */}
-                          <div className="glass-premium p-6 border-l-4 border-l-primary relative overflow-hidden group">
-                            <div className="absolute -right-8 -top-8 p-12 opacity-5 group-hover:opacity-10 transition-opacity rotate-12">
-                              <Map size={120} className="text-primary" />
-                            </div>
-                            <div className="flex items-center gap-3 mb-6">
-                              <div className="p-2.5 rounded-xl bg-primary/20 text-primary">
-                                <Compass size={20} />
-                              </div>
-                              <div>
-                                <h3 className="font-black text-sm uppercase tracking-widest text-white">📍 Contexto do Movimento</h3>
-                                <p className="text-[10px] text-primary font-bold uppercase tracking-tighter">Localização na Estrutura</p>
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-6">
-                              <div className="space-y-1">
-                                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Estrutura</p>
-                                <p className="text-xs font-black text-white">{asset.cockpit.context.structure}</p>
-                              </div>
-                              <div className="space-y-1">
-                                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Status EMA 50</p>
-                                <p className={cn("text-xs font-black", asset.cockpit.context.ema50Status.includes('Acima') ? 'text-success' : 'text-destructive')}>
-                                  {asset.cockpit.context.ema50Status}
-                                </p>
-                              </div>
-                              <div className="space-y-1">
-                                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Afastamento ATR</p>
-                                <p className={cn("text-xs font-black", asset.cockpit.context.atrStretch === 'Esticado' ? 'text-amber-500' : 'text-white/60')}>
-                                  {asset.cockpit.context.atrStretch}
-                                </p>
-                              </div>
-                              <div className="space-y-1">
-                                <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Alvo Recente</p>
-                                <p className="text-xs font-black text-white/60">{asset.cockpit.context.proximityToResistance}</p>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 🎯 ZONAS OPERACIONAIS */}
-                          <div className="glass-premium p-6 border-l-4 border-l-accent relative overflow-hidden group">
-                            <div className="absolute -right-8 -top-8 p-12 opacity-5 group-hover:opacity-10 transition-opacity rotate-12">
-                              <Target size={120} className="text-accent" />
-                            </div>
-                            <div className="flex items-center gap-3 mb-6">
-                              <div className="p-2.5 rounded-xl bg-accent/20 text-accent">
-                                <LayoutDashboard size={20} />
-                              </div>
-                              <div>
-                                <h3 className="font-black text-sm uppercase tracking-widest text-white">🎯 Zonas de Interesse</h3>
-                                <p className="text-[10px] text-accent font-bold uppercase tracking-tighter">Níveis Institucionais</p>
-                              </div>
-                            </div>
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between p-3 rounded-2xl bg-success/5 border border-success/10 hover:bg-success/10 transition-colors">
-                                <div>
-                                  <p className="text-[10px] font-black text-success uppercase">Zona de Compra</p>
-                                  <p className="text-xs font-black text-white/90">{asset.cockpit.zones.buyZone.range}</p>
-                                </div>
-                                <span className="text-[9px] font-bold text-white/30 italic uppercase tracking-tighter">{asset.cockpit.zones.buyZone.reason}</span>
-                              </div>
-                              <div className="flex items-center justify-between p-3 rounded-2xl bg-destructive/5 border border-destructive/10 hover:bg-destructive/10 transition-colors">
-                                <div>
-                                  <p className="text-[10px] font-black text-destructive uppercase">Zona de Venda</p>
-                                  <p className="text-xs font-black text-white/90">{asset.cockpit.zones.sellZone.range}</p>
-                                </div>
-                                <span className="text-[9px] font-bold text-white/30 italic uppercase tracking-tighter">{asset.cockpit.zones.sellZone.reason}</span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
                         {/* 📊 INDICADORES & ⚠️ ALERTAS */}
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                           <div className="glass-premium p-6 border-l-4 border-l-primary/40">
@@ -836,31 +763,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                           </div>
                         </div>
 
-                        {/* 🏦 INSTITUCIONAL & 📌 PLANO */}
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                          <div className="glass-premium p-6 border-l-4 border-l-purple-500">
-                            <div className="flex items-center gap-3 mb-6">
-                              <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-500">
-                                <Database size={20} />
-                              </div>
-                              <h3 className="font-black text-sm uppercase tracking-widest text-white">🏦 Leitura Institutional (SMC)</h3>
-                            </div>
-                            <div className="space-y-4">
-                              <div className="flex items-center justify-between p-3 rounded-xl bg-black/20">
-                                <span className="text-[10px] text-white/30 font-black uppercase tracking-widest">Liquidez Superior</span>
-                                <span className="font-black text-xs text-destructive number-mono">{asset.cockpit.institutional.liquidityAbove}</span>
-                              </div>
-                              <div className="flex items-center justify-between p-3 rounded-xl bg-black/20">
-                                <span className="text-[10px] text-white/30 font-black uppercase tracking-widest">Liquidez Inferior</span>
-                                <span className="font-black text-xs text-success number-mono">{asset.cockpit.institutional.liquidityBelow}</span>
-                              </div>
-                              <div className="flex items-center justify-between p-3 rounded-xl bg-black/20">
-                                <span className="text-[10px] text-white/30 font-black uppercase tracking-widest">Último Sweep</span>
-                                <span className="font-black text-xs text-primary">{asset.cockpit.institutional.sweep}</span>
-                              </div>
-                            </div>
-                          </div>
-
+                        {/* 📌 PLANO DE TRADE */}
+                        <div className="grid grid-cols-1 gap-8">
                           <div className="glass-premium p-6 border-l-4 border-l-success bg-success/5 border-2 border-success/20">
                             <div className="flex items-center gap-3 mb-6">
                               <div className="p-2.5 rounded-xl bg-success/20 text-success">
@@ -1041,135 +945,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           </div>
 
           <div className="grid grid-cols-1 gap-6">
-            {/* PASSO 1: CONTEXTO DO MOVIMENTO */}
-            <div className="glass-premium p-6 border-l-4 border-l-primary/60 relative overflow-hidden group hover:border-l-primary transition-all duration-500">
-              <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                <Compass size={80} />
-              </div>
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0 shadow-lg shadow-primary/10">
-                  <span className="text-xl font-black text-primary">01</span>
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h3 className="text-lg font-black text-white uppercase tracking-wider">Contexto do Movimento</h3>
-                      <p className="text-[10px] text-white/40 font-bold uppercase tracking-tighter">Estrutura de Preço e Médias Chave</p>
-                    </div>
-                    <div className="px-3 py-1 rounded-lg bg-black/40 border border-white/5">
-                      <span className="text-[11px] font-black text-primary uppercase">Mapeamento Ativo</span>
-                    </div>
-                  </div>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
-                      <p className="text-[9px] font-black text-white/30 uppercase mb-1">Tendência Estrutural</p>
-                      <p className="text-sm font-bold text-white">{asset.cockpit.context.structure}</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
-                      <p className="text-[9px] font-black text-white/30 uppercase mb-1">Status vs EMA 50</p>
-                      <p className={cn("text-sm font-bold", asset.cockpit.context.ema50Status.includes("Acima") ? "text-success" : "text-destructive")}>
-                        {asset.cockpit.context.ema50Status}
-                      </p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
-                      <p className="text-[9px] font-black text-white/30 uppercase mb-1">Exaustão (ATR Stretch)</p>
-                      <p className={cn("text-sm font-bold", asset.cockpit.context.atrStretch.includes("Esticado") ? "text-warning" : "text-primary")}>
-                        {asset.cockpit.context.atrStretch}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* PASSO 2: ZONAS OPERACIONAIS */}
-            <div className="glass-premium p-6 border-l-4 border-l-accent/60 relative overflow-hidden group hover:border-l-accent transition-all duration-500">
-              <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                <Target size={80} />
-              </div>
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-accent/20 border border-accent/30 flex items-center justify-center shrink-0 shadow-lg shadow-accent/10">
-                  <span className="text-xl font-black text-accent">02</span>
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h3 className="text-lg font-black text-white uppercase tracking-wider">Zonas de Interesse</h3>
-                      <p className="text-[10px] text-white/40 font-bold uppercase tracking-tighter">Liquidez e Blocos de Ordem</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <div className="px-3 py-1 rounded-lg bg-success/10 border border-success/20">
-                        <span className="text-[9px] font-black text-success uppercase">Compra</span>
-                      </div>
-                      <div className="px-3 py-1 rounded-lg bg-destructive/10 border border-destructive/20">
-                        <span className="text-[9px] font-black text-destructive uppercase">Venda</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="p-4 rounded-xl bg-success/5 border border-success/20 relative">
-                      <div className="absolute top-2 right-2 w-2 h-2 rounded-full bg-success animate-pulse" />
-                      <p className="text-[9px] font-black text-success/50 uppercase mb-1">Zona de Compra</p>
-                      <p className="text-sm font-black text-white mb-1">{asset.cockpit.zones.buyZone.range}</p>
-                      <p className="text-[10px] text-white/40 leading-tight italic">{asset.cockpit.zones.buyZone.reason}</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
-                      <p className="text-[9px] font-black text-destructive/50 uppercase mb-1">Zona de Venda</p>
-                      <p className="text-sm font-black text-white mb-1">{asset.cockpit.zones.sellZone.range}</p>
-                      <p className="text-[10px] text-white/40 leading-tight italic">{asset.cockpit.zones.sellZone.reason}</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
-                      <p className="text-[9px] font-black text-white/30 uppercase mb-1">Zona de Risco / Neutra</p>
-                      <p className="text-sm font-black text-white mb-1">{asset.cockpit.zones.neutralZone.range}</p>
-                      <p className="text-[10px] text-warning font-bold uppercase">{asset.cockpit.zones.neutralZone.status}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* PASSO 3 & 4: FLUXO E SENTIMENTO (GRID) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* FLUXO INSTITUCIONAL */}
-              <div className="glass-premium p-6 border-l-4 border-l-primary relative">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
-                    <span className="text-sm font-black text-primary">03</span>
-                  </div>
-                  <h3 className="font-black text-white uppercase tracking-widest">Fluxo Institucional</h3>
-                </div>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                    <div className="flex items-center gap-2">
-                      <Activity size={14} className="text-primary" />
-                      <span className="text-xs text-white/60">Volume Momentum</span>
-                    </div>
-                    <span className="text-xs font-black text-white uppercase">{asset.cockpit.indicators.volume.status}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                    <div className="flex items-center gap-2">
-                      <Layers size={14} className="text-primary" />
-                      <span className="text-xs text-white/60">Liquidez Acima</span>
-                    </div>
-                    <span className="text-xs font-black text-destructive">{asset.cockpit.institutional.liquidityAbove}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                    <div className="flex items-center gap-2">
-                      <Layers size={14} className="text-primary" />
-                      <span className="text-xs text-white/60">Liquidez Abaixo</span>
-                    </div>
-                    <span className="text-xs font-black text-success">{asset.cockpit.institutional.liquidityBelow}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* ALERTAS E SENTIMENTO */}
+            {/* PASSO 1: ALERTAS E SENTIMENTO */}
+            <div className="grid grid-cols-1 gap-6">
               <div className="glass-premium p-6 border-l-4 border-l-warning relative">
                 <div className="flex items-center gap-3 mb-6">
                   <div className="w-10 h-10 rounded-xl bg-warning/20 flex items-center justify-center">
-                    <span className="text-sm font-black text-warning">04</span>
+                    <span className="text-sm font-black text-warning">01</span>
                   </div>
                   <h3 className="font-black text-white uppercase tracking-widest">Alertas & Filtros</h3>
                 </div>
@@ -1186,7 +967,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   ))}
                   {asset.cockpit.alerts.length === 0 && (
                     <div className="p-8 text-center bg-white/5 rounded-2xl border border-dashed border-white/10">
-                      <ShieldCheck size={24} className="mx-auto mb-2 text-success opacity-50" />
+                      <Shield size={24} className="mx-auto mb-2 text-success opacity-50" />
                       <p className="text-xs text-white/40 font-bold uppercase">Nenhum Impedimento Detectado</p>
                     </div>
                   )}
@@ -1194,13 +975,13 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               </div>
             </div>
 
-            {/* PASSO 5 & 6: CHECKLIST E SNIPER */}
+            {/* PASSO 2: CHECKLIST E SNIPER */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                {/* CHECKLIST */}
                <div className="glass-premium p-6 border-l-4 border-l-white/20">
                   <div className="flex items-center gap-3 mb-6">
                     <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
-                      <span className="text-sm font-black text-white">05</span>
+                      <span className="text-sm font-black text-white">02</span>
                     </div>
                     <h3 className="font-black text-white uppercase tracking-widest">Confirmações Chave</h3>
                   </div>
@@ -1221,7 +1002,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                <div className="glass-premium p-6 border-l-4 border-l-success">
                   <div className="flex items-center gap-3 mb-6">
                     <div className="w-10 h-10 rounded-xl bg-success/20 flex items-center justify-center">
-                      <span className="text-sm font-black text-success">06</span>
+                      <span className="text-sm font-black text-success">03</span>
                     </div>
                     <h3 className="font-black text-white uppercase tracking-widest">Estratégia Sniper</h3>
                   </div>
@@ -1250,7 +1031,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                </div>
             </div>
 
-            {/* PASSO 7: VEREDITO ALPHA */}
+            {/* PASSO 4: VEREDITO ALPHA */}
             <div className="relative">
               <div className="absolute inset-0 bg-primary/20 blur-[100px] rounded-full"></div>
               <div className="relative glass-premium p-8 border-2 border-primary/50 shadow-[0_0_50px_rgba(31,111,235,0.2)]">
@@ -1262,7 +1043,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <div className="flex-1 text-center md:text-left">
                     <div className="flex items-center justify-center md:justify-start gap-3 mb-2">
                       <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center">
-                        <span className="text-sm font-black text-primary">07</span>
+                        <span className="text-sm font-black text-primary">04</span>
                       </div>
                       <h3 className="text-2xl font-black text-white uppercase tracking-tighter italic">Veredito Alpha Spark</h3>
                     </div>

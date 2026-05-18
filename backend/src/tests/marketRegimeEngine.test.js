@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { analyzeMarketRegime } from '../services/analysis/marketRegimeEngine.js';
+import { structurePrefilter, tickerPrefilter } from '../services/scanner/prefilter.js';
 
 const makeCompressionKlines = () => {
   const candles = [];
@@ -106,6 +107,56 @@ test('analyzeMarketRegime routes confirmed breakout separately from trend contin
   assert.strictEqual(regime.executionPolicy.allowsAutoExecution, false);
 });
 
+test('analyzeMarketRegime caps breakout execution when retest is missing', () => {
+  const regime = analyzeMarketRegime({
+    symbol: 'TESTUSDT',
+    klines: makeBreakoutKlines(),
+    currentPrice: 103.8,
+    stage1: { trend: 'bullish', phase: 'impulse', bos: true, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: true, volumeStrength: 'STRONG', oiConfirmation: 'OI_EXPANDING' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'none' },
+    multiTimeframeComposite: { direction: 'LONG', agreement: 'aligned', opposingPct: 0 }
+  });
+
+  assert.strictEqual(regime.modules.breakout.status, 'WATCH');
+  assert.ok(regime.modules.breakout.invalidations.includes('NO_RETEST_YET'));
+  assert.ok(regime.modules.breakout.score <= 6.9);
+});
+
+test('analyzeMarketRegime uses main RSI input in reversal module', () => {
+  const candles = makeRangeKlines();
+  candles[candles.length - 1] = {
+    open: 100.1,
+    high: 100.35,
+    low: 98.8,
+    close: 100.2,
+    volume: 1500,
+    time: 79 * 60000
+  };
+
+  const regime = analyzeMarketRegime({
+    symbol: 'TESTUSDT',
+    klines: candles,
+    currentPrice: 100.2,
+    rsi: 25,
+    stage1: { trend: 'bearish', phase: 'reversal_warning', bos: false, choch: true, chochDirection: 'bullish' },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: false, oiConfirmation: 'OI_PRESENT' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'none' },
+    multiTimeframeComposite: { direction: 'NEUTRAL', agreement: 'mixed', opposingPct: 0 }
+  });
+
+  const rsiFilter = regime.modules.reversal.filters.find(filter => filter.name === 'rsi_extreme');
+  assert.strictEqual(regime.modules.reversal.direction, 'LONG');
+  assert.strictEqual(rsiFilter.passed, true);
+  assert.strictEqual(rsiFilter.value, 25);
+});
+
 test('analyzeMarketRegime marks strong sideways context as no-trade regime', () => {
   const regime = analyzeMarketRegime({
     symbol: 'TESTUSDT',
@@ -125,3 +176,13 @@ test('analyzeMarketRegime marks strong sideways context as no-trade regime', () 
   assert.ok(['NO_TRADE', 'LOW_PROBABILITY'].includes(regime.action));
 });
 
+test('scanner prefilter keeps compression candidates from low-volume hard kill', () => {
+  const asset = { base: 'TEST', volume24h: 3000000 };
+  const ticker = tickerPrefilter(asset);
+  assert.strictEqual(ticker.pass, true);
+  assert.strictEqual(ticker.lowLiquidityWatchCandidate, true);
+
+  const structural = structurePrefilter(asset, makeCompressionKlines(), { mode: 'safe' });
+  assert.strictEqual(structural.pass, true);
+  assert.strictEqual(structural.isSqueezeCandidate, true);
+});

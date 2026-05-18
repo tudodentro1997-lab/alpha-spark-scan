@@ -1975,10 +1975,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <span className="text-xs number-mono font-black">{marketRegime.confidence || 0}/100</span>
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
                 <div className="p-2 rounded bg-black/20 border border-white/5">
                   <p className="text-[10px] uppercase tracking-widest opacity-60">Acao de regime</p>
                   <p className="font-bold text-foreground">{marketRegime.action}</p>
+                </div>
+                <div className="p-2 rounded bg-black/20 border border-white/5">
+                  <p className="text-[10px] uppercase tracking-widest opacity-60">Score operacional</p>
+                  <p className="font-bold text-foreground number-mono">{marketRegime.executionScore ?? marketRegime.executionPolicy?.executionScore ?? 0}/100</p>
                 </div>
                 <div className="p-2 rounded bg-black/20 border border-white/5">
                   <p className="text-[10px] uppercase tracking-widest opacity-60">Proximo gatilho</p>
@@ -1986,9 +1990,16 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </div>
               </div>
               {marketRegime.executionPolicy?.mode === "shadow" && (
-                <div className="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
-                  <Eye size={12} />
-                  <span>Shadow mode: classifica o contexto, mas nao altera execucao do Nexus.</span>
+                <div className="mt-3 space-y-2 text-[10px] text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <Eye size={12} />
+                    <span>Shadow mode: classifica o contexto, mas nao altera execucao do Nexus.</span>
+                  </div>
+                  {(marketRegime.executionPolicy.blockers || []).length > 0 && (
+                    <p className="text-warning">
+                      Bloqueios: {(marketRegime.executionPolicy.blockers || []).slice(0, 3).join(", ")}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

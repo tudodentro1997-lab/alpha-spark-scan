@@ -1,6 +1,22 @@
 import * as indicators from './indicators.js';
 
-const VERSION = 'market-regime-engine-v1';
+const VERSION = 'market-regime-engine-v2';
+const POLICY_VERSION = 'regime-policy-v1';
+
+const STATUS_RANK = { INVALID: 0, WATCH: 1, VALID: 2 };
+const INVALIDATION_RULES = {
+  RANGE_STRUCTURE: { cap: 4.4, status: 'INVALID', hard: true },
+  CHOCH_AGAINST_CONTINUATION: { cap: 5.9, status: 'WATCH' },
+  LOW_ADX: { cap: 6.4, status: 'WATCH' },
+  STRONG_TREND_WITHOUT_CHOCH: { cap: 5.5, status: 'WATCH' },
+  NO_REVERSAL_DIRECTION: { cap: 4.4, status: 'INVALID', hard: true },
+  EXPANSION_ALREADY_STARTED: { cap: 5.9, status: 'WATCH' },
+  BREAKOUT_ALREADY_ACTIVE: { cap: 4.4, status: 'INVALID', hard: true },
+  NO_CLOSE_OUTSIDE_RANGE: { cap: 4.4, status: 'INVALID', hard: true },
+  NO_RETEST_YET: { cap: 6.9, status: 'WATCH' },
+  BREAKOUT_ACTIVE: { cap: 4.4, status: 'INVALID', hard: true },
+  TREND_ADX_ACTIVE: { cap: 5.4, status: 'WATCH' }
+};
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const round1 = (value) => Number((Number(value || 0)).toFixed(1));
@@ -10,6 +26,31 @@ const avg = (values = []) => {
   return clean.length ? clean.reduce((sum, value) => sum + value, 0) / clean.length : 0;
 };
 const lastFinite = (values = []) => [...values].reverse().find(isFiniteNumber);
+
+function statusFromScore(score) {
+  return score >= 7 ? 'VALID' : score >= 4.5 ? 'WATCH' : 'INVALID';
+}
+
+function minStatus(a, b) {
+  return STATUS_RANK[a] <= STATUS_RANK[b] ? a : b;
+}
+
+function applyInvalidationRules(rawScore, invalidations = []) {
+  let score = rawScore;
+  let status = statusFromScore(rawScore);
+  const appliedInvalidations = [];
+
+  for (const reason of invalidations) {
+    const rule = INVALIDATION_RULES[reason];
+    if (!rule) continue;
+    if (Number.isFinite(rule.cap)) score = Math.min(score, rule.cap);
+    status = minStatus(status, rule.status || status);
+    appliedInvalidations.push({ reason, cap: rule.cap, status: rule.status, hard: rule.hard === true });
+  }
+
+  status = minStatus(statusFromScore(score), status);
+  return { score, status, appliedInvalidations };
+}
 
 function normalizeCandles(klines = []) {
   return Array.isArray(klines)
@@ -25,18 +66,21 @@ function normalizeCandles(klines = []) {
 }
 
 function scoreModule({ key, name, direction = 'NEUTRAL', action = 'INVALID', filters = [], invalidations = [], metadata = {} }) {
-  const score = clamp(filters.reduce((sum, filter) => sum + (filter.passed ? Number(filter.weight || 0) : 0), 0), 0, 10);
-  const status = score >= 7 ? 'VALID' : score >= 4.5 ? 'WATCH' : 'INVALID';
+  const rawScore = clamp(filters.reduce((sum, filter) => sum + (filter.passed ? Number(filter.weight || 0) : 0), 0), 0, 10);
+  const { score, status, appliedInvalidations } = applyInvalidationRules(rawScore, invalidations);
   return {
     key,
     name,
     direction,
     action: status === 'INVALID' ? 'INVALID' : action,
     status,
+    rawScore: round1(rawScore),
     score: round1(score),
+    regimeScore: round1(score),
     score100: Math.round(score * 10),
     filters,
     invalidations,
+    appliedInvalidations,
     reasons: filters.filter(f => f.passed).map(f => f.reason || f.name),
     metadata
   };
@@ -86,6 +130,9 @@ function buildFeatures(input = {}) {
   const macd = input.macdData || indicators.calcMACD(closes);
   const macdHist = isFiniteNumber(macd?.histogram) ? macd.histogram : lastFinite(macdHistogram);
   const macdPrevHist = lastFinite(macdHistogram.slice(0, -1));
+  const inputRsi = Number(input.rsi ?? input.rsiValue ?? input.stage6?.rsi);
+  const calculatedRsi = indicators.calcRSI(closes);
+  const rsiValue = Number.isFinite(inputRsi) ? inputRsi : Number(calculatedRsi);
   const adx = input.adxData || indicators.calcADX(candles);
   const hasAdx = Number.isFinite(Number(adx?.value));
   const adxValue = hasAdx ? Number(adx.value) : 0;
@@ -162,6 +209,8 @@ function buildFeatures(input = {}) {
     hasAdx,
     adxValue,
     adxPrevValue,
+    hasRsi: Number.isFinite(rsiValue),
+    rsi: Number.isFinite(rsiValue) ? rsiValue : null,
     adxExpanding: adxValue >= 18 && adxValue > adxPrevValue,
     atr,
     avgAtr50,
@@ -228,9 +277,8 @@ function evaluateTrendContinuation(f) {
 }
 
 function evaluateReversal(f) {
-  const rsi = f.stage6?.rsi ?? null;
-  const rsiValue = Number(rsi);
-  const hasRsi = Number.isFinite(rsiValue);
+  const rsiValue = Number(f.rsi);
+  const hasRsi = f.hasRsi && Number.isFinite(rsiValue);
   const rsiLong = (hasRsi && rsiValue <= 32) || f.lowerWickRatio >= 0.55 || f.hasBullishSweep;
   const rsiShort = (hasRsi && rsiValue >= 68) || f.upperWickRatio >= 0.55 || f.hasBearishSweep;
   const chochDirection = String(f.stage1.chochDirection || '').toLowerCase();
@@ -252,7 +300,7 @@ function evaluateReversal(f) {
     direction,
     action: direction === 'LONG' ? 'LONG_REVERSAL' : direction === 'SHORT' ? 'SHORT_REVERSAL' : 'INVALID',
     filters: [
-      { name: 'rsi_extreme', passed: hasRsi && (rsiValue <= 32 || rsiValue >= 68), weight: 1.2, value: rsi, reason: 'rsi_extreme' },
+      { name: 'rsi_extreme', passed: hasRsi && (rsiValue <= 32 || rsiValue >= 68), weight: 1.2, value: hasRsi ? round1(rsiValue) : null, reason: 'rsi_extreme' },
       { name: 'divergence', passed: !!divergence, weight: 1.2, value: f.stage6?.divergenceType || 'none', reason: 'momentum_divergence' },
       { name: 'liquidity_sweep', passed: relevantSweep, weight: 1.7, value: direction, reason: 'liquidity_sweep_in_reversal_direction' },
       { name: 'choch', passed: f.stage1.choch === true, weight: 1.3, value: f.stage1.chochDirection || true, reason: 'choch_detected' },
@@ -308,6 +356,16 @@ function evaluateBreakout(f) {
   const candleDirection = direction === 'LONG' ? f.bullishCandle : direction === 'SHORT' ? f.bearishCandle : false;
   const oiExpanding = f.stage4?.oiConfirmation === 'OI_EXPANDING' || Number(f.stage4?.oiChangePct || 0) > 0.8;
   const retest = f.stage1.phase === 'pullback' || f.stage1.phase === 'retest';
+  const bodyAcceptedOutsideRange = direction === 'LONG'
+    ? Math.min(Number(f.last.open || 0), Number(f.last.close || 0)) > Number(f.range20High || Infinity)
+    : direction === 'SHORT'
+      ? Math.max(Number(f.last.open || 0), Number(f.last.close || 0)) < Number(f.range20Low || -Infinity)
+      : false;
+  const lowFakeoutWick = direction === 'LONG'
+    ? f.upperWickRatio <= 0.45
+    : direction === 'SHORT'
+      ? f.lowerWickRatio <= 0.45
+      : false;
 
   return scoreModule({
     key: 'breakout',
@@ -315,15 +373,16 @@ function evaluateBreakout(f) {
     direction,
     action: direction === 'LONG' ? 'LONG_BREAKOUT' : direction === 'SHORT' ? 'SHORT_BREAKOUT' : 'INVALID',
     filters: [
-      { name: 'structure_break', passed: direction !== 'NEUTRAL', weight: 1.7, value: direction, reason: 'close_outside_prior_range' },
-      { name: 'close_outside_range', passed: direction !== 'NEUTRAL', weight: 1.2, value: direction === 'LONG' ? f.range20High : f.range20Low, reason: 'confirmed_close_outside_range' },
+      { name: 'structure_break', passed: direction !== 'NEUTRAL', weight: 1.2, value: direction, reason: 'close_outside_prior_range' },
+      { name: 'body_acceptance_outside_range', passed: bodyAcceptedOutsideRange, weight: 0.9, value: direction === 'LONG' ? f.range20High : f.range20Low, reason: 'body_acceptance_outside_range' },
       { name: 'relative_volume', passed: f.volumeRelative >= 1.5 || f.volumeImpulse, weight: 1.0, value: round1(f.volumeRelative), reason: 'relative_volume_above_average' },
-      { name: 'retest_confirmed', passed: retest, weight: 1.1, value: f.stage1.phase, reason: 'retest_or_pullback_after_break' },
+      { name: 'retest_confirmed', passed: retest, weight: 1.2, value: f.stage1.phase, reason: 'retest_or_pullback_after_break' },
       { name: 'adx_expanding', passed: f.adxExpanding, weight: 1.0, value: `${round1(f.adxPrevValue)}>${round1(f.adxValue)}`, reason: 'adx_expansion_started' },
       { name: 'oi_growing', passed: oiExpanding, weight: 0.9, value: f.stage4?.oiConfirmation || null, reason: 'open_interest_expanding' },
       { name: 'momentum_accelerating', passed: macdAccel, weight: 1.0, value: round1(f.macdHist), reason: 'momentum_acceleration' },
       { name: 'impulsive_candle', passed: f.impulsiveCandle && candleDirection, weight: 1.1, value: round1(f.bodyRatio * 100), reason: 'impulsive_breakout_candle' },
-      { name: 'bos', passed: f.stage1.bos === true, weight: 1.0, value: !!f.stage1.bos, reason: 'bos_confirms_breakout' }
+      { name: 'bos', passed: f.stage1.bos === true, weight: 0.8, value: !!f.stage1.bos, reason: 'bos_confirms_breakout' },
+      { name: 'low_fakeout_wick', passed: lowFakeoutWick, weight: 0.6, value: direction === 'LONG' ? round1(f.upperWickRatio * 100) : round1(f.lowerWickRatio * 100), reason: 'breakout_wick_not_excessive' }
     ],
     invalidations: [
       ...(direction === 'NEUTRAL' ? ['NO_CLOSE_OUTSIDE_RANGE'] : []),
@@ -379,20 +438,115 @@ function adjustForTimeframes(module, mtf = {}) {
     notes.push('MTF_OPPOSES_REGIME');
   }
   if (adjustment === 0) return module;
-  const adjustedScore = clamp(module.score + adjustment, 0, 10);
+  const invalidationLimited = Array.isArray(module.appliedInvalidations) && module.appliedInvalidations.length > 0;
+  const invalidationCap = invalidationLimited
+    ? Math.min(...module.appliedInvalidations.map(item => Number(item.cap)).filter(Number.isFinite))
+    : null;
+  const uncappedAdjustedScore = clamp(module.score + adjustment, 0, 10);
+  const adjustedScore = invalidationLimited && Number.isFinite(invalidationCap)
+    ? Math.min(uncappedAdjustedScore, invalidationCap)
+    : uncappedAdjustedScore;
+  const adjustedStatus = invalidationLimited
+    ? minStatus(statusFromScore(adjustedScore), module.status)
+    : statusFromScore(adjustedScore);
   return {
     ...module,
+    action: adjustedStatus === 'INVALID' ? 'INVALID' : module.action,
     score: round1(adjustedScore),
+    regimeScore: round1(adjustedScore),
     score100: Math.round(adjustedScore * 10),
     timeframeAdjustment: round1(adjustment),
     timeframeNotes: notes,
-    status: adjustedScore >= 7 ? 'VALID' : adjustedScore >= 4.5 ? 'WATCH' : 'INVALID'
+    status: adjustedStatus
+  };
+}
+
+function filterPassed(module, name) {
+  return Array.isArray(module?.filters) && module.filters.some(filter => filter.name === name && filter.passed === true);
+}
+
+function hasInvalidation(module, reason) {
+  return Array.isArray(module?.invalidations) && module.invalidations.includes(reason);
+}
+
+function capExecutionScore(current, cap, blocker, blockers) {
+  blockers.push(blocker);
+  return Math.min(current, cap);
+}
+
+function buildRegimePolicy(modules, resolved, features) {
+  const dominant = resolved.dominant || modules.range;
+  const blockers = [];
+  let executionScore = Math.round(Number(dominant.score || 0) * 10);
+  let requiredTrigger = resolved.nextTrigger || 'Wait for cleaner structure.';
+  const executableRegime = ['trend', 'reversal', 'breakout'].includes(dominant.key);
+
+  if (dominant.status !== 'VALID') {
+    executionScore = capExecutionScore(executionScore, 64, `${dominant.key.toUpperCase()}_NOT_VALIDATED`, blockers);
+  }
+
+  if (dominant.key === 'squeeze') {
+    executionScore = Math.min(executionScore, 20);
+    blockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
+    requiredTrigger = 'Confirmed close outside compression edge plus expansion trigger.';
+  } else if (dominant.key === 'range') {
+    executionScore = 0;
+    blockers.push('RANGE_OR_LOW_EDGE_NO_TRADE');
+    requiredTrigger = 'Wait for range expansion or sweep/reclaim at a defined boundary.';
+  } else if (dominant.key === 'breakout') {
+    if (!filterPassed(dominant, 'retest_confirmed')) {
+      executionScore = capExecutionScore(executionScore, 68, 'BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED', blockers);
+      requiredTrigger = 'Retest of broken level or second close outside range with momentum holding.';
+    }
+    if (!filterPassed(dominant, 'relative_volume')) {
+      executionScore = capExecutionScore(executionScore, 72, 'BREAKOUT_VOLUME_CONFIRMATION_WEAK', blockers);
+    }
+  } else if (dominant.key === 'reversal') {
+    if (!filterPassed(dominant, 'liquidity_sweep')) {
+      executionScore = capExecutionScore(executionScore, 62, 'REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION', blockers);
+    }
+    if (!filterPassed(dominant, 'choch')) {
+      executionScore = capExecutionScore(executionScore, 68, 'REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION', blockers);
+    }
+    requiredTrigger = '1m/5m sweep and reclaim with CHOCH follow-through.';
+  } else if (dominant.key === 'trend') {
+    if (!filterPassed(dominant, 'healthy_pullback_or_impulse')) {
+      executionScore = capExecutionScore(executionScore, 70, 'TREND_PULLBACK_OR_IMPULSE_CONTEXT_REQUIRED', blockers);
+    }
+    if (!filterPassed(dominant, 'volume_growing')) {
+      executionScore = capExecutionScore(executionScore, 76, 'TREND_VOLUME_CONFIRMATION_WEAK', blockers);
+    }
+  }
+
+  if (features.mtf?.agreement === 'conflicted' && dominant.direction !== 'NEUTRAL') {
+    executionScore = capExecutionScore(executionScore, 74, 'MTF_CONFLICT_EXECUTION_CAP', blockers);
+  }
+
+  return {
+    version: POLICY_VERSION,
+    mode: 'shadow',
+    allowsAutoExecution: false,
+    reason: 'REGIME_ENGINE_SHADOW_ONLY_DOES_NOT_OVERRIDE_NEXUS',
+    regimeAllowsExecution: executableRegime && dominant.status === 'VALID' && blockers.length === 0,
+    executionScore: Math.round(clamp(executionScore, 0, 100)),
+    requiredTrigger,
+    blockers,
+    suggestedRouter: dominant.key === 'trend'
+      ? 'continuation_trigger'
+      : dominant.key === 'reversal'
+        ? 'reversal_sweep_reclaim_trigger'
+        : dominant.key === 'breakout'
+          ? 'breakout_retest_trigger'
+          : dominant.key === 'squeeze'
+            ? 'watchlist_pre_breakout'
+            : 'no_trade_range_guard'
   };
 }
 
 function resolveDominantRegime(modules, features) {
   const conflicts = [];
   const list = Object.values(modules).sort((a, b) => b.score - a.score);
+  const eligible = list.filter(module => module.status !== 'INVALID');
   let dominant = list[0] || modules.range;
 
   const trend = modules.trend;
@@ -401,9 +555,25 @@ function resolveDominantRegime(modules, features) {
   const breakout = modules.breakout;
   const range = modules.range;
 
-  if (breakout.score >= 7 && breakout.direction !== 'NEUTRAL') dominant = breakout;
-  else if (range.score >= 7.5 && breakout.score < 7 && trend.score < 8) dominant = range;
-  else if (squeeze.score >= 7 && breakout.score < 6.5 && range.score < 8) dominant = squeeze;
+  if (eligible.length) dominant = eligible[0];
+  if (breakout.status === 'VALID' && breakout.score >= 7 && breakout.direction !== 'NEUTRAL') dominant = breakout;
+  else if (range.status !== 'INVALID' && range.score >= 7.5 && breakout.status !== 'VALID' && trend.score < 8) dominant = range;
+  else if (squeeze.status !== 'INVALID' && squeeze.score >= 7 && breakout.status !== 'VALID' && range.score < 8) dominant = squeeze;
+
+  const reversalHasHardConfirmation = filterPassed(reversal, 'liquidity_sweep') && filterPassed(reversal, 'choch');
+  if (
+    trend.status === 'VALID' &&
+    reversal.status !== 'INVALID' &&
+    trend.direction !== 'NEUTRAL' &&
+    reversal.direction !== 'NEUTRAL' &&
+    trend.direction !== reversal.direction &&
+    features.adxValue >= 25 &&
+    !reversalHasHardConfirmation
+  ) {
+    dominant = trend;
+  } else if (reversal.status === 'VALID' && reversalHasHardConfirmation && trend.direction !== reversal.direction) {
+    dominant = reversal;
+  }
 
   if (trend.score >= 6.5 && reversal.score >= 6 && trend.direction !== 'NEUTRAL' && reversal.direction !== 'NEUTRAL' && trend.direction !== reversal.direction) {
     conflicts.push({
@@ -412,7 +582,7 @@ function resolveDominantRegime(modules, features) {
       message: 'Trend continuation and reversal are both active in opposite directions.'
     });
   }
-  if (squeeze.score >= 6.5 && breakout.score >= 6.5) {
+  if (squeeze.score >= 6.5 && breakout.score >= 6.5 && !hasInvalidation(squeeze, 'BREAKOUT_ALREADY_ACTIVE')) {
     conflicts.push({
       type: 'SQUEEZE_BREAKOUT_TRANSITION',
       severity: 'medium',
@@ -482,12 +652,24 @@ export function analyzeMarketRegime(input = {}) {
       reason: 'INSUFFICIENT_CLOSED_CANDLES',
       modules: {},
       conflicts: [],
+      regimeScore: 0,
+      executionScore: 0,
       scoreVector: {
         trendScore: 0,
         reversalScore: 0,
         squeezeScore: 0,
         breakoutScore: 0,
         rangeScore: 0
+      },
+      executionPolicy: {
+        version: POLICY_VERSION,
+        mode: 'shadow',
+        allowsAutoExecution: false,
+        regimeAllowsExecution: false,
+        executionScore: 0,
+        requiredTrigger: 'Wait for enough closed candles.',
+        blockers: ['INSUFFICIENT_CLOSED_CANDLES'],
+        suggestedRouter: 'wait_data'
       }
     };
   }
@@ -504,20 +686,7 @@ export function analyzeMarketRegime(input = {}) {
   );
   const resolved = resolveDominantRegime(modules, features);
   const dominantKey = resolved.dominant.key;
-  const executionPolicy = {
-    mode: 'shadow',
-    allowsAutoExecution: false,
-    reason: 'REGIME_ENGINE_SHADOW_ONLY_DOES_NOT_OVERRIDE_NEXUS',
-    suggestedRouter: dominantKey === 'trend'
-      ? 'continuation_trigger'
-      : dominantKey === 'reversal'
-        ? 'reversal_sweep_reclaim_trigger'
-        : dominantKey === 'breakout'
-          ? 'breakout_retest_trigger'
-          : dominantKey === 'squeeze'
-            ? 'watchlist_pre_breakout'
-            : 'no_trade_range_guard'
-  };
+  const executionPolicy = buildRegimePolicy(modules, resolved, features);
 
   return {
     version: VERSION,
@@ -529,6 +698,8 @@ export function analyzeMarketRegime(input = {}) {
     confidence: resolved.confidence,
     direction: resolved.dominant.direction,
     nextTrigger: resolved.nextTrigger,
+    regimeScore: Math.round(Number(resolved.dominant.score || 0) * 10),
+    executionScore: executionPolicy.executionScore,
     conflicts: resolved.conflicts,
     modules,
     scoreVector: {

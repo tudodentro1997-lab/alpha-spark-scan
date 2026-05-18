@@ -117,6 +117,7 @@ export const TradeMonitorPanel: React.FC = () => {
   const [nextRunTime, setNextRunTime] = useState<number | null>(null);
   const [remainingTime, setRemainingTime] = useState<string>("00:00");
   const [botStatus, setBotStatus] = useState<'IDLE' | 'SCANNING'>('IDLE');
+  const [operationDiagnostics, setOperationDiagnostics] = useState<any>(null);
 
   const fetchMonitorData = async () => {
     try {
@@ -163,6 +164,10 @@ export const TradeMonitorPanel: React.FC = () => {
         setNextRunTime(schedData.nextRunTime);
         setBotStatus(schedData.status || 'IDLE');
       }
+
+      const diagRes = await apiFetch('/bot/operation-diagnostics?hours=3&sampleLimit=5000');
+      const diagData = await diagRes.json();
+      if (diagData.success) setOperationDiagnostics(diagData);
     } catch (err) {
       console.error("Erro ao buscar atividades gerais do Nexus:", err);
     }
@@ -277,6 +282,41 @@ export const TradeMonitorPanel: React.FC = () => {
     }
   };
 
+  const translateBlocker = (reason?: string) => {
+    const map: Record<string, string> = {
+      SCORE_BELOW_DIRECTIONAL_MINIMUM: 'Score direcional insuficiente',
+      TARGET_ZONE_RR_TOO_LOW: 'Alvo/RR insuficiente',
+      RANGING_STRUCTURE: 'Estrutura lateral',
+      AGAINST_ASSET_4H_TREND: 'Contra tendencia 4H',
+      TP1_MATHEMATICAL_NOT_EXECUTABLE: 'TP1 matematico sem execucao',
+      STRUCTURAL_STOP_TOO_WIDE: 'Stop estrutural largo demais',
+      DIRECTIONAL_SCORE_TOO_LOW: 'Forca direcional baixa',
+      HARD_CHOP_REGIME: 'Chop/range duro',
+      RANGE_OR_LOW_EDGE_NO_TRADE: 'Regime range/no-trade',
+      SQUEEZE_IS_WATCHLIST_ONLY: 'Squeeze em watchlist',
+      REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION: 'Reversao sem CHOCH',
+      REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION: 'Reversao sem sweep',
+      EXECUTION_BLOCKED: 'Execucao bloqueada',
+      NO_DIRECTIONAL_SIGNAL: 'Sem direcao clara',
+      WEAK_SMC_LIFECYCLE: 'SMC fraco/mitigado',
+      LOW_RISK_REWARD_QUALITY: 'RR fraco',
+    };
+    return map[reason || ''] || reason || 'Motivo nao mapeado';
+  };
+
+  const formatDiagnosticTime = (value?: number) => {
+    if (!value) return 'sem registro';
+    return new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const diagnosticsWindow = operationDiagnostics?.recentWindow;
+  const diagnosticsSample = operationDiagnostics?.fullSample;
+  const diagnosticsTopReasons = diagnosticsWindow?.topExecutionBlockers?.length
+    ? diagnosticsWindow.topExecutionBlockers
+    : diagnosticsWindow?.topRejectionReasons || [];
+  const diagnosticsMaxReasonCount = Math.max(1, ...diagnosticsTopReasons.map((item: any) => Number(item.count || 0)));
+  const verdictSeverity = operationDiagnostics?.verdict?.severity || 'warning';
+
   return (
     <div className="space-y-8 pb-12">
       {/* HEADER DE CONTROLE */}
@@ -320,6 +360,129 @@ export const TradeMonitorPanel: React.FC = () => {
             <Play size={14} fill="currentColor" />
             {isRunningCycle ? 'Analisando...' : 'Forçar Varredura do Trade'}
           </Button>
+        </div>
+      </div>
+
+      {/* DIAGNOSTICO DE NAO EXECUCAO */}
+      <div className="glass-premium p-6 rounded-[2rem] border border-amber-400/20 bg-amber-400/[0.03] space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className={cn(
+              "w-11 h-11 rounded-2xl flex items-center justify-center border",
+              verdictSeverity === 'success'
+                ? "bg-primary/10 text-primary border-primary/30"
+                : verdictSeverity === 'info'
+                ? "bg-blue-500/10 text-blue-400 border-blue-500/30"
+                : "bg-amber-400/10 text-amber-400 border-amber-400/30"
+            )}>
+              {verdictSeverity === 'success' ? <CheckCircle2 size={22} /> : <AlertTriangle size={22} />}
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm md:text-base font-black uppercase tracking-widest text-white/90">
+                Por que o Nexus nao entrou?
+              </h3>
+              <p className="text-xs text-white/55 leading-relaxed max-w-3xl">
+                {operationDiagnostics?.verdict?.message || 'Carregando diagnostico operacional da varredura...'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 text-[9px] font-black uppercase tracking-widest">
+            <span className="px-3 py-1 rounded-xl bg-white/5 border border-white/10 text-white/40">
+              Janela: {operationDiagnostics?.windowHours || 3}h
+            </span>
+            <span className="px-3 py-1 rounded-xl bg-white/5 border border-white/10 text-white/40">
+              Amostra: {operationDiagnostics?.sampleSize || 0}
+            </span>
+            <span className="px-3 py-1 rounded-xl bg-white/5 border border-white/10 text-white/40">
+              Atualizado: {formatDiagnosticTime(operationDiagnostics?.generatedAt)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
+            <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Analisados 3h</p>
+            <p className="text-2xl font-black number-mono text-white">{diagnosticsWindow?.total ?? 0}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
+            <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Publicados</p>
+            <p className="text-2xl font-black number-mono text-blue-400">{diagnosticsWindow?.published ?? 0}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
+            <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Executaveis</p>
+            <p className="text-2xl font-black number-mono text-primary">{diagnosticsWindow?.executable ?? 0}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
+            <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Score max/p95</p>
+            <p className="text-2xl font-black number-mono text-amber-400">
+              {diagnosticsWindow?.scorePercentiles?.max ?? 0}
+              <span className="text-xs text-white/30"> / {diagnosticsWindow?.scorePercentiles?.p95 ?? 0}</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+          <div className="lg:col-span-3 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-white/40">
+                Principais bloqueios da janela recente
+              </span>
+              <span className="text-[9px] font-bold text-white/25 uppercase">
+                Motivo real do journal
+              </span>
+            </div>
+            <div className="space-y-2">
+              {diagnosticsTopReasons.length > 0 ? diagnosticsTopReasons.slice(0, 5).map((item: any) => (
+                <div key={item.reason} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-3 text-[10px]">
+                    <span className="font-bold text-white/75 truncate">{translateBlocker(item.reason)}</span>
+                    <span className="font-mono text-white/35 shrink-0">{item.count}</span>
+                  </div>
+                  <div className="h-2 bg-white/5 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-amber-400/70 rounded-full"
+                      style={{ width: `${Math.max(4, (Number(item.count || 0) / diagnosticsMaxReasonCount) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )) : (
+                <p className="text-xs text-white/35 italic">Nenhum bloqueio recente registrado.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+            <div className="p-4 rounded-2xl bg-black/35 border border-white/5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-black uppercase tracking-widest text-white/30">Regime hard blocker</span>
+                <ShieldCheck size={13} className="text-amber-400" />
+              </div>
+              {diagnosticsWindow?.topRegimeHardBlockers?.length > 0 ? (
+                diagnosticsWindow.topRegimeHardBlockers.slice(0, 3).map((item: any) => (
+                  <div key={item.reason} className="flex items-center justify-between text-[10px]">
+                    <span className="text-white/65">{translateBlocker(item.reason)}</span>
+                    <span className="font-mono text-amber-400">{item.count}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="text-[10px] text-white/35">Nenhum bloqueio duro de regime na janela recente.</p>
+              )}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/35 border border-white/5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-black uppercase tracking-widest text-white/30">Amostra total</span>
+                <Database size={13} className="text-blue-400" />
+              </div>
+              {(diagnosticsSample?.topExecutionBlockers?.length ? diagnosticsSample.topExecutionBlockers : diagnosticsSample?.topRejectionReasons || []).slice(0, 3).map((item: any) => (
+                <div key={item.reason} className="flex items-center justify-between text-[10px] gap-3">
+                  <span className="text-white/65 truncate">{translateBlocker(item.reason)}</span>
+                  <span className="font-mono text-white/35">{item.count}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 

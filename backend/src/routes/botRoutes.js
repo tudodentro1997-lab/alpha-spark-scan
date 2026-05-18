@@ -9,6 +9,7 @@ import { binanceExecutor } from '../services/binanceExecutor.js';
 import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { riskGuard } from '../services/riskGuard.js';
 import { getBTCMacroCompass } from '../services/analysis/macroCompass.js';
+import { getOperationDiagnostics } from '../services/signalJournal.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -297,6 +298,19 @@ router.get('/scheduler', async (req, res) => {
 router.get('/risk', async (req, res) => {
   try {
     res.json({ success: true, ...riskGuard.getRiskStatus() });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.get('/operation-diagnostics', async (req, res) => {
+  try {
+    const hours = Number(req.query.hours || 3);
+    const sampleLimit = Number(req.query.sampleLimit || 5000);
+    res.json({
+      success: true,
+      ...getOperationDiagnostics({ hours, sampleLimit })
+    });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

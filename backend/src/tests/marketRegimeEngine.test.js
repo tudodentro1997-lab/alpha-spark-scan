@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { analyzeMarketRegime } from '../services/analysis/marketRegimeEngine.js';
+
+const makeCompressionKlines = () => {
+  const candles = [];
+  for (let i = 0; i < 80; i++) {
+    const compressed = i >= 50;
+    const range = compressed ? Math.max(0.18, 0.8 - ((i - 50) * 0.015)) : 3.2;
+    const drift = compressed ? 0.015 * (i - 50) : Math.sin(i / 4) * 0.6;
+    const close = 100 + drift;
+    const open = close - (compressed ? 0.03 : 0.25);
+    const volume = i >= 75 ? 250 : compressed ? 900 : 1300;
+    candles.push({
+      open,
+      high: close + range * 0.52,
+      low: close - range * 0.48,
+      close,
+      volume,
+      time: i * 60000
+    });
+  }
+  return candles;
+};
+
+const makeBreakoutKlines = () => {
+  const candles = [];
+  for (let i = 0; i < 79; i++) {
+    const close = 100 + Math.sin(i / 4) * 0.6;
+    candles.push({
+      open: close - 0.1,
+      high: 101.2,
+      low: 98.8,
+      close,
+      volume: 1000,
+      time: i * 60000
+    });
+  }
+  candles.push({
+    open: 100.9,
+    high: 104.2,
+    low: 100.6,
+    close: 103.8,
+    volume: 2300,
+    time: 79 * 60000
+  });
+  return candles;
+};
+
+const makeRangeKlines = () => (
+  Array.from({ length: 80 }).map((_, i) => {
+    const close = 100 + Math.sin(i / 2) * 0.35;
+    return {
+      open: 100 - Math.sin(i / 2) * 0.15,
+      high: 101.0,
+      low: 99.0,
+      close,
+      volume: i % 4 === 0 ? 1700 : 650,
+      time: i * 60000
+    };
+  })
+);
+
+test('analyzeMarketRegime runs independent modules and classifies squeeze without high volume', () => {
+  const regime = analyzeMarketRegime({
+    symbol: 'TESTUSDT',
+    klines: makeCompressionKlines(),
+    currentPrice: 100.42,
+    stage1: { trend: 'bullish', phase: 'pullback', bos: false, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: false, oiConfirmation: 'OI_PRESENT' },
+    stage5: { patterns: [{ name: 'Symmetrical Triangle', direction: 'NEUTRAL', confirmed: false }] },
+    stage6: { divergenceType: 'none' },
+    multiTimeframeComposite: { direction: 'LONG', agreement: 'mixed', opposingPct: 10 }
+  });
+
+  assert.strictEqual(regime.available, true);
+  assert.strictEqual(regime.dataPolicy.modulesRunIndependently, true);
+  assert.strictEqual(regime.dataPolicy.highVolumeIsGlobalRequirement, false);
+  assert.ok(regime.modules.squeeze.score >= 7);
+  assert.strictEqual(regime.modules.squeeze.metadata.highVolumeRequired, false);
+  assert.ok(Object.keys(regime.modules).includes('trend'));
+  assert.ok(Object.keys(regime.modules).includes('reversal'));
+  assert.ok(Object.keys(regime.modules).includes('breakout'));
+  assert.ok(Object.keys(regime.modules).includes('range'));
+});
+
+test('analyzeMarketRegime routes confirmed breakout separately from trend continuation', () => {
+  const regime = analyzeMarketRegime({
+    symbol: 'TESTUSDT',
+    klines: makeBreakoutKlines(),
+    currentPrice: 103.8,
+    stage1: { trend: 'bullish', phase: 'pullback', bos: true, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: true, volumeStrength: 'STRONG', oiConfirmation: 'OI_EXPANDING' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'none' },
+    multiTimeframeComposite: { direction: 'LONG', agreement: 'aligned', opposingPct: 0 }
+  });
+
+  assert.strictEqual(regime.modules.breakout.direction, 'LONG');
+  assert.ok(regime.modules.breakout.score >= 7);
+  assert.strictEqual(regime.dominantRegime, 'BREAKOUT');
+  assert.strictEqual(regime.executionPolicy.allowsAutoExecution, false);
+});
+
+test('analyzeMarketRegime marks strong sideways context as no-trade regime', () => {
+  const regime = analyzeMarketRegime({
+    symbol: 'TESTUSDT',
+    klines: makeRangeKlines(),
+    currentPrice: 100,
+    stage1: { trend: 'ranging', phase: 'range', regime: 'range', isRange: true, bos: false, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: false, oiConfirmation: 'OI_PRESENT' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'none' },
+    multiTimeframeComposite: { direction: 'NEUTRAL', agreement: 'conflicted', opposingPct: 42 }
+  });
+
+  assert.ok(regime.modules.range.score >= 7);
+  assert.strictEqual(regime.dominantRegime, 'RANGE');
+  assert.ok(['NO_TRADE', 'LOW_PROBABILITY'].includes(regime.action));
+});
+

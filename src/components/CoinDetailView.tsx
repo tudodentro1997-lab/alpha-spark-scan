@@ -27,7 +27,7 @@ interface CoinDetailViewProps {
 export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProps) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["indicators", "patterns", "setup"]));
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["regime", "indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
   const { user } = useAuth();
   const isFree = user?.plano === 'free';
@@ -57,6 +57,20 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         { label: "4H", value: asset.timeframeConsensus?.h4 || "Aguardar", confidence: 0, selected: asset.executionTF === "4h" },
         { label: "1D", value: asset.timeframeConsensus?.daily || "Aguardar", confidence: 0, selected: asset.executionTF === "1d" },
       ];
+  const marketRegime = asset.marketRegime;
+  const regimeModules = marketRegime?.modules
+    ? Object.values(marketRegime.modules).sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
+    : [];
+  const regimeSignal = (direction?: string) => (
+    direction === "LONG" ? "Long" : direction === "SHORT" ? "Short" : "Aguardar"
+  );
+  const regimeTone = marketRegime?.dominantRegime === "RANGE"
+    ? "border-destructive/30 bg-destructive/10 text-destructive"
+    : marketRegime?.dominantRegime === "SQUEEZE"
+      ? "border-warning/30 bg-warning/10 text-warning"
+      : marketRegime?.dominantRegime === "BREAKOUT"
+        ? "border-primary/30 bg-primary/10 text-primary"
+        : "border-success/30 bg-success/10 text-success";
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {
@@ -1945,6 +1959,83 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           </div>
         </div>
       </CollapsibleSection>
+
+      {/* Regime de Mercado */}
+      {marketRegime?.available && (
+        <CollapsibleSection title="Regime de Mercado" icon={<Compass size={18} className="text-primary" />} isOpen={expandedSections.has("regime")} onToggle={() => toggle("regime")}>
+          <div className="space-y-4">
+            <div className={cn("p-3 rounded-lg border", regimeTone)}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-widest opacity-70">Regime dominante</p>
+                  <p className="text-sm font-black uppercase">{marketRegime.dominantRegime}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <SignalBadge signal={regimeSignal(marketRegime.direction)} size="sm" />
+                  <span className="text-xs number-mono font-black">{marketRegime.confidence || 0}/100</span>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                <div className="p-2 rounded bg-black/20 border border-white/5">
+                  <p className="text-[10px] uppercase tracking-widest opacity-60">Acao de regime</p>
+                  <p className="font-bold text-foreground">{marketRegime.action}</p>
+                </div>
+                <div className="p-2 rounded bg-black/20 border border-white/5">
+                  <p className="text-[10px] uppercase tracking-widest opacity-60">Proximo gatilho</p>
+                  <p className="text-muted-foreground">{marketRegime.nextTrigger || "Aguardar confirmacao"}</p>
+                </div>
+              </div>
+              {marketRegime.executionPolicy?.mode === "shadow" && (
+                <div className="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
+                  <Eye size={12} />
+                  <span>Shadow mode: classifica o contexto, mas nao altera execucao do Nexus.</span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+              {regimeModules.map((module: any) => (
+                <div key={module.key} className="p-3 rounded-lg bg-secondary/30 border border-white/5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{module.key}</span>
+                    <span className={cn(
+                      "text-[9px] px-1.5 py-0.5 rounded font-black uppercase",
+                      module.status === "VALID" ? "bg-success/15 text-success" : module.status === "WATCH" ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"
+                    )}>
+                      {module.status}
+                    </span>
+                  </div>
+                  <p className="text-lg font-black number-mono text-foreground">{module.score?.toFixed?.(1) || module.score}/10</p>
+                  <div className="h-1.5 rounded-full bg-black/30 overflow-hidden mt-2">
+                    <div
+                      className="h-full bg-primary"
+                      style={{ width: `${Math.max(0, Math.min(100, (module.score || 0) * 10))}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <SignalBadge signal={regimeSignal(module.direction)} size="sm" />
+                    <span className="text-[9px] text-muted-foreground uppercase truncate">{module.action}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {(marketRegime.conflicts || []).length > 0 && (
+              <div className="space-y-2">
+                {(marketRegime.conflicts || []).map((conflict: any) => (
+                  <div key={conflict.type} className="flex items-start gap-2 p-2 rounded-lg bg-warning/10 border border-warning/20">
+                    <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-black text-warning uppercase">{conflict.type}</p>
+                      <p className="text-xs text-muted-foreground">{conflict.message}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </CollapsibleSection>
+      )}
 
       {/* Consenso Timeframes */}
       <CollapsibleSection title="Consenso por Timeframe" icon={<BarChart3 size={18} className="text-primary" />} isOpen={expandedSections.has("tf")} onToggle={() => toggle("tf")}>

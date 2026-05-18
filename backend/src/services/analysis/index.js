@@ -19,6 +19,7 @@ import { buildDirectionalDecision } from './decisionEngine.js';
 import { buildZoneMap } from './zoneEngine.js';
 import { buildAntiRepaintLedger } from './antiRepaintLedger.js';
 import { calibrateFinalScore } from './scoreCalibration.js';
+import { analyzeMarketRegime } from './marketRegimeEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 
@@ -758,6 +759,24 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       && !blockedByGuard
       && executionBlockers.length === 0
       && hasStructuralTarget;
+    const marketRegime = analyzeMarketRegime({
+      symbol: baseSymbol,
+      executionTimeframe: execTF,
+      currentPrice,
+      klines: execKlines,
+      stage1: stage1_exec,
+      stage2: stage2_exec,
+      stage3,
+      stage4,
+      stage5,
+      stage6,
+      adxData,
+      macdData,
+      derivatives,
+      multiTimeframeComposite,
+      antiRepaintLedger
+    });
+    stages.marketRegime = marketRegime;
     const entryThreshold = Math.max(60, userMinScore - 5);
     // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
     // para que o usuário entenda que o score é técnico mas a execução está pausada
@@ -820,6 +839,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       timeframeConsensus: multiTimeframeComposite.consensus,
       multiTimeframeComposite,
       manualMultiTimeframe: multiTimeframeComposite,
+      marketRegime,
       marketSnapshot,
       antiRepaintLedger,
       signalStage,

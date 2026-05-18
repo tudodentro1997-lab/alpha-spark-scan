@@ -231,8 +231,54 @@ export interface InstitutionalFlow {
   orderBook?: OrderBookAnalysis;
 }
 
+export interface MarketRegimeModule {
+  key: string;
+  name: string;
+  direction: "LONG" | "SHORT" | "NEUTRAL";
+  action: string;
+  status: "VALID" | "WATCH" | "INVALID";
+  score: number;
+  score100: number;
+  reasons: string[];
+  invalidations?: string[];
+  metadata?: Record<string, any>;
+}
+
+export interface MarketRegimeAnalysis {
+  version: string;
+  mode: "shadow";
+  available: boolean;
+  dominantRegime: string;
+  dominantModule?: string;
+  action: string;
+  confidence: number;
+  direction: "LONG" | "SHORT" | "NEUTRAL";
+  nextTrigger?: string;
+  conflicts?: Array<{ type: string; severity: string; message: string }>;
+  modules: Record<string, MarketRegimeModule>;
+  scoreVector: {
+    trendScore: number;
+    reversalScore: number;
+    squeezeScore: number;
+    breakoutScore: number;
+    rangeScore: number;
+  };
+  executionPolicy?: {
+    mode: "shadow";
+    allowsAutoExecution: boolean;
+    reason: string;
+    suggestedRouter: string;
+  };
+  dataPolicy?: {
+    usesClosedCandles: boolean;
+    highVolumeIsGlobalRequirement: boolean;
+    modulesRunIndependently: boolean;
+  };
+}
+
 export interface CryptoAsset {
   institutionalFlow?: InstitutionalFlow;
+  marketRegime?: MarketRegimeAnalysis;
   sessionInfo?: SessionInfo;
   marketType: MarketType;
   symbol: string;

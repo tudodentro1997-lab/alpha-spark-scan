@@ -478,77 +478,121 @@ const Index = () => {
           {activeTab === 'overview' && <MarketMacroDashboard onAnalyze={triggerManualAnalysis} />}
           {activeTab === 'signals' && (
             <div className="space-y-6 md:space-y-10">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8">
-                 <div className="glass-premium p-4 md:p-8">
-                    <div className="flex items-center gap-3 mb-4 md:mb-6">
-                      <Radar size={18} className="text-primary" />
-                      <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em]">Autoscan Global</h3>
-                    </div>
-                    <div className="flex gap-3 md:gap-4">
-                      <Button onClick={handleScan} disabled={isScanning} className="flex-1 gradient-bg-primary text-black font-black h-12 md:h-14 rounded-xl md:rounded-2xl shadow-lg hover:shadow-primary/20 transition-all text-xs md:text-sm">
-                         {isScanning ? `VARRENDO...` : "INICIAR VARREDURA"}
-                      </Button>
-                      <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={cn("w-28 md:w-36 h-12 md:h-14 rounded-xl md:rounded-2xl border-white/10 font-black text-[9px] md:text-[10px] uppercase tracking-widest transition-all", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/20' : 'bg-white/5 text-[#8B9CAD]')}>
-                         {scanMode === 'aggressive' ? `🔥 AGRESSIVO` : `🛡️ SEGURO`}
-                      </Button>
-                    </div>
-                 </div>
+              {/* Section title */}
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#4F46E5]/40 to-[#4F46E5]/40" />
+                <span className="text-[10px] md:text-[11px] font-black text-[#9CA3D4] uppercase tracking-[0.3em] flex items-center gap-2">
+                  <Radar size={12} className="text-[#00D1FF]" />
+                  Centro de Sinais
+                </span>
+                <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#4F46E5]/40 to-[#4F46E5]/40" />
+              </div>
 
-                 <div className="glass-premium p-4 md:p-8">
-                    <div className="flex items-center gap-1 p-1 bg-white/5 rounded-xl md:rounded-2xl mb-4 md:mb-6">
-                      <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'spot' ? 'bg-primary text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>💧 SPOT</button>
-                      <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-3 text-[10px] md:text-[11px] font-black rounded-lg md:rounded-xl transition-all ${marketType === 'futures' ? 'bg-accent text-black shadow-xl scale-100' : 'text-[#8B9CAD] hover:text-white scale-95'}`}>⚡ FUTUROS</button>
-                    </div>
-                    <form 
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!isSearching && searchQuery.trim()) handleSearch();
-                      }}
-                      className="space-y-3 w-full"
-                    >
-                      <div className="flex gap-3 md:gap-4 w-full">
-                        <Input
-                          placeholder="Buscar ativo (Ex: BTC, SOL...)"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          className="bg-white/5 border-white/10 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:opacity-30"
-                        />
-                        <Button
-                          type="submit"
-                          disabled={isSearching || !searchQuery.trim()}
-                          className="bg-primary hover:bg-primary/90 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0"
-                        >
-                          {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 24} />}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8">
+                 {/* CARD: Autoscan */}
+                 <div className="relative group">
+                   <div className="absolute -inset-px rounded-2xl bg-gradient-to-br from-[#4F46E5]/40 via-transparent to-[#00D1FF]/30 opacity-60 group-hover:opacity-100 transition-opacity pointer-events-none" />
+                   <div className="relative glass-premium p-4 md:p-7 h-full">
+                      <div className="flex items-center justify-between mb-4 md:mb-6">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-lg bg-[#4F46E5]/15 border border-[#4F46E5]/30 flex items-center justify-center">
+                            <Radar size={15} className="text-[#00D1FF]" />
+                          </div>
+                          <div>
+                            <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Autoscan Global</h3>
+                            <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold mt-0.5">Varredura institucional em tempo real</p>
+                          </div>
+                        </div>
+                        <div className={cn("text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md border", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/30' : 'bg-primary/10 text-primary border-primary/30')}>
+                          {scanMode === 'aggressive' ? 'AGRESSIVO' : 'SEGURO'}
+                        </div>
+                      </div>
+                      <div className="flex gap-2.5 md:gap-3">
+                        <Button onClick={handleScan} disabled={isScanning} className="flex-1 bg-gradient-to-r from-[#4F46E5] via-[#6366F1] to-[#00D1FF] text-white font-black h-12 md:h-14 rounded-xl md:rounded-2xl shadow-[0_8px_24px_rgba(79,70,229,0.35)] hover:shadow-[0_12px_32px_rgba(79,70,229,0.5)] hover:scale-[1.01] transition-all text-xs md:text-sm">
+                           {isScanning ? `VARRENDO...` : "INICIAR VARREDURA"}
+                        </Button>
+                        <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={cn("w-24 md:w-32 h-12 md:h-14 rounded-xl md:rounded-2xl font-black text-[9px] md:text-[10px] uppercase tracking-widest transition-all border", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/30 hover:bg-destructive/20' : 'bg-[#141432]/60 text-[#9CA3D4] border-[#4F46E5]/20 hover:border-[#4F46E5]/40')}>
+                           {scanMode === 'aggressive' ? `🔥 ON` : `🛡️ SAFE`}
                         </Button>
                       </div>
-                      <div className="grid grid-cols-5 gap-1.5 rounded-xl bg-white/5 p-1 border border-white/10">
-                        {MANUAL_TIMEFRAMES.map(tf => (
-                          <button
-                            key={tf.value}
-                            type="button"
-                            onClick={() => setSearchTimeframe(tf.value)}
-                            className={cn(
-                              "h-8 rounded-lg text-[10px] font-black tracking-widest transition-all",
-                              searchTimeframe === tf.value
-                                ? "bg-primary text-black shadow-[0_0_16px_rgba(0,255,156,0.22)]"
-                                : "text-[#8B9CAD] hover:bg-white/5 hover:text-white"
-                            )}
-                          >
-                            {tf.label}
-                          </button>
-                        ))}
+                   </div>
+                 </div>
+
+                 {/* CARD: Busca Manual */}
+                 <div className="relative group">
+                   <div className="absolute -inset-px rounded-2xl bg-gradient-to-br from-[#00D1FF]/30 via-transparent to-[#7C3AED]/30 opacity-60 group-hover:opacity-100 transition-opacity pointer-events-none" />
+                   <div className="relative glass-premium p-4 md:p-7 h-full">
+                      <div className="flex items-center gap-2.5 mb-4 md:mb-5">
+                        <div className="w-8 h-8 rounded-lg bg-[#00D1FF]/15 border border-[#00D1FF]/30 flex items-center justify-center">
+                          <Search size={15} className="text-[#00D1FF]" />
+                        </div>
+                        <div>
+                          <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Busca Manual</h3>
+                          <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold mt-0.5">Análise pontual de qualquer ativo</p>
+                        </div>
                       </div>
-                    </form>
+                      <div className="flex items-center gap-1 p-1 bg-[#0a0a1a]/60 border border-[#4F46E5]/15 rounded-xl mb-3 md:mb-4">
+                        <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'spot' ? 'bg-gradient-to-r from-[#4F46E5] to-[#6366F1] text-white shadow-md' : 'text-[#9CA3D4] hover:text-white'}`}>💧 SPOT</button>
+                        <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-md' : 'text-[#9CA3D4] hover:text-white'}`}>⚡ FUTUROS</button>
+                      </div>
+                      <form 
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!isSearching && searchQuery.trim()) handleSearch();
+                        }}
+                        className="space-y-3 w-full"
+                      >
+                        <div className="flex gap-2.5 md:gap-3 w-full">
+                          <Input
+                            placeholder="Buscar ativo (Ex: BTC, SOL...)"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="bg-[#0a0a1a]/60 border-[#4F46E5]/20 focus-visible:border-[#00D1FF]/50 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:text-[#9CA3D4]/40"
+                          />
+                          <Button
+                            type="submit"
+                            disabled={isSearching || !searchQuery.trim()}
+                            className="bg-gradient-to-br from-[#00D1FF] to-[#4F46E5] hover:opacity-90 text-white w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0 shadow-[0_4px_16px_rgba(0,209,255,0.3)]"
+                          >
+                            {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 22} />}
+                          </Button>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1 rounded-xl bg-[#0a0a1a]/60 p-1 border border-[#4F46E5]/15">
+                          {MANUAL_TIMEFRAMES.map(tf => (
+                            <button
+                              key={tf.value}
+                              type="button"
+                              onClick={() => setSearchTimeframe(tf.value)}
+                              className={cn(
+                                "h-8 rounded-lg text-[10px] font-black tracking-widest transition-all",
+                                searchTimeframe === tf.value
+                                  ? "bg-gradient-to-br from-[#4F46E5] to-[#00D1FF] text-white shadow-[0_0_16px_rgba(79,70,229,0.35)]"
+                                  : "text-[#9CA3D4] hover:bg-white/5 hover:text-white"
+                              )}
+                            >
+                              {tf.label}
+                            </button>
+                          ))}
+                        </div>
+                      </form>
+                   </div>
                  </div>
               </div>
 
               {scanResults && scanResults.length > 0 && (
-                 <div className="space-y-4">
-                   <h3 className="text-[10px] md:text-[12px] font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
-                     <Zap size={14} className="text-primary" />
-                     {scanResults.length} SINAIS ENCONTRADOS
-                   </h3>
-                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-8">
+                 <div className="space-y-4 md:space-y-5">
+                   <div className="flex items-center justify-between gap-3">
+                     <div className="flex items-center gap-2.5">
+                       <div className="w-7 h-7 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center">
+                         <Zap size={13} className="text-primary" />
+                       </div>
+                       <h3 className="text-[11px] md:text-[13px] font-black text-white uppercase tracking-[0.2em]">
+                         {scanResults.length} Sinais Encontrados
+                       </h3>
+                     </div>
+                     <div className="h-px flex-1 bg-gradient-to-r from-[#4F46E5]/40 to-transparent" />
+                   </div>
+                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
                       {[...scanResults].sort((a, b) => (b.confidenceScore || 0) - (a.confidenceScore || 0)).map((asset, index) => (
                         <CryptoCard key={asset.symbol} asset={asset} rank={index} onClick={() => setSelectedAsset(asset)} />
                       ))}
@@ -557,6 +601,8 @@ const Index = () => {
               )}
             </div>
           )}
+
+
 
           <div className={cn(activeTab === 'nexus' ? "block" : "hidden")}>
             <div className="space-y-8">

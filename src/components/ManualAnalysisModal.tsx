@@ -227,7 +227,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                       <span className="truncate">
                         {currentStep < PIPELINE_STEPS.length
                           ? `executando ${PIPELINE_STEPS[currentStep].module.toLowerCase()}...`
-                          : "leitura institucional finalizada"}
+                          : "análise finalizada"}
                       </span>
                     </p>
                   </div>

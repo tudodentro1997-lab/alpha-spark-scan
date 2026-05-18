@@ -356,72 +356,83 @@ const Index = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0F14] text-white selection:bg-primary/30 no-select pb-20 relative overflow-x-hidden">
+    <div className="min-h-screen bg-transparent text-white selection:bg-primary/30 no-select pb-20 relative overflow-x-hidden">
       <MarketTicker />
       {/* 🌐 Futuristic World Map background — rotates per active tab */}
       <TechWorldMap
         rotationIndex={['overview','signals','bebel','live','analysis','ico','news'].indexOf(activeTab)}
         total={7}
       />
-      <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-primary/5 blur-[140px] rounded-full pointer-events-none z-0" />
-      <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-accent/5 blur-[160px] rounded-full pointer-events-none z-0" />
-      <header className="border-b border-white/5 bg-[#0B0F14]/80 backdrop-blur-3xl sticky top-0 z-50 py-2 md:py-4">
+      {/* Ambient indigo glows */}
+      <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-[#4F46E5]/10 blur-[140px] rounded-full pointer-events-none z-0" />
+      <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-[#00D1FF]/8 blur-[160px] rounded-full pointer-events-none z-0" />
+      <div className="absolute top-[60%] left-0 w-[500px] h-[500px] bg-[#7C3AED]/8 blur-[160px] rounded-full pointer-events-none z-0" />
+
+      <header className="border-b border-[#4F46E5]/15 bg-[#0a0a1a]/70 backdrop-blur-2xl sticky top-0 z-50 py-2.5 md:py-4 relative">
+        {/* Top gradient line */}
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#4F46E5]/60 to-transparent" />
         <div className="max-w-[1400px] mx-auto px-4 md:px-10 flex items-center justify-between">
           
           {/* Logo & Status Left Section */}
-          <div className="flex items-center gap-3 md:gap-6">
-            <div className="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-secondary border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
-              <img src="/alpha-logo.png" alt="Alpha Spark" className="w-full h-full object-cover" />
+          <div className="flex items-center gap-2.5 md:gap-5">
+            <div className="relative">
+              <div className="absolute inset-0 bg-[#4F46E5]/40 blur-md rounded-xl md:rounded-2xl" />
+              <div className="relative w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-[#141432] border border-[#4F46E5]/40 flex items-center justify-center shadow-[0_8px_20px_rgba(79,70,229,0.25)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
+                <img src="/alpha-logo.png" alt="Alpha Spark" className="w-full h-full object-cover" />
+              </div>
             </div>
             <div className="space-y-0.5 md:space-y-1">
               <h1 className="text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
-                 Alpha Spark <span className="text-primary italic">Scan</span>
+                 Alpha Spark <span className="bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] bg-clip-text text-transparent italic">Scan</span>
               </h1>
-              {!isMobile && (
-                <div className="flex items-center gap-2">
-                   <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">{t("hub_online")}</span>
-                   <div className="w-1 h-1 rounded-full bg-[#8B9CAD]/30" />
-                   <div className="flex items-center gap-1.5">
-                      <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
-                      <span className={`text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
-                        {isLive ? t("ai_active_status") : t("http_mode")}
-                      </span>
-                   </div>
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                 <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-[#4F46E5]/10 border border-[#4F46E5]/20">
+                    <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
+                    <span className={`text-[9px] md:text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
+                      {isLive ? t("ai_active_status") : t("http_mode")}
+                    </span>
+                 </div>
+                 {!isMobile && (
+                   <span className="text-[10px] font-black text-[#9CA3D4]/60 uppercase tracking-[0.2em]">{t("hub_online")}</span>
+                 )}
+              </div>
             </div>
           </div>
 
           {/* Action Right Section */}
-          <div className="flex items-center gap-3 md:gap-6">
-               <div className="flex items-center gap-2 md:gap-3 pr-2 md:pr-6 md:border-r border-white/5">
+          <div className="flex items-center gap-2 md:gap-5">
+               <div className="flex items-center gap-1.5 md:gap-2 pr-2 md:pr-5 md:border-r md:border-[#4F46E5]/15">
                   {!isMobile && (
                     <LanguageSelector />
                   )}
                   
-                  <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white">
+                  <button className="p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white">
                      <RefreshCw size={isMobile ? 16 : 18} />
                   </button>
-                  <button className="p-2 md:p-2.5 rounded-xl border border-white/5 hover:bg-white/5 transition-all text-[#8B9CAD] hover:text-white relative">
+                  <button className="p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white relative">
                      <Bell size={isMobile ? 16 : 18} />
-                     <div className="absolute top-2 md:top-2.5 right-2 md:right-2.5 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0B0F14]" />
+                     <div className="absolute top-1.5 md:top-2 right-1.5 md:right-2 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0a0a1a] animate-pulse" />
                   </button>
                </div>
                
-               <button onClick={() => logout()} className="flex items-center gap-2 md:gap-4 group transition-all">
+               <button onClick={() => logout()} className="flex items-center gap-2 md:gap-3 group transition-all">
                   {!isMobile && (
                     <div className="flex flex-col items-end">
                        <span className="text-[12px] font-black text-white leading-none">{t("admin_spark")}</span>
-                       <span className="text-[10px] font-bold text-primary opacity-60">{t("pro_trader")}</span>
+                       <span className="text-[10px] font-bold text-[#00D1FF] opacity-70 mt-0.5">{t("pro_trader")}</span>
                     </div>
                   )}
-                  <div className="w-9 h-9 md:w-11 md:h-11 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-[11px] md:text-[13px] font-black text-primary group-hover:bg-primary group-hover:text-black transition-all shadow-[0_0_15px_rgba(0,255,156,0.1)]">
-                    AS
+                  <div className="relative">
+                    <div className="absolute inset-0 bg-gradient-to-br from-[#4F46E5] to-[#00D1FF] blur-md opacity-50 rounded-full" />
+                    <div className="relative w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-br from-[#4F46E5]/20 to-[#00D1FF]/20 border-2 border-[#4F46E5]/40 flex items-center justify-center text-[11px] md:text-[13px] font-black text-white group-hover:scale-105 transition-all">
+                      AS
+                    </div>
                   </div>
                </button>
           </div>
         </div>
       </header>
+
 
       <main className={cn("max-w-[1400px] mx-auto space-y-6 md:space-y-12", isMobile ? "px-4 py-6" : "px-10 py-12")}>
         {/* 🚀 Navigation Tabs - Hidden on Mobile (using BottomNav instead) */}

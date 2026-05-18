@@ -319,7 +319,7 @@ const Index = () => {
 
   if (selectedAsset) {
     return (
-      <div className="min-h-screen bg-[#0B0F14]">
+      <div className="min-h-screen bg-gradient-to-b from-[#0a0a1a] via-[#0d0d24] to-[#05060f]">
         <MarketTicker />
         {isMobile ? (
           <div className="embla overflow-hidden h-screen" ref={emblaRef}>

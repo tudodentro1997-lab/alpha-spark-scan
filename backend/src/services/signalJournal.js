@@ -275,6 +275,180 @@ export function getSignalMetrics({ symbol = null } = {}) {
   };
 }
 
+function incrementCounter(acc, key, amount = 1) {
+  const clean = String(key || '').trim();
+  if (!clean) return acc;
+  acc[clean] = (acc[clean] || 0) + amount;
+  return acc;
+}
+
+function topEntries(counter, limit = 8) {
+  return Object.entries(counter)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([reason, count]) => ({ reason, count }));
+}
+
+function isUsefulDiagnosticReason(reason) {
+  const clean = String(reason || '').trim();
+  if (!clean) return false;
+  return !['LONG', 'SHORT', 'Entrada candidata', 'Setup em formacao', 'Executavel pelo Nexus'].includes(clean);
+}
+
+function percentile(values, ratio) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * ratio)));
+  return sorted[idx];
+}
+
+function buildDiagnosticWindow(records, now, hours) {
+  const windowMs = hours * 60 * 60 * 1000;
+  const scoped = records.filter(r => now - Number(r.timestamp || 0) <= windowMs);
+  const rejectionReasons = {};
+  const executionBlockers = {};
+  const regimeHardBlockers = {};
+  const scoreCaps = {};
+  const regimes = {};
+
+  for (const record of scoped) {
+    const reason = [
+      record.executionBlockers?.[0],
+      record.rejectionReason,
+      record.features?.decision?.noTradeReason,
+      record.setupQuality
+    ].find(isUsefulDiagnosticReason) || null;
+    incrementCounter(rejectionReasons, reason);
+
+    const recordExecutionBlockers = record.executionBlockers || [];
+    for (const blocker of recordExecutionBlockers) incrementCounter(executionBlockers, blocker);
+    for (const blocker of record.features?.marketRegime?.policy?.hardBlockers || []) {
+      if (recordExecutionBlockers.includes(blocker)) incrementCounter(regimeHardBlockers, blocker);
+    }
+    for (const cap of record.features?.scoreCalibration?.caps || []) incrementCounter(scoreCaps, cap?.reason);
+    incrementCounter(regimes, record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
+  }
+
+  const published = scoped.filter(r => r.decisionStatus === 'PUBLISHED' || r.decisionStatus === 'EXECUTABLE');
+  const executable = scoped.filter(r => r.isExecutable === true || r.decisionStatus === 'EXECUTABLE');
+  const rejected = scoped.filter(r => r.decisionStatus === 'REJECTED');
+  const scores = scoped.map(r => Number(r.score || 0)).filter(Number.isFinite);
+
+  return {
+    hours,
+    total: scoped.length,
+    published: published.length,
+    executable: executable.length,
+    rejected: rejected.length,
+    neutral: scoped.filter(r => r.signalStage === 'NEUTRAL').length,
+    guardBlocked: scoped.filter(r => r.signalStage === 'GUARD_BLOCKED' || r.blockedByGuard === true).length,
+    avgScore: scores.length ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : 0,
+    scorePercentiles: {
+      p50: percentile(scores, 0.5),
+      p75: percentile(scores, 0.75),
+      p90: percentile(scores, 0.9),
+      p95: percentile(scores, 0.95),
+      max: scores.length ? Math.max(...scores) : 0
+    },
+    topRejectionReasons: topEntries(rejectionReasons),
+    topExecutionBlockers: topEntries(executionBlockers),
+    topRegimeHardBlockers: topEntries(regimeHardBlockers),
+    topScoreCaps: topEntries(scoreCaps),
+    regimes: topEntries(regimes, 6),
+  };
+}
+
+function summarizeOperationalState(recent3h, fullSample) {
+  if (recent3h.total === 0) {
+    return {
+      status: 'NO_SCAN_DATA',
+      severity: 'warning',
+      title: 'Sem leitura recente do scanner',
+      message: 'O journal ainda nao registrou analises recentes suficientes para explicar a ausencia de trades.'
+    };
+  }
+  if (recent3h.executable > 0) {
+    return {
+      status: 'EXECUTABLE_FOUND',
+      severity: 'success',
+      title: 'Sinais executaveis detectados',
+      message: `${recent3h.executable} sinal(is) ficaram executaveis na janela recente. Se nao houve ordem, verificar bot ativo, limite de posicoes, exchange ou executor.`
+    };
+  }
+  if (recent3h.published > 0) {
+    return {
+      status: 'SETUPS_ONLY',
+      severity: 'info',
+      title: 'Setups publicados, mas sem execucao',
+      message: `${recent3h.published} setup(s) chegaram ao painel, mas nenhum passou todos os criterios de execucao do Nexus.`
+    };
+  }
+
+  const mainBlock = recent3h.topExecutionBlockers[0]?.reason
+    || recent3h.topRejectionReasons[0]?.reason
+    || fullSample.topExecutionBlockers[0]?.reason
+    || 'CONFLUENCIA_INSUFICIENTE';
+
+  return {
+    status: 'NO_EXECUTABLE_SIGNAL',
+    severity: 'warning',
+    title: 'Nenhum sinal executavel na janela recente',
+    message: `O principal bloqueio atual e ${mainBlock}. O Nexus esta filtrando setups antes da execucao.`
+  };
+}
+
+function summarizeJournalRecord(record) {
+  if (!record) return null;
+  return {
+    timestamp: record.timestamp,
+    source: record.source,
+    symbol: record.symbol,
+    direction: record.direction,
+    signalStage: record.signalStage,
+    decisionStatus: record.decisionStatus,
+    isExecutable: record.isExecutable === true,
+    score: record.score,
+    dominantRegime: record.dominantRegime || record.features?.marketRegime?.dominantRegime || null,
+    regimeAction: record.regimeAction || record.features?.marketRegime?.action || null,
+    regimeExecutionScore: record.regimeExecutionScore ?? record.features?.marketRegime?.executionScore ?? null,
+    riskReward: record.riskReward,
+    rejectionReason: record.rejectionReason || record.features?.decision?.noTradeReason || null,
+    executionBlockers: record.executionBlockers || [],
+    hardBlockers: record.features?.marketRegime?.policy?.hardBlockers || [],
+    scoreCaps: (record.features?.scoreCalibration?.caps || []).map(cap => cap?.reason).filter(Boolean)
+  };
+}
+
+export function getOperationDiagnostics({ hours = 3, sampleLimit = 5000 } = {}) {
+  const now = Date.now();
+  const records = readJournal().slice(-Math.max(100, Number(sampleLimit) || 5000));
+  const recent = [...records].sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+  const recentWindow = buildDiagnosticWindow(records, now, Number(hours) || 3);
+  const fullSample = buildDiagnosticWindow(records, now, 24 * 365 * 20);
+  const lastPublished = recent.find(r => r.decisionStatus === 'PUBLISHED' || r.decisionStatus === 'EXECUTABLE') || null;
+  const lastExecutable = recent.find(r => r.isExecutable === true || r.decisionStatus === 'EXECUTABLE') || null;
+
+  return {
+    generatedAt: now,
+    sampleSize: records.length,
+    windowHours: recentWindow.hours,
+    verdict: summarizeOperationalState(recentWindow, fullSample),
+    recentWindow,
+    fullSample: {
+      ...fullSample,
+      hours: null,
+      label: `ultimos ${records.length} registros`
+    },
+    lastPublished: summarizeJournalRecord(lastPublished),
+    lastExecutable: summarizeJournalRecord(lastExecutable),
+    notes: [
+      'Publicado significa que o setup apareceu no radar/painel.',
+      'Executavel significa que passou score minimo, alvo estrutural, bloqueios de risco e regime.',
+      'Regime hard blocker mostra travas institucionais como range, squeeze watchlist ou reversao sem confirmacao.'
+    ]
+  };
+}
+
 export function getJournalPath() {
   ensureDataFile();
   return JOURNAL_PATH;

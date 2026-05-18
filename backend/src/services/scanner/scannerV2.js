@@ -502,7 +502,7 @@ export async function runRotatingScanner(options = {}) {
     const isBotActive = botStatus && botStatus.value === true;
 
     if (executableSignals.length > 0 && elite.length === 0) {
-      logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= 85 + Flow).`);
+      logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= ${riskConfig.MIN_SCORE_ENTRY || 85} + alvo estrutural + liquidez).`);
     }
 
     if (shouldExecuteNexus && elite.length > 0) {

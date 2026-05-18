@@ -392,7 +392,10 @@ export class BacktestEngineReal {
         policy: analysis.marketRegime.executionPolicy ? {
           suggestedRouter: analysis.marketRegime.executionPolicy.suggestedRouter,
           regimeAllowsExecution: analysis.marketRegime.executionPolicy.regimeAllowsExecution,
-          blockers: analysis.marketRegime.executionPolicy.blockers || []
+          blockers: analysis.marketRegime.executionPolicy.blockers || [],
+          hardBlockers: analysis.marketRegime.executionPolicy.hardBlockers || [],
+          softBlockers: analysis.marketRegime.executionPolicy.softBlockers || [],
+          scoreCaps: analysis.marketRegime.executionPolicy.scoreCaps || []
         } : null
       } : null,
       management,

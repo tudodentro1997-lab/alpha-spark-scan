@@ -719,9 +719,32 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
       : Math.max(0, Math.min(100, baseScore100));
     const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
+    const marketRegime = analyzeMarketRegime({
+      symbol: baseSymbol,
+      executionTimeframe: execTF,
+      currentPrice,
+      klines: execKlines,
+      stage1: stage1_exec,
+      stage2: stage2_exec,
+      stage3,
+      stage4,
+      stage5,
+      stage6,
+      rsi: rsiMain,
+      adxData,
+      macdData,
+      derivatives,
+      multiTimeframeComposite,
+      antiRepaintLedger
+    });
+    stages.marketRegime = marketRegime;
+    const regimeExecutionBlockers = hasDirectionalIntent
+      ? (marketRegime?.executionPolicy?.hardBlockers || [])
+      : [];
     const executionBlockers = [
       ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
       ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
+      ...regimeExecutionBlockers,
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
     ];
     const hasStructuralTarget = aiResult.hasStructuralTP === true;
@@ -759,25 +782,6 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       && !blockedByGuard
       && executionBlockers.length === 0
       && hasStructuralTarget;
-    const marketRegime = analyzeMarketRegime({
-      symbol: baseSymbol,
-      executionTimeframe: execTF,
-      currentPrice,
-      klines: execKlines,
-      stage1: stage1_exec,
-      stage2: stage2_exec,
-      stage3,
-      stage4,
-      stage5,
-      stage6,
-      rsi: rsiMain,
-      adxData,
-      macdData,
-      derivatives,
-      multiTimeframeComposite,
-      antiRepaintLedger
-    });
-    stages.marketRegime = marketRegime;
     const entryThreshold = Math.max(60, userMinScore - 5);
     // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
     // para que o usuário entenda que o score é técnico mas a execução está pausada

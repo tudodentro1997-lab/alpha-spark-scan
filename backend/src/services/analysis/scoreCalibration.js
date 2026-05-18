@@ -6,6 +6,10 @@ const clamp = (value, min = 0, max = 100) => {
 
 const round1 = (value) => Number(clamp(value).toFixed(1));
 
+function moduleFilterPassed(module, name) {
+  return Array.isArray(module?.filters) && module.filters.some(filter => filter.name === name && filter.passed === true);
+}
+
 function scoreFlowConfirmation({ signal, stages = {}, realCvd = null, derivatives = {} } = {}) {
   if (signal !== 'LONG' && signal !== 'SHORT') return 0;
 
@@ -78,6 +82,7 @@ function scoreSmcLifecycleQuality({ stages = {}, entryZone = null, targetZones =
 
 function applyCaps(score, {
   signal,
+  stages = {},
   executionQuality = {},
   executionBlockers = [],
   hardBlockers = [],
@@ -108,8 +113,32 @@ function applyCaps(score, {
   if (Number(executionQuality.riskRewardScore || 0) < 50 && signal !== 'NO_TRADE') addCap(70, 'LOW_RISK_REWARD_QUALITY');
   if (dataIntegrity < 70) addCap(72, 'LOW_DATA_INTEGRITY');
   if (smcLifecycleQuality < 55) addCap(76, 'WEAK_SMC_LIFECYCLE');
-  if (flowConfirmation < 25 && signal !== 'NO_TRADE') addCap(74, 'FLOW_ABSENT_OR_WEAK');
-  else if (flowConfirmation < 35 && signal !== 'NO_TRADE') addCap(82, 'FLOW_NOT_CONFIRMED');
+
+  const marketRegime = stages?.marketRegime || {};
+  const dominantRegime = String(marketRegime.dominantRegime || '').toUpperCase();
+  const regimePolicy = marketRegime.executionPolicy || {};
+  const regimeExecutionScore = Number(marketRegime.executionScore);
+  const hasRegimeHardBlock = Array.isArray(regimePolicy.hardBlockers) && regimePolicy.hardBlockers.length > 0;
+  if (signal !== 'NO_TRADE' && hasRegimeHardBlock) {
+    addCap(Number.isFinite(regimeExecutionScore) ? Math.min(58, regimeExecutionScore) : 58, 'REGIME_POLICY_HARD_BLOCKER');
+  } else if (signal !== 'NO_TRADE' && Number.isFinite(regimeExecutionScore)) {
+    if (regimeExecutionScore < 70) addCap(70, 'REGIME_EXECUTION_SCORE_LOW');
+    else if (regimeExecutionScore < 80) addCap(82, 'REGIME_EXECUTION_SCORE_NOT_FULLY_CONFIRMED');
+  }
+
+  const breakoutModule = marketRegime.modules?.breakout;
+  const breakoutHasEarlyFlow =
+    moduleFilterPassed(breakoutModule, 'relative_volume') ||
+    moduleFilterPassed(breakoutModule, 'oi_growing') ||
+    moduleFilterPassed(breakoutModule, 'impulsive_candle');
+  if (flowConfirmation < 25 && signal !== 'NO_TRADE') {
+    if (dominantRegime === 'BREAKOUT' && breakoutHasEarlyFlow) addCap(82, 'FLOW_WEAK_EARLY_BREAKOUT_CAP');
+    else if (dominantRegime === 'REVERSAL') addCap(82, 'FLOW_WEAK_REVERSAL_CONTEXT_CAP');
+    else addCap(74, 'FLOW_ABSENT_OR_WEAK');
+  } else if (flowConfirmation < 35 && signal !== 'NO_TRADE') {
+    if (dominantRegime === 'BREAKOUT' || dominantRegime === 'REVERSAL') addCap(86, 'FLOW_PARTIAL_REGIME_CONTEXT_CAP');
+    else addCap(82, 'FLOW_NOT_CONFIRMED');
+  }
 
   return {
     score: Math.round(clamp(capped)),
@@ -155,6 +184,7 @@ export function calibrateFinalScore({
 
   const capped = applyCaps(preCapScore, {
     signal,
+    stages,
     executionQuality,
     executionBlockers,
     hasStructuralTarget,

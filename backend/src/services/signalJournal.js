@@ -141,7 +141,10 @@ export function buildSignalRecord(analysis, meta = {}) {
           suggestedRouter: analysis.marketRegime.executionPolicy.suggestedRouter,
           regimeAllowsExecution: analysis.marketRegime.executionPolicy.regimeAllowsExecution,
           requiredTrigger: analysis.marketRegime.executionPolicy.requiredTrigger,
-          blockers: analysis.marketRegime.executionPolicy.blockers || []
+          blockers: analysis.marketRegime.executionPolicy.blockers || [],
+          hardBlockers: analysis.marketRegime.executionPolicy.hardBlockers || [],
+          softBlockers: analysis.marketRegime.executionPolicy.softBlockers || [],
+          scoreCaps: analysis.marketRegime.executionPolicy.scoreCaps || []
         } : null
       } : null,
       decision: {

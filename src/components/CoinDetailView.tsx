@@ -58,6 +58,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         { label: "1D", value: asset.timeframeConsensus?.daily || "Aguardar", confidence: 0, selected: asset.executionTF === "1d" },
       ];
   const marketRegime = asset.marketRegime;
+  const scannerEquivalence = asset.scannerEquivalence;
+  const hybridTrigger = asset.hybridTrigger;
   const regimeModules = marketRegime?.modules
     ? Object.values(marketRegime.modules).sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
     : [];
@@ -1770,17 +1772,62 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <p className="text-muted-foreground">{marketRegime.nextTrigger || "Aguardar confirmacao"}</p>
                 </div>
               </div>
-              {marketRegime.executionPolicy?.mode === "shadow" && (
+              {marketRegime.executionPolicy && (
                 <div className="mt-3 space-y-2 text-[10px] text-muted-foreground">
                   <div className="flex items-center gap-2">
                     <Eye size={12} />
-                    <span>Shadow mode: classifica o contexto, mas nao altera execucao do Nexus.</span>
+                    <span>Regime guard: pode bloquear execucao, mas nao cria trade sozinho.</span>
                   </div>
                   {(marketRegime.executionPolicy.blockers || []).length > 0 && (
                     <p className="text-warning">
                       Bloqueios: {(marketRegime.executionPolicy.blockers || []).slice(0, 3).join(", ")}
                     </p>
                   )}
+                </div>
+              )}
+              {hybridTrigger && (
+                <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+                  <div className="p-2 rounded bg-black/20 border border-white/5">
+                    <p className="text-[10px] uppercase tracking-widest opacity-60">Micro trigger</p>
+                    <p className={cn("font-bold", hybridTrigger.allowed ? "text-success" : "text-warning")}>
+                      {hybridTrigger.allowed ? "CONFIRMADO" : "AGUARDANDO"}
+                    </p>
+                  </div>
+                  <div className="p-2 rounded bg-black/20 border border-white/5">
+                    <p className="text-[10px] uppercase tracking-widest opacity-60">Trigger score</p>
+                    <p className="font-bold number-mono">{hybridTrigger.triggerScore ?? 0}/100</p>
+                  </div>
+                  <div className="p-2 rounded bg-black/20 border border-white/5">
+                    <p className="text-[10px] uppercase tracking-widest opacity-60">Motivo</p>
+                    <p className="text-muted-foreground">{hybridTrigger.reason || "Aguardando gatilho"}</p>
+                  </div>
+                </div>
+              )}
+              {scannerEquivalence && (
+                <div className="mt-3 p-2 rounded bg-black/20 border border-white/5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10px] uppercase tracking-widest opacity-60">Equivalencia com scanner</p>
+                    <span className={cn(
+                      "text-[9px] px-1.5 py-0.5 rounded font-black uppercase",
+                      scannerEquivalence.scannerPolicy?.scannerWouldAnalyze ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"
+                    )}>
+                      {scannerEquivalence.scannerPolicy?.scannerWouldAnalyze ? "scanner analisa" : "scanner bloquearia"}
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">Manual {scannerEquivalence.manual?.requestedTimeframe?.toUpperCase?.()}</p>
+                      <p className="font-bold">{scannerEquivalence.manual?.rawSignal} / {scannerEquivalence.manual?.dominantRegime}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">Scanner multi para 1H</p>
+                      <p className="font-bold">
+                        {scannerEquivalence.scannerLike
+                          ? `${scannerEquivalence.scannerLike.rawSignal} / ${scannerEquivalence.scannerLike.dominantRegime}`
+                          : scannerEquivalence.scannerPolicy?.structurePrefilter?.reason || "Bloqueado no prefilter"}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

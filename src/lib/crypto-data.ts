@@ -249,7 +249,7 @@ export interface MarketRegimeModule {
 
 export interface MarketRegimeAnalysis {
   version: string;
-  mode: "shadow";
+  mode: "shadow" | "execution_guard";
   available: boolean;
   dominantRegime: string;
   dominantModule?: string;
@@ -270,13 +270,16 @@ export interface MarketRegimeAnalysis {
   };
   executionPolicy?: {
     version?: string;
-    mode: "shadow";
+    mode: "shadow" | "execution_guard";
     allowsAutoExecution: boolean;
     reason: string;
     regimeAllowsExecution?: boolean;
     executionScore?: number;
     requiredTrigger?: string;
     blockers?: string[];
+    hardBlockers?: string[];
+    softBlockers?: string[];
+    scoreCaps?: Array<{ cap: number; reason: string; severity?: string }>;
     suggestedRouter: string;
   };
   dataPolicy?: {
@@ -289,6 +292,8 @@ export interface MarketRegimeAnalysis {
 export interface CryptoAsset {
   institutionalFlow?: InstitutionalFlow;
   marketRegime?: MarketRegimeAnalysis;
+  hybridTrigger?: any;
+  scannerEquivalence?: any;
   sessionInfo?: SessionInfo;
   marketType: MarketType;
   symbol: string;

@@ -79,8 +79,10 @@ test('analyzeMarketRegime runs independent modules and classifies squeeze withou
   assert.strictEqual(regime.available, true);
   assert.strictEqual(regime.dataPolicy.modulesRunIndependently, true);
   assert.strictEqual(regime.dataPolicy.highVolumeIsGlobalRequirement, false);
+  assert.strictEqual(regime.dominantRegime, 'SQUEEZE');
   assert.ok(regime.modules.squeeze.score >= 7);
   assert.strictEqual(regime.modules.squeeze.metadata.highVolumeRequired, false);
+  assert.ok(regime.executionPolicy.hardBlockers.includes('SQUEEZE_IS_WATCHLIST_ONLY'));
   assert.ok(Object.keys(regime.modules).includes('trend'));
   assert.ok(Object.keys(regime.modules).includes('reversal'));
   assert.ok(Object.keys(regime.modules).includes('breakout'));
@@ -124,6 +126,7 @@ test('analyzeMarketRegime caps breakout execution when retest is missing', () =>
   assert.strictEqual(regime.modules.breakout.status, 'WATCH');
   assert.ok(regime.modules.breakout.invalidations.includes('NO_RETEST_YET'));
   assert.ok(regime.modules.breakout.score <= 6.9);
+  assert.ok(regime.executionPolicy.hardBlockers.includes('BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED'));
 });
 
 test('analyzeMarketRegime uses main RSI input in reversal module', () => {

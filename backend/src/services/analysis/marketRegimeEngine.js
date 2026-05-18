@@ -469,68 +469,83 @@ function hasInvalidation(module, reason) {
   return Array.isArray(module?.invalidations) && module.invalidations.includes(reason);
 }
 
-function capExecutionScore(current, cap, blocker, blockers) {
-  blockers.push(blocker);
+function capExecutionScore(current, cap, blocker, policy, severity = 'soft') {
+  policy.blockers.push(blocker);
+  policy.scoreCaps.push({ cap, reason: blocker, severity });
+  if (severity === 'hard') policy.hardBlockers.push(blocker);
+  else policy.softBlockers.push(blocker);
   return Math.min(current, cap);
 }
 
 function buildRegimePolicy(modules, resolved, features) {
   const dominant = resolved.dominant || modules.range;
-  const blockers = [];
+  const policy = {
+    blockers: [],
+    hardBlockers: [],
+    softBlockers: [],
+    scoreCaps: []
+  };
   let executionScore = Math.round(Number(dominant.score || 0) * 10);
   let requiredTrigger = resolved.nextTrigger || 'Wait for cleaner structure.';
   const executableRegime = ['trend', 'reversal', 'breakout'].includes(dominant.key);
 
   if (dominant.status !== 'VALID') {
-    executionScore = capExecutionScore(executionScore, 64, `${dominant.key.toUpperCase()}_NOT_VALIDATED`, blockers);
+    executionScore = capExecutionScore(executionScore, 64, `${dominant.key.toUpperCase()}_NOT_VALIDATED`, policy, 'soft');
   }
 
   if (dominant.key === 'squeeze') {
     executionScore = Math.min(executionScore, 20);
-    blockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
+    policy.blockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
+    policy.hardBlockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
+    policy.scoreCaps.push({ cap: 20, reason: 'SQUEEZE_IS_WATCHLIST_ONLY', severity: 'hard' });
     requiredTrigger = 'Confirmed close outside compression edge plus expansion trigger.';
   } else if (dominant.key === 'range') {
     executionScore = 0;
-    blockers.push('RANGE_OR_LOW_EDGE_NO_TRADE');
+    policy.blockers.push('RANGE_OR_LOW_EDGE_NO_TRADE');
+    policy.hardBlockers.push('RANGE_OR_LOW_EDGE_NO_TRADE');
+    policy.scoreCaps.push({ cap: 0, reason: 'RANGE_OR_LOW_EDGE_NO_TRADE', severity: 'hard' });
     requiredTrigger = 'Wait for range expansion or sweep/reclaim at a defined boundary.';
   } else if (dominant.key === 'breakout') {
     if (!filterPassed(dominant, 'retest_confirmed')) {
-      executionScore = capExecutionScore(executionScore, 68, 'BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED', blockers);
+      executionScore = capExecutionScore(executionScore, 68, 'BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED', policy, 'hard');
       requiredTrigger = 'Retest of broken level or second close outside range with momentum holding.';
     }
     if (!filterPassed(dominant, 'relative_volume')) {
-      executionScore = capExecutionScore(executionScore, 72, 'BREAKOUT_VOLUME_CONFIRMATION_WEAK', blockers);
+      executionScore = capExecutionScore(executionScore, 72, 'BREAKOUT_VOLUME_CONFIRMATION_WEAK', policy, 'soft');
     }
   } else if (dominant.key === 'reversal') {
     if (!filterPassed(dominant, 'liquidity_sweep')) {
-      executionScore = capExecutionScore(executionScore, 62, 'REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION', blockers);
+      executionScore = capExecutionScore(executionScore, 62, 'REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION', policy, 'hard');
     }
     if (!filterPassed(dominant, 'choch')) {
-      executionScore = capExecutionScore(executionScore, 68, 'REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION', blockers);
+      executionScore = capExecutionScore(executionScore, 68, 'REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION', policy, 'hard');
     }
     requiredTrigger = '1m/5m sweep and reclaim with CHOCH follow-through.';
   } else if (dominant.key === 'trend') {
     if (!filterPassed(dominant, 'healthy_pullback_or_impulse')) {
-      executionScore = capExecutionScore(executionScore, 70, 'TREND_PULLBACK_OR_IMPULSE_CONTEXT_REQUIRED', blockers);
+      executionScore = capExecutionScore(executionScore, 70, 'TREND_PULLBACK_OR_IMPULSE_CONTEXT_REQUIRED', policy, 'soft');
     }
     if (!filterPassed(dominant, 'volume_growing')) {
-      executionScore = capExecutionScore(executionScore, 76, 'TREND_VOLUME_CONFIRMATION_WEAK', blockers);
+      executionScore = capExecutionScore(executionScore, 76, 'TREND_VOLUME_CONFIRMATION_WEAK', policy, 'soft');
     }
   }
 
   if (features.mtf?.agreement === 'conflicted' && dominant.direction !== 'NEUTRAL') {
-    executionScore = capExecutionScore(executionScore, 74, 'MTF_CONFLICT_EXECUTION_CAP', blockers);
+    executionScore = capExecutionScore(executionScore, 74, 'MTF_CONFLICT_EXECUTION_CAP', policy, 'soft');
   }
 
   return {
     version: POLICY_VERSION,
-    mode: 'shadow',
+    mode: 'execution_guard',
     allowsAutoExecution: false,
-    reason: 'REGIME_ENGINE_SHADOW_ONLY_DOES_NOT_OVERRIDE_NEXUS',
-    regimeAllowsExecution: executableRegime && dominant.status === 'VALID' && blockers.length === 0,
+    reason: 'REGIME_ENGINE_GATES_EXECUTION_BUT_DOES_NOT_CREATE_TRADES_ALONE',
+    regimeAllowsExecution: executableRegime && dominant.status === 'VALID' && policy.hardBlockers.length === 0,
     executionScore: Math.round(clamp(executionScore, 0, 100)),
     requiredTrigger,
-    blockers,
+    blockers: [...new Set(policy.blockers)],
+    hardBlockers: [...new Set(policy.hardBlockers)],
+    softBlockers: [...new Set(policy.softBlockers)],
+    scoreCaps: policy.scoreCaps,
     suggestedRouter: dominant.key === 'trend'
       ? 'continuation_trigger'
       : dominant.key === 'reversal'
@@ -556,7 +571,14 @@ function resolveDominantRegime(modules, features) {
   const range = modules.range;
 
   if (eligible.length) dominant = eligible[0];
+  const squeezeWithEdge =
+    squeeze.status !== 'INVALID' &&
+    squeeze.score >= 7 &&
+    (squeeze.metadata?.pressing === true || filterPassed(squeeze, 'pressing_level')) &&
+    (filterPassed(squeeze, 'range_contracting') || filterPassed(squeeze, 'atr_compressed') || filterPassed(squeeze, 'bollinger_narrow'));
+
   if (breakout.status === 'VALID' && breakout.score >= 7 && breakout.direction !== 'NEUTRAL') dominant = breakout;
+  else if (squeezeWithEdge && breakout.status !== 'VALID') dominant = squeeze;
   else if (range.status !== 'INVALID' && range.score >= 7.5 && breakout.status !== 'VALID' && trend.score < 8) dominant = range;
   else if (squeeze.status !== 'INVALID' && squeeze.score >= 7 && breakout.status !== 'VALID' && range.score < 8) dominant = squeeze;
 
@@ -644,7 +666,7 @@ export function analyzeMarketRegime(input = {}) {
   if (features.candles.length < 30) {
     return {
       version: VERSION,
-      mode: 'shadow',
+      mode: 'execution_guard',
       available: false,
       dominantRegime: 'UNKNOWN',
       action: 'WAIT_DATA',
@@ -663,12 +685,15 @@ export function analyzeMarketRegime(input = {}) {
       },
       executionPolicy: {
         version: POLICY_VERSION,
-        mode: 'shadow',
+        mode: 'execution_guard',
         allowsAutoExecution: false,
         regimeAllowsExecution: false,
         executionScore: 0,
         requiredTrigger: 'Wait for enough closed candles.',
         blockers: ['INSUFFICIENT_CLOSED_CANDLES'],
+        hardBlockers: ['INSUFFICIENT_CLOSED_CANDLES'],
+        softBlockers: [],
+        scoreCaps: [{ cap: 0, reason: 'INSUFFICIENT_CLOSED_CANDLES', severity: 'hard' }],
         suggestedRouter: 'wait_data'
       }
     };
@@ -690,7 +715,7 @@ export function analyzeMarketRegime(input = {}) {
 
   return {
     version: VERSION,
-    mode: 'shadow',
+    mode: 'execution_guard',
     available: true,
     dominantRegime: dominantKey.toUpperCase(),
     dominantModule: dominantKey,

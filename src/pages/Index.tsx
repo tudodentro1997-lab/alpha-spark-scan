@@ -439,35 +439,39 @@ const Index = () => {
         {!isMobile && (
           <Tabs defaultValue="overview" className="w-full space-y-12 relative z-10" onValueChange={setActiveTab} value={activeTab}>
             <div className="flex items-center justify-center relative">
-              <div className="absolute -inset-10 bg-primary/10 blur-[60px] rounded-full opacity-50 pointer-events-none" />
-              <TabsList className="bg-white/5 border border-white/10 p-1.5 rounded-full h-auto gap-1 shadow-2xl relative z-10">
-                {[
-                  { id: 'overview', label: "OVERVIEW", icon: Eye },
-                  { id: 'signals', label: "SINAIS", icon: TrendingUp },
-                  { id: 'nexus', label: "NEXUS", icon: ShieldCheck, isBot: true },
-                  { id: 'live', label: "LIVE PRO", icon: Zap },
-                  { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
-                  { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
-                  { id: 'news', label: "NOTÍCIAS", icon: Newspaper },
-                ].map((tab) => (
-                  <TabsTrigger 
-                    key={tab.id}
-                    value={tab.id} 
-                    className={cn(
-                      "px-6 py-3 rounded-full text-[10px] font-black uppercase tracking-widest transition-all data-[state=active]:text-black gap-2 border border-transparent whitespace-nowrap",
-                      tab.isBot 
-                        ? "data-[state=active]:bg-primary data-[state=active]:shadow-[0_8px_20px_rgba(0,255,156,0.37)]" 
-                        : "data-[state=active]:bg-white data-[state=active]:shadow-xl"
-                    )}
-                  >
-                    <tab.icon size={14} />
-                    {tab.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
+              <div className="absolute -inset-10 bg-[#4F46E5]/15 blur-[80px] rounded-full opacity-60 pointer-events-none" />
+              {/* Gradient ring wrapper */}
+              <div className="relative z-10 p-[1px] rounded-full bg-gradient-to-r from-[#4F46E5]/40 via-[#00D1FF]/40 to-[#7C3AED]/40 shadow-[0_0_30px_rgba(79,70,229,0.25)]">
+                <TabsList className="bg-[#0a0a1a]/85 backdrop-blur-xl border-0 p-1.5 rounded-full h-auto gap-1">
+                  {[
+                    { id: 'overview', label: "OVERVIEW", icon: Eye },
+                    { id: 'signals', label: "SINAIS", icon: TrendingUp },
+                    { id: 'nexus', label: "NEXUS", icon: ShieldCheck, isBot: true },
+                    { id: 'live', label: "LIVE PRO", icon: Zap },
+                    { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
+                    { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
+                    { id: 'news', label: "NOTÍCIAS", icon: Newspaper },
+                  ].map((tab) => (
+                    <TabsTrigger 
+                      key={tab.id}
+                      value={tab.id} 
+                      className={cn(
+                        "px-5 py-3 rounded-full text-[10px] font-black uppercase tracking-widest transition-all gap-2 border border-transparent whitespace-nowrap text-[#9CA3D4] hover:text-white",
+                        tab.isBot 
+                          ? "data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_8px_24px_rgba(0,255,156,0.35)]" 
+                          : "data-[state=active]:bg-gradient-to-br data-[state=active]:from-[#4F46E5] data-[state=active]:to-[#7C3AED] data-[state=active]:text-white data-[state=active]:shadow-[0_8px_24px_rgba(79,70,229,0.45)]"
+                      )}
+                    >
+                      <tab.icon size={14} />
+                      {tab.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
             </div>
           </Tabs>
         )}
+
 
         {/* Render Active Content directly on mobile, or via TabsContent on desktop */}
         <div className="relative z-10">

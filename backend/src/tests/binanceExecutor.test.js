@@ -90,3 +90,35 @@ test('BinanceExecutor realigns take-profit orders without canceling stop loss', 
     assert.strictEqual(created[0].params.reduceOnly, true);
   });
 });
+
+test('BinanceExecutor resolves scout profile with capped reduced size', () => {
+  const profile = binanceExecutor.resolveExecutionProfile({
+    rawSignal: 'LONG',
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.8,
+    executionPlan: {
+      scoutReady: true,
+      scout: { ready: true, sizeMultiplier: 0.3 }
+    }
+  });
+
+  assert.strictEqual(profile.executionMode, 'SCOUT');
+  assert.strictEqual(profile.scoutReady, true);
+  assert.strictEqual(profile.positionSizeMultiplier, 0.5);
+});
+
+test('BinanceExecutor builds quick scout targets from stop distance', () => {
+  const strategy = binanceExecutor.buildScoutTradeStrategy({
+    stopLoss: 98,
+    takeProfit: 108
+  }, {
+    entryPrice: 100,
+    stopPrice: 98,
+    side: 'buy'
+  });
+
+  assert.strictEqual(strategy.scoutTargeting, true);
+  assert.ok(Math.abs(strategy.takeProfit - 101.4) < 1e-9);
+  assert.ok(Math.abs(strategy.takeProfit2 - 102.4) < 1e-9);
+  assert.ok(Math.abs(strategy.takeProfit3 - 103.6) < 1e-9);
+});

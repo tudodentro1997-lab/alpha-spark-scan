@@ -15,6 +15,10 @@ export interface PatternDetected {
   direction: Signal;
   confidence: number;
   description: string;
+  confirmed?: boolean;
+  tradable?: boolean;
+  visualOnly?: boolean;
+  lifecycle?: any;
 }
 
 export interface MarketScenario {
@@ -368,6 +372,9 @@ export interface CryptoAsset {
     direction: string;
     confidence: number;
     confirmed: boolean;
+    tradable?: boolean;
+    visualOnly?: boolean;
+    lifecycle?: any;
     description?: string;
     details: any;
     imageUrl: string | null;

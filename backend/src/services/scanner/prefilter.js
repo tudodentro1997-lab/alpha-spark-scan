@@ -90,33 +90,48 @@ export function structurePrefilter(asset, klines, options = {}) {
   const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
   const compression = detectPrefilterCompression(closedKlines);
   const isSqueeze = squeezeObj?.isSqueeze || compression.isCompression || false;
+  const lastCandle = closedKlines[closedKlines.length - 1];
+  const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+  const low20 = Math.min(...closedKlines.slice(-20).map(k => k.low));
+  const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));
+  const maxExpansion = (high20 - low20) / low20 * 100;
+  const rangePosition = high20 > low20 ? (lastCandle.close - low20) / (high20 - low20) : 0.5;
+  const rangeEdgePressure = rangePosition >= 0.72 || rangePosition <= 0.28;
+  const rangeScoutCandidate = !options.isFocused &&
+    mode === 'safe' &&
+    structure.trend === 'ranging' &&
+    rangeEdgePressure &&
+    avgRange >= lastCandle.close * 0.0035 &&
+    maxExpansion <= 12;
 
   // 1. Tendência (Pular se for focado ou candidato a Squeeze)
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate) {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 
   // 2. Volatilidade Mínima e Chop Filter (Pular se for Squeeze em compressão preparatória)
-  const lastCandle = closedKlines[closedKlines.length - 1];
-  const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
-  
   // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
   if (avgRange < lastCandle.close * 0.0025 && !isSqueeze) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
   }
   
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze && !rangeScoutCandidate) {
     return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
   // 3. Filtro Anti-FOMO
-  const low20 = Math.min(...closedKlines.slice(-20).map(k => k.low));
-  const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));
-  const maxExpansion = (high20 - low20) / low20 * 100;
-  
   if (maxExpansion > 15.0 && !compression.isCompression) {
     return { pass: false, reason: 'Movimento exaurido (Anti-FOMO > 15%)' };
   }
 
-  return { pass: true, structure, isSqueezeCandidate: isSqueeze, compression };
+  return {
+    pass: true,
+    structure,
+    isSqueezeCandidate: isSqueeze,
+    scoutCandidate: rangeScoutCandidate || false,
+    scoutCandidateReason: rangeScoutCandidate ? 'Range em borda com volatilidade suficiente para monitorar rompimento/rejeicao.' : null,
+    compression,
+    rangePosition,
+    maxExpansion
+  };
 }

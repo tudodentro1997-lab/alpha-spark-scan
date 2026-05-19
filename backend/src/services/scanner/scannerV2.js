@@ -262,7 +262,14 @@ export async function runRotatingScanner(options = {}) {
       const isFocused = isFocusMode && focusedAssets.includes(item.asset.base);
       const screen = structurePrefilter(item.asset, item.klines, { mode, isFocused });
       if (screen.pass) {
-        passedStage1.push({ asset: item.asset, klines1h: item.klines, structure: screen.structure, isFocused });
+        passedStage1.push({
+          asset: item.asset,
+          klines1h: item.klines,
+          structure: screen.structure,
+          isFocused,
+          prefilterScoutCandidate: screen.scoutCandidate === true,
+          prefilterScoutReason: screen.scoutCandidateReason || null
+        });
       }
     }
 
@@ -284,7 +291,9 @@ export async function runRotatingScanner(options = {}) {
             klines1h: item.klines,
             structure: { type: 'LiquidityFallback', trend: 'unfiltered' },
             isFocused: false,
-            prefilterFallback: true
+            prefilterFallback: true,
+            prefilterScoutCandidate: false,
+            prefilterScoutReason: null
           }));
         passedStage1.push(...fallbackFinalists);
         logger.warn(`[SCAN-V2] Fallback estrutural: adicionando ${fallbackFinalists.length} ativos liquidos para analise profunda minima (${passedStage1.length}/${minDeepAnalysis}).`);
@@ -312,6 +321,7 @@ export async function runRotatingScanner(options = {}) {
     // 5. Estágio 2: Análise Profunda dos Finalistas
     const publishedSignals = [];
     const executableSignals = [];
+    const executionDecisions = [];
     const chunkSize = 3; // Lotes de 3 moedas para paralelismo sem Rate Limit
     let deepAnalyzed = 0;
     
@@ -378,6 +388,14 @@ export async function runRotatingScanner(options = {}) {
           }, 'scans');
 
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
+          if (finalist.prefilterScoutCandidate) {
+            analysis.prefilterScoutCandidate = true;
+            analysis.prefilterScoutReason = finalist.prefilterScoutReason;
+            analysis.executionWarnings = [
+              ...(analysis.executionWarnings || []),
+              finalist.prefilterScoutReason || 'PREFILTER_SCOUT_CANDIDATE'
+            ];
+          }
           
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
           const publishableStages = fullScan
@@ -396,6 +414,39 @@ export async function runRotatingScanner(options = {}) {
             if (!cooldown.allowed && !publishDespiteCooldown) {
               if (shouldQueueForNexus) {
                 executableSignals.push(analysis);
+                executionDecisions.push(buildExecutionDecisionEvent('EXECUTABLE_SUPPRESSED_BY_COOLDOWN', analysis, {
+                  reason: cooldown.reason
+                }));
+                recordSignal(analysis, {
+                  source: `${journalSource}_cooldown`,
+                  decisionStatus: 'EXECUTABLE',
+                  rejectionReason: cooldown.reason,
+                  executionOutcome: 'EXECUTABLE_SUPPRESSED_BY_COOLDOWN',
+                  executionReason: cooldown.reason
+                });
+                webSocketService.broadcast('SCAN_UPDATE', {
+                  status: 'EXECUTABLE',
+                  symbol: finalist.asset.base,
+                  detail: `EXECUTAVEL repetido: ${finalist.asset.base} - ${cooldown.reason}. Mantido no diagnostico, suprimido da lista principal.`,
+                  stats: {
+                    analyzed: batch.length,
+                    total: batch.length,
+                    routeSize: batch.length,
+                    universe: rotationEngine.masterList.length,
+                    candidates: candidates.length,
+                    finalists: passedStage1.length,
+                    deepAnalyzed: Math.min(deepAnalyzed + 1, passedStage1.length),
+                    signals: publishedSignals.length,
+                    executable: executableSignals.length,
+                    executableSymbols: summarizeSignals(executableSignals),
+                    avgQuality: publishedSignals.length > 0
+                      ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
+                      : analysis.confidenceScore,
+                    progressPercent: passedStage1.length > 0
+                      ? Math.min(95, Math.round(35 + ((deepAnalyzed + 1) / passedStage1.length) * 60))
+                      : 95
+                  }
+                }, 'scans');
                 logger.info(`[SCAN-V2] Sinal repetido suprimido na UI, mas mantido na fila da Nexus: ${analysis.symbol} (${cooldown.reason})`);
               } else {
                 logger.info(`[SCAN-V2] Sinal repetido suprimido: ${cooldown.reason}`);
@@ -433,6 +484,7 @@ export async function runRotatingScanner(options = {}) {
                 deepAnalyzed: Math.min(deepAnalyzed + 1, passedStage1.length),
                 signals: publishedSignals.length,
                 executable: executableSignals.length,
+                executableSymbols: summarizeSignals(executableSignals),
                 avgQuality,
                 progressPercent: passedStage1.length > 0
                   ? Math.min(95, Math.round(35 + ((deepAnalyzed + 1) / passedStage1.length) * 60))
@@ -503,6 +555,11 @@ export async function runRotatingScanner(options = {}) {
 
     if (executableSignals.length > 0 && elite.length === 0) {
       logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= ${riskConfig.MIN_SCORE_ENTRY || 85} + alvo estrutural + liquidez).`);
+      for (const signal of executableSignals) {
+        executionDecisions.push(buildExecutionDecisionEvent('NOT_ELITE', signal, {
+          reason: `Abaixo dos criterios de elite: score minimo ${riskConfig.MIN_SCORE_ENTRY || 85}, alvo estrutural e liquidez.`
+        }));
+      }
     }
 
     if (shouldExecuteNexus && elite.length > 0) {
@@ -547,6 +604,20 @@ export async function runRotatingScanner(options = {}) {
         
         if (slotsAvailable === 0) {
           logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
+          for (const signal of elite) {
+            executionDecisions.push(buildExecutionDecisionEvent('BLOCKED_MAX_CONCURRENT_TRADES', signal, {
+              reason: `Limite de ${maxSimultaneous} trades simultaneos atingido.`,
+              maxSimultaneous,
+              activeCount
+            }));
+            recordSignal(signal, {
+              source: `${journalSource}_execution_blocked`,
+              decisionStatus: 'EXECUTION_BLOCKED',
+              rejectionReason: 'MAX_CONCURRENT_TRADES_REACHED',
+              executionOutcome: 'BLOCKED_MAX_CONCURRENT_TRADES',
+              executionReason: `Limite de ${maxSimultaneous} trades simultaneos atingido.`
+            });
+          }
         } else {
           // --- 🛡️ FILTRO DE DESCORRELAÇÃO DE SETORES ---
           const selected = [];
@@ -558,6 +629,17 @@ export async function runRotatingScanner(options = {}) {
             const sigSector = getSector(signal.symbol);
             if (sigSector !== 'GENERAL' && currentSectors.has(sigSector)) {
               logger.info(`🛡️ [CORRELATION GUARD] Sinal Elite ignorado para ${signal.symbol} (Setor ${sigSector} já possui posição ativa).`);
+              executionDecisions.push(buildExecutionDecisionEvent('BLOCKED_CORRELATION_GUARD', signal, {
+                reason: `Setor ${sigSector} ja possui posicao ativa.`,
+                sector: sigSector
+              }));
+              recordSignal(signal, {
+                source: `${journalSource}_execution_blocked`,
+                decisionStatus: 'EXECUTION_BLOCKED',
+                rejectionReason: 'CORRELATION_GUARD_ACTIVE',
+                executionOutcome: 'BLOCKED_CORRELATION_GUARD',
+                executionReason: `Setor ${sigSector} ja possui posicao ativa.`
+              });
               continue;
             }
             
@@ -572,17 +654,47 @@ export async function runRotatingScanner(options = {}) {
             // Nota: executeTrade já faz uma verificação interna final de segurança
             const execution = await binanceExecutor.executeTrade(signal);
             if (execution?.success) {
+              executionDecisions.push(buildExecutionDecisionEvent('EXECUTED', signal, {
+                reason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.'
+              }));
               logger.info(`[NEXUS] Execucao aceita para ${signal.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
             } else {
+              executionDecisions.push(buildExecutionDecisionEvent('EXECUTOR_REJECTED', signal, {
+                reason: execution?.reason || execution?.error || 'UNKNOWN'
+              }));
+              recordSignal(signal, {
+                source: `${journalSource}_execution_blocked`,
+                decisionStatus: 'EXECUTION_BLOCKED',
+                rejectionReason: execution?.reason || execution?.error || 'EXECUTOR_REJECTED',
+                executionOutcome: 'EXECUTOR_REJECTED',
+                executionReason: execution?.reason || execution?.error || 'UNKNOWN'
+              });
               logger.warn(`[NEXUS] Execucao nao abriu ordem para ${signal.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
             }
           }
         }
       } else {
         logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);
+        for (const signal of elite) {
+          executionDecisions.push(buildExecutionDecisionEvent('BOT_INACTIVE', signal, {
+            reason: 'Nexus desligado.'
+          }));
+          recordSignal(signal, {
+            source: `${journalSource}_execution_blocked`,
+            decisionStatus: 'EXECUTION_BLOCKED',
+            rejectionReason: 'BOT_INACTIVE',
+            executionOutcome: 'BOT_INACTIVE',
+            executionReason: 'Nexus desligado.'
+          });
+        }
       }
     } else if (!shouldExecuteNexus && elite.length > 0) {
       logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite detectados, mas execucao desabilitada para esta chamada.`);
+      for (const signal of elite) {
+        executionDecisions.push(buildExecutionDecisionEvent('EXECUTION_DISABLED_FOR_CALL', signal, {
+          reason: 'Execucao desabilitada para esta chamada.'
+        }));
+      }
     }
 
     const detail = `Ciclo concluído. ${publishedSignals.length} setups publicados, ${executableSignals.length} executaveis. Proxima rota em breve.`;
@@ -598,6 +710,9 @@ export async function runRotatingScanner(options = {}) {
       executable: executableSignals.length,
       detail,
       results: lastScanResults,
+      executableSymbols: summarizeSignals(executableSignals),
+      eliteSymbols: summarizeSignals(elite),
+      executionDecisions,
       elite
     };
 
@@ -612,4 +727,32 @@ export async function runRotatingScanner(options = {}) {
     isScanning = false;
     isStopRequested = false;
   }
+}
+
+function summarizeSignals(signals = []) {
+  return signals.map(signal => ({
+    symbol: signal.symbol,
+    base: signal.asset?.base || String(signal.symbol || '').split('/')[0],
+    direction: signal.rawSignal || signal.signal,
+    score: signal.confidenceScore,
+    stage: signal.signalStage,
+    regime: signal.marketRegime?.dominantRegime || null,
+    reason: signal.noTradeReason || signal.executionBlockers?.[0] || signal.signalReason || null
+  }));
+}
+
+function buildExecutionDecisionEvent(status, signal = {}, meta = {}) {
+  return {
+    status,
+    symbol: signal.symbol,
+    base: signal.asset?.base || String(signal.symbol || '').split('/')[0],
+    direction: signal.rawSignal || signal.signal,
+    score: signal.confidenceScore,
+    stage: signal.signalStage,
+    regime: signal.marketRegime?.dominantRegime || null,
+    reason: meta.reason || null,
+    maxSimultaneous: meta.maxSimultaneous,
+    activeCount: meta.activeCount,
+    sector: meta.sector
+  };
 }

@@ -83,6 +83,14 @@ export function buildSignalRecord(analysis, meta = {}) {
     setupQuality: analysis?.setupQuality || null,
     decisionStatus: meta.decisionStatus || (analysis?.isExecutable === true ? 'EXECUTABLE' : 'PUBLISHED'),
     rejectionReason: meta.rejectionReason || null,
+    executionOutcome: meta.executionOutcome || null,
+    executionReason: meta.executionReason || null,
+    executionMode: meta.executionMode || analysis?.executionMode || analysis?.executionPlan?.executionMode || null,
+    positionSizeMultiplier: meta.positionSizeMultiplier ?? analysis?.positionSizeMultiplier ?? analysis?.executionPlan?.positionSizeMultiplier ?? null,
+    scoutReady: analysis?.executionPlan?.scoutReady === true || analysis?.scoutPlan?.ready === true,
+    scoutPlan: analysis?.scoutPlan || analysis?.executionPlan?.scout || null,
+    scoutCandidateReady: analysis?.executionPlan?.candidateReady === true || analysis?.executionPlan?.scoutCandidate?.ready === true,
+    scoutCandidate: analysis?.executionPlan?.scoutCandidate || null,
     executionTF: analysis?.executionTF || null,
     analysisMode: analysis?.analysisMode || null,
     dominantRegime: analysis?.marketRegime?.dominantRegime || null,
@@ -307,6 +315,7 @@ function buildDiagnosticWindow(records, now, hours) {
   const scoped = records.filter(r => now - Number(r.timestamp || 0) <= windowMs);
   const rejectionReasons = {};
   const executionBlockers = {};
+  const executionOutcomes = {};
   const regimeHardBlockers = {};
   const scoreCaps = {};
   const regimes = {};
@@ -322,6 +331,7 @@ function buildDiagnosticWindow(records, now, hours) {
 
     const recordExecutionBlockers = record.executionBlockers || [];
     for (const blocker of recordExecutionBlockers) incrementCounter(executionBlockers, blocker);
+    incrementCounter(executionOutcomes, record.executionOutcome);
     for (const blocker of record.features?.marketRegime?.policy?.hardBlockers || []) {
       if (recordExecutionBlockers.includes(blocker)) incrementCounter(regimeHardBlockers, blocker);
     }
@@ -352,6 +362,7 @@ function buildDiagnosticWindow(records, now, hours) {
     },
     topRejectionReasons: topEntries(rejectionReasons),
     topExecutionBlockers: topEntries(executionBlockers),
+    topExecutionOutcomes: topEntries(executionOutcomes),
     topRegimeHardBlockers: topEntries(regimeHardBlockers),
     topScoreCaps: topEntries(scoreCaps),
     regimes: topEntries(regimes, 6),
@@ -368,6 +379,15 @@ function summarizeOperationalState(recent3h, fullSample) {
     };
   }
   if (recent3h.executable > 0) {
+    const executionOutcome = recent3h.topExecutionOutcomes[0]?.reason;
+    if (executionOutcome) {
+      return {
+        status: executionOutcome,
+        severity: executionOutcome === 'EXECUTED' ? 'success' : 'warning',
+        title: 'Sinais executaveis detectados',
+        message: `${recent3h.executable} sinal(is) ficaram executaveis na janela recente. Motivo operacional dominante: ${executionOutcome}.`
+      };
+    }
     return {
       status: 'EXECUTABLE_FOUND',
       severity: 'success',
@@ -413,6 +433,12 @@ function summarizeJournalRecord(record) {
     regimeExecutionScore: record.regimeExecutionScore ?? record.features?.marketRegime?.executionScore ?? null,
     riskReward: record.riskReward,
     rejectionReason: record.rejectionReason || record.features?.decision?.noTradeReason || null,
+    executionOutcome: record.executionOutcome || null,
+    executionReason: record.executionReason || null,
+    executionMode: record.executionMode || null,
+    positionSizeMultiplier: record.positionSizeMultiplier ?? null,
+    scoutReady: record.scoutReady === true,
+    scoutCandidateReady: record.scoutCandidateReady === true,
     executionBlockers: record.executionBlockers || [],
     hardBlockers: record.features?.marketRegime?.policy?.hardBlockers || [],
     scoreCaps: (record.features?.scoreCalibration?.caps || []).map(cap => cap?.reason).filter(Boolean)

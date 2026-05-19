@@ -195,10 +195,38 @@ const Index = () => {
         case 'SCAN_COMPLETE':
           setIsScanning(false);
           setScanProgress(100);
+          {
+            const executableSymbols = Array.isArray(msg.data?.executableSymbols)
+              ? msg.data.executableSymbols.map((item: any) => item?.symbol || item?.base).filter(Boolean)
+              : [];
+            const executionDecisions = Array.isArray(msg.data?.executionDecisions) ? msg.data.executionDecisions : [];
+            if (executableSymbols.length > 0) {
+              setScanLogs(prev => [
+                {
+                  id: Math.random().toString(36).substring(7),
+                  type: 'EXECUTABLE',
+                  message: `Executaveis: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
+                  timestamp: new Date().toLocaleTimeString()
+                },
+                ...executionDecisions.slice(0, 4).map((decision: any) => ({
+                  id: Math.random().toString(36).substring(7),
+                  type: decision.status || 'NEXUS',
+                  message: `${decision.symbol || decision.base}: ${decision.reason || decision.status}`,
+                  timestamp: new Date().toLocaleTimeString()
+                })),
+                ...prev
+              ].slice(0, 50));
+            }
+          }
           if (Array.isArray(msg.data?.results) && msg.data.results.length > 0) {
             const normalizedResults = msg.data.results.map(normalizeCryptoAsset);
             setScanResults(normalizedResults);
-            toast.success(`Varredura concluida: ${normalizedResults.length} sinais publicados.`);
+            const executableSymbols = Array.isArray(msg.data?.executableSymbols)
+              ? msg.data.executableSymbols.map((item: any) => item?.symbol || item?.base).filter(Boolean)
+              : [];
+            toast.success(executableSymbols.length > 0
+              ? `Varredura concluida: ${normalizedResults.length} sinais publicados. Executaveis: ${executableSymbols.slice(0, 3).join(', ')}`
+              : `Varredura concluida: ${normalizedResults.length} sinais publicados.`);
             break;
           }
           if (Number(msg.data?.signals || 0) === 0) {

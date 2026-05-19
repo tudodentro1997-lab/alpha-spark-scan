@@ -89,6 +89,25 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
           : "Continuação"
   );
 
+  const patternLifecycleLabel = (pattern: any) => {
+    const state = pattern.lifecycle?.state;
+    if (pattern.patternFamily === "candlestick") return null;
+    if (pattern.tradable) return "Operavel";
+    if (state === "FORMING") return "Formando";
+    if (state === "BREAK_CONFIRMED") return "Rompido sem reteste";
+    if (state === "RETEST_CONFIRMED") return "Reteste confirmado";
+    if (state === "DIRECT_ACCEPTANCE") return "Aceitacao direta";
+    if (state === "INVALIDATED") return "Invalidado";
+    return pattern.visualOnly ? "Visual" : null;
+  };
+  const patternLifecycleTone = (pattern: any) => {
+    const state = pattern.lifecycle?.state;
+    if (pattern.tradable) return "bg-success/20 text-success border border-success/30";
+    if (state === "INVALIDATED") return "bg-destructive/20 text-destructive border border-destructive/30";
+    if (state === "BREAK_CONFIRMED") return "bg-warning/20 text-warning border border-warning/30";
+    return "bg-muted/50 text-muted-foreground border border-white/10";
+  };
+
   const toggle = (s: string) => {
     setExpandedSections(prev => {
       const next = new Set(prev);
@@ -1685,6 +1704,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                       {p.timeframe}
                     </span>
                   )}
+                  {patternLifecycleLabel(p) && (
+                    <span className={cn(
+                      "text-[10px] px-2 py-0.5 rounded-full font-black uppercase",
+                      patternLifecycleTone(p)
+                    )}>
+                      {patternLifecycleLabel(p)}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {p.confirmed !== undefined && (
@@ -1731,6 +1758,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                     <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold text-muted-foreground">
                       {p.trigger && <span>Trigger: {formatCurrency(p.trigger)}</span>}
                       {p.invalidation && <span>Invalidação: {formatCurrency(p.invalidation)}</span>}
+                    </div>
+                  )}
+                  {p.patternFamily !== "candlestick" && p.lifecycle && (
+                    <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold text-muted-foreground">
+                      {p.lifecycle.breakLevel && <span>Nivel: {formatCurrency(p.lifecycle.breakLevel)}</span>}
+                      {p.lifecycle.requiresBreak && <span>Aguardando rompimento</span>}
+                      {p.lifecycle.requiresRetestOrAcceptance && <span>Aguardando reteste ou aceitacao direta</span>}
+                      {p.lifecycle.visualOnlyReason && <span>{p.lifecycle.visualOnlyReason}</span>}
                     </div>
                   )}
                 </div>

@@ -591,6 +591,26 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   }
 
   // 7. PREMIUM/DISCOUNT FILTER (Fibo 50%) — migrado do backtest
+  // 6.6. CANDLESTICK ENGINE - confirmacao contextual, sem virar gatilho isolado.
+  const candlestickPatterns = stages?.stage5?.candlestickPatterns || [];
+  if (candlestickPatterns.length > 0) {
+    const bestCandle = [...candlestickPatterns].sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0))[0];
+    const candleAligned =
+      (trend === 'bullish' && bestCandle.direction === 'LONG') ||
+      (trend === 'bearish' && bestCandle.direction === 'SHORT');
+    const candleContraTrend =
+      (trend === 'bullish' && bestCandle.direction === 'SHORT') ||
+      (trend === 'bearish' && bestCandle.direction === 'LONG');
+
+    if (bestCandle.confirmed && candleAligned) {
+      addScore(0.6, `confirmed_candlestick_aligned: ${bestCandle.name}`);
+    } else if (bestCandle.confirmed && candleContraTrend) {
+      addScore(-0.6, `confirmed_candlestick_contra_trend: ${bestCandle.name}`);
+    } else if (bestCandle.requiresConfirmation && candleContraTrend) {
+      addScore(-0.25, `forming_candlestick_contra_trend: ${bestCandle.name}`);
+    }
+  }
+
   const fibLookback = Math.min(50, klines.length);
   const fibRecent = klines.slice(-fibLookback);
   const fibHigh = Math.max(...fibRecent.map(c => c.high));
@@ -622,7 +642,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     if (/zone|order_block|fvg/.test(reason)) return 'location';
     if (/volume|oi|institutional_flow/.test(reason)) return 'flow';
     if (/4h|1d|multi_timeframe/.test(reason)) return 'htf';
-    if (/squeeze|pattern/.test(reason)) return 'momentum';
+    if (/squeeze|pattern|candlestick/.test(reason)) return 'momentum';
     return 'penalty';
   };
   const caps = {

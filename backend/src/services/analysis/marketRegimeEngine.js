@@ -165,6 +165,11 @@ function buildFeatures(input = {}) {
   const orderBlocks = Array.isArray(stage3.orderBlocks) ? stage3.orderBlocks : [];
   const fvgs = Array.isArray(stage3.fairValueGaps) ? stage3.fairValueGaps : [];
   const patterns = Array.isArray(stage5.patterns) ? stage5.patterns : [];
+  const candlestickPatterns = Array.isArray(stage5.candlestickPatterns)
+    ? stage5.candlestickPatterns
+    : Array.isArray(input.candlestickPatterns)
+      ? input.candlestickPatterns
+      : [];
   const rangePosition = range20 > 0 && range20Low != null ? (currentPrice - range20Low) / range20 : 0.5;
 
   return {
@@ -231,6 +236,7 @@ function buildFeatures(input = {}) {
     orderBlocks,
     fvgs,
     patterns,
+    candlestickPatterns,
     stage1,
     stage2,
     stage3,
@@ -241,6 +247,19 @@ function buildFeatures(input = {}) {
   };
 }
 
+function bestCandlestick(f, direction, type, options = {}) {
+  if (!direction || direction === 'NEUTRAL') return null;
+  const minConfidence = Number.isFinite(options.minConfidence) ? options.minConfidence : 0;
+  const candidates = (f.candlestickPatterns || []).filter(pattern =>
+    pattern.direction === direction &&
+    (!type || pattern.type === type) &&
+    Number(pattern.confidence || 0) >= minConfidence &&
+    (options.requireConfirmed !== true || pattern.confirmed === true)
+  );
+  if (!candidates.length) return null;
+  return [...candidates].sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0))[0];
+}
+
 function evaluateTrendContinuation(f) {
   const bullish = f.stage1.trend === 'bullish';
   const bearish = f.stage1.trend === 'bearish';
@@ -248,6 +267,7 @@ function evaluateTrendContinuation(f) {
   const macdOk = direction === 'LONG' ? f.macdHist > 0 : direction === 'SHORT' ? f.macdHist < 0 : false;
   const emaOk = direction === 'LONG' ? f.emaBullish : direction === 'SHORT' ? f.emaBearish : false;
   const candleOk = direction === 'LONG' ? f.bullishCandle : direction === 'SHORT' ? f.bearishCandle : false;
+  const continuationCandlestick = bestCandlestick(f, direction, 'continuation', { requireConfirmed: true, minConfidence: 6.5 });
   const pullbackHealthy = f.stage1.phase === 'pullback' || f.stage1.phase === 'impulse';
   const htfAligned = direction !== 'NEUTRAL' && (f.mtf?.direction === direction || f.mtf?.agreement === 'aligned');
 
@@ -266,7 +286,8 @@ function evaluateTrendContinuation(f) {
       { name: 'healthy_pullback_or_impulse', passed: pullbackHealthy, weight: 1.0, value: f.stage1.phase, reason: 'healthy_trend_phase' },
       { name: 'clean_structure', passed: (bullish || bearish) && f.stage1.choch !== true, weight: 0.9, value: f.stage1.phase, reason: 'clean_structure_without_choch' },
       { name: 'mtf_alignment', passed: htfAligned, weight: 0.7, value: f.mtf?.agreement || 'unknown', reason: 'timeframes_do_not_fight_trend' },
-      { name: 'continuation_candle', passed: candleOk && f.bodyRatio >= 0.45, weight: 0.5, value: round1(f.bodyRatio * 100), reason: 'continuation_candle' }
+      { name: 'continuation_candle', passed: candleOk && f.bodyRatio >= 0.45, weight: 0.5, value: round1(f.bodyRatio * 100), reason: 'continuation_candle' },
+      { name: 'continuation_candlestick_pattern', passed: !!continuationCandlestick, weight: 0.4, value: continuationCandlestick?.name || null, reason: 'confirmed_continuation_candlestick' }
     ],
     invalidations: [
       ...(f.stage1.trend === 'ranging' ? ['RANGE_STRUCTURE'] : []),
@@ -282,15 +303,27 @@ function evaluateReversal(f) {
   const rsiLong = (hasRsi && rsiValue <= 32) || f.lowerWickRatio >= 0.55 || f.hasBullishSweep;
   const rsiShort = (hasRsi && rsiValue >= 68) || f.upperWickRatio >= 0.55 || f.hasBearishSweep;
   const chochDirection = String(f.stage1.chochDirection || '').toLowerCase();
-  const direction = f.hasBullishSweep || chochDirection === 'bullish' || (rsiLong && !rsiShort)
+  const bullishCandlestick = bestCandlestick(f, 'LONG', 'reversal', { minConfidence: 5.5 });
+  const bearishCandlestick = bestCandlestick(f, 'SHORT', 'reversal', { minConfidence: 5.5 });
+  const bullishCandlestickContext =
+    !!bullishCandlestick &&
+    (bullishCandlestick.confirmed === true || Number(bullishCandlestick.confidence || 0) >= 7) &&
+    (f.nearRangeLow || f.lowerWickRatio >= 0.35 || f.hasBullishSweep || chochDirection === 'bullish' || (hasRsi && rsiValue <= 45));
+  const bearishCandlestickContext =
+    !!bearishCandlestick &&
+    (bearishCandlestick.confirmed === true || Number(bearishCandlestick.confidence || 0) >= 7) &&
+    (f.nearRangeHigh || f.upperWickRatio >= 0.35 || f.hasBearishSweep || chochDirection === 'bearish' || (hasRsi && rsiValue >= 55));
+  const direction = f.hasBullishSweep || chochDirection === 'bullish' || (rsiLong && !rsiShort) || (bullishCandlestickContext && !bearishCandlestickContext)
     ? 'LONG'
-    : f.hasBearishSweep || chochDirection === 'bearish' || (rsiShort && !rsiLong)
+    : f.hasBearishSweep || chochDirection === 'bearish' || (rsiShort && !rsiLong) || (bearishCandlestickContext && !bullishCandlestickContext)
       ? 'SHORT'
       : 'NEUTRAL';
   const relevantSweep = direction === 'LONG' ? f.hasBullishSweep : direction === 'SHORT' ? f.hasBearishSweep : false;
   const rejection = direction === 'LONG' ? f.lowerWickRatio >= 0.45 : direction === 'SHORT' ? f.upperWickRatio >= 0.45 : false;
   const relevantFvg = f.fvgs.some(fvg => direction === 'LONG' ? fvg.type === 'bullish' : direction === 'SHORT' ? fvg.type === 'bearish' : false);
   const relevantOb = f.orderBlocks.some(ob => direction === 'LONG' ? ob.type === 'bullish' : direction === 'SHORT' ? ob.type === 'bearish' : false);
+  const relevantCandlestick = direction === 'LONG' ? bullishCandlestickContext : direction === 'SHORT' ? bearishCandlestickContext : false;
+  const relevantCandlestickName = direction === 'LONG' ? bullishCandlestick?.name : direction === 'SHORT' ? bearishCandlestick?.name : null;
   const exhaustion = Number(f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0) >= 45 || f.stage6?.isWeakening === true;
   const divergence = f.stage6?.divergenceType && f.stage6.divergenceType !== 'none';
 
@@ -306,6 +339,7 @@ function evaluateReversal(f) {
       { name: 'choch', passed: f.stage1.choch === true, weight: 1.3, value: f.stage1.chochDirection || true, reason: 'choch_detected' },
       { name: 'volume_exhaustion', passed: exhaustion, weight: 1.0, value: f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0, reason: 'volume_or_momentum_exhaustion' },
       { name: 'wick_rejection', passed: rejection, weight: 1.0, value: round1((direction === 'LONG' ? f.lowerWickRatio : f.upperWickRatio) * 100), reason: 'rejection_wick' },
+      { name: 'candlestick_reversal', passed: relevantCandlestick, weight: 0.9, value: relevantCandlestickName, reason: 'candlestick_reversal_with_context' },
       { name: 'fvg', passed: relevantFvg, weight: 0.8, value: direction, reason: 'relevant_fvg' },
       { name: 'failed_continuation', passed: f.stage1.phase === 'reversal_warning', weight: 1.0, value: f.stage1.phase, reason: 'failed_continuation_warning' },
       { name: 'order_block', passed: relevantOb, weight: 0.8, value: direction, reason: 'relevant_order_block' }
@@ -745,7 +779,8 @@ export function analyzeMarketRegime(input = {}) {
     dataPolicy: {
       usesClosedCandles: true,
       highVolumeIsGlobalRequirement: false,
-      modulesRunIndependently: true
+      modulesRunIndependently: true,
+      candlestickPatternsAreContextual: true
     }
   };
 }

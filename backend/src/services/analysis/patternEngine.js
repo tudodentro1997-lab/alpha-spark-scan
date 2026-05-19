@@ -15,17 +15,21 @@ export function detectPatterns(candles, stage1 = {}, timeframe = '1h') {
 
   const patterns = [
     detectTriangle(candles, timeframe),
+    detectRectangle(candles, stage1, timeframe),
     detectFlag(candles, stage1),
-    detectDoubleTopBottom(candles, stage1, timeframe),
-    detectBreakout(candles),
+    detectDiamond(candles, stage1, timeframe),
+    detectCupAndHandle(candles, stage1, timeframe),
+    detectRoundedBottom(candles, stage1, timeframe),
     detectHeadAndShoulders(candles, stage1, timeframe),
     detectInverseHeadAndShoulders(candles, stage1, timeframe),
+    detectDoubleTopBottom(candles, stage1, timeframe),
+    detectBreakout(candles),
     detectWedge(candles, stage1, timeframe),
   ].filter(Boolean);
 
-  return patterns
+  return resolvePatternConflicts(patterns
     .map(p => enhanceConfidence(p, stage1))
-    .sort((a, b) => b.confidence - a.confidence);
+  ).sort(comparePatterns);
 }
 
 // ----------------------
@@ -165,6 +169,91 @@ function formatPrice(value) {
   return value.toFixed(6);
 }
 
+function patternSpecificity(pattern) {
+  if (/Head & Shoulders|OCO|OCOI/i.test(String(pattern?.name || ''))) return 5;
+  if (/Diamond|Diamante|Cup and Handle|Xicara|Rounded Bottom/i.test(String(pattern?.name || ''))) return 5;
+  if (/Double Top|Double Bottom/i.test(String(pattern?.name || ''))) return 4;
+  if (/Wedge|Cunha|Rectangle|Retangulo/i.test(String(pattern?.name || ''))) return 3;
+  if (/Triangle|Flag|Breakout/i.test(String(pattern?.name || ''))) return 2;
+  return 1;
+}
+
+function comparePatterns(a, b) {
+  if (b.confirmed !== a.confirmed) return Number(b.confirmed) - Number(a.confirmed);
+  const confidenceDelta = Number(b.confidence || 0) - Number(a.confidence || 0);
+  if (Math.abs(confidenceDelta) > 0.35) return confidenceDelta;
+  return patternSpecificity(b) - patternSpecificity(a);
+}
+
+function pointIndex(point) {
+  return Number.isFinite(point?.index) ? point.index : null;
+}
+
+function pointsOverlap(a, b, tolerance = 3) {
+  const ai = pointIndex(a);
+  const bi = pointIndex(b);
+  return ai !== null && bi !== null && Math.abs(ai - bi) <= tolerance;
+}
+
+function doubleOverlapsPatternPoints(doublePattern, points) {
+  const d = doublePattern?.details || {};
+  const doublePoints = [d.p1, d.p2].filter(Boolean);
+  const hsPoints = points.filter(Boolean);
+  return doublePoints.some(dp => hsPoints.some(hp => pointsOverlap(dp, hp)));
+}
+
+function resolvePatternConflicts(patterns) {
+  const headShoulders = patterns.find(p => p.name === 'Head & Shoulders (OCO)');
+  const inverseHeadShoulders = patterns.find(p => p.name === 'Inverse Head & Shoulders (OCOI)');
+  const cupAndHandle = patterns.find(p => p.name === 'Cup and Handle (Xicara e Alca)');
+  const hs = headShoulders?.details || {};
+  const ihs = inverseHeadShoulders?.details || {};
+
+  return patterns.filter(pattern => {
+    if (pattern.name === 'Rounded Bottom' && cupAndHandle) {
+      return false;
+    }
+    if (pattern.name === 'Double Top' && headShoulders && doubleOverlapsPatternPoints(pattern, [hs.leftShoulder, hs.head, hs.rightShoulder])) {
+      return false;
+    }
+    if (pattern.name === 'Double Bottom' && headShoulders && doubleOverlapsPatternPoints(pattern, [hs.leftValley, hs.rightValley])) {
+      return false;
+    }
+    if (pattern.name === 'Double Bottom' && inverseHeadShoulders && doubleOverlapsPatternPoints(pattern, [ihs.leftShoulder, ihs.head, ihs.rightShoulder])) {
+      return false;
+    }
+    if (pattern.name === 'Double Top' && inverseHeadShoulders && doubleOverlapsPatternPoints(pattern, [ihs.leftPeak, ihs.rightPeak])) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function addClassification(pattern, family, quality = null) {
+  return {
+    ...pattern,
+    classification: {
+      family,
+      specificity: patternSpecificity(pattern),
+      quality: quality === null ? null : Number(quality.toFixed(2)),
+    }
+  };
+}
+
+function maxDoublePivotSeparation(lookback, candleCount) {
+  return Math.min(Math.max(lookback * 10, 24), Math.floor(candleCount * 0.55));
+}
+
+function minHeadShoulderSpacing(lookback) {
+  return Math.max(lookback * 2, 8);
+}
+
+function spacingBalance(leftSpan, rightSpan) {
+  const maxSpan = Math.max(leftSpan, rightSpan);
+  if (maxSpan <= 0) return 0;
+  return Math.min(leftSpan, rightSpan) / maxSpan;
+}
+
 // ----------------------
 // TRIANGLE
 // ----------------------
@@ -260,6 +349,75 @@ function detectTriangle(candles, timeframe) {
 }
 
 // ----------------------
+// RECTANGLE
+// ----------------------
+
+function detectRectangle(candles, stage1, timeframe) {
+  const lookback = LOOKBACK_BY_TF[String(timeframe).toLowerCase()] ?? 5;
+  const n = candles.length;
+  const rangeLen = Math.min(36, Math.max(22, lookback * 5));
+  if (n < rangeLen + 5) return null;
+
+  const atr = calcATR(candles);
+  const lastCandle = last(candles);
+  if (!lastCandle || atr <= 0) return null;
+
+  const baseStart = n - rangeLen - 1;
+  const baseEnd = n - 1;
+  const base = candles.slice(baseStart, baseEnd);
+  const resistance = Math.max(...base.map(c => c.high));
+  const support = Math.min(...base.map(c => c.low));
+  const height = resistance - support;
+  if (height < atr * 0.75 || height > atr * 8) return null;
+
+  const touchBand = Math.max(atr * 0.45, height * 0.08);
+  const highTouches = base.filter(c => Math.abs(c.high - resistance) <= touchBand).length;
+  const lowTouches = base.filter(c => Math.abs(c.low - support) <= touchBand).length;
+  const bodiesContained = base.filter(c => Math.max(c.open, c.close) <= resistance + atr * 0.1 && Math.min(c.open, c.close) >= support - atr * 0.1).length / base.length;
+  if (highTouches < 2 || lowTouches < 2 || bodiesContained < 0.82) return null;
+
+  const avgVolume = average(base.map(c => c.volume));
+  const volumeExpansion = avgVolume > 0 && lastCandle.volume > avgVolume * 1.15;
+  const confirmedLong = lastCandle.close > resistance + atr * 0.08;
+  const confirmedShort = lastCandle.close < support - atr * 0.08;
+  const trend = stage1?.trend;
+  const confirmed = confirmedLong || confirmedShort;
+  const direction = confirmedLong ? 'LONG' : confirmedShort ? 'SHORT' : 'NEUTRAL';
+  const trendName = trend === 'bullish' ? 'Bullish Rectangle' : trend === 'bearish' ? 'Bearish Rectangle' : 'Rectangle Range';
+  const name = confirmed
+    ? direction === 'LONG' ? 'Rectangle Breakout Up' : 'Rectangle Breakout Down'
+    : trendName;
+  const target = confirmed
+    ? direction === 'LONG' ? lastCandle.close + height : lastCandle.close - height
+    : null;
+  const invalidation = direction === 'LONG' ? resistance - atr * 0.35 : direction === 'SHORT' ? support + atr * 0.35 : null;
+
+  let confidence = 5.2 + Math.min(1.2, (highTouches + lowTouches - 4) * 0.18) + (bodiesContained - 0.82) * 2;
+  if (confirmed) confidence += 1.4 + (volumeExpansion ? 0.5 : 0);
+  if (!confirmed && (trend === 'bullish' || trend === 'bearish')) confidence += 0.35;
+
+  const annotations = [
+    zoneAnn(baseStart, baseEnd - 1, resistance, support, '#38bdf8'),
+    hlineAnn(resistance, '#ef4444', 'Resistencia'),
+    hlineAnn(support, '#22c55e', 'Suporte'),
+  ];
+  if (confirmed) {
+    annotations.push({ type: 'arrow', x: n - 1, y1: direction === 'LONG' ? resistance : support, y2: lastCandle.close, color: direction === 'LONG' ? '#22c55e' : '#ef4444' });
+  }
+
+  const context = `Retangulo com ${highTouches} toques na resistencia, ${lowTouches} no suporte e corpos contidos em ${(bodiesContained * 100).toFixed(0)}% do range.`;
+  return addClassification({
+    name,
+    type: 'continuation',
+    direction,
+    confidence: clamp(confidence, 4, 8.6),
+    confirmed,
+    description: patternDescription(name, direction, confirmed, context, invalidation, target),
+    details: { support, resistance, height, highTouches, lowTouches, bodiesContained, volumeExpansion, target, invalidation, annotations }
+  }, 'rectangle', clamp((highTouches + lowTouches) / 8, 0, 1));
+}
+
+// ----------------------
 // FLAG
 // ----------------------
 
@@ -342,36 +500,49 @@ function detectDoubleTopBottom(candles, stage1, timeframe) {
   const lastCandle = last(candles);
   if (!lastCandle || atr <= 0) return null;
 
-  const tolerance = clamp((atr / Math.max(lastCandle.close, 1e-9)) * 1.2, 0.006, 0.025);
+  const tolerance = clamp((atr / Math.max(lastCandle.close, 1e-9)) * 0.75, 0.0035, 0.012);
+  const maxSeparation = maxDoublePivotSeparation(lookback, candles.length);
 
   if (highs.length >= 2) {
     const p1 = highs[highs.length - 2];
     const p2 = highs[highs.length - 1];
     const separation = p2.index - p1.index;
     const diff = Math.abs(p1.price - p2.price) / Math.max(p1.price, 1e-9);
-    if (separation >= lookback * 2 && diff <= tolerance) {
+    if (separation >= lookback * 2 && separation <= maxSeparation && diff <= tolerance) {
       const between = candles.slice(p1.index, p2.index + 1);
       const neckline = Math.min(...between.map(c => c.low));
-      const confirmed = lastCandle.close < neckline;
-      let confidence = confirmed ? 7.6 : 5.1;
-      if (stage1?.trend === 'bullish') confidence += 0.7;
-      const target = confirmed ? neckline - Math.abs(((p1.price + p2.price) / 2) - neckline) : null;
-      const annotations = [
-        ...pointAnn(p1, '#ef4444', 5, 'Topo 1'),
-        ...pointAnn(p2, '#ef4444', 5, 'Topo 2'),
-        { type: 'line', x1: p1.index, y1: p1.price, x2: p2.index, y2: p2.price, color: '#ef4444', dash: '6,3', width: 1.5 },
-        hlineAnn(neckline, '#fbbf24', 'Neckline'),
-      ];
-      const context = `Dois topos separados por ${separation} candles, diferenca ${(diff * 100).toFixed(2)}% e neckline definido por fechamento.`;
-      return {
-        name: 'Double Top',
-        type: 'reversal',
-        direction: 'SHORT',
-        confidence: clamp(confidence, 4, 8.9),
-        confirmed,
-        description: patternDescription('Double Top', 'SHORT', confirmed, context, p2.price + atr * 0.4, target),
-        details: { neckline, diff, p1, p2, target, invalidation: p2.price + atr * 0.4, annotations }
-      };
+      const avgTop = (p1.price + p2.price) / 2;
+      const necklineDepth = avgTop - neckline;
+      const necklineDepthAtr = necklineDepth / atr;
+      const p1Depth = p1.price - neckline;
+      const p2Depth = p2.price - neckline;
+      const depthBalance = Math.min(p1Depth, p2Depth) / Math.max(p1Depth, p2Depth, 1e-9);
+      const maxHighBetween = Math.max(...between.map(c => c.high));
+      const noHiddenHead = maxHighBetween <= avgTop + atr * 0.35;
+      const meaningfulNeckline = necklineDepthAtr >= 0.8 && necklineDepth / Math.max(avgTop, 1e-9) >= Math.max(0.004, tolerance * 0.45);
+      if (noHiddenHead && meaningfulNeckline && depthBalance >= 0.82) {
+        const confirmed = lastCandle.close < neckline;
+        let confidence = confirmed ? 7.2 : 4.9;
+        confidence += clamp((1.6 - Math.min(1.6, necklineDepthAtr)) * -0.15 + Math.min(necklineDepthAtr, 2.2) * 0.25, -0.2, 0.55);
+        if (stage1?.trend === 'bullish') confidence += 0.7;
+        const target = confirmed ? neckline - Math.abs(avgTop - neckline) : null;
+        const annotations = [
+          ...pointAnn(p1, '#ef4444', 5, 'Topo 1'),
+          ...pointAnn(p2, '#ef4444', 5, 'Topo 2'),
+          { type: 'line', x1: p1.index, y1: p1.price, x2: p2.index, y2: p2.price, color: '#ef4444', dash: '6,3', width: 1.5 },
+          hlineAnn(neckline, '#fbbf24', 'Neckline'),
+        ];
+        const context = `Dois topos separados por ${separation} candles, diferenca ${(diff * 100).toFixed(2)}% e neckline com profundidade ${necklineDepthAtr.toFixed(2)} ATR.`;
+        return addClassification({
+          name: 'Double Top',
+          type: 'reversal',
+          direction: 'SHORT',
+          confidence: clamp(confidence, 4, 8.9),
+          confirmed,
+          description: patternDescription('Double Top', 'SHORT', confirmed, context, p2.price + atr * 0.4, target),
+          details: { neckline, diff, tolerance, separation, maxSeparation, necklineDepthAtr, depthBalance, p1, p2, target, invalidation: p2.price + atr * 0.4, annotations }
+        }, 'double_top_bottom', clamp(necklineDepthAtr / 2, 0, 1));
+      }
     }
   }
 
@@ -380,33 +551,238 @@ function detectDoubleTopBottom(candles, stage1, timeframe) {
     const p2 = lows[lows.length - 1];
     const separation = p2.index - p1.index;
     const diff = Math.abs(p1.price - p2.price) / Math.max(p1.price, 1e-9);
-    if (separation >= lookback * 2 && diff <= tolerance) {
+    if (separation >= lookback * 2 && separation <= maxSeparation && diff <= tolerance) {
       const between = candles.slice(p1.index, p2.index + 1);
       const neckline = Math.max(...between.map(c => c.high));
+      const avgBottom = (p1.price + p2.price) / 2;
+      const necklineDepth = neckline - avgBottom;
+      const necklineDepthAtr = necklineDepth / atr;
+      const p1Depth = neckline - p1.price;
+      const p2Depth = neckline - p2.price;
+      const depthBalance = Math.min(p1Depth, p2Depth) / Math.max(p1Depth, p2Depth, 1e-9);
+      const minLowBetween = Math.min(...between.map(c => c.low));
+      const noHiddenHead = minLowBetween >= avgBottom - atr * 0.35;
+      const meaningfulNeckline = necklineDepthAtr >= 0.8 && necklineDepth / Math.max(avgBottom, 1e-9) >= Math.max(0.004, tolerance * 0.45);
+      if (!noHiddenHead || !meaningfulNeckline || depthBalance < 0.82) return null;
+
       const confirmed = lastCandle.close > neckline;
-      let confidence = confirmed ? 7.6 : 5.1;
+      let confidence = confirmed ? 7.2 : 4.9;
+      confidence += clamp((1.6 - Math.min(1.6, necklineDepthAtr)) * -0.15 + Math.min(necklineDepthAtr, 2.2) * 0.25, -0.2, 0.55);
       if (stage1?.trend === 'bearish') confidence += 0.7;
-      const target = confirmed ? neckline + Math.abs(neckline - ((p1.price + p2.price) / 2)) : null;
+      const target = confirmed ? neckline + Math.abs(neckline - avgBottom) : null;
       const annotations = [
         ...pointAnn(p1, '#22c55e', 5, 'Fundo 1'),
         ...pointAnn(p2, '#22c55e', 5, 'Fundo 2'),
         { type: 'line', x1: p1.index, y1: p1.price, x2: p2.index, y2: p2.price, color: '#22c55e', dash: '6,3', width: 1.5 },
         hlineAnn(neckline, '#fbbf24', 'Neckline'),
       ];
-      const context = `Dois fundos separados por ${separation} candles, diferenca ${(diff * 100).toFixed(2)}% e neckline definido por fechamento.`;
-      return {
+      const context = `Dois fundos separados por ${separation} candles, diferenca ${(diff * 100).toFixed(2)}% e neckline com profundidade ${necklineDepthAtr.toFixed(2)} ATR.`;
+      return addClassification({
         name: 'Double Bottom',
         type: 'reversal',
         direction: 'LONG',
         confidence: clamp(confidence, 4, 8.9),
         confirmed,
         description: patternDescription('Double Bottom', 'LONG', confirmed, context, p2.price - atr * 0.4, target),
-        details: { neckline, diff, p1, p2, target, invalidation: p2.price - atr * 0.4, annotations }
-      };
+        details: { neckline, diff, tolerance, separation, maxSeparation, necklineDepthAtr, depthBalance, p1, p2, target, invalidation: p2.price - atr * 0.4, annotations }
+      }, 'double_top_bottom', clamp(necklineDepthAtr / 2, 0, 1));
     }
   }
 
   return null;
+}
+
+// ----------------------
+// DIAMOND
+// ----------------------
+
+function detectDiamond(candles, stage1, timeframe) {
+  const lookback = LOOKBACK_BY_TF[String(timeframe).toLowerCase()] ?? 5;
+  const n = candles.length;
+  const len = Math.min(70, Math.max(56, lookback * 11));
+  if (n < len + 4) return null;
+
+  const atr = calcATR(candles);
+  const lastCandle = last(candles);
+  if (!lastCandle || atr <= 0) return null;
+
+  const start = n - len;
+  const window = candles.slice(start);
+  const q = Math.floor(window.length / 4);
+  const quarters = [
+    window.slice(0, q),
+    window.slice(q, q * 2),
+    window.slice(q * 2, q * 3),
+    window.slice(q * 3, window.length - 1),
+  ];
+  if (quarters.some(part => part.length < 6)) return null;
+
+  const ranges = quarters.map(part => Math.max(...part.map(c => c.high)) - Math.min(...part.map(c => c.low)));
+  const expansionRange = Math.max(ranges[1], ranges[2]);
+  const earlyRange = ranges[0];
+  const lateRange = ranges[3];
+  const expandsThenContracts = expansionRange >= earlyRange * 1.18 && expansionRange >= lateRange * 1.35 && lateRange >= atr * 0.9;
+  if (!expandsThenContracts) return null;
+
+  const lateStart = start + q * 3;
+  const late = candles.slice(lateStart, n - 1);
+  const resistance = Math.max(...late.map(c => c.high));
+  const support = Math.min(...late.map(c => c.low));
+  const height = expansionRange;
+  const confirmedDown = lastCandle.close < support - atr * 0.08;
+  const confirmedUp = lastCandle.close > resistance + atr * 0.08;
+  if (!confirmedDown && !confirmedUp) return null;
+
+  const direction = confirmedUp ? 'LONG' : 'SHORT';
+  const name = direction === 'LONG' ? 'Diamond Bottom' : 'Diamond Top';
+  const target = direction === 'LONG' ? lastCandle.close + height : lastCandle.close - height;
+  const invalidation = direction === 'LONG' ? support - atr * 0.35 : resistance + atr * 0.35;
+  const trendAligned = direction === 'SHORT' ? stage1?.trend === 'bullish' : stage1?.trend === 'bearish';
+  let confidence = 7.0 + (trendAligned ? 0.5 : 0) + clamp((expansionRange / Math.max(lateRange, atr) - 1.35) * 0.22, 0, 0.8);
+
+  const annotations = [
+    zoneAnn(start, n - 2, Math.max(...window.map(c => c.high)), Math.min(...window.map(c => c.low)), '#eab308'),
+    hlineAnn(resistance, '#ef4444', 'Diamante resistencia'),
+    hlineAnn(support, '#22c55e', 'Diamante suporte'),
+    { type: 'arrow', x: n - 1, y1: direction === 'LONG' ? resistance : support, y2: lastCandle.close, color: direction === 'LONG' ? '#22c55e' : '#ef4444' },
+  ];
+  const context = `Diamante com expansao seguida de contracao: range central ${(expansionRange / atr).toFixed(1)} ATR e range final ${(lateRange / atr).toFixed(1)} ATR.`;
+  return addClassification({
+    name,
+    type: 'reversal',
+    direction,
+    confidence: clamp(confidence, 4, 8.8),
+    confirmed: true,
+    description: patternDescription(name, direction, true, context, invalidation, target),
+    details: { ranges, expansionRange, lateRange, support, resistance, target, invalidation, annotations }
+  }, 'diamond', clamp(expansionRange / Math.max(lateRange * 2.4, 1e-9), 0, 1));
+}
+
+// ----------------------
+// CUP / ROUNDED BOTTOM
+// ----------------------
+
+function detectCupAndHandle(candles, stage1, timeframe) {
+  const lookback = LOOKBACK_BY_TF[String(timeframe).toLowerCase()] ?? 5;
+  const n = candles.length;
+  const handleLen = Math.min(16, Math.max(8, lookback * 2));
+  const cupLen = Math.min(72, Math.max(46, lookback * 10));
+  if (n < cupLen + handleLen + 1) return null;
+
+  const atr = calcATR(candles);
+  const lastCandle = last(candles);
+  if (!lastCandle || atr <= 0) return null;
+
+  const start = n - cupLen - handleLen;
+  const cup = candles.slice(start, n - handleLen);
+  const handle = candles.slice(n - handleLen, n);
+  const bottomLocal = cup.reduce((best, c, i) => c.low < cup[best].low ? i : best, 0);
+  if (bottomLocal < cup.length * 0.25 || bottomLocal > cup.length * 0.74) return null;
+
+  const left = cup.slice(0, bottomLocal);
+  const right = cup.slice(bottomLocal + 1);
+  if (left.length < lookback * 2 || right.length < lookback * 2) return null;
+
+  const leftRim = Math.max(...left.map(c => c.high));
+  const rightRim = Math.max(...right.map(c => c.high));
+  const rim = (leftRim + rightRim) / 2;
+  const rimDiff = Math.abs(leftRim - rightRim) / Math.max(rim, 1e-9);
+  const rimTolerance = clamp((atr / Math.max(lastCandle.close, 1e-9)) * 1.3, 0.006, 0.025);
+  const bottom = cup[bottomLocal].low;
+  const depth = rim - bottom;
+  if (rimDiff > rimTolerance || depth < atr * 2.0 || depth / Math.max(rim, 1e-9) > 0.32) return null;
+
+  const leftDescent = leftRim - bottom;
+  const rightRecovery = rightRim - bottom;
+  const recoveryBalance = Math.min(leftDescent, rightRecovery) / Math.max(leftDescent, rightRecovery, 1e-9);
+  if (recoveryBalance < 0.78) return null;
+
+  const handleHigh = Math.max(...handle.slice(0, -1).map(c => c.high));
+  const handleLow = Math.min(...handle.map(c => c.low));
+  const handleDepth = rim - handleLow;
+  const handleStartClose = handle[0].close;
+  const handlePreBreakClose = handle[handle.length - 2]?.close ?? handleStartClose;
+  const handleHasPullback = handleLow < handleStartClose - atr * 0.25 && handlePreBreakClose <= handleStartClose + atr * 0.2;
+  const handlePullbackOk = handleHasPullback && handleDepth > atr * 0.25 && handleDepth <= depth * 0.42 && handleLow > bottom + depth * 0.45;
+  if (!handlePullbackOk) return null;
+
+  const confirmed = lastCandle.close > Math.max(handleHigh, rim) + atr * 0.04;
+  const target = confirmed ? lastCandle.close + depth : null;
+  const invalidation = handleLow - atr * 0.35;
+  let confidence = confirmed ? 7.4 : 5.3;
+  confidence += clamp((recoveryBalance - 0.78) * 2.0, 0, 0.4);
+  if (stage1?.trend === 'bearish') confidence += 0.5;
+
+  const annotations = [
+    zoneAnn(start, n - 1, rim, bottom, '#22c55e'),
+    hlineAnn(rim, '#fbbf24', 'Rim / neckline'),
+    hlineAnn(handleLow, '#38bdf8', 'Handle low'),
+    { type: 'circle', x: start + bottomLocal, y: bottom, color: '#22c55e', r: 5 },
+  ];
+  const context = `Xicara em U com bordas a ${(rimDiff * 100).toFixed(2)}%, profundidade ${(depth / atr).toFixed(1)} ATR e alca rasa.`;
+  return addClassification({
+    name: 'Cup and Handle (Xicara e Alca)',
+    type: 'reversal',
+    direction: 'LONG',
+    confidence: clamp(confidence, 4, 9),
+    confirmed,
+    description: patternDescription('Cup and Handle (Xicara e Alca)', 'LONG', confirmed, context, invalidation, target),
+    details: { rim, leftRim, rightRim, rimDiff, bottom, depth, handleHigh, handleLow, handleDepth, target, invalidation, annotations }
+  }, 'cup_handle', clamp(depth / Math.max(atr * 5, 1e-9), 0, 1));
+}
+
+function detectRoundedBottom(candles, stage1, timeframe) {
+  const lookback = LOOKBACK_BY_TF[String(timeframe).toLowerCase()] ?? 5;
+  const n = candles.length;
+  const len = Math.min(84, Math.max(62, lookback * 12));
+  if (n < len + 4) return null;
+
+  const atr = calcATR(candles);
+  const lastCandle = last(candles);
+  if (!lastCandle || atr <= 0) return null;
+
+  const start = n - len;
+  const window = candles.slice(start);
+  const bottomLocal = window.reduce((best, c, i) => c.low < window[best].low ? i : best, 0);
+  if (bottomLocal < len * 0.22 || bottomLocal > len * 0.78) return null;
+
+  const left = window.slice(0, bottomLocal);
+  const right = window.slice(bottomLocal + 1);
+  if (left.length < lookback * 2 || right.length < lookback * 2) return null;
+
+  const leftHigh = Math.max(...left.slice(0, Math.max(lookback * 2, Math.floor(left.length * 0.35))).map(c => c.high));
+  const rightHigh = Math.max(...right.slice(-Math.max(lookback * 2, Math.floor(right.length * 0.35))).map(c => c.high));
+  const neckline = Math.min(leftHigh, rightHigh);
+  const bottom = window[bottomLocal].low;
+  const depth = neckline - bottom;
+  if (depth < atr * 2.2 || depth / Math.max(neckline, 1e-9) > 0.35) return null;
+
+  const bottomCluster = window.filter(c => c.low <= bottom + depth * 0.18).length;
+  const leftSlopeOk = average(left.slice(0, Math.max(3, Math.floor(left.length * 0.35))).map(c => c.close)) > bottom + depth * 0.55;
+  const rightRecoveryOk = lastCandle.close >= bottom + depth * 0.82;
+  if (bottomCluster < 3 || !leftSlopeOk || !rightRecoveryOk) return null;
+
+  const confirmed = lastCandle.close > neckline + atr * 0.04;
+  const target = confirmed ? lastCandle.close + depth : null;
+  const invalidation = bottom - atr * 0.4;
+  let confidence = confirmed ? 7.1 : 5.1;
+  confidence += clamp((bottomCluster - 3) * 0.08, 0, 0.45);
+  if (stage1?.trend === 'bearish') confidence += 0.35;
+
+  const annotations = [
+    zoneAnn(start, n - 1, neckline, bottom, '#14b8a6'),
+    hlineAnn(neckline, '#fbbf24', 'Neckline'),
+    { type: 'circle', x: start + bottomLocal, y: bottom, color: '#22c55e', r: 5 },
+  ];
+  return addClassification({
+    name: 'Rounded Bottom',
+    type: 'reversal',
+    direction: 'LONG',
+    confidence: clamp(confidence, 4, 8.7),
+    confirmed,
+    description: patternDescription('Rounded Bottom', 'LONG', confirmed, `Fundo arredondado com base em U, ${bottomCluster} candles proximos ao fundo e neckline em ${formatPrice(neckline)}.`, invalidation, target),
+    details: { neckline, bottom, depth, bottomCluster, target, invalidation, annotations }
+  }, 'rounded_bottom', clamp(bottomCluster / 9, 0, 1));
 }
 
 // ----------------------
@@ -484,17 +860,42 @@ function detectHeadAndShoulders(candles, stage1, timeframe) {
   const rightShoulder = highs[highs.length - 1];
   if (head.price <= leftShoulder.price || head.price <= rightShoulder.price) return null;
 
+  const atrPct = atr / Math.max(lastCandle.close, 1e-9);
   const shoulderDiff = Math.abs(leftShoulder.price - rightShoulder.price) / Math.max(leftShoulder.price, 1e-9);
-  if (shoulderDiff > 0.04) return null;
+  const shoulderTolerance = clamp(atrPct * 1.4, 0.012, 0.045);
+  if (shoulderDiff > shoulderTolerance) return null;
+
+  const headProminence = head.price - Math.max(leftShoulder.price, rightShoulder.price);
+  const minProminence = Math.max(atr * 0.55, head.price * 0.0035);
+  if (headProminence < minProminence) return null;
+
+  const leftSpan = head.index - leftShoulder.index;
+  const rightSpan = rightShoulder.index - head.index;
+  const minSpacing = minHeadShoulderSpacing(lookback);
+  const temporalBalance = spacingBalance(leftSpan, rightSpan);
+  if (leftSpan < minSpacing || rightSpan < minSpacing || temporalBalance < 0.55) return null;
 
   const leftValley = lows.filter(l => l.index > leftShoulder.index && l.index < head.index).at(-1);
   const rightValley = lows.filter(l => l.index > head.index && l.index < rightShoulder.index).at(0);
   if (!leftValley || !rightValley) return null;
+  if (leftShoulder.index >= leftValley.index || leftValley.index >= head.index || head.index >= rightValley.index || rightValley.index >= rightShoulder.index) return null;
+  if (leftShoulder.price - leftValley.price < atr * 0.55 || rightShoulder.price - rightValley.price < atr * 0.55) return null;
 
   const necklineLine = lineFromPoints(leftValley, rightValley);
   const neckline = lineValue(necklineLine, candles.length - 1);
+  const necklineSlopePct = Math.abs(trendPct(necklineLine));
+  if (necklineSlopePct > Math.max(0.08, atrPct * 6)) return null;
   const confirmed = lastCandle.close < neckline;
-  let confidence = confirmed ? 7.8 : 5.2;
+  const geometryQuality = clamp(
+    (headProminence / Math.max(atr, 1e-9)) * 0.28 +
+    (1 - shoulderDiff / Math.max(shoulderTolerance, 1e-9)) * 0.42 +
+    temporalBalance * 0.18 +
+    (confirmed ? 0.3 : 0.12),
+    0,
+    1
+  );
+  let confidence = confirmed ? 7.4 : 5.0;
+  confidence += geometryQuality * 0.9;
   if (stage1?.trend === 'bullish') confidence += 0.8;
   const target = confirmed ? neckline - Math.abs(head.price - neckline) : null;
   const invalidation = rightShoulder.price + atr * 0.35;
@@ -509,15 +910,15 @@ function detectHeadAndShoulders(candles, stage1, timeframe) {
   ].filter(Boolean);
 
   const context = `Cabeca acima dos ombros, simetria de ${(shoulderDiff * 100).toFixed(2)}% e neckline baseada nos vales reais.`;
-  return {
+  return addClassification({
     name: 'Head & Shoulders (OCO)',
     type: 'reversal',
     direction: 'SHORT',
     confidence: clamp(confidence, 4, 9),
     confirmed,
     description: patternDescription('Head & Shoulders (OCO)', 'SHORT', confirmed, context, invalidation, target),
-    details: { neckline, necklineLine, leftShoulder, head, rightShoulder, shoulderDiff, target, invalidation, annotations }
-  };
+    details: { neckline, necklineLine, leftShoulder, leftValley, head, rightValley, rightShoulder, shoulderDiff, leftSpan, rightSpan, temporalBalance, headProminenceAtr: headProminence / atr, necklineSlopePct, target, invalidation, annotations }
+  }, 'head_shoulders', geometryQuality);
 }
 
 function detectInverseHeadAndShoulders(candles, stage1, timeframe) {
@@ -534,17 +935,42 @@ function detectInverseHeadAndShoulders(candles, stage1, timeframe) {
   const rightShoulder = lows[lows.length - 1];
   if (head.price >= leftShoulder.price || head.price >= rightShoulder.price) return null;
 
+  const atrPct = atr / Math.max(lastCandle.close, 1e-9);
   const shoulderDiff = Math.abs(leftShoulder.price - rightShoulder.price) / Math.max(leftShoulder.price, 1e-9);
-  if (shoulderDiff > 0.04) return null;
+  const shoulderTolerance = clamp(atrPct * 1.4, 0.012, 0.045);
+  if (shoulderDiff > shoulderTolerance) return null;
+
+  const headProminence = Math.min(leftShoulder.price, rightShoulder.price) - head.price;
+  const minProminence = Math.max(atr * 0.55, head.price * 0.0035);
+  if (headProminence < minProminence) return null;
+
+  const leftSpan = head.index - leftShoulder.index;
+  const rightSpan = rightShoulder.index - head.index;
+  const minSpacing = minHeadShoulderSpacing(lookback);
+  const temporalBalance = spacingBalance(leftSpan, rightSpan);
+  if (leftSpan < minSpacing || rightSpan < minSpacing || temporalBalance < 0.55) return null;
 
   const leftPeak = highs.filter(h => h.index > leftShoulder.index && h.index < head.index).at(-1);
   const rightPeak = highs.filter(h => h.index > head.index && h.index < rightShoulder.index).at(0);
   if (!leftPeak || !rightPeak) return null;
+  if (leftShoulder.index >= leftPeak.index || leftPeak.index >= head.index || head.index >= rightPeak.index || rightPeak.index >= rightShoulder.index) return null;
+  if (leftPeak.price - leftShoulder.price < atr * 0.55 || rightPeak.price - rightShoulder.price < atr * 0.55) return null;
 
   const necklineLine = lineFromPoints(leftPeak, rightPeak);
   const neckline = lineValue(necklineLine, candles.length - 1);
+  const necklineSlopePct = Math.abs(trendPct(necklineLine));
+  if (necklineSlopePct > Math.max(0.08, atrPct * 6)) return null;
   const confirmed = lastCandle.close > neckline;
-  let confidence = confirmed ? 7.8 : 5.2;
+  const geometryQuality = clamp(
+    (headProminence / Math.max(atr, 1e-9)) * 0.28 +
+    (1 - shoulderDiff / Math.max(shoulderTolerance, 1e-9)) * 0.42 +
+    temporalBalance * 0.18 +
+    (confirmed ? 0.3 : 0.12),
+    0,
+    1
+  );
+  let confidence = confirmed ? 7.4 : 5.0;
+  confidence += geometryQuality * 0.9;
   if (stage1?.trend === 'bearish') confidence += 0.8;
   const target = confirmed ? neckline + Math.abs(neckline - head.price) : null;
   const invalidation = rightShoulder.price - atr * 0.35;
@@ -559,15 +985,15 @@ function detectInverseHeadAndShoulders(candles, stage1, timeframe) {
   ].filter(Boolean);
 
   const context = `Cabeca abaixo dos ombros, simetria de ${(shoulderDiff * 100).toFixed(2)}% e neckline baseada nos topos reais.`;
-  return {
+  return addClassification({
     name: 'Inverse Head & Shoulders (OCOI)',
     type: 'reversal',
     direction: 'LONG',
     confidence: clamp(confidence, 4, 9),
     confirmed,
     description: patternDescription('Inverse Head & Shoulders (OCOI)', 'LONG', confirmed, context, invalidation, target),
-    details: { neckline, necklineLine, leftShoulder, head, rightShoulder, shoulderDiff, target, invalidation, annotations }
-  };
+    details: { neckline, necklineLine, leftShoulder, leftPeak, head, rightPeak, rightShoulder, shoulderDiff, leftSpan, rightSpan, temporalBalance, headProminenceAtr: headProminence / atr, necklineSlopePct, target, invalidation, annotations }
+  }, 'head_shoulders', geometryQuality);
 }
 
 // ----------------------

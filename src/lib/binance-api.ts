@@ -943,6 +943,165 @@ function detectPatterns(klines: KlineData[], rsi: number, macd: { histogram: num
   const currentPrice = closes[last];
   const avgVolume = klines.slice(-20).reduce((s, k) => s + k.volume, 0) / 20;
   const recentVolume = klines[last].volume;
+  const atr = calcATR(klines);
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  const swingLookback = 5;
+  const swings: Array<{ price: number; index: number; type: "high" | "low" }> = [];
+  let resolvedSpecificReversal = false;
+
+  for (let i = swingLookback; i < klines.length - swingLookback; i++) {
+    let isHigh = true;
+    let isLow = true;
+    for (let j = 1; j <= swingLookback; j++) {
+      if (klines[i - j].high >= klines[i].high || klines[i + j].high > klines[i].high) isHigh = false;
+      if (klines[i - j].low <= klines[i].low || klines[i + j].low < klines[i].low) isLow = false;
+    }
+    if (isHigh) swings.push({ price: klines[i].high, index: i, type: "high" });
+    if (isLow) swings.push({ price: klines[i].low, index: i, type: "low" });
+  }
+
+  const swingHighs = swings.filter(s => s.type === "high");
+  const swingLows = swings.filter(s => s.type === "low");
+  const latestHighs = swingHighs.slice(-6);
+  const latestLows = swingLows.slice(-8);
+  const shoulderTolerance = clamp((atr / Math.max(currentPrice, 1e-9)) * 1.4, 0.012, 0.045);
+  const doubleTolerance = clamp((atr / Math.max(currentPrice, 1e-9)) * 0.75, 0.0035, 0.012);
+  const maxDoubleSeparation = Math.min(Math.max(swingLookback * 10, 24), Math.floor(klines.length * 0.55));
+  const minShoulderSpacing = Math.max(swingLookback * 2, 8);
+
+  if (latestHighs.length >= 3 && latestLows.length >= 2 && atr > 0) {
+    const leftShoulder = latestHighs[latestHighs.length - 3];
+    const head = latestHighs[latestHighs.length - 2];
+    const rightShoulder = latestHighs[latestHighs.length - 1];
+    const leftValley = latestLows.filter(l => l.index > leftShoulder.index && l.index < head.index).slice(-1)[0];
+    const rightValley = latestLows.find(l => l.index > head.index && l.index < rightShoulder.index);
+    const shoulderDiff = Math.abs(leftShoulder.price - rightShoulder.price) / Math.max(leftShoulder.price, 1e-9);
+    const headProminence = head.price - Math.max(leftShoulder.price, rightShoulder.price);
+    const leftSpan = head.index - leftShoulder.index;
+    const rightSpan = rightShoulder.index - head.index;
+    const temporalBalance = Math.min(leftSpan, rightSpan) / Math.max(leftSpan, rightSpan, 1e-9);
+    const validOrder = Boolean(leftValley && rightValley && leftShoulder.index < leftValley.index && leftValley.index < head.index && head.index < rightValley.index && rightValley.index < rightShoulder.index);
+    const neckline = leftValley && rightValley ? Math.min(leftValley.price, rightValley.price) : null;
+    const confirmed = neckline !== null && currentPrice < neckline;
+
+    if (
+      leftValley && rightValley &&
+      validOrder &&
+      head.price > leftShoulder.price &&
+      head.price > rightShoulder.price &&
+      shoulderDiff <= shoulderTolerance &&
+      leftSpan >= minShoulderSpacing &&
+      rightSpan >= minShoulderSpacing &&
+      temporalBalance >= 0.55 &&
+      headProminence >= Math.max(atr * 0.55, head.price * 0.0035) &&
+      leftShoulder.price - leftValley.price >= atr * 0.55 &&
+      rightShoulder.price - rightValley.price >= atr * 0.55
+    ) {
+      resolvedSpecificReversal = true;
+      patterns.push({
+        name: "Head & Shoulders (OCO)",
+        type: "reversal",
+        direction: "Short",
+        confidence: confirmed ? 86 : 64,
+        description: confirmed
+          ? `OCO confirmado: cabeca acima dos ombros e fechamento abaixo da neckline em ${fp(neckline ?? currentPrice)}.`
+          : `OCO em formacao: cabeca clara, ombros simetricos e neckline em ${fp(neckline ?? currentPrice)} aguardando fechamento.`
+      });
+    }
+  }
+
+  const inverseLows = swingLows.slice(-6);
+  const inverseHighs = swingHighs.slice(-8);
+  if (inverseLows.length >= 3 && inverseHighs.length >= 2 && atr > 0) {
+    const leftShoulder = inverseLows[inverseLows.length - 3];
+    const head = inverseLows[inverseLows.length - 2];
+    const rightShoulder = inverseLows[inverseLows.length - 1];
+    const leftPeak = inverseHighs.filter(h => h.index > leftShoulder.index && h.index < head.index).slice(-1)[0];
+    const rightPeak = inverseHighs.find(h => h.index > head.index && h.index < rightShoulder.index);
+    const shoulderDiff = Math.abs(leftShoulder.price - rightShoulder.price) / Math.max(leftShoulder.price, 1e-9);
+    const headProminence = Math.min(leftShoulder.price, rightShoulder.price) - head.price;
+    const leftSpan = head.index - leftShoulder.index;
+    const rightSpan = rightShoulder.index - head.index;
+    const temporalBalance = Math.min(leftSpan, rightSpan) / Math.max(leftSpan, rightSpan, 1e-9);
+    const validOrder = Boolean(leftPeak && rightPeak && leftShoulder.index < leftPeak.index && leftPeak.index < head.index && head.index < rightPeak.index && rightPeak.index < rightShoulder.index);
+    const neckline = leftPeak && rightPeak ? Math.max(leftPeak.price, rightPeak.price) : null;
+    const confirmed = neckline !== null && currentPrice > neckline;
+
+    if (
+      leftPeak && rightPeak &&
+      validOrder &&
+      head.price < leftShoulder.price &&
+      head.price < rightShoulder.price &&
+      shoulderDiff <= shoulderTolerance &&
+      leftSpan >= minShoulderSpacing &&
+      rightSpan >= minShoulderSpacing &&
+      temporalBalance >= 0.55 &&
+      headProminence >= Math.max(atr * 0.55, head.price * 0.0035) &&
+      leftPeak.price - leftShoulder.price >= atr * 0.55 &&
+      rightPeak.price - rightShoulder.price >= atr * 0.55
+    ) {
+      resolvedSpecificReversal = true;
+      patterns.push({
+        name: "Inverse Head & Shoulders (OCOI)",
+        type: "reversal",
+        direction: "Long",
+        confidence: confirmed ? 86 : 64,
+        description: confirmed
+          ? `OCOI confirmado: cabeca abaixo dos ombros e fechamento acima da neckline em ${fp(neckline ?? currentPrice)}.`
+          : `OCOI em formacao: cabeca clara, ombros simetricos e neckline em ${fp(neckline ?? currentPrice)} aguardando fechamento.`
+      });
+    }
+  }
+
+  if (!resolvedSpecificReversal && swingHighs.length >= 2 && atr > 0) {
+    const p1 = swingHighs[swingHighs.length - 2];
+    const p2 = swingHighs[swingHighs.length - 1];
+    const diff = Math.abs(p1.price - p2.price) / Math.max(p1.price, 1e-9);
+    const between = klines.slice(p1.index, p2.index + 1);
+    const neckline = Math.min(...between.map(k => k.low));
+    const avgTop = (p1.price + p2.price) / 2;
+    const necklineDepth = avgTop - neckline;
+    const p1Depth = p1.price - neckline;
+    const p2Depth = p2.price - neckline;
+    const depthBalance = Math.min(p1Depth, p2Depth) / Math.max(p1Depth, p2Depth, 1e-9);
+    const noHiddenHead = Math.max(...between.map(k => k.high)) <= avgTop + atr * 0.35;
+    const meaningfulNeckline = necklineDepth / atr >= 0.8 && necklineDepth / Math.max(avgTop, 1e-9) >= Math.max(0.004, doubleTolerance * 0.45);
+
+    if (p2.index - p1.index >= swingLookback * 2 && p2.index - p1.index <= maxDoubleSeparation && diff <= doubleTolerance && noHiddenHead && meaningfulNeckline && depthBalance >= 0.82) {
+      patterns.push({
+        name: "Double Top",
+        type: "reversal",
+        direction: "Short",
+        confidence: currentPrice < neckline ? 82 : 58,
+        description: `Topo duplo com dois topos proximos, neckline em ${fp(neckline)} e profundidade ${(necklineDepth / atr).toFixed(2)} ATR.`
+      });
+    }
+  }
+
+  if (!resolvedSpecificReversal && swingLows.length >= 2 && atr > 0) {
+    const p1 = swingLows[swingLows.length - 2];
+    const p2 = swingLows[swingLows.length - 1];
+    const diff = Math.abs(p1.price - p2.price) / Math.max(p1.price, 1e-9);
+    const between = klines.slice(p1.index, p2.index + 1);
+    const neckline = Math.max(...between.map(k => k.high));
+    const avgBottom = (p1.price + p2.price) / 2;
+    const necklineDepth = neckline - avgBottom;
+    const p1Depth = neckline - p1.price;
+    const p2Depth = neckline - p2.price;
+    const depthBalance = Math.min(p1Depth, p2Depth) / Math.max(p1Depth, p2Depth, 1e-9);
+    const noHiddenHead = Math.min(...between.map(k => k.low)) >= avgBottom - atr * 0.35;
+    const meaningfulNeckline = necklineDepth / atr >= 0.8 && necklineDepth / Math.max(avgBottom, 1e-9) >= Math.max(0.004, doubleTolerance * 0.45);
+
+    if (p2.index - p1.index >= swingLookback * 2 && p2.index - p1.index <= maxDoubleSeparation && diff <= doubleTolerance && noHiddenHead && meaningfulNeckline && depthBalance >= 0.82 && rsi < 48) {
+      patterns.push({
+        name: "Double Bottom",
+        type: "reversal",
+        direction: "Long",
+        confidence: currentPrice > neckline ? 82 : 58,
+        description: `Fundo duplo com dois fundos proximos, neckline em ${fp(neckline)} e profundidade ${(necklineDepth / atr).toFixed(2)} ATR.`
+      });
+    }
+  }
 
   if (closes[last] > closes[last - 5] && range / currentPrice < 0.05 && macd.histogram > 0) {
     patterns.push({ name: "Bandeira de Alta", type: "continuation", direction: "Long", confidence: Math.min(85, 60 + Math.abs(macd.histogram / currentPrice) * 10000), description: "Consolidação após impulso altista com momentum positivo no MACD." });
@@ -951,12 +1110,8 @@ function detectPatterns(klines: KlineData[], rsi: number, macd: { histogram: num
   const lows = klines.slice(-30).map(k => k.low);
   const minLow = Math.min(...lows);
   const lowCount = lows.filter(l => Math.abs(l - minLow) / minLow < 0.01).length;
-  if (lowCount >= 2 && rsi < 45) {
-    patterns.push({ name: "Fundo Duplo", type: "reversal", direction: "Long", confidence: Math.min(80, 55 + lowCount * 5), description: `Dois toques próximos ao suporte de ${fp(minLow)} com RSI indicando possível reversão.` });
-  }
-
-  if (closes[last] < closes[last - 10] && rsi > 55 && macd.histogram < 0) {
-    patterns.push({ name: "Possível OCO", type: "reversal", direction: "Short", confidence: 50, description: "Formação de topos descendentes com momentum negativo." });
+  if (!resolvedSpecificReversal && !patterns.some(p => p.name === "Double Bottom") && lowCount >= 3 && rsi < 35) {
+    patterns.push({ name: "Suporte testado", type: "reversal", direction: "Long", confidence: Math.min(72, 50 + lowCount * 4), description: `Múltiplos testes próximos ao suporte de ${fp(minLow)}, mas sem geometria suficiente para classificar como fundo duplo.` });
   }
 
   const highs20 = klines.slice(-20).map(k => k.high);

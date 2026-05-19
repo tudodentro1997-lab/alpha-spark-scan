@@ -60,6 +60,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   const marketRegime = asset.marketRegime;
   const scannerEquivalence = asset.scannerEquivalence;
   const hybridTrigger = asset.hybridTrigger;
+  const chartPatterns = asset.detectedPatterns || asset.patterns || [];
+  const candlestickPatterns = asset.detectedCandlesticks || asset.candlestickPatterns || [];
+  const technicalPatterns = [
+    ...chartPatterns.map((pattern: any) => ({ ...pattern, patternFamily: pattern.family || "chart" })),
+    ...candlestickPatterns.map((pattern: any) => ({ ...pattern, patternFamily: "candlestick" })),
+  ];
   const regimeModules = marketRegime?.modules
     ? Object.values(marketRegime.modules).sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
     : [];
@@ -73,6 +79,15 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
       : marketRegime?.dominantRegime === "BREAKOUT"
         ? "border-primary/30 bg-primary/10 text-primary"
         : "border-success/30 bg-success/10 text-success";
+  const patternTypeLabel = (pattern: any) => (
+    pattern.patternFamily === "candlestick"
+      ? "Candle"
+      : pattern.type === "reversal"
+        ? "Reversão"
+        : pattern.type === "indecision"
+          ? "Indecisão"
+          : "Continuação"
+  );
 
   const toggle = (s: string) => {
     setExpandedSections(prev => {
@@ -1648,18 +1663,23 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
         </div>
       </CollapsibleSection>
 
-      {/* Padrões Gráficos */}
-      <CollapsibleSection title="Padrões Gráficos" icon={<Target size={18} className="text-accent" />} isOpen={expandedSections.has("patterns")} onToggle={() => toggle("patterns")}>
+      {/* Padrões Técnicos */}
+      <CollapsibleSection title="Padrões Técnicos" icon={<Target size={18} className="text-accent" />} isOpen={expandedSections.has("patterns")} onToggle={() => toggle("patterns")}>
         <div className="space-y-4">
-          {(asset.detectedPatterns || asset.patterns || []).map((p: any) => (
-            <div key={p.name} className="rounded-xl bg-secondary/30 border border-white/5 overflow-hidden">
+          {technicalPatterns.map((p: any) => (
+            <div key={`${p.patternFamily || "chart"}-${p.name}`} className="rounded-xl bg-secondary/30 border border-white/5 overflow-hidden">
               {/* Header do padrão */}
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
                 <div className="flex items-center gap-3">
                   <span className="font-black text-foreground text-sm">{p.name}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-bold uppercase">
-                    {p.type === "reversal" ? "Reversão" : "Continuação"}
+                    {patternTypeLabel(p)}
                   </span>
+                  {p.patternFamily === "candlestick" && p.requiresConfirmation && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-warning/20 text-warning font-bold uppercase">
+                      exige confirmaÃ§Ã£o
+                    </span>
+                  )}
                   {p.timeframe && (
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/20 text-primary font-black">
                       {p.timeframe}
@@ -1707,13 +1727,19 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               {p.description && (
                 <div className="px-4 py-2">
                   <p className="text-xs text-muted-foreground">{p.description}</p>
+                  {p.patternFamily === "candlestick" && (p.trigger || p.invalidation) && (
+                    <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold text-muted-foreground">
+                      {p.trigger && <span>Trigger: {formatCurrency(p.trigger)}</span>}
+                      {p.invalidation && <span>Invalidação: {formatCurrency(p.invalidation)}</span>}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           ))}
-          {(asset.detectedPatterns || asset.patterns || []).length === 0 && (
+          {technicalPatterns.length === 0 && (
             <div className="p-4 text-center">
-              <p className="text-xs text-muted-foreground italic">Nenhum padrão gráfico detectado no timeframe atual</p>
+              <p className="text-xs text-muted-foreground italic">Nenhum padrão técnico detectado no timeframe atual</p>
             </div>
           )}
         </div>

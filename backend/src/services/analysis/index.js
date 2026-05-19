@@ -1,6 +1,7 @@
 import * as indicators from './indicators.js';
 import * as smartMoney from './smartMoney.js';
 import { detectPatterns as detectChartPatterns } from './patternEngine.js';
+import { detectCandlestickPatterns } from './candlestickEngine.js';
 import { renderPatternChart, svgToDataUri } from './patternChartRenderer.js';
 import { detectReversal } from './reversalDetector.js';
 import { getMultiTFReversalConfluence } from './multiTFConfluence.js';
@@ -461,7 +462,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const stage4 = smartMoney.detectDerivativesAndVolume(execKlines, ticker, derivatives);
 
     // ── Stage 5: Pattern Engine (REAL — patternEngine.js) ─────
-    const stage5 = { patterns: detectChartPatterns(execKlines, stage1_exec, execTF) };
+    const stage5 = {
+      patterns: detectChartPatterns(execKlines, stage1_exec, execTF),
+      candlestickPatterns: detectCandlestickPatterns(execKlines, { stage1: stage1_exec, timeframe: execTF })
+    };
 
     // ── Stage 6: Reversal Detector (now active) ───────────────
     const stage6 = detectReversal(closed5m, closed15m, execKlines, closed4h, {
@@ -937,6 +941,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           'Inverse Head & Shoulders (OCOI)': '/patterns/ocoi.png',
           'Rising Wedge (Cunha Ascendente)': '/patterns/rising_wedge.png',
           'Falling Wedge (Cunha Descendente)': '/patterns/falling_wedge.png',
+          'Rectangle Breakout Up': '/patterns/breakout.png',
+          'Rectangle Breakout Down': '/patterns/breakout.png',
+          'Bullish Rectangle': '/patterns/triangle.png',
+          'Bearish Rectangle': '/patterns/triangle.png',
+          'Rectangle Range': '/patterns/triangle.png',
+          'Diamond Top': '/patterns/breakout.png',
+          'Diamond Bottom': '/patterns/breakout.png',
+          'Cup and Handle (Xicara e Alca)': '/patterns/double.png',
+          'Rounded Bottom': '/patterns/double.png',
         };
 
         let svgChart = null;
@@ -957,6 +970,22 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           timeframe: execTF.toUpperCase(),
         };
       }) || [],
+
+      detectedCandlesticks: (stages.stage5?.candlestickPatterns || []).map(p => ({
+        name: p.name,
+        family: p.family || 'candlestick',
+        type: p.type,
+        direction: p.direction,
+        confidence: p.confidence,
+        confirmed: p.confirmed,
+        requiresConfirmation: p.requiresConfirmation === true,
+        description: p.description || '',
+        trigger: p.trigger || null,
+        invalidation: p.invalidation || null,
+        reasons: p.reasons || [],
+        details: p.details || {},
+        timeframe: execTF.toUpperCase(),
+      })),
 
       marketScenario: {
         trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',
@@ -1000,6 +1029,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         name: p.name, type: p.type, direction: p.direction,
         confidence: p.confidence, confirmed: p.confirmed,
         description: p.description || (p.confirmed ? `${p.name} confirmado via fechamento.` : `${p.name} detectado. Aguardando confirmacao.`),
+      })),
+
+      candlestickPatterns: (stages.stage5?.candlestickPatterns || []).map(p => ({
+        name: p.name,
+        type: p.type,
+        direction: p.direction,
+        confidence: p.confidence,
+        confirmed: p.confirmed,
+        requiresConfirmation: p.requiresConfirmation === true,
+        description: p.description || '',
       })),
 
       smartMoneyData: {

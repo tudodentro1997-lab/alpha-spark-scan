@@ -374,6 +374,21 @@ export interface CryptoAsset {
     chartSvg: string | null;
     timeframe: string;
   }>;
+  detectedCandlesticks?: Array<{
+    name: string;
+    family?: string;
+    type: string;
+    direction: string;
+    confidence: number;
+    confirmed: boolean;
+    requiresConfirmation?: boolean;
+    description?: string;
+    trigger?: number | null;
+    invalidation?: number | null;
+    reasons?: string[];
+    details?: any;
+    timeframe: string;
+  }>;
   exchangeSource?: string;
   fallbackActive?: boolean;
   gatekeeperRejected?: boolean;
@@ -410,6 +425,7 @@ export const DEFAULT_ASSET: CryptoAsset = {
   sparklineData: [],
   indicators: [],
   patterns: [],
+  detectedCandlesticks: [],
   supports: [],
   resistances: [],
   rsi: 50,

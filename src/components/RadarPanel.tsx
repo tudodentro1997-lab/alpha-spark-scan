@@ -13,11 +13,61 @@ interface RadarAsset {
   reason: string;
   score100: number;
   alphaScore: number;
+  phase?: 'WATCHER' | 'TRIGGER';
+  watcherState?: string;
+  nextAction?: string;
+  keyLevel?: number | null;
+  invalidation?: number | null;
+  executionMode?: 'WATCH' | 'SCOUT' | 'FULL';
+  positionSizeMultiplier?: number;
+  scoutCandidate?: {
+    ready?: boolean;
+    reasons?: string[];
+    blockers?: string[];
+  } | null;
+  scoreWeakChecks?: number;
+  lastWeakReason?: string;
+  executionPlan?: {
+    state?: string;
+    readyToExecute?: boolean;
+    scoutReady?: boolean;
+    candidateReady?: boolean;
+    executionMode?: 'WATCH' | 'SCOUT' | 'FULL';
+    positionSizeMultiplier?: number;
+    scout?: {
+      ready?: boolean;
+      sizeMultiplier?: number;
+      reasons?: string[];
+      blockers?: string[];
+    };
+    scoutCandidate?: RadarAsset['scoutCandidate'];
+    nextAction?: string;
+    summary?: string;
+    levels?: {
+      keyLevel?: number | null;
+      invalidation?: number | null;
+      currentPrice?: number | null;
+    };
+    checks?: {
+      volumeConfirmed?: boolean;
+      rrOk?: boolean;
+      rr?: number;
+      timingScore?: number;
+      flowScore?: number;
+      weakChecks?: number;
+    };
+    pattern?: {
+      name?: string;
+      lifecycleState?: string;
+      tradable?: boolean;
+    } | null;
+  };
   expiresAt: string;
   createdAt: string;
   data?: {
     radarMinScore?: number;
     alphaEntryScore?: number;
+    executionPlan?: RadarAsset['executionPlan'];
   };
 }
 
@@ -30,6 +80,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [diagnostics, setDiagnostics] = useState<any>(null);
 
   const fetchRadar = async () => {
     try {
@@ -46,6 +97,15 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
       const payload = JSON.parse(text);
       setRadarAssets(sortRadarAssets(normalizeRadarPayload(payload)));
       setLastUpdated(new Date());
+
+      try {
+        const diagRes = await fetch(`${getApiBaseUrl()}/bot/operation-diagnostics?hours=3&sampleLimit=5000`, {
+          headers: { 'Bypass-Tunnel-Reminder': 'true' }
+        });
+        if (diagRes.ok) setDiagnostics(await diagRes.json());
+      } catch {
+        // Diagnostico auxiliar; o Radar principal continua carregando normalmente.
+      }
     } catch (err) {
       console.error("Erro ao buscar radar:", err);
       setError(err instanceof Error ? err.message : "Erro ao buscar Alpha Radar.");
@@ -80,6 +140,24 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
     onAnalyzeAsset(symbol);
   };
 
+  const formatLevel = (value?: number | null) => {
+    const n = Number(value || 0);
+    if (!Number.isFinite(n) || n === 0) return "--";
+    if (n >= 100) return n.toFixed(2);
+    if (n >= 1) return n.toFixed(4);
+    return n.toFixed(6);
+  };
+
+  const stateTone = (state?: string) => {
+    if (state === 'READY_TO_EXECUTE') return "bg-success/15 text-success border-success/25";
+    if (state === 'SCOUT_READY') return "bg-amber-400/15 text-amber-300 border-amber-400/25";
+    if (state === 'SCOUT_CANDIDATE') return "bg-cyan-400/15 text-cyan-300 border-cyan-400/25";
+    if (state === 'INVALIDATED' || state === 'CONTEXT_BLOCKED') return "bg-destructive/15 text-destructive border-destructive/25";
+    if (state === 'WAIT_SCORE_RECOVERY') return "bg-amber-400/15 text-amber-300 border-amber-400/25";
+    if (state === 'WAIT_VOLUME' || state === 'WAIT_RR') return "bg-warning/15 text-warning border-warning/25";
+    return "bg-primary/10 text-primary border-primary/20";
+  };
+
   if (isLoading && radarAssets.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-4">
@@ -102,7 +180,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
         <div className="space-y-2 text-center md:text-left">
           <h2 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter">Alpha Proactive Radar</h2>
           <p className="text-white/60 text-xs md:text-sm max-w-2xl leading-relaxed">
-            Aqui o robô monitora em <span className="text-primary font-bold">ciclos rápidos (3 min)</span> os ativos que já possuem padrão gráfico, mas aguardam confluência matemática. Se o Score Alpha bater o alvo, o Nexus executa na hora.
+            Aqui o robo monitora em <span className="text-primary font-bold">ciclos rapidos</span> os ativos com tese aberta. Ele espera rompimento, confirmacao de padrao, reteste ou aceitacao direta, depois valida volume, RR e microestrutura antes do Nexus executar.
           </p>
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
@@ -138,10 +216,46 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
             <Target size={24} className="text-white/20" />
           </div>
           <p className="text-white/40 font-black uppercase tracking-widest text-[10px]">Nenhum ativo promissor detectado no radar global no momento.</p>
+          {diagnostics?.lastExecutable && (
+            <div className="mx-auto mt-6 max-w-xl rounded-2xl border border-amber-400/20 bg-amber-400/[0.04] p-4 text-left">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">Ultimo executavel detectado</p>
+                  <p className="mt-1 text-sm font-black text-white">
+                    {diagnostics.lastExecutable.symbol} <span className="text-white/35">{diagnostics.lastExecutable.direction}</span>
+                  </p>
+                  <p className="mt-1 text-[10px] text-white/45">
+                    Score {diagnostics.lastExecutable.score} | {formatDiagnosticTime(diagnostics.lastExecutable.timestamp)}
+                  </p>
+                </div>
+                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
+                  {diagnostics.lastExecutable.signalStage}
+                </span>
+              </div>
+              <p className="mt-3 text-[11px] leading-relaxed text-white/55">
+                {diagnostics.lastExecutable.executionReason
+                  || diagnostics?.verdict?.message
+                  || 'O sinal ficou executavel, mas nao ha tese ativa no Radar neste momento.'}
+              </p>
+            </div>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {radarAssets.map((asset) => (
+          {radarAssets.map((asset) => {
+            const plan = asset.executionPlan || asset.data?.executionPlan;
+            const state = asset.watcherState || plan?.state || 'WATCHING';
+            const nextAction = asset.nextAction || plan?.nextAction || plan?.summary || asset.reason;
+            const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
+            const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
+            const checks = plan?.checks || {};
+            const pattern = plan?.pattern;
+            const executionMode = asset.executionMode || plan?.executionMode || 'WATCH';
+            const sizeMultiplier = asset.positionSizeMultiplier ?? plan?.positionSizeMultiplier ?? plan?.scout?.sizeMultiplier ?? 0;
+            const scoutPct = Math.round(Number(sizeMultiplier || 0) * 100);
+            const candidateReady = asset.scoutCandidate?.ready === true || plan?.candidateReady === true || plan?.scoutCandidate?.ready === true;
+
+            return (
             <div
               key={asset._id}
               role="button"
@@ -159,7 +273,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
               {/* Radar Animation Pulse */}
               <div className="absolute top-4 right-4 flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
-                <span className="text-[9px] font-black text-primary uppercase tracking-widest">Tracking</span>
+                <span className="text-[9px] font-black text-primary uppercase tracking-widest">{asset.phase || 'WATCHER'}</span>
               </div>
 
               <div className="flex items-center gap-4 mb-6">
@@ -181,6 +295,37 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                  </div>
               </div>
 
+              <div className="mb-4 flex flex-wrap gap-2">
+                <span className={cn("rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-widest", stateTone(state))}>
+                  {state.replaceAll('_', ' ')}
+                </span>
+                {executionMode === 'SCOUT' && (
+                  <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">
+                    Scout {scoutPct || 30}%
+                  </span>
+                )}
+                {executionMode === 'WATCH' && candidateReady && (
+                  <span className="rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-300">
+                    Candidate
+                  </span>
+                )}
+                {executionMode === 'FULL' && (
+                  <span className="rounded-full border border-success/25 bg-success/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-success">
+                    Full
+                  </span>
+                )}
+                {pattern?.name && (
+                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
+                    {pattern.name}
+                  </span>
+                )}
+                {state === 'WAIT_SCORE_RECOVERY' && (
+                  <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">
+                    Recheck {asset.scoreWeakChecks || checks.weakChecks || 1}
+                  </span>
+                )}
+              </div>
+
               <div className="space-y-4 mb-6">
                 <div className="space-y-1.5">
                    <div className="flex justify-between text-[9px] font-black uppercase tracking-widest text-white/40">
@@ -198,11 +343,34 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                 <div className="bg-white/5 rounded-xl p-4 border border-white/5">
                   <div className="flex items-center gap-2 mb-2">
                     <AlertTriangle size={12} className="text-amber-500" />
-                    <span className="text-[9px] font-black text-amber-500 uppercase">Motivo do Radar</span>
+                    <span className="text-[9px] font-black text-amber-500 uppercase">Proxima decisao</span>
                   </div>
                   <p className="text-[11px] text-white/70 italic leading-tight">
-                    {asset.reason}
+                    {nextAction}
                   </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Nivel-chave</p>
+                    <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(keyLevel)}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Invalidacao</p>
+                    <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(invalidation)}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Volume</p>
+                    <p className={cn("mt-1 text-xs font-black", checks.volumeConfirmed ? "text-success" : "text-warning")}>
+                      {checks.volumeConfirmed ? "OK" : "Aguardar"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">RR</p>
+                    <p className={cn("mt-1 text-xs font-black", checks.rrOk ? "text-success" : "text-warning")}>
+                      {checks.rr ? `${Number(checks.rr).toFixed(2)}R` : "--"}
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -223,7 +391,8 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -243,4 +412,9 @@ function normalizeRadarPayload(payload: unknown): RadarAsset[] {
 
 function sortRadarAssets(assets: RadarAsset[]): RadarAsset[] {
   return [...assets].sort((a, b) => (b.score100 || 0) - (a.score100 || 0));
+}
+
+function formatDiagnosticTime(value?: number) {
+  if (!value) return 'sem horario';
+  return new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }

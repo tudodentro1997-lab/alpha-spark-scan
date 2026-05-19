@@ -113,6 +113,43 @@ test('buildHybridTriggerDecision blocks dirty timing even with micro confirmatio
   assert.strictEqual(decision.reason, 'TIMING_NOT_CLEAN_ENOUGH_FOR_REVERSAL');
 });
 
+test('buildHybridTriggerDecision allows scout trigger when full execution is not ready', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'LONG',
+    isExecutable: false,
+    signalStage: 'ENTRY',
+    confidenceScore: 68,
+    executionQuality: { timingScore: 64 },
+    scoreComponents: { flowConfirmation: 56 },
+    executionBlockers: [],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [
+        { timeframe: '5m', direction: 'LONG', structure: { choch: true } },
+        { timeframe: '15m', direction: 'LONG', structure: {} }
+      ]
+    },
+    smartMoneyData: { chochDetected: true }
+  }, { signal: 'LONG' }, {
+    phase: 'trigger',
+    alphaEntryScore: 85,
+    executionPlan: {
+      readyToExecute: false,
+      scoutReady: true,
+      executionMode: 'SCOUT',
+      positionSizeMultiplier: 0.3,
+      scout: { ready: true, blockers: [] }
+    },
+    microTrigger: { available: true, confirmed: true, score: 80, reason: 'micro_ok' }
+  });
+
+  assert.strictEqual(decision.allowed, true);
+  assert.strictEqual(decision.executionMode, 'SCOUT');
+  assert.strictEqual(decision.positionSizeMultiplier, 0.3);
+  assert.ok(decision.triggerScore >= 55);
+});
+
 test('buildHybridTriggerDecision allows only executable trigger with micro confirmation', () => {
   const decision = buildHybridTriggerDecision({
     rawSignal: 'LONG',

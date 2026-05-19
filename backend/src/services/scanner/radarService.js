@@ -6,13 +6,19 @@ import { binanceExecutor } from '../binanceExecutor.js';
 import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildHybridTriggerDecision, detectMicroReversalTrigger } from './hybridTrigger.js';
+import { buildExecutionWatcherDecision } from './executionWatcher.js';
 
 const MAX_RADAR_SLOTS = 10;
 const MAX_TRIGGER_ASSETS = 6;
 const DEFAULT_ALPHA_ENTRY_SCORE = 85;
-const DEFAULT_RADAR_MIN_SCORE = 70;
+const DEFAULT_RADAR_MIN_SCORE = 50;
+const DEFAULT_SCOUT_CANDIDATE_MIN_SCORE = 50;
+const DEFAULT_SCOUT_MIN_SCORE = 65;
+const DEFAULT_SCOUT_SIZE_MULTIPLIER = 0.3;
 const WATCHER_PHASE = 'watcher';
 const TRIGGER_PHASE = 'trigger';
+const SCORE_DROP_GRACE_CHECKS = 3;
+const SCORE_DROP_GRACE_MS = 45 * 60 * 1000;
 
 let isRadarScanning = false;
 let activeRadarPhase = null;
@@ -46,16 +52,36 @@ export class RadarService {
 
       // 1. Verificar se ja existe no radar
       const existing = await Radar.findOne({ symbol: fullSymbol });
+      const previousPlan = existing?.executionPlan || existing?.data?.executionPlan || null;
+      const executionPlan = buildExecutionWatcherDecision(analysis, previousPlan, {
+        alphaEntryScore,
+        radarMinScore,
+        scoutCandidateMinScore: getScoutCandidateMinScore(),
+        scoutMinScore: getScoutMinScore(),
+        scoutSizeMultiplier: getScoutSizeMultiplier()
+      });
+      const nextPhase = executionPlan.readyToExecute || executionPlan.scoutReady ? 'TRIGGER' : 'WATCHER';
       if (existing) {
         await Radar.updateOne({ symbol: fullSymbol }, {
           score100,
           alphaScore: scoreObj.rawScore,
           signal,
-          phase: analysis.isExecutable ? 'TRIGGER' : 'WATCHER',
-          triggerReason: analysis.isExecutable ? 'Aguardando Trigger Engine confirmar microestrutura.' : existing.triggerReason,
+          phase: nextPhase,
+          scoreWeakChecks: 0,
+          scoreWeakSince: null,
+          lastWeakReason: '',
+          watcherState: executionPlan.state,
+          nextAction: executionPlan.nextAction,
+          keyLevel: executionPlan.levels?.keyLevel ?? null,
+          invalidation: executionPlan.levels?.invalidation ?? null,
+          executionMode: executionPlan.executionMode,
+          positionSizeMultiplier: executionPlan.positionSizeMultiplier,
+          scoutCandidate: executionPlan.scoutCandidate,
+          executionPlan,
+          triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
           lastCheckedAt: new Date(),
-          reason: aiResult.reason || existing.reason,
-          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore },
+          reason: executionPlan.summary || aiResult.reason || existing.reason,
+          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan },
         });
         return;
       }
@@ -79,14 +105,25 @@ export class RadarService {
         symbol: fullSymbol,
         base,
         signal,
-        reason: aiResult.reason || 'Aguardando confluencia matematica',
+        reason: executionPlan.summary || aiResult.reason || 'Aguardando confluencia matematica',
         score100,
         alphaScore: scoreObj.rawScore,
-        phase: analysis.isExecutable ? 'TRIGGER' : 'WATCHER',
-        triggerReason: analysis.isExecutable ? 'Aguardando Trigger Engine confirmar microestrutura.' : '',
+        phase: nextPhase,
+        watcherState: executionPlan.state,
+        nextAction: executionPlan.nextAction,
+        keyLevel: executionPlan.levels?.keyLevel ?? null,
+        invalidation: executionPlan.levels?.invalidation ?? null,
+        executionMode: executionPlan.executionMode,
+        positionSizeMultiplier: executionPlan.positionSizeMultiplier,
+        scoutCandidate: executionPlan.scoutCandidate,
+        executionPlan,
+        scoreWeakChecks: 0,
+        scoreWeakSince: null,
+        lastWeakReason: '',
+        triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore },
+        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan },
       });
 
       logger.info(`[RADAR] Ativo ${fullSymbol} adicionado ao Radar (slot ocupado).`);
@@ -181,17 +218,53 @@ export class RadarService {
           source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
           useMtfConfluence: true
         });
+        const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
+          phase,
+          alphaEntryScore: getAlphaEntryScore(),
+          radarMinScore: getRadarMinScore(getAlphaEntryScore()),
+          scoutCandidateMinScore: getScoutCandidateMinScore(),
+          scoutMinScore: getScoutMinScore(),
+          scoutSizeMultiplier: getScoutSizeMultiplier()
+        });
+        result.executionPlan = executionPlan;
+
+        if (executionPlan.state === 'INVALIDATED') {
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            status: 'CANCELLED',
+            score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+            watcherState: executionPlan.state,
+            nextAction: executionPlan.nextAction,
+            keyLevel: executionPlan.levels?.keyLevel ?? null,
+            invalidation: executionPlan.levels?.invalidation ?? null,
+            executionMode: executionPlan.executionMode,
+            positionSizeMultiplier: executionPlan.positionSizeMultiplier,
+            scoutCandidate: executionPlan.scoutCandidate,
+            executionPlan,
+            lastCheckedAt: new Date(),
+            reason: executionPlan.summary,
+            triggerReason: 'THESIS_INVALIDATED',
+            data: { ...(entry.data || {}), executionPlan }
+          });
+          logger.info(`[RADAR] ${entry.symbol} cancelado: ${executionPlan.summary}`);
+          continue;
+        }
+
         const microTrigger = detectMicroReversalTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal));
         const hybridDecision = buildHybridTriggerDecision(result, entry, {
           phase,
           microTrigger,
-          alphaEntryScore: getAlphaEntryScore()
+          alphaEntryScore: getAlphaEntryScore(),
+          executionPlan
         });
         result.hybridTrigger = hybridDecision;
 
         // 3. Verificar se virou executavel
         if (hybridDecision.allowed) {
-          logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
+          result.executionMode = hybridDecision.executionMode;
+          result.positionSizeMultiplier = hybridDecision.positionSizeMultiplier;
+          result.scoutPlan = executionPlan.scout || null;
+          logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
           const botStatus = await Settings.findOne({ key: 'bot_active' });
           const isBotActive = botStatus?.value === true;
@@ -208,7 +281,7 @@ export class RadarService {
             }
 
             if (activeCount < maxSimultaneous) {
-              logger.info(`[RADAR] Executando trade automatica para ${symbol} (Score: ${result.score100 ?? result.confidenceScore})`);
+              logger.info(`[RADAR] Executando trade automatica para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
               const execution = await binanceExecutor.executeTrade(result);
 
               if (execution?.success) {
@@ -219,9 +292,18 @@ export class RadarService {
                   phase: 'TRIGGER',
                   triggerScore: hybridDecision.triggerScore,
                   triggerReason: hybridDecision.reason,
+                  executionMode: hybridDecision.executionMode,
+                  positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+                  scoutCandidate: executionPlan.scoutCandidate,
+                  watcherState: executionPlan.state,
+                  nextAction: executionPlan.nextAction,
+                  keyLevel: executionPlan.levels?.keyLevel ?? null,
+                  invalidation: executionPlan.levels?.invalidation ?? null,
+                  executionPlan,
                   lastCheckedAt: new Date(),
                   lastTriggeredAt: new Date(),
                   reason: 'Executado pelo Nexus apos gatilho hibrido confirmado.',
+                  data: { ...(entry.data || {}), executionPlan }
                 });
               } else {
                 await Radar.updateOne({ symbol: entry.symbol }, {
@@ -231,8 +313,17 @@ export class RadarService {
                   phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
                   triggerScore: hybridDecision.triggerScore,
                   triggerReason: execution?.reason || execution?.error || hybridDecision.reason,
+                  executionMode: hybridDecision.executionMode,
+                  positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+                  scoutCandidate: executionPlan.scoutCandidate,
+                  watcherState: executionPlan.state,
+                  nextAction: executionPlan.nextAction,
+                  keyLevel: executionPlan.levels?.keyLevel ?? null,
+                  invalidation: executionPlan.levels?.invalidation ?? null,
+                  executionPlan,
                   lastCheckedAt: new Date(),
                   reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
+                  data: { ...(entry.data || {}), executionPlan }
                 });
               }
             } else {
@@ -243,9 +334,18 @@ export class RadarService {
                 phase: 'TRIGGER',
                 triggerScore: hybridDecision.triggerScore,
                 triggerReason: 'MAX_CONCURRENT_TRADES_REACHED',
+                executionMode: hybridDecision.executionMode,
+                positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+                scoutCandidate: executionPlan.scoutCandidate,
+                watcherState: executionPlan.state,
+                nextAction: executionPlan.nextAction,
+                keyLevel: executionPlan.levels?.keyLevel ?? null,
+                invalidation: executionPlan.levels?.invalidation ?? null,
+                executionPlan,
                 lastCheckedAt: new Date(),
                 lastTriggeredAt: new Date(),
                 reason: `Gatilho confirmado, mas limite de ${maxSimultaneous} trades cheio.`,
+                data: { ...(entry.data || {}), executionPlan }
               });
             }
           } else {
@@ -256,9 +356,18 @@ export class RadarService {
               phase: 'TRIGGER',
               triggerScore: hybridDecision.triggerScore,
               triggerReason: 'BOT_INACTIVE',
+              executionMode: hybridDecision.executionMode,
+              positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+              scoutCandidate: executionPlan.scoutCandidate,
+              watcherState: executionPlan.state,
+              nextAction: executionPlan.nextAction,
+              keyLevel: executionPlan.levels?.keyLevel ?? null,
+              invalidation: executionPlan.levels?.invalidation ?? null,
+              executionPlan,
               lastCheckedAt: new Date(),
               lastTriggeredAt: new Date(),
               reason: 'Gatilho confirmado, mas Nexus esta desligado.',
+              data: { ...(entry.data || {}), executionPlan }
             });
           }
         } else {
@@ -266,8 +375,65 @@ export class RadarService {
           const radarMinScore = getRadarMinScore(getAlphaEntryScore());
 
           if (updatedScore < radarMinScore) {
-            await Radar.deleteOne({ symbol: entry.symbol });
-            logger.info(`[RADAR] ${entry.symbol} removido: score caiu para ${updatedScore}, abaixo do minimo ${radarMinScore}.`);
+            const weakSince = entry.scoreWeakSince || new Date();
+            const weakChecks = Number(entry.scoreWeakChecks || 0) + 1;
+            const weakAgeMs = Date.now() - new Date(weakSince).getTime();
+            const weakPlan = buildScoreRecoveryPlan(executionPlan, {
+              updatedScore,
+              radarMinScore,
+              weakChecks,
+              weakSince
+            });
+
+            if (weakChecks >= SCORE_DROP_GRACE_CHECKS && weakAgeMs >= SCORE_DROP_GRACE_MS) {
+              await Radar.updateOne({ symbol: entry.symbol }, {
+                status: 'EXPIRED',
+                score100: updatedScore,
+                alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                phase: 'WATCHER',
+                scoreWeakChecks: weakChecks,
+                scoreWeakSince: weakSince,
+                lastWeakReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
+                watcherState: weakPlan.state,
+                nextAction: weakPlan.nextAction,
+                keyLevel: weakPlan.levels?.keyLevel ?? null,
+                invalidation: weakPlan.levels?.invalidation ?? null,
+                executionMode: 'WATCH',
+                positionSizeMultiplier: 0,
+                scoutCandidate: weakPlan.scoutCandidate,
+                executionPlan: weakPlan,
+                lastCheckedAt: new Date(),
+                reason: weakPlan.summary,
+                triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
+                data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks }
+              });
+              logger.info(`[RADAR] ${entry.symbol} expirado: score ficou abaixo do minimo ${radarMinScore} por ${weakChecks} checks.`);
+              continue;
+            }
+
+            await Radar.updateOne({ symbol: entry.symbol }, {
+              score100: updatedScore,
+              alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+              signal: normalizeRadarSignal(result.rawSignal || result.signal || entry.signal),
+              phase: 'WATCHER',
+              scoreWeakChecks: weakChecks,
+              scoreWeakSince: weakSince,
+              lastWeakReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE',
+              watcherState: weakPlan.state,
+              nextAction: weakPlan.nextAction,
+              keyLevel: weakPlan.levels?.keyLevel ?? null,
+              invalidation: weakPlan.levels?.invalidation ?? null,
+              executionMode: 'WATCH',
+              positionSizeMultiplier: 0,
+              scoutCandidate: weakPlan.scoutCandidate,
+              executionPlan: weakPlan,
+              triggerScore: hybridDecision.triggerScore,
+              triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE',
+              lastCheckedAt: new Date(),
+              reason: weakPlan.summary,
+              data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks }
+            });
+            logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${SCORE_DROP_GRACE_CHECKS}).`);
             continue;
           }
 
@@ -275,13 +441,25 @@ export class RadarService {
             score100: updatedScore,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             signal: normalizeRadarSignal(result.rawSignal || result.signal),
-            phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
+            phase: executionPlan.readyToExecute || executionPlan.scoutReady || phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
+            scoreWeakChecks: 0,
+            scoreWeakSince: null,
+            lastWeakReason: '',
             triggerScore: hybridDecision.triggerScore,
             triggerReason: hybridDecision.reason,
+            watcherState: executionPlan.state,
+            nextAction: executionPlan.nextAction,
+            keyLevel: executionPlan.levels?.keyLevel ?? null,
+            invalidation: executionPlan.levels?.invalidation ?? null,
+            executionMode: executionPlan.executionMode,
+            positionSizeMultiplier: executionPlan.positionSizeMultiplier,
+            scoutCandidate: executionPlan.scoutCandidate,
+            executionPlan,
             lastCheckedAt: new Date(),
-            reason: phase === TRIGGER_PHASE
+            reason: executionPlan.summary || (phase === TRIGGER_PHASE
               ? hybridDecision.reason
-              : result.aiResult?.reason || result.noTradeReason || entry.reason,
+              : result.aiResult?.reason || result.noTradeReason || entry.reason),
+            data: { ...(entry.data || {}), executionPlan }
           });
         }
       } catch (err) {
@@ -328,4 +506,49 @@ function getRadarMinScore(alphaEntryScore) {
 
   if (Number(alphaEntryScore) <= DEFAULT_RADAR_MIN_SCORE) return Math.max(1, Number(alphaEntryScore) - 1);
   return DEFAULT_RADAR_MIN_SCORE;
+}
+
+function getScoutCandidateMinScore() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.SCOUT_CANDIDATE_MIN_SCORE ?? config.NEXUS_SCOUT_CANDIDATE_MIN_SCORE);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_SCOUT_CANDIDATE_MIN_SCORE;
+}
+
+function getScoutMinScore() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.SCOUT_MIN_SCORE ?? config.NEXUS_SCOUT_MIN_SCORE);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_SCOUT_MIN_SCORE;
+}
+
+function getScoutSizeMultiplier() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.SCOUT_SIZE_MULTIPLIER ?? config.NEXUS_SCOUT_SIZE_MULTIPLIER);
+  if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_SCOUT_SIZE_MULTIPLIER;
+  return Math.min(0.5, Math.max(0.1, configured));
+}
+
+function buildScoreRecoveryPlan(executionPlan = {}, context = {}) {
+  const updatedScore = Number(context.updatedScore || 0);
+  const radarMinScore = Number(context.radarMinScore || DEFAULT_RADAR_MIN_SCORE);
+  const weakChecks = Number(context.weakChecks || 1);
+  const summary = `Score caiu para ${updatedScore}, abaixo do minimo do Radar (${radarMinScore}). Mantendo em observacao para evitar sumico por ruido de recheck.`;
+
+  return {
+    ...executionPlan,
+    state: 'WAIT_SCORE_RECOVERY',
+    readyToExecute: false,
+    score: updatedScore,
+    updatedAt: new Date().toISOString(),
+    reasons: [
+      ...new Set([...(executionPlan.reasons || []), 'SCORE_BELOW_RADAR_MINIMUM_GRACE'])
+    ],
+    checks: {
+      ...(executionPlan.checks || {}),
+      scoreAboveRadarMinimum: false,
+      weakChecks,
+      weakSince: context.weakSince
+    },
+    nextAction: summary,
+    summary
+  };
 }

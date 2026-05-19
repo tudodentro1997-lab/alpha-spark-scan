@@ -189,3 +189,20 @@ test('scanner prefilter keeps compression candidates from low-volume hard kill',
   assert.strictEqual(structural.pass, true);
   assert.strictEqual(structural.isSqueezeCandidate, true);
 });
+
+test('scanner prefilter lets range-edge scout candidates reach deep analysis', () => {
+  const candles = makeRangeKlines().map((kline, index) => {
+    if (index < 70) return kline;
+    return {
+      ...kline,
+      open: 100.55,
+      close: 100.82,
+      volume: 1200
+    };
+  });
+  const structural = structurePrefilter({ base: 'EDGE', volume24h: 9000000 }, candles, { mode: 'safe' });
+
+  assert.strictEqual(structural.pass, true);
+  assert.strictEqual(structural.scoutCandidate, true);
+  assert.match(structural.scoutCandidateReason, /borda|monitorar/i);
+});

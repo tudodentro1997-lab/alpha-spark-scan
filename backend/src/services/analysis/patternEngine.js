@@ -29,7 +29,8 @@ export function detectPatterns(candles, stage1 = {}, timeframe = '1h') {
 
   return resolvePatternConflicts(patterns
     .map(p => enhanceConfidence(p, stage1))
-  ).sort(comparePatterns);
+  ).map(pattern => attachPatternLifecycle(pattern, candles))
+    .sort(comparePatterns);
 }
 
 // ----------------------
@@ -179,6 +180,7 @@ function patternSpecificity(pattern) {
 }
 
 function comparePatterns(a, b) {
+  if (b.tradable !== a.tradable) return Number(b.tradable) - Number(a.tradable);
   if (b.confirmed !== a.confirmed) return Number(b.confirmed) - Number(a.confirmed);
   const confidenceDelta = Number(b.confidence || 0) - Number(a.confidence || 0);
   if (Math.abs(confidenceDelta) > 0.35) return confidenceDelta;
@@ -242,6 +244,133 @@ function addClassification(pattern, family, quality = null) {
 
 function maxDoublePivotSeparation(lookback, candleCount) {
   return Math.min(Math.max(lookback * 10, 24), Math.floor(candleCount * 0.55));
+}
+
+function candleBodyRatio(candle) {
+  const range = Math.max(Number(candle?.high || 0) - Number(candle?.low || 0), 0);
+  if (range <= 0) return 0;
+  return Math.abs(Number(candle.close || 0) - Number(candle.open || 0)) / range;
+}
+
+function avgVolume(candles, endIndex, lookback = 20) {
+  const sample = candles.slice(Math.max(0, endIndex - lookback), endIndex);
+  return average(sample.map(candle => Number(candle.volume || 0)));
+}
+
+function getPatternBreakLevel(pattern) {
+  const details = pattern?.details || {};
+  if (/Cup and Handle/i.test(String(pattern?.name || ''))) {
+    return Math.max(Number(details.handleHigh || 0), Number(details.rim || 0)) || null;
+  }
+  if (/Head & Shoulders|OCO|OCOI|Double Top|Double Bottom|Rounded Bottom/i.test(String(pattern?.name || ''))) {
+    return details.neckline ?? details.rim ?? null;
+  }
+  if (/Flag/i.test(String(pattern?.name || ''))) {
+    return pattern.direction === 'SHORT' ? details.consolidationLow : details.consolidationHigh;
+  }
+  if (/Triangle|Wedge|Cunha/i.test(String(pattern?.name || ''))) {
+    return pattern.direction === 'SHORT' ? details.support : details.resistance;
+  }
+  if (/Rectangle|Breakout|Flag|Diamond/i.test(String(pattern?.name || ''))) {
+    return pattern.direction === 'SHORT' ? details.support : details.resistance;
+  }
+  return null;
+}
+
+function retestConfirmed(candles, direction, level, atr) {
+  if (!isNum(level) || !Array.isArray(candles) || candles.length < 4 || atr <= 0) return false;
+  const recent = candles.slice(-8);
+  const lastCandle = last(recent);
+  const breakBuffer = atr * 0.06;
+  const retestBand = atr * 0.28;
+  const breakIndex = recent.findIndex(candle => direction === 'LONG'
+    ? candle.close > level + breakBuffer
+    : candle.close < level - breakBuffer
+  );
+  if (breakIndex < 0 || breakIndex >= recent.length - 1) return false;
+
+  const afterBreak = recent.slice(breakIndex + 1);
+  const touchedLevel = afterBreak.some(candle => direction === 'LONG'
+    ? candle.low <= level + retestBand && candle.close > level
+    : candle.high >= level - retestBand && candle.close < level
+  );
+  const resumed = direction === 'LONG'
+    ? lastCandle.close > level && lastCandle.close >= lastCandle.open
+    : lastCandle.close < level && lastCandle.close <= lastCandle.open;
+  return touchedLevel && resumed;
+}
+
+function directAcceptance(candles, direction, level, atr) {
+  const lastCandle = last(candles);
+  if (!lastCandle || !isNum(level) || atr <= 0) return false;
+  const bodyRatio = candleBodyRatio(lastCandle);
+  const volAvg = avgVolume(candles, candles.length - 1);
+  const volumeOk = volAvg > 0 && Number(lastCandle.volume || 0) >= volAvg * 1.15;
+  const closeDistance = direction === 'LONG'
+    ? Number(lastCandle.close || 0) - level
+    : level - Number(lastCandle.close || 0);
+  return closeDistance >= atr * 0.16 && bodyRatio >= 0.52 && volumeOk;
+}
+
+function invalidatedByClose(pattern, candles) {
+  const lastCandle = last(candles);
+  const invalidation = pattern?.details?.invalidation;
+  if (!lastCandle || !isNum(invalidation) || pattern.direction === 'NEUTRAL') return false;
+  return pattern.direction === 'LONG'
+    ? lastCandle.close < invalidation
+    : lastCandle.close > invalidation;
+}
+
+function attachPatternLifecycle(pattern, candles) {
+  const atr = calcATR(candles);
+  const level = getPatternBreakLevel(pattern);
+  const hardInvalidated = invalidatedByClose(pattern, candles);
+  const retested = pattern.confirmed && retestConfirmed(candles, pattern.direction, level, atr);
+  const accepted = pattern.confirmed && directAcceptance(candles, pattern.direction, level, atr);
+  const actionable = pattern.confirmed && (retested || accepted);
+  const state = hardInvalidated
+    ? 'INVALIDATED'
+    : retested
+      ? 'RETEST_CONFIRMED'
+      : accepted
+        ? 'DIRECT_ACCEPTANCE'
+        : pattern.confirmed
+          ? 'BREAK_CONFIRMED'
+          : 'FORMING';
+
+  const isDirectional = pattern.direction === 'LONG' || pattern.direction === 'SHORT';
+  const tradable = isDirectional && actionable && !hardInvalidated;
+  const visualOnlyReason = tradable
+    ? null
+    : hardInvalidated
+      ? 'PATTERN_INVALIDATED_BY_CLOSE'
+      : !pattern.confirmed
+        ? 'PATTERN_STILL_FORMING'
+        : 'NEEDS_RETEST_OR_DIRECT_ACCEPTANCE';
+
+  return {
+    ...pattern,
+    tradable,
+    visualOnly: !tradable,
+    lifecycle: {
+      version: 'pattern-lifecycle-v1',
+      state,
+      breakLevel: isNum(level) ? level : null,
+      retestConfirmed: retested,
+      directAcceptance: accepted,
+      tradable,
+      visualOnlyReason,
+      requiresBreak: !pattern.confirmed,
+      requiresRetestOrAcceptance: pattern.confirmed && !actionable && !hardInvalidated,
+    },
+    details: {
+      ...pattern.details,
+      breakLevel: isNum(level) ? level : null,
+      lifecycleState: state,
+      tradable,
+      visualOnlyReason,
+    }
+  };
 }
 
 function minHeadShoulderSpacing(lookback) {

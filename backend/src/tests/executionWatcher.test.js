@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { buildExecutionWatcherDecision } from '../services/scanner/executionWatcher.js';
+import { buildHybridTriggerDecision } from '../services/scanner/hybridTrigger.js';
+
+const baseAnalysis = {
+  symbol: 'BTC/USDT:USDT',
+  rawSignal: 'LONG',
+  signal: 'Long',
+  analysisPrice: 101,
+  confidenceScore: 88,
+  score100: 88,
+  signalStage: 'EXECUTABLE',
+  isExecutable: true,
+  executionBlockers: [],
+  executionQuality: { timingScore: 74 },
+  scoreComponents: { flowConfirmation: 66 },
+  tradeStrategy: {
+    riskReward: '2.10',
+    hasStructuralTarget: true,
+    stopLoss: 98,
+    takeProfit: 106,
+    plannedEntry: 101,
+  },
+  institutionalFlow: {
+    long: { score: 7 },
+    orderFlow: { available: true },
+  },
+};
+
+test('execution watcher keeps forming chart pattern as non-executable thesis', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    detectedPatterns: [{
+      name: 'Inverse Head & Shoulders (OCOI)',
+      direction: 'LONG',
+      confidence: 8.1,
+      confirmed: false,
+      tradable: false,
+      lifecycle: { state: 'FORMING', breakLevel: 102, requiresBreak: true },
+    }],
+  });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.state, 'WAIT_PATTERN_CONFIRMATION');
+  assert.match(plan.nextAction, /formacao|confirmacao/i);
+});
+
+test('execution watcher does not scout an unconfirmed visual pattern', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 68,
+    score100: 68,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    analysisPrice: 103,
+    detectedPatterns: [{
+      name: 'Inverse Head & Shoulders (OCOI)',
+      direction: 'LONG',
+      confidence: 8.1,
+      confirmed: false,
+      tradable: false,
+      lifecycle: { state: 'FORMING', breakLevel: 102, requiresBreak: true },
+    }],
+  }, null, { alphaEntryScore: 85, scoutMinScore: 65 });
+
+  assert.strictEqual(plan.state, 'WAIT_PATTERN_CONFIRMATION');
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+});
+
+test('execution watcher waits retest after pattern break without acceptance', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    analysisPrice: 103,
+    detectedPatterns: [{
+      name: 'Inverse Head & Shoulders (OCOI)',
+      direction: 'LONG',
+      confidence: 8.4,
+      confirmed: true,
+      tradable: false,
+      lifecycle: {
+        state: 'BREAK_CONFIRMED',
+        breakLevel: 102,
+        requiresRetestOrAcceptance: true,
+        visualOnlyReason: 'NEEDS_RETEST_OR_DIRECT_ACCEPTANCE'
+      },
+    }],
+  });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.state, 'WAIT_RETEST');
+});
+
+test('execution watcher promotes only mature pattern with volume and RR', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    analysisPrice: 103,
+    detectedPatterns: [{
+      name: 'Inverse Head & Shoulders (OCOI)',
+      direction: 'LONG',
+      confidence: 8.8,
+      confirmed: true,
+      tradable: true,
+      lifecycle: {
+        state: 'RETEST_CONFIRMED',
+        breakLevel: 102,
+        retestConfirmed: true,
+        directAcceptance: false,
+      },
+    }],
+  }, null, { alphaEntryScore: 85 });
+
+  assert.strictEqual(plan.readyToExecute, true);
+  assert.strictEqual(plan.state, 'READY_TO_EXECUTE');
+  assert.strictEqual(plan.checks.volumeConfirmed, true);
+  assert.strictEqual(plan.checks.rrOk, true);
+});
+
+test('execution watcher accepts pullback entry zone without forcing resistance breakout', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    setupType: 'PULLBACK',
+    signalStage: 'ENTRY',
+    analysisPrice: 100.9,
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      plannedEntry: 101,
+    },
+  }, null, { alphaEntryScore: 85 });
+
+  assert.notStrictEqual(plan.state, 'WAIT_BREAK');
+  assert.strictEqual(plan.levels.keyLevelSource, 'planned_entry');
+});
+
+test('execution watcher promotes moderate pullback to scout instead of waiting for perfection', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 68,
+    score100: 68,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    setupType: 'PULLBACK',
+    analysisPrice: 100.9,
+    executionQuality: { timingScore: 62 },
+    scoreComponents: { flowConfirmation: 54 },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      riskReward: '1.10',
+      plannedEntry: 101,
+    },
+  }, null, { alphaEntryScore: 85, scoutMinScore: 65, scoutSizeMultiplier: 0.3 });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, true);
+  assert.strictEqual(plan.executionMode, 'SCOUT');
+  assert.strictEqual(plan.positionSizeMultiplier, 0.3);
+  assert.strictEqual(plan.state, 'SCOUT_READY');
+});
+
+test('execution watcher marks early directional thesis as scout candidate without allowing entry', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 56,
+    score100: 56,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    prefilterScoutCandidate: true,
+    analysisPrice: 100,
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      plannedEntry: null,
+      riskReward: '0.80',
+      hasStructuralTarget: false,
+    },
+    executionQuality: { timingScore: 42 },
+    scoreComponents: { flowConfirmation: 38 },
+  }, null, { alphaEntryScore: 85, radarMinScore: 50, scoutMinScore: 65 });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.candidateReady, true);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+  assert.strictEqual(plan.state, 'SCOUT_CANDIDATE');
+});
+
+test('hybrid trigger refuses execution when watcher plan is not ready', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    detectedPatterns: [{
+      name: 'Inverse Head & Shoulders (OCOI)',
+      direction: 'LONG',
+      confidence: 8.1,
+      confirmed: false,
+      tradable: false,
+      lifecycle: { state: 'FORMING', breakLevel: 102 },
+    }],
+  });
+
+  const decision = buildHybridTriggerDecision(baseAnalysis, { signal: 'LONG' }, {
+    phase: 'trigger',
+    alphaEntryScore: 85,
+    executionPlan: plan,
+    microTrigger: { available: true, confirmed: true, score: 90, reason: 'micro_ok' },
+  });
+
+  assert.strictEqual(decision.allowed, false);
+  assert.strictEqual(decision.reason, 'EXECUTION_PLAN_WAIT_PATTERN_CONFIRMATION');
+});

@@ -297,6 +297,17 @@ export const TradeMonitorPanel: React.FC = () => {
       REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION: 'Reversao sem CHOCH',
       REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION: 'Reversao sem sweep',
       EXECUTION_BLOCKED: 'Execucao bloqueada',
+      MAX_CONCURRENT_TRADES_REACHED: 'Limite de posicoes atingido',
+      BLOCKED_MAX_CONCURRENT_TRADES: 'Limite de posicoes atingido',
+      BOT_INACTIVE: 'Nexus desligado',
+      EXECUTOR_REJECTED: 'Executor recusou ordem',
+      EXECUTABLE_SUPPRESSED_BY_COOLDOWN: 'Executavel repetido em cooldown',
+      CORRELATION_GUARD_ACTIVE: 'Guarda de correlacao ativo',
+      BLOCKED_CORRELATION_GUARD: 'Guarda de correlacao ativo',
+      EXECUTION_DISABLED_FOR_CALL: 'Execucao desabilitada',
+      NOT_ELITE: 'Nao atingiu filtro elite',
+      SCORE_BELOW_RADAR_MINIMUM_GRACE: 'Score caiu no recheck do Radar',
+      SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED: 'Tese expirada por score fraco',
       NO_DIRECTIONAL_SIGNAL: 'Sem direcao clara',
       WEAK_SMC_LIFECYCLE: 'SMC fraco/mitigado',
       LOW_RISK_REWARD_QUALITY: 'RR fraco',
@@ -316,6 +327,9 @@ export const TradeMonitorPanel: React.FC = () => {
     : diagnosticsWindow?.topRejectionReasons || [];
   const diagnosticsMaxReasonCount = Math.max(1, ...diagnosticsTopReasons.map((item: any) => Number(item.count || 0)));
   const verdictSeverity = operationDiagnostics?.verdict?.severity || 'warning';
+  const lastExecutable = operationDiagnostics?.lastExecutable;
+  const lastPublished = operationDiagnostics?.lastPublished;
+  const topExecutionOutcome = diagnosticsWindow?.topExecutionOutcomes?.[0];
 
   return (
     <div className="space-y-8 pb-12">
@@ -419,6 +433,70 @@ export const TradeMonitorPanel: React.FC = () => {
               {diagnosticsWindow?.scorePercentiles?.max ?? 0}
               <span className="text-xs text-white/30"> / {diagnosticsWindow?.scorePercentiles?.p95 ?? 0}</span>
             </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Ultimo executavel</p>
+              <Zap size={13} className="text-primary" />
+            </div>
+            {lastExecutable ? (
+              <div className="space-y-1">
+                <p className="text-sm font-black text-white">
+                  {lastExecutable.symbol} <span className="text-[10px] text-white/35">{lastExecutable.direction}</span>
+                </p>
+                <p className="text-[10px] text-white/45">
+                  Score {lastExecutable.score} | {formatDiagnosticTime(lastExecutable.timestamp)}
+                </p>
+                <p className="text-[10px] text-amber-300/80">
+                  {translateBlocker(lastExecutable.executionOutcome || lastExecutable.rejectionReason || lastExecutable.executionBlockers?.[0])}
+                </p>
+              </div>
+            ) : (
+              <p className="text-[10px] text-white/35">Nenhum executavel registrado na janela analisada.</p>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Decisao operacional</p>
+              <AlertTriangle size={13} className="text-amber-400" />
+            </div>
+            {topExecutionOutcome ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[10px] text-white/65">{translateBlocker(topExecutionOutcome.reason)}</span>
+                <span className="font-mono text-amber-400">{topExecutionOutcome.count}</span>
+              </div>
+            ) : (
+              <p className="text-[10px] text-white/35">Sem bloqueio operacional especifico registrado.</p>
+            )}
+            {lastExecutable?.executionReason && (
+              <p className="text-[10px] text-white/40 leading-relaxed">{lastExecutable.executionReason}</p>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Ultimo publicado</p>
+              <Activity size={13} className="text-blue-400" />
+            </div>
+            {lastPublished ? (
+              <div className="space-y-1">
+                <p className="text-sm font-black text-white">
+                  {lastPublished.symbol} <span className="text-[10px] text-white/35">{lastPublished.signalStage}</span>
+                </p>
+                <p className="text-[10px] text-white/45">
+                  Score {lastPublished.score} | {formatDiagnosticTime(lastPublished.timestamp)}
+                </p>
+                <p className="text-[10px] text-white/35">
+                  {lastPublished.dominantRegime || 'Regime nao mapeado'}
+                </p>
+              </div>
+            ) : (
+              <p className="text-[10px] text-white/35">Nenhum setup publicado no recorte atual.</p>
+            )}
           </div>
         </div>
 

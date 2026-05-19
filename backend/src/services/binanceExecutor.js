@@ -412,16 +412,99 @@ class BinanceExecutor {
   }
 
 
+  clamp(value, min, max) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return min;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  getHardScoutBlocker(blockers = []) {
+    return blockers.find(blocker =>
+      /HARD_CHOP|RISK_GUARD|NEWS|BAD_SESSION|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE|TARGET_ZONE_RR_TOO_LOW|SQUEEZE_IS_WATCHLIST_ONLY|HARD_RANGE/i
+        .test(String(blocker || ''))
+    ) || null;
+  }
+
+  resolveExecutionProfile(signal = {}) {
+    const executionPlan = signal.executionPlan || {};
+    const scoutPlan = signal.scoutPlan || executionPlan.scout || null;
+    const requestedMode = String(
+      signal.executionMode ||
+      executionPlan.executionMode ||
+      signal.hybridTrigger?.executionMode ||
+      ''
+    ).toUpperCase();
+    const scoutReady = executionPlan.scoutReady === true ||
+      scoutPlan?.ready === true ||
+      signal.hybridTrigger?.executionMode === 'SCOUT' ||
+      signal.hybridTrigger?.scoutReady === true;
+    const executionMode = requestedMode === 'SCOUT' || (scoutReady && requestedMode !== 'FULL')
+      ? 'SCOUT'
+      : 'FULL';
+    const rawMultiplier = Number(
+      signal.positionSizeMultiplier ??
+      executionPlan.positionSizeMultiplier ??
+      scoutPlan?.sizeMultiplier ??
+      signal.hybridTrigger?.positionSizeMultiplier ??
+      0.3
+    );
+
+    return {
+      executionMode,
+      scoutReady,
+      scoutPlan,
+      positionSizeMultiplier: executionMode === 'SCOUT'
+        ? this.clamp(rawMultiplier, 0.1, 0.5)
+        : 1
+    };
+  }
+
+  buildScoutTradeStrategy(strategy = {}, { entryPrice, stopPrice, side }) {
+    const entry = Number(entryPrice);
+    const stop = Number(stopPrice);
+    const riskDistance = Math.abs(entry - stop);
+    if (!(entry > 0) || !(riskDistance > 0)) return { ...strategy };
+
+    const direction = side === 'buy' ? 1 : -1;
+    const targetAtR = multiple => entry + (direction * riskDistance * multiple);
+
+    return {
+      ...strategy,
+      takeProfit: targetAtR(0.7),
+      takeProfit2: targetAtR(1.2),
+      takeProfit3: targetAtR(1.8),
+      scoutTargeting: true,
+    };
+  }
+
   async executeTrade(signal) {
     if (!signal || signal.signal === 'NO_TRADE' || signal.rawSignal === 'NO_TRADE') return;
 
+    const executionProfile = this.resolveExecutionProfile(signal);
+    const { executionMode, positionSizeMultiplier, scoutReady, scoutPlan } = executionProfile;
     const executionBlockers = signal.executionBlockers || [];
     const hasPureMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1'
       && signal.tradeStrategy?.hasStructuralTarget !== true;
-    if (signal.isExecutable !== true || signal.signalStage !== 'EXECUTABLE' || hasPureMathematicalTarget || executionBlockers.length > 0) {
+    const hardScoutBlocker = this.getHardScoutBlocker(executionBlockers);
+    const fullReady = signal.isExecutable === true &&
+      signal.signalStage === 'EXECUTABLE' &&
+      !hasPureMathematicalTarget &&
+      executionBlockers.length === 0;
+    const scoutExecutable = executionMode === 'SCOUT' &&
+      scoutReady &&
+      !hasPureMathematicalTarget &&
+      !hardScoutBlocker;
+
+    if (executionMode === 'FULL' && !fullReady) {
       const reason = executionBlockers[0] || (hasPureMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SIGNAL_NOT_EXECUTABLE');
       logger.warn(`[NEXUS] Sinal bloqueado antes da execucao: ${reason}`);
       return { success: false, error: 'SIGNAL_NOT_EXECUTABLE', reason };
+    }
+
+    if (executionMode === 'SCOUT' && !scoutExecutable) {
+      const reason = hardScoutBlocker || (hasPureMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SCOUT_NOT_READY');
+      logger.warn(`[NEXUS] Scout bloqueado antes da execucao: ${reason}`);
+      return { success: false, error: 'SCOUT_NOT_READY', reason };
     }
 
     logger.info(`[NEXUS] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
@@ -445,7 +528,7 @@ class BinanceExecutor {
     if (isTestMode) {
       logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
       logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit}`);
-      return { success: true, mode: 'simulation' };
+      return { success: true, mode: 'simulation', executionMode, positionSizeMultiplier };
     }
 
     if (!this.client) {
@@ -584,6 +667,12 @@ class BinanceExecutor {
       }
 
       const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
+      const tradeStrategyForExecution = executionMode === 'SCOUT'
+        ? this.buildScoutTradeStrategy(signal.tradeStrategy || {}, { entryPrice, stopPrice: stopPriceSignal, side })
+        : { ...(signal.tradeStrategy || {}) };
+      const managementForExecution = executionMode === 'SCOUT'
+        ? { ...(signal.management || {}), tp1_weight: 0.50, tp2_weight: 0.25, tp3_weight: 0.15, partialAtR: 0.7, breakevenAtR: 0.6 }
+        : (signal.management || { partialWeight: 0.5, tp1_weight: 0.20, tp2_weight: 0.15, tp3_weight: 0.15 });
 
       // BUSCAR CONFIGURAÇÕES DINÂMICAS DO BANCO (UI)
       const riskSetting = await Settings.findOne({ key: 'risk_per_trade' });
@@ -604,6 +693,11 @@ class BinanceExecutor {
       } else {
         dynamicRisk = userRisk * 0.25; // Risco alto: Lote mínimo
         logger.info(`[NEXUS] 🛡️ Sizing Dinâmico: Risco MINIMIZADO para ${dynamicRisk.toFixed(2)}% (Score Arriscado: ${signal.confidenceScore})`);
+      }
+
+      if (executionMode === 'SCOUT') {
+        dynamicRisk = userRisk * positionSizeMultiplier;
+        logger.info(`[NEXUS] SCOUT: risco reduzido para ${dynamicRisk.toFixed(2)}% (${(positionSizeMultiplier * 100).toFixed(0)}% do risco base).`);
       }
 
       let rawAmount = this.calculatePositionSize(usdtBalance, dynamicRisk, entryPrice, stopPriceSignal);
@@ -702,12 +796,15 @@ class BinanceExecutor {
         requestedAmount: parseFloat(amount),
         entryPrice: ticker.last,
         stopLoss: stopPriceSignal,
-        takeProfit: signal.tradeStrategy?.takeProfit,
-        takeProfit2: signal.tradeStrategy?.takeProfit2,
-        takeProfit3: signal.tradeStrategy?.takeProfit3,
+        takeProfit: tradeStrategyForExecution.takeProfit,
+        takeProfit2: tradeStrategyForExecution.takeProfit2,
+        takeProfit3: tradeStrategyForExecution.takeProfit3,
         score: signal.confidenceScore,
         reason: signal.reason || 'Sinal institucional SMC',
         riskLevel: signal.riskLevel,
+        executionMode,
+        positionSizeMultiplier,
+        scoutPlan: scoutPlan || null,
         mode,
         status: 'PENDING',
         orderState: 'PENDING_ENTRY',
@@ -760,15 +857,16 @@ class BinanceExecutor {
       let tpOrderIds = [];
 
       // Take Profit em Escada
-      if (signal.tradeStrategy?.takeProfit) {
+      if (tradeStrategyForExecution.takeProfit) {
         const tpSide = side === 'buy' ? 'sell' : 'buy';
-        const tp1 = signal.tradeStrategy.takeProfit;
-        const tp2 = signal.tradeStrategy.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
-        const tp3 = signal.tradeStrategy.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
+        const tp1 = tradeStrategyForExecution.takeProfit;
+        const tp2 = tradeStrategyForExecution.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
+        const tp3 = tradeStrategyForExecution.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
+        pendingTrade.takeProfit = tp1;
         pendingTrade.takeProfit2 = tp2;
         pendingTrade.takeProfit3 = tp3;
 
-        const mgt = signal.management || { partialWeight: 0.5, tp1_weight: 0.20, tp2_weight: 0.15, tp3_weight: 0.15 };
+        const mgt = managementForExecution;
         const targets = [
           { price: tp1, pct: mgt.tp1_weight, label: `TP1 (${(mgt.tp1_weight * 100).toFixed(0)}%)` },
           { price: tp2, pct: mgt.tp2_weight, label: `TP2 (${(mgt.tp2_weight * 100).toFixed(0)}%)` },
@@ -808,7 +906,7 @@ class BinanceExecutor {
           type: signalType,
           entry: actualEntryPrice,
           stopLoss: stopPriceSignal,
-          takeProfit: signal.tradeStrategy?.takeProfit,
+          takeProfit: tradeStrategyForExecution.takeProfit,
           score: signal.confidenceScore,
           mode,
         });
@@ -827,7 +925,7 @@ class BinanceExecutor {
         logger.error(`[EXECUTOR] Erro ao salvar histórico: ${dbErr.message}`);
       }
 
-      return { success: true, orderId: order.id };
+      return { success: true, orderId: order.id, executionMode, positionSizeMultiplier };
     } catch (error) {
       logger.error(`[EXECUTOR] ERRO NA EXECUÇÃO: ${error.message}`);
       if (pendingTrade) {

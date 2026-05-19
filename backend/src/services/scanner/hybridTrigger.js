@@ -4,6 +4,7 @@ const DEFAULT_ALPHA_ENTRY_SCORE = 85;
 const DEFAULT_STRICT_TIMING_MIN_SCORE = 60;
 const DEFAULT_STRICT_MTF_OPPOSING_LIMIT = 35;
 const DEFAULT_STRICT_TRIGGER_SCORE_MIN = 75;
+const DEFAULT_SCOUT_TRIGGER_SCORE_MIN = 55;
 
 function normalizeSignal(signal) {
   const upper = String(signal || '').toUpperCase();
@@ -94,7 +95,9 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const strictTimingMinScore = Number(options.strictTimingMinScore || DEFAULT_STRICT_TIMING_MIN_SCORE);
   const strictMtfOpposingLimit = Number(options.strictMtfOpposingLimit || DEFAULT_STRICT_MTF_OPPOSING_LIMIT);
   const strictTriggerScoreMin = Number(options.strictTriggerScoreMin || DEFAULT_STRICT_TRIGGER_SCORE_MIN);
+  const scoutTriggerScoreMin = Number(options.scoutTriggerScoreMin || DEFAULT_SCOUT_TRIGGER_SCORE_MIN);
   const microTrigger = options.microTrigger || { available: false, confirmed: false, score: 0 };
+  const executionPlan = options.executionPlan || result.executionPlan || null;
   const blockers = [
     ...(Array.isArray(result.executionBlockers) ? result.executionBlockers : []),
     ...(result.blockedByGuard ? [result.guardReason || 'RISK_GUARD_BLOCKED'] : []),
@@ -116,6 +119,10 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const directionChanged = radarEntry.signal && normalizeSignal(radarEntry.signal) !== signal;
   const hasDirectionalSignal = signal === 'LONG' || signal === 'SHORT';
   const hasExecutionIntent = result.isExecutable === true && hasDirectionalSignal;
+  const scoutReady = executionPlan?.scoutReady === true || executionPlan?.executionMode === 'SCOUT';
+  const planAllowsExecution = executionPlan
+    ? executionPlan.readyToExecute === true || scoutReady
+    : true;
   const microConfirmed = microTrigger.available === true && microTrigger.confirmed === true;
   const alignedFastTf = !tf15 || tf15.direction === signal || tf15.direction === 'NEUTRAL';
 
@@ -128,6 +135,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   };
 
   if (hasExecutionIntent) add(25, 'execution_engine_ready');
+  if (scoutReady) add(10, 'scout_plan_ready');
   if (score >= alphaEntryScore) add(15, 'alpha_score_reached');
   if (microTrigger.confirmed) add(25, microTrigger.reason || 'micro_trigger_confirmed');
   else if (microStructureConfirmed) add(8, 'micro_structure_context_only');
@@ -139,10 +147,13 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   else if (mtfAgreement === 'mixed' && mtfOpposingPct <= strictMtfOpposingLimit) add(4, 'mtf_mixed_not_opposing');
   if (alignedFastTf) add(5, 'fast_timeframe_not_opposing');
 
-  const hardReason = (() => {
+  const fullHardReason = (() => {
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
+    if (executionPlan && planAllowsExecution !== true) {
+      return executionPlan.state ? `EXECUTION_PLAN_${executionPlan.state}` : 'EXECUTION_PLAN_NOT_READY';
+    }
     if (!hasExecutionIntent) return result.noTradeReason || 'EXECUTION_ENGINE_NOT_READY';
     if (score < alphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${alphaEntryScore}`;
     if (blockers.length > 0) return blockers[0];
@@ -154,15 +165,42 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     return null;
   })();
 
+  const scoutHardReason = (() => {
+    if (!scoutReady) return 'SCOUT_PLAN_NOT_READY';
+    if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
+    if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
+    if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
+    if ((executionPlan?.scout?.blockers || []).length > 0) return executionPlan.scout.blockers[0];
+    if (blockers.some(blocker => /HARD_CHOP|RISK_GUARD|NEWS|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE/i.test(String(blocker)))) {
+      return blockers[0];
+    }
+    if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
+    if (!microConfirmed && timingScore < strictTimingMinScore && flowScore < 50) return 'SCOUT_NEEDS_MICRO_TIMING_OR_FLOW';
+    if (triggerScore < scoutTriggerScoreMin) return `SCOUT_TRIGGER_SCORE_BELOW_${scoutTriggerScoreMin}`;
+    return null;
+  })();
+
+  const executionMode = !fullHardReason ? 'FULL' : !scoutHardReason ? 'SCOUT' : 'WATCH';
+  const allowed = executionMode === 'FULL' || executionMode === 'SCOUT';
+  const hardReason = executionMode === 'SCOUT' ? scoutHardReason : fullHardReason;
+  const positionSizeMultiplier = executionMode === 'SCOUT'
+    ? clamp(Number(executionPlan?.positionSizeMultiplier || executionPlan?.scout?.sizeMultiplier || 0.3), 0.1, 0.5)
+    : executionMode === 'FULL'
+      ? 1
+      : 0;
+
   return {
     version: 'hybrid-trigger-v2',
     phase,
-    allowed: !hardReason,
+    allowed,
+    executionMode,
+    positionSizeMultiplier,
+    scoutReady,
     signal,
     score,
     alphaEntryScore,
     triggerScore: Math.min(100, Math.round(triggerScore)),
-    reason: hardReason || reasons[0] || 'HYBRID_TRIGGER_CONFIRMED',
+    reason: hardReason || (executionMode === 'SCOUT' ? 'SCOUT_TRIGGER_CONFIRMED' : reasons[0] || 'HYBRID_TRIGGER_CONFIRMED'),
     reasons,
     blockers,
     checks: {
@@ -177,8 +215,18 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       strictTimingMinScore,
       strictMtfOpposingLimit,
       strictTriggerScoreMin,
+      scoutTriggerScoreMin,
       alignedFastTf,
-      directionChanged
+      directionChanged,
+      executionPlanState: executionPlan?.state || null,
+      executionPlanReady: executionPlan ? executionPlan.readyToExecute === true : null,
+      executionPlanScoutReady: executionPlan ? scoutReady : null,
+      executionPlanReason: executionPlan?.nextAction || executionPlan?.summary || null
     }
   };
+}
+
+function clamp(value, min, max) {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
 }

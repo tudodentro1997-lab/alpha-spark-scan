@@ -462,8 +462,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const stage4 = smartMoney.detectDerivativesAndVolume(execKlines, ticker, derivatives);
 
     // ── Stage 5: Pattern Engine (REAL — patternEngine.js) ─────
+    const chartPatterns = detectChartPatterns(execKlines, stage1_exec, execTF);
     const stage5 = {
-      patterns: detectChartPatterns(execKlines, stage1_exec, execTF),
+      patterns: chartPatterns,
+      tradablePatterns: chartPatterns.filter(pattern => pattern.tradable === true),
+      visualOnlyPatterns: chartPatterns.filter(pattern => pattern.tradable !== true),
       candlestickPatterns: detectCandlestickPatterns(execKlines, { stage1: stage1_exec, timeframe: execTF })
     };
 
@@ -963,6 +966,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           direction: p.direction,
           confidence: p.confidence,
           confirmed: p.confirmed,
+          tradable: p.tradable === true,
+          visualOnly: p.visualOnly === true,
+          lifecycle: p.lifecycle || null,
           description: p.description || '',
           details: p.details || {},
           imageUrl: patternImageMap[p.name] || null,
@@ -1028,6 +1034,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       patterns: (stages.stage5?.patterns || []).map(p => ({
         name: p.name, type: p.type, direction: p.direction,
         confidence: p.confidence, confirmed: p.confirmed,
+        tradable: p.tradable === true,
+        visualOnly: p.visualOnly === true,
+        lifecycle: p.lifecycle || null,
         description: p.description || (p.confirmed ? `${p.name} confirmado via fechamento.` : `${p.name} detectado. Aguardando confirmacao.`),
       })),
 

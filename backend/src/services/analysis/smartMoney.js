@@ -569,8 +569,9 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   if (trend === 'bearish' && divergenceType === 'bullish') addScore(-1.0, 'bullish_divergence_against_short');
   if (exhaustion > 0.75) addScore(-0.5, 'high_exhaustion');
 
-  // 6.5. PATTERN ENGINE (Stage 5) — Padrões gráficos detectados
-  const detectedPatterns = stages?.stage5?.patterns || [];
+  // 6.5. PATTERN ENGINE (Stage 5) — somente padrões operáveis pontuam.
+  // Padrões em formação seguem visíveis no painel, mas não inflacionam score.
+  const detectedPatterns = stages?.stage5?.tradablePatterns || [];
   if (detectedPatterns.length > 0) {
     // Pegar o padrão de maior confiança
     const bestPattern = detectedPatterns[0]; // já vem sorted por confidence desc
@@ -581,12 +582,10 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
       (trend === 'bullish' && bestPattern.direction === 'SHORT') ||
       (trend === 'bearish' && bestPattern.direction === 'LONG');
 
-    if (bestPattern.confirmed && patternAligned) {
+    if (bestPattern.tradable && patternAligned) {
       addScore(1.2, `confirmed_pattern_aligned: ${bestPattern.name}`);
-    } else if (bestPattern.confirmed && patternContraTrend) {
+    } else if (bestPattern.tradable && patternContraTrend) {
       addScore(-0.8, `confirmed_pattern_contra_trend: ${bestPattern.name}`);
-    } else if (!bestPattern.confirmed && patternAligned) {
-      addScore(0.5, `forming_pattern_aligned: ${bestPattern.name}`);
     }
   }
 

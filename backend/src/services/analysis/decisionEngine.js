@@ -46,7 +46,7 @@ function inferSetupType({ candidate, stages, scoreObj, state }) {
   const stage1 = stages?.stage1 || {};
   const phase = stage1.phase || null;
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
-  const bestPattern = getBestPattern(stages?.stage5?.patterns || []);
+  const bestPattern = getBestPattern(stages?.stage5?.tradablePatterns || []);
   const patternSide = getDirectionalPatternSide(bestPattern);
   const divergenceType = stages?.stage6?.divergenceType || 'none';
   const htf4h = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || null;
@@ -198,10 +198,10 @@ function addMomentumScores(state, stages, mtf = null) {
   if (adx >= 25 && stage1.trend === 'bullish') familyLong += 5;
   if (adx >= 25 && stage1.trend === 'bearish') familyShort += 5;
 
-  const bestPattern = getBestPattern(stages?.stage5?.patterns || []);
+  const bestPattern = getBestPattern(stages?.stage5?.tradablePatterns || []);
   const patternSide = getDirectionalPatternSide(bestPattern);
-  if (patternSide === 'LONG') familyLong += bestPattern.confirmed ? 8 : 4;
-  if (patternSide === 'SHORT') familyShort += bestPattern.confirmed ? 8 : 4;
+  if (patternSide === 'LONG') familyLong += 8;
+  if (patternSide === 'SHORT') familyShort += 8;
 
   // RSI divergence — NÃO contar aqui se já contado no institutional flow
   // Isso resolve a colinearidade: divergência só soma no momentum, RSI expansion só no flow

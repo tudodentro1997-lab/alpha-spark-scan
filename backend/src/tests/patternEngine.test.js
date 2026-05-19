@@ -89,6 +89,80 @@ test('detectPatterns prioritizes OCO over overlapping double-bottom neckline val
   assert.ok(!patterns.some(pattern => pattern.name === 'Double Top'));
 });
 
+test('detectPatterns marks OCO in formation as visual-only, not tradable', () => {
+  const candles = makePath([
+    { i: 0, p: 100 },
+    { i: 14, p: 106, high: 106.4, low: 105.4 },
+    { i: 22, p: 101, high: 101.4, low: 100.6 },
+    { i: 34, p: 112, high: 112.4, low: 111.4 },
+    { i: 46, p: 101.2, high: 101.7, low: 100.8 },
+    { i: 58, p: 106.2, high: 106.55, low: 105.5 },
+    { i: 72, p: 102.1, high: 102.4, low: 101.7 },
+    { i: 89, p: 102.4 },
+  ]);
+
+  const patterns = detectPatterns(candles, { trend: 'bullish' }, '1h');
+  const oco = patterns.find(pattern => pattern.name === 'Head & Shoulders (OCO)');
+  assert.ok(oco);
+  assert.strictEqual(oco.confirmed, false);
+  assert.strictEqual(oco.tradable, false);
+  assert.strictEqual(oco.visualOnly, true);
+  assert.strictEqual(oco.lifecycle.state, 'FORMING');
+  assert.strictEqual(oco.lifecycle.requiresBreak, true);
+});
+
+test('detectPatterns keeps broken OCO visual-only until retest or direct acceptance', () => {
+  const candles = makePath([
+    { i: 0, p: 100 },
+    { i: 14, p: 106, high: 106.4, low: 105.4 },
+    { i: 22, p: 101, high: 101.4, low: 100.6 },
+    { i: 34, p: 112, high: 112.4, low: 111.4 },
+    { i: 46, p: 101.2, high: 101.7, low: 100.8 },
+    { i: 58, p: 106.2, high: 106.55, low: 105.5 },
+    { i: 72, p: 99.2, high: 99.6, low: 98.9 },
+    { i: 89, p: 98.8 },
+  ]);
+
+  const patterns = detectPatterns(candles, { trend: 'bullish' }, '1h');
+  const oco = patterns.find(pattern => pattern.name === 'Head & Shoulders (OCO)');
+  assert.ok(oco);
+  assert.strictEqual(oco.confirmed, true);
+  assert.strictEqual(oco.tradable, false);
+  assert.strictEqual(oco.visualOnly, true);
+  assert.strictEqual(oco.lifecycle.state, 'BREAK_CONFIRMED');
+  assert.strictEqual(oco.lifecycle.requiresRetestOrAcceptance, true);
+});
+
+test('detectPatterns promotes OCO to tradable only with retest or direct acceptance', () => {
+  const candles = makePath([
+    { i: 0, p: 100 },
+    { i: 14, p: 106, high: 106.4, low: 105.4 },
+    { i: 22, p: 101, high: 101.4, low: 100.6 },
+    { i: 34, p: 112, high: 112.4, low: 111.4 },
+    { i: 46, p: 101.2, high: 101.7, low: 100.8 },
+    { i: 58, p: 106.2, high: 106.55, low: 105.5 },
+    { i: 72, p: 99.2, high: 99.6, low: 98.9 },
+    { i: 89, p: 98.8 },
+  ]);
+  candles[candles.length - 1] = {
+    open: 101.25,
+    high: 101.55,
+    low: 98.25,
+    close: 98.55,
+    volume: 1900,
+    time: 89 * 60000,
+  };
+
+  const patterns = detectPatterns(candles, { trend: 'bullish' }, '1h');
+  const oco = patterns.find(pattern => pattern.name === 'Head & Shoulders (OCO)');
+  assert.ok(oco);
+  assert.strictEqual(oco.confirmed, true);
+  assert.strictEqual(oco.tradable, true);
+  assert.strictEqual(oco.visualOnly, false);
+  assert.ok(['RETEST_CONFIRMED', 'DIRECT_ACCEPTANCE'].includes(oco.lifecycle.state));
+  assert.ok(oco.lifecycle.retestConfirmed || oco.lifecycle.directAcceptance);
+});
+
 test('detectPatterns prioritizes OCOI over overlapping double-top neckline peaks', () => {
   const candles = makePath([
     { i: 0, p: 110 },

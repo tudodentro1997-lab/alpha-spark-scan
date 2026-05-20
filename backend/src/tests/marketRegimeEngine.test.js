@@ -62,6 +62,21 @@ const makeRangeKlines = () => (
   })
 );
 
+const makeStrongMomentumKlines = () => {
+  const candles = [];
+  for (let i = 0; i < 90; i += 1) {
+    const trend = 100 + (i * 1.15);
+    const wave = Math.sin(i / 2.3) * 1.9;
+    const close = trend + wave;
+    const open = close - (i % 5 === 0 ? -0.8 : 0.7);
+    const high = Math.max(open, close) + 1.1;
+    const low = Math.min(open, close) - 1.1;
+    const volume = 1200 + ((i % 8) * 35) + (i > 70 ? 250 : 0);
+    candles.push({ open, high, low, close, volume, time: i * 3600000 });
+  }
+  return candles;
+};
+
 test('analyzeMarketRegime runs independent modules and classifies squeeze without high volume', () => {
   const regime = analyzeMarketRegime({
     symbol: 'TESTUSDT',
@@ -205,4 +220,18 @@ test('scanner prefilter lets range-edge scout candidates reach deep analysis', (
   assert.strictEqual(structural.pass, true);
   assert.strictEqual(structural.scoutCandidate, true);
   assert.match(structural.scoutCandidateReason, /borda|monitorar/i);
+});
+
+test('scanner prefilter keeps strong live momentum instead of killing it as anti-fomo', () => {
+  const structural = structurePrefilter(
+    { base: 'MOMO', volume24h: 20000000 },
+    makeStrongMomentumKlines(),
+    { mode: 'safe' }
+  );
+
+  assert.strictEqual(structural.pass, true);
+  assert.strictEqual(structural.momentumCandidate, true);
+  assert.strictEqual(structural.scoutCandidate, true);
+  assert.ok(structural.maxExpansion > 15);
+  assert.match(structural.scoutCandidateReason, /MOMENTUM_CONTINUATION_WATCH/);
 });

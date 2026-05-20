@@ -1,3 +1,5 @@
+import { translateDecisionReason, translateReasonList } from './reasonTranslator.js';
+
 const STATES = {
   WATCHING: 'WATCHING',
   WAIT_BREAK: 'WAIT_BREAK',
@@ -218,9 +220,13 @@ function buildScoutDecision({
   const scoutMinScore = num(options.scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE;
   const configuredScoutMax = num(options.scoutMaxScore, Math.max(DEFAULT_SCOUT_MAX_SCORE, alphaEntryScore - 1));
   const scoutMaxScore = Math.max(scoutMinScore, configuredScoutMax || DEFAULT_SCOUT_MAX_SCORE);
+  const riskAdjustedSize = num(analysis?.riskAdjustment?.positionSizeMultiplier, null);
   const sizeMultiplier = Math.min(
     0.5,
-    Math.max(0.1, num(options.scoutSizeMultiplier, DEFAULT_SCOUT_SIZE_MULTIPLIER) || DEFAULT_SCOUT_SIZE_MULTIPLIER)
+    Math.max(
+      0.1,
+      riskAdjustedSize ?? num(options.scoutSizeMultiplier, DEFAULT_SCOUT_SIZE_MULTIPLIER) ?? DEFAULT_SCOUT_SIZE_MULTIPLIER
+    )
   );
   const regime = getRegimeName(analysis);
   const reasons = [];
@@ -244,6 +250,7 @@ function buildScoutDecision({
 
   if (volume.confirmed) reasons.push('volume_or_flow_supports_scout');
   if (timingScore >= 55) reasons.push('timing_clean_enough_for_scout');
+  for (const reason of analysis?.riskAdjustment?.reasons || []) reasons.push(reason);
   if (brokeLevel) reasons.push('key_level_engaged');
   if (retestConfirmed || directAcceptance) reasons.push('acceptance_or_retest_present');
   if (/TREND|BREAKOUT|REVERSAL/.test(regime)) reasons.push(`regime_${regime.toLowerCase()}_allows_scout`);
@@ -331,7 +338,7 @@ function buildSummary(state, context) {
     [STATES.WAIT_VOLUME]: `Preco entregou o gatilho, mas ainda falta volume/fluxo para validar entrada.`,
     [STATES.WAIT_RR]: `Gatilho tecnico existe, mas RR/alvo estrutural ainda nao compensa.`,
     [STATES.WAIT_SCORE_RECOVERY]: `Tese perdeu score no recheck rapido. Mantendo no radar para confirmar se foi ruido ou perda real de contexto.`,
-    [STATES.SCOUT_CANDIDATE]: `Scout candidate ${directionText}: oportunidade nascendo, ainda sem gatilho para entrada pequena.`,
+    [STATES.SCOUT_CANDIDATE]: `Candidato a scout ${directionText}: oportunidade nascendo, ainda sem gatilho para entrada pequena.`,
     [STATES.SCOUT_READY]: `Scout ${directionText} liberado: tese boa o suficiente para entrada pequena, sem tamanho cheio.`,
     [STATES.READY_TO_EXECUTE]: `Plano pronto: nivel confirmado, fluxo valido e RR aceitavel.`,
     [STATES.CONTEXT_BLOCKED]: `Setup bloqueado por guarda/contexto: ${context.blockers[0] || 'bloqueio operacional'}.`,
@@ -550,13 +557,24 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   return {
     version: 'execution-watcher-v1',
     state,
+    stateLabel: translateDecisionReason(state),
     readyToExecute,
     scoutReady: scout.ready === true,
     candidateReady: scoutCandidate.ready === true,
     executionMode: readyToExecute ? 'FULL' : scout.ready === true ? 'SCOUT' : 'WATCH',
     positionSizeMultiplier: readyToExecute ? 1 : scout.ready === true ? scout.sizeMultiplier : 0,
     scout,
+    scoutDisplay: scout ? {
+      ...scout,
+      reasons: translateReasonList(scout.reasons || []),
+      blockers: translateReasonList(scout.blockers || [])
+    } : null,
     scoutCandidate,
+    scoutCandidateDisplay: scoutCandidate ? {
+      ...scoutCandidate,
+      reasons: translateReasonList(scoutCandidate.reasons || []),
+      blockers: translateReasonList(scoutCandidate.blockers || [])
+    } : null,
     direction,
     score,
     alphaEntryScore,
@@ -600,6 +618,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       blockers,
     },
     reasons,
+    displayReasons: translateReasonList(reasons),
     nextAction: buildSummary(state, context),
     summary: buildSummary(state, context),
   };

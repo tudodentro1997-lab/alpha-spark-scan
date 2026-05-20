@@ -48,6 +48,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
 import { MarketTicker } from "@/components/MarketTicker";
+import { humanizeDecisionReason, humanizeWatcherState } from "@/lib/decision-reasons";
 
 const MANUAL_TIMEFRAMES = [
   { value: "5m", label: "5M" },
@@ -178,9 +179,9 @@ const Index = () => {
                 return [normalizedAsset, ...results];
               });
               const stage = (normalizedAsset as any).signalStage;
-              const stageLabel = stage === 'EXECUTABLE' ? 'EXECUTABLE' : stage === 'ENTRY' ? 'ENTRY' : stage === 'SETUP' ? 'SETUP' : stage === 'WATCHING' ? 'WATCHING' : 'SINAL';
+              const stageLabel = humanizeWatcherState(stage || 'SINAL');
               const guardNote = (normalizedAsset as any).blockedByGuard
-                ? ` | execucao bloqueada: ${(normalizedAsset as any).guardReason || 'guarda de risco ativo'}`
+                ? ` | execucao bloqueada: ${humanizeDecisionReason((normalizedAsset as any).guardReason) || 'guarda de risco ativo'}`
                 : '';
               setScanLogs(prev => [
                 { id: Math.random().toString(), type: stage === 'EXECUTABLE' ? 'ALPHA' : 'SETUP', message: `${stageLabel}: ${normalizedAsset.symbol} com ${normalizedAsset.confidenceScore}% de confluência${guardNote}`, timestamp: new Date().toLocaleTimeString() },
@@ -205,13 +206,13 @@ const Index = () => {
                 {
                   id: Math.random().toString(36).substring(7),
                   type: 'EXECUTABLE',
-                  message: `Executaveis: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
+                  message: `Entradas liberadas: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
                   timestamp: new Date().toLocaleTimeString()
                 },
                 ...executionDecisions.slice(0, 4).map((decision: any) => ({
                   id: Math.random().toString(36).substring(7),
                   type: decision.status || 'NEXUS',
-                  message: `${decision.symbol || decision.base}: ${decision.reason || decision.status}`,
+                  message: `${decision.symbol || decision.base}: ${decision.displayReason || decision.reasonLabel || humanizeDecisionReason(decision.reason || decision.status)}`,
                   timestamp: new Date().toLocaleTimeString()
                 })),
                 ...prev

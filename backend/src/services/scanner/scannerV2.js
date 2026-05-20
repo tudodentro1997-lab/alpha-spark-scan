@@ -12,6 +12,7 @@ import { riskGuard } from '../riskGuard.js';
 import { canPublishSignal, markSignalPublished } from './signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
 import { radarService } from './radarService.js';
+import { translateDecisionReason } from './reasonTranslator.js';
 
 let isScanning = false;
 let isStopRequested = false;
@@ -268,7 +269,9 @@ export async function runRotatingScanner(options = {}) {
           structure: screen.structure,
           isFocused,
           prefilterScoutCandidate: screen.scoutCandidate === true,
-          prefilterScoutReason: screen.scoutCandidateReason || null
+          prefilterScoutReason: screen.scoutCandidateReason || null,
+          prefilterMomentumCandidate: screen.momentumCandidate === true,
+          prefilterMomentum: screen.momentum || null
         });
       }
     }
@@ -293,7 +296,9 @@ export async function runRotatingScanner(options = {}) {
             isFocused: false,
             prefilterFallback: true,
             prefilterScoutCandidate: false,
-            prefilterScoutReason: null
+            prefilterScoutReason: null,
+            prefilterMomentumCandidate: false,
+            prefilterMomentum: null
           }));
         passedStage1.push(...fallbackFinalists);
         logger.warn(`[SCAN-V2] Fallback estrutural: adicionando ${fallbackFinalists.length} ativos liquidos para analise profunda minima (${passedStage1.length}/${minDeepAnalysis}).`);
@@ -391,6 +396,8 @@ export async function runRotatingScanner(options = {}) {
           if (finalist.prefilterScoutCandidate) {
             analysis.prefilterScoutCandidate = true;
             analysis.prefilterScoutReason = finalist.prefilterScoutReason;
+            analysis.prefilterMomentumCandidate = finalist.prefilterMomentumCandidate === true;
+            analysis.prefilterMomentum = finalist.prefilterMomentum || null;
             analysis.executionWarnings = [
               ...(analysis.executionWarnings || []),
               finalist.prefilterScoutReason || 'PREFILTER_SCOUT_CANDIDATE'
@@ -427,7 +434,7 @@ export async function runRotatingScanner(options = {}) {
                 webSocketService.broadcast('SCAN_UPDATE', {
                   status: 'EXECUTABLE',
                   symbol: finalist.asset.base,
-                  detail: `EXECUTAVEL repetido: ${finalist.asset.base} - ${cooldown.reason}. Mantido no diagnostico, suprimido da lista principal.`,
+                  detail: `Entrada pronta repetida: ${finalist.asset.base} - ${translateDecisionReason(cooldown.reason)} Mantida no diagnostico, fora da lista principal para evitar duplicidade.`,
                   stats: {
                     analyzed: batch.length,
                     total: batch.length,
@@ -472,8 +479,8 @@ export async function runRotatingScanner(options = {}) {
             webSocketService.broadcast('SCAN_UPDATE', { 
               status: shouldQueueForNexus ? 'ALPHA' : analysis.signalStage,
               detail: shouldQueueForNexus
-                ? `🚀 EXECUTABLE: ${finalist.asset.base} - Score ${quality} (Nexus liberada)`
-                : `👀 ${analysis.signalStage}: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
+                ? `Entrada liberada: ${finalist.asset.base} - Score ${quality} (Nexus liberada)`
+                : `${translateDecisionReason(analysis.signalStage)}: ${finalist.asset.base} - Score ${quality} (${analysis.setupQuality || 'Setup em formacao'})`,
               stats: {
                 analyzed: batch.length,
                 total: batch.length,
@@ -736,21 +743,27 @@ function summarizeSignals(signals = []) {
     direction: signal.rawSignal || signal.signal,
     score: signal.confidenceScore,
     stage: signal.signalStage,
+    stageLabel: translateDecisionReason(signal.signalStage),
     regime: signal.marketRegime?.dominantRegime || null,
-    reason: signal.noTradeReason || signal.executionBlockers?.[0] || signal.signalReason || null
+    reason: signal.noTradeReason || signal.executionBlockers?.[0] || signal.signalReason || null,
+    displayReason: translateDecisionReason(signal.noTradeReason || signal.executionBlockers?.[0] || signal.signalReason || '')
   }));
 }
 
 function buildExecutionDecisionEvent(status, signal = {}, meta = {}) {
+  const reason = meta.reason || null;
   return {
     status,
+    statusLabel: translateDecisionReason(status),
     symbol: signal.symbol,
     base: signal.asset?.base || String(signal.symbol || '').split('/')[0],
     direction: signal.rawSignal || signal.signal,
     score: signal.confidenceScore,
     stage: signal.signalStage,
+    stageLabel: translateDecisionReason(signal.signalStage),
     regime: signal.marketRegime?.dominantRegime || null,
-    reason: meta.reason || null,
+    reason,
+    displayReason: translateDecisionReason(reason || status),
     maxSimultaneous: meta.maxSimultaneous,
     activeCount: meta.activeCount,
     sector: meta.sector

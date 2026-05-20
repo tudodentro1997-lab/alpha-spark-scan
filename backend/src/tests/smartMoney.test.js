@@ -337,6 +337,34 @@ test('buildDirectionalDecision blocks chop even when raw score is high', () => {
   assert.strictEqual(decision.setupType, 'CHOP');
 });
 
+test('buildDirectionalDecision lets live momentum through even before swings leave range', () => {
+  const klines = makeKlines(60, 100, 1.15);
+  const current = klines[klines.length - 1].close;
+  const decision = buildDirectionalDecision({
+    stages: {
+      stage1: { trend: 'ranging', regime: 'range', isRange: true, positionInZone: 0.25 },
+      stage1_4h: { trend: 'bullish' },
+      stage1_1d: { trend: 'bullish' },
+      stage3: {
+        orderBlocks: [{ type: 'bullish', midpoint: current * 0.996 }],
+        fairValueGaps: [{ type: 'bullish' }]
+      },
+      stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' },
+      stage5: { tradablePatterns: [{ name: 'Bull Flag', direction: 'LONG', confirmed: true }] },
+      stage6: { divergenceType: 'none' },
+      institutionalFlow: { score: 7 },
+      institutionalFlowShort: { score: 1 },
+      adx: { value: 27 }
+    },
+    klines,
+    scoreObj: { rawScore: 7.8, hardBlockers: [] }
+  });
+
+  assert.strictEqual(decision.signal, 'LONG');
+  assert.ok(!decision.blockers.includes('RANGING_STRUCTURE'));
+  assert.ok(!decision.blockers.includes('RANGE_PREMOVEMENT_NO_EXECUTION'));
+});
+
 test('getAiSignal keeps moderately extended OB entries as warning, not full blind block', () => {
   const klines = makeKlines();
   const currentPrice = klines[klines.length - 1].close;

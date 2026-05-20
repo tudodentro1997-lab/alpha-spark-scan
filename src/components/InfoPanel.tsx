@@ -55,6 +55,16 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
 
   const score = currentSignal?.confidence || 0;
   const isElite = score >= 90;
+  const flowStatus = openInterestStatus === 'rising'
+    ? 'ACUMULANDO'
+    : openInterestStatus === 'falling'
+      ? 'DISTRIBUINDO'
+      : 'ESTAVEL';
+  const volatilityStatus = volatility === 'expanding'
+    ? 'EXPANDINDO'
+    : volatility === 'contracting'
+      ? 'COMPRIMINDO'
+      : String(volatility || 'neutra').toUpperCase();
 
   // Interpretations
   const trendInterp = InterpretationEngine.getTrendInterpretation(trend1h, currentClose, indicators.ema200);
@@ -113,7 +123,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
                "text-[10px] font-black uppercase tracking-widest",
                currentSignal?.type === 'LONG' ? 'text-emerald-400' : currentSignal?.type === 'SHORT' ? 'text-red-400' : 'text-white/40'
              )}>
-               {currentSignal ? `${currentSignal.type} TERMINAL ACTIVE` : 'SCANNING FOR CONFLUENCE'}
+               {currentSignal ? `${currentSignal.type} ATIVO NO TERMINAL` : 'PROCURANDO CONFLUENCIA'}
              </span>
           </div>
         </div>
@@ -122,7 +132,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
       <div className="mt-8 space-y-2 relative z-10">
         <div className="flex items-center gap-2 mb-4">
            <Zap size={14} className="text-primary" />
-           <h3 className="text-[10px] font-black text-white uppercase tracking-[0.3em]">Decision Pipeline</h3>
+           <h3 className="text-[10px] font-black text-white uppercase tracking-[0.3em]">Linha de Decisao</h3>
         </div>
 
         <StepItem 
@@ -159,7 +169,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           step="04"
           label="Liquidez (OI)"
           icon={Zap}
-          status={openInterestStatus === 'rising' ? 'ACCUMULATING' : openInterestStatus === 'falling' ? 'DISTRIBUTING' : 'STABLE'}
+          status={flowStatus}
           color={openInterestStatus === 'rising' ? 'text-emerald-400' : 'text-white/40'}
           description="Interesse aberto e posicionamento de contratos."
         />
@@ -168,7 +178,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           step="05"
           label="Volatilidade"
           icon={AlertCircle}
-          status={volatility.toUpperCase()}
+          status={volatilityStatus}
           color={volatility === 'expanding' ? 'text-warning' : 'text-white/40'}
           description="Regime de expansão ou contração de preço (ATR)."
           subValue={`ATR: ${indicators.atr.toFixed(4)}`}
@@ -178,7 +188,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           step="06"
           label="Estado de Mercado"
           icon={TrendingUp}
-          status={marketRegime === 'ranging' ? 'RANGING' : 'TRENDING'}
+          status={marketRegime === 'ranging' ? 'LATERAL' : 'EM TENDENCIA'}
           color={marketRegime === 'ranging' ? 'text-red-400' : 'text-emerald-400'}
           description="Fase atual da estrutura de mercado (SMC)."
         />
@@ -201,7 +211,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
              {score >= 80 ? <Trophy size={24} /> : <AlertCircle size={24} />}
            </div>
            <div className="space-y-0.5">
-             <h5 className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Alpha Verdict</h5>
+             <h5 className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Veredito Alpha</h5>
              <p className={cn(
                "text-sm font-black uppercase tracking-tight",
                score >= 80 ? 'text-white' : 'text-white/60'

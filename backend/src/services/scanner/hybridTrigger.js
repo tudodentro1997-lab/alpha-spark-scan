@@ -1,3 +1,5 @@
+import { translateDecisionReason, translateReasonList } from './reasonTranslator.js';
+
 const WATCHER_PHASE = 'watcher';
 const TRIGGER_PHASE = 'trigger';
 const DEFAULT_ALPHA_ENTRY_SCORE = 85;
@@ -383,6 +385,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     : executionMode === 'FULL'
       ? 1
       : 0;
+  const reason = hardReason || (executionMode === 'SCOUT' ? 'SCOUT_TRIGGER_CONFIRMED' : reasons[0] || 'HYBRID_TRIGGER_CONFIRMED');
 
   return {
     version: 'hybrid-trigger-v2',
@@ -395,9 +398,12 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     score,
     alphaEntryScore,
     triggerScore: Math.min(100, Math.round(triggerScore)),
-    reason: hardReason || (executionMode === 'SCOUT' ? 'SCOUT_TRIGGER_CONFIRMED' : reasons[0] || 'HYBRID_TRIGGER_CONFIRMED'),
+    reason,
+    displayReason: translateDecisionReason(reason),
     reasons,
+    displayReasons: translateReasonList(reasons),
     blockers,
+    displayBlockers: translateReasonList(blockers),
     checks: {
       isExecutable: result.isExecutable === true,
       microConfirmed,

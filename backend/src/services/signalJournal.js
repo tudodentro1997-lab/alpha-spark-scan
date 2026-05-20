@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
+import { translateDecisionReason, translateRegime, translateReasonList } from './scanner/reasonTranslator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,8 +86,8 @@ export function buildSignalRecord(analysis, meta = {}) {
     rejectionReason: meta.rejectionReason || null,
     executionOutcome: meta.executionOutcome || null,
     executionReason: meta.executionReason || null,
-    executionMode: meta.executionMode || analysis?.executionMode || analysis?.executionPlan?.executionMode || null,
-    positionSizeMultiplier: meta.positionSizeMultiplier ?? analysis?.positionSizeMultiplier ?? analysis?.executionPlan?.positionSizeMultiplier ?? null,
+    executionMode: meta.executionMode || analysis?.executionMode || analysis?.executionPlan?.executionMode || analysis?.riskAdjustment?.executionModeOverride || null,
+    positionSizeMultiplier: meta.positionSizeMultiplier ?? analysis?.positionSizeMultiplier ?? analysis?.executionPlan?.positionSizeMultiplier ?? analysis?.riskAdjustment?.positionSizeMultiplier ?? null,
     scoutReady: analysis?.executionPlan?.scoutReady === true || analysis?.scoutPlan?.ready === true,
     scoutPlan: analysis?.scoutPlan || analysis?.executionPlan?.scout || null,
     scoutCandidateReady: analysis?.executionPlan?.candidateReady === true || analysis?.executionPlan?.scoutCandidate?.ready === true,
@@ -108,6 +109,7 @@ export function buildSignalRecord(analysis, meta = {}) {
     blockedByGuard: !!analysis?.blockedByGuard,
     executionBlockers: analysis?.executionBlockers || [],
     executionWarnings: analysis?.executionWarnings || [],
+    riskAdjustment: analysis?.riskAdjustment || null,
     features: {
       scoreFamilies: analysis?.scoreFamilies || {},
       scoreComponents: analysis?.scoreComponents || {},
@@ -277,8 +279,12 @@ export function getSignalMetrics({ symbol = null } = {}) {
     rejected: {
       total: rejected.length,
       byReason: rejectedByReason,
+      byReasonDisplay: Object.fromEntries(
+        Object.entries(rejectedByReason).map(([reason, count]) => [translateDecisionReason(reason), count])
+      ),
     },
     buckets,
+    regimeMetrics: buildRegimeMetrics(records),
     recent: records.slice(-25).reverse(),
   };
 }
@@ -294,7 +300,72 @@ function topEntries(counter, limit = 8) {
   return Object.entries(counter)
     .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
-    .map(([reason, count]) => ({ reason, count }));
+    .map(([reason, count]) => ({
+      code: reason,
+      reason: translateDecisionReason(reason),
+      count
+    }));
+}
+
+function getRecordRegime(record) {
+  return String(record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED').toUpperCase();
+}
+
+function isRecordBlocked(record) {
+  return record.decisionStatus === 'REJECTED' ||
+    record.blockedByGuard === true ||
+    record.signalStage === 'GUARD_BLOCKED' ||
+    (record.executionBlockers || []).length > 0 ||
+    (record.features?.marketRegime?.policy?.hardBlockers || []).length > 0;
+}
+
+function buildRegimeMetrics(records = []) {
+  const buckets = {};
+  for (const record of records) {
+    const key = getRecordRegime(record);
+    if (!buckets[key]) {
+      buckets[key] = {
+        regime: key,
+        label: translateRegime(key),
+        signals: 0,
+        scoutCandidates: 0,
+        scouts: 0,
+        full: 0,
+        blocked: 0,
+        watch: 0,
+        executed: 0,
+        avgScore: 0,
+        topBlocks: {}
+      };
+    }
+    const bucket = buckets[key];
+    const score = Number(record.score || 0);
+    bucket.signals += 1;
+    bucket.avgScore += Number.isFinite(score) ? score : 0;
+
+    if (record.scoutCandidateReady === true) bucket.scoutCandidates += 1;
+    if (record.executionMode === 'SCOUT' || record.scoutReady === true) bucket.scouts += 1;
+    if (record.executionMode === 'FULL' || record.isExecutable === true || record.decisionStatus === 'EXECUTABLE') bucket.full += 1;
+    if (record.executionOutcome === 'EXECUTED') bucket.executed += 1;
+    if (isRecordBlocked(record)) {
+      bucket.blocked += 1;
+      const reason = record.executionBlockers?.[0] ||
+        record.rejectionReason ||
+        record.features?.marketRegime?.policy?.hardBlockers?.[0] ||
+        record.features?.scoreCalibration?.caps?.[0]?.reason ||
+        'BLOQUEIO_NAO_MAPEADO';
+      incrementCounter(bucket.topBlocks, reason);
+    }
+  }
+
+  return Object.values(buckets)
+    .map(bucket => ({
+      ...bucket,
+      avgScore: bucket.signals ? Math.round(bucket.avgScore / bucket.signals) : 0,
+      watch: Math.max(0, bucket.signals - bucket.scouts - bucket.full - bucket.blocked),
+      topBlocks: topEntries(bucket.topBlocks, 4)
+    }))
+    .sort((a, b) => b.signals - a.signals);
 }
 
 function isUsefulDiagnosticReason(reason) {
@@ -366,6 +437,7 @@ function buildDiagnosticWindow(records, now, hours) {
     topRegimeHardBlockers: topEntries(regimeHardBlockers),
     topScoreCaps: topEntries(scoreCaps),
     regimes: topEntries(regimes, 6),
+    regimeMetrics: buildRegimeMetrics(scoped),
   };
 }
 
@@ -379,13 +451,14 @@ function summarizeOperationalState(recent3h, fullSample) {
     };
   }
   if (recent3h.executable > 0) {
-    const executionOutcome = recent3h.topExecutionOutcomes[0]?.reason;
+    const executionOutcome = recent3h.topExecutionOutcomes[0]?.code;
+    const executionOutcomeLabel = recent3h.topExecutionOutcomes[0]?.reason;
     if (executionOutcome) {
       return {
         status: executionOutcome,
         severity: executionOutcome === 'EXECUTED' ? 'success' : 'warning',
         title: 'Sinais executaveis detectados',
-        message: `${recent3h.executable} sinal(is) ficaram executaveis na janela recente. Motivo operacional dominante: ${executionOutcome}.`
+        message: `${recent3h.executable} sinal(is) ficaram executaveis na janela recente. Motivo dominante: ${executionOutcomeLabel || translateDecisionReason(executionOutcome)}.`
       };
     }
     return {
@@ -413,7 +486,7 @@ function summarizeOperationalState(recent3h, fullSample) {
     status: 'NO_EXECUTABLE_SIGNAL',
     severity: 'warning',
     title: 'Nenhum sinal executavel na janela recente',
-    message: `O principal bloqueio atual e ${mainBlock}. O Nexus esta filtrando setups antes da execucao.`
+    message: `Principal motivo: ${mainBlock}. O Nexus esta filtrando setups antes da execucao.`
   };
 }
 
@@ -430,17 +503,22 @@ function summarizeJournalRecord(record) {
     score: record.score,
     dominantRegime: record.dominantRegime || record.features?.marketRegime?.dominantRegime || null,
     regimeAction: record.regimeAction || record.features?.marketRegime?.action || null,
+    regimeLabel: translateRegime(record.dominantRegime || record.features?.marketRegime?.dominantRegime || null),
     regimeExecutionScore: record.regimeExecutionScore ?? record.features?.marketRegime?.executionScore ?? null,
     riskReward: record.riskReward,
     rejectionReason: record.rejectionReason || record.features?.decision?.noTradeReason || null,
+    rejectionReasonLabel: translateDecisionReason(record.rejectionReason || record.features?.decision?.noTradeReason || ''),
     executionOutcome: record.executionOutcome || null,
     executionReason: record.executionReason || null,
+    executionReasonLabel: translateDecisionReason(record.executionReason || record.executionOutcome || ''),
     executionMode: record.executionMode || null,
     positionSizeMultiplier: record.positionSizeMultiplier ?? null,
     scoutReady: record.scoutReady === true,
     scoutCandidateReady: record.scoutCandidateReady === true,
     executionBlockers: record.executionBlockers || [],
+    executionBlockersLabel: translateReasonList(record.executionBlockers || []),
     hardBlockers: record.features?.marketRegime?.policy?.hardBlockers || [],
+    hardBlockersLabel: translateReasonList(record.features?.marketRegime?.policy?.hardBlockers || []),
     scoreCaps: (record.features?.scoreCalibration?.caps || []).map(cap => cap?.reason).filter(Boolean)
   };
 }

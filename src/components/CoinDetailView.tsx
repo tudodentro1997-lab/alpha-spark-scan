@@ -17,6 +17,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useI18n } from "@/lib/i18n";
+import { humanizeDecisionReason } from "@/lib/decision-reasons";
 
 interface CoinDetailViewProps {
   asset: CryptoAsset;
@@ -1812,7 +1813,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-[10px] uppercase tracking-widest opacity-70">Regime dominante</p>
-                  <p className="text-sm font-black uppercase">{marketRegime.dominantRegime}</p>
+                  <p className="text-sm font-black uppercase">{humanizeDecisionReason(marketRegime.dominantRegime)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <SignalBadge signal={regimeSignal(marketRegime.direction)} size="sm" />
@@ -1822,7 +1823,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
                 <div className="p-2 rounded bg-black/20 border border-white/5">
                   <p className="text-[10px] uppercase tracking-widest opacity-60">Acao de regime</p>
-                  <p className="font-bold text-foreground">{marketRegime.action}</p>
+                  <p className="font-bold text-foreground">{humanizeDecisionReason(marketRegime.action)}</p>
                 </div>
                 <div className="p-2 rounded bg-black/20 border border-white/5">
                   <p className="text-[10px] uppercase tracking-widest opacity-60">Score operacional</p>
@@ -1830,7 +1831,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                 </div>
                 <div className="p-2 rounded bg-black/20 border border-white/5">
                   <p className="text-[10px] uppercase tracking-widest opacity-60">Proximo gatilho</p>
-                  <p className="text-muted-foreground">{marketRegime.nextTrigger || "Aguardar confirmacao"}</p>
+                  <p className="text-muted-foreground">{humanizeDecisionReason(marketRegime.nextTrigger) || "Aguardar confirmacao"}</p>
                 </div>
               </div>
               {marketRegime.executionPolicy && (
@@ -1841,7 +1842,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   </div>
                   {(marketRegime.executionPolicy.blockers || []).length > 0 && (
                     <p className="text-warning">
-                      Bloqueios: {(marketRegime.executionPolicy.blockers || []).slice(0, 3).join(", ")}
+                      Bloqueios: {(marketRegime.executionPolicy.blockers || []).slice(0, 3).map(humanizeDecisionReason).join(", ")}
                     </p>
                   )}
                 </div>
@@ -1860,7 +1861,9 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   </div>
                   <div className="p-2 rounded bg-black/20 border border-white/5">
                     <p className="text-[10px] uppercase tracking-widest opacity-60">Motivo</p>
-                    <p className="text-muted-foreground">{hybridTrigger.reason || "Aguardando gatilho"}</p>
+                    <p className="text-muted-foreground">
+                      {hybridTrigger.displayReason || humanizeDecisionReason(hybridTrigger.reason) || "Aguardando gatilho"}
+                    </p>
                   </div>
                 </div>
               )}
@@ -1878,14 +1881,14 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
                     <div>
                       <p className="text-[10px] text-muted-foreground">Manual {scannerEquivalence.manual?.requestedTimeframe?.toUpperCase?.()}</p>
-                      <p className="font-bold">{scannerEquivalence.manual?.rawSignal} / {scannerEquivalence.manual?.dominantRegime}</p>
+                      <p className="font-bold">{scannerEquivalence.manual?.rawSignal} / {humanizeDecisionReason(scannerEquivalence.manual?.dominantRegime)}</p>
                     </div>
                     <div>
                       <p className="text-[10px] text-muted-foreground">Scanner multi para 1H</p>
                       <p className="font-bold">
                         {scannerEquivalence.scannerLike
-                          ? `${scannerEquivalence.scannerLike.rawSignal} / ${scannerEquivalence.scannerLike.dominantRegime}`
-                          : scannerEquivalence.scannerPolicy?.structurePrefilter?.reason || "Bloqueado no prefilter"}
+                          ? `${scannerEquivalence.scannerLike.rawSignal} / ${humanizeDecisionReason(scannerEquivalence.scannerLike.dominantRegime)}`
+                          : humanizeDecisionReason(scannerEquivalence.scannerPolicy?.structurePrefilter?.reason) || "Bloqueado no pre-filtro"}
                       </p>
                     </div>
                   </div>
@@ -1897,12 +1900,12 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
               {regimeModules.map((module: any) => (
                 <div key={module.key} className="p-3 rounded-lg bg-secondary/30 border border-white/5">
                   <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{module.key}</span>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{humanizeDecisionReason(module.key)}</span>
                     <span className={cn(
                       "text-[9px] px-1.5 py-0.5 rounded font-black uppercase",
                       module.status === "VALID" ? "bg-success/15 text-success" : module.status === "WATCH" ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"
                     )}>
-                      {module.status}
+                      {humanizeDecisionReason(module.status)}
                     </span>
                   </div>
                   <p className="text-lg font-black number-mono text-foreground">{module.score?.toFixed?.(1) || module.score}/10</p>
@@ -1914,7 +1917,7 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <SignalBadge signal={regimeSignal(module.direction)} size="sm" />
-                    <span className="text-[9px] text-muted-foreground uppercase truncate">{module.action}</span>
+                    <span className="text-[9px] text-muted-foreground uppercase truncate">{humanizeDecisionReason(module.action)}</span>
                   </div>
                 </div>
               ))}
@@ -1926,8 +1929,8 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
                   <div key={conflict.type} className="flex items-start gap-2 p-2 rounded-lg bg-warning/10 border border-warning/20">
                     <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-xs font-black text-warning uppercase">{conflict.type}</p>
-                      <p className="text-xs text-muted-foreground">{conflict.message}</p>
+                      <p className="text-xs font-black text-warning uppercase">{humanizeDecisionReason(conflict.type)}</p>
+                      <p className="text-xs text-muted-foreground">{humanizeDecisionReason(conflict.message)}</p>
                     </div>
                   </div>
                 ))}

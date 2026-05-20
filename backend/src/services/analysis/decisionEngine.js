@@ -57,6 +57,7 @@ function inferSetupType({ candidate, stages, scoreObj, state }) {
       : false;
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) return 'CHOP';
+  if (state.liveMomentumSide === candidate) return 'CONTINUATION';
   if (stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') return adx > 0 && adx < 20 ? 'CHOP' : 'RANGE';
   if (stage1.bos && adx > 0 && adx < 20) return 'FAKEOUT_RISK';
   if (phase === 'reversal_warning' || stage1.isReversalWarning) return 'REVERSAL';
@@ -75,6 +76,41 @@ function inferSetupType({ candidate, stages, scoreObj, state }) {
   if (stage1.bos) return 'CONTINUATION';
   if (state.squeeze) return 'COMPRESSION';
   return candidate ? 'CONTINUATION' : 'NO_TRADE';
+}
+
+function hasLiveDirectionalMomentum(klines = [], candidate = null) {
+  if (candidate !== 'LONG' && candidate !== 'SHORT') return false;
+  if (!Array.isArray(klines) || klines.length < 30) return false;
+  const candles = klines.filter(k => [k.open, k.high, k.low, k.close].every(value => Number.isFinite(Number(value))));
+  if (candles.length < 30) return false;
+  const last = candles[candles.length - 1];
+  const last24 = candles.slice(-24);
+  const last12 = candles.slice(-12);
+  const last6 = candles.slice(-6);
+  const current = Number(last.close);
+  const close24 = Number(last24[0]?.close || 0);
+  const close12 = Number(last12[0]?.close || 0);
+  const close6 = Number(last6[0]?.close || 0);
+  if (!(current > 0) || !(close24 > 0) || !(close12 > 0) || !(close6 > 0)) return false;
+
+  const change24 = ((current - close24) / close24) * 100;
+  const change12 = ((current - close12) / close12) * 100;
+  const change6 = ((current - close6) / close6) * 100;
+  const directionOk = candidate === 'LONG'
+    ? change24 >= 6 && change12 >= 2.5 && change6 >= -1.2
+    : change24 <= -6 && change12 <= -2.5 && change6 <= 1.2;
+  if (!directionOk) return false;
+
+  const recent20 = candles.slice(-20);
+  const avgVol20 = recent20.reduce((sum, k) => sum + Number(k.volume || 0), 0) / recent20.length;
+  const avgVol6 = last6.reduce((sum, k) => sum + Number(k.volume || 0), 0) / last6.length;
+  const oppositeCandles = last6.filter(k => candidate === 'LONG'
+    ? Number(k.close) < Number(k.open)
+    : Number(k.close) > Number(k.open)
+  ).length;
+  const oneCandleChase = Math.abs(change6) > Math.max(9, Math.abs(change24) * 0.72);
+
+  return avgVol20 > 0 && avgVol6 >= avgVol20 * 0.7 && oppositeCandles <= 3 && !oneCandleChase;
 }
 
 function addDirectionalStructureScores(state, stages, scoreObj) {
@@ -189,7 +225,7 @@ function addFlowScores(state, stages) {
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'flow_family');
 }
 
-function addMomentumScores(state, stages, mtf = null) {
+function addMomentumScores(state, stages, mtf = null, klines = []) {
   const stage1 = stages?.stage1 || {};
   let familyLong = 0, familyShort = 0;
   const cap = FAMILY_CAPS.momentum;
@@ -214,6 +250,15 @@ function addMomentumScores(state, stages, mtf = null) {
     if (stage1.trend === 'bearish') familyShort += 5;
   }
 
+  if (hasLiveDirectionalMomentum(klines, 'LONG')) {
+    familyLong += 10;
+    state.liveMomentumSide = 'LONG';
+  }
+  if (hasLiveDirectionalMomentum(klines, 'SHORT')) {
+    familyShort += 10;
+    state.liveMomentumSide = 'SHORT';
+  }
+
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'momentum_family');
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'momentum_family');
 
@@ -235,15 +280,16 @@ function addHtfScores(state, stages, htfBias) {
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'htf_family');
 }
 
-function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore }) {
+function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, klines = [] }) {
   const blockers = [];
   const rawScore = Number(scoreObj?.rawScore || 0);
   const stage1 = stages?.stage1 || {};
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
+  const liveMomentum = hasLiveDirectionalMomentum(klines, candidate);
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) blockers.push('HARD_CHOP_REGIME');
   if (rawScore < 5.0) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
-  if (stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') {
+  if ((stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') && !liveMomentum) {
     blockers.push(rawScore >= 7.5 ? 'RANGE_PREMOVEMENT_NO_EXECUTION' : 'RANGING_STRUCTURE');
   }
   if (stage1.bos && adx > 0 && adx < 18) blockers.push('BOS_IN_LOW_ADX_FAKEOUT_RISK');
@@ -270,14 +316,15 @@ export function buildDirectionalDecision({
     nearBearishOB: false,
     positionInDiscount: false,
     positionInPremium: false,
-    squeeze: false
+    squeeze: false,
+    liveMomentumSide: null
   };
 
   addDirectionalStructureScores(state, stages, scoreObj);
   addHtfScores(state, stages, htfBias);
   addLocationScores(state, stages, klines, vwapAnalysis);
   addFlowScores(state, stages);
-  addMomentumScores(state, stages, mtf);
+  addMomentumScores(state, stages, mtf, klines);
 
   state.longScore = clamp(state.longScore, 0, 100);
   state.shortScore = clamp(state.shortScore, 0, 100);
@@ -290,7 +337,7 @@ export function buildDirectionalDecision({
   const selectedScore = candidate === 'LONG' ? state.longScore : candidate === 'SHORT' ? state.shortScore : 0;
   const opposingScore = candidate === 'LONG' ? state.shortScore : candidate === 'SHORT' ? state.longScore : 0;
   const edgeDelta = Math.abs(state.longScore - state.shortScore);
-  const blockers = buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore });
+  const blockers = buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, klines });
   const setupType = inferSetupType({ candidate, stages, scoreObj, state });
   const signal = blockers.length ? 'NO_TRADE' : candidate;
   const primaryReason = blockers[0] || `${setupType}_${candidate}`;

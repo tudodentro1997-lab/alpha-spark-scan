@@ -4,6 +4,7 @@ import { getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
 
 interface RadarAsset {
   _id: string;
@@ -62,6 +63,7 @@ interface RadarAsset {
       tradable?: boolean;
     } | null;
   };
+
   expiresAt: string;
   createdAt: string;
   data?: {
@@ -140,6 +142,13 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
     onAnalyzeAsset(symbol);
   };
 
+  const toUserText = (value?: string | null) => {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    if (text.includes('_') || /^[A-Z0-9_\s-]+$/.test(text)) return humanizeDecisionReason(text);
+    return text;
+  };
+
   const formatLevel = (value?: number | null) => {
     const n = Number(value || 0);
     if (!Number.isFinite(n) || n === 0) return "--";
@@ -204,6 +213,22 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
         </div>
       </div>
 
+      {Array.isArray(diagnostics?.recentWindow?.regimeMetrics) && diagnostics.recentWindow.regimeMetrics.length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          {diagnostics.recentWindow.regimeMetrics.slice(0, 5).map((regime: any) => (
+            <div key={regime.regime} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/35">{regime.label || regime.regime}</p>
+              <p className="mt-1 text-lg font-black text-white">{regime.signals || 0}</p>
+              <div className="mt-2 grid grid-cols-3 gap-1 text-[9px] font-bold text-white/45">
+                <span>Scout {regime.scouts || 0}</span>
+                <span>Full {regime.full || 0}</span>
+                <span>Bloq {regime.blocked || 0}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {error ? (
         <div className="glass-premium p-8 text-center space-y-3 border-destructive/20 bg-destructive/5">
           <AlertTriangle size={24} className="text-destructive mx-auto" />
@@ -234,8 +259,10 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
               </div>
               <p className="mt-3 text-[11px] leading-relaxed text-white/55">
                 {diagnostics.lastExecutable.executionReason
-                  || diagnostics?.verdict?.message
-                  || 'O sinal ficou executavel, mas nao ha tese ativa no Radar neste momento.'}
+                  ? toUserText(diagnostics.lastExecutable.executionReasonLabel || diagnostics.lastExecutable.executionReason)
+                  : diagnostics?.verdict?.message
+                    ? toUserText(diagnostics.verdict.message)
+                    : 'O sinal ficou executavel, mas nao ha tese ativa no Radar neste momento.'}
               </p>
             </div>
           )}
@@ -245,7 +272,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
           {radarAssets.map((asset) => {
             const plan = asset.executionPlan || asset.data?.executionPlan;
             const state = asset.watcherState || plan?.state || 'WATCHING';
-            const nextAction = asset.nextAction || plan?.nextAction || plan?.summary || asset.reason;
+            const nextAction = toUserText(asset.nextAction || plan?.nextAction || plan?.summary || asset.reason);
             const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
             const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
             const checks = plan?.checks || {};
@@ -297,7 +324,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
 
               <div className="mb-4 flex flex-wrap gap-2">
                 <span className={cn("rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-widest", stateTone(state))}>
-                  {state.replaceAll('_', ' ')}
+                  {humanizeWatcherState(state)}
                 </span>
                 {executionMode === 'SCOUT' && (
                   <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">

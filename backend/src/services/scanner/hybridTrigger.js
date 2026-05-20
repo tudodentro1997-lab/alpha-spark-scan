@@ -46,14 +46,26 @@ function getRegimeContext(result = {}, executionPlan = null) {
   const marketRegime = result.marketRegime || {};
   const policy = marketRegime.executionPolicy || {};
   const router = policy.suggestedRouter || '';
+  const tradeType = String(result.tradeContext?.tradeType || executionPlan?.tradeContext?.tradeType || '').toUpperCase();
   const dominant = marketRegime.dominantRegime ||
     marketRegime.dominantModule ||
     executionPlan?.thesis?.dominantRegime ||
     result.smartMoneyData?.regime ||
     '';
+  const contextRegime = /REVERSAL/.test(tradeType)
+    ? REGIME.REVERSAL
+    : /CONTINUATION|PULLBACK|REJECTION/.test(tradeType)
+      ? REGIME.TREND
+      : /BREAKOUT|BREAKDOWN/.test(tradeType)
+        ? REGIME.BREAKOUT
+        : /SQUEEZE/.test(tradeType)
+          ? REGIME.SQUEEZE
+          : /RANGE/.test(tradeType)
+            ? REGIME.RANGE
+            : null;
 
   return {
-    dominantRegime: normalizeRegime(dominant, router),
+    dominantRegime: contextRegime || normalizeRegime(dominant, router),
     rawDominantRegime: dominant || null,
     action: marketRegime.action || executionPlan?.thesis?.regimeAction || null,
     suggestedRouter: router || null,

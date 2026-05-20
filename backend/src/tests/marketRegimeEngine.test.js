@@ -205,6 +205,14 @@ test('scanner prefilter keeps compression candidates from low-volume hard kill',
   assert.strictEqual(structural.isSqueezeCandidate, true);
 });
 
+test('scanner ticker prefilter lets hot movers below normal volume reach momentum lane', () => {
+  const ticker = tickerPrefilter({ base: 'WLFI', volume24h: 2000000, change24h: 12.4 });
+
+  assert.strictEqual(ticker.pass, true);
+  assert.strictEqual(ticker.hotMomentumWatchCandidate, true);
+  assert.match(ticker.reason, /Movimento forte/);
+});
+
 test('scanner prefilter lets range-edge scout candidates reach deep analysis', () => {
   const candles = makeRangeKlines().map((kline, index) => {
     if (index < 70) return kline;

@@ -14,6 +14,7 @@ const tradeSchema = new mongoose.Schema({
   lowestPrice: { type: Number },
   score: { type: Number },
   reason: { type: String },
+  tradeContext: { type: mongoose.Schema.Types.Mixed, default: null },
   riskLevel: { type: String },
   executionMode: { type: String, enum: ['FULL', 'SCOUT'], default: 'FULL' },
   positionSizeMultiplier: { type: Number, default: 1 },

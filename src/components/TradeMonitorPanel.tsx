@@ -417,7 +417,7 @@ export const TradeMonitorPanel: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
             <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Analisados 3h</p>
             <p className="text-2xl font-black number-mono text-white">{diagnosticsWindow?.total ?? 0}</p>
@@ -429,6 +429,13 @@ export const TradeMonitorPanel: React.FC = () => {
           <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
             <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Executaveis</p>
             <p className="text-2xl font-black number-mono text-primary">{diagnosticsWindow?.executable ?? 0}</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
+            <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Perdidas</p>
+            <p className="text-2xl font-black number-mono text-rose-300">
+              {diagnosticsWindow?.missedOpportunities ?? 0}
+              <span className="text-xs text-white/30"> / {diagnosticsWindow?.potentialMissedR ?? 0}R</span>
+            </p>
           </div>
           <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
             <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Score max/p95</p>

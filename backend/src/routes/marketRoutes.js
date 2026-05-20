@@ -6,6 +6,7 @@ const router = express.Router();
 
 router.get('/health', marketController.getHealth);
 router.get('/analyze', apiLimiter, marketController.getAnalyze);
+router.post('/chart-screenshot', apiLimiter, marketController.postChartScreenshotAnalysis);
 router.get('/overview', apiLimiter, marketController.getOverview);
 router.get('/score', apiLimiter, marketController.getScore);
 router.get('/signal-metrics', apiLimiter, marketController.getSignalMetricsController);

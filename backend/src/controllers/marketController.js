@@ -10,6 +10,7 @@ import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
+import { geminiService } from '../services/analysis/geminiService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { analysisCache } from '../utils/cache.js';
 import logger from '../utils/logger.js';
@@ -41,6 +42,29 @@ const normalizeAnalysisTimeframe = (value = '1h') => {
 
 export const getHealth = (req, res) => {
   sendSuccess(res, { status: "ok", uptime: process.uptime() });
+};
+
+export const postChartScreenshotAnalysis = async (req, res) => {
+  try {
+    const { image, symbol = '', timeframe = '1h', notes = '' } = req.body || {};
+
+    if (!image || typeof image !== 'string') {
+      return sendError(res, 'Envie uma captura do grafico para analisar.', 400);
+    }
+
+    const normalizedTimeframe = normalizeAnalysisTimeframe(timeframe);
+    const result = await geminiService.analyzeChartScreenshot({
+      image,
+      symbol: String(symbol || '').trim().slice(0, 32),
+      timeframe: normalizedTimeframe,
+      notes: String(notes || '').trim().slice(0, 600)
+    });
+
+    sendSuccess(res, result);
+  } catch (error) {
+    logger.error(`[CHART-SCREENSHOT] Falha na analise do print: ${error.message}`);
+    sendError(res, error, error.statusCode || 500);
+  }
 };
 
 export const getPrice = async (req, res) => {
@@ -168,10 +192,7 @@ export const getAnalyze = async (req, res) => {
       return sendError(res, `Ativo não encontrado.`, 404);
     }
 
-    const resolvedTF = normalizeAnalysisTimeframe(timeframe);
-    const engineTF = resolvedTF;
-
-    const cacheKey = `${finalSymbol}_${marketType}_${engineTF}_${resolvedTF}`;
+    const cacheKey = `${finalSymbol}_${marketType}_multi_tf`;
     const cachedResult = analysisCache.get(cacheKey);
     if (cachedResult) {
       return sendSuccess(res, { ...cachedResult, isCached: true });
@@ -215,97 +236,122 @@ export const getAnalyze = async (req, res) => {
       derivatives
     };
 
-    try {
-      const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, engineTF, {
-        requestedTimeframe: resolvedTF,
-        manualSelectedTimeframe: resolvedTF,
-        source: 'manual'
-      });
+    const targetTimeframes = ['5m', '15m', '1h', '4h', '1d'];
+    const analyses = {};
+    const summary = {};
 
-      const manualMicroTrigger = detectMicroReversalTrigger(k1m || [], analysis.rawSignal || analysis.signal);
-      analysis.hybridTrigger = buildHybridTriggerDecision(analysis, {
-        symbol: finalSymbol,
-        signal: analysis.rawSignal,
-        score100: analysis.confidenceScore
-      }, {
-        phase: 'trigger',
-        microTrigger: manualMicroTrigger
-      });
+    try {
+      await Promise.all(targetTimeframes.map(async (tf) => {
+        try {
+          const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, tf, {
+            requestedTimeframe: tf,
+            manualSelectedTimeframe: tf,
+            source: 'manual'
+          });
+
+          const manualMicroTrigger = detectMicroReversalTrigger(k1m || [], analysis.rawSignal || analysis.signal);
+          analysis.hybridTrigger = buildHybridTriggerDecision(analysis, {
+            symbol: finalSymbol,
+            signal: analysis.rawSignal,
+            score100: analysis.confidenceScore
+          }, {
+            phase: 'trigger',
+            microTrigger: manualMicroTrigger
+          });
+
+          const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
+          const scannerAsset = {
+            base,
+            symbol: finalSymbol,
+            source: activeExchange,
+            volume24h: ticker.quoteVolume || 0
+          };
+          const tickerGate = tickerPrefilter(scannerAsset, { isFocused: false });
+          const structureGate = tickerGate.pass
+            ? structurePrefilter(scannerAsset, k1h, { mode: 'safe', isFocused: false })
+            : { pass: false, reason: tickerGate.reason };
+
+          let scannerLike = null;
+          if (structureGate.pass) {
+            scannerLike = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, 'multi', {
+              skipAI: true,
+              source: 'manual_scanner_equivalence',
+              useMtfConfluence: true
+            });
+          }
+
+          analysis.scannerEquivalence = {
+            version: 'manual-scanner-equivalence-v1',
+            manual: {
+              requestedTimeframe: tf,
+              executionTF: analysis.executionTF,
+              rawSignal: analysis.rawSignal,
+              signalStage: analysis.signalStage,
+              confidenceScore: analysis.confidenceScore,
+              dominantRegime: analysis.marketRegime?.dominantRegime || null,
+              regimeAction: analysis.marketRegime?.action || null,
+              regimeExecutionScore: analysis.marketRegime?.executionScore ?? null
+            },
+            scannerPolicy: {
+              targetTimeframe: 'multi',
+              executionTF: '1h',
+              tickerPrefilter: tickerGate,
+              structurePrefilter: {
+                pass: structureGate.pass,
+                reason: structureGate.reason || null,
+                isSqueezeCandidate: structureGate.isSqueezeCandidate === true,
+                compression: structureGate.compression || null
+              },
+              scannerWouldAnalyze: structureGate.pass === true
+            },
+            scannerLike: scannerLike ? {
+              rawSignal: scannerLike.rawSignal,
+              signalStage: scannerLike.signalStage,
+              confidenceScore: scannerLike.confidenceScore,
+              isExecutable: scannerLike.isExecutable === true,
+              dominantRegime: scannerLike.marketRegime?.dominantRegime || null,
+              regimeAction: scannerLike.marketRegime?.action || null,
+              regimeExecutionScore: scannerLike.marketRegime?.executionScore ?? null,
+              executionBlockers: scannerLike.executionBlockers || []
+            } : null,
+            difference: scannerLike ? {
+              signalDiffers: analysis.rawSignal !== scannerLike.rawSignal,
+              stageDiffers: analysis.signalStage !== scannerLike.signalStage,
+              regimeDiffers: analysis.marketRegime?.dominantRegime !== scannerLike.marketRegime?.dominantRegime,
+              scoreDelta: Number((Number(analysis.confidenceScore || 0) - Number(scannerLike.confidenceScore || 0)).toFixed(1))
+            } : {
+              signalDiffers: true,
+              stageDiffers: true,
+              regimeDiffers: true,
+              scoreDelta: null
+            }
+          };
+
+          try { analysis.backtestStats = await getBacktestStats(finalSymbol); } catch (e) {}
+          try { analysis.socialSentiment = await getSocialSentiment(finalSymbol); } catch (e) {}
+          try { analysis.fundamentals = await fundamentalService.analyze(finalSymbol); } catch (fErr) {}
+
+          analyses[tf] = analysis;
+          summary[tf] = analysis.rawSignal || analysis.signal || 'NO_TRADE';
+        } catch (err) {
+          logger.error(`❌ [ENGINE] Erro ao analisar timeframe ${tf} para ${finalSymbol}: ${err.message}`);
+        }
+      }));
 
       const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
-      const scannerAsset = {
-        base,
+      const responsePayload = {
+        isMultiTimeframe: true,
         symbol: finalSymbol,
-        source: activeExchange,
-        volume24h: ticker.quoteVolume || 0
+        name: base,
+        price: ticker.last,
+        change24h: ticker.percentage || 0,
+        marketType,
+        summary,
+        analyses
       };
-      const tickerGate = tickerPrefilter(scannerAsset, { isFocused: false });
-      const structureGate = tickerGate.pass
-        ? structurePrefilter(scannerAsset, k1h, { mode: 'safe', isFocused: false })
-        : { pass: false, reason: tickerGate.reason };
 
-      let scannerLike = null;
-      if (structureGate.pass) {
-        scannerLike = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, 'multi', {
-          skipAI: true,
-          source: 'manual_scanner_equivalence',
-          useMtfConfluence: true
-        });
-      }
-
-      analysis.scannerEquivalence = {
-        version: 'manual-scanner-equivalence-v1',
-        manual: {
-          requestedTimeframe: resolvedTF,
-          executionTF: analysis.executionTF,
-          rawSignal: analysis.rawSignal,
-          signalStage: analysis.signalStage,
-          confidenceScore: analysis.confidenceScore,
-          dominantRegime: analysis.marketRegime?.dominantRegime || null,
-          regimeAction: analysis.marketRegime?.action || null,
-          regimeExecutionScore: analysis.marketRegime?.executionScore ?? null
-        },
-        scannerPolicy: {
-          targetTimeframe: 'multi',
-          executionTF: '1h',
-          tickerPrefilter: tickerGate,
-          structurePrefilter: {
-            pass: structureGate.pass,
-            reason: structureGate.reason || null,
-            isSqueezeCandidate: structureGate.isSqueezeCandidate === true,
-            compression: structureGate.compression || null
-          },
-          scannerWouldAnalyze: structureGate.pass === true
-        },
-        scannerLike: scannerLike ? {
-          rawSignal: scannerLike.rawSignal,
-          signalStage: scannerLike.signalStage,
-          confidenceScore: scannerLike.confidenceScore,
-          isExecutable: scannerLike.isExecutable === true,
-          dominantRegime: scannerLike.marketRegime?.dominantRegime || null,
-          regimeAction: scannerLike.marketRegime?.action || null,
-          regimeExecutionScore: scannerLike.marketRegime?.executionScore ?? null,
-          executionBlockers: scannerLike.executionBlockers || []
-        } : null,
-        difference: scannerLike ? {
-          signalDiffers: analysis.rawSignal !== scannerLike.rawSignal,
-          stageDiffers: analysis.signalStage !== scannerLike.signalStage,
-          regimeDiffers: analysis.marketRegime?.dominantRegime !== scannerLike.marketRegime?.dominantRegime,
-          scoreDelta: Number((Number(analysis.confidenceScore || 0) - Number(scannerLike.confidenceScore || 0)).toFixed(1))
-        } : {
-          signalDiffers: true,
-          stageDiffers: true,
-          regimeDiffers: true,
-          scoreDelta: null
-        }
-      };
-      
-      try { analysis.backtestStats = await getBacktestStats(finalSymbol); } catch (e) {}
-      try { analysis.socialSentiment = await getSocialSentiment(finalSymbol); } catch (e) {}
-      try { analysis.fundamentals = await fundamentalService.analyze(finalSymbol); } catch (fErr) {}
-
-      analysisCache.set(cacheKey, analysis);
-      sendSuccess(res, analysis);
+      analysisCache.set(cacheKey, responsePayload);
+      sendSuccess(res, responsePayload);
     } catch (error) {
       sendError(res, error, 500);
     }

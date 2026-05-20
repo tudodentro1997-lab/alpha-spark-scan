@@ -136,6 +136,8 @@ export async function fetchPrice(symbol: string) {
   }
 }
 
+
+
 /**
  * Fetch history/candles
  */
@@ -176,7 +178,7 @@ export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures'
 /**
  * Fetch deep analysis for a single asset from HUB
  */
-export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot', timeframe = '1h') {
+export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot', timeframe?: string) {
   try {
     let normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
     // Se não contém o par (USDT, etc), adiciona USDT como padrão
@@ -186,7 +188,8 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     if (!normalized.includes('/') && !hasQuote) {
        normalized += 'USDT';
     }
-    const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}&timeframe=${timeframe}`;
+    // O backend agora sempre analisa todos os timeframes em paralelo para busca manual, ignoramos timeframe
+    const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}`;
     
     const response = await fetch(url, {
       headers: { 
@@ -194,9 +197,69 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
       }
     });
     const data = await handleResponse(response);
-    return data ? normalizeCryptoAsset(data) : null;
+    if (!data) return null;
+
+    if (data.isMultiTimeframe) {
+      const normalizedAnalyses: Record<string, any> = {};
+      if (data.analyses) {
+        for (const [tf, analysis] of Object.entries(data.analyses)) {
+          normalizedAnalyses[tf] = normalizeCryptoAsset(analysis);
+        }
+      }
+      return {
+        ...data,
+        analyses: normalizedAnalyses
+      };
+    }
+
+    return normalizeCryptoAsset(data);
   } catch (error) {
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     throw error; // Re-lança para que o Index.tsx possa mostrar o erro real no toast
   }
+}
+
+export interface ChartScreenshotAnalysis {
+  version: string;
+  source: string;
+  available: boolean;
+  symbol: string;
+  timeframe: string;
+  decision: "COMPRAR" | "VENDER" | "AGUARDAR" | "EVITAR" | string;
+  bias: "ALTA" | "BAIXA" | "NEUTRO" | string;
+  confidence: number;
+  regime: string;
+  setup: string;
+  bestPath: string;
+  entryStyle: string;
+  entryZone: string | Record<string, unknown> | null;
+  stopLoss: string | Record<string, unknown> | null;
+  takeProfits: Array<string | Record<string, unknown>>;
+  riskReward: string | number | null;
+  invalidation: string;
+  supportResistance: Array<string | Record<string, unknown>>;
+  needsConfirmation: string[];
+  warnings: string[];
+  observations: string[];
+  checklist: Array<{ label: string; status: string }>;
+  summary: string;
+  createdAt: string;
+}
+
+export async function analyzeChartScreenshot(payload: {
+  image: string;
+  symbol?: string;
+  timeframe?: string;
+  notes?: string;
+}): Promise<ChartScreenshotAnalysis> {
+  const response = await fetch(`${getApiBaseUrl()}/market/chart-screenshot`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Bypass-Tunnel-Reminder": "true"
+    },
+    body: JSON.stringify(payload)
+  });
+
+  return await handleResponse(response);
 }

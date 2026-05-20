@@ -21,6 +21,10 @@ import {
   detectLiquidity,
   detectStructure
 } from './analysis/smartMoney.js';
+import {
+  classifyTradeContext,
+  isTrendContinuationContext
+} from './analysis/tradeContextClassifier.js';
 
 const DEFAULT_CONFIG = {
   minActionIntervalMs: 10 * 60 * 1000,
@@ -314,6 +318,31 @@ function getFavorableSweeps(liquidity, type) {
   return (liquidity?.sweeps || []).filter(sweep => sweep.type === favorableType);
 }
 
+function hasHardReversalThreat(assessment = {}) {
+  const hardKeys = new Set([
+    'choch',
+    'adverse_bos',
+    'liquidity_sweep',
+    'volume_climax',
+    'oi_explosive',
+    'local_top_bottom'
+  ]);
+  const signals = Array.isArray(assessment.reversalSignals) ? assessment.reversalSignals : [];
+  const hasMajorSignal = signals.some(signal => hardKeys.has(signal?.key));
+  return hasMajorSignal &&
+    Number(assessment.structuralConfirmations || 0) >= 1 &&
+    Number(assessment.reversalConfirmations || 0) >= 2;
+}
+
+function shouldGiveContinuationRoom(trade, assessment = {}) {
+  const context = assessment.tradeContext || trade?.tradeContext || {};
+  if (!isTrendContinuationContext(context)) return false;
+  if (assessment.state !== 'Enfraquecendo') return false;
+  if (Number(assessment.reversalProbability || 0) >= 70) return false;
+  if (hasHardReversalThreat(assessment)) return false;
+  return true;
+}
+
 function buildSummary(assessment) {
   const state = assessment.state;
   const topReversal = assessment.reversalSignals.slice(0, 3).map(s => s.label);
@@ -330,6 +359,9 @@ function buildSummary(assessment) {
   }
 
   if (state === 'Enfraquecendo') {
+    if (isTrendContinuationContext(assessment.tradeContext) && !hasHardReversalThreat(assessment)) {
+      return 'Repique normal contra uma operacao de continuidade. O monitor viu ruido de curto prazo, mas ainda nao ha reversao estrutural confirmada. Stop mantido na invalidacao real da tese.';
+    }
     const motivos = topReversal.length > 0 ? topReversal.join(', ') : 'desaceleração do volume e perda de força intradiária';
     return `A tendência favorável está enfraquecendo. Fatores observados: ${motivos}. Monitoramento reforçado ativado com trailing stop mais defensivo.`;
   }
@@ -452,6 +484,9 @@ function buildRecommendedActions(assessment) {
     return ['aproximar_stop', 'reduzir_posicao'];
   }
   if (assessment.state === 'Enfraquecendo') {
+    if (isTrendContinuationContext(assessment.tradeContext) && !hasHardReversalThreat(assessment)) {
+      return ['manter_stop_estrutural', 'monitorar_reversao_real'];
+    }
     return ['aproximar_stop', 'trailing_mais_agressivo'];
   }
   if (assessment.state === 'Forte') {
@@ -724,6 +759,23 @@ export function buildTradeMonitorAssessment(input = {}) {
     }
   };
 
+  assessment.tradeContext = trade.tradeContext || classifyTradeContext({
+    trade,
+    signal: type,
+    reason: trade.reason,
+    stages: {
+      stage1: s15,
+      stage1_4h: s1h,
+      stage2: liquidity
+    },
+    smartMoneyData: {
+      trend: s15.trend,
+      phase: s15.phase,
+      bosDetected: !!s15.bos || !!s1h.bos,
+      chochDetected: !!s15.choch || !!s1h.choch,
+      liquiditySweeps: liquidity?.sweeps || []
+    }
+  });
   assessment.summary = buildSummary(assessment);
   assessment.protectionReason = assessment.summary;
   assessment.recommendedActions = buildRecommendedActions(assessment);
@@ -854,6 +906,9 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
   }
 
   if (assessment.state === 'Enfraquecendo') {
+    if (shouldGiveContinuationRoom(trade, assessment)) {
+      return actions;
+    }
     if (!reversalBlocker) {
       const stopPrice = getProtectiveStop(trade, assessment, config.weakStopAtrMultiplier);
       if (stopPrice) actions.push({ type: 'MOVE_STOP', stopPrice, reason: assessment.summary });
@@ -934,6 +989,7 @@ class TradeMonitorEngine {
       tradeId: trade._id?.toString(),
       score: assessment.tradeHealthScore,
       state: assessment.state,
+      tradeContext: assessment.tradeContext || null,
       reversalProbability: assessment.reversalProbability,
       continuationProbability: assessment.continuationProbability,
       plannedActions: plannedActions.map(action => action.type),
@@ -1014,6 +1070,7 @@ class TradeMonitorEngine {
       trendStrength: hasFreshAssessment ? assessment.trendStrength : (monitor.trendStrength ?? 0),
       protectionReason: assessment.protectionReason,
       summary: assessment.summary,
+      tradeContext: assessment.tradeContext || null,
       categoryScores: assessment.categoryScores,
       reversalSignals: assessment.reversalSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })),
       continuationSignals: assessment.continuationSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })),
@@ -1027,7 +1084,11 @@ class TradeMonitorEngine {
       lastExecutedActions: actions.map(action => action.type),
       actionLog: [...newActionEntries, ...actionLog].slice(0, 25)
     };
+    if (assessment.tradeContext && !trade.tradeContext) {
+      trade.tradeContext = assessment.tradeContext;
+    }
     trade.markModified('monitor');
+    trade.markModified('tradeContext');
     await trade.save();
 
     if (actions.length > 0) {

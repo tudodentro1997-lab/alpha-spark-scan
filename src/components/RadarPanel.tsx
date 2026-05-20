@@ -21,6 +21,10 @@ interface RadarAsset {
   invalidation?: number | null;
   executionMode?: 'WATCH' | 'SCOUT' | 'FULL';
   positionSizeMultiplier?: number;
+  dominantRegime?: string;
+  regimeAction?: string;
+  suggestedRouter?: string;
+  routeLabel?: string;
   scoutCandidate?: {
     ready?: boolean;
     reasons?: string[];
@@ -42,6 +46,12 @@ interface RadarAsset {
       blockers?: string[];
     };
     scoutCandidate?: RadarAsset['scoutCandidate'];
+    route?: {
+      key?: string;
+      label?: string;
+      watchFor?: string;
+      router?: string;
+    };
     nextAction?: string;
     summary?: string;
     levels?: {
@@ -56,6 +66,8 @@ interface RadarAsset {
       timingScore?: number;
       flowScore?: number;
       weakChecks?: number;
+      routeLabel?: string;
+      routeWatchFor?: string;
     };
     pattern?: {
       name?: string;
@@ -187,13 +199,13 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
           <ShieldCheck size={32} className="text-primary" />
         </div>
         <div className="space-y-2 text-center md:text-left">
-          <h2 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter">Alpha Proactive Radar</h2>
+          <h2 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter">Alpha Radar Proativo</h2>
           <p className="text-white/60 text-xs md:text-sm max-w-2xl leading-relaxed">
             Aqui o robo monitora em <span className="text-primary font-bold">ciclos rapidos</span> os ativos com tese aberta. Ele espera rompimento, confirmacao de padrao, reteste ou aceitacao direta, depois valida volume, RR e microestrutura antes do Nexus executar.
           </p>
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
             <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
-              {radarAssets.length}/10 monitorados
+              {radarAssets.length} monitorados
             </span>
             {lastUpdated && (
               <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
@@ -219,10 +231,11 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
             <div key={regime.regime} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <p className="text-[9px] font-black uppercase tracking-widest text-white/35">{regime.label || regime.regime}</p>
               <p className="mt-1 text-lg font-black text-white">{regime.signals || 0}</p>
-              <div className="mt-2 grid grid-cols-3 gap-1 text-[9px] font-bold text-white/45">
-                <span>Scout {regime.scouts || 0}</span>
-                <span>Full {regime.full || 0}</span>
+              <div className="mt-2 grid grid-cols-4 gap-1 text-[9px] font-bold text-white/45">
+                <span>Pequena {regime.scouts || 0}</span>
+                <span>Cheia {regime.full || 0}</span>
                 <span>Bloq {regime.blocked || 0}</span>
+                <span>Perd {regime.missed || 0}</span>
               </div>
             </div>
           ))}
@@ -281,6 +294,8 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
             const sizeMultiplier = asset.positionSizeMultiplier ?? plan?.positionSizeMultiplier ?? plan?.scout?.sizeMultiplier ?? 0;
             const scoutPct = Math.round(Number(sizeMultiplier || 0) * 100);
             const candidateReady = asset.scoutCandidate?.ready === true || plan?.candidateReady === true || plan?.scoutCandidate?.ready === true;
+            const routeLabel = asset.routeLabel || plan?.route?.label || checks.routeLabel || humanizeDecisionReason(asset.dominantRegime || '');
+            const routeWatchFor = plan?.route?.watchFor || checks.routeWatchFor || '';
 
             return (
             <div
@@ -300,7 +315,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
               {/* Radar Animation Pulse */}
               <div className="absolute top-4 right-4 flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
-                <span className="text-[9px] font-black text-primary uppercase tracking-widest">{asset.phase || 'WATCHER'}</span>
+                <span className="text-[9px] font-black text-primary uppercase tracking-widest">{phaseLabel(asset.phase)}</span>
               </div>
 
               <div className="flex items-center gap-4 mb-6">
@@ -326,19 +341,30 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                 <span className={cn("rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-widest", stateTone(state))}>
                   {humanizeWatcherState(state)}
                 </span>
+                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
+                  Visivel {formatRemainingUntil(asset.expiresAt)}
+                </span>
                 {executionMode === 'SCOUT' && (
                   <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">
-                    Scout {scoutPct || 30}%
+                    Pequena {scoutPct || 30}%
                   </span>
                 )}
                 {executionMode === 'WATCH' && candidateReady && (
                   <span className="rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-300">
-                    Candidate
+                    Candidato
                   </span>
                 )}
                 {executionMode === 'FULL' && (
                   <span className="rounded-full border border-success/25 bg-success/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-success">
-                    Full
+                    Entrada cheia
+                  </span>
+                )}
+                {routeLabel && (
+                  <span
+                    title={routeWatchFor || undefined}
+                    className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45"
+                  >
+                    {routeLabel}
                   </span>
                 )}
                 {pattern?.name && (
@@ -439,6 +465,22 @@ function normalizeRadarPayload(payload: unknown): RadarAsset[] {
 
 function sortRadarAssets(assets: RadarAsset[]): RadarAsset[] {
   return [...assets].sort((a, b) => (b.score100 || 0) - (a.score100 || 0));
+}
+
+function phaseLabel(phase?: string) {
+  return phase === 'TRIGGER' ? 'Gatilho' : 'Observando';
+}
+
+function formatRemainingUntil(value?: string) {
+  if (!value) return '--';
+  const remainingMs = new Date(value).getTime() - Date.now();
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return 'expirando';
+  const totalMinutes = Math.ceil(remainingMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours <= 0) return `${minutes}min`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}min`;
 }
 
 function formatDiagnosticTime(value?: number) {

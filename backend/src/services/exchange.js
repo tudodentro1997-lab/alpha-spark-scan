@@ -424,7 +424,9 @@ class ExchangeService {
       
       const minVolume = 1_000_000; // Filtro de liquidez: Moedas com menos de 1M de volume são ignoradas
       
-      return tickerList
+      const maxVolumeRanked = 600;
+      const maxHotMovers = 180;
+      const eligible = tickerList
         .filter(t => (t.symbol.includes('/USDT') || t.symbol.endsWith('USDT')) && (t.quoteVolume || 0) >= minVolume)
         .map(t => ({
           symbol: t.symbol,
@@ -433,9 +435,25 @@ class ExchangeService {
           change24h: t.percentage,
           volume24h: t.quoteVolume || 0,
           source: exchangeName
-        }))
+        }));
+
+      const selected = new Map();
+      const add = item => {
+        const key = `${item.source}:${item.base}`;
+        if (!selected.has(key)) selected.set(key, item);
+      };
+
+      eligible
         .sort((a, b) => b.volume24h - a.volume24h)
-        .slice(0, 600); // Limite aumentado para cobrir quase todo o mercado de Futuros e Spot (Binance/Bybit)
+        .slice(0, maxVolumeRanked)
+        .forEach(add);
+
+      eligible
+        .sort((a, b) => Math.abs(Number(b.change24h || 0)) - Math.abs(Number(a.change24h || 0)))
+        .slice(0, maxHotMovers)
+        .forEach(add);
+
+      return [...selected.values()].sort((a, b) => b.volume24h - a.volume24h);
     } catch (e) {
       logger.error(`[EXCHANGE] Falha ao buscar overview de ${exchangeName}:`, e.message);
       return [];

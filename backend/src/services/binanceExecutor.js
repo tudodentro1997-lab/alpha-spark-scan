@@ -6,6 +6,7 @@ import { telegramService } from './telegramService.js';
 import { sessionFilter } from './analysis/sessionFilter.js';
 import { Settings } from '../models/Settings.js';
 import { calculateATR } from './analysis/smartMoney.js';
+import { classifyTradeContext } from './analysis/tradeContextClassifier.js';
 import { recordTradeOutcome } from './signalJournal.js';
 
 /**
@@ -600,6 +601,13 @@ class BinanceExecutor {
     try {
       const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
       const signalType = signal.rawSignal || signal.signal;
+      const tradeContext = signal.tradeContext || classifyTradeContext({
+        signal: signalType,
+        reason: signal.reason || signal.signalReason,
+        setupType: signal.setupType || signal.rawSetupType,
+        marketRegime: signal.marketRegime,
+        smartMoneyData: signal.smartMoneyData
+      });
 
       if (signalType !== 'LONG' && signalType !== 'SHORT') {
         logger.warn(`[EXECUTOR] Sinal inválido para execução real: ${signalType}. Cancelando.`);
@@ -884,7 +892,8 @@ class BinanceExecutor {
         takeProfit2: tradeStrategyForExecution.takeProfit2,
         takeProfit3: tradeStrategyForExecution.takeProfit3,
         score: signal.confidenceScore,
-        reason: signal.reason || 'Sinal institucional SMC',
+        reason: tradeContext?.tradeType || signal.reason || 'Sinal institucional SMC',
+        tradeContext: tradeContext || null,
         riskLevel: signal.riskLevel,
         executionMode,
         positionSizeMultiplier,

@@ -20,6 +20,44 @@ const DEFAULT_SCOUT_MIN_SCORE = 65;
 const DEFAULT_SCOUT_CANDIDATE_MIN_SCORE = 50;
 const DEFAULT_SCOUT_MAX_SCORE = 84;
 const DEFAULT_SCOUT_SIZE_MULTIPLIER = 0.3;
+const REGIME_ROUTE_PROFILES = {
+  TREND: {
+    key: 'TREND',
+    label: 'Continuacao de tendencia',
+    router: 'continuation_trigger',
+    watchFor: 'pullback saudavel, BOS, candle de continuacao e fluxo a favor'
+  },
+  REVERSAL: {
+    key: 'REVERSAL',
+    label: 'Reversao de tendencia',
+    router: 'reversal_sweep_reclaim_trigger',
+    watchFor: 'varredura de liquidez, retomada do nivel, CHOCH e rejeicao'
+  },
+  BREAKOUT: {
+    key: 'BREAKOUT',
+    label: 'Rompimento confirmado',
+    router: 'breakout_retest_trigger',
+    watchFor: 'fechamento fora do range, volume, reteste ou aceitacao'
+  },
+  SQUEEZE: {
+    key: 'SQUEEZE',
+    label: 'Compressao antes da explosao',
+    router: 'watchlist_pre_breakout',
+    watchFor: 'expansao depois da compressao, rompimento e volume entrando'
+  },
+  RANGE: {
+    key: 'RANGE',
+    label: 'Lateralizacao',
+    router: 'range_edge_or_no_trade',
+    watchFor: 'borda do range, varredura ou rejeicao clara; meio do range e no trade'
+  },
+  UNKNOWN: {
+    key: 'UNKNOWN',
+    label: 'Regime nao mapeado',
+    router: 'generic_trigger',
+    watchFor: 'microestrutura, timing e fluxo mais claros'
+  }
+};
 const HARD_SCOUT_BLOCKERS = [
   'HARD_CHOP_REGIME',
   'RISK_GUARD_BLOCKED',
@@ -129,6 +167,20 @@ function getBreakLevel({ analysis, direction, pattern, price }) {
     return { level: plannedEntry, source: 'planned_entry' };
   }
 
+  const route = normalizeRegimeRoute(
+    analysis?.marketRegime?.dominantRegime || analysis?.smartMoneyData?.regime,
+    analysis?.marketRegime?.executionPolicy?.suggestedRouter
+  );
+  if (route === 'TREND') {
+    return { level: plannedEntry, source: plannedEntry ? 'planned_entry' : 'trend_pullback_or_continuation' };
+  }
+  if (route === 'REVERSAL') {
+    return { level: plannedEntry, source: plannedEntry ? 'planned_entry' : 'sweep_reclaim_or_choch' };
+  }
+  if (route === 'RANGE') {
+    return { level: plannedEntry, source: plannedEntry ? 'planned_entry' : 'range_edge_or_sweep' };
+  }
+
   const nearest = pickNearestLevel(analysis, direction, price);
   if (nearest?.level) {
     return {
@@ -139,6 +191,109 @@ function getBreakLevel({ analysis, direction, pattern, price }) {
 
   if (plannedEntry) return { level: plannedEntry, source: 'planned_entry' };
   return { level: null, source: null };
+}
+
+function normalizeRegimeRoute(regime = '', router = '') {
+  const value = `${regime || ''} ${router || ''}`.toUpperCase();
+  if (/TREND|CONTINUATION/.test(value)) return 'TREND';
+  if (/REVERSAL|REVERSION|SWEEP_RECLAIM/.test(value)) return 'REVERSAL';
+  if (/BREAKOUT|BREAK/.test(value)) return 'BREAKOUT';
+  if (/SQUEEZE|COMPRESSION|PRE_BREAKOUT/.test(value)) return 'SQUEEZE';
+  if (/RANGE|SIDEWAYS|LOW_EDGE|NO_TRADE/.test(value)) return 'RANGE';
+  return 'UNKNOWN';
+}
+
+function getRegimeRouteProfile(analysis = {}, previousPlan = null) {
+  const tradeType = String(analysis?.tradeContext?.tradeType || previousPlan?.tradeContext?.tradeType || '').toUpperCase();
+  if (/REVERSAL/.test(tradeType)) return REGIME_ROUTE_PROFILES.REVERSAL;
+  if (/CONTINUATION|PULLBACK|REJECTION/.test(tradeType)) return REGIME_ROUTE_PROFILES.TREND;
+  if (/BREAKOUT|BREAKDOWN/.test(tradeType)) return REGIME_ROUTE_PROFILES.BREAKOUT;
+  if (/SQUEEZE/.test(tradeType)) return REGIME_ROUTE_PROFILES.SQUEEZE;
+  if (/RANGE/.test(tradeType)) return REGIME_ROUTE_PROFILES.RANGE;
+
+  const route = normalizeRegimeRoute(
+    analysis?.marketRegime?.dominantRegime || previousPlan?.thesis?.dominantRegime || analysis?.smartMoneyData?.regime,
+    analysis?.marketRegime?.executionPolicy?.suggestedRouter || previousPlan?.route?.router
+  );
+  return REGIME_ROUTE_PROFILES[route] || REGIME_ROUTE_PROFILES.UNKNOWN;
+}
+
+function regimeFilterPassed(analysis = {}, moduleKey, names = []) {
+  const module = analysis?.marketRegime?.modules?.[moduleKey];
+  return Array.isArray(module?.filters) &&
+    module.filters.some(filter => names.includes(filter?.name) && filter.passed === true);
+}
+
+function hasRouteTriggerContext({
+  analysis,
+  route,
+  direction,
+  price,
+  breakInfo,
+  patternConfirmed,
+  plannedEntryAccepted,
+  entryStageReady,
+  timingScore
+}) {
+  const structuralBreak = isDirectionallyBroken(direction, price, breakInfo.level);
+  const sweeps = analysis?.smartMoneyData?.liquiditySweeps || [];
+  const routeKey = route?.key || 'UNKNOWN';
+
+  if (patternConfirmed || plannedEntryAccepted) {
+    return { confirmed: true, reason: 'planned_or_pattern_level_confirmed', structuralBreak };
+  }
+
+  if (routeKey === 'TREND') {
+    const trendContext = regimeFilterPassed(analysis, 'trend', [
+      'healthy_pullback_or_impulse',
+      'bos_confirmed',
+      'continuation_candle',
+      'continuation_candlestick_pattern',
+      'ema_stack',
+      'macd_favorable'
+    ]) || analysis?.smartMoneyData?.bosDetected === true;
+    const confirmed = entryStageReady || (trendContext && timingScore >= 45) || timingScore >= 55;
+    return { confirmed, reason: confirmed ? 'trend_pullback_or_continuation_context' : 'trend_waiting_pullback_or_timing', structuralBreak };
+  }
+
+  if (routeKey === 'REVERSAL') {
+    const reversalContext = regimeFilterPassed(analysis, 'reversal', [
+      'liquidity_sweep',
+      'choch',
+      'wick_rejection',
+      'candlestick_reversal'
+    ]) || analysis?.smartMoneyData?.chochDetected === true || sweeps.length > 0;
+    const confirmed = entryStageReady || (reversalContext && timingScore >= 45);
+    return { confirmed, reason: confirmed ? 'reversal_sweep_reclaim_or_choch_context' : 'reversal_waiting_sweep_reclaim', structuralBreak };
+  }
+
+  if (routeKey === 'BREAKOUT') {
+    const confirmed = entryStageReady || structuralBreak || regimeFilterPassed(analysis, 'breakout', [
+      'structure_break',
+      'body_acceptance_outside_range',
+      'bos'
+    ]);
+    return { confirmed, reason: confirmed ? 'breakout_level_engaged' : 'breakout_waiting_level_break', structuralBreak };
+  }
+
+  if (routeKey === 'SQUEEZE') {
+    const confirmed = structuralBreak || regimeFilterPassed(analysis, 'breakout', [
+      'structure_break',
+      'body_acceptance_outside_range'
+    ]);
+    return { confirmed, reason: confirmed ? 'squeeze_expansion_started' : 'squeeze_waiting_expansion', structuralBreak };
+  }
+
+  if (routeKey === 'RANGE') {
+    const confirmed = hasRangeScoutLocation(analysis, null) || entryStageReady;
+    return { confirmed, reason: confirmed ? 'range_edge_or_sweep_context' : 'range_waiting_edge_or_sweep', structuralBreak };
+  }
+
+  return {
+    confirmed: entryStageReady || structuralBreak,
+    reason: entryStageReady || structuralBreak ? 'generic_entry_context' : 'generic_waiting_acceptance',
+    structuralBreak
+  };
 }
 
 function getInvalidation({ analysis, direction, pattern }) {
@@ -329,8 +484,9 @@ function buildSummary(state, context) {
   const directionText = context.direction === 'LONG' ? 'LONG' : context.direction === 'SHORT' ? 'SHORT' : 'neutra';
   const levelText = context.keyLevel ? ` em ${context.keyLevel}` : '';
   const patternText = context.pattern?.name ? ` (${context.pattern.name})` : '';
+  const routeText = context.route?.label ? ` (${context.route.label})` : '';
   const map = {
-    [STATES.WATCHING]: `Tese ${directionText} em observacao. Aguardando vantagem estatistica mais clara.`,
+    [STATES.WATCHING]: `Tese ${directionText} em observacao${routeText}. Aguardando vantagem estatistica mais clara.`,
     [STATES.WAIT_BREAK]: `Aguardando rompimento do nivel-chave${levelText}.`,
     [STATES.WAIT_PATTERN_CONFIRMATION]: `Padrao${patternText} ainda em formacao. Aguardando confirmacao do rompimento.`,
     [STATES.WAIT_RETEST]: `Rompimento detectado${patternText}. Aguardando reteste/rejeicao do nivel.`,
@@ -338,8 +494,8 @@ function buildSummary(state, context) {
     [STATES.WAIT_VOLUME]: `Preco entregou o gatilho, mas ainda falta volume/fluxo para validar entrada.`,
     [STATES.WAIT_RR]: `Gatilho tecnico existe, mas RR/alvo estrutural ainda nao compensa.`,
     [STATES.WAIT_SCORE_RECOVERY]: `Tese perdeu score no recheck rapido. Mantendo no radar para confirmar se foi ruido ou perda real de contexto.`,
-    [STATES.SCOUT_CANDIDATE]: `Candidato a scout ${directionText}: oportunidade nascendo, ainda sem gatilho para entrada pequena.`,
-    [STATES.SCOUT_READY]: `Scout ${directionText} liberado: tese boa o suficiente para entrada pequena, sem tamanho cheio.`,
+    [STATES.SCOUT_CANDIDATE]: `Candidato a scout ${directionText}${routeText}: oportunidade nascendo, ainda sem gatilho para entrada pequena.`,
+    [STATES.SCOUT_READY]: `Scout ${directionText} liberado${routeText}: tese boa o suficiente para entrada pequena, sem tamanho cheio.`,
     [STATES.READY_TO_EXECUTE]: `Plano pronto: nivel confirmado, fluxo valido e RR aceitavel.`,
     [STATES.CONTEXT_BLOCKED]: `Setup bloqueado por guarda/contexto: ${context.blockers[0] || 'bloqueio operacional'}.`,
     [STATES.INVALIDATED]: `Tese invalidada. O preco rompeu a invalidacao antes da entrada.`,
@@ -352,6 +508,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   const price = currentPriceOf(analysis);
   const score = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
   const alphaEntryScore = num(options.alphaEntryScore, 85) || 85;
+  const route = getRegimeRouteProfile(analysis, previousPlan);
   const pattern = getBestDirectionalPattern(analysis, direction);
   const breakInfo = getBreakLevel({ analysis, direction, pattern, price });
   const invalidationInfo = getInvalidation({ analysis, direction, pattern });
@@ -365,11 +522,22 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   const hasPattern = !!pattern;
   const entryStageReady = ['ENTRY', 'EXECUTABLE'].includes(String(analysis.signalStage || '').toUpperCase());
   const plannedEntryAccepted = breakInfo.source === 'planned_entry' && entryStageReady;
-  const brokeLevel = patternConfirmed || plannedEntryAccepted || isDirectionallyBroken(direction, price, breakInfo.level);
+  const timingScore = num(analysis?.executionQuality?.timingScore, 0) || 0;
+  const routeTrigger = hasRouteTriggerContext({
+    analysis,
+    route,
+    direction,
+    price,
+    breakInfo,
+    patternConfirmed,
+    plannedEntryAccepted,
+    entryStageReady,
+    timingScore
+  });
+  const brokeLevel = routeTrigger.confirmed === true;
   const retestConfirmed = pattern?.lifecycle?.retestConfirmed === true;
   const directAcceptance = pattern?.lifecycle?.directAcceptance === true;
-  const timingScore = num(analysis?.executionQuality?.timingScore, 0) || 0;
-  const acceptedWithoutPattern = !hasPattern && brokeLevel && (timingScore >= 60 || entryStageReady);
+  const acceptedWithoutPattern = !hasPattern && brokeLevel && (timingScore >= 45 || entryStageReady || ['TREND', 'REVERSAL', 'RANGE'].includes(route.key));
   const volume = hasVolumeConfirmation(analysis, direction);
   const rr = parseRiskReward(analysis?.tradeStrategy?.riskReward);
   const structuralTarget = analysis?.tradeStrategy?.hasStructuralTarget === true
@@ -552,6 +720,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     pattern,
     keyLevel: breakInfo.level,
     blockers,
+    route,
   };
 
   return {
@@ -586,6 +755,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       dominantRegime: analysis.marketRegime?.dominantRegime || null,
       regimeAction: analysis.marketRegime?.action || null,
     },
+    tradeContext: analysis.tradeContext || previousPlan?.tradeContext || null,
+    route,
     levels: {
       keyLevel: breakInfo.level,
       keyLevelSource: breakInfo.source,
@@ -616,6 +787,12 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       structuralTarget,
       timingScore,
       blockers,
+      route: route.key,
+      routeLabel: route.label,
+      routeWatchFor: route.watchFor,
+      routeTriggerConfirmed: routeTrigger.confirmed,
+      routeTriggerReason: routeTrigger.reason,
+      structuralBreak: routeTrigger.structuralBreak,
     },
     reasons,
     displayReasons: translateReasonList(reasons),

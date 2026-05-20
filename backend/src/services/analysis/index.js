@@ -25,7 +25,7 @@ import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
-let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', timestamp: 0 };
+let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', change24h: 0, timestamp: 0 };
 const BTC_CACHE_MS = 5 * 60 * 1000; // Atualizar a cada 5 min
 
 async function getBTCBias(options = {}) {
@@ -39,12 +39,23 @@ async function getBTCBias(options = {}) {
     ]);
     const struct1h = smartMoney.detectStructure(klines1h.slice(0, -1), '1h');
     const struct4h = smartMoney.detectStructure(klines4h.slice(0, -1), '4h');
+    
+    let btcChange24h = 0;
+    if (klines1h.length >= 25) {
+      const currentBTCPrice = klines1h[klines1h.length - 1].close;
+      const prev24hBTCPrice = klines1h[klines1h.length - 25].close;
+      if (prev24hBTCPrice > 0) {
+        btcChange24h = ((currentBTCPrice - prev24hBTCPrice) / prev24hBTCPrice) * 100;
+      }
+    }
+
     _btcBiasCache = {
       trend1h: struct1h.trend,
       trend4h: struct4h.trend,
+      change24h: btcChange24h,
       timestamp: now,
     };
-    logger.info(`[BTC GUARD] Bias atualizado: 1H=${struct1h.trend} | 4H=${struct4h.trend}`);
+    logger.info(`[BTC GUARD] Bias atualizado: 1H=${struct1h.trend} | 4H=${struct4h.trend} | 24H_Change=${btcChange24h.toFixed(2)}%`);
   } catch (e) {
     logger.warn(`[BTC GUARD] Falha ao buscar bias do BTC: ${e.message}`);
   }
@@ -659,22 +670,37 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         const btcBias = await getBTCBias(options);
         btcBiasSnapshot = btcBias;
 
-        // Bloquear LONG em Altcoin quando BTC está totalmente bearish
+        const altChange24h = Number(ticker?.priceChangePercent || ticker?.change24h || ticker?.percentage || 0);
+        const btcChange24h = Number(btcBias.change24h || 0);
+        
+        // Limiar de desacoplamento de 6% (Alt superando ou caindo muito mais do que o BTC)
+        const isBullishDecoupled = altChange24h - btcChange24h > 6.0;
+        const isBearishDecoupled = btcChange24h - altChange24h > 6.0;
+
+        // Bloquear LONG em Altcoin quando BTC está totalmente bearish, a menos que haja desacoplamento bullish
         if (aiResult.signal === 'LONG' && btcBias.trend4h === 'bearish' && btcBias.trend1h === 'bearish') {
-          btcBlock = {
-            blocked: true,
-            reason: `BTC Risk-Off: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Longs em Altcoins bloqueados.`,
-          };
-          logger.warn(`[BTC GUARD] 🚨 LONG BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+          if (isBullishDecoupled) {
+            logger.info(`[BTC GUARD] 🔓 LONG PERMITIDO por desacoplamento em ${symbol} (Alt 24h=${altChange24h.toFixed(2)}% vs BTC 24h=${btcChange24h.toFixed(2)}%)`);
+          } else {
+            btcBlock = {
+              blocked: true,
+              reason: `BTC Risk-Off: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Longs em Altcoins bloqueados.`,
+            };
+            logger.warn(`[BTC GUARD] 🚨 LONG BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+          }
         }
 
-        // Bloquear SHORT em Altcoin quando BTC está totalmente bullish (não apostar contra a maré)
+        // Bloquear SHORT em Altcoin quando BTC está totalmente bullish (não apostar contra a maré), a menos que haja desacoplamento bearish
         if (aiResult.signal === 'SHORT' && btcBias.trend4h === 'bullish' && btcBias.trend1h === 'bullish') {
-          btcBlock = {
-            blocked: true,
-            reason: `BTC Risk-On: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Shorts em Altcoins bloqueados — não vende contra a maré do BTC.`,
-          };
-          logger.warn(`[BTC GUARD] 🚨 SHORT BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+          if (isBearishDecoupled) {
+            logger.info(`[BTC GUARD] 🔓 SHORT PERMITIDO por desacoplamento em ${symbol} (Alt 24h=${altChange24h.toFixed(2)}% vs BTC 24h=${btcChange24h.toFixed(2)}%)`);
+          } else {
+            btcBlock = {
+              blocked: true,
+              reason: `BTC Risk-On: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Shorts em Altcoins bloqueados — não vende contra a maré do BTC.`,
+            };
+            logger.warn(`[BTC GUARD] 🚨 SHORT BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+          }
         }
       } catch (e) {
         logger.warn(`[BTC GUARD] Falha ao verificar bias do BTC: ${e.message}`);

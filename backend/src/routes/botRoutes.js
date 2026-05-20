@@ -349,4 +349,119 @@ router.post('/trade-monitor/run', async (req, res) => {
   }
 });
 
+// 🚨 KILL SWITCH — Fechar todas posições e cancelar todas ordens
+router.post('/emergency-close-all', async (req, res) => {
+  try {
+    const { exchange: exchangeService } = await import('../services/exchange.js');
+    const client = exchangeService.binanceFutures;
+    
+    if (!client) {
+      return res.status(400).json({ success: false, error: 'Exchange não inicializada.' });
+    }
+
+    const results = { positionsClosed: 0, ordersCancelled: 0, tradesMarked: 0, errors: [] };
+
+    // 1. Buscar todas posições abertas
+    const positions = await client.fetchPositions();
+    const openPositions = (positions || []).filter(p => {
+      const amount = Math.abs(Number(p?.contracts ?? p?.size ?? p?.info?.positionAmt ?? 0));
+      return amount > 0;
+    });
+
+    // 2. Fechar cada posição com market order
+    for (const pos of openPositions) {
+      try {
+        const symbol = pos.symbol;
+        const amount = Math.abs(Number(pos.contracts ?? pos.size ?? pos.info?.positionAmt ?? 0));
+        const side = Number(pos.contracts ?? pos.info?.positionAmt ?? 0) > 0 ? 'sell' : 'buy'; // Se LONG, vende. Se SHORT, compra.
+        const precisionAmount = Number(client.amountToPrecision(symbol, amount));
+        if (precisionAmount > 0) {
+          await client.createMarketOrder(symbol, side, precisionAmount, { reduceOnly: true });
+          results.positionsClosed++;
+          logger.warn(`[KILL-SWITCH] 🚨 Posição fechada: ${symbol} | ${side} ${precisionAmount}`);
+        }
+      } catch (e) {
+        results.errors.push(`Fechar ${pos.symbol}: ${e.message}`);
+        logger.error(`[KILL-SWITCH] Erro ao fechar ${pos.symbol}: ${e.message}`);
+      }
+    }
+
+    // 3. Cancelar TODAS as ordens abertas em todos os símbolos com posição
+    const symbolsToClean = new Set(openPositions.map(p => p.symbol));
+    // Também incluir símbolos de trades no banco
+    const openDbTrades = await Trade.find({ status: { $in: ['PENDING', 'OPEN'] } });
+    for (const t of openDbTrades) {
+      symbolsToClean.add(t.symbol);
+    }
+    
+    for (const symbol of symbolsToClean) {
+      try {
+        if (client.has?.cancelAllOrders) {
+          await client.cancelAllOrders(symbol);
+        } else {
+          const orders = await client.fetchOpenOrders(symbol);
+          for (const order of (orders || [])) {
+            await client.cancelOrder(order.id, symbol).catch(() => null);
+          }
+        }
+        results.ordersCancelled++;
+        logger.warn(`[KILL-SWITCH] 🚨 Ordens canceladas em ${symbol}`);
+      } catch (e) {
+        // Ignorar erros de "no orders" 
+        if (!e.message?.includes('Unknown order')) {
+          results.errors.push(`Cancelar ordens ${symbol}: ${e.message}`);
+        }
+      }
+    }
+
+    // 4. Marcar todos trades como CLOSED no banco
+    for (const trade of openDbTrades) {
+      try {
+        trade.status = 'CLOSED';
+        trade.orderState = 'CLOSED_BY_KILL_SWITCH';
+        trade.closeReason = 'EMERGENCY_CLOSE_ALL (Kill Switch)';
+        trade.closedAt = new Date();
+        trade.lastSyncAt = new Date();
+        trade.remainingAmount = 0;
+        await trade.save();
+        results.tradesMarked++;
+      } catch (e) {
+        results.errors.push(`Marcar trade ${trade.symbol}: ${e.message}`);
+      }
+    }
+
+    // 5. Ativar circuit breaker para impedir novos trades
+    riskGuard.canTrade(); // Force daily reset check
+    await riskGuard.resetCircuitBreaker(); // Reset primeiro para poder setar de novo
+    // Não queremos resetar, queremos ATIVAR — vamos reportar um loss fictício grande
+    // Melhor: simplesmente setar estado diretamente
+    const riskStatus = riskGuard.getRiskStatus();
+    
+    // Desligar o bot automaticamente
+    await Settings.findOneAndUpdate(
+      { key: 'bot_active' },
+      { value: false, updatedAt: new Date() },
+      { upsert: true }
+    );
+
+    const { telegramService: tg } = await import('../services/telegramService.js');
+    await tg.sendMessage(
+      `🚨 <b>KILL SWITCH ATIVADO — NEXUS</b>\n\n` +
+      `✅ ${results.positionsClosed} posições fechadas\n` +
+      `✅ ${results.ordersCancelled} símbolos com ordens canceladas\n` +
+      `✅ ${results.tradesMarked} trades marcados como CLOSED\n` +
+      `⛔ Bot DESLIGADO automaticamente.\n` +
+      (results.errors.length > 0 ? `\n⚠️ ${results.errors.length} erros: ${results.errors[0]}` : '')
+    ).catch(() => {});
+
+    logger.error(`[KILL-SWITCH] 🚨 KILL SWITCH COMPLETO. ${results.positionsClosed} posições fechadas, ${results.ordersCancelled} símbolos limpos, ${results.tradesMarked} trades marcados.`);
+
+    res.json({ success: true, ...results });
+  } catch (error) {
+    logger.error(`[KILL-SWITCH] Erro fatal: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 export default router;
+

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Bot, Shield, Zap, Globe, Key, Lock, 
-  TrendingUp, Activity, Clock, X 
+  TrendingUp, Activity, Clock, X, AlertTriangle 
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +32,9 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
   const [maxConcurrentTrades, setMaxConcurrentTrades] = useState(2);
   const [maxMarginPct, setMaxMarginPct] = useState(10);
   const [scanInterval, setScanInterval] = useState(15);
+  const [marginType, setMarginType] = useState<'ISOLATED' | 'CROSSED'>('ISOLATED');
+  const [weeklyLossLimit, setWeeklyLossLimit] = useState(8);
+  const [isKillSwitchPending, setIsKillSwitchPending] = useState(false);
 
   // Modo de Varredura
   const [scanMode, setScanMode] = useState<'GLOBAL' | 'FOCUS'>('GLOBAL');
@@ -71,6 +74,8 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           setLeverage(riskData.limits.leverage || 3);
           setMaxConcurrentTrades(riskData.limits.maxConcurrentTrades || 2);
           setMaxMarginPct(riskData.limits.maxMarginPctPerTrade || 10);
+          setMarginType(riskData.limits.marginType || 'ISOLATED');
+          if (riskData.limits.weeklyLossLimitPct) setWeeklyLossLimit(riskData.limits.weeklyLossLimitPct);
         }
       } catch (e) { 
         console.error("Erro ao carregar status de configuração do Nexus", e); 
@@ -135,10 +140,12 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
             MAX_CONSECUTIVE_LOSSES: maxLosses,
             MAX_TRADES_PER_DAY: maxDailyTrades,
             DAILY_LOSS_LIMIT_PCT: dailyLossLimit,
+            WEEKLY_LOSS_LIMIT_PCT: weeklyLossLimit,
             MIN_SCORE_ENTRY: minScore,
-            leverage: leverage,
+            leverage: Math.min(leverage, 20),
             maxConcurrentTrades: maxConcurrentTrades,
-            MAX_MARGIN_PCT_PER_TRADE: maxMarginPct
+            MAX_MARGIN_PCT_PER_TRADE: maxMarginPct,
+            marginType: marginType
           },
           scanConfig: {
             mode: scanMode,
@@ -395,12 +402,13 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                 <Input 
                   type="number" 
                   min="1" 
-                  max="50" 
+                  max="20" 
                   step="1"
                   value={leverage}
-                  onChange={(e) => setLeverage(parseInt(e.target.value))}
+                  onChange={(e) => setLeverage(Math.min(parseInt(e.target.value) || 1, 20))}
                   className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-primary"
                 />
+                <p className="text-[8px] text-white/25 italic">Máximo: 20x</p>
               </div>
 
               <div className="space-y-2">
@@ -475,6 +483,53 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
               </div>
             </div>
 
+            {/* Perda Semanal + Tipo de Margem */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                  <Shield size={12} /> Perda Semanal Máx (%)
+                </label>
+                <Input 
+                  type="number" 
+                  min="1" 
+                  max="50" 
+                  step="0.5"
+                  value={weeklyLossLimit}
+                  onChange={(e) => setWeeklyLossLimit(parseFloat(e.target.value))}
+                  className="bg-black/40 border-white/10 h-12 rounded-xl text-xs font-mono text-red-400"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                  <Shield size={12} /> Tipo de Margem
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-black/40 rounded-xl border border-white/5">
+                  <button 
+                    onClick={() => setMarginType('ISOLATED')}
+                    className={cn(
+                      "py-2.5 rounded-lg text-[9px] font-black uppercase transition-all",
+                      marginType === 'ISOLATED' ? "bg-primary/20 text-primary border border-primary/30" : "text-white/20 hover:text-white/40"
+                    )}
+                  >
+                    🔒 Isolada
+                  </button>
+                  <button 
+                    onClick={() => setMarginType('CROSSED')}
+                    className={cn(
+                      "py-2.5 rounded-lg text-[9px] font-black uppercase transition-all",
+                      marginType === 'CROSSED' ? "bg-orange-500/20 text-orange-400 border border-orange-500/30" : "text-white/20 hover:text-white/40"
+                    )}
+                  >
+                    ⚡ Cruzada
+                  </button>
+                </div>
+                <p className="text-[8px] text-white/25 italic">
+                  {marginType === 'ISOLATED' ? 'Cada posição usa margem separada (mais seguro).' : '⚠️ Margem compartilhada — liquidação pode afetar todas posições.'}
+                </p>
+              </div>
+            </div>
+
             {/* API Keys */}
             <div className="space-y-4 pt-2 border-t border-white/5">
                <div className="space-y-2">
@@ -509,6 +564,43 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
             >
               Aplicar Parâmetros
             </Button>
+
+            {/* 🚨 KILL SWITCH */}
+            <div className="pt-4 border-t border-white/5">
+              <Button 
+                onClick={async () => {
+                  if (!confirm('⚠️ ATENÇÃO: Isso vai FECHAR todas as posições abertas, CANCELAR todas as ordens e DESLIGAR o bot.\n\nTem certeza?')) return;
+                  setIsKillSwitchPending(true);
+                  try {
+                    const res = await fetch('/api/bot/emergency-close-all', { method: 'POST' });
+                    const data = await res.json();
+                    if (data.success) {
+                      setIsBotActive(false);
+                      onStatusChange?.(false);
+                      toast.error(`🚨 KILL SWITCH ATIVADO`, {
+                        description: `${data.positionsClosed} posições fechadas, ${data.ordersCancelled} símbolos limpos, ${data.tradesMarked} trades marcados.`,
+                        duration: 10000,
+                      });
+                    } else {
+                      toast.error(`Erro: ${data.error}`);
+                    }
+                  } catch (e) {
+                    toast.error('Falha ao acionar kill switch.');
+                  } finally {
+                    setIsKillSwitchPending(false);
+                  }
+                }}
+                disabled={isKillSwitchPending}
+                variant="destructive"
+                className="w-full h-12 rounded-2xl bg-red-600/20 border border-red-500/40 text-red-400 font-black uppercase tracking-widest hover:bg-red-600/40 hover:text-red-300 transition-all flex items-center justify-center gap-2"
+              >
+                <AlertTriangle size={16} />
+                {isKillSwitchPending ? 'Fechando posições...' : 'Fechar Todos os Trades (Kill Switch)'}
+              </Button>
+              <p className="text-[8px] text-red-400/40 text-center mt-1 italic">
+                Fecha todas as posições na exchange, cancela ordens e desliga o bot.
+              </p>
+            </div>
           </div>
         </div>
       </DialogContent>

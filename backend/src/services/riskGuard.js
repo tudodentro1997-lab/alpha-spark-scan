@@ -21,6 +21,7 @@ import { Settings } from '../models/Settings.js';
 // ── Configurações (padrão conservador) ────────────────
 let CONFIG = {
   DAILY_LOSS_LIMIT_PCT:   3,    // 3% da conta
+  WEEKLY_LOSS_LIMIT_PCT:  8,    // 8% da conta por semana
   MAX_DRAWDOWN_PCT:       8,    // 8% acumulado
   MAX_CONSECUTIVE_LOSSES: 3,    // 3 perdas seguidas
   MAX_TRADES_PER_DAY:     5,    // 5 trades/dia
@@ -54,13 +55,24 @@ export async function loadConfig() {
 }
 
 // ── Estado em memória (reset diário) ──────────────────
+function getISOWeek(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return `${d.getUTCFullYear()}-W${Math.ceil((((d - yearStart) / 86400000) + 1) / 7)}`;
+}
+
 let state = {
   dailyPnl:         0,
   dailyTrades:      0,
+  weeklyPnl:        0,
+  weeklyCircuitBroken: false,
   consecutiveLosses: 0,
   circuitBroken:    false,
   pauseUntil:       null,
   lastResetDate:    new Date().toISOString().split('T')[0], // 'YYYY-MM-DD'
+  lastResetWeek:    getISOWeek(),
   accountBalance:   0, // atualizado pelo executor
 };
 
@@ -84,6 +96,14 @@ function checkDailyReset() {
     state.pauseUntil       = null;
     state.lastResetDate    = today;
   }
+  // Reset semanal
+  const currentWeek = getISOWeek();
+  if (currentWeek !== state.lastResetWeek) {
+    logger.info(`[RISK-GUARD] 🔄 Nova semana detectada (${currentWeek}). Resetando PnL semanal...`);
+    state.weeklyPnl = 0;
+    state.weeklyCircuitBroken = false;
+    state.lastResetWeek = currentWeek;
+  }
 }
 
 // ── API Pública ────────────────────────────────────────
@@ -104,6 +124,7 @@ export async function reportTradeResult(pnl, isWin) {
   checkDailyReset();
 
   state.dailyPnl += pnl;
+  state.weeklyPnl += pnl;
   state.dailyTrades++;
 
   if (isWin) {
@@ -112,7 +133,7 @@ export async function reportTradeResult(pnl, isWin) {
     state.consecutiveLosses++;
   }
 
-  logger.info(`[RISK-GUARD] PnL do dia: $${state.dailyPnl.toFixed(2)} | Trades: ${state.dailyTrades} | Losses seguidos: ${state.consecutiveLosses}`);
+  logger.info(`[RISK-GUARD] PnL do dia: $${state.dailyPnl.toFixed(2)} | PnL semanal: $${state.weeklyPnl.toFixed(2)} | Trades: ${state.dailyTrades} | Losses seguidos: ${state.consecutiveLosses}`);
 
   await evaluateRisk();
 }
@@ -124,9 +145,14 @@ export async function reportTradeResult(pnl, isWin) {
 export function canTrade() {
   checkDailyReset();
 
-  // 1. Circuit breaker ativado
+  // 1. Circuit breaker diário ativado
   if (state.circuitBroken) {
-    return { allowed: false, reason: `🚨 Circuit breaker ativo. PnL do dia: $${state.dailyPnl.toFixed(2)}` };
+    return { allowed: false, reason: `🚨 Circuit breaker DIÁRIO ativo. PnL do dia: $${state.dailyPnl.toFixed(2)}` };
+  }
+
+  // 1b. Circuit breaker semanal ativado
+  if (state.weeklyCircuitBroken) {
+    return { allowed: false, reason: `🚨 Circuit breaker SEMANAL ativo. PnL da semana: $${state.weeklyPnl.toFixed(2)}` };
   }
 
   // 2. Em pausa por losses consecutivos
@@ -158,11 +184,28 @@ async function evaluateRisk() {
   if (state.dailyPnl < 0 && Math.abs(state.dailyPnl) >= lossLimitUSD) {
     if (!state.circuitBroken) {
       state.circuitBroken = true;
-      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER ATIVADO! Perda do dia: $${Math.abs(state.dailyPnl).toFixed(2)} | Limite: $${lossLimitUSD.toFixed(2)}`);
+      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER DIÁRIO ATIVADO! Perda do dia: $${Math.abs(state.dailyPnl).toFixed(2)} | Limite: $${lossLimitUSD.toFixed(2)}`);
       await telegramService.notifyCircuitBreaker({
         dailyLoss: state.dailyPnl,
         limitPct: CONFIG.DAILY_LOSS_LIMIT_PCT,
       });
+    }
+    return;
+  }
+
+  // ── 1b. Weekly Loss Limit ──
+  const weeklyLimitUSD = state.accountBalance > 0
+    ? (state.accountBalance * CONFIG.WEEKLY_LOSS_LIMIT_PCT / 100)
+    : 100; // Fallback conservador
+  if (state.weeklyPnl < 0 && Math.abs(state.weeklyPnl) >= weeklyLimitUSD) {
+    if (!state.weeklyCircuitBroken) {
+      state.weeklyCircuitBroken = true;
+      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER SEMANAL ATIVADO! Perda da semana: $${Math.abs(state.weeklyPnl).toFixed(2)} | Limite: $${weeklyLimitUSD.toFixed(2)}`);
+      await telegramService.sendMessage(
+        `🚨 <b>Circuit Breaker SEMANAL — NEXUS</b>\n\n` +
+        `Perda semanal de $${Math.abs(state.weeklyPnl).toFixed(2)} atingiu o limite de ${CONFIG.WEEKLY_LOSS_LIMIT_PCT}%.\n` +
+        `Bot pausado até a próxima semana ou reset manual.`
+      );
     }
     return;
   }
@@ -191,26 +234,38 @@ export function getRiskStatus() {
     ? (state.dailyPnl / state.accountBalance) * 100 
     : 0;
 
+  const isPaused = state.circuitBroken || state.weeklyCircuitBroken || (state.pauseUntil && Date.now() < state.pauseUntil);
+  let pauseReason = 'OK';
+  if (state.circuitBroken) pauseReason = 'Limite de perda diária atingido.';
+  else if (state.weeklyCircuitBroken) pauseReason = 'Limite de perda semanal atingido.';
+  else if (state.pauseUntil && Date.now() < state.pauseUntil) pauseReason = 'Pausa por perdas consecutivas.';
+
   return {
     dailyPnl:           state.dailyPnl,
+    weeklyPnl:          state.weeklyPnl,
     pnlPercentage:      pnlPercentage,
     consecutiveLosses:  state.consecutiveLosses,
     tradesToday:        state.dailyTrades,
-    isPaused:           state.circuitBroken || (state.pauseUntil && Date.now() < state.pauseUntil),
-    pauseReason:        state.circuitBroken ? "Limite de perda diária atingido." : "Pausa por perdas consecutivas.",
+    isPaused,
+    pauseReason,
     resumeTime:         state.pauseUntil ? new Date(state.pauseUntil).toLocaleTimeString('pt-BR') : null,
     limits: {
       dailyLossLimitPct:    CONFIG.DAILY_LOSS_LIMIT_PCT,
+      weeklyLossLimitPct:   CONFIG.WEEKLY_LOSS_LIMIT_PCT,
       maxConsecutiveLosses: CONFIG.MAX_CONSECUTIVE_LOSSES,
       maxTradesPerDay:      CONFIG.MAX_TRADES_PER_DAY,
       leverage:             CONFIG.leverage || 3,
       maxConcurrentTrades:  CONFIG.maxConcurrentTrades || 2,
       MIN_SCORE_ENTRY:      CONFIG.MIN_SCORE_ENTRY || 85,
       maxMarginPctPerTrade: CONFIG.MAX_MARGIN_PCT_PER_TRADE || 10,
+      marginType:           CONFIG.marginType || 'ISOLATED',
     },
     accountBalance:     state.accountBalance,
     lossLimitUSD: state.accountBalance > 0
       ? (state.accountBalance * CONFIG.DAILY_LOSS_LIMIT_PCT / 100).toFixed(2)
+      : 'N/A',
+    weeklyLossLimitUSD: state.accountBalance > 0
+      ? (state.accountBalance * CONFIG.WEEKLY_LOSS_LIMIT_PCT / 100).toFixed(2)
       : 'N/A',
   };
 }
@@ -235,10 +290,11 @@ export function getOperationalStatus() {
  */
 export async function resetCircuitBreaker() {
   state.circuitBroken     = false;
+  state.weeklyCircuitBroken = false;
   state.consecutiveLosses = 0;
   state.pauseUntil        = null;
-  logger.info('[RISK-GUARD] 🔓 Circuit Breaker resetado manualmente.');
-  await telegramService.sendMessage('🔓 <b>Circuit Breaker Resetado</b>\n\nO bot foi reativado manualmente pelo administrador.');
+  logger.info('[RISK-GUARD] 🔓 Circuit Breaker (diário + semanal) resetado manualmente.');
+  await telegramService.sendMessage('🔓 <b>Circuit Breaker Resetado</b>\n\nO bot foi reativado manualmente pelo administrador (diário + semanal).');
 }
 
 /**

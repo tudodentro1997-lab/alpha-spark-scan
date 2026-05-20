@@ -6,10 +6,140 @@ const DEFAULT_STRICT_MTF_OPPOSING_LIMIT = 35;
 const DEFAULT_STRICT_TRIGGER_SCORE_MIN = 75;
 const DEFAULT_SCOUT_TRIGGER_SCORE_MIN = 55;
 
+const REGIME = {
+  TREND: 'TREND',
+  REVERSAL: 'REVERSAL',
+  BREAKOUT: 'BREAKOUT',
+  SQUEEZE: 'SQUEEZE',
+  RANGE: 'RANGE',
+  UNKNOWN: 'UNKNOWN',
+};
+
 function normalizeSignal(signal) {
   const upper = String(signal || '').toUpperCase();
   if (upper === 'LONG' || upper === 'SHORT') return upper;
   return 'NO_TRADE';
+}
+
+function normalizeRegime(regime, router = '') {
+  const value = `${regime || ''} ${router || ''}`.toUpperCase();
+  if (/TREND|CONTINUATION/.test(value)) return REGIME.TREND;
+  if (/REVERSAL|REVERSION|SWEEP_RECLAIM/.test(value)) return REGIME.REVERSAL;
+  if (/BREAKOUT|BREAK/.test(value)) return REGIME.BREAKOUT;
+  if (/SQUEEZE|COMPRESSION|PRE_BREAKOUT/.test(value)) return REGIME.SQUEEZE;
+  if (/RANGE|SIDEWAYS|LOW_EDGE|NO_TRADE/.test(value)) return REGIME.RANGE;
+  return REGIME.UNKNOWN;
+}
+
+function moduleFilterPassed(module, filterName) {
+  return Array.isArray(module?.filters) &&
+    module.filters.some(filter => filter?.name === filterName && filter.passed === true);
+}
+
+function anyFilterPassed(module, names = []) {
+  return names.some(name => moduleFilterPassed(module, name));
+}
+
+function getRegimeContext(result = {}, executionPlan = null) {
+  const marketRegime = result.marketRegime || {};
+  const policy = marketRegime.executionPolicy || {};
+  const router = policy.suggestedRouter || '';
+  const dominant = marketRegime.dominantRegime ||
+    marketRegime.dominantModule ||
+    executionPlan?.thesis?.dominantRegime ||
+    result.smartMoneyData?.regime ||
+    '';
+
+  return {
+    dominantRegime: normalizeRegime(dominant, router),
+    rawDominantRegime: dominant || null,
+    action: marketRegime.action || executionPlan?.thesis?.regimeAction || null,
+    suggestedRouter: router || null,
+    modules: marketRegime.modules || {},
+    policy,
+  };
+}
+
+function buildRegimeRouteChecks({
+  regimeContext,
+  executionPlan,
+  microConfirmed,
+  microStructureConfirmed,
+  timingScore,
+  flowScore,
+  alignedFastTf,
+}) {
+  const modules = regimeContext.modules || {};
+  const trend = modules.trend || {};
+  const reversal = modules.reversal || {};
+  const breakout = modules.breakout || {};
+  const checks = executionPlan?.checks || {};
+
+  const trendStructure = anyFilterPassed(trend, [
+    'healthy_pullback_or_impulse',
+    'bos_confirmed',
+    'continuation_candle',
+    'continuation_candlestick_pattern',
+  ]) || microStructureConfirmed;
+  const trendFlowOrStructure = flowScore >= 45 || anyFilterPassed(trend, [
+    'volume_growing',
+    'bos_confirmed',
+    'ema_stack',
+    'macd_favorable',
+  ]);
+
+  const reversalFastConfirmation = microConfirmed || (
+    microStructureConfirmed &&
+    timingScore >= 70 &&
+    flowScore >= 65
+  ) || (
+    anyFilterPassed(reversal, ['liquidity_sweep', 'choch']) &&
+    timingScore >= 65 &&
+    flowScore >= 55
+  );
+
+  const breakoutRetested = checks.retestConfirmed === true ||
+    checks.directAcceptance === true ||
+    moduleFilterPassed(breakout, 'retest_confirmed');
+  const breakoutMomentum = flowScore >= 65 ||
+    anyFilterPassed(breakout, [
+      'relative_volume',
+      'oi_growing',
+      'impulsive_candle',
+      'body_acceptance_outside_range',
+      'adx_expanding',
+      'momentum_accelerating',
+    ]);
+  const breakoutStructure = checks.brokeLevel === true ||
+    anyFilterPassed(breakout, ['structure_break', 'body_acceptance_outside_range', 'bos']) ||
+    microStructureConfirmed;
+
+  const scoutContext = (() => {
+    switch (regimeContext.dominantRegime) {
+      case REGIME.TREND:
+        return alignedFastTf && (trendStructure || timingScore >= 55 || flowScore >= 50);
+      case REGIME.REVERSAL:
+        return reversalFastConfirmation;
+      case REGIME.BREAKOUT:
+        return breakoutStructure && breakoutMomentum && (timingScore >= 55 || flowScore >= 50);
+      case REGIME.SQUEEZE:
+        return breakoutStructure && breakoutMomentum;
+      case REGIME.RANGE:
+        return timingScore >= 55 || flowScore >= 50 || microConfirmed || microStructureConfirmed;
+      default:
+        return microConfirmed || timingScore >= 60 || flowScore >= 50;
+    }
+  })();
+
+  return {
+    trendStructure,
+    trendFlowOrStructure,
+    reversalFastConfirmation,
+    breakoutRetested,
+    breakoutMomentum,
+    breakoutStructure,
+    scoutContext,
+  };
 }
 
 export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE') {
@@ -125,6 +255,20 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     : true;
   const microConfirmed = microTrigger.available === true && microTrigger.confirmed === true;
   const alignedFastTf = !tf15 || tf15.direction === signal || tf15.direction === 'NEUTRAL';
+  const regimeContext = getRegimeContext(result, executionPlan);
+  const routeChecks = buildRegimeRouteChecks({
+    regimeContext,
+    executionPlan,
+    microConfirmed,
+    microStructureConfirmed,
+    timingScore,
+    flowScore,
+    alignedFastTf,
+  });
+  const scoutMinScore = Number(executionPlan?.scout?.minScore || 65);
+  const fullTriggerScoreMin = [REGIME.TREND, REGIME.BREAKOUT].includes(regimeContext.dominantRegime)
+    ? Math.max(68, strictTriggerScoreMin - 5)
+    : strictTriggerScoreMin;
 
   let triggerScore = 0;
   const reasons = [];
@@ -146,6 +290,57 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   if (mtfAgreement === 'aligned') add(8, 'mtf_aligned');
   else if (mtfAgreement === 'mixed' && mtfOpposingPct <= strictMtfOpposingLimit) add(4, 'mtf_mixed_not_opposing');
   if (alignedFastTf) add(5, 'fast_timeframe_not_opposing');
+  if (scoutReady && score >= scoutMinScore) add(8, 'scout_score_reached');
+  if (routeChecks.scoutContext) add(12, `regime_${regimeContext.dominantRegime.toLowerCase()}_router_context`);
+
+  const fullRegimeHardReason = () => {
+    switch (regimeContext.dominantRegime) {
+      case REGIME.TREND:
+        if (!routeChecks.trendStructure) return 'TREND_PULLBACK_OR_BOS_REQUIRED';
+        if (!alignedFastTf) return 'FAST_TIMEFRAME_OPPOSES_TREND';
+        if (timingScore < Math.max(55, strictTimingMinScore - 5)) return 'TREND_TIMING_CONTEXT_REQUIRED';
+        if (!routeChecks.trendFlowOrStructure) return 'TREND_NEEDS_FLOW_OR_STRONG_STRUCTURE';
+        return null;
+      case REGIME.REVERSAL:
+        if (!microConfirmed) return 'REVERSAL_SWEEP_RECLAIM_REQUIRED';
+        if (timingScore <= 0) return 'TIMING_SCORE_REQUIRED_FOR_REVERSAL';
+        if (timingScore < strictTimingMinScore) return 'REVERSAL_TIMING_NOT_CLEAN_ENOUGH';
+        return null;
+      case REGIME.BREAKOUT:
+        if (!routeChecks.breakoutRetested) return 'BREAKOUT_RETEST_REQUIRED_FOR_FULL';
+        if (!routeChecks.breakoutMomentum) return 'BREAKOUT_MOMENTUM_CONFIRMATION_REQUIRED';
+        if (timingScore < Math.max(55, strictTimingMinScore - 5)) return 'BREAKOUT_TIMING_CONTEXT_REQUIRED';
+        if (!alignedFastTf) return 'FAST_TIMEFRAME_OPPOSES_BREAKOUT';
+        return null;
+      case REGIME.SQUEEZE:
+        return 'SQUEEZE_IS_WATCHLIST_ONLY';
+      case REGIME.RANGE:
+        return 'RANGE_OR_LOW_EDGE_NO_TRADE';
+      default:
+        if (!microConfirmed) return 'ONE_MINUTE_SWEEP_RECLAIM_REQUIRED';
+        if (timingScore <= 0) return 'TIMING_SCORE_REQUIRED_FOR_STRICT_REVERSAL';
+        if (timingScore < strictTimingMinScore) return 'TIMING_NOT_CLEAN_ENOUGH_FOR_REVERSAL';
+        return null;
+    }
+  };
+
+  const scoutRegimeHardReason = () => {
+    if (routeChecks.scoutContext) return null;
+    switch (regimeContext.dominantRegime) {
+      case REGIME.TREND:
+        return 'TREND_SCOUT_NEEDS_PULLBACK_TIMING_OR_FLOW';
+      case REGIME.REVERSAL:
+        return 'REVERSAL_SCOUT_NEEDS_SWEEP_OR_STRONG_FAST_CONFIRMATION';
+      case REGIME.BREAKOUT:
+        return 'BREAKOUT_SCOUT_NEEDS_MOMENTUM_AND_STRUCTURE';
+      case REGIME.SQUEEZE:
+        return 'SQUEEZE_WAIT_EXPANSION';
+      case REGIME.RANGE:
+        return 'RANGE_SCOUT_NEEDS_EDGE_OR_RECLAIM';
+      default:
+        return 'SCOUT_NEEDS_MICRO_TIMING_OR_FLOW';
+    }
+  };
 
   const fullHardReason = (() => {
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
@@ -158,10 +353,9 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (score < alphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${alphaEntryScore}`;
     if (blockers.length > 0) return blockers[0];
     if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
-    if (!microConfirmed) return 'ONE_MINUTE_SWEEP_RECLAIM_REQUIRED';
-    if (timingScore <= 0) return 'TIMING_SCORE_REQUIRED_FOR_STRICT_REVERSAL';
-    if (timingScore < strictTimingMinScore) return 'TIMING_NOT_CLEAN_ENOUGH_FOR_REVERSAL';
-    if (triggerScore < strictTriggerScoreMin) return `HYBRID_TRIGGER_SCORE_BELOW_STRICT_${strictTriggerScoreMin}`;
+    const regimeReason = fullRegimeHardReason();
+    if (regimeReason) return regimeReason;
+    if (triggerScore < fullTriggerScoreMin) return `HYBRID_TRIGGER_SCORE_BELOW_${regimeContext.dominantRegime}_${fullTriggerScoreMin}`;
     return null;
   })();
 
@@ -175,7 +369,8 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       return blockers[0];
     }
     if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
-    if (!microConfirmed && timingScore < strictTimingMinScore && flowScore < 50) return 'SCOUT_NEEDS_MICRO_TIMING_OR_FLOW';
+    const regimeReason = scoutRegimeHardReason();
+    if (regimeReason) return regimeReason;
     if (triggerScore < scoutTriggerScoreMin) return `SCOUT_TRIGGER_SCORE_BELOW_${scoutTriggerScoreMin}`;
     return null;
   })();
@@ -216,8 +411,12 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       strictMtfOpposingLimit,
       strictTriggerScoreMin,
       scoutTriggerScoreMin,
+      fullTriggerScoreMin,
       alignedFastTf,
       directionChanged,
+      dominantRegime: regimeContext.dominantRegime,
+      suggestedRouter: regimeContext.suggestedRouter,
+      routeChecks,
       executionPlanState: executionPlan?.state || null,
       executionPlanReady: executionPlan ? executionPlan.readyToExecute === true : null,
       executionPlanScoutReady: executionPlan ? scoutReady : null,

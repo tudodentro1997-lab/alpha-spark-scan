@@ -86,6 +86,88 @@ test('buildHybridTriggerDecision blocks microstructure-only bounce without 1m sw
   assert.strictEqual(decision.checks.microConfirmed, false);
 });
 
+test('buildHybridTriggerDecision allows trend continuation without forcing 1m sweep', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'LONG',
+    isExecutable: true,
+    confidenceScore: 91,
+    executionQuality: { timingScore: 72 },
+    scoreComponents: { flowConfirmation: 58 },
+    executionBlockers: [],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [
+        { timeframe: '5m', direction: 'LONG', structure: { bos: true } },
+        { timeframe: '15m', direction: 'LONG', structure: {} }
+      ]
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    }
+  }, { signal: 'LONG' }, {
+    phase: 'trigger',
+    alphaEntryScore: 85,
+    microTrigger: { available: false, confirmed: false, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' }
+  });
+
+  assert.strictEqual(decision.allowed, true);
+  assert.strictEqual(decision.executionMode, 'FULL');
+  assert.strictEqual(decision.checks.dominantRegime, 'TREND');
+  assert.strictEqual(decision.checks.microConfirmed, false);
+});
+
+test('buildHybridTriggerDecision keeps reversal strict without sweep/reclaim', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'LONG',
+    isExecutable: true,
+    confidenceScore: 92,
+    executionQuality: { timingScore: 76 },
+    scoreComponents: { flowConfirmation: 72 },
+    executionBlockers: [],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [
+        { timeframe: '5m', direction: 'LONG', structure: { choch: true } },
+        { timeframe: '15m', direction: 'LONG', structure: {} }
+      ]
+    },
+    smartMoneyData: { chochDetected: true },
+    marketRegime: {
+      dominantRegime: 'REVERSAL',
+      executionPolicy: { suggestedRouter: 'reversal_sweep_reclaim_trigger' },
+      modules: {
+        reversal: {
+          filters: [
+            { name: 'choch', passed: true },
+            { name: 'liquidity_sweep', passed: true }
+          ]
+        }
+      }
+    }
+  }, { signal: 'LONG' }, {
+    phase: 'trigger',
+    alphaEntryScore: 85,
+    microTrigger: { available: false, confirmed: false, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' }
+  });
+
+  assert.strictEqual(decision.allowed, false);
+  assert.strictEqual(decision.reason, 'REVERSAL_SWEEP_RECLAIM_REQUIRED');
+  assert.strictEqual(decision.checks.dominantRegime, 'REVERSAL');
+});
+
 test('buildHybridTriggerDecision blocks dirty timing even with micro confirmation', () => {
   const decision = buildHybridTriggerDecision({
     rawSignal: 'LONG',
@@ -148,6 +230,58 @@ test('buildHybridTriggerDecision allows scout trigger when full execution is not
   assert.strictEqual(decision.executionMode, 'SCOUT');
   assert.strictEqual(decision.positionSizeMultiplier, 0.3);
   assert.ok(decision.triggerScore >= 55);
+});
+
+test('buildHybridTriggerDecision allows breakout scout when retest is missing but momentum is strong', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'LONG',
+    isExecutable: false,
+    signalStage: 'ENTRY',
+    confidenceScore: 72,
+    executionQuality: { timingScore: 62 },
+    scoreComponents: { flowConfirmation: 68 },
+    executionBlockers: ['BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED'],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [
+        { timeframe: '5m', direction: 'LONG', structure: { bos: true } },
+        { timeframe: '15m', direction: 'LONG', structure: {} }
+      ]
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'BREAKOUT',
+      executionPolicy: { suggestedRouter: 'breakout_retest_trigger' },
+      modules: {
+        breakout: {
+          filters: [
+            { name: 'structure_break', passed: true },
+            { name: 'body_acceptance_outside_range', passed: true },
+            { name: 'relative_volume', passed: true },
+            { name: 'impulsive_candle', passed: true },
+            { name: 'retest_confirmed', passed: false }
+          ]
+        }
+      }
+    }
+  }, { signal: 'LONG' }, {
+    phase: 'trigger',
+    alphaEntryScore: 85,
+    executionPlan: {
+      readyToExecute: false,
+      scoutReady: true,
+      executionMode: 'SCOUT',
+      positionSizeMultiplier: 0.3,
+      scout: { ready: true, minScore: 65, blockers: [] }
+    },
+    microTrigger: { available: false, confirmed: false, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' }
+  });
+
+  assert.strictEqual(decision.allowed, true);
+  assert.strictEqual(decision.executionMode, 'SCOUT');
+  assert.strictEqual(decision.checks.dominantRegime, 'BREAKOUT');
+  assert.strictEqual(decision.positionSizeMultiplier, 0.3);
 });
 
 test('buildHybridTriggerDecision allows only executable trigger with micro confirmation', () => {

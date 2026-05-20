@@ -24,10 +24,21 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   // ── EXAUSTÃO ──────────────────────────────────────────
 
   // 1. RSI Divergence (Divergência Geométrica baseada em Pivôs Reais)
+  // P0 FIX: Score GRADUAL baseado na amplitude da divergência (delta RSI + separação de pivôs)
   const rsi = indicators.rsi;
   let divergenceType = 'none';
+  let divergenceStrength = 0; // 0-100 gradual
   if (Array.isArray(rsi) && rsi.length > 10) {
     const swings = findSwings(candles1h, 5);
+
+    const calcDivergenceScore = (rsiDelta, pivotSeparation) => {
+      // rsiDelta: diferença absoluta de RSI entre pivôs (quanto maior, mais forte)
+      // pivotSeparation: candles entre os pivôs (muito perto = ruído, muito longe = stale)
+      const amplitudeScore = Math.min(60, rsiDelta * 3); // 5pts RSI = 15, 20pts = 60
+      const separationBonus = pivotSeparation >= 5 && pivotSeparation <= 40 ? 20 : pivotSeparation >= 3 ? 10 : 0;
+      const minThreshold = rsiDelta >= 3 ? 20 : 0; // Floor de 20 se delta >= 3 pontos RSI
+      return Math.min(100, Math.max(minThreshold, amplitudeScore + separationBonus));
+    };
     
     // Divergência Bullish nos fundos reais
     if (swings.lows.length >= 2) {
@@ -37,15 +48,25 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
       const rsiPrevLow = rsi[prevLow.index];
       
       if (lastLow.price < prevLow.price && rsiLastLow > rsiPrevLow && rsiLastLow !== null) {
-        signals.exhaustion.rsiDivergence = 100;
-        divergenceType = 'bullish';
+        const rsiDelta = Math.abs(rsiLastLow - rsiPrevLow);
+        const pivotSeparation = Math.abs(lastLow.index - prevLow.index);
+        const score = calcDivergenceScore(rsiDelta, pivotSeparation);
+        if (score > divergenceStrength) {
+          divergenceStrength = score;
+          divergenceType = 'bullish';
+        }
       }
       
       const currLow = lastCandle.low;
       const rsiCurr = rsi[lastIdx];
       if (currLow < lastLow.price && rsiCurr > rsiLastLow && rsiCurr !== null) {
-        signals.exhaustion.rsiDivergence = 100;
-        divergenceType = 'bullish';
+        const rsiDelta = Math.abs(rsiCurr - rsiLastLow);
+        const pivotSeparation = Math.abs(lastIdx - lastLow.index);
+        const score = calcDivergenceScore(rsiDelta, pivotSeparation);
+        if (score > divergenceStrength) {
+          divergenceStrength = score;
+          divergenceType = 'bullish';
+        }
       }
     }
 
@@ -57,18 +78,30 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
       const rsiPrevHigh = rsi[prevHigh.index];
       
       if (lastHigh.price > prevHigh.price && rsiLastHigh < rsiPrevHigh && rsiLastHigh !== null) {
-        signals.exhaustion.rsiDivergence = 100;
-        divergenceType = 'bearish';
+        const rsiDelta = Math.abs(rsiPrevHigh - rsiLastHigh);
+        const pivotSeparation = Math.abs(lastHigh.index - prevHigh.index);
+        const score = calcDivergenceScore(rsiDelta, pivotSeparation);
+        if (score > divergenceStrength) {
+          divergenceStrength = score;
+          divergenceType = 'bearish';
+        }
       }
       
       const currHigh = lastCandle.high;
       const rsiCurr = rsi[lastIdx];
       if (currHigh > lastHigh.price && rsiCurr < rsiLastHigh && rsiCurr !== null) {
-        signals.exhaustion.rsiDivergence = 100;
-        divergenceType = 'bearish';
+        const rsiDelta = Math.abs(rsiLastHigh - rsiCurr);
+        const pivotSeparation = Math.abs(lastIdx - lastHigh.index);
+        const score = calcDivergenceScore(rsiDelta, pivotSeparation);
+        if (score > divergenceStrength) {
+          divergenceStrength = score;
+          divergenceType = 'bearish';
+        }
       }
     }
   }
+
+  signals.exhaustion.rsiDivergence = divergenceStrength;
 
   // 2. Volume Climax (Esforço vs Resultado)
   const recentVols = candles1h.slice(-20).map(c => c.volume);

@@ -105,8 +105,51 @@ export function buildLiquidityClusters(points, atr, clusterDistanceMultiplier = 
   });
 }
 
+// --- EQUAL HIGHS / EQUAL LOWS (EQH/EQL) DETECTION ---
+// Alvos primários de manipulação institucional: pivôs que param no mesmo preço
+// formam piscinas de stop-loss visíveis que o Smart Money caça.
+export function detectEqualLevels(swings, atr, type = 'high') {
+  const points = type === 'high' ? (swings.highs || []) : (swings.lows || []);
+  if (points.length < 2 || !atr || atr <= 0) return [];
+
+  const tolerance = atr * 0.15; // 15% do ATR — pivôs "iguais" dentro dessa faixa
+  const equalLevels = [];
+  const used = new Set();
+
+  for (let i = 0; i < points.length; i++) {
+    if (used.has(i)) continue;
+    const group = [points[i]];
+    for (let j = i + 1; j < points.length; j++) {
+      if (used.has(j)) continue;
+      if (Math.abs(points[j].price - points[i].price) <= tolerance) {
+        group.push(points[j]);
+        used.add(j);
+      }
+    }
+    if (group.length >= 2) {
+      used.add(i);
+      const avgPrice = group.reduce((sum, p) => sum + p.price, 0) / group.length;
+      const minPrice = Math.min(...group.map(p => p.price));
+      const maxPrice = Math.max(...group.map(p => p.price));
+      const lastIndex = Math.max(...group.map(p => p.index));
+      equalLevels.push({
+        type: type === 'high' ? 'EQH (Equal Highs)' : 'EQL (Equal Lows)',
+        price: avgPrice,
+        min: minPrice,
+        max: maxPrice,
+        points: group.length,
+        lastIndex,
+        indices: group.map(p => p.index),
+        magnetStrength: Math.min(100, group.length * 35) // 2 toques = 70, 3+ = 100
+      });
+    }
+  }
+
+  return equalLevels;
+}
+
 export function detectLiquidity(klines) {
-  if (!klines || klines.length < 20) return { internal: { highs: [], lows: [] }, external: { rangeHigh: 0, rangeLow: 0 }, liquidityZones: [] };
+  if (!klines || klines.length < 20) return { internal: { highs: [], lows: [] }, external: { rangeHigh: 0, rangeLow: 0 }, liquidityZones: [], equalHighs: [], equalLows: [] };
   const swings = findSwings(klines, 10);
   const sweeps = detectLiquiditySweeps(klines);
   const atr = calculateATR(klines, 14);
@@ -116,6 +159,10 @@ export function detectLiquidity(klines) {
 
   const clusteredHighs = buildLiquidityClusters(rawHighs, atr, 0.25);
   const clusteredLows = buildLiquidityClusters(rawLows, atr, 0.25);
+
+  // P0 FIX: Equal Highs / Equal Lows — alvos primários de manipulação
+  const equalHighs = detectEqualLevels(swings, atr, 'high');
+  const equalLows = detectEqualLevels(swings, atr, 'low');
 
   const liquidityZones = [...clusteredHighs, ...clusteredLows];
 
@@ -131,6 +178,8 @@ export function detectLiquidity(klines) {
       rangeLow: Math.min(...klines.map(k => k.low))
     },
     liquidityZones,
+    equalHighs,
+    equalLows,
     sweeps,
     stopHuntDetected: sweeps.length > 0
   };
@@ -512,6 +561,32 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     addScore(0.35, 'directional_fvg_present');
   }
 
+  // P0 FIX: EQUAL HIGHS / EQUAL LOWS como ímãs de preço
+  // EQH acima do preço = alvo para LONG (BSL), EQL abaixo = alvo para SHORT (SSL)
+  // Mas EQH próximo ao preço em SHORT = preço vai ser caçado primeiro (penalidade)
+  const eqHighs = stages?.stage2?.equalHighs || [];
+  const eqLows = stages?.stage2?.equalLows || [];
+  if (currentPrice > 0 && atr > 0) {
+    const eqhAbove = eqHighs.filter(eq => eq.price > currentPrice && Math.abs(eq.price - currentPrice) <= atr * 3);
+    const eqlBelow = eqLows.filter(eq => eq.price < currentPrice && Math.abs(currentPrice - eq.price) <= atr * 3);
+    
+    if (trend === 'bullish' && eqhAbove.length > 0) {
+      // EQH acima do preço em trend bullish = TP magnet (positivo para LONG)
+      addScore(0.45, 'eqh_target_magnet_above');
+    }
+    if (trend === 'bearish' && eqlBelow.length > 0) {
+      // EQL abaixo do preço em trend bearish = TP magnet (positivo para SHORT)
+      addScore(0.45, 'eql_target_magnet_below');
+    }
+    // Contratrend: EQH perto do preço em SHORT = stop hunt risk
+    if (trend === 'bearish' && eqhAbove.length > 0 && eqhAbove.some(eq => Math.abs(eq.price - currentPrice) <= atr * 1.2)) {
+      addScore(-0.35, 'eqh_stophunt_risk_nearby');
+    }
+    if (trend === 'bullish' && eqlBelow.length > 0 && eqlBelow.some(eq => Math.abs(currentPrice - eq.price) <= atr * 1.2)) {
+      addScore(-0.35, 'eql_stophunt_risk_nearby');
+    }
+  }
+
   // Flow consolidado (Volume + OI como fator único — evita colinearidade)
   const hasVolumeFlow = stage4?.volumeSpike;
   const hasOIFlow = stage4?.oiConfirmation === 'OI_EXPANDING';
@@ -638,7 +713,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   const classifyFamily = (reason) => {
     if (/penalty|against|opposing|extended|missing|divergence|exhaustion|no_/.test(reason)) return 'penalty';
     if (/choch|bos|protected_structure/.test(reason)) return 'structure';
-    if (/zone|order_block|fvg/.test(reason)) return 'location';
+    if (/zone|order_block|fvg|eqh_|eql_/.test(reason)) return 'location';
     if (/volume|oi|institutional_flow/.test(reason)) return 'flow';
     if (/4h|1d|multi_timeframe/.test(reason)) return 'htf';
     if (/squeeze|pattern|candlestick/.test(reason)) return 'momentum';
@@ -649,7 +724,7 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     location: { value: 0, min: -1.0, max: 2.0 },
     flow: { value: 0, min: -1.0, max: 2.0 },
     htf: { value: 0, min: -1.5, max: 2.0 },
-    momentum: { value: 0, min: -1.0, max: 1.0 },
+    momentum: { value: 0, min: -1.5, max: 2.0 },  // P0 FIX: Era 1.0 — truncava squeeze (+1.5). Ajustado para 2.0
     penalty: { value: 0, min: -3.0, max: 0 }
   };
   for (const item of scoreBreakdown) {

@@ -477,6 +477,64 @@ class BinanceExecutor {
     };
   }
 
+  getStartOfLocalDay(now = new Date()) {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    return start;
+  }
+
+  async getScoutDailyStatus({ mode = 'REAL', now = new Date() } = {}) {
+    const startOfDay = this.getStartOfLocalDay(now);
+    const configuredMax = Number(riskGuard.getConfig()?.MAX_SCOUT_TRADES_PER_DAY || process.env.MAX_SCOUT_TRADES_PER_DAY || 3);
+    const maxPerDay = Number.isFinite(configuredMax) && configuredMax > 0 ? Math.max(1, Math.round(configuredMax)) : 3;
+    const todayScouts = await Trade.find({
+      mode,
+      executionMode: 'SCOUT',
+      timestamp: { $gte: startOfDay }
+    }).sort({ timestamp: -1 });
+    const recentClosedScouts = await Trade.find({
+      mode,
+      executionMode: 'SCOUT',
+      status: 'CLOSED',
+      pnl: { $ne: null }
+    }).sort({ closedAt: -1, timestamp: -1 }).limit(2);
+    const twoRecentScoutLosses = recentClosedScouts.length >= 2 &&
+      recentClosedScouts.every(trade => Number(trade.pnl || 0) < 0);
+
+    return {
+      maxPerDay,
+      todayCount: todayScouts.length,
+      remaining: Math.max(0, maxPerDay - todayScouts.length),
+      twoRecentScoutLosses,
+      recentClosedScouts: recentClosedScouts.map(trade => ({
+        symbol: trade.symbol,
+        pnl: Number(trade.pnl || 0),
+        closedAt: trade.closedAt || trade.timestamp
+      }))
+    };
+  }
+
+  async checkScoutDailyLimit({ mode = 'REAL' } = {}) {
+    const status = await this.getScoutDailyStatus({ mode });
+    if (status.todayCount >= status.maxPerDay) {
+      return {
+        allowed: false,
+        error: 'SCOUT_DAILY_LIMIT_REACHED',
+        reason: `Limite diario de ${status.maxPerDay} scouts atingido.`,
+        status
+      };
+    }
+    if (status.twoRecentScoutLosses) {
+      return {
+        allowed: false,
+        error: 'SCOUT_PAUSED_AFTER_TWO_LOSSES',
+        reason: 'Scout pausado porque os dois ultimos scouts fecharam no prejuizo.',
+        status
+      };
+    }
+    return { allowed: true, status };
+  }
+
   async executeTrade(signal) {
     if (!signal || signal.signal === 'NO_TRADE' || signal.rawSignal === 'NO_TRADE') return;
 
@@ -550,6 +608,18 @@ class BinanceExecutor {
 
       const side = signalType === 'LONG' ? 'buy' : 'sell';
       const mode = isTestMode ? 'TEST' : 'REAL';
+      if (executionMode === 'SCOUT') {
+        const scoutLimit = await this.checkScoutDailyLimit({ mode });
+        if (!scoutLimit.allowed) {
+          logger.warn(`[NEXUS] Scout bloqueado: ${scoutLimit.reason}`);
+          return {
+            success: false,
+            error: scoutLimit.error,
+            reason: scoutLimit.reason,
+            scoutDailyStatus: scoutLimit.status
+          };
+        }
+      }
       executionLockKey = this.getExecutionLockKey(symbol, signalType, mode);
 
       if (!this.tryAcquireExecutionLock(executionLockKey)) {

@@ -7,6 +7,7 @@ import { TrendingUp, TrendingDown, Zap, Rocket, AlertTriangle, ChevronRight, Loc
 import { useAuth } from "@/context/AuthContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import { humanizeDecisionReason, humanizeWatcherState } from "@/lib/decision-reasons";
 
 interface CryptoCardProps extends React.HTMLAttributes<HTMLDivElement> {
   asset: CryptoAsset;
@@ -20,10 +21,12 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const isConfirmed = asset.scanClassification === "MOVIMENTO_CONFIRMADO";
   const isPre = asset.scanClassification === "PRE_MOVIMENTO";
   const stage = asset.signalStage || (asset.isExecutable ? "EXECUTABLE" : asset.signal !== "Aguardar" ? "ENTRY" : "WATCHING");
+  const stageLabel = humanizeWatcherState(stage);
   const movementScore = Number(isConfirmed ? asset.confirmedMovement?.score : asset.preMovimento?.score) || asset.confidenceScore || 0;
   const movementDir = (isConfirmed ? asset.confirmedMovement?.direcao : asset.preMovimento?.direcaoProvavel) || (asset.signal === "Short" ? "SHORT" : "LONG");
   const executionBlocked = asset.blockedByGuard || (asset.executionBlockers?.length ?? 0) > 0;
-  const executionBlockReason = asset.guardReason || asset.executionBlockers?.[0] || "";
+  const executionBlockReasonRaw = asset.guardReason || asset.executionBlockers?.[0] || "";
+  const executionBlockReason = humanizeDecisionReason(executionBlockReasonRaw);
   const stageClass = stage === "EXECUTABLE"
     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
     : stage === "ENTRY"
@@ -72,7 +75,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
             </span>
             <SignalBadge signal={asset.signal} size="sm" />
             <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded uppercase leading-none border tracking-tighter", stageClass)}>
-              {stage}
+              {stageLabel}
             </span>
             {executionBlocked && (
               <span
@@ -156,7 +159,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           </span>
         )}
         <span className={cn("inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-1 rounded border", stageClass)}>
-          {stage}
+          {stageLabel}
         </span>
       </div>
 
@@ -204,7 +207,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           </span>
         </div>
         <p className="text-xs text-muted-foreground max-w-[50%] truncate">
-          {executionBlocked ? executionBlockReason || asset.signalReason : asset.signalReason}
+          {executionBlocked ? executionBlockReason || humanizeDecisionReason(asset.signalReason) : humanizeDecisionReason(asset.signalReason)}
         </p>
       </div>
     </div>

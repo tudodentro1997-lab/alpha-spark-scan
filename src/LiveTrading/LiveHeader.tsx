@@ -26,11 +26,11 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
   };
 
   const getSentimentText = (val: number) => {
-    if (val > 75) return { text: "Extreme Greed", color: "text-emerald-400" };
-    if (val > 55) return { text: "Greed", color: "text-emerald-500" };
-    if (val > 45) return { text: "Neutral", color: "text-gray-400" };
-    if (val > 25) return { text: "Fear", color: "text-amber-500" };
-    return { text: "Extreme Fear", color: "text-red-500" };
+    if (val > 75) return { text: "Ganancia extrema", color: "text-emerald-400" };
+    if (val > 55) return { text: "Ganancia", color: "text-emerald-500" };
+    if (val > 45) return { text: "Neutro", color: "text-gray-400" };
+    if (val > 25) return { text: "Medo", color: "text-amber-500" };
+    return { text: "Medo extremo", color: "text-red-500" };
   };
 
   const sentiment = getSentimentText(fearAndGreed);
@@ -55,14 +55,14 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
               <h1 className={cn("font-black tracking-tightest text-white uppercase font-heading leading-none", isMobile ? "text-xl" : "text-3xl")}>{symbol}</h1>
               {!isMobile && (
                  <div className="px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-[9px] font-black text-primary uppercase tracking-widest">
-                   Live Terminal
+                   Terminal Ao Vivo
                  </div>
               )}
             </div>
             <div className="flex items-center gap-2 mt-1.5">
               <div className={cn("flex items-center gap-1.5 px-2 py-0.5 rounded-full", isLive ? 'bg-emerald-500/10' : 'bg-red-500/10')}>
                 <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></div>
-                <span className={cn("text-[8px] font-black uppercase tracking-[0.1em]", isLive ? 'text-emerald-500' : 'text-red-500')}>{isLive ? 'Online & Syncing' : 'Connection Lost'}</span>
+                <span className={cn("text-[8px] font-black uppercase tracking-[0.1em]", isLive ? 'text-emerald-500' : 'text-red-500')}>{isLive ? 'Online e sincronizado' : 'Conexao perdida'}</span>
               </div>
             </div>
           </div>
@@ -71,7 +71,7 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
         {!isMobile && <div className="h-12 w-[1px] bg-white/5 mx-2" />}
 
         <div className="space-y-1">
-          {!isMobile && <p className="text-[10px] font-black text-white/20 uppercase tracking-[0.2em]">Live Quote</p>}
+          {!isMobile && <p className="text-[10px] font-black text-white/20 uppercase tracking-[0.2em]">Cotacao ao vivo</p>}
           <div className="flex items-baseline gap-3">
             <h2 className={cn("font-mono font-black text-white transition-all duration-200 leading-none tracking-tighter", isMobile ? "text-xl" : "text-4xl")}>
               ${formatValue(price)}
@@ -88,10 +88,10 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
         {/* BTC Market Guard Indicator */}
         {!isMobile && (
           <div className="flex flex-col items-end gap-1">
-             <p className="text-[9px] font-black text-white/20 uppercase tracking-widest">BTC Market Guard</p>
+             <p className="text-[9px] font-black text-white/20 uppercase tracking-widest">Filtro do BTC</p>
              <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/5">
                 <Shield size={12} className="text-primary" />
-                <span className="text-[10px] font-black text-white">BULLISH STRUCTURE</span>
+                <span className="text-[10px] font-black text-white">Estrutura de alta</span>
              </div>
           </div>
         )}
@@ -99,7 +99,7 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
         <div className={cn("bg-secondary border border-white/10 rounded-2xl flex items-center transition-all shadow-xl", isMobile ? "p-2 px-3" : "p-3 px-6 gap-6")}>
           <div className="space-y-1">
             <p className="text-[9px] font-black text-white/30 uppercase flex items-center gap-1 leading-none tracking-widest">
-              Fear & Greed {!isMobile && <Info size={10} className="opacity-30" />}
+              Medo e Ganancia {!isMobile && <Info size={10} className="opacity-30" />}
             </p>
             <div className="flex items-center gap-3">
               <span className={`text-lg font-black font-mono leading-none ${sentiment.color}`}>{fearAndGreed}</span>

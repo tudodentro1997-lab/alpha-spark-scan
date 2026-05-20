@@ -51,6 +51,92 @@ function detectPrefilterCompression(klines = []) {
   };
 }
 
+function detectPrefilterMomentum(klines = [], structure = {}) {
+  const candles = Array.isArray(klines) ? klines.filter(k =>
+    [k.open, k.high, k.low, k.close].every(value => Number.isFinite(Number(value)))
+  ) : [];
+  if (candles.length < 35) return { isMomentumContinuation: false, score: 0 };
+
+  const last = candles[candles.length - 1];
+  const last24 = candles.slice(-24);
+  const last12 = candles.slice(-12);
+  const last8 = candles.slice(-8);
+  const last6 = candles.slice(-6);
+  const last20 = candles.slice(-20);
+  const currentPrice = Number(last.close);
+  const close24Ago = Number(last24[0]?.close || 0);
+  const close12Ago = Number(last12[0]?.close || 0);
+  const close6Ago = Number(last6[0]?.close || 0);
+  if (!(currentPrice > 0) || !(close24Ago > 0) || !(close12Ago > 0) || !(close6Ago > 0)) {
+    return { isMomentumContinuation: false, score: 0 };
+  }
+
+  const change24Pct = ((currentPrice - close24Ago) / close24Ago) * 100;
+  const change12Pct = ((currentPrice - close12Ago) / close12Ago) * 100;
+  const change6Pct = ((currentPrice - close6Ago) / close6Ago) * 100;
+  const direction = change24Pct >= 0 ? 'LONG' : 'SHORT';
+  const abs24 = Math.abs(change24Pct);
+  const abs12 = Math.abs(change12Pct);
+  const abs6 = Math.abs(change6Pct);
+  const high20 = Math.max(...last20.map(k => Number(k.high)));
+  const low20 = Math.min(...last20.map(k => Number(k.low)));
+  const range20Pct = low20 > 0 ? ((high20 - low20) / low20) * 100 : 0;
+  const avgVol20 = avg(last20.map(k => Number(k.volume || 0)));
+  const avgVol8 = avg(last8.map(k => Number(k.volume || 0)));
+  const pullbackCandles = last8.filter(k => direction === 'LONG'
+    ? Number(k.close) < Number(k.open)
+    : Number(k.close) > Number(k.open)
+  ).length;
+  const continuationCandles = last8.filter(k => direction === 'LONG'
+    ? Number(k.close) > Number(k.open)
+    : Number(k.close) < Number(k.open)
+  ).length;
+  const range = Math.max(Number(last.high) - Number(last.low), currentPrice * 0.0001);
+  const body = Math.abs(Number(last.close) - Number(last.open));
+  const upperWick = Number(last.high) - Math.max(Number(last.close), Number(last.open));
+  const lowerWick = Math.min(Number(last.close), Number(last.open)) - Number(last.low);
+  const wickTrapRisk = direction === 'LONG'
+    ? upperWick > Math.max(body * 1.6, range * 0.45)
+    : lowerWick > Math.max(body * 1.6, range * 0.45);
+
+  const structureAligned = direction === 'LONG'
+    ? structure?.trend === 'bullish' || structure?.bosDirection === 'bullish'
+    : structure?.trend === 'bearish' || structure?.bosDirection === 'bearish';
+  const slopeAligned = direction === 'LONG'
+    ? change12Pct > 2.5 && change6Pct > -1.2
+    : change12Pct < -2.5 && change6Pct < 1.2;
+  const notOneCandlePump = abs6 <= Math.max(9, abs24 * 0.72);
+  const breathingTrend = pullbackCandles >= 1 || structure?.phase === 'pullback';
+  const volumeAlive = avgVol20 > 0 && avgVol8 >= avgVol20 * 0.75;
+  const activeExpansion = abs24 >= 7.5 && abs12 >= 3.5 && range20Pct >= 8;
+  const stillTradable = !wickTrapRisk && continuationCandles >= 3 && notOneCandlePump;
+
+  const score = [
+    activeExpansion,
+    structureAligned || slopeAligned,
+    volumeAlive,
+    stillTradable,
+    breathingTrend,
+    abs24 <= 35
+  ].filter(Boolean).length;
+
+  return {
+    isMomentumContinuation: score >= 4,
+    score,
+    direction,
+    change24Pct,
+    change12Pct,
+    change6Pct,
+    range20Pct,
+    volumeAlive,
+    breathingTrend,
+    wickTrapRisk,
+    reason: direction === 'LONG'
+      ? 'MOMENTUM_CONTINUATION_WATCH_LONG'
+      : 'MOMENTUM_CONTINUATION_WATCH_SHORT'
+  };
+}
+
 /**
  * Filtro de Estágio 0: Ticker (Volume e Variação)
  * Evita baixar candles para moedas sem liquidez.
@@ -89,6 +175,7 @@ export function structurePrefilter(asset, klines, options = {}) {
   const structure = smartMoney.detectStructure(closedKlines, '1h');
   const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
   const compression = detectPrefilterCompression(closedKlines);
+  const momentum = detectPrefilterMomentum(closedKlines, structure);
   const isSqueeze = squeezeObj?.isSqueeze || compression.isCompression || false;
   const lastCandle = closedKlines[closedKlines.length - 1];
   const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
@@ -105,7 +192,7 @@ export function structurePrefilter(asset, klines, options = {}) {
     maxExpansion <= 12;
 
   // 1. Tendência (Pular se for focado ou candidato a Squeeze)
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation) {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 
@@ -115,21 +202,30 @@ export function structurePrefilter(asset, klines, options = {}) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
   }
   
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze && !rangeScoutCandidate) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation) {
     return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
   // 3. Filtro Anti-FOMO
-  if (maxExpansion > 15.0 && !compression.isCompression) {
+  if (maxExpansion > 15.0 && !compression.isCompression && !momentum.isMomentumContinuation) {
     return { pass: false, reason: 'Movimento exaurido (Anti-FOMO > 15%)' };
   }
+
+  const scoutCandidate = rangeScoutCandidate || momentum.isMomentumContinuation;
+  const scoutCandidateReason = rangeScoutCandidate
+    ? 'Range em borda com volatilidade suficiente para monitorar rompimento/rejeicao.'
+    : momentum.isMomentumContinuation
+      ? 'MOMENTUM_CONTINUATION_WATCH'
+      : null;
 
   return {
     pass: true,
     structure,
     isSqueezeCandidate: isSqueeze,
-    scoutCandidate: rangeScoutCandidate || false,
-    scoutCandidateReason: rangeScoutCandidate ? 'Range em borda com volatilidade suficiente para monitorar rompimento/rejeicao.' : null,
+    momentumCandidate: momentum.isMomentumContinuation,
+    momentum,
+    scoutCandidate,
+    scoutCandidateReason,
     compression,
     rangePosition,
     maxExpansion

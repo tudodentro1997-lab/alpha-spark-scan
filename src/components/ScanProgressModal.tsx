@@ -13,6 +13,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useI18n } from "@/lib/i18n";
 import { type CryptoAsset } from "@/lib/crypto-data";
 import { cn } from "@/lib/utils";
+import { humanizeDecisionReason } from "@/lib/decision-reasons";
 
 interface LogEntry {
   id: string;
@@ -99,7 +100,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   </div>
                   <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20">
                     <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse shadow-[0_0_8px_rgba(0,255,156,0.8)]" />
-                    <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em]">Live</span>
+                    <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em]">Ao vivo</span>
                   </div>
                 </div>
                 <p className="text-slate-400 text-[10px] font-medium pl-1">
@@ -165,7 +166,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 text-[9px] font-black text-slate-400 uppercase tracking-widest">
                       <Cpu size={10} className="text-primary animate-pulse" />
-                      {currentSymbol ? `Analisando: ${currentSymbol}` : 'Engine Ativa'}
+                      {currentSymbol ? `Analisando: ${currentSymbol}` : 'Motor ativo'}
                     </div>
                   </div>
                   <div className="text-right">
@@ -187,7 +188,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                   <div className="bg-slate-900/80 px-4 py-2 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Terminal size={12} className="text-primary" />
-                      <span className="text-[10px] text-white font-black uppercase tracking-widest">Alpha Terminal</span>
+                      <span className="text-[10px] text-white font-black uppercase tracking-widest">Terminal Alpha</span>
                     </div>
                   </div>
                   <ScrollArea className="flex-1 p-3 font-mono text-[10px] overflow-hidden" ref={scrollRef}>
@@ -242,7 +243,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
                         <div>
                           <p className="text-[8px] text-slate-500 uppercase font-black tracking-widest mb-1">Motivo</p>
                           <p className="text-[10px] text-slate-300 leading-snug font-medium italic">
-                            {bestSetup.reason || "Setup Institucional validado."}
+                            {humanizeDecisionReason(bestSetup.reason) || "Setup institucional validado."}
                           </p>
                         </div>
                       </div>

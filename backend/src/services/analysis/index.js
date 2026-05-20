@@ -652,10 +652,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // ── BTC GLOBAL GUARD: Simétrico para LONG e SHORT ──
     let btcBlock = { blocked: false, reason: '' };
+    let btcBiasSnapshot = null;
     const baseIsBTC = symbol.startsWith('BTC');
     if (!baseIsBTC) {
       try {
         const btcBias = await getBTCBias(options);
+        btcBiasSnapshot = btcBias;
 
         // Bloquear LONG em Altcoin quando BTC está totalmente bearish
         if (aiResult.signal === 'LONG' && btcBias.trend4h === 'bearish' && btcBias.trend1h === 'bearish') {
@@ -721,6 +723,39 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Pre-calculate guards for UI mapping
     const blockedByGuard = !!(newsBlock?.blocked || btcBlock?.blocked);
     const guardReason = newsBlock?.blocked ? newsBlock.reason : btcBlock?.blocked ? btcBlock.reason : null;
+    const riskAdjustment = {
+      executionModeOverride: null,
+      positionSizeMultiplier: 1,
+      reasons: []
+    };
+    const setScoutReduction = (reason, multiplier = 0.25) => {
+      riskAdjustment.executionModeOverride = 'SCOUT';
+      riskAdjustment.positionSizeMultiplier = Math.min(
+        riskAdjustment.positionSizeMultiplier,
+        Math.max(0.1, Math.min(0.5, multiplier))
+      );
+      if (!riskAdjustment.reasons.includes(reason)) riskAdjustment.reasons.push(reason);
+    };
+    const htfReducedScout = (aiResult.executionWarnings || []).includes('HTF_AGAINST_REDUCED_SCOUT_ONLY');
+    if (htfReducedScout) {
+      setScoutReduction('HTF_AGAINST_REDUCED_SCOUT_ONLY', 0.25);
+    }
+    const momentumExtendedScout = (aiResult.executionWarnings || []).includes('MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY');
+    if (momentumExtendedScout) {
+      setScoutReduction('MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY', 0.25);
+    }
+    if (!blockedByGuard && !baseIsBTC && btcBiasSnapshot && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
+      const btcMixedAgainstLong = aiResult.signal === 'LONG' &&
+        (btcBiasSnapshot.trend4h === 'bearish' || btcBiasSnapshot.trend1h === 'bearish') &&
+        !(btcBiasSnapshot.trend4h === 'bearish' && btcBiasSnapshot.trend1h === 'bearish');
+      const btcMixedAgainstShort = aiResult.signal === 'SHORT' &&
+        (btcBiasSnapshot.trend4h === 'bullish' || btcBiasSnapshot.trend1h === 'bullish') &&
+        !(btcBiasSnapshot.trend4h === 'bullish' && btcBiasSnapshot.trend1h === 'bullish');
+      if (btcMixedAgainstLong || btcMixedAgainstShort) {
+        setScoutReduction('BTC_MIXED_AGAINST_REDUCE_SIZE', 0.25);
+      }
+    }
+    const reducedToScoutOnly = riskAdjustment.executionModeOverride === 'SCOUT';
     const baseScore100 = Math.round((adjustedScore || 0) * 10);
     const preCalibrationScore100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
       ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
@@ -787,6 +822,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const isExecutable = hasDirectionalIntent
       && score100 >= userMinScore
       && !blockedByGuard
+      && !reducedToScoutOnly
       && executionBlockers.length === 0
       && hasStructuralTarget;
     const entryThreshold = Math.max(60, userMinScore - 5);
@@ -805,6 +841,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
               : 'NEUTRAL';
     const setupQuality = signalStage === 'GUARD_BLOCKED'
       ? `Score tecnico ${score100}/100 valido, mas execucao pausada: ${guardReason || 'guarda de risco ativo'}`
+      : reducedToScoutOnly
+        ? `Entrada cheia reduzida para scout pequeno: ${riskAdjustment.reasons.join(', ')}`
       : signalStage === 'ENTRY'
         ? 'Entrada candidata'
         : signalStage === 'EXECUTABLE'
@@ -861,8 +899,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       executionBlockers,
       executionWarnings: [
         ...(aiResult.executionWarnings || []),
+        ...(riskAdjustment.reasons || []),
         ...((executionQuality.warnings || []).filter(Boolean))
       ],
+      riskAdjustment,
       unifiedAnalysisVersion: 'alpha-unified-v4',
       decisionEngineVersion: directionalDecision.version,
       setupType: directionalDecision.setupType,

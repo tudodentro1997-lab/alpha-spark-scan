@@ -995,14 +995,27 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     (stage1.choch || stage1.isReversalWarning) &&
     directionalFlowEarly >= 4 &&
     hasFreshDirectionalSweep;
+  const htfAgainstScoutAllowed =
+    directionalDecision?.setupType === 'REVERSAL' &&
+    (stage1.choch || stage1.isReversalWarning || directionalFlowEarly >= 4);
   if (signal === 'SHORT' && htfTrend === 'bullish' && !reversalAgainstHtfAllowed) {
+    if (htfAgainstScoutAllowed) {
+      reason = 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
+      executionWarnings.push('HTF_AGAINST_REDUCED_SCOUT_ONLY');
+    } else {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
+    }
   } else if (signal === 'LONG' && htfTrend === 'bearish' && !reversalAgainstHtfAllowed) {
+    if (htfAgainstScoutAllowed) {
+      reason = 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
+      executionWarnings.push('HTF_AGAINST_REDUCED_SCOUT_ONLY');
+    } else {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
+    }
   } else if (reversalAgainstHtfAllowed) {
     executionWarnings.push('HTF_REVERSAL_EXCEPTION_REQUIRES_FAST_CONFIRMATION');
   }
@@ -1044,12 +1057,19 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       // Breakouts validos frequentemente nao voltam ao OB; o executor ainda valida slippage real no momento da ordem.
       const warningDistancePct = Math.max(0.004, Math.min(0.015, (atr * 0.45) / currentPrice));
       const severeDistancePct = Math.max(0.018, Math.min(0.04, (atr * 1.2) / currentPrice));
+      const continuationOk = stage1.bos || stage1.phase === 'pullback' || safeStages?.stage1_4h?.trend === stage1.trend;
+      const currentAdx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
+      const momentumStillAlive = continuationOk && (stage1.bos || currentAdx >= 25);
 
-      if (distToOB > severeDistancePct) {
+      if (distToOB > severeDistancePct && !momentumStillAlive) {
         executionBlocked = true;
         executionBlocker = 'LATE_ENTRY_SEVERE';
         reason = 'LATE_ENTRY_SEVERE';
         if (!backtestMode) logger.info(`🚨 [TIMING GUARD] Execucao bloqueada. Preco escapou ${(distToOB * 100).toFixed(2)}% do OB (Severo ${(severeDistancePct * 100).toFixed(2)}%).`);
+      } else if (distToOB > severeDistancePct && momentumStillAlive) {
+        executionWarnings.push('MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY');
+        reason = 'MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY';
+        if (!backtestMode) logger.info(`[TIMING GUARD] Preco estendido ${(distToOB * 100).toFixed(2)}% do OB, mas tendencia segue viva. Reduzindo para scout pequeno.`);
       } else if (distToOB > warningDistancePct) {
         executionWarnings.push('EXTENDED_FROM_ORDER_BLOCK');
         reason = 'EXTENDED_FROM_ORDER_BLOCK';

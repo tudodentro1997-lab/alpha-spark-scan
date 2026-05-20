@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { checkHealth, getApiBaseUrl } from '@/lib/exchange-hub-api';
+import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
 
 interface IndicatorSnapshot {
   rsi?: number;
@@ -282,7 +283,7 @@ export const TradeMonitorPanel: React.FC = () => {
     }
   };
 
-  const translateBlocker = (reason?: string) => {
+  const translateBlocker = (reason?: string, fallback?: string) => {
     const map: Record<string, string> = {
       SCORE_BELOW_DIRECTIONAL_MINIMUM: 'Score direcional insuficiente',
       TARGET_ZONE_RR_TOO_LOW: 'Alvo/RR insuficiente',
@@ -301,7 +302,8 @@ export const TradeMonitorPanel: React.FC = () => {
       BLOCKED_MAX_CONCURRENT_TRADES: 'Limite de posicoes atingido',
       BOT_INACTIVE: 'Nexus desligado',
       EXECUTOR_REJECTED: 'Executor recusou ordem',
-      EXECUTABLE_SUPPRESSED_BY_COOLDOWN: 'Executavel repetido em cooldown',
+      EXECUTABLE_SUPPRESSED_BY_COOLDOWN: 'Entrada pronta repetida. Painel segurou para evitar duplicidade',
+      EXECUTABLE_SUPPRESSED_BY_COOLDWON: 'Entrada pronta repetida. Painel segurou para evitar duplicidade',
       CORRELATION_GUARD_ACTIVE: 'Guarda de correlacao ativo',
       BLOCKED_CORRELATION_GUARD: 'Guarda de correlacao ativo',
       EXECUTION_DISABLED_FOR_CALL: 'Execucao desabilitada',
@@ -312,7 +314,8 @@ export const TradeMonitorPanel: React.FC = () => {
       WEAK_SMC_LIFECYCLE: 'SMC fraco/mitigado',
       LOW_RISK_REWARD_QUALITY: 'RR fraco',
     };
-    return map[reason || ''] || reason || 'Motivo nao mapeado';
+    const raw = reason || fallback || '';
+    return map[raw] || humanizeDecisionReason(raw) || fallback || 'Motivo nao mapeado';
   };
 
   const formatDiagnosticTime = (value?: number) => {
@@ -451,7 +454,9 @@ export const TradeMonitorPanel: React.FC = () => {
                   Score {lastExecutable.score} | {formatDiagnosticTime(lastExecutable.timestamp)}
                 </p>
                 <p className="text-[10px] text-amber-300/80">
-                  {translateBlocker(lastExecutable.executionOutcome || lastExecutable.rejectionReason || lastExecutable.executionBlockers?.[0])}
+                  {lastExecutable.executionReasonLabel
+                    || lastExecutable.rejectionReasonLabel
+                    || translateBlocker(lastExecutable.executionOutcome || lastExecutable.rejectionReason || lastExecutable.executionBlockers?.[0])}
                 </p>
               </div>
             ) : (
@@ -466,14 +471,14 @@ export const TradeMonitorPanel: React.FC = () => {
             </div>
             {topExecutionOutcome ? (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[10px] text-white/65">{translateBlocker(topExecutionOutcome.reason)}</span>
+                <span className="text-[10px] text-white/65">{translateBlocker(topExecutionOutcome.code || topExecutionOutcome.reason, topExecutionOutcome.reason)}</span>
                 <span className="font-mono text-amber-400">{topExecutionOutcome.count}</span>
               </div>
             ) : (
               <p className="text-[10px] text-white/35">Sem bloqueio operacional especifico registrado.</p>
             )}
             {lastExecutable?.executionReason && (
-              <p className="text-[10px] text-white/40 leading-relaxed">{lastExecutable.executionReason}</p>
+              <p className="text-[10px] text-white/40 leading-relaxed">{translateBlocker(lastExecutable.executionReason)}</p>
             )}
           </div>
 
@@ -485,13 +490,13 @@ export const TradeMonitorPanel: React.FC = () => {
             {lastPublished ? (
               <div className="space-y-1">
                 <p className="text-sm font-black text-white">
-                  {lastPublished.symbol} <span className="text-[10px] text-white/35">{lastPublished.signalStage}</span>
+                  {lastPublished.symbol} <span className="text-[10px] text-white/35">{humanizeWatcherState(lastPublished.signalStage)}</span>
                 </p>
                 <p className="text-[10px] text-white/45">
                   Score {lastPublished.score} | {formatDiagnosticTime(lastPublished.timestamp)}
                 </p>
                 <p className="text-[10px] text-white/35">
-                  {lastPublished.dominantRegime || 'Regime nao mapeado'}
+                  {humanizeDecisionReason(lastPublished.regimeLabel || lastPublished.dominantRegime || 'Regime nao mapeado')}
                 </p>
               </div>
             ) : (
@@ -512,9 +517,9 @@ export const TradeMonitorPanel: React.FC = () => {
             </div>
             <div className="space-y-2">
               {diagnosticsTopReasons.length > 0 ? diagnosticsTopReasons.slice(0, 5).map((item: any) => (
-                <div key={item.reason} className="space-y-1.5">
+                <div key={item.code || item.reason} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-3 text-[10px]">
-                    <span className="font-bold text-white/75 truncate">{translateBlocker(item.reason)}</span>
+                    <span className="font-bold text-white/75 truncate">{translateBlocker(item.code || item.reason, item.reason)}</span>
                     <span className="font-mono text-white/35 shrink-0">{item.count}</span>
                   </div>
                   <div className="h-2 bg-white/5 rounded-full overflow-hidden">
@@ -538,8 +543,8 @@ export const TradeMonitorPanel: React.FC = () => {
               </div>
               {diagnosticsWindow?.topRegimeHardBlockers?.length > 0 ? (
                 diagnosticsWindow.topRegimeHardBlockers.slice(0, 3).map((item: any) => (
-                  <div key={item.reason} className="flex items-center justify-between text-[10px]">
-                    <span className="text-white/65">{translateBlocker(item.reason)}</span>
+                  <div key={item.code || item.reason} className="flex items-center justify-between text-[10px]">
+                    <span className="text-white/65">{translateBlocker(item.code || item.reason, item.reason)}</span>
                     <span className="font-mono text-amber-400">{item.count}</span>
                   </div>
                 ))
@@ -554,8 +559,8 @@ export const TradeMonitorPanel: React.FC = () => {
                 <Database size={13} className="text-blue-400" />
               </div>
               {(diagnosticsSample?.topExecutionBlockers?.length ? diagnosticsSample.topExecutionBlockers : diagnosticsSample?.topRejectionReasons || []).slice(0, 3).map((item: any) => (
-                <div key={item.reason} className="flex items-center justify-between text-[10px] gap-3">
-                  <span className="text-white/65 truncate">{translateBlocker(item.reason)}</span>
+                <div key={item.code || item.reason} className="flex items-center justify-between text-[10px] gap-3">
+                  <span className="text-white/65 truncate">{translateBlocker(item.code || item.reason, item.reason)}</span>
                   <span className="font-mono text-white/35">{item.count}</span>
                 </div>
               ))}

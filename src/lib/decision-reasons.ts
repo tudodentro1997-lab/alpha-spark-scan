@@ -1,0 +1,216 @@
+const REASON_LABELS: Record<string, string> = {
+  BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED: "Rompimento ainda precisa confirmar. Aguardando reteste ou mais um candle fechando fora do nivel.",
+  BREAKOUT_RETEST_REQUIRED_FOR_FULL: "Rompimento forte, mas sem reteste. Entrada cheia espera confirmacao.",
+  BREAKOUT_MOMENTUM_CONFIRMATION_REQUIRED: "Rompimento sem forca suficiente. Falta volume ou impulso.",
+  BREAKOUT_SCOUT_NEEDS_MOMENTUM_AND_STRUCTURE: "Para scout de rompimento, falta rompimento com forca.",
+  REVERSAL_SWEEP_RECLAIM_REQUIRED: "Reversao ainda sem varredura e retomada do nivel.",
+  REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION: "Reversao sem varredura de liquidez.",
+  REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION: "Reversao sem mudanca clara de estrutura.",
+  TREND_PULLBACK_OR_BOS_REQUIRED: "Tendencia existe, mas falta pullback saudavel ou BOS claro.",
+  TREND_VOLUME_CONFIRMATION_WEAK: "Tendencia boa, mas volume ainda fraco.",
+  TREND_TIMING_CONTEXT_REQUIRED: "Tendencia boa, mas timing ainda nao esta ideal.",
+  SQUEEZE_IS_WATCHLIST_ONLY: "Mercado comprimido. Entrada so depois da expansao.",
+  SQUEEZE_WAIT_EXPANSION: "Compressao detectada. Falta romper para entrar.",
+  MOMENTUM_CONTINUATION_WATCH: "Movimento forte em andamento. Monitorar pullback, aceitacao ou scout pequeno.",
+  MOMENTUM_CONTINUATION_WATCH_LONG: "Alta forte em andamento. Monitorar pullback, aceitacao ou scout pequeno.",
+  MOMENTUM_CONTINUATION_WATCH_SHORT: "Queda forte em andamento. Monitorar pullback, aceitacao ou scout pequeno.",
+  MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY: "Movimento ja esticado, mas tendencia segue viva. Se entrar, apenas scout pequeno.",
+  LATE_ENTRY_SEVERE: "Entrada muito atrasada. Preco ja escapou da zona ideal.",
+  ENTRY_AWAY_FROM_OPERATIONAL_ZONE: "Preco longe da zona operacional.",
+  EXTENDED_FROM_OPERATIONAL_ZONE: "Preco esticado em relacao a zona operacional.",
+  EXTENDED_FROM_ORDER_BLOCK: "Preco esticado em relacao ao order block.",
+  RANGE_OR_LOW_EDGE_NO_TRADE: "Mercado lateral sem vantagem clara. Melhor nao operar agora.",
+  RANGE_SCOUT_NEEDS_EDGE_OR_RECLAIM: "Range so permite scout perto da borda ou com retomada.",
+  HARD_CHOP_REGIME: "Mercado muito baguncado. Melhor ficar fora.",
+  ONE_MINUTE_SWEEP_RECLAIM_REQUIRED: "Falta confirmacao no 1m: varrer liquidez e retomar o nivel.",
+  SCOUT_PLAN_NOT_READY: "Scout ainda nao esta pronto.",
+  SCOUT_NEEDS_TRIGGER_CONTEXT: "Scout precisa de um gatilho minimo.",
+  PREFILTER_SCOUT_CANDIDATE: "Pre-filtro marcou como oportunidade pequena para monitorar.",
+  PREFILTER_MARKED_WATCH_CANDIDATE: "Pre-filtro marcou para monitoramento.",
+  SCOUT_TRIGGER_CONFIRMED: "Scout confirmado com risco reduzido.",
+  HYBRID_TRIGGER_CONFIRMED: "Gatilho confirmado.",
+  SCOUT_DAILY_LIMIT_REACHED: "Limite diario de scouts atingido.",
+  SCOUT_PAUSED_AFTER_TWO_LOSSES: "Scout pausado apos dois scouts seguidos no prejuizo.",
+  HTF_AGAINST_REDUCED_SCOUT_ONLY: "Contra o 4H, mas com sinais de reversao. Apenas scout pequeno.",
+  BTC_MIXED_AGAINST_REDUCE_SIZE: "BTC parcialmente contra. Se entrar, precisa ser pequeno.",
+  BTC_STRONG_AGAINST_BLOCK: "BTC totalmente contra. Entrada bloqueada.",
+  SCORE_BELOW_DIRECTIONAL_MINIMUM: "Score direcional abaixo do minimo.",
+  SCORE_BELOW_THRESHOLD: "Score abaixo do minimo exigido.",
+  DIRECTIONAL_SCORE_TOO_LOW: "Forca direcional baixa.",
+  DIRECTIONAL_EDGE_TOO_SMALL: "Vantagem direcional pequena demais.",
+  NO_DIRECTIONAL_CANDIDATE: "Nenhum lado ficou forte o bastante.",
+  NO_DIRECTIONAL_THESIS: "Sem tese direcional clara.",
+  NOT_EXECUTABLE_STAGE: "Ainda nao chegou na etapa de entrada.",
+  NO_DIRECTION: "Sem direcao clara.",
+  NO_TRADE: "Sem operacao agora.",
+  RANGE_PREMOVEMENT_NO_EXECUTION: "Lateralizacao em pre-movimento. Monitorar, sem entrada automatica.",
+  RANGE_STRUCTURE: "Estrutura lateral.",
+  RANGING_STRUCTURE: "Estrutura lateral.",
+  RANGE_LOW_STRUCTURE_DATA: "Dados de estrutura insuficientes para confirmar o range.",
+  RANGE_COMPRESSION_NO_STRUCTURAL_ADVANCE: "Compressao sem avanco estrutural claro.",
+  RANGE_NO_DIRECTIONAL_STRUCTURE: "Lateralizacao sem estrutura direcional.",
+  NO_CLOSE_OUTSIDE_RANGE: "Preco ainda nao fechou fora do range.",
+  AGAINST_ASSET_4H_TREND: "Ativo contra a tendencia do 4H.",
+  MTF_CONFLICT_BLOCKED_STRICT_REVERSAL: "Timeframes brigando entre si. Entrada bloqueada.",
+  NEWS_GUARD_BLOCKED: "Noticia importante perto do horario. Melhor esperar.",
+  RISK_GUARD_BLOCKED: "Gestao de risco bloqueou a entrada.",
+  MAX_CONCURRENT_TRADES_REACHED: "Limite de trades simultaneos atingido.",
+  CORRELATION_GUARD_ACTIVE: "Risco de correlacao alto. Muitas moedas parecidas no mesmo lado.",
+  STRUCTURAL_STOP_TOO_WIDE: "Stop ficou longe demais.",
+  TARGET_ZONE_RR_TOO_LOW: "Alvo perto demais para compensar o risco.",
+  TP1_MATHEMATICAL_NOT_EXECUTABLE: "TP1 matematico sem alvo estrutural. Nao executa automaticamente.",
+  MATHEMATICAL_TP_NOT_EXECUTABLE: "Alvo matematico sem alvo estrutural. Nao executa automaticamente.",
+  FULL_ENTRY_SCORE_RANGE: "Score ja esta alto; entrada cheia precisa confirmacao completa.",
+  RANGE_NEEDS_EXTREME_OR_SWEEP: "Range precisa estar perto da borda ou ter varredura de liquidez.",
+  WEAK_SMC_LIFECYCLE: "SMC fraco ou ja mitigado.",
+  INSUFFICIENT_CLOSED_CANDLES: "Candles fechados insuficientes para analisar com seguranca.",
+  INSUFFICIENT_STRUCTURE_DATA: "Dados de estrutura insuficientes.",
+  EXECUTION_ENGINE_NOT_READY: "Motor de execucao ainda nao liberou entrada.",
+  SIGNAL_NOT_EXECUTABLE: "Sinal tecnico existe, mas ainda nao esta executavel.",
+  EXECUTION_BLOCKED: "Execucao bloqueada por filtro de seguranca.",
+  EXECUTOR_REJECTED: "Executor recusou a ordem.",
+  EXECUTION_DISABLED_FOR_CALL: "Execucao desabilitada nesta chamada.",
+  EXECUTABLE_SUPPRESSED_BY_COOLDOWN: "Entrada pronta repetida. O painel segurou para evitar sinal duplicado.",
+  EXECUTABLE_SUPPRESSED_BY_COOLDWON: "Entrada pronta repetida. O painel segurou para evitar sinal duplicado.",
+  BOT_INACTIVE: "Nexus desligado. O sinal nao foi executado.",
+  SCORE_BELOW_RADAR_MINIMUM_GRACE: "Score caiu abaixo do minimo. O Radar esta dando mais uma chance.",
+  SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED: "Score ficou fraco por tempo demais. O Radar tirou da lista.",
+  BLOQUEIO_NAO_MAPEADO: "Bloqueio sem categoria clara.",
+  CONFLUENCIA_INSUFICIENTE: "Faltou confluencia para entrada.",
+  WAITING_ACCEPTANCE_OR_MICROSTRUCTURE: "Aguardando aceitacao do movimento ou microestrutura melhor.",
+  VOLUME_OR_FLOW_NOT_CONFIRMED: "Falta volume ou fluxo confirmando.",
+  RISK_REWARD_TOO_LOW: "Risco/retorno ainda fraco.",
+  STRUCTURAL_TARGET_REQUIRED: "Falta alvo estrutural confiavel.",
+};
+
+const STATE_LABELS: Record<string, string> = {
+  WATCHING: "Monitorando",
+  WAIT_BREAK: "Aguardando rompimento",
+  WAIT_PATTERN_CONFIRMATION: "Padrao em formacao",
+  WAIT_RETEST: "Aguardando reteste",
+  WAIT_ACCEPTANCE: "Aguardando aceitacao",
+  WAIT_VOLUME: "Falta volume",
+  WAIT_RR: "Falta RR",
+  WAIT_SCORE_RECOVERY: "Aguardando score",
+  SCOUT_CANDIDATE: "Candidato a scout",
+  SCOUT_READY: "Scout pronto",
+  READY_TO_EXECUTE: "Entrada cheia pronta",
+  EXECUTABLE: "Entrada pronta",
+  ENTRY: "Ponto de entrada",
+  SETUP: "Setup em formacao",
+  BLOCKED: "Bloqueado",
+  NEUTRAL: "Neutro",
+  VALID: "Valido",
+  WATCH: "Monitorar",
+  INVALID: "Invalido",
+  TREND: "Tendencia",
+  REVERSAL: "Reversao",
+  BREAKOUT: "Rompimento",
+  SQUEEZE: "Compressao",
+  RANGE: "Lateralizacao",
+  LONG_CONTINUATION: "Compra a favor da tendencia",
+  SHORT_CONTINUATION: "Venda a favor da tendencia",
+  LONG_REVERSAL: "Compra de reversao",
+  SHORT_REVERSAL: "Venda de reversao",
+  LONG_BREAKOUT: "Compra no rompimento",
+  SHORT_BREAKOUT: "Venda no rompimento",
+  WATCHLIST_PRE_BREAKOUT: "Monitorar pre-rompimento",
+  WAIT_CONFIRMATION: "Aguardar confirmacao",
+  CONTEXT_BLOCKED: "Bloqueado pelo contexto",
+  INVALIDATED: "Tese invalidada",
+};
+
+export function humanizeDecisionReason(reason?: string | null): string {
+  const raw = String(reason || "").trim();
+  if (!raw) return "";
+  if (REASON_LABELS[raw]) return REASON_LABELS[raw];
+
+  const scoreAlpha = raw.match(/^SCORE_BELOW_ALPHA_ENTRY_(\d+)$/);
+  if (scoreAlpha) return `Score abaixo do minimo para entrada cheia (${scoreAlpha[1]}).`;
+
+  const scoreScout = raw.match(/^SCORE_BELOW_SCOUT_(\d+)$/);
+  if (scoreScout) return `Score abaixo do minimo para scout (${scoreScout[1]}).`;
+
+  const scoutTrigger = raw.match(/^SCOUT_TRIGGER_SCORE_BELOW_(\d+)$/);
+  if (scoutTrigger) return `Scout quase pronto, mas gatilho abaixo de ${scoutTrigger[1]}.`;
+
+  const hybridTrigger = raw.match(/^HYBRID_TRIGGER_SCORE_BELOW_([A-Z_]+)_(\d+)$/);
+  if (hybridTrigger) return `Gatilho ainda fraco para este regime. Minimo esperado: ${hybridTrigger[2]}.`;
+
+  const watchableRegime = raw.match(/^regime_(trend|breakout|reversal|squeeze|range)_watchable$/i);
+  if (watchableRegime) return "Regime pode ser monitorado, mas ainda nao e entrada.";
+
+  const lowerReasonLabels: Record<string, string> = {
+    range_extreme_or_sweep_context: "Range em borda ou com varredura. Pode virar scout.",
+    scout_candidate: "Candidato a scout.",
+    prefilter_scout_candidate: "Pre-filtro encontrou oportunidade pequena para monitorar.",
+    prefilter_marked_watch_candidate: "Pre-filtro marcou para monitoramento.",
+    partial_flow_context: "Fluxo parcial apareceu.",
+    timing_watchable: "Timing ja pode ser observado.",
+    structural_target_visible: "Alvo estrutural visivel.",
+    score_near_scout_but_waiting_trigger: "Score perto de scout, mas ainda falta gatilho.",
+  };
+  const lowerKey = raw.toLowerCase();
+  if (lowerReasonLabels[lowerKey]) return lowerReasonLabels[lowerKey];
+
+  if (/BTC Risk-Off/i.test(raw)) return "BTC esta contra o long em altcoin. Melhor reduzir risco ou esperar.";
+  if (/BTC Risk-On/i.test(raw)) return "BTC esta contra o short em altcoin. Melhor reduzir risco ou esperar.";
+  if (/Trend continuation and reversal/i.test(raw)) return "Tendencia e reversao apareceram juntas. O Nexus precisa escolher o contexto dominante.";
+  if (/Compression is transitioning into breakout/i.test(raw)) return "Compressao esta virando rompimento. Precisa confirmar fechamento ou reteste.";
+  if (/Sideways regime is strong/i.test(raw)) return "Lateralizacao forte reduziu a confianca direcional.";
+  if (/Timeframe stack is not clean/i.test(raw)) return "Timeframes nao estao alinhados para entrada direcional.";
+
+  const normalizedRaw = raw.toUpperCase().replace(/[_-]+/g, " ");
+  const combinedParts: string[] = [];
+  if (/EXECUTABLE\s+SUPPRESSED\s+BY\s+(COOLDOWN|COOLDWON)/.test(normalizedRaw)) {
+    combinedParts.push("entrada pronta repetida");
+  }
+  if (/SCORE\s+BELOW\s+DIRECTIONAL\s+MINIMUM/.test(normalizedRaw)) {
+    combinedParts.push("score direcional abaixo do minimo");
+  }
+  if (/RANG(ING|IN)\s+STRUCTURE/.test(normalizedRaw)) {
+    combinedParts.push("estrutura lateral");
+  }
+  if (combinedParts.length > 0) {
+    const phrase = combinedParts.join("; ");
+    return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}.`;
+  }
+
+  const wordLabels: Record<string, string> = {
+    executable: "entrada pronta",
+    suppressed: "segurada",
+    by: "por",
+    cooldown: "pausa anti-repeticao",
+    cooldwon: "pausa anti-repeticao",
+    score: "score",
+    below: "abaixo",
+    directional: "direcional",
+    minimum: "minimo",
+    ranging: "lateralizacao",
+    rangin: "lateralizacao",
+    range: "lateralizacao",
+    structure: "estrutura",
+    no: "sem",
+    trade: "operacao",
+    not: "nao",
+    ready: "pronto",
+    weak: "fraco",
+    flow: "fluxo",
+    target: "alvo",
+    stop: "stop",
+    risk: "risco",
+    reward: "retorno",
+  };
+  const tokens = raw.split(/[_\s-]+/).filter(Boolean);
+  if (tokens.length > 1 && tokens.some((token) => wordLabels[token.toLowerCase()])) {
+    const phrase = tokens.map((token) => wordLabels[token.toLowerCase()] || token.toLowerCase()).join(" ");
+    return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}.`;
+  }
+
+  return raw.replaceAll("_", " ").toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase());
+}
+
+export function humanizeWatcherState(state?: string | null): string {
+  const raw = String(state || "").trim();
+  return STATE_LABELS[raw] || humanizeDecisionReason(raw);
+}

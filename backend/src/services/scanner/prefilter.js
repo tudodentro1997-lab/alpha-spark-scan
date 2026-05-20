@@ -51,11 +51,12 @@ function detectPrefilterCompression(klines = []) {
   };
 }
 
-function detectPrefilterMomentum(klines = [], structure = {}) {
+function detectPrefilterMomentum(klines = [], structure = {}, options = {}) {
   const candles = Array.isArray(klines) ? klines.filter(k =>
     [k.open, k.high, k.low, k.close].every(value => Number.isFinite(Number(value)))
   ) : [];
   if (candles.length < 35) return { isMomentumContinuation: false, score: 0 };
+  const fastLane = options.fastLane === true;
 
   const last = candles[candles.length - 1];
   const last24 = candles.slice(-24);
@@ -102,13 +103,17 @@ function detectPrefilterMomentum(klines = [], structure = {}) {
   const structureAligned = direction === 'LONG'
     ? structure?.trend === 'bullish' || structure?.bosDirection === 'bullish'
     : structure?.trend === 'bearish' || structure?.bosDirection === 'bearish';
+  const slopeThreshold = fastLane ? 1.8 : 2.5;
+  const sixCandleTolerance = fastLane ? 1.0 : 1.2;
   const slopeAligned = direction === 'LONG'
-    ? change12Pct > 2.5 && change6Pct > -1.2
-    : change12Pct < -2.5 && change6Pct < 1.2;
+    ? change12Pct > slopeThreshold && change6Pct > -sixCandleTolerance
+    : change12Pct < -slopeThreshold && change6Pct < sixCandleTolerance;
   const notOneCandlePump = abs6 <= Math.max(9, abs24 * 0.72);
   const breathingTrend = pullbackCandles >= 1 || structure?.phase === 'pullback';
   const volumeAlive = avgVol20 > 0 && avgVol8 >= avgVol20 * 0.75;
-  const activeExpansion = abs24 >= 7.5 && abs12 >= 3.5 && range20Pct >= 8;
+  const activeExpansion = fastLane
+    ? abs24 >= 5.0 && abs12 >= 2.0 && range20Pct >= 5
+    : abs24 >= 7.5 && abs12 >= 3.5 && range20Pct >= 8;
   const stillTradable = !wickTrapRisk && continuationCandles >= 3 && notOneCandlePump;
 
   const score = [
@@ -131,6 +136,7 @@ function detectPrefilterMomentum(klines = [], structure = {}) {
     volumeAlive,
     breathingTrend,
     wickTrapRisk,
+    fastLane,
     reason: direction === 'LONG'
       ? 'MOMENTUM_CONTINUATION_WATCH_LONG'
       : 'MOMENTUM_CONTINUATION_WATCH_SHORT'
@@ -146,7 +152,18 @@ export function tickerPrefilter(asset, options = {}) {
   
   const minVolume = 5000000; // $5M volume mínimo
   const compressionWatchVolume = Number(options.compressionWatchVolume || 1500000); // Reduzido de 2.5M para 1.5M para watchlist de compressões
+  const hotMoverVolume = Number(options.hotMoverVolume || 1000000);
+  const hotMoverChangePct = Number(options.hotMoverChangePct || 4.0);
   const volume = parseFloat(asset.volume24h || 0);
+  const absChange = Math.abs(Number(asset.change24h || 0));
+
+  if (volume >= hotMoverVolume && absChange >= hotMoverChangePct) {
+    return {
+      pass: true,
+      reason: `Movimento forte em andamento (${absChange.toFixed(1)}% em 24h)`,
+      hotMomentumWatchCandidate: true
+    };
+  }
   
   if (volume < minVolume) {
     if (volume >= compressionWatchVolume) {
@@ -171,11 +188,12 @@ export function structurePrefilter(asset, klines, options = {}) {
   }
 
   const mode = options.mode || 'safe';
+  const timeframe = options.timeframe || (options.fastLane ? '15m' : '1h');
   const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
-  const structure = smartMoney.detectStructure(closedKlines, '1h');
+  const structure = smartMoney.detectStructure(closedKlines, timeframe);
   const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
   const compression = detectPrefilterCompression(closedKlines);
-  const momentum = detectPrefilterMomentum(closedKlines, structure);
+  const momentum = detectPrefilterMomentum(closedKlines, structure, { fastLane: options.fastLane === true });
   const isSqueeze = squeezeObj?.isSqueeze || compression.isCompression || false;
   const lastCandle = closedKlines[closedKlines.length - 1];
   const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
@@ -228,6 +246,7 @@ export function structurePrefilter(asset, klines, options = {}) {
     scoutCandidateReason,
     compression,
     rangePosition,
+    timeframe,
     maxExpansion
   };
 }

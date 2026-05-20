@@ -20,6 +20,32 @@ let rotationEngine = null;
 let lastScanResults = [];
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const HOT_MOVER_MIN_ABS_CHANGE = 4.0;
+const HOT_MOVER_MIN_VOLUME = 1_000_000;
+const HOT_LANE_LIMIT = 90;
+
+function isHotMover(asset = {}) {
+  return Math.abs(Number(asset.change24h || 0)) >= HOT_MOVER_MIN_ABS_CHANGE &&
+    Number(asset.volume24h || 0) >= HOT_MOVER_MIN_VOLUME;
+}
+
+function mergeAssetsBySourceAndBase(...groups) {
+  const selected = new Map();
+  for (const group of groups) {
+    for (const asset of group || []) {
+      const key = `${asset.source || 'unknown'}:${asset.base || asset.symbol}`;
+      if (!selected.has(key)) selected.set(key, asset);
+    }
+  }
+  return [...selected.values()];
+}
+
+function getHotMoverLane(masterList = []) {
+  return [...masterList]
+    .filter(isHotMover)
+    .sort((a, b) => Math.abs(Number(b.change24h || 0)) - Math.abs(Number(a.change24h || 0)))
+    .slice(0, HOT_LANE_LIMIT);
+}
 
 async function waitForScannerIdle(timeoutMs = 30000) {
   const start = Date.now();
@@ -186,9 +212,13 @@ export async function runRotatingScanner(options = {}) {
     }
 
     // 2. Selecionar Próximo Lote de Rotação
-    const batch = fullScan
+    const rotationBatch = fullScan
       ? [...(rotationEngine.masterList || [])]
       : rotationEngine.getNextRotation();
+    const hotMoverLane = fullScan ? [] : getHotMoverLane(rotationEngine.masterList || []);
+    const batch = fullScan
+      ? rotationBatch
+      : mergeAssetsBySourceAndBase(hotMoverLane, rotationBatch);
     if (batch.length === 0) {
       throw new Error(`Lista de varredura vazia para ${marketType}. O universo precisa ser recarregado.`);
     }
@@ -197,7 +227,7 @@ export async function runRotatingScanner(options = {}) {
     }
     webSocketService.broadcast('SCAN_UPDATE', {
       status: 'PROGRESSO',
-      detail: `${fullScan ? 'Full scan' : 'Rota'} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}.`,
+      detail: `${fullScan ? 'Full scan' : 'Rota'} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}${hotMoverLane.length ? `, incluindo ${hotMoverLane.length} moedas em movimento forte.` : ''}.`,
       stats: {
         analyzed: 0,
         total: batch.length,
@@ -255,23 +285,44 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
-    const h1Data = await batchFetchOHLCV(candidates, '1h', 150, marketType);
+    const hotCandidates = candidates.filter(isHotMover);
+    const [h1Data, fast15mData] = await Promise.all([
+      batchFetchOHLCV(candidates, '1h', 150, marketType, { label: '1H' }),
+      hotCandidates.length > 0
+        ? batchFetchOHLCV(hotCandidates, '15m', 80, marketType, { label: '15m das moedas em movimento' })
+        : Promise.resolve([])
+    ]);
+    const fast15mByKey = new Map(
+      fast15mData
+        .filter(item => item.success)
+        .map(item => [`${item.asset.source || 'unknown'}:${item.asset.base}`, item])
+    );
     const passedStage1 = [];
 
     for (const item of h1Data) {
       if (!item.success) continue;
       const isFocused = isFocusMode && focusedAssets.includes(item.asset.base);
       const screen = structurePrefilter(item.asset, item.klines, { mode, isFocused });
-      if (screen.pass) {
+      const fast15m = fast15mByKey.get(`${item.asset.source || 'unknown'}:${item.asset.base}`);
+      const fastScreen = fast15m
+        ? structurePrefilter(item.asset, fast15m.klines, { mode, isFocused, fastLane: true, timeframe: '15m' })
+        : null;
+      const fastMomentumCandidate = isHotMover(item.asset) && fastScreen?.momentumCandidate === true;
+      if (screen.pass || fastMomentumCandidate) {
         passedStage1.push({
           asset: item.asset,
           klines1h: item.klines,
           structure: screen.structure,
           isFocused,
-          prefilterScoutCandidate: screen.scoutCandidate === true,
-          prefilterScoutReason: screen.scoutCandidateReason || null,
-          prefilterMomentumCandidate: screen.momentumCandidate === true,
-          prefilterMomentum: screen.momentum || null
+          fastMomentumCandidate,
+          fastExecutionTimeframe: fastMomentumCandidate ? '15m' : null,
+          fastMomentum: fastMomentumCandidate ? fastScreen.momentum : null,
+          prefilterScoutCandidate: screen.scoutCandidate === true || fastMomentumCandidate,
+          prefilterScoutReason: fastMomentumCandidate
+            ? 'Movimento nascendo no 15m. Radar vai monitorar para entrada pequena, sem perseguir topo.'
+            : screen.scoutCandidateReason || null,
+          prefilterMomentumCandidate: screen.momentumCandidate === true || fastMomentumCandidate,
+          prefilterMomentum: fastMomentumCandidate ? fastScreen.momentum : screen.momentum || null
         });
       }
     }
@@ -295,6 +346,9 @@ export async function runRotatingScanner(options = {}) {
             structure: { type: 'LiquidityFallback', trend: 'unfiltered' },
             isFocused: false,
             prefilterFallback: true,
+            fastMomentumCandidate: false,
+            fastExecutionTimeframe: null,
+            fastMomentum: null,
             prefilterScoutCandidate: false,
             prefilterScoutReason: null,
             prefilterMomentumCandidate: false,
@@ -392,12 +446,19 @@ export async function runRotatingScanner(options = {}) {
             detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.` 
           }, 'scans');
 
-          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, 'multi', { skipAI: true });
-          if (finalist.prefilterScoutCandidate) {
+          const targetTimeframe = finalist.fastExecutionTimeframe || 'multi';
+          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, targetTimeframe, {
+            skipAI: true,
+            source: finalist.fastMomentumCandidate ? 'scanner_fast_momentum' : 'scanner_deep',
+            useMtfConfluence: true,
+            fastMomentumLane: finalist.fastMomentumCandidate === true
+          });
+          if (finalist.prefilterScoutCandidate || finalist.fastMomentumCandidate) {
             analysis.prefilterScoutCandidate = true;
             analysis.prefilterScoutReason = finalist.prefilterScoutReason;
             analysis.prefilterMomentumCandidate = finalist.prefilterMomentumCandidate === true;
             analysis.prefilterMomentum = finalist.prefilterMomentum || null;
+            analysis.fastMomentumLane = finalist.fastMomentumCandidate === true;
             analysis.executionWarnings = [
               ...(analysis.executionWarnings || []),
               finalist.prefilterScoutReason || 'PREFILTER_SCOUT_CANDIDATE'
@@ -664,6 +725,14 @@ export async function runRotatingScanner(options = {}) {
               executionDecisions.push(buildExecutionDecisionEvent('EXECUTED', signal, {
                 reason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.'
               }));
+              recordSignal(signal, {
+                source: `${journalSource}_executed`,
+                decisionStatus: 'EXECUTED',
+                executionOutcome: 'EXECUTED',
+                executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
+                executionMode: execution.mode || signal.executionMode || 'FULL',
+                positionSizeMultiplier: execution.positionSizeMultiplier ?? signal.positionSizeMultiplier ?? null
+              });
               logger.info(`[NEXUS] Execucao aceita para ${signal.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
             } else {
               executionDecisions.push(buildExecutionDecisionEvent('EXECUTOR_REJECTED', signal, {

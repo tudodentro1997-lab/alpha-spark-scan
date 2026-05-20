@@ -16,6 +16,10 @@ const radarSchema = new mongoose.Schema({
   executionMode: { type: String, enum: ['WATCH', 'SCOUT', 'FULL'], default: 'WATCH' },
   positionSizeMultiplier: { type: Number, default: 0 },
   scoutCandidate: { type: mongoose.Schema.Types.Mixed, default: null },
+  dominantRegime: { type: String, default: '' },
+  regimeAction: { type: String, default: '' },
+  suggestedRouter: { type: String, default: '' },
+  routeLabel: { type: String, default: '' },
   executionPlan: { type: mongoose.Schema.Types.Mixed },
   scoreWeakChecks: { type: Number, default: 0 },
   scoreWeakSince: { type: Date, default: null },
@@ -30,7 +34,7 @@ const radarSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
-// Index para limpeza automática após expiração (2 horas por padrão)
+// Limpeza automatica por TTL. O prazo ativo e renovado pelo RadarService.
 radarSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export const Radar = mongoose.model('Radar', radarSchema);

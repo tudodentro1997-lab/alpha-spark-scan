@@ -7,18 +7,30 @@ import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildHybridTriggerDecision, detectMicroReversalTrigger } from './hybridTrigger.js';
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
+import { recordSignal } from '../signalJournal.js';
 
-const MAX_RADAR_SLOTS = 10;
-const MAX_TRIGGER_ASSETS = 6;
+const DEFAULT_MAX_RADAR_SLOTS = 15;
+const DEFAULT_MAX_TRIGGER_ASSETS = 10;
 const DEFAULT_ALPHA_ENTRY_SCORE = 85;
 const DEFAULT_RADAR_MIN_SCORE = 50;
 const DEFAULT_SCOUT_CANDIDATE_MIN_SCORE = 50;
 const DEFAULT_SCOUT_MIN_SCORE = 65;
 const DEFAULT_SCOUT_SIZE_MULTIPLIER = 0.3;
+const DEFAULT_RADAR_TTL_MS = 4 * 60 * 60 * 1000;
 const WATCHER_PHASE = 'watcher';
 const TRIGGER_PHASE = 'trigger';
-const SCORE_DROP_GRACE_CHECKS = 3;
-const SCORE_DROP_GRACE_MS = 45 * 60 * 1000;
+const DEFAULT_SCORE_DROP_GRACE_CHECKS = 5;
+const DEFAULT_SCORE_DROP_GRACE_MS = 90 * 60 * 1000;
+const PROTECTED_RADAR_STATES = new Set([
+  'WAIT_BREAK',
+  'WAIT_PATTERN_CONFIRMATION',
+  'WAIT_RETEST',
+  'WAIT_ACCEPTANCE',
+  'WAIT_VOLUME',
+  'SCOUT_CANDIDATE',
+  'SCOUT_READY',
+  'READY_TO_EXECUTE'
+]);
 
 let isRadarScanning = false;
 let activeRadarPhase = null;
@@ -60,9 +72,11 @@ export class RadarService {
         scoutMinScore: getScoutMinScore(),
         scoutSizeMultiplier: getScoutSizeMultiplier()
       });
+      const handoff = buildRegimeHandoff(analysis, executionPlan);
       const nextPhase = executionPlan.readyToExecute || executionPlan.scoutReady ? 'TRIGGER' : 'WATCHER';
       if (existing) {
         await Radar.updateOne({ symbol: fullSymbol }, {
+          status: 'MONITORING',
           score100,
           alphaScore: scoreObj.rawScore,
           signal,
@@ -77,21 +91,24 @@ export class RadarService {
           executionMode: executionPlan.executionMode,
           positionSizeMultiplier: executionPlan.positionSizeMultiplier,
           scoutCandidate: executionPlan.scoutCandidate,
+          ...handoff,
           executionPlan,
           triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
           lastCheckedAt: new Date(),
+          expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan },
+          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff },
         });
         return;
       }
 
-      // 2. Se nao existe, verificar limite de 10 moedas
+      // 2. Se nao existe, verificar limite de slots do Radar
+      const maxRadarSlots = getMaxRadarSlots();
       const count = await Radar.countDocuments({ status: 'MONITORING' });
-      const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+      const expiresAt = getRadarExpiresAt();
 
-      if (count >= MAX_RADAR_SLOTS) {
-        const weakest = await Radar.findOne({ status: 'MONITORING' }).sort({ score100: 1 });
+      if (count >= maxRadarSlots) {
+        const weakest = await findRecyclableRadarSlot(maxRadarSlots);
         if (weakest && score100 > weakest.score100) {
           await Radar.deleteOne({ _id: weakest._id });
           logger.info(`[RADAR] Slot reciclado: ${fullSymbol} (${score100}) substituiu ${weakest.symbol} (${weakest.score100}).`);
@@ -116,6 +133,7 @@ export class RadarService {
         executionMode: executionPlan.executionMode,
         positionSizeMultiplier: executionPlan.positionSizeMultiplier,
         scoutCandidate: executionPlan.scoutCandidate,
+        ...handoff,
         executionPlan,
         scoreWeakChecks: 0,
         scoreWeakSince: null,
@@ -123,7 +141,7 @@ export class RadarService {
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan },
+        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff },
       });
 
       logger.info(`[RADAR] Ativo ${fullSymbol} adicionado ao Radar (slot ocupado).`);
@@ -152,8 +170,9 @@ export class RadarService {
 
     try {
       const query = Radar.find({ status: 'MONITORING' }).sort({ score100: -1, createdAt: -1 });
+      const maxTriggerAssets = getMaxTriggerAssets();
       const activeRadar = phase === TRIGGER_PHASE
-        ? await query.limit(MAX_TRIGGER_ASSETS)
+        ? await query.limit(maxTriggerAssets)
         : await query;
       if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0 };
 
@@ -227,6 +246,7 @@ export class RadarService {
           scoutSizeMultiplier: getScoutSizeMultiplier()
         });
         result.executionPlan = executionPlan;
+        const handoff = buildRegimeHandoff(result, executionPlan);
 
         if (executionPlan.state === 'INVALIDATED') {
           await Radar.updateOne({ symbol: entry.symbol }, {
@@ -240,11 +260,12 @@ export class RadarService {
             executionMode: executionPlan.executionMode,
             positionSizeMultiplier: executionPlan.positionSizeMultiplier,
             scoutCandidate: executionPlan.scoutCandidate,
+            ...handoff,
             executionPlan,
             lastCheckedAt: new Date(),
             reason: executionPlan.summary,
             triggerReason: 'THESIS_INVALIDATED',
-            data: { ...(entry.data || {}), executionPlan }
+            data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
           });
           logger.info(`[RADAR] ${entry.symbol} cancelado: ${executionPlan.summary}`);
           continue;
@@ -285,6 +306,14 @@ export class RadarService {
               const execution = await binanceExecutor.executeTrade(result);
 
               if (execution?.success) {
+                recordSignal(result, {
+                  source: 'radar_trigger_executed',
+                  decisionStatus: 'EXECUTED',
+                  executionOutcome: 'EXECUTED',
+                  executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
+                  executionMode: hybridDecision.executionMode,
+                  positionSizeMultiplier: hybridDecision.positionSizeMultiplier
+                });
                 await Radar.updateOne({ symbol: entry.symbol }, {
                   status: 'EXECUTED',
                   score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
@@ -295,6 +324,7 @@ export class RadarService {
                   executionMode: hybridDecision.executionMode,
                   positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
                   scoutCandidate: executionPlan.scoutCandidate,
+                  ...handoff,
                   watcherState: executionPlan.state,
                   nextAction: executionPlan.nextAction,
                   keyLevel: executionPlan.levels?.keyLevel ?? null,
@@ -303,7 +333,7 @@ export class RadarService {
                   lastCheckedAt: new Date(),
                   lastTriggeredAt: new Date(),
                   reason: 'Executado pelo Nexus apos gatilho hibrido confirmado.',
-                  data: { ...(entry.data || {}), executionPlan }
+                  data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
                 });
               } else {
                 await Radar.updateOne({ symbol: entry.symbol }, {
@@ -316,14 +346,16 @@ export class RadarService {
                   executionMode: hybridDecision.executionMode,
                   positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
                   scoutCandidate: executionPlan.scoutCandidate,
+                  ...handoff,
                   watcherState: executionPlan.state,
                   nextAction: executionPlan.nextAction,
                   keyLevel: executionPlan.levels?.keyLevel ?? null,
                   invalidation: executionPlan.levels?.invalidation ?? null,
                   executionPlan,
                   lastCheckedAt: new Date(),
+                  expiresAt: getRadarExpiresAt(),
                   reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
-                  data: { ...(entry.data || {}), executionPlan }
+                  data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
                 });
               }
             } else {
@@ -337,6 +369,7 @@ export class RadarService {
                 executionMode: hybridDecision.executionMode,
                 positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
                 scoutCandidate: executionPlan.scoutCandidate,
+                ...handoff,
                 watcherState: executionPlan.state,
                 nextAction: executionPlan.nextAction,
                 keyLevel: executionPlan.levels?.keyLevel ?? null,
@@ -344,8 +377,9 @@ export class RadarService {
                 executionPlan,
                 lastCheckedAt: new Date(),
                 lastTriggeredAt: new Date(),
+                expiresAt: getRadarExpiresAt(),
                 reason: `Gatilho confirmado, mas limite de ${maxSimultaneous} trades cheio.`,
-                data: { ...(entry.data || {}), executionPlan }
+                data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
               });
             }
           } else {
@@ -359,6 +393,7 @@ export class RadarService {
               executionMode: hybridDecision.executionMode,
               positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
               scoutCandidate: executionPlan.scoutCandidate,
+              ...handoff,
               watcherState: executionPlan.state,
               nextAction: executionPlan.nextAction,
               keyLevel: executionPlan.levels?.keyLevel ?? null,
@@ -366,8 +401,9 @@ export class RadarService {
               executionPlan,
               lastCheckedAt: new Date(),
               lastTriggeredAt: new Date(),
+              expiresAt: getRadarExpiresAt(),
               reason: 'Gatilho confirmado, mas Nexus esta desligado.',
-              data: { ...(entry.data || {}), executionPlan }
+              data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
             });
           }
         } else {
@@ -378,14 +414,17 @@ export class RadarService {
             const weakSince = entry.scoreWeakSince || new Date();
             const weakChecks = Number(entry.scoreWeakChecks || 0) + 1;
             const weakAgeMs = Date.now() - new Date(weakSince).getTime();
+            const scoreDropGraceChecks = getScoreDropGraceChecks();
+            const scoreDropGraceMs = getScoreDropGraceMs();
             const weakPlan = buildScoreRecoveryPlan(executionPlan, {
               updatedScore,
               radarMinScore,
               weakChecks,
               weakSince
             });
+            const weakHandoff = buildRegimeHandoff(result, weakPlan);
 
-            if (weakChecks >= SCORE_DROP_GRACE_CHECKS && weakAgeMs >= SCORE_DROP_GRACE_MS) {
+            if (weakChecks >= scoreDropGraceChecks && weakAgeMs >= scoreDropGraceMs) {
               await Radar.updateOne({ symbol: entry.symbol }, {
                 status: 'EXPIRED',
                 score100: updatedScore,
@@ -401,11 +440,12 @@ export class RadarService {
                 executionMode: 'WATCH',
                 positionSizeMultiplier: 0,
                 scoutCandidate: weakPlan.scoutCandidate,
+                ...weakHandoff,
                 executionPlan: weakPlan,
                 lastCheckedAt: new Date(),
                 reason: weakPlan.summary,
                 triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
-                data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks }
+                data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
               });
               logger.info(`[RADAR] ${entry.symbol} expirado: score ficou abaixo do minimo ${radarMinScore} por ${weakChecks} checks.`);
               continue;
@@ -426,14 +466,16 @@ export class RadarService {
               executionMode: 'WATCH',
               positionSizeMultiplier: 0,
               scoutCandidate: weakPlan.scoutCandidate,
+              ...weakHandoff,
               executionPlan: weakPlan,
               triggerScore: hybridDecision.triggerScore,
               triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE',
               lastCheckedAt: new Date(),
+              expiresAt: getRadarExpiresAt(),
               reason: weakPlan.summary,
-              data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks }
+              data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
             });
-            logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${SCORE_DROP_GRACE_CHECKS}).`);
+            logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${scoreDropGraceChecks}).`);
             continue;
           }
 
@@ -454,12 +496,14 @@ export class RadarService {
             executionMode: executionPlan.executionMode,
             positionSizeMultiplier: executionPlan.positionSizeMultiplier,
             scoutCandidate: executionPlan.scoutCandidate,
+            ...handoff,
             executionPlan,
             lastCheckedAt: new Date(),
+            expiresAt: getRadarExpiresAt(),
             reason: executionPlan.summary || (phase === TRIGGER_PHASE
               ? hybridDecision.reason
               : result.aiResult?.reason || result.noTradeReason || entry.reason),
-            data: { ...(entry.data || {}), executionPlan }
+            data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
           });
         }
       } catch (err) {
@@ -494,6 +538,17 @@ function normalizeRadarSignal(signal) {
   return 'NO_TRADE';
 }
 
+function buildRegimeHandoff(analysis = {}, executionPlan = {}) {
+  const marketRegime = analysis.marketRegime || {};
+  const policy = marketRegime.executionPolicy || {};
+  return {
+    dominantRegime: marketRegime.dominantRegime || executionPlan?.thesis?.dominantRegime || '',
+    regimeAction: marketRegime.action || executionPlan?.thesis?.regimeAction || '',
+    suggestedRouter: policy.suggestedRouter || executionPlan?.route?.router || '',
+    routeLabel: executionPlan?.route?.label || ''
+  };
+}
+
 function getAlphaEntryScore() {
   const value = Number(riskGuard.getConfig()?.MIN_SCORE_ENTRY);
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_ALPHA_ENTRY_SCORE;
@@ -525,6 +580,65 @@ function getScoutSizeMultiplier() {
   const configured = Number(config.SCOUT_SIZE_MULTIPLIER ?? config.NEXUS_SCOUT_SIZE_MULTIPLIER);
   if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_SCOUT_SIZE_MULTIPLIER;
   return Math.min(0.5, Math.max(0.1, configured));
+}
+
+function getMaxRadarSlots() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.RADAR_MAX_SLOTS ?? config.MAX_RADAR_SLOTS);
+  if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_MAX_RADAR_SLOTS;
+  return Math.max(1, Math.min(50, Math.round(configured)));
+}
+
+function getMaxTriggerAssets() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.RADAR_TRIGGER_MAX_ASSETS ?? config.MAX_TRIGGER_ASSETS);
+  const maxRadarSlots = getMaxRadarSlots();
+  const value = Number.isFinite(configured) && configured > 0
+    ? Math.round(configured)
+    : DEFAULT_MAX_TRIGGER_ASSETS;
+  return Math.max(1, Math.min(maxRadarSlots, value));
+}
+
+function getRadarTtlMs() {
+  const config = riskGuard.getConfig() || {};
+  const minutes = Number(config.RADAR_TTL_MINUTES ?? config.NEXUS_RADAR_TTL_MINUTES);
+  if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_RADAR_TTL_MS;
+  return Math.max(30, Math.min(12 * 60, minutes)) * 60 * 1000;
+}
+
+function getRadarExpiresAt() {
+  return new Date(Date.now() + getRadarTtlMs());
+}
+
+function getScoreDropGraceChecks() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.RADAR_SCORE_DROP_GRACE_CHECKS ?? config.SCORE_DROP_GRACE_CHECKS);
+  if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_SCORE_DROP_GRACE_CHECKS;
+  return Math.max(1, Math.min(20, Math.round(configured)));
+}
+
+function getScoreDropGraceMs() {
+  const config = riskGuard.getConfig() || {};
+  const minutes = Number(config.RADAR_SCORE_DROP_GRACE_MINUTES ?? config.SCORE_DROP_GRACE_MINUTES);
+  if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_SCORE_DROP_GRACE_MS;
+  return Math.max(15, Math.min(6 * 60, minutes)) * 60 * 1000;
+}
+
+async function findRecyclableRadarSlot(maxRadarSlots) {
+  const active = await Radar.find({ status: 'MONITORING' })
+    .sort({ score100: 1, createdAt: 1 })
+    .limit(Math.max(maxRadarSlots, 20));
+  return active.find(entry => !isProtectedRadarEntry(entry)) || null;
+}
+
+function isProtectedRadarEntry(entry = {}) {
+  const state = String(entry.watcherState || entry.executionPlan?.state || '').toUpperCase();
+  const mode = String(entry.executionMode || entry.executionPlan?.executionMode || '').toUpperCase();
+  const phase = String(entry.phase || '').toUpperCase();
+  if (PROTECTED_RADAR_STATES.has(state)) return true;
+  if (mode === 'SCOUT' || mode === 'FULL') return true;
+  if (phase === 'TRIGGER' && Number(entry.score100 || 0) >= getScoutMinScore()) return true;
+  return false;
 }
 
 function buildScoreRecoveryPlan(executionPlan = {}, context = {}) {

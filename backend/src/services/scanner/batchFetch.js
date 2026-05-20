@@ -8,9 +8,10 @@ const FETCH_TIMEOUT_MS = 20000; // 20s por ativo — permite o enfileiramento se
  * Busca de dados em paralelo controlado com timeout individual.
  * Evita sobrecarga de CPU e estouro de Rate Limit.
  */
-export async function batchFetchOHLCV(assets, timeframe, limit, marketType) {
+export async function batchFetchOHLCV(assets, timeframe, limit, marketType, options = {}) {
   const results = [];
   const CONCURRENCY = 10; // Aumentado para 10 para acelerar a leitura dos 268 ativos sem travar
+  const label = options.label || timeframe.toUpperCase();
 
   for (let i = 0; i < assets.length; i += CONCURRENCY) {
     const chunk = assets.slice(i, i + CONCURRENCY);
@@ -43,7 +44,7 @@ export async function batchFetchOHLCV(assets, timeframe, limit, marketType) {
 
     webSocketService.broadcast('SCAN_UPDATE', {
       status: 'PROGRESSO',
-      detail: `Leitura 1H em andamento: ${processedCount}/${assets.length} ativos processados...`,
+      detail: `Leitura ${label} em andamento: ${processedCount}/${assets.length} ativos processados...`,
       stats: {
         analyzed: assets.length,
         total: assets.length,

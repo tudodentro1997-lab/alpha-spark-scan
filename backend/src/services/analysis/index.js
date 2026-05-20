@@ -21,6 +21,7 @@ import { buildZoneMap } from './zoneEngine.js';
 import { buildAntiRepaintLedger } from './antiRepaintLedger.js';
 import { calibrateFinalScore } from './scoreCalibration.js';
 import { analyzeMarketRegime } from './marketRegimeEngine.js';
+import { classifyTradeContext } from './tradeContextClassifier.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 
@@ -770,6 +771,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     if (momentumExtendedScout) {
       setScoutReduction('MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY', 0.25);
     }
+    if (options.fastMomentumLane === true) {
+      setScoutReduction('FAST_MOMENTUM_LANE_SCOUT_ONLY', 0.25);
+      aiResult.executionWarnings = [
+        ...(aiResult.executionWarnings || []),
+        'FAST_MOMENTUM_LANE_SCOUT_ONLY'
+      ];
+    }
     if (!blockedByGuard && !baseIsBTC && btcBiasSnapshot && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
       const btcMixedAgainstLong = aiResult.signal === 'LONG' &&
         (btcBiasSnapshot.trend4h === 'bearish' || btcBiasSnapshot.trend1h === 'bearish') &&
@@ -806,6 +814,34 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       antiRepaintLedger
     });
     stages.marketRegime = marketRegime;
+    const tradeContext = classifyTradeContext({
+      signal: aiResult.signal,
+      reason: aiResult.reason,
+      setupType: directionalDecision.setupType,
+      marketRegime,
+      stages: {
+        stage1: stage1_exec,
+        stage1_4h,
+        stage1_1d,
+        stage2: stage2_exec
+      },
+      smartMoneyData: {
+        trend: stage1_exec.trend,
+        phase: stage1_exec.phase,
+        bosDetected: !!stage1_exec.bos,
+        chochDetected: !!stage1_exec.choch,
+        liquiditySweeps: stage2_exec.sweeps || []
+      }
+    });
+    aiResult.tradeContext = tradeContext;
+    if (
+      isActiveSignal &&
+      tradeContext.tradeType &&
+      tradeContext.tradeType !== 'NO_TRADE' &&
+      /REVERSAL|CONTINUATION|PULLBACK|BREAKOUT|BREAKDOWN/i.test(String(aiResult.reason || directionalDecision.primaryReason || ''))
+    ) {
+      aiResult.reason = tradeContext.tradeType;
+    }
     const regimeExecutionBlockers = hasDirectionalIntent
       ? (marketRegime?.executionPolicy?.hardBlockers || [])
       : [];
@@ -931,7 +967,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       riskAdjustment,
       unifiedAnalysisVersion: 'alpha-unified-v4',
       decisionEngineVersion: directionalDecision.version,
-      setupType: directionalDecision.setupType,
+      setupType: tradeContext.tradeType || directionalDecision.setupType,
+      rawSetupType: directionalDecision.setupType,
+      tradeContext,
+      tradeContextLabel: tradeContext.label,
       directionalDecision,
       directionalScores: {
         long: directionalDecision.longScore,
@@ -951,9 +990,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       rawSignal: aiResult.signal,
 
       entryPrice: aiResult.entry || 0,
-      signalReason: aiResult.reason || 'Confluência de indicadores e estrutura de mercado.',
+      signalReason: tradeContext.label || aiResult.reason || 'Confluência de indicadores e estrutura de mercado.',
       setup: {
-        name: isActiveSignal ? (aiResult.signal === 'LONG' ? 'Sniper Long Breakout' : 'Sniper Short Reversal') : 'Aguardando Setup',
+        name: isActiveSignal ? tradeContext.label : 'Aguardando Setup',
         description: isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
       },
       decisionFilter: {
@@ -1121,7 +1160,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         phase: stage1_exec.phase,
         regime: stage1_exec.regime,
         structure: stage1_exec.choch ? 'CHoCH' : stage1_exec.bos ? 'BOS' : stage1_exec.phase === 'pullback' ? 'PULLBACK' : 'RANGE',
-        setupType: directionalDecision.setupType,
+        setupType: tradeContext.tradeType || directionalDecision.setupType,
+        rawSetupType: directionalDecision.setupType,
+        tradeContext,
         longScore: directionalDecision.longScore,
         shortScore: directionalDecision.shortScore,
         directionalEdge: directionalDecision.edgeDelta,

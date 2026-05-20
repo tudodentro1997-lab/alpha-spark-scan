@@ -37,6 +37,7 @@ import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { NexusHistory } from "@/components/BebelHistory";
 import { NexusHero } from "@/components/BebelHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
+import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -47,16 +48,7 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { Skeleton } from "@/components/ui/skeleton";
 import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
-import { MarketTicker } from "@/components/MarketTicker";
 import { humanizeDecisionReason, humanizeWatcherState } from "@/lib/decision-reasons";
-
-const MANUAL_TIMEFRAMES = [
-  { value: "5m", label: "5M" },
-  { value: "15m", label: "15M" },
-  { value: "1h", label: "1H" },
-  { value: "4h", label: "4H" },
-  { value: "1d", label: "1D" },
-];
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -80,14 +72,13 @@ const Index = () => {
   const [lastAnalyzedSymbol, setLastAnalyzedSymbol] = useState("");
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const pendingManualRef = useRef<CryptoAsset | null>(null);
-  
+
   // Sync ref with state for stable access in callbacks
   useEffect(() => {
     pendingManualRef.current = pendingManualResult;
   }, [pendingManualResult]);
 
   const [showUpgrade, setShowUpgrade] = useState(false);
-  const [searchTimeframe, setSearchTimeframe] = useState("1h");
   const [isBotActive, setIsBotActive] = useState(false);
 
   useEffect(() => {
@@ -282,6 +273,58 @@ const Index = () => {
       setIsScanning(false);
     }
   }, [isLive, marketType, scanMode, sendWS]);
+          if (Number(msg.data?.signals || 0) === 0) {
+            toast.info(msg.data?.detail || "Varredura concluida. Nenhum setup operacional no momento.");
+            break;
+          }
+          console.log("🏁 [WS] Scan Sequence Completed");
+          toast.success(msg.data?.detail || "Varredura concluída com sucesso.");
+          break;
+      }
+    }
+  });
+
+  // ===== VARREDURA AUTOMÁTICA =====
+  const handleScan = useCallback(async () => {
+    setScanResults([]);
+    setScanLogs([]);
+    setScanProgress(0);
+    setCurrentScanSymbol(null);
+    setIsScanModalOpen(true);
+    setIsScanning(true);
+
+    // Tenta via WebSocket primeiro (tempo real)
+    if (isLive) {
+      sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
+      sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
+      return; // WebSocket cuida do progresso
+    }
+
+    // Fallback HTTP: chama /api/market/scan diretamente
+    setScanLogs([{
+      id: '1',
+      type: 'INFO',
+      message: 'WebSocket indisponível. Iniciando varredura via HTTP...',
+      timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+      stats: null
+    }]);
+
+    try {
+      setScanProgress(10);
+      const results = await fetchMarketScan(marketType, scanMode);
+      setScanProgress(100);
+      if (results && results.length > 0) {
+        setScanResults(results);
+        toast.success(`Varredura concluída: ${results.length} ativos encontrados.`);
+      } else {
+        toast.info("Varredura concluída. Nenhum ativo passou pelos filtros institucionais no momento.");
+      }
+    } catch (err: any) {
+      toast.error(`Falha na varredura: ${err.message || "Erro de conexão com o Hub"}`);
+    } finally {
+      setIsScanning(false);
+    }
+  }, [isLive, marketType, scanMode, sendWS]);
 
   const handleCancelScan = useCallback(() => {
     if (isLive) sendWS({ type: 'STOP_SCAN' });
@@ -291,7 +334,7 @@ const Index = () => {
 
   // ===== BUSCA MANUAL =====
   // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
-  const triggerManualAnalysis = useCallback(async (symbol: string, timeframe?: string) => {
+  const triggerManualAnalysis = useCallback(async (symbol: string) => {
     const cleanSymbol = symbol.trim().toUpperCase();
     if (!cleanSymbol) return;
 
@@ -300,8 +343,7 @@ const Index = () => {
     setIsManualAnalysisOpen(true);
     setPendingManualResult(null);
     try {
-      const activeTF = timeframe || searchTimeframe;
-      const found = await fetchAssetAnalysis(cleanSymbol, marketType, activeTF);
+      const found = await fetchAssetAnalysis(cleanSymbol, marketType);
       if (found) {
         setPendingManualResult(found);
         // ✅ FIX: informar usuário quando análise retorna mas sem sinal de entrada
@@ -318,7 +360,7 @@ const Index = () => {
       const rawMsg = err.message || '';
       let friendlyMsg = rawMsg;
       if (rawMsg.includes('422') || rawMsg.toLowerCase().includes('insufficient')) {
-        friendlyMsg = 'Dados insuficientes para análise. Tente um timeframe maior (4H ou 1D).';
+        friendlyMsg = 'Dados insuficientes para análise. Tente novamente.';
       } else if (rawMsg.includes('404')) {
         friendlyMsg = `Ativo "${symbol.toUpperCase()}" não encontrado na exchange.`;
       } else if (rawMsg.includes('429')) {
@@ -330,7 +372,7 @@ const Index = () => {
     } finally {
       setIsSearching(false);
     }
-  }, [marketType, searchTimeframe]);
+  }, [marketType]);
 
   const handleSearch = useCallback(() => {
     if (!searchQuery.trim()) return;
@@ -586,27 +628,12 @@ const Index = () => {
                             {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 22} />}
                           </Button>
                         </div>
-                        <div className="grid grid-cols-5 gap-1 rounded-xl bg-[#0a0a1a]/60 p-1 border border-[#4F46E5]/15">
-                          {MANUAL_TIMEFRAMES.map(tf => (
-                            <button
-                              key={tf.value}
-                              type="button"
-                              onClick={() => setSearchTimeframe(tf.value)}
-                              className={cn(
-                                "h-8 rounded-lg text-[10px] font-black tracking-widest transition-all",
-                                searchTimeframe === tf.value
-                                  ? "bg-gradient-to-br from-[#4F46E5] to-[#00D1FF] text-white shadow-[0_0_16px_rgba(79,70,229,0.35)]"
-                                  : "text-[#9CA3D4] hover:bg-white/5 hover:text-white"
-                              )}
-                            >
-                              {tf.label}
-                            </button>
-                          ))}
-                        </div>
                       </form>
                    </div>
                  </div>
               </div>
+
+              <ChartScreenshotSignal />
 
               {scanResults && scanResults.length > 0 && (
                  <div className="space-y-4 md:space-y-5">

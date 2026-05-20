@@ -10,6 +10,9 @@ const DATA_DIR = path.resolve(__dirname, '../../data');
 const JOURNAL_PATH = path.join(DATA_DIR, 'signal_journal.json');
 
 const MIN_VALIDATED_SAMPLE = 100;
+const OPPORTUNITY_AUDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MISSED_OPPORTUNITY_R_THRESHOLD = 1.0;
+const CORRECTLY_AVOIDED_R_THRESHOLD = -1.0;
 
 function ensureDataFile() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -62,12 +65,156 @@ function extractReasons(analysis) {
     .filter(Boolean);
 }
 
+function normalizeDirection(direction = '') {
+  const upper = String(direction || '').toUpperCase();
+  if (upper.includes('LONG')) return 'LONG';
+  if (upper.includes('SHORT')) return 'SHORT';
+  return 'NO_TRADE';
+}
+
+function getAnalysisAuditPrice(analysis = {}) {
+  const value = Number(
+    analysis.analysisPrice ??
+    analysis.entryPrice ??
+    analysis.price ??
+    analysis.tradeStrategy?.plannedEntry ??
+    analysis.ticker?.lastPrice ??
+    0
+  );
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function getRecordRiskUnit(record = {}) {
+  const entry = Number(record.entry || 0);
+  const stop = Number(record.stopLoss || 0);
+  const risk = Math.abs(entry - stop);
+  return entry > 0 && stop > 0 && risk > 0 ? risk : null;
+}
+
+function classifyMissedReason(record = {}) {
+  return record.executionBlockers?.[0] ||
+    record.rejectionReason ||
+    record.executionReason ||
+    record.features?.marketRegime?.policy?.hardBlockers?.[0] ||
+    record.features?.scoreCalibration?.caps?.[0]?.reason ||
+    record.features?.decision?.noTradeReason ||
+    record.setupQuality ||
+    record.signalStage ||
+    'MOTIVO_NAO_MAPEADO';
+}
+
+function isTerminalExecution(record = {}) {
+  const outcome = String(record.executionOutcome || record.outcome || '').toUpperCase();
+  return ['EXECUTED', 'TP', 'WIN', 'PROFIT', 'SL', 'LOSS'].includes(outcome);
+}
+
+function updateOpportunityAuditForRecord(record = {}, currentPrice, now) {
+  const entry = Number(record.entry || 0);
+  const direction = normalizeDirection(record.direction);
+  if (!entry || !currentPrice || direction === 'NO_TRADE') return record;
+
+  const riskUnit = getRecordRiskUnit(record);
+  const move = direction === 'LONG'
+    ? currentPrice - entry
+    : entry - currentPrice;
+  const movePct = entry > 0 ? (move / entry) * 100 : null;
+  const moveR = riskUnit ? move / riskUnit : null;
+  const previous = record.opportunityAudit || {};
+  const mfeR = Number.isFinite(Number(previous.mfeR))
+    ? Math.max(Number(previous.mfeR), Number.isFinite(moveR) ? moveR : Number(previous.mfeR))
+    : (Number.isFinite(moveR) ? moveR : null);
+  const maeR = Number.isFinite(Number(previous.maeR))
+    ? Math.min(Number(previous.maeR), Number.isFinite(moveR) ? moveR : Number(previous.maeR))
+    : (Number.isFinite(moveR) ? moveR : null);
+  const mfePct = Number.isFinite(Number(previous.mfePct))
+    ? Math.max(Number(previous.mfePct), Number.isFinite(movePct) ? movePct : Number(previous.mfePct))
+    : (Number.isFinite(movePct) ? movePct : null);
+  const maePct = Number.isFinite(Number(previous.maePct))
+    ? Math.min(Number(previous.maePct), Number.isFinite(movePct) ? movePct : Number(previous.maePct))
+    : (Number.isFinite(movePct) ? movePct : null);
+  const movedEnoughToMiss = Number.isFinite(Number(mfeR)) && Number(mfeR) >= MISSED_OPPORTUNITY_R_THRESHOLD;
+  const movedEnoughAgainst = Number.isFinite(Number(maeR)) && Number(maeR) <= CORRECTLY_AVOIDED_R_THRESHOLD;
+  const executed = isTerminalExecution(record);
+  const convertedToExecution = previous.convertedToExecution === true || executed;
+  const missedOpportunity = !convertedToExecution && movedEnoughToMiss;
+  const correctlyAvoided = !convertedToExecution && !missedOpportunity && movedEnoughAgainst;
+
+  return {
+    ...record,
+    missedOpportunity,
+    missedReason: missedOpportunity ? classifyMissedReason(record) : record.missedReason || null,
+    opportunityAudit: {
+      ...previous,
+      version: 'opportunity-audit-v1',
+      tracked: true,
+      firstSeenAt: previous.firstSeenAt || record.timestamp || now,
+      lastAuditAt: now,
+      lastAuditPrice: currentPrice,
+      entry,
+      stopLoss: Number(record.stopLoss || 0) || null,
+      riskUnit,
+      currentMoveR: Number.isFinite(moveR) ? Number(moveR.toFixed(2)) : null,
+      currentMovePct: Number.isFinite(movePct) ? Number(movePct.toFixed(2)) : null,
+      mfeR: Number.isFinite(Number(mfeR)) ? Number(Number(mfeR).toFixed(2)) : null,
+      maeR: Number.isFinite(Number(maeR)) ? Number(Number(maeR).toFixed(2)) : null,
+      mfePct: Number.isFinite(Number(mfePct)) ? Number(Number(mfePct).toFixed(2)) : null,
+      maePct: Number.isFinite(Number(maePct)) ? Number(Number(maePct).toFixed(2)) : null,
+      missedOpportunity,
+      missedReason: missedOpportunity ? classifyMissedReason(record) : previous.missedReason || null,
+      correctlyAvoided,
+      convertedToExecution,
+    }
+  };
+}
+
+function updatePendingOpportunityAudits(records = [], analysis = {}, meta = {}) {
+  const now = meta.timestamp || Date.now();
+  const currentPrice = getAnalysisAuditPrice(analysis);
+  const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || '');
+  const direction = normalizeDirection(analysis?.rawSignal || analysis?.signal || meta.direction);
+  if (!currentPrice || !symbol || direction === 'NO_TRADE') return records;
+
+  const currentIsExecution = String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ||
+    String(meta.decisionStatus || '').toUpperCase() === 'EXECUTED';
+
+  return records.map(record => {
+    const sameSymbol = normalizeJournalSymbol(record.symbol) === symbol;
+    const sameDirection = normalizeDirection(record.direction) === direction;
+    const age = now - Number(record.timestamp || 0);
+    if (!sameSymbol || !sameDirection || age < 60_000 || age > OPPORTUNITY_AUDIT_WINDOW_MS) return record;
+    if (currentIsExecution) {
+      return {
+        ...record,
+        missedOpportunity: false,
+        opportunityAudit: {
+          ...(record.opportunityAudit || {}),
+          convertedToExecution: true,
+          convertedAt: now,
+          lastAuditAt: now,
+          lastAuditPrice: currentPrice
+        }
+      };
+    }
+    return updateOpportunityAuditForRecord(record, currentPrice, now);
+  });
+}
+
 export function buildSignalRecord(analysis, meta = {}) {
   const timestamp = meta.timestamp || Date.now();
   const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN');
   const direction = analysis?.rawSignal || analysis?.signal || 'NO_TRADE';
-  const score = Number(analysis?.confidenceScore || 0);
+  const score = Number(analysis?.score100 ?? analysis?.confidenceScore ?? 0);
   const id = `${timestamp}-${symbol.replace('/', '')}-${direction}-${score}`;
+  const entry = Number(analysis?.entryPrice || analysis?.price || analysis?.analysisPrice || 0);
+  const stopLoss = Number(analysis?.tradeStrategy?.stopLoss || 0);
+  const riskUnit = entry > 0 && stopLoss > 0 ? Math.abs(entry - stopLoss) : null;
+  const opportunityStage = meta.opportunityStage ||
+    (String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ? 'EXECUTED'
+      : analysis?.isExecutable === true ? 'FULL_READY'
+        : analysis?.executionPlan?.scoutReady === true || analysis?.scoutPlan?.ready === true ? 'SCOUT_READY'
+          : analysis?.executionPlan?.candidateReady === true || analysis?.executionPlan?.scoutCandidate?.ready === true ? 'SCOUT_CANDIDATE'
+            : meta.decisionStatus === 'REJECTED' ? 'BLOCKED_OR_REJECTED'
+              : 'MONITORED');
 
   return {
     id,
@@ -99,8 +246,8 @@ export function buildSignalRecord(analysis, meta = {}) {
     regimeConfidence: analysis?.marketRegime?.confidence ?? null,
     regimeScore: analysis?.marketRegime?.regimeScore ?? null,
     regimeExecutionScore: analysis?.marketRegime?.executionScore ?? null,
-    entry: Number(analysis?.entryPrice || analysis?.price || 0),
-    stopLoss: Number(analysis?.tradeStrategy?.stopLoss || 0),
+    entry,
+    stopLoss,
     takeProfit1: Number(analysis?.tradeStrategy?.takeProfit || 0),
     takeProfit2: Number(analysis?.tradeStrategy?.takeProfit2 || 0),
     takeProfit3: Number(analysis?.tradeStrategy?.takeProfit3 || 0),
@@ -110,6 +257,27 @@ export function buildSignalRecord(analysis, meta = {}) {
     executionBlockers: analysis?.executionBlockers || [],
     executionWarnings: analysis?.executionWarnings || [],
     riskAdjustment: analysis?.riskAdjustment || null,
+    opportunityStage,
+    missedOpportunity: false,
+    missedReason: null,
+    opportunityAudit: {
+      version: 'opportunity-audit-v1',
+      tracked: normalizeDirection(direction) !== 'NO_TRADE' && entry > 0,
+      firstSeenAt: timestamp,
+      lastAuditAt: null,
+      lastAuditPrice: null,
+      entry,
+      stopLoss: stopLoss || null,
+      riskUnit,
+      mfeR: null,
+      maeR: null,
+      mfePct: null,
+      maePct: null,
+      missedOpportunity: false,
+      missedReason: null,
+      correctlyAvoided: false,
+      convertedToExecution: String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED'
+    },
     features: {
       scoreFamilies: analysis?.scoreFamilies || {},
       scoreComponents: analysis?.scoreComponents || {},
@@ -159,6 +327,8 @@ export function buildSignalRecord(analysis, meta = {}) {
       } : null,
       decision: {
         setupType: analysis?.setupType || null,
+        rawSetupType: analysis?.rawSetupType || null,
+        tradeContext: analysis?.tradeContext || null,
         longScore: analysis?.directionalScores?.long ?? null,
         shortScore: analysis?.directionalScores?.short ?? null,
         edgeDelta: analysis?.directionalScores?.edgeDelta ?? null,
@@ -177,17 +347,15 @@ export function buildSignalRecord(analysis, meta = {}) {
 export function recordSignal(analysis, meta = {}) {
   try {
     const record = buildSignalRecord(analysis, meta);
-    const records = readJournal();
+    let records = updatePendingOpportunityAudits(readJournal(), analysis, meta);
     const exists = records.some(item =>
       item.symbol === record.symbol &&
       item.direction === record.direction &&
       item.source === record.source &&
       Math.abs(item.timestamp - record.timestamp) < 60_000
     );
-    if (!exists) {
-      records.push(record);
-      writeJournal(records);
-    }
+    if (!exists) records.push(record);
+    writeJournal(records);
     return record;
   } catch (error) {
     logger.warn(`[SIGNAL JOURNAL] Falha ao registrar sinal: ${error.message}`);
@@ -215,6 +383,13 @@ export function recordTradeOutcome({ symbol, direction, pnl, outcome, mfe = null
       mae,
       timeToTargetMs,
       resolvedAt: Date.now(),
+      missedOpportunity: false,
+      opportunityAudit: {
+        ...(records[actualIndex].opportunityAudit || {}),
+        convertedToExecution: true,
+        missedOpportunity: false,
+        lastAuditAt: Date.now()
+      }
     };
     writeJournal(records);
     return records[actualIndex];
@@ -334,8 +509,15 @@ function buildRegimeMetrics(records = []) {
         blocked: 0,
         watch: 0,
         executed: 0,
+        missed: 0,
+        correctlyAvoided: 0,
+        potentialMissedR: 0,
+        auditedSignals: 0,
+        totalMfeR: 0,
+        totalMaeR: 0,
         avgScore: 0,
-        topBlocks: {}
+        topBlocks: {},
+        topMissedReasons: {}
       };
     }
     const bucket = buckets[key];
@@ -347,6 +529,18 @@ function buildRegimeMetrics(records = []) {
     if (record.executionMode === 'SCOUT' || record.scoutReady === true) bucket.scouts += 1;
     if (record.executionMode === 'FULL' || record.isExecutable === true || record.decisionStatus === 'EXECUTABLE') bucket.full += 1;
     if (record.executionOutcome === 'EXECUTED') bucket.executed += 1;
+    const audit = record.opportunityAudit || {};
+    if (Number.isFinite(Number(audit.mfeR))) {
+      bucket.auditedSignals += 1;
+      bucket.totalMfeR += Number(audit.mfeR || 0);
+      if (Number.isFinite(Number(audit.maeR))) bucket.totalMaeR += Number(audit.maeR || 0);
+    }
+    if (record.missedOpportunity === true || audit.missedOpportunity === true) {
+      bucket.missed += 1;
+      bucket.potentialMissedR += Math.max(0, Number(audit.mfeR || 0));
+      incrementCounter(bucket.topMissedReasons, record.missedReason || audit.missedReason || classifyMissedReason(record));
+    }
+    if (audit.correctlyAvoided === true) bucket.correctlyAvoided += 1;
     if (isRecordBlocked(record)) {
       bucket.blocked += 1;
       const reason = record.executionBlockers?.[0] ||
@@ -362,8 +556,12 @@ function buildRegimeMetrics(records = []) {
     .map(bucket => ({
       ...bucket,
       avgScore: bucket.signals ? Math.round(bucket.avgScore / bucket.signals) : 0,
+      avgMfeR: bucket.auditedSignals ? Number((bucket.totalMfeR / bucket.auditedSignals).toFixed(2)) : null,
+      avgMaeR: bucket.auditedSignals ? Number((bucket.totalMaeR / bucket.auditedSignals).toFixed(2)) : null,
+      potentialMissedR: Number(bucket.potentialMissedR.toFixed(2)),
       watch: Math.max(0, bucket.signals - bucket.scouts - bucket.full - bucket.blocked),
-      topBlocks: topEntries(bucket.topBlocks, 4)
+      topBlocks: topEntries(bucket.topBlocks, 4),
+      topMissedReasons: topEntries(bucket.topMissedReasons, 4)
     }))
     .sort((a, b) => b.signals - a.signals);
 }
@@ -390,6 +588,8 @@ function buildDiagnosticWindow(records, now, hours) {
   const regimeHardBlockers = {};
   const scoreCaps = {};
   const regimes = {};
+  const missedReasons = {};
+  const missedRegimes = {};
 
   for (const record of scoped) {
     const reason = [
@@ -408,12 +608,22 @@ function buildDiagnosticWindow(records, now, hours) {
     }
     for (const cap of record.features?.scoreCalibration?.caps || []) incrementCounter(scoreCaps, cap?.reason);
     incrementCounter(regimes, record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
+    if (record.missedOpportunity === true || record.opportunityAudit?.missedOpportunity === true) {
+      incrementCounter(missedReasons, record.missedReason || record.opportunityAudit?.missedReason || classifyMissedReason(record));
+      incrementCounter(missedRegimes, record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
+    }
   }
 
   const published = scoped.filter(r => r.decisionStatus === 'PUBLISHED' || r.decisionStatus === 'EXECUTABLE');
   const executable = scoped.filter(r => r.isExecutable === true || r.decisionStatus === 'EXECUTABLE');
   const rejected = scoped.filter(r => r.decisionStatus === 'REJECTED');
+  const missed = scoped.filter(r => r.missedOpportunity === true || r.opportunityAudit?.missedOpportunity === true);
+  const correctlyAvoided = scoped.filter(r => r.opportunityAudit?.correctlyAvoided === true);
+  const audited = scoped.filter(r => Number.isFinite(Number(r.opportunityAudit?.mfeR)));
   const scores = scoped.map(r => Number(r.score || 0)).filter(Number.isFinite);
+  const mfeRValues = audited.map(r => Number(r.opportunityAudit?.mfeR)).filter(Number.isFinite);
+  const maeRValues = audited.map(r => Number(r.opportunityAudit?.maeR)).filter(Number.isFinite);
+  const potentialMissedR = missed.reduce((sum, record) => sum + Math.max(0, Number(record.opportunityAudit?.mfeR || 0)), 0);
 
   return {
     hours,
@@ -421,6 +631,13 @@ function buildDiagnosticWindow(records, now, hours) {
     published: published.length,
     executable: executable.length,
     rejected: rejected.length,
+    blocked: scoped.filter(isRecordBlocked).length,
+    missedOpportunities: missed.length,
+    correctlyAvoided: correctlyAvoided.length,
+    auditedOpportunities: audited.length,
+    potentialMissedR: Number(potentialMissedR.toFixed(2)),
+    avgMfeR: mfeRValues.length ? Number((mfeRValues.reduce((sum, value) => sum + value, 0) / mfeRValues.length).toFixed(2)) : null,
+    avgMaeR: maeRValues.length ? Number((maeRValues.reduce((sum, value) => sum + value, 0) / maeRValues.length).toFixed(2)) : null,
     neutral: scoped.filter(r => r.signalStage === 'NEUTRAL').length,
     guardBlocked: scoped.filter(r => r.signalStage === 'GUARD_BLOCKED' || r.blockedByGuard === true).length,
     avgScore: scores.length ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : 0,
@@ -434,10 +651,23 @@ function buildDiagnosticWindow(records, now, hours) {
     topRejectionReasons: topEntries(rejectionReasons),
     topExecutionBlockers: topEntries(executionBlockers),
     topExecutionOutcomes: topEntries(executionOutcomes),
+    topMissedReasons: topEntries(missedReasons),
+    topMissedRegimes: topEntries(missedRegimes, 5),
     topRegimeHardBlockers: topEntries(regimeHardBlockers),
     topScoreCaps: topEntries(scoreCaps),
     regimes: topEntries(regimes, 6),
     regimeMetrics: buildRegimeMetrics(scoped),
+    opportunityFlow: {
+      detected: scoped.filter(r => normalizeDirection(r.direction) !== 'NO_TRADE' && Number(r.score || 0) >= 50).length,
+      monitored: published.length,
+      scoutCandidates: scoped.filter(r => r.scoutCandidateReady === true || r.opportunityStage === 'SCOUT_CANDIDATE').length,
+      scouts: scoped.filter(r => r.executionMode === 'SCOUT' || r.scoutReady === true || r.opportunityStage === 'SCOUT_READY').length,
+      full: executable.length,
+      executed: scoped.filter(r => r.executionOutcome === 'EXECUTED').length,
+      blocked: scoped.filter(isRecordBlocked).length,
+      missed: missed.length,
+      correctlyAvoided: correctlyAvoided.length
+    },
   };
 }
 
@@ -466,6 +696,15 @@ function summarizeOperationalState(recent3h, fullSample) {
       severity: 'success',
       title: 'Sinais executaveis detectados',
       message: `${recent3h.executable} sinal(is) ficaram executaveis na janela recente. Se nao houve ordem, verificar bot ativo, limite de posicoes, exchange ou executor.`
+    };
+  }
+  if (recent3h.missedOpportunities > 0) {
+    const missedReason = recent3h.topMissedReasons[0]?.reason || 'motivo ainda nao mapeado';
+    return {
+      status: 'MISSED_OPPORTUNITIES_DETECTED',
+      severity: 'warning',
+      title: 'Oportunidades perdidas detectadas',
+      message: `${recent3h.missedOpportunities} setup(s) nao executados andaram a favor depois. Potencial medido: ${recent3h.potentialMissedR}R. Motivo dominante: ${missedReason}.`
     };
   }
   if (recent3h.published > 0) {
@@ -515,6 +754,19 @@ function summarizeJournalRecord(record) {
     positionSizeMultiplier: record.positionSizeMultiplier ?? null,
     scoutReady: record.scoutReady === true,
     scoutCandidateReady: record.scoutCandidateReady === true,
+    opportunityStage: record.opportunityStage || null,
+    missedOpportunity: record.missedOpportunity === true || record.opportunityAudit?.missedOpportunity === true,
+    missedReason: record.missedReason || record.opportunityAudit?.missedReason || null,
+    missedReasonLabel: translateDecisionReason(record.missedReason || record.opportunityAudit?.missedReason || ''),
+    opportunityAudit: record.opportunityAudit ? {
+      mfeR: record.opportunityAudit.mfeR ?? null,
+      maeR: record.opportunityAudit.maeR ?? null,
+      mfePct: record.opportunityAudit.mfePct ?? null,
+      maePct: record.opportunityAudit.maePct ?? null,
+      correctlyAvoided: record.opportunityAudit.correctlyAvoided === true,
+      convertedToExecution: record.opportunityAudit.convertedToExecution === true,
+      lastAuditAt: record.opportunityAudit.lastAuditAt || null
+    } : null,
     executionBlockers: record.executionBlockers || [],
     executionBlockersLabel: translateReasonList(record.executionBlockers || []),
     hardBlockers: record.features?.marketRegime?.policy?.hardBlockers || [],

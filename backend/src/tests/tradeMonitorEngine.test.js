@@ -70,6 +70,40 @@ test('TradeMonitorEngine tightens stop only after multiple closed-candle confirm
   assert.ok(actions[0].stopPrice < 105);
 });
 
+test('TradeMonitorEngine gives continuation trades room on normal pullback noise', () => {
+  const actions = planTradeManagementActions(
+    oldTrade({
+      type: 'SHORT',
+      side: 'sell',
+      entryPrice: 100,
+      stopLoss: 110,
+      tradeContext: {
+        tradeType: 'PULLBACK_SHORT',
+        managementProfile: 'trend_continuation'
+      }
+    }),
+    baseAssessment({
+      state: 'Enfraquecendo',
+      currentPrice: 98,
+      rMultiple: 0.2,
+      reversalProbability: 24,
+      reversalConfirmations: 2,
+      structuralConfirmations: 1,
+      reversalSignals: [
+        { key: 'micro_momentum_loss', label: '1m contra', weight: 4 },
+        { key: 'ema_loss', label: 'EMA curta contra', weight: 10, structural: true }
+      ],
+      tradeContext: {
+        tradeType: 'PULLBACK_SHORT',
+        managementProfile: 'trend_continuation'
+      },
+      indicatorSnapshot: { atr: 2 }
+    })
+  );
+
+  assert.deepStrictEqual(actions, []);
+});
+
 test('TradeMonitorEngine closes and blocks reentry only on high-confidence reversal', () => {
   const actions = planTradeManagementActions(
     oldTrade(),

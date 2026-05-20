@@ -19,19 +19,52 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { useI18n } from "@/lib/i18n";
 import { humanizeDecisionReason } from "@/lib/decision-reasons";
 
+
 interface CoinDetailViewProps {
   asset: CryptoAsset;
   onBack: () => void;
   onSimulate?: () => void;
 }
 
-export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProps) {
+export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDetailViewProps) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["regime", "indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
   const { user } = useAuth();
   const isFree = user?.plano === 'free';
+
+  const [activeTF, setActiveTF] = useState<string>("1h");
+
+  const getTfSignalStyles = (signal?: string) => {
+    const s = (signal || '').toUpperCase();
+    if (s === 'LONG' || s === 'BUY') {
+      return {
+        text: 'text-[#00FF9C]',
+        bg: 'bg-[#00FF9C]/10',
+        border: 'border-[#00FF9C]/30',
+        label: 'LONG 🟢'
+      };
+    }
+    if (s === 'SHORT' || s === 'SELL') {
+      return {
+        text: 'text-[#FF4D4F]',
+        bg: 'bg-[#FF4D4F]/10',
+        border: 'border-[#FF4D4F]/30',
+        label: 'SHORT 🔴'
+      };
+    }
+    return {
+      text: 'text-amber-400',
+      bg: 'bg-amber-400/10',
+      border: 'border-amber-400/30',
+      label: 'AGUARDAR ⏳'
+    };
+  };
+
+  const asset = rawAsset.isMultiTimeframe 
+    ? (rawAsset.analyses[activeTF] || rawAsset.analyses["1h"] || Object.values(rawAsset.analyses)[0]) 
+    : rawAsset;
 
   // Derive the trading symbol (clean RAW format for charts ex: BTCUSDT)
   const baseRaw = asset?.symbol ? asset.symbol.split(':')[0].replace('/', '').toUpperCase() : "BTC";
@@ -110,381 +143,6 @@ export function CoinDetailView({ asset, onBack, onSimulate }: CoinDetailViewProp
   };
 
   const toggle = (s: string) => {
-    setExpandedSections(prev => {
-      const next = new Set(prev);
-      next.has(s) ? next.delete(s) : next.add(s);
-      return next;
-    });
-  };
-
-  const signalEmoji = asset?.signal === "Long" ? "🟢" : asset?.signal === "Short" ? "🔴" : "🟡";
-  const actionEmoji = asset?.decisionFilter?.action === "Entrar" ? "✅" : asset?.decisionFilter?.action === "Esperar" ? "⏳" : "🚫";
-  const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
-
-  const renderPrice = (val: number | null | undefined) => (val !== null && val !== undefined && val !== 0) ? formatCurrency(val) : "N/D";
-  
-  const tpSourceBadge = asset?.tradeStrategy?.tpSource === 'trend_fallback' ? (
-    <span className="text-[8px] px-1 py-0.5 rounded bg-warning/20 text-warning border border-warning/30 ml-1" title="Projeção por Tendência">
-      {t('trend')}
-    </span>
-  ) : (
-    <span className="text-[8px] px-1 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 ml-1" title="Nível Estrutural">
-      {t('structural')}
-    </span>
-  );
-
-  if (isMobile) {
-    return (
-      <div className="w-full h-full bg-[#05060f] flex flex-col overflow-hidden relative">
-        {/* Ambient backdrop */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -top-32 -left-24 w-72 h-72 bg-[#4F46E5]/20 rounded-full blur-[100px]" />
-          <div className="absolute -top-24 -right-24 w-72 h-72 bg-[#00D1FF]/15 rounded-full blur-[100px]" />
-          <div
-            className="absolute inset-0 opacity-[0.05]"
-            style={{
-              backgroundImage:
-                "linear-gradient(rgba(79,70,229,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(79,70,229,0.5) 1px, transparent 1px)",
-              backgroundSize: "32px 32px",
-              maskImage: "radial-gradient(ellipse at top, black 30%, transparent 75%)",
-            }}
-          />
-        </div>
-
-        {/* Futuristic Header */}
-        <header className="relative z-10 px-4 pt-4 pb-3 border-b border-[#4F46E5]/15 bg-gradient-to-b from-[#0a0a1a]/95 to-[#05060f]/70 backdrop-blur-xl">
-          <div className="absolute bottom-0 left-4 right-4 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                onClick={onBack}
-                className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.03] border border-white/10 text-white/60 hover:text-white hover:border-[#00D1FF]/40 hover:bg-[#4F46E5]/10 transition-all"
-                aria-label="Voltar"
-              >
-                <ArrowLeft size={16} />
-              </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-black text-white tracking-wide truncate">{asset.symbol}</h2>
-                  <button
-                    onClick={() => setIsQuickTrade(!isQuickTrade)}
-                    className={cn(
-                      "text-[8px] font-black px-1.5 py-0.5 rounded-md border tracking-widest uppercase transition-all",
-                      isQuickTrade
-                        ? "bg-[#00D1FF] text-[#05060f] border-[#00D1FF] shadow-[0_0_10px_rgba(0,209,255,0.5)]"
-                        : "text-[#9CA3D4] border-white/10 hover:border-[#4F46E5]/50"
-                    )}
-                  >
-                    {t('quick_trade')}
-                  </button>
-                </div>
-                <p className="text-[10px] font-mono text-[#9CA3D4]/70 leading-none mt-1 tracking-wider uppercase truncate">{asset.name}</p>
-              </div>
-            </div>
-            <div className="text-right pl-2">
-              <p className="text-base font-black number-mono text-white leading-none tabular-nums">{formatCurrency(asset.price)}</p>
-              <p className={cn(
-                "text-[10px] font-bold number-mono tabular-nums mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border",
-                (asset.change24h || 0) >= 0
-                  ? "text-[#00FF9C] border-[#00FF9C]/30 bg-[#00FF9C]/10"
-                  : "text-destructive border-destructive/30 bg-destructive/10"
-              )}>
-                {(asset.change24h || 0) >= 0 ? "▲" : "▼"} {(asset.change24h || 0).toFixed(2)}%
-              </p>
-            </div>
-          </div>
-        </header>
-
-        {/* HUD strip */}
-        <div className="relative z-10 px-4 py-2.5 flex items-center justify-between gap-2 border-b border-white/5 bg-[#0a0a1a]/40 backdrop-blur-md">
-          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-            <SignalBadge signal={asset.signal} size="sm" />
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-gradient-to-br from-[#4F46E5]/15 to-[#00D1FF]/5 border border-[#4F46E5]/30 shadow-[0_0_12px_rgba(79,70,229,0.15)]">
-              <Zap size={11} className="text-[#00D1FF]" />
-              <span className="text-[10px] font-black tabular-nums text-white tracking-wider">{asset.confidenceScore || 0}%</span>
-              <span className="text-[8px] font-mono text-[#9CA3D4] uppercase tracking-widest">conf</span>
-            </div>
-            {asset.sessionInfo && (
-              <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-white/[0.03] border border-white/10">
-                <span className="text-[10px]">{asset.sessionInfo.emoji}</span>
-                <span className="text-[9px] font-black text-white/70 uppercase tracking-wider">{asset.sessionInfo.name}</span>
-              </div>
-            )}
-          </div>
-          <RiskIndicator level={asset.riskLevel} />
-        </div>
-
-        {/* Central Graphic Element - Focused in Quick Trade */}
-        <div className="flex-1 min-h-0 relative w-full bg-black/40">
-          <TradingChart
-            symbol={chartSymbol}
-            market={asset.marketType}
-            initialPrice={asset.price}
-            entryPrice={asset.entryPrice}
-            takeProfit={asset.tradeStrategy.takeProfit ?? undefined}
-            stopLoss={asset.tradeStrategy.stopLoss ?? undefined}
-            analysis={asset.detailedAnalysis}
-          />
-          
-          <div className="absolute top-4 left-4 right-4 flex items-start justify-between pointer-events-none">
-             <div className="glass-premium px-3 py-1.5 border border-white/5 flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-success animate-pulse" />
-                <span className="text-[10px] font-black text-white/60 uppercase tracking-widest">Live Analysis</span>
-             </div>
-             
-             {asset.sessionInfo && (
-                <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10">
-                  <span className="text-xs">{asset.sessionInfo.emoji}</span>
-                  <span className="text-[10px] font-black text-white/80 uppercase tracking-tight">{asset.sessionInfo.name}</span>
-                </div>
-             )}
-          </div>
-
-          {isQuickTrade && (
-            <div className="absolute bottom-6 right-6 flex flex-col gap-2 pointer-events-none">
-               <div className="glass-premium p-4 border-l-4 border-l-primary flex items-center gap-4 animate-in fade-in slide-in-from-right-4">
-                  <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center">
-                    <Zap size={24} className="text-primary" />
-                  </div>
-                  <div>
-                    <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-0.5">{t('entry_signal')}</h4>
-                    <p className="text-base font-black text-white">{(asset.signal || t('wait')).toUpperCase()}</p>
-                  </div>
-               </div>
-            </div>
-          )}
-        </div>
-
-        {/* Action area - Large in Quick Trade */}
-        {isQuickTrade ? (
-          <div className="p-6 bg-[#0B0F14] border-t border-white/5 flex flex-col gap-4 shadow-2xl">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">{t('confidence')}</h4>
-                  <p className="text-lg font-black text-primary">{asset.confidenceScore}%</p>
-                </div>
-                <div className="text-right">
-                  <h4 className="text-[10px] font-black text-white/40 uppercase tracking-widest">{t('action')}</h4>
-                  <p className={cn("text-lg font-black uppercase", actionColor)}>{asset.decisionFilter.action}</p>
-                </div>
-              </div>
-              <Button 
-                onClick={onSimulate}
-                size="lg" 
-                className="w-full h-16 rounded-2xl bg-white text-black font-black text-base shadow-[0_10px_30px_rgba(255,255,255,0.1)] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3"
-              >
-                <Play size={20} fill="currentColor" />
-                SIMULAR OPERAÇÃO
-              </Button>
-              <button onClick={() => setIsQuickTrade(false)} className="text-[10px] font-black text-white/20 uppercase tracking-widest mt-2">
-                {t('back_to_analysis')}
-              </button>
-          </div>
-        ) : (
-          /* Scrollable Modular Cards (Bottom Sheet Style) */
-          <div className="relative h-[55%] bg-gradient-to-b from-[#0a0a1a] to-[#05060f] border-t border-[#4F46E5]/25 rounded-t-[32px] shadow-[0_-20px_60px_rgba(79,70,229,0.15)] z-10 overflow-hidden flex flex-col shrink-0">
-            <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
-            <div className="w-12 h-1 bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] rounded-full mx-auto my-3 shrink-0 shadow-[0_0_8px_rgba(0,209,255,0.6)]" />
-            
-            <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">
-              {asset.cockpit ? (
-                <>
-                  {/* COCKPIT MOBILE v3.0 */}
-                  <div className="flex items-center gap-2 mb-2 px-2">
-                    <Zap size={14} className="text-primary animate-pulse" />
-                    <h3 className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Alpha Spark Decision Cockpit</h3>
-                  </div>
-
-                  <Accordion type="single" collapsible className="w-full space-y-3">
-                    {/* PASSO 1: CONTEXTO */}
-                    <AccordionItem value="context" className="border-none bg-white/5 rounded-2xl overflow-hidden px-4">
-                      <AccordionTrigger className="hover:no-underline py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center text-primary font-black text-xs">01</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Contexto do Preço</span>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent className="pb-4">
-                         <div className="space-y-3 pt-2">
-                            <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-                               <p className="text-[9px] font-black text-white/30 uppercase mb-1">Estrutura</p>
-                               <p className="text-xs font-bold text-white">{asset.cockpit.context.structure}</p>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                               <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-                                  <p className="text-[9px] font-black text-white/30 uppercase mb-1">EMA 50</p>
-                                  <p className="text-[11px] font-bold text-white">{asset.cockpit.context.ema50Status}</p>
-                               </div>
-                               <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-                                  <p className="text-[9px] font-black text-white/30 uppercase mb-1">ATR Stretch</p>
-                                  <p className="text-[11px] font-bold text-warning">{asset.cockpit.context.atrStretch}</p>
-                               </div>
-                            </div>
-                         </div>
-                      </AccordionContent>
-                    </AccordionItem>
-
-                    {/* PASSO 2: ZONAS */}
-                    <AccordionItem value="zones" className="border-none bg-white/5 rounded-2xl overflow-hidden px-4">
-                      <AccordionTrigger className="hover:no-underline py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-accent/20 flex items-center justify-center text-accent font-black text-xs">02</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Zonas Sniper</span>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent className="pb-4">
-                         <div className="grid grid-cols-1 gap-3 pt-2">
-                            <div className="p-4 rounded-xl bg-success/5 border border-success/20">
-                               <p className="text-[9px] font-black text-success/50 uppercase mb-1">Zona de Compra</p>
-                               <p className="text-xs font-black text-white">{asset.cockpit.zones.buyZone.range}</p>
-                               <p className="text-[10px] text-white/40 mt-1 italic">{asset.cockpit.zones.buyZone.reason}</p>
-                            </div>
-                            <div className="p-4 rounded-xl bg-destructive/5 border border-destructive/20">
-                               <p className="text-[9px] font-black text-destructive/50 uppercase mb-1">Zona de Venda</p>
-                               <p className="text-xs font-black text-white">{asset.cockpit.zones.sellZone.range}</p>
-                               <p className="text-[10px] text-white/40 mt-1 italic">{asset.cockpit.zones.sellZone.reason}</p>
-                            </div>
-                         </div>
-                      </AccordionContent>
-                    </AccordionItem>
-
-                    {/* PASSO 3: FLUXO */}
-                    <AccordionItem value="flow" className="border-none bg-white/5 rounded-2xl overflow-hidden px-4">
-                      <AccordionTrigger className="hover:no-underline py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center text-primary font-black text-xs">03</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Fluxo Institucional</span>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent className="pb-4">
-                        <div className="space-y-2 pt-2">
-                          <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                            <span className="text-[10px] font-bold text-white/40 uppercase">Volume Momentum</span>
-                            <span className="text-[10px] font-black text-white uppercase">{asset.cockpit.indicators.volume.status}</span>
-                          </div>
-                          <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                            <span className="text-[10px] font-bold text-white/40 uppercase">Liquidez Acima</span>
-                            <span className="text-[10px] font-black text-destructive">{asset.cockpit.institutional.liquidityAbove}</span>
-                          </div>
-                          <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                            <span className="text-[10px] font-bold text-white/40 uppercase">Liquidez Abaixo</span>
-                            <span className="text-[10px] font-black text-success">{asset.cockpit.institutional.liquidityBelow}</span>
-                          </div>
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-
-                    {/* PASSO 4: ALERTAS */}
-                    <AccordionItem value="alerts" className="border-none bg-white/5 rounded-2xl overflow-hidden px-4">
-                      <AccordionTrigger className="hover:no-underline py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-warning/20 flex items-center justify-center text-warning font-black text-xs">04</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Alertas de Risco</span>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent className="pb-4">
-                        <div className="space-y-2 pt-2">
-                          {asset.cockpit.alerts.map((alert, idx) => (
-                            <div key={idx} className={cn(
-                              "p-3 rounded-xl border text-[11px] font-bold leading-tight",
-                              alert.type === 'danger' ? "bg-destructive/10 border-destructive/20 text-destructive" :
-                              alert.type === 'warning' ? "bg-warning/10 border-warning/20 text-warning" : "bg-primary/10 border-primary/20 text-primary"
-                            )}>
-                              {alert.message}
-                            </div>
-                          ))}
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-
-                    {/* PASSO 6: ESTRATÉGIA */}
-                    <AccordionItem value="strategy" className="border-none bg-white/5 rounded-2xl overflow-hidden px-4">
-                      <AccordionTrigger className="hover:no-underline py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-success/20 flex items-center justify-center text-success font-black text-xs">06</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Alvos Sniper</span>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent className="pb-4">
-                        <div className="space-y-4 pt-2">
-                           <div className="grid grid-cols-2 gap-3">
-                              <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-                                 <p className="text-[9px] font-black text-white/30 uppercase mb-1">Entrada</p>
-                                 <p className="text-sm font-black text-white">{asset.cockpit.tradePlan.idealEntry}</p>
-                              </div>
-                              <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-                                 <p className="text-[9px] font-black text-white/30 uppercase mb-1">Confirmação</p>
-                                 <p className="text-[10px] font-bold text-success leading-tight">{asset.cockpit.tradePlan.confirmation}</p>
-                              </div>
-                           </div>
-                           <div className="grid grid-cols-2 gap-3">
-                              <div className="p-3 rounded-xl bg-success/10 border border-success/20">
-                                 <p className="text-[9px] font-black text-success/50 uppercase mb-1">Alvo (TP)</p>
-                                 <p className="text-sm font-black text-success">{asset.cockpit.tradePlan.tp}</p>
-                              </div>
-                              <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20">
-                                 <p className="text-[9px] font-black text-destructive/50 uppercase mb-1">Proteção (SL)</p>
-                                 <p className="text-sm font-black text-destructive">{asset.cockpit.tradePlan.sl}</p>
-                              </div>
-                           </div>
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-                  </Accordion>
-
-                  {/* VEREDITO FINAL MOBILE */}
-                  <div className="mt-6 p-6 rounded-[32px] bg-primary relative overflow-hidden shadow-[0_20px_40px_rgba(31,111,235,0.3)]">
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-2xl"></div>
-                    <div className="relative z-10">
-                      <div className="flex items-center justify-between mb-4">
-                         <div className="flex items-center gap-2">
-                           <Shield size={16} className="text-white" />
-                           <span className="text-[10px] font-black text-white/60 uppercase tracking-widest">Veredito Alpha Spark</span>
-                         </div>
-                         <div className="w-10 h-10 rounded-full bg-black/20 flex items-center justify-center font-black text-white text-lg border border-white/20">
-                           {asset.cockpit.finalScore}
-                         </div>
-                      </div>
-                      <h3 className="text-2xl font-black text-white uppercase italic mb-1">{asset.cockpit.tradePlan.action}</h3>
-                      <p className="text-[11px] font-bold text-white/80 leading-relaxed mb-6">
-                        Análise confirmada. Execute com gestão de risco estrita. Alvos projetados e proteção validada por ATR.
-                      </p>
-                      <Button 
-                        size="lg" 
-                        className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2"
-                      >
-                        <Zap size={16} fill="currentColor" />
-                        EXECUTAR AGORA
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className={cn("p-5 rounded-[24px] border-2", asset.decisionFilter.action === "Entrar" ? "bg-success/5 border-success/30" : "bg-warning/5 border-warning/30")}>
-                    <p className="text-xl font-black text-white uppercase">{asset.decisionFilter.action}</p>
-                  </div>
-                  <div className="p-5 rounded-[24px] bg-white/5 border border-white/10">
-                    <p className="text-xs text-white/60">{asset.signalReason}</p>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-
-  return (
-    <div className="space-y-4">
-      <button onClick={onBack} className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
-        ← {t('back')}
-      </button>
-
-      {/* AVISO DE NORMALIZAÇÃO DE ATIVO */}
-      {asset.normalizationNote && (
         <div className="bg-sky-500/10 border-l-4 border-sky-500 p-4 rounded-r-lg flex items-start gap-3">
           <Info size={20} className="text-sky-400 shrink-0 mt-0.5" />
           <p className="text-sm text-sky-100/90 leading-relaxed font-medium">

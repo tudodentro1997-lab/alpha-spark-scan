@@ -158,6 +158,47 @@ test('execution watcher promotes moderate pullback to scout instead of waiting f
   assert.strictEqual(plan.state, 'SCOUT_READY');
 });
 
+test('execution watcher uses trend route without forcing breakout level', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 68,
+    score100: 68,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    setupType: 'CONTINUATION',
+    analysisPrice: 104,
+    executionQuality: { timingScore: 56 },
+    scoreComponents: { flowConfirmation: 55 },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      plannedEntry: null,
+      riskReward: '1.15',
+      hasStructuralTarget: true,
+    },
+  }, null, { alphaEntryScore: 85, scoutMinScore: 65, scoutSizeMultiplier: 0.3 });
+
+  assert.notStrictEqual(plan.state, 'WAIT_BREAK');
+  assert.strictEqual(plan.route.key, 'TREND');
+  assert.strictEqual(plan.levels.keyLevelSource, 'trend_pullback_or_continuation');
+  assert.strictEqual(plan.checks.routeTriggerConfirmed, true);
+  assert.strictEqual(plan.executionMode, 'SCOUT');
+});
+
 test('execution watcher marks early directional thesis as scout candidate without allowing entry', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,

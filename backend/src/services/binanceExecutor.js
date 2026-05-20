@@ -695,11 +695,25 @@ class BinanceExecutor {
         }
       }
 
-      // Alavancagem configurável (prioridade para a UI)
+      // Alavancagem configurável (prioridade para a UI) — CAP MÁXIMO: 20x
       let leverage = parseInt(riskConfig?.value?.leverage || process.env.BINANCE_LEVERAGE || '3');
       if (!Number.isFinite(leverage) || leverage <= 0) leverage = 3;
+      if (leverage > 20) {
+        logger.warn(`[NEXUS] 🛡️ Alavancagem ${leverage}x excede o limite seguro. Capada em 20x.`);
+        leverage = 20;
+      }
 
-
+      // ── MARGIN TYPE: Isolated ou Cross (configurável pelo usuário) ──
+      const marginType = String(riskConfig?.value?.marginType || process.env.MARGIN_TYPE || 'ISOLATED').toUpperCase();
+      try {
+        await this.client.setMarginMode(marginType === 'CROSSED' ? 'cross' : 'isolated', symbol);
+        logger.info(`[NEXUS] Margem definida como ${marginType} em ${symbol}`);
+      } catch (e) {
+        // Binance retorna erro se já estiver no modo correto — ignorar silenciosamente
+        if (!e.message?.includes('No need to change margin type')) {
+          logger.warn(`[NEXUS] Não foi possível definir margem ${marginType}: ${e.message}`);
+        }
+      }
 
       try {
         await this.client.setLeverage(leverage, symbol);

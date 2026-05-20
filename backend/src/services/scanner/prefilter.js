@@ -145,7 +145,7 @@ export function tickerPrefilter(asset, options = {}) {
   if (options.isFocused) return { pass: true };
   
   const minVolume = 5000000; // $5M volume mínimo
-  const compressionWatchVolume = Number(options.compressionWatchVolume || 2500000);
+  const compressionWatchVolume = Number(options.compressionWatchVolume || 1500000); // Reduzido de 2.5M para 1.5M para watchlist de compressões
   const volume = parseFloat(asset.volume24h || 0);
   
   if (volume < minVolume) {

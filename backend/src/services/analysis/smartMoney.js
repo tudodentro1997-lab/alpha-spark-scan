@@ -1265,9 +1265,19 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       executionWarnings.push('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT');
       if (!options.backtestMode) logger.info(`🛡️ [ADR GUARD] TP1 Matemático excedia 80% do ADR. Ajustado para o teto realizável de ${(maxAdrDistance / currentPrice * 100).toFixed(2)}%.`);
 
-      // Reajustar extensões TP2/TP3 se baseadas no TP1 anterior
-      if (!structuralTP2) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
-      if (!structuralTP3) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
+      // ✅ FIX: Ajusta o SL dinamicamente para manter o R:R em 3:1, respeitando distância mínima contra ruído de futuros (0.4%)
+      const targetRR = 3.0;
+      const idealRisk = maxAdrDistance / targetRR;
+      const minRisk = currentPrice * 0.004; // Piso de 0.4% contra ruído
+      const finalRisk = Math.max(idealRisk, minRisk);
+      
+      stopLoss = signal === 'LONG' ? currentPrice - finalRisk : currentPrice + finalRisk;
+      slAnchor = 'adr_adjusted_sl';
+      
+      // Reajustar extensões TP2/TP3 baseadas no novo riskAmount
+      const adjustedRiskAmount = finalRisk;
+      if (!structuralTP2) tp2 = signal === 'LONG' ? tp1 + (adjustedRiskAmount * 1.5) : tp1 - (adjustedRiskAmount * 1.5);
+      if (!structuralTP3) tp3 = signal === 'LONG' ? tp2 + (adjustedRiskAmount * 1.5) : tp2 - (adjustedRiskAmount * 1.5);
     }
   }
 

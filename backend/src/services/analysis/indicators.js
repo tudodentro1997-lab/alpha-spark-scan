@@ -510,3 +510,60 @@ export function analyzeVWAPPosition(currentPrice, vwapData) {
 
   return { bias: 'neutral', scoreBonus: 0, description: `Preço dentro da VWAP (${distPercent.toFixed(2)}%)` };
 }
+
+// ─────────────────────────────────────────────
+// Stochastic RSI — Suavizado clássico de Wilder
+// ─────────────────────────────────────────────
+export function calcStochasticRSI(closes, period = 14, kSmooth = 3, dSmooth = 3, returnArrays = false) {
+  if (!assertCloses(closes, period * 2)) return null;
+
+  const rsiValues = calcRSI(closes, period, true);
+  if (!Array.isArray(rsiValues) || rsiValues.length < period) return null;
+
+  const stochRsiValues = Array(closes.length).fill(null);
+  for (let i = period - 1; i < rsiValues.length; i++) {
+    const window = rsiValues.slice(i - period + 1, i + 1).filter(v => v !== null);
+    if (window.length < period) continue;
+
+    const minRsi = Math.min(...window);
+    const maxRsi = Math.max(...window);
+    const rsiVal = rsiValues[i];
+
+    if (maxRsi - minRsi === 0) {
+      stochRsiValues[i] = 100;
+    } else {
+      stochRsiValues[i] = ((rsiVal - minRsi) / (maxRsi - minRsi)) * 100;
+    }
+  }
+
+  const stochK = Array(closes.length).fill(null);
+  for (let i = 0; i < stochRsiValues.length; i++) {
+    if (i < period - 1 + kSmooth - 1) continue;
+    const window = stochRsiValues.slice(i - kSmooth + 1, i + 1).filter(v => v !== null);
+    if (window.length === kSmooth) {
+      stochK[i] = window.reduce((a, b) => a + b, 0) / kSmooth;
+    }
+  }
+
+  const stochD = Array(closes.length).fill(null);
+  for (let i = 0; i < stochK.length; i++) {
+    if (i < period - 1 + kSmooth - 1 + dSmooth - 1) continue;
+    const window = stochK.slice(i - dSmooth + 1, i + 1).filter(v => v !== null);
+    if (window.length === dSmooth) {
+      stochD[i] = window.reduce((a, b) => a + b, 0) / dSmooth;
+    }
+  }
+
+  if (returnArrays) {
+    return { k: stochK, d: stochD };
+  }
+
+  const lastK = stochK.filter(v => v !== null).pop();
+  const lastD = stochD.filter(v => v !== null).pop();
+
+  return {
+    k: lastK !== undefined ? lastK : null,
+    d: lastD !== undefined ? lastD : null
+  };
+}
+

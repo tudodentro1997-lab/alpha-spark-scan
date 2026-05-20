@@ -93,10 +93,13 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   // ── ABSORÇÃO ──────────────────────────────────────────
 
   // 4. Wicks de Absorção (Microestrutura)
-  const wick =
-    lastCandle.close > lastCandle.open
-      ? lastCandle.high - lastCandle.close // Rejeição de alta
-      : lastCandle.close - lastCandle.low;  // Rejeição de baixa
+  const candleMax = Math.max(lastCandle.open, lastCandle.close);
+  const candleMin = Math.min(lastCandle.open, lastCandle.close);
+
+  const upperWick = lastCandle.high - candleMax;
+  const lowerWick = candleMin - lastCandle.low;
+
+  const wick = Math.max(upperWick, lowerWick);
 
   signals.absorption.rejectionWick =
     wick >= candleRange * 0.6 ? 85 : wick >= candleRange * 0.45 ? 50 : 0;

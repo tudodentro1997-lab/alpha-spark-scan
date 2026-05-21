@@ -2,6 +2,7 @@ import { webSocketService } from '../websocket/index.js';
 import { exchange } from '../exchange.js';
 import * as analysisService from '../analysis/index.js';
 import { Settings } from '../../models/Settings.js';
+import { Trade } from '../../models/Trade.js';
 import logger from '../../utils/logger.js';
 
 import { tickerPrefilter, structurePrefilter } from './prefilter.js';
@@ -651,7 +652,7 @@ export async function runRotatingScanner(options = {}) {
         
         function getSector(sym) {
           if (!sym) return 'GENERAL';
-          const clean = sym.toUpperCase().replace(/USDT|BUSD|USD/g, '');
+          const clean = sym.toUpperCase().split('/')[0].replace(/[^A-Z0-9]/g, '');
           for (const [sec, coins] of Object.entries(sectorMap)) {
             if (coins.includes(clean)) return sec;
           }
@@ -661,15 +662,16 @@ export async function runRotatingScanner(options = {}) {
         let activeCount = 0;
         const activeSectors = new Set();
         try {
-          const exchangeClient = exchange.binanceFutures;
-          const positions = await exchangeClient.fetchPositions();
-          const activePositions = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0);
-          activeCount = activePositions.length;
-          activePositions.forEach(p => {
-            activeSectors.add(getSector(p.symbol));
+          const activeTrades = await Trade.find({
+            mode: 'REAL',
+            status: { $in: ['PENDING', 'OPEN'] }
+          }).select('symbol type').lean();
+          activeCount = activeTrades.length;
+          activeTrades.forEach(trade => {
+            activeSectors.add(getSector(trade.symbol));
           });
         } catch (e) {
-          logger.warn(`[NEXUS] Erro ao checar posições atuais: ${e.message}. Usando 0 como padrão.`);
+          logger.warn(`[NEXUS] Erro ao checar trades ativos do Nexus: ${e.message}. Usando 0 como padrao.`);
         }
 
         const slotsAvailable = Math.max(0, maxSimultaneous - activeCount);

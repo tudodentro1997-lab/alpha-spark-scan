@@ -37,7 +37,6 @@ import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { NexusHistory } from "@/components/BebelHistory";
 import { NexusHero } from "@/components/BebelHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
-import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -48,7 +47,7 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { Skeleton } from "@/components/ui/skeleton";
 import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
-import { humanizeDecisionReason, humanizeWatcherState } from "@/lib/decision-reasons";
+import { MarketTicker } from "@/components/MarketTicker";
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -72,7 +71,7 @@ const Index = () => {
   const [lastAnalyzedSymbol, setLastAnalyzedSymbol] = useState("");
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const pendingManualRef = useRef<CryptoAsset | null>(null);
-
+  
   // Sync ref with state for stable access in callbacks
   useEffect(() => {
     pendingManualRef.current = pendingManualResult;
@@ -170,9 +169,9 @@ const Index = () => {
                 return [normalizedAsset, ...results];
               });
               const stage = (normalizedAsset as any).signalStage;
-              const stageLabel = humanizeWatcherState(stage || 'SINAL');
+              const stageLabel = stage === 'EXECUTABLE' ? 'EXECUTABLE' : stage === 'ENTRY' ? 'ENTRY' : stage === 'SETUP' ? 'SETUP' : stage === 'WATCHING' ? 'WATCHING' : 'SINAL';
               const guardNote = (normalizedAsset as any).blockedByGuard
-                ? ` | execucao bloqueada: ${humanizeDecisionReason((normalizedAsset as any).guardReason) || 'guarda de risco ativo'}`
+                ? ` | execucao bloqueada: ${(normalizedAsset as any).guardReason || 'guarda de risco ativo'}`
                 : '';
               setScanLogs(prev => [
                 { id: Math.random().toString(), type: stage === 'EXECUTABLE' ? 'ALPHA' : 'SETUP', message: `${stageLabel}: ${normalizedAsset.symbol} com ${normalizedAsset.confidenceScore}% de confluência${guardNote}`, timestamp: new Date().toLocaleTimeString() },
@@ -197,13 +196,13 @@ const Index = () => {
                 {
                   id: Math.random().toString(36).substring(7),
                   type: 'EXECUTABLE',
-                  message: `Entradas liberadas: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
+                  message: `Executaveis: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
                   timestamp: new Date().toLocaleTimeString()
                 },
                 ...executionDecisions.slice(0, 4).map((decision: any) => ({
                   id: Math.random().toString(36).substring(7),
                   type: decision.status || 'NEXUS',
-                  message: `${decision.symbol || decision.base}: ${decision.displayReason || decision.reasonLabel || humanizeDecisionReason(decision.reason || decision.status)}`,
+                  message: `${decision.symbol || decision.base}: ${decision.reason || decision.status}`,
                   timestamp: new Date().toLocaleTimeString()
                 })),
                 ...prev
@@ -221,58 +220,6 @@ const Index = () => {
               : `Varredura concluida: ${normalizedResults.length} sinais publicados.`);
             break;
           }
-          if (Number(msg.data?.signals || 0) === 0) {
-            toast.info(msg.data?.detail || "Varredura concluida. Nenhum setup operacional no momento.");
-            break;
-          }
-          console.log("🏁 [WS] Scan Sequence Completed");
-          toast.success(msg.data?.detail || "Varredura concluída com sucesso.");
-          break;
-      }
-    }
-  });
-
-  // ===== VARREDURA AUTOMÁTICA =====
-  const handleScan = useCallback(async () => {
-    setScanResults([]);
-    setScanLogs([]);
-    setScanProgress(0);
-    setCurrentScanSymbol(null);
-    setIsScanModalOpen(true);
-    setIsScanning(true);
-
-    // Tenta via WebSocket primeiro (tempo real)
-    if (isLive) {
-      sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
-      sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
-      return; // WebSocket cuida do progresso
-    }
-
-    // Fallback HTTP: chama /api/market/scan diretamente
-    setScanLogs([{
-      id: '1',
-      type: 'INFO',
-      message: 'WebSocket indisponível. Iniciando varredura via HTTP...',
-      timestamp: new Date().toLocaleTimeString([], { hour12: false }),
-      stats: null
-    }]);
-
-    try {
-      setScanProgress(10);
-      const results = await fetchMarketScan(marketType, scanMode);
-      setScanProgress(100);
-      if (results && results.length > 0) {
-        setScanResults(results);
-        toast.success(`Varredura concluída: ${results.length} ativos encontrados.`);
-      } else {
-        toast.info("Varredura concluída. Nenhum ativo passou pelos filtros institucionais no momento.");
-      }
-    } catch (err: any) {
-      toast.error(`Falha na varredura: ${err.message || "Erro de conexão com o Hub"}`);
-    } finally {
-      setIsScanning(false);
-    }
-  }, [isLive, marketType, scanMode, sendWS]);
           if (Number(msg.data?.signals || 0) === 0) {
             toast.info(msg.data?.detail || "Varredura concluida. Nenhum setup operacional no momento.");
             break;
@@ -632,8 +579,6 @@ const Index = () => {
                    </div>
                  </div>
               </div>
-
-              <ChartScreenshotSignal />
 
               {scanResults && scanResults.length > 0 && (
                  <div className="space-y-4 md:space-y-5">

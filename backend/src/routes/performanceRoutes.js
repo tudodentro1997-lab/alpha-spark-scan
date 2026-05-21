@@ -12,8 +12,13 @@ router.get('/metrics', async (req, res) => {
     if (strategy && strategy !== 'all') {
       filter.strategy = strategy;
     }
-    if (type === 'manual') filter.isManualTrade = true;
-    if (type === 'bot') filter.isManualTrade = false;
+    if (type === 'manual') {
+      filter.isManualTrade = true;
+    } else if (type === 'all') {
+      // Matches both
+    } else {
+      filter.isManualTrade = false; // Default to bot-only
+    }
     
     // Contar apenas posições totalmente fechadas
     filter.status = 'CLOSED';
@@ -80,8 +85,13 @@ router.get('/history', async (req, res) => {
     if (strategy && strategy !== 'all') {
       filter.strategy = strategy;
     }
-    if (type === 'manual') filter.isManualTrade = true;
-    if (type === 'bot') filter.isManualTrade = false;
+    if (type === 'manual') {
+      filter.isManualTrade = true;
+    } else if (type === 'all') {
+      // Matches both
+    } else {
+      filter.isManualTrade = false; // Default to bot-only
+    }
     
     // Mostrar apenas o que já foi 100% finalizado
     filter.status = 'CLOSED';
@@ -108,8 +118,13 @@ router.get('/equity-curve', async (req, res) => {
     const { strategy, type } = req.query;
     let filter = {};
     if (strategy && strategy !== 'all') filter.strategy = strategy;
-    if (type === 'manual') filter.isManualTrade = true;
-    if (type === 'bot') filter.isManualTrade = false;
+    if (type === 'manual') {
+      filter.isManualTrade = true;
+    } else if (type === 'all') {
+      // Matches both
+    } else {
+      filter.isManualTrade = false; // Default to bot-only
+    }
     
     // Curva de capital só considera capital realizado
     filter.status = 'CLOSED';

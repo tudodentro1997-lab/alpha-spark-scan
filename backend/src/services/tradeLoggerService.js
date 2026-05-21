@@ -136,7 +136,7 @@ class TradeLoggerService {
                   exitTime,
                   exitType,
                   strategy,
-                  isManualTrade: false
+                  isManualTrade: botTrade.isManual === true
                 });
                 await history.save();
                 logger.info(`[TRADE LOGGER] Histórico base criado para ${symbol} (BotTrade: ${botTrade._id}) | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
@@ -168,6 +168,7 @@ class TradeLoggerService {
                 history.exitTime = exitTime; 
                 history.exitType = exitType;
                 history.status = botTrade.status;
+                history.isManualTrade = botTrade.isManual === true;
 
                 await history.save();
                 logger.info(`[TRADE LOGGER] Agregação de parcial para ${symbol} | PnL Acumulado: $${newPnl.toFixed(4)} | Qtd Total: ${newQuantity}`);

@@ -81,6 +81,8 @@ interface OpenTrade {
   takeProfit2?: number;
   takeProfit3?: number;
   timestamp: string;
+  isManual?: boolean;
+  autoManage?: boolean;
   monitorActionCount: number;
   monitorLastActionAt?: string;
   monitor?: MonitorData;
@@ -243,6 +245,28 @@ export const TradeMonitorPanel: React.FC = () => {
       toast.error('Erro de conexão ao solicitar ciclo.');
     } finally {
       setIsRunningCycle(false);
+    }
+  };
+
+  const handleToggleManagement = async (tradeId: string, currentVal: boolean) => {
+    const newVal = !currentVal;
+    try {
+      const res = await apiFetch(`/bot/trades/${tradeId}/toggle-management`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoManage: newVal })
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success(`Gestão de stops ${newVal ? 'ativada' : 'desativada'} com sucesso!`);
+        setTrades(prevTrades => 
+          prevTrades.map(t => t.id === tradeId ? { ...t, autoManage: newVal } : t)
+        );
+      } else {
+        toast.error(data.error || 'Falha ao alterar gestão de stops.');
+      }
+    } catch (err) {
+      toast.error('Erro de conexão ao alterar gestão de stops.');
     }
   };
 
@@ -578,77 +602,79 @@ export const TradeMonitorPanel: React.FC = () => {
 
       {/* SECÇÃO 1: TRADES ATIVOS EM MONITORAMENTO */}
       <div className="space-y-4">
-        <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2 px-2">
-          <Activity size={14} className="text-primary" />
-          Posições Abertas em Monitoramento ({trades.length})
-        </h3>
-
         {trades.length === 0 ? (
-          <div className="glass-premium p-12 text-center rounded-[2.5rem] border-white/5 space-y-4">
-            <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-white/20">
-              <ShieldCheck size={32} className="animate-pulse" />
-            </div>
-            <div className="space-y-1 max-w-md mx-auto">
-              <h4 className="text-sm font-black uppercase tracking-widest text-white/80">
-                Nenhum Trade Aberto no Momento
-              </h4>
-              <p className="text-xs text-white/40 leading-relaxed">
-                O Nexus está aguardando ativamente que o Alpha Radar ou a varredura global publiquem um sinal de alta confluência para entrar e iniciar a proteção avançada.
-              </p>
-            </div>
+          <div className="glass-premium p-8 rounded-[2rem] text-center border-white/5 bg-white/[0.01]">
+            <p className="text-sm text-white/40 font-medium">Nenhum trade ativo em monitoramento neste ciclo.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6">
+          <div className="space-y-6">
             {trades.map((trade) => {
               const monitor = trade.monitor || {};
-              const score = monitor.healthScore ?? 50;
-              const state = monitor.state || 'Desconhecido';
-              const durationMs = Date.now() - new Date(trade.timestamp).getTime();
-              const durationMins = Math.floor(durationMs / 60000);
-              const durationHours = Math.floor(durationMins / 60);
-              const rMultiple = monitor.rMultiple ?? 0;
-
+              const score = Number(monitor.healthScore ?? 0);
+              const rMultiple = Number(monitor.rMultiple ?? 0);
               return (
-                <div 
-                  key={trade.id} 
-                  className="glass-premium p-6 md:p-8 rounded-[2.5rem] border border-white/10 space-y-6 relative overflow-hidden transition-all hover:border-white/20"
-                >
-                  {/* Faixa de Risco Atmosférica */}
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-
-                  {/* Topo do Card: Moeda, Direção, Alavancagem e Status */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/5 pb-4">
+                <div key={trade.id} className="glass-premium p-6 rounded-[2rem] border border-white/5 bg-white/[0.02] space-y-6 relative overflow-hidden">
+                  {/* TRADE HEADER & TOGGLE CONTROLS */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/5 pb-4">
                     <div className="flex items-center gap-3">
-                      <div className={cn(
-                        "px-3 py-1.5 rounded-xl font-black text-xs uppercase tracking-widest border flex items-center gap-1.5",
+                      <span className={cn(
+                        "text-xs font-black uppercase tracking-wider px-3 py-1 rounded-xl border",
                         trade.type === 'LONG' 
-                          ? "bg-primary/10 text-primary border-primary/30" 
-                          : "bg-destructive/10 text-destructive border-destructive/30"
+                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" 
+                          : "bg-destructive/10 text-destructive border-destructive/20"
                       )}>
-                        {trade.type === 'LONG' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
                         {trade.type}
-                      </div>
+                      </span>
                       <div>
-                        <h4 className="text-lg md:text-xl font-black tracking-tight flex items-center gap-2">
-                          {trade.symbol}
-                          <span className="text-xs font-bold text-white/40 font-mono">({trade.mode})</span>
-                        </h4>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-base font-black font-mono text-white">{trade.symbol}</h3>
+                          <span className={cn(
+                            "text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-lg border",
+                            trade.mode === 'REAL' 
+                              ? "bg-primary/10 text-primary border-primary/20" 
+                              : "bg-white/5 text-white/40 border-white/10"
+                          )}>
+                            {trade.mode}
+                          </span>
+                          {trade.isManual && (
+                            <span className="text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 animate-pulse">
+                              MANUAL
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-white/40 font-semibold tracking-wide mt-0.5">
+                          ID: {trade.id} | Abertura: {new Date(trade.timestamp).toLocaleString()}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs font-mono text-white/40">
-                        Tempo: {durationHours > 0 ? `${durationHours}h ` : ''}{durationMins % 60}m
-                      </span>
-                      <div className={cn("px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wider border", getStateColor(state))}>
-                        {state}
+                    <div className="flex items-center gap-3 bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-2">
+                      <div className="flex flex-col items-end">
+                        <span className="text-[9px] font-black uppercase tracking-widest text-white/70">
+                          Gestão de Stops pelo Nexus
+                        </span>
+                        <span className="text-[8px] text-white/40 font-medium">
+                          {trade.autoManage !== false ? 'Nexus gerencia ativamente' : 'Nexus apenas monitora'}
+                        </span>
                       </div>
+                      <button
+                        onClick={() => handleToggleManagement(trade.id, trade.autoManage !== false)}
+                        className={cn(
+                          "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none",
+                          trade.autoManage !== false ? "bg-primary" : "bg-white/10"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "pointer-events-none inline-block h-4 w-4 transform rounded-full bg-black shadow ring-0 transition duration-200 ease-in-out",
+                            trade.autoManage !== false ? "translate-x-4" : "translate-x-0"
+                          )}
+                        />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Grid Principal de Saúde e Probabilidades */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
-                    {/* Coluna 1: Trade Health Score */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     <div className="space-y-3 bg-black/40 p-4 rounded-2xl border border-white/5">
                       <div className="flex justify-between items-center">
                         <span className="text-[10px] font-black uppercase tracking-widest text-white/40">

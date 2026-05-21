@@ -39,8 +39,8 @@ router.get('/logs', async (req, res) => {
       startOfDay.setHours(0, 0, 0, 0);
       
       const [todayTrades, allClosedTrades] = await Promise.all([
-        Trade.find({ mode: 'REAL', timestamp: { $gte: startOfDay } }),
-        Trade.find({ mode: 'REAL', status: 'CLOSED' })
+        Trade.find({ mode: 'REAL', timestamp: { $gte: startOfDay }, isManual: { $ne: true } }),
+        Trade.find({ mode: 'REAL', status: 'CLOSED', isManual: { $ne: true } })
       ]);
       
       profit = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
@@ -134,7 +134,8 @@ router.get('/equity', async (req, res) => {
     const { mode = 'TEST' } = req.query;
     const trades = await Trade.find({ 
       status: 'CLOSED', 
-      mode: mode.toUpperCase() 
+      mode: mode.toUpperCase(),
+      isManual: { $ne: true }
     }).sort({ timestamp: 1 });
 
     let currentBalance = mode.toUpperCase() === 'TEST' ? 100.00 : 0;
@@ -525,6 +526,45 @@ router.post('/execute-manual', async (req, res) => {
     }
   } catch (error) {
     logger.error(`[API] Erro ao processar trade manual: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// 🔄 Rota para ativar/desativar a gestão de stops pelo Nexus em um trade específico
+router.post('/trades/:id/toggle-management', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { autoManage } = req.body;
+    
+    if (autoManage === undefined) {
+      return res.status(400).json({ success: false, error: 'O parâmetro autoManage é obrigatório.' });
+    }
+
+    const trade = await Trade.findById(id);
+    if (!trade) {
+      return res.status(404).json({ success: false, error: 'Trade não encontrado.' });
+    }
+
+    trade.autoManage = autoManage === true;
+    await trade.save();
+
+    logger.info(`⚙️ [BOT] Gestão de stops alterada para ${trade.autoManage ? 'ATIVA' : 'INATIVA'} no trade ${trade.symbol} (${id})`);
+
+    // Adiciona log de bot
+    try {
+      const { BotLog } = await import('../models/BotLog.js');
+      await BotLog.create({
+        type: 'INFO',
+        message: `⚙️ Gestão de stops alterada para ${trade.autoManage ? 'ATIVA' : 'INATIVA'} em ${trade.symbol}`,
+        timestamp: new Date()
+      });
+    } catch (logErr) {
+      logger.error(`[BOT] Erro ao salvar log de config de trade: ${logErr.message}`);
+    }
+
+    res.json({ success: true, id, autoManage: trade.autoManage });
+  } catch (error) {
+    logger.error(`[BOT] Erro ao alternar autoManage do trade: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
   }
 });

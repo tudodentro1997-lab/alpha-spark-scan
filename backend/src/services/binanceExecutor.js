@@ -621,7 +621,7 @@ class BinanceExecutor {
         }
 
         // Calculate virtual balance starting from 100.00
-        const closedTrades = await Trade.find({ status: 'CLOSED', mode: 'TEST' }).sort({ timestamp: 1 });
+        const closedTrades = await Trade.find({ status: 'CLOSED', mode: 'TEST', isManual: { $ne: true } }).sort({ timestamp: 1 });
         let simulatedBalance = 100.00;
         for (const t of closedTrades) {
           simulatedBalance += (t.pnl || 0);
@@ -698,6 +698,8 @@ class BinanceExecutor {
           orderState: 'ENTRY_FILLED',
           clientOrderId,
           executionLockKey: null,
+          isManual: isManual,
+          autoManage: options.autoManage !== false,
           executionEvents: [{
             type: 'ENTRY_FILLED',
             at: new Date(),
@@ -1037,6 +1039,8 @@ class BinanceExecutor {
         orderState: 'PENDING_ENTRY',
         clientOrderId,
         executionLockKey,
+        isManual: isManual,
+        autoManage: options.autoManage !== false,
         executionEvents: [{
           type: 'PENDING_CREATED',
           at: new Date(),
@@ -1194,7 +1198,61 @@ class BinanceExecutor {
         }
       }
 
-      const openTrades = await Trade.find({ status: 'OPEN' });
+      let openTrades = await Trade.find({ status: 'OPEN' });
+
+      // 🔎 AUTO-DESCOBERTA DE POSIÇÕES MANUAIS NA BINANCE
+      if (this.client) {
+        try {
+          const positions = await this.client.fetchPositions();
+          const activeBinancePositions = (positions || []).filter(p => this.getPositionAmount(p) > 0);
+
+          for (const pos of activeBinancePositions) {
+            const symbol = pos.symbol;
+            
+            // Procura se ja existe um trade em aberto no MongoDB para este simbolo e modo REAL
+            const existingTrade = await Trade.findOne({
+              symbol: symbol,
+              status: 'OPEN',
+              mode: 'REAL'
+            });
+
+            if (!existingTrade) {
+              const actualContracts = this.getPositionContracts(pos);
+              const contractsAmount = Math.abs(actualContracts);
+              const positionSide = actualContracts > 0 ? 'LONG' : 'SHORT';
+              const orderSide = positionSide === 'LONG' ? 'buy' : 'sell';
+              const entryPrice = parseFloat(pos.entryPrice || pos.info?.entryPrice || pos.info?.entry_price || 0);
+
+              logger.info(`[SYNC] 🔎 Auto-descoberta: Posição manual real detectada na Binance para ${symbol} (${positionSide}) com tamanho ${contractsAmount}. Importando para o Nexus...`);
+              
+              const newManualTrade = await Trade.create({
+                symbol: symbol,
+                type: positionSide,
+                side: orderSide,
+                amount: contractsAmount,
+                requestedAmount: contractsAmount,
+                entryPrice: entryPrice,
+                actualEntryPrice: entryPrice,
+                stopLoss: 0,
+                takeProfit: 0,
+                reason: 'Aberto manualmente na Binance',
+                mode: 'REAL',
+                status: 'OPEN',
+                orderState: 'ENTRY_FILLED',
+                isManual: true,
+                autoManage: true,
+                clientOrderId: `MANUAL_${Date.now().toString(36).toUpperCase()}`,
+                timestamp: new Date()
+              });
+
+              openTrades.push(newManualTrade);
+            }
+          }
+        } catch (posErr) {
+          logger.warn(`[SYNC] Nao foi possivel realizar auto-descoberta de posicoes na Binance: ${posErr.message}`);
+        }
+      }
+
       if (openTrades.length === 0) return;
 
       for (const trade of openTrades) {
@@ -1259,8 +1317,10 @@ class BinanceExecutor {
 
               // Reportar ao Risk Guard e notificar Telegram
               const isWin = realPnl >= 0;
-              if (pnlResult.source !== 'UNRESOLVED_ZERO') {
+              if (pnlResult.source !== 'UNRESOLVED_ZERO' && !trade.isManual) {
                 await riskGuard.reportTradeResult(realPnl, isWin);
+              } else if (trade.isManual) {
+                logger.info(`[NEXUS] Trade manual em ${symbol} fechado. Ignorando report ao RiskGuard.`);
               } else {
                 logger.error(`[NEXUS] PnL de ${symbol} ficou nao resolvido. RiskGuard nao sera atualizado para evitar falso win/loss.`);
               }
@@ -1299,7 +1359,7 @@ class BinanceExecutor {
                 : (trade.entryPrice - currentPrice);
 
               // ✅ CALIBRAGEM v3.5: Parcial de 50% em 1.0R (Garante lucro da mão)
-              if (!trade.partialApplied && move >= (risk * 1.0)) {
+              if (trade.autoManage !== false && !trade.partialApplied && move >= (risk * 1.0)) {
                 logger.info(`[NEXUS] 💰 1.0R atingido em ${trade.symbol}. Executando SCALP PARCIAL de 50%.`);
                 try {
                   const positions = await this.client.fetchPositions([trade.symbol]);
@@ -1349,7 +1409,7 @@ class BinanceExecutor {
               }
 
               // ✅ CALIBRAGEM v3.5: Breakeven Antecipado em 0.7R (Proteção antes do TP1)
-              if (!trade.breakevenApplied && move >= (risk * 0.7)) {
+              if (trade.autoManage !== false && !trade.breakevenApplied && move >= (risk * 0.7)) {
                 logger.info(`[NEXUS] 🛡️ 0.7R atingido em ${trade.symbol}. Protegendo capital (Breakeven).`);
                 try {
                   const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
@@ -1366,7 +1426,7 @@ class BinanceExecutor {
               }
 
               // ✅ OTIMIZAÇÃO: Chandelier Exit (ATR Trailing Stop) após 2.5R
-              if (trade.breakevenApplied && move > (risk * 2.5)) {
+              if (trade.autoManage !== false && trade.breakevenApplied && move > (risk * 2.5)) {
                 try {
                   // Buscamos as últimas 15 velas de 15m para calcular a volatilidade exata agora
                   const klines = await this.client.fetchOHLCV(trade.symbol, '15m', undefined, 20);
@@ -1417,7 +1477,7 @@ class BinanceExecutor {
                 pnl = (trade.stopLoss - trade.entryPrice) * trade.amount;
               }
 
-              if (!trade.breakevenApplied && trade.takeProfit &&
+              if (trade.autoManage !== false && !trade.breakevenApplied && trade.takeProfit &&
                 currentPrice >= (trade.entryPrice + (trade.takeProfit - trade.entryPrice) * 0.5)) {
                 trade.stopLoss = trade.entryPrice;
                 trade.breakevenApplied = true;
@@ -1433,7 +1493,7 @@ class BinanceExecutor {
                 pnl = (trade.entryPrice - trade.stopLoss) * trade.amount;
               }
 
-              if (!trade.breakevenApplied && trade.takeProfit &&
+              if (trade.autoManage !== false && !trade.breakevenApplied && trade.takeProfit &&
                 currentPrice <= (trade.entryPrice - (trade.entryPrice - trade.takeProfit) * 0.5)) {
                 trade.stopLoss = trade.entryPrice;
                 trade.breakevenApplied = true;

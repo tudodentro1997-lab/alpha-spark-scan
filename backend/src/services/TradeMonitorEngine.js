@@ -1116,6 +1116,10 @@ class TradeMonitorEngine {
   }
 
   async executeActions(trade, assessment, actions) {
+    if (trade.autoManage === false) {
+      logger.info(`[TRADE-MONITOR] Gestão automática desativada (autoManage === false) para ${trade.symbol}. Ignorando ${actions.length} ações planejadas.`);
+      return [];
+    }
     const executed = [];
 
     for (const action of actions) {
@@ -1263,9 +1267,13 @@ class TradeMonitorEngine {
       timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now())
     });
 
-    await riskGuard.reportTradeResult(pnl, pnl >= 0).catch(error => {
-      logger.warn(`[TRADE-MONITOR] RiskGuard nao recebeu fechamento de ${trade.symbol}: ${error.message}`);
-    });
+    if (!trade.isManual) {
+      await riskGuard.reportTradeResult(pnl, pnl >= 0).catch(error => {
+        logger.warn(`[TRADE-MONITOR] RiskGuard nao recebeu fechamento de ${trade.symbol}: ${error.message}`);
+      });
+    } else {
+      logger.info(`[TRADE-MONITOR] Trade manual em ${trade.symbol} fechado. Ignorando report ao RiskGuard.`);
+    }
 
     await telegramService.notifyTradeClose({
       symbol: trade.symbol,
@@ -1366,6 +1374,8 @@ class TradeMonitorEngine {
         takeProfit2: trade.takeProfit2,
         takeProfit3: trade.takeProfit3,
         timestamp: trade.timestamp,
+        isManual: trade.isManual || false,
+        autoManage: trade.autoManage !== false,
         monitorActionCount: trade.monitorActionCount || 0,
         monitorLastActionAt: trade.monitorLastActionAt,
         reentryBlockedUntil: trade.reentryBlockedUntil,

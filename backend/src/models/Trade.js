@@ -21,6 +21,8 @@ const tradeSchema = new mongoose.Schema({
   scoutPlan: { type: mongoose.Schema.Types.Mixed, default: null },
   status: { type: String, enum: ['PENDING', 'OPEN', 'CLOSED', 'ERROR'], default: 'OPEN' },
   mode: { type: String, enum: ['REAL', 'TEST'], default: 'TEST' },
+  isManual: { type: Boolean, default: false },
+  autoManage: { type: Boolean, default: true },
   orderId: { type: String },
   clientOrderId: { type: String },
   orderState: { type: String, default: 'OPEN' },

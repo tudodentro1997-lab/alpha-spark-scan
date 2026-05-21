@@ -43,6 +43,8 @@ interface MonitorTrade {
   monitorLastActionAt?: string;
   reentryBlockedUntil?: string;
   monitor?: TradeMonitor;
+  isManual?: boolean;
+  autoManage?: boolean;
 }
 
 interface TradeMonitorPanelProps {
@@ -130,6 +132,30 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
     });
   }, [symbol, trades]);
 
+  const handleToggleManagement = async (tradeId: string, currentVal: boolean) => {
+    const newVal = !currentVal;
+    try {
+      const response = await fetch(`${getApiBaseUrl()}/bot/trades/${tradeId}/toggle-management`, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Bypass-Tunnel-Reminder': 'true'
+        },
+        body: JSON.stringify({ autoManage: newVal })
+      });
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setTrades(prevTrades => 
+          prevTrades.map(t => t.id === tradeId ? { ...t, autoManage: newVal } : t)
+        );
+      } else {
+        console.error('Falha ao alternar gestão de stops:', data.error);
+      }
+    } catch (err) {
+      console.error('Erro de conexão ao alternar gestão de stops:', err);
+    }
+  };
+
   return (
     <section
       className={cn(
@@ -186,6 +212,11 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
                       {trade.type}
                     </span>
                     <span className="truncate font-mono text-xs font-black text-white">{trade.symbol}</span>
+                    {trade.isManual && (
+                      <span className="rounded bg-indigo-500/15 text-indigo-300 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest animate-pulse shrink-0">
+                        MANUAL
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1 text-[10px] font-semibold uppercase tracking-widest text-white/35">
                     {trade.mode} | Entrada {formatPrice(trade.entryPrice)} | SL {formatPrice(trade.stopLoss)}
@@ -242,6 +273,31 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
                   ))}
                 </div>
               )}
+
+              <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-3">
+                <div className="flex flex-col">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/50">
+                    Gestão de Stops pelo Nexus
+                  </span>
+                  <span className="text-[8px] text-white/30 font-medium">
+                    {trade.autoManage !== false ? 'Nexus gerencia ativamente' : 'Nexus apenas monitora'}
+                  </span>
+                </div>
+                <button
+                  onClick={() => handleToggleManagement(trade.id, trade.autoManage !== false)}
+                  className={cn(
+                    "relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border border-white/10 transition-colors duration-200 ease-in-out focus:outline-none",
+                    trade.autoManage !== false ? "bg-primary" : "bg-white/5"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "pointer-events-none inline-block h-3 w-3 transform rounded-full bg-black shadow transition duration-200 ease-in-out",
+                      trade.autoManage !== false ? "translate-x-3" : "translate-x-0"
+                    )}
+                  />
+                </button>
+              </div>
             </article>
           );
         })}

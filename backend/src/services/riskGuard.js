@@ -309,13 +309,14 @@ export async function initFromDatabase() {
     const todayTrades = await Trade.find({
       status: 'CLOSED',
       timestamp: { $gte: startOfDay },
+      isManual: { $ne: true }
     });
 
     state.dailyPnl    = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
     state.dailyTrades = todayTrades.length;
 
     // Verificar losses consecutivos nas últimas trades
-    const recentTrades = await Trade.find({ status: 'CLOSED' }).sort({ timestamp: -1 }).limit(10);
+    const recentTrades = await Trade.find({ status: 'CLOSED', isManual: { $ne: true } }).sort({ timestamp: -1 }).limit(10);
     let consecutiveLosses = 0;
     for (const t of recentTrades) {
       if ((t.pnl || 0) < 0) consecutiveLosses++;

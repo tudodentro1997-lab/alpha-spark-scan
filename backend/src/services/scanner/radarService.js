@@ -61,6 +61,10 @@ export class RadarService {
 
     try {
       const fullSymbol = exchange.normalizeSymbol(symbol, 'futures');
+      if (!exchange.hasMarket(fullSymbol, 'binance', 'futures')) {
+        logger.info(`[RADAR] ${fullSymbol} ignorado: nao existe na Binance Futures.`);
+        return;
+      }
 
       // 1. Verificar se ja existe no radar
       const existing = await Radar.findOne({ symbol: fullSymbol });
@@ -181,6 +185,17 @@ export class RadarService {
     for (const entry of activeRadar) {
       try {
         const symbol = exchange.normalizeSymbol(entry.symbol, 'futures');
+        if (!exchange.hasMarket(symbol, 'binance', 'futures')) {
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            status: 'CANCELLED',
+            reason: 'Ativo indisponivel na Binance Futures',
+            watcherState: 'INVALIDATED',
+            nextAction: 'Removido do Radar: ativo nao existe na Binance Futures',
+            lastCheckedAt: new Date(),
+          });
+          logger.info(`[RADAR] ${symbol} removido: ativo nao existe na Binance Futures.`);
+          continue;
+        }
 
         // 1. Buscar dados frescos
         const [

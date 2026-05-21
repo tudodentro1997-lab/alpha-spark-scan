@@ -463,5 +463,72 @@ router.post('/emergency-close-all', async (req, res) => {
   }
 });
 
+// ⚡ Rota para Execução de Trade Manual via Nexus
+router.post('/execute-manual', async (req, res) => {
+  try {
+    const rawSignal = req.body;
+    if (!rawSignal || !rawSignal.symbol) {
+      return res.status(400).json({ success: false, error: 'Parâmetro symbol é obrigatório.' });
+    }
+
+    // Normalizar a direção
+    let direction = String(rawSignal.direction || rawSignal.signal || 'LONG').toUpperCase().trim();
+    if (direction === 'BUY' || direction.includes('LONG')) {
+      direction = 'LONG';
+    } else if (direction === 'SELL' || direction.includes('SHORT')) {
+      direction = 'SHORT';
+    } else {
+      direction = 'LONG'; // Fallback
+    }
+
+    const parseFloatClean = (val) => {
+      if (typeof val === 'number') return val;
+      if (typeof val === 'string') {
+        // Remover tudo exceto números, ponto e sinal de menos
+        const cleaned = val.replace(/[^0-9.-]/g, '');
+        const parsed = parseFloat(cleaned);
+        return isNaN(parsed) ? 0 : parsed;
+      }
+      return 0;
+    };
+
+    // Sanear campos financeiros importantes
+    const signal = {
+      symbol: rawSignal.symbol,
+      direction: direction,
+      signal: direction,
+      entryPrice: parseFloatClean(rawSignal.entryPrice || rawSignal.price),
+      stopLoss: parseFloatClean(rawSignal.stopLoss || rawSignal.stop),
+      takeProfit: parseFloatClean(rawSignal.takeProfit || rawSignal.tp1),
+      takeProfit2: parseFloatClean(rawSignal.takeProfit2 || rawSignal.tp2) || null,
+      takeProfit3: parseFloatClean(rawSignal.takeProfit3 || rawSignal.tp3) || null,
+      confidenceScore: parseInt(rawSignal.confidenceScore || rawSignal.score || '90'),
+      reason: rawSignal.reason || 'Execução manual via painel Cockpit',
+      isManual: true,
+      tradeStrategy: {
+        entry: parseFloatClean(rawSignal.entryPrice || rawSignal.price),
+        stopLoss: parseFloatClean(rawSignal.stopLoss || rawSignal.stop),
+        takeProfit: parseFloatClean(rawSignal.takeProfit || rawSignal.tp1),
+        takeProfit2: parseFloatClean(rawSignal.takeProfit2 || rawSignal.tp2) || null,
+        takeProfit3: parseFloatClean(rawSignal.takeProfit3 || rawSignal.tp3) || null,
+      }
+    };
+
+    logger.info(`[API] ⚡ Recebida ordem manual para ${signal.symbol} (${signal.direction})`);
+
+    const result = await binanceExecutor.executeTrade(signal, { isManual: true });
+
+    if (result && result.success) {
+      res.json({ success: true, data: result });
+    } else {
+      res.status(400).json({ success: false, error: result?.error || 'UNKNOWN_ERROR', message: result?.reason || 'Falha desconhecida na execução do trade.' });
+    }
+  } catch (error) {
+    logger.error(`[API] Erro ao processar trade manual: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 export default router;
+
 

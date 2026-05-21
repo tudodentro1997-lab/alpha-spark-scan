@@ -824,36 +824,41 @@ function buildExpandedTargets(trade, assessment) {
   return { takeProfit2, takeProfit3 };
 }
 
-function getActionBlocker(trade, assessment, config, mode = 'reversal') {
+function getActionBlocker(trade, assessment, config, mode = 'reversal', options = {}) {
   if (!assessment.available) return 'ASSESSMENT_UNAVAILABLE';
-  if (!assessment.closedCandleOnly) return 'OPEN_CANDLE_BLOCK';
-  if (assessment.lowVolNoise) return 'LOW_VOLATILITY_NOISE';
+
+  const isForced = options.isManual === true;
+
+  if (!isForced) {
+    if (!assessment.closedCandleOnly) return 'OPEN_CANDLE_BLOCK';
+    if (assessment.lowVolNoise) return 'LOW_VOLATILITY_NOISE';
+  }
 
   const now = Date.now();
   const ageMs = now - new Date(trade.timestamp || now).getTime();
-  if (ageMs < config.minAgeBeforeActionMs) return 'TRADE_TOO_NEW';
+  if (!isForced && ageMs < config.minAgeBeforeActionMs) return 'TRADE_TOO_NEW';
 
   const count = numberOr(trade.monitorActionCount);
-  if (count >= config.maxChangesPerTrade) return 'MAX_CHANGES_REACHED';
+  if (!isForced && count >= config.maxChangesPerTrade) return 'MAX_CHANGES_REACHED';
 
   const lastActionAt = trade.monitorLastActionAt ? new Date(trade.monitorLastActionAt).getTime() : 0;
-  if (lastActionAt && now - lastActionAt < config.minActionIntervalMs) return 'ACTION_COOLDOWN';
+  if (!isForced && lastActionAt && now - lastActionAt < config.minActionIntervalMs) return 'ACTION_COOLDOWN';
 
   if (mode === 'continuation') {
-    if (assessment.continuationConfirmations < config.minContinuationConfirmations) return 'INSUFFICIENT_CONTINUATION_CONFIRMATIONS';
-    if (assessment.continuationStructuralConfirmations < config.minStructuralConfirmations) return 'NO_STRUCTURAL_CONFIRMATION';
+    if (!isForced && assessment.continuationConfirmations < config.minContinuationConfirmations) return 'INSUFFICIENT_CONTINUATION_CONFIRMATIONS';
+    if (!isForced && assessment.continuationStructuralConfirmations < config.minStructuralConfirmations) return 'NO_STRUCTURAL_CONFIRMATION';
     return null;
   }
 
-  if (assessment.reversalConfirmations < config.minReversalConfirmations) return 'INSUFFICIENT_REVERSAL_CONFIRMATIONS';
-  if (assessment.structuralConfirmations < config.minStructuralConfirmations) return 'NO_STRUCTURAL_CONFIRMATION';
+  if (!isForced && assessment.reversalConfirmations < config.minReversalConfirmations) return 'INSUFFICIENT_REVERSAL_CONFIRMATIONS';
+  if (!isForced && assessment.structuralConfirmations < config.minStructuralConfirmations) return 'NO_STRUCTURAL_CONFIRMATION';
   return null;
 }
 
-export function planTradeManagementActions(trade, assessment, config = DEFAULT_CONFIG) {
+export function planTradeManagementActions(trade, assessment, config = DEFAULT_CONFIG, options = {}) {
   const actions = [];
-  const reversalBlocker = getActionBlocker(trade, assessment, config, 'reversal');
-  const continuationBlocker = getActionBlocker(trade, assessment, config, 'continuation');
+  const reversalBlocker = getActionBlocker(trade, assessment, config, 'reversal', options);
+  const continuationBlocker = getActionBlocker(trade, assessment, config, 'continuation', options);
   const strongWinner = assessment.rMultiple >= 1.2;
 
   if (assessment.state === 'Reversao provavel' || assessment.reversalProbability >= config.reversalCloseProbability) {
@@ -939,7 +944,20 @@ class TradeMonitorEngine {
 
   async runCycle({ source = 'scheduler' } = {}) {
     if (this.running) {
-      return { success: false, skipped: true, reason: 'ALREADY_RUNNING', results: this.lastResults };
+      if (source === 'manual_api') {
+        logger.info(`[TRADE-MONITOR] Varredura manual solicitada mas outra varredura está em execução. Aguardando finalização...`);
+        let attempts = 0;
+        while (this.running && attempts < 25) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          attempts++;
+        }
+        if (this.running) {
+          logger.warn(`[TRADE-MONITOR] Varredura anterior não finalizou em 5s. Forçando execução da varredura manual.`);
+          this.running = false;
+        }
+      } else {
+        return { success: false, skipped: true, reason: 'ALREADY_RUNNING', results: this.lastResults };
+      }
     }
 
     this.running = true;
@@ -976,7 +994,7 @@ class TradeMonitorEngine {
 
     await this.persistAssessment(trade, assessment, previousScore, [], source);
 
-    const plannedActions = planTradeManagementActions(trade, assessment, this.config);
+    const plannedActions = planTradeManagementActions(trade, assessment, this.config, { isManual: source === 'manual_api' });
     const executedActions = await this.executeActions(trade, assessment, plannedActions);
 
     if (executedActions.length > 0) {

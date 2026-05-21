@@ -1,4 +1,5 @@
 import { Radar } from '../../models/Radar.js';
+import { Trade } from '../../models/Trade.js';
 import logger from '../../utils/logger.js';
 import { analyzeAsset } from '../analysis/index.js';
 import { exchange } from '../exchange.js';
@@ -310,8 +311,10 @@ export class RadarService {
             const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
             let activeCount = 0;
             try {
-              const positions = await exchange.binanceFutures.fetchPositions();
-              activeCount = positions.filter(p => parseFloat(p.contracts || p.size || 0) !== 0).length;
+              activeCount = await Trade.countDocuments({
+                mode: 'REAL',
+                status: { $in: ['PENDING', 'OPEN'] }
+              });
             } catch (e) {
               logger.warn(`[RADAR] Erro ao checar posicoes: ${e.message}`);
             }

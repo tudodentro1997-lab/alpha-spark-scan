@@ -801,19 +801,17 @@ class BinanceExecutor {
         return { success: false, error: 'ALREADY_OPEN' };
       }
 
-      const allPositions = await this.client.fetchPositions();
-      const activePositionsCount = allPositions.filter(p => this.getPositionAmount(p) > 0).length;
-
       const riskConfig = await Settings.findOne({ key: 'risk_config' });
       const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
+      const openDbTrades = await Trade.find({ status: { $in: this.getActiveStatuses() }, mode });
+      const activeNexusPositionsCount = openDbTrades.length;
 
-      if (activePositionsCount >= maxPositions && !isManual) {
-        logger.warn(`[EXECUTOR] Limite de ${maxPositions} posições atingido. Ignorando sinal em ${symbol}.`);
+      if (activeNexusPositionsCount >= maxPositions && !isManual) {
+        logger.warn(`[EXECUTOR] Limite de ${maxPositions} trades do Nexus atingido. Ignorando sinal em ${symbol}.`);
         return { success: false, error: 'MAX_POSITIONS_REACHED' };
       }
 
       // ✅ FIX V3.0: Trava de Correlação Direcional (Usando o banco de dados para precisão do lado)
-      const openDbTrades = await Trade.find({ status: { $in: this.getActiveStatuses() }, mode });
       const sameDirectionCount = openDbTrades.filter(t => t.type === signalType).length;
 
       // Máximo de 2 posições na mesma direção

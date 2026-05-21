@@ -263,3 +263,20 @@ export async function analyzeChartScreenshot(payload: {
 
   return await handleResponse(response);
 }
+
+/**
+ * Execute a trade manually through the Hub backend
+ */
+export async function executeManualTrade(signal: any) {
+  const response = await fetch(`${getApiBaseUrl()}/bot/execute-manual`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Bypass-Tunnel-Reminder": "true"
+    },
+    body: JSON.stringify(signal)
+  });
+
+  return await handleResponse(response);
+}
+

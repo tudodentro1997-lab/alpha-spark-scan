@@ -17,6 +17,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useI18n } from "@/lib/i18n";
+import { useToast } from "@/hooks/use-toast";
+import { executeManualTrade } from "@/lib/exchange-hub-api";
 
 interface CoinDetailViewProps {
   asset: CryptoAsset;
@@ -33,6 +35,71 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const isFree = user?.plano === 'free';
 
   const [activeTF, setActiveTF] = useState<string>("1h");
+
+  const { toast } = useToast();
+  const [isExecuting, setIsExecuting] = useState(false);
+
+  const handleExecuteManual = async () => {
+    if (!asset.cockpit?.tradePlan) {
+      toast({
+        variant: "destructive",
+        title: "Erro no plano de trade",
+        description: "Não foi possível encontrar as informações do trade plan."
+      });
+      return;
+    }
+
+    setIsExecuting(true);
+    try {
+      // Normalizar direção a partir da recomendação
+      const actionText = String(asset.cockpit.tradePlan.action || '').toUpperCase();
+      const direction = (actionText.includes("LONG") || actionText.includes("COMPRAR") || actionText.includes("BUY"))
+        ? "LONG"
+        : "SHORT";
+
+      // Saneamento de preços
+      const cleanPrice = (val: any) => {
+        if (!val) return 0;
+        if (typeof val === 'number') return val;
+        const str = String(val).replace(/[^0-9.-]/g, '');
+        const parsed = parseFloat(str);
+        return isNaN(parsed) ? 0 : parsed;
+      };
+
+      const payload = {
+        symbol: asset.symbol,
+        direction: direction,
+        entryPrice: cleanPrice(asset.cockpit.tradePlan.idealEntry),
+        stopLoss: cleanPrice(asset.cockpit.tradePlan.sl),
+        takeProfit: cleanPrice(asset.cockpit.tradePlan.tp),
+        confidenceScore: asset.cockpit.finalScore || asset.confidenceScore || 90,
+        reason: `Ordem manual via Cockpit - ${asset.symbol}`
+      };
+
+      toast({
+        title: "Enviando ordem...",
+        description: `Disparando trade manual de ${direction} para ${asset.symbol}...`,
+      });
+
+      const response = await executeManualTrade(payload);
+      
+      toast({
+        title: "Sucesso!",
+        description: response?.message || `Ordem manual enviada para ${asset.symbol} com sucesso!`,
+        variant: "default",
+      });
+    } catch (err: any) {
+      console.error(err);
+      toast({
+        variant: "destructive",
+        title: "Erro ao abrir trade",
+        description: err.message || "Não foi possível enviar a ordem para a exchange."
+      });
+    } finally {
+      setIsExecuting(false);
+    }
+  };
+
 
   const getTfSignalStyles = (signal?: string) => {
     const s = (signal || '').toUpperCase();
@@ -512,11 +579,17 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                         Análise confirmada. Execute com gestão de risco estrita. Alvos projetados e proteção validada por ATR.
                       </p>
                       <Button 
+                        onClick={handleExecuteManual}
+                        disabled={isExecuting}
                         size="lg" 
-                        className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2"
+                        className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Zap size={16} fill="currentColor" />
-                        EXECUTAR AGORA
+                        {isExecuting ? (
+                          <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin mr-1" />
+                        ) : (
+                          <Zap size={16} fill="currentColor" />
+                        )}
+                        {isExecuting ? "EXECUTANDO..." : "EXECUTAR AGORA"}
                       </Button>
                     </div>
                   </div>
@@ -1197,8 +1270,13 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 shrink-0">
-                    <button className="px-8 py-3 rounded-xl bg-primary text-white font-black uppercase tracking-widest hover:bg-primary/80 transition-all shadow-[0_0_20px_rgba(31,111,235,0.4)]">
-                      Executar Agora
+                    <button 
+                      onClick={handleExecuteManual}
+                      disabled={isExecuting}
+                      className="px-8 py-3 rounded-xl bg-primary text-white font-black uppercase tracking-widest hover:bg-primary/80 transition-all shadow-[0_0_20px_rgba(31,111,235,0.4)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    >
+                      {isExecuting && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-1" />}
+                      {isExecuting ? "EXECUTANDO..." : "Executar Agora"}
                     </button>
                     <button className="px-8 py-3 rounded-xl bg-white/5 border border-white/10 text-white/60 font-black uppercase tracking-widest hover:bg-white/10 transition-all">
                       Avisar no Telegram

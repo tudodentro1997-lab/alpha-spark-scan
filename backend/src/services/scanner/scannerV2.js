@@ -190,10 +190,14 @@ export async function runRotatingScanner(options = {}) {
 
       const bncList = await exchange.fetchMarketOverview("binance", marketType);
       const bbtList = await exchange.fetchMarketOverview("bybit", marketType);
+      const binanceTradableBases = new Set(bncList.map(item => item.base));
       
       const masterList = [];
       const seen = new Set();
       [...bncList, ...bbtList].forEach(item => {
+        if (item.source !== 'binance' && !binanceTradableBases.has(item.base)) {
+          return;
+        }
         if (!seen.has(item.base)) {
           seen.add(item.base);
           masterList.push(item);

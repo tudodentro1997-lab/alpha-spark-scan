@@ -213,6 +213,19 @@ class ExchangeService {
     return normalized;
   }
 
+  hasMarket(symbol, exchangeName = "binance", marketType = 'spot') {
+    const client = this.getClient(exchangeName, marketType);
+    const markets = client.markets || {};
+    const marketKeys = Object.keys(markets);
+
+    if (marketKeys.length === 0) {
+      return true;
+    }
+
+    const normalized = this.normalizeSymbol(symbol, marketType);
+    return Boolean(markets[normalized]);
+  }
+
   validateSymbol(symbol) {
     if (!symbol) throw new Error("Símbolo inválido");
   }

@@ -536,11 +536,17 @@ class BinanceExecutor {
     return { allowed: true, status };
   }
 
-  async executeTrade(signal) {
+  async executeTrade(signal, options = {}) {
     if (!signal || signal.signal === 'NO_TRADE' || signal.rawSignal === 'NO_TRADE') return;
 
+    const isManual = options.isManual === true || signal.isManual === true;
     const executionProfile = this.resolveExecutionProfile(signal);
-    const { executionMode, positionSizeMultiplier, scoutReady, scoutPlan } = executionProfile;
+    let { executionMode, positionSizeMultiplier, scoutReady, scoutPlan } = executionProfile;
+    if (isManual) {
+      executionMode = 'FULL';
+      positionSizeMultiplier = 1.0;
+    }
+
     const executionBlockers = signal.executionBlockers || [];
     const hasPureMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1'
       && signal.tradeStrategy?.hasStructuralTarget !== true;
@@ -554,40 +560,170 @@ class BinanceExecutor {
       !hasPureMathematicalTarget &&
       !hardScoutBlocker;
 
-    if (executionMode === 'FULL' && !fullReady) {
+    if (!isManual && executionMode === 'FULL' && !fullReady) {
       const reason = executionBlockers[0] || (hasPureMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SIGNAL_NOT_EXECUTABLE');
       logger.warn(`[NEXUS] Sinal bloqueado antes da execucao: ${reason}`);
       return { success: false, error: 'SIGNAL_NOT_EXECUTABLE', reason };
     }
 
-    if (executionMode === 'SCOUT' && !scoutExecutable) {
+    if (!isManual && executionMode === 'SCOUT' && !scoutExecutable) {
       const reason = hardScoutBlocker || (hasPureMathematicalTarget ? 'MATHEMATICAL_TP_NOT_EXECUTABLE' : 'SCOUT_NOT_READY');
       logger.warn(`[NEXUS] Scout bloqueado antes da execucao: ${reason}`);
       return { success: false, error: 'SCOUT_NOT_READY', reason };
     }
 
-    logger.info(`[NEXUS] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal} | Score: ${signal.confidenceScore}`);
+    logger.info(`[NEXUS] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal || signal.direction} | Score: ${signal.confidenceScore || signal.score}`);
 
     // ── RISK GUARD: verificar se pode operar ──────────────
     const riskCheck = riskGuard.canTrade();
-    if (!riskCheck.allowed) {
+    if (!riskCheck.allowed && !isManual) {
       logger.warn(`[NEXUS] 🚫 Trade bloqueado pelo Risk Guard: ${riskCheck.reason}`);
       return { success: false, error: 'RISK_GUARD_BLOCKED', reason: riskCheck.reason };
+    } else if (!riskCheck.allowed && isManual) {
+      logger.info(`[NEXUS] ⚠️ Trade manual ignorou bloqueio do Risk Guard: ${riskCheck.reason}`);
     }
 
     // ── SESSION FILTER: verificar qualidade do horário ────
     const sessionCheck = sessionFilter.isGoodTradingTime({ strict: false });
     logger.info(`[NEXUS] ${sessionCheck.session.emoji} Sessão atual: ${sessionCheck.session.name} (qualidade: ${sessionCheck.session.quality})`);
-    if (!sessionCheck.allowed) {
+    if (!sessionCheck.allowed && !isManual) {
       logger.warn(`[NEXUS] ⏰ Horário desfavorável: ${sessionCheck.reason}`);
       return { success: false, error: 'BAD_SESSION', reason: sessionCheck.reason };
+    } else if (!sessionCheck.allowed && isManual) {
+      logger.info(`[NEXUS] ⚠️ Trade manual ignorou horário desfavorável: ${sessionCheck.reason}`);
     }
 
     const isTestMode = await this.getIsTestMode();
     if (isTestMode) {
-      logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
-      logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit}`);
-      return { success: true, mode: 'simulation', executionMode, positionSizeMultiplier };
+      if (!isManual) {
+        logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
+        logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit}`);
+        return { success: true, mode: 'simulation', executionMode, positionSizeMultiplier };
+      }
+
+      // --- EXECUÇÃO MANUAL EM MODO SIMULADO ---
+      logger.info(`[SIMULAÇÃO MANUAL] Iniciando trade simulado para ${signal.symbol}`);
+      try {
+        const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
+        const signalType = (signal.direction || signal.signal || signal.rawSignal || 'LONG').toUpperCase().trim();
+        const side = signalType === 'LONG' ? 'buy' : 'sell';
+
+        // Check active TEST trade
+        const existingDbTrade = await Trade.findOne({
+          symbol,
+          mode: 'TEST',
+          status: { $in: this.getActiveStatuses() }
+        }).sort({ timestamp: -1 });
+
+        if (existingDbTrade) {
+          logger.warn(`[EXECUTOR] Já existe trade ativo/pendente simulado no Mongo para ${symbol}. Estado: ${existingDbTrade.status}`);
+          return { success: false, error: 'DB_TRADE_ALREADY_ACTIVE', reason: 'Já existe um trade simulado ativo para este símbolo.' };
+        }
+
+        // Calculate virtual balance starting from 100.00
+        const closedTrades = await Trade.find({ status: 'CLOSED', mode: 'TEST' }).sort({ timestamp: 1 });
+        let simulatedBalance = 100.00;
+        for (const t of closedTrades) {
+          simulatedBalance += (t.pnl || 0);
+        }
+        const usdtBalance = Math.max(10.00, simulatedBalance);
+
+        // Risk Configuration
+        const riskSetting = await Settings.findOne({ key: 'risk_per_trade' });
+        const userRisk = parseFloat(riskSetting?.value || process.env.RISK_PER_TRADE || '2');
+        let dynamicRisk = userRisk;
+        const confidenceScore = signal.confidenceScore || signal.score || 100;
+        if (confidenceScore >= 92) {
+          dynamicRisk = userRisk * 1.5;
+        } else if (confidenceScore >= 82) {
+          dynamicRisk = userRisk * 1.0;
+        } else if (confidenceScore >= 75) {
+          dynamicRisk = userRisk * 0.5;
+        } else {
+          dynamicRisk = userRisk * 0.25;
+        }
+
+        let entryPrice = parseFloat(signal.entryPrice || signal.price);
+        if (this.client) {
+          const ticker = await this.client.fetchTicker(symbol).catch(() => null);
+          if (ticker) entryPrice = ticker.last;
+        }
+        if (!entryPrice || entryPrice <= 0) {
+          return { success: false, error: 'INVALID_ENTRY_PRICE', reason: 'Preço de entrada inválido ou indisponível.' };
+        }
+
+        const stopPriceSignal = parseFloat(signal.stopLoss) || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
+        const takeProfit = parseFloat(signal.takeProfit || (side === 'buy' ? entryPrice * 1.02 : entryPrice * 0.98));
+        const takeProfit2 = parseFloat(signal.takeProfit2 || null);
+        const takeProfit3 = parseFloat(signal.takeProfit3 || null);
+
+        const rawAmount = this.calculatePositionSize(usdtBalance, dynamicRisk, entryPrice, stopPriceSignal);
+        let amount = rawAmount;
+        if (this.client) {
+          try {
+            amount = parseFloat(this.client.amountToPrecision(symbol, rawAmount));
+          } catch (e) {
+            amount = parseFloat(rawAmount.toFixed(4));
+          }
+        } else {
+          amount = parseFloat(rawAmount.toFixed(4));
+        }
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return { success: false, error: 'LOW_BALANCE', reason: 'Saldo simulado insuficiente para calcular lote mínimo.' };
+        }
+
+        const clientOrderId = this.buildClientOrderId(symbol, signalType);
+        
+        await Trade.create({
+          symbol,
+          type: signalType,
+          side,
+          amount: parseFloat(amount),
+          requestedAmount: parseFloat(amount),
+          entryPrice: entryPrice,
+          stopLoss: stopPriceSignal,
+          takeProfit: takeProfit,
+          takeProfit2: takeProfit2,
+          takeProfit3: takeProfit3,
+          score: confidenceScore,
+          reason: signal.reason || 'Execução manual simulada',
+          tradeContext: null,
+          riskLevel: signal.riskLevel || 'MEDIUM',
+          executionMode: 'FULL',
+          positionSizeMultiplier: 1.0,
+          scoutPlan: null,
+          mode: 'TEST',
+          status: 'OPEN',
+          orderState: 'ENTRY_FILLED',
+          clientOrderId,
+          executionLockKey: null,
+          executionEvents: [{
+            type: 'ENTRY_FILLED',
+            at: new Date(),
+            actualAmount: parseFloat(amount),
+            actualEntryPrice: entryPrice
+          }]
+        });
+
+        logger.info(`[NEXUS] ✅ Trade simulado registrado no histórico para ${symbol}`);
+
+        // Notificar Telegram
+        await telegramService.notifyTradeOpen({
+          symbol,
+          type: signalType,
+          entry: entryPrice,
+          stopLoss: stopPriceSignal,
+          takeProfit: takeProfit,
+          score: confidenceScore,
+          mode: 'TEST',
+        }).catch(() => {});
+
+        return { success: true, orderId: clientOrderId, executionMode: 'FULL', positionSizeMultiplier: 1.0, mode: 'simulation' };
+      } catch (err) {
+        logger.error(`[SIMULAÇÃO MANUAL] Erro ao criar trade simulado: ${err.message}`);
+        return { success: false, error: 'SIMULATION_ERROR', reason: err.message };
+      }
     }
 
     if (!this.client) {
@@ -651,7 +787,7 @@ class BinanceExecutor {
         reentryBlockedUntil: { $gt: new Date() }
       }).sort({ reentryBlockedUntil: -1 });
 
-      if (reentryBlock) {
+      if (reentryBlock && !isManual) {
         logger.warn(`[EXECUTOR] Reentrada bloqueada pelo TradeMonitorEngine em ${symbol} ate ${new Date(reentryBlock.reentryBlockedUntil).toLocaleTimeString('pt-BR')}.`);
         return { success: false, error: 'TRADE_MONITOR_REENTRY_BLOCKED', reason: 'Reentrada bloqueada apos reversao provavel.' };
       }
@@ -671,7 +807,7 @@ class BinanceExecutor {
       const riskConfig = await Settings.findOne({ key: 'risk_config' });
       const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
 
-      if (activePositionsCount >= maxPositions) {
+      if (activePositionsCount >= maxPositions && !isManual) {
         logger.warn(`[EXECUTOR] Limite de ${maxPositions} posições atingido. Ignorando sinal em ${symbol}.`);
         return { success: false, error: 'MAX_POSITIONS_REACHED' };
       }
@@ -681,7 +817,7 @@ class BinanceExecutor {
       const sameDirectionCount = openDbTrades.filter(t => t.type === signalType).length;
 
       // Máximo de 2 posições na mesma direção
-      if (sameDirectionCount >= 2) {
+      if (sameDirectionCount >= 2 && !isManual) {
         logger.warn(`[EXECUTOR] 🛡️ Trava de Correlação: Já existem ${sameDirectionCount} posições abertas na direção ${signalType}. Ignorando sinal em ${symbol}.`);
         return { success: false, error: 'DIRECTIONAL_LIMIT_REACHED' };
       }
@@ -696,7 +832,7 @@ class BinanceExecutor {
           const lastLossTime = lastLossesSameDir[0].closedAt;
           const hoursSinceLastLoss = (new Date() - new Date(lastLossTime)) / (1000 * 60 * 60);
 
-          if (hoursSinceLastLoss < 4) {
+          if (hoursSinceLastLoss < 4 && !isManual) {
             logger.warn(`[EXECUTOR] 🛑 Tilt Guard Ativado: ${lastLossesSameDir.length} stops recentes em ${signalType}. Pausando operações nessa direção por 4h.`);
             return { success: false, error: 'TILT_GUARD_ACTIVE' };
           }
@@ -750,7 +886,7 @@ class BinanceExecutor {
         const isMemeOrVolatile = /BONK|PEPE|WIF|FLOKI|SHIB|DOGE|BOME|PEOPLE|RENDER|FET|SOL|INJ/.test(symbol.toUpperCase());
         const allowedSlippage = isMemeOrVolatile ? 0.0085 : 0.0035; // 0.85% para Memes/Voláteis, 0.35% padrão
 
-        if (delaySlippage > allowedSlippage) {
+        if (delaySlippage > allowedSlippage && !isManual) {
           logger.warn(`[NEXUS] 🛡️ Slippage Guard Ativado: O preço moveu ${(delaySlippage * 100).toFixed(2)}% desde a varredura (Teto permitido: ${(allowedSlippage * 100).toFixed(2)}%). Abortando entrada para evitar compra de topo intradiário.`);
           return { success: false, error: 'LATE_EXECUTION' };
         } else if (delaySlippage > 0.002) {
@@ -822,7 +958,7 @@ class BinanceExecutor {
       }
 
       const spread = ((bestAsk - bestBid) / bestBid) * 100;
-      if (spread > 0.3) {
+      if (spread > 0.3 && !isManual) {
         logger.warn(`[NEXUS] ⚠️ Spread abusivo (${spread.toFixed(2)}%). Cancelando.`);
         return { success: false, error: 'HIGH_SPREAD' };
       }
@@ -838,11 +974,11 @@ class BinanceExecutor {
         const bidPct = bidVol / totalVol;
         const askPct = askVol / totalVol;
 
-        if (side === 'buy' && askPct > 0.75) {
+        if (side === 'buy' && askPct > 0.75 && !isManual) {
           logger.warn(`[NEXUS] 🧱 [OBI GUARD] Parede Vendedora detectada: ${(askPct * 100).toFixed(1)}% do book é ASK. Abortando LONG.`);
           return { success: false, error: 'OBI_TRAP' };
         }
-        if (side === 'sell' && bidPct > 0.75) {
+        if (side === 'sell' && bidPct > 0.75 && !isManual) {
           logger.warn(`[NEXUS] 🧱 [OBI GUARD] Parede Compradora detectada: ${(bidPct * 100).toFixed(1)}% do book é BID. Abortando SHORT.`);
           return { success: false, error: 'OBI_TRAP' };
         }

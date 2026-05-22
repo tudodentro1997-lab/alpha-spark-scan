@@ -48,6 +48,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
 import { MarketTicker } from "@/components/MarketTicker";
+import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
 
 const Index = () => {
   const { user, isAuthenticated, logout } = useAuth();
@@ -579,6 +580,8 @@ const Index = () => {
                    </div>
                  </div>
               </div>
+
+              <ChartScreenshotSignal />
 
               {scanResults && scanResults.length > 0 && (
                  <div className="space-y-4 md:space-y-5">

@@ -14,6 +14,7 @@ const REASON_LABELS = {
 
   TREND_PULLBACK_OR_BOS_REQUIRED: 'Tendencia existe, mas falta pullback saudavel ou BOS claro.',
   TREND_PULLBACK_OR_IMPULSE_CONTEXT_REQUIRED: 'Tendencia sem ponto de entrada claro. Esperando pullback ou impulso melhor.',
+  TREND_NOT_VALIDATED: 'Tendencia em observacao, mas ainda sem validacao suficiente para entrada.',
   TREND_VOLUME_CONFIRMATION_WEAK: 'Tendencia boa, mas volume ainda fraco.',
   TREND_NEEDS_FLOW_OR_STRONG_STRUCTURE: 'Tendencia precisa de fluxo ou estrutura mais forte.',
   TREND_TIMING_CONTEXT_REQUIRED: 'Tendencia boa, mas timing ainda nao esta ideal.',
@@ -72,6 +73,10 @@ const REASON_LABELS = {
   SCOUT_RR_TOO_LOW: 'Risco/retorno baixo para scout.',
   SCOUT_DAILY_LIMIT_REACHED: 'Limite diario de scouts atingido.',
   SCOUT_PAUSED_AFTER_TWO_LOSSES: 'Scout pausado temporariamente apos dois scouts seguidos no prejuizo.',
+  SCREENSHOT_VISUAL_ONLY_API_REQUIRED: 'Print analisado apenas como apoio visual. Precisa confirmar com candles reais antes de operar.',
+  SCREENSHOT_API_VALIDATION: 'Print comparado com candles reais.',
+  SCREENSHOT_VISUAL_ONLY: 'Analise por print, sem execucao automatica.',
+  VALIDACAO_API_FALHOU: 'Nao foi possivel validar o print com a API agora.',
 
   ONE_MINUTE_SWEEP_RECLAIM_REQUIRED: 'Falta confirmacao no 1m: varrer liquidez e retomar o nivel.',
   TIMING_SCORE_REQUIRED_FOR_STRICT_REVERSAL: 'Falta nota de timing para reversao.',
@@ -84,6 +89,7 @@ const REASON_LABELS = {
   EXECUTABLE_SUPPRESSED_BY_COOLDOWN: 'Entrada pronta repetida. O painel segurou para evitar sinal duplicado.',
   EXECUTABLE_SUPPRESSED_BY_COOLDWON: 'Entrada pronta repetida. O painel segurou para evitar sinal duplicado.',
   REGIME_POLICY_HARD_BLOCKER: 'Regime de mercado bloqueou a entrada.',
+  REGIME_EXECUTION_SCORE_LOW: 'Regime ainda com nota baixa para execucao.',
   NO_DIRECTIONAL_SIGNAL: 'Sem direcao clara.',
   NO_QUALIFIED_TARGET: 'Falta alvo estrutural confiavel.',
   LOW_TIMING_SCORE: 'Timing ainda fraco.',

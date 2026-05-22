@@ -244,6 +244,34 @@ export interface ChartScreenshotAnalysis {
   checklist: Array<{ label: string; status: string }>;
   summary: string;
   createdAt: string;
+  apiValidation?: {
+    version: string;
+    available: boolean;
+    status: string;
+    agreement: string;
+    summary: string;
+    recommendation: string;
+    symbol?: string;
+    timeframe?: string;
+    marketType?: string;
+    exchange?: string;
+    price?: number;
+    visualDirection?: string;
+    apiDirection?: string;
+    screenshotCanExecute?: boolean;
+    nexusCanExecuteFromScreenshot?: boolean;
+    apiSignalStage?: string;
+    apiIsExecutable?: boolean;
+    apiScore?: number;
+    apiRegime?: string | null;
+    apiRegimeAction?: string | null;
+    apiExecutionScore?: number | null;
+    apiExecutionBlockers?: string[];
+    nextTrigger?: string | null;
+    warnings?: string[];
+    checkedAt?: string;
+    error?: string;
+  };
 }
 
 export async function analyzeChartScreenshot(payload: {
@@ -251,6 +279,7 @@ export async function analyzeChartScreenshot(payload: {
   symbol?: string;
   timeframe?: string;
   notes?: string;
+  market?: "spot" | "futures";
 }): Promise<ChartScreenshotAnalysis> {
   const response = await fetch(`${getApiBaseUrl()}/market/chart-screenshot`, {
     method: "POST",
@@ -279,4 +308,3 @@ export async function executeManualTrade(signal: any) {
 
   return await handleResponse(response);
 }
-

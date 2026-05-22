@@ -574,7 +574,14 @@ export async function runRotatingScanner(options = {}) {
               recordSignal(analysis, {
                 source: `${journalSource}_rejected`,
                 decisionStatus: 'REJECTED',
-                rejectionReason: analysis.noTradeReason || analysis.executionBlockers?.[0] || analysis.guardReason || analysis.rawSignal || analysis.setupQuality || 'NO_PUBLISHABLE_SETUP'
+                rejectionReason: analysis.noTradeReason ||
+                  analysis.executionBlockers?.[0] ||
+                  analysis.guardReason ||
+                  analysis.marketRegime?.executionPolicy?.hardBlockers?.[0] ||
+                  analysis.marketRegime?.executionPolicy?.softBlockers?.[0] ||
+                  analysis.scoreCalibration?.caps?.[0]?.reason ||
+                  analysis.setupQuality ||
+                  'NO_PUBLISHABLE_SETUP'
               });
             }
             webSocketService.broadcast('SCAN_UPDATE', { 

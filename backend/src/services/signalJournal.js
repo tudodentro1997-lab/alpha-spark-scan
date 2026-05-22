@@ -91,16 +91,95 @@ function getRecordRiskUnit(record = {}) {
   return entry > 0 && stop > 0 && risk > 0 ? risk : null;
 }
 
+function isUsefulDiagnosticReason(reason) {
+  const clean = String(reason || '').trim();
+  if (!clean) return false;
+  return ![
+    'LONG',
+    'SHORT',
+    'NO_TRADE',
+    'WATCHING',
+    'NEUTRAL',
+    'ENTRY',
+    'SETUP',
+    'EXECUTABLE',
+    'Entrada candidata',
+    'Setup em formacao',
+    'Executavel pelo Nexus'
+  ].includes(clean);
+}
+
+function firstUsefulReason(candidates = []) {
+  return candidates.flat().find(isUsefulDiagnosticReason) || null;
+}
+
 function classifyMissedReason(record = {}) {
-  return record.executionBlockers?.[0] ||
-    record.rejectionReason ||
-    record.executionReason ||
-    record.features?.marketRegime?.policy?.hardBlockers?.[0] ||
-    record.features?.scoreCalibration?.caps?.[0]?.reason ||
-    record.features?.decision?.noTradeReason ||
-    record.setupQuality ||
-    record.signalStage ||
-    'MOTIVO_NAO_MAPEADO';
+  const reason = firstUsefulReason([
+    record.executionBlockers?.[0],
+    record.features?.marketRegime?.policy?.hardBlockers?.[0],
+    record.features?.marketRegime?.policy?.softBlockers?.[0],
+    record.rejectionReason,
+    record.executionReason,
+    record.features?.decision?.noTradeReason,
+    record.features?.scoreCalibration?.caps?.map(cap => cap?.reason),
+    record.setupQuality
+  ]);
+  if (reason) return reason;
+
+  const score = Number(record.score || 0);
+  const wantsScout = record.executionMode === 'SCOUT' ||
+    record.riskAdjustment?.executionModeOverride === 'SCOUT' ||
+    record.signalStage === 'WATCHING';
+  if (wantsScout && record.scoutReady !== true) return 'SCOUT_NEEDS_TRIGGER_CONTEXT';
+  if (Number.isFinite(score) && score > 0 && score < 65) return 'SCORE_BELOW_SCOUT_65';
+  if (Number.isFinite(score) && score < 85) return 'SCORE_BELOW_ALPHA_ENTRY_85';
+  return 'MOTIVO_NAO_MAPEADO';
+}
+
+function getMissedReason(record = {}) {
+  return firstUsefulReason([
+    record.missedReason,
+    record.opportunityAudit?.missedReason,
+    classifyMissedReason(record)
+  ]) || 'MOTIVO_NAO_MAPEADO';
+}
+
+function getMissedOpportunityKey(record = {}) {
+  const entry = Number(record.entry || record.opportunityAudit?.entry || 0);
+  const stop = Number(record.stopLoss || record.opportunityAudit?.stopLoss || 0);
+  const entryKey = Number.isFinite(entry) && entry > 0 ? entry.toPrecision(10) : 'no-entry';
+  const stopKey = Number.isFinite(stop) && stop > 0 ? stop.toPrecision(10) : 'no-stop';
+  return [
+    normalizeJournalSymbol(record.symbol || ''),
+    normalizeDirection(record.direction),
+    record.regimeAction || record.features?.marketRegime?.action || '',
+    entryKey,
+    stopKey
+  ].join('|');
+}
+
+function dedupeMissedOpportunities(records = []) {
+  const groups = new Map();
+  for (const record of records) {
+    const key = getMissedOpportunityKey(record);
+    const mfeR = Math.max(0, Number(record.opportunityAudit?.mfeR || 0));
+    const current = groups.get(key);
+    if (!current) {
+      groups.set(key, {
+        key,
+        record,
+        records: [record],
+        maxMfeR: mfeR
+      });
+      continue;
+    }
+    current.records.push(record);
+    if (mfeR > current.maxMfeR) {
+      current.maxMfeR = mfeR;
+      current.record = record;
+    }
+  }
+  return [...groups.values()];
 }
 
 function isTerminalExecution(record = {}) {
@@ -220,6 +299,7 @@ export function buildSignalRecord(analysis, meta = {}) {
     id,
     timestamp,
     source: meta.source || 'unknown',
+    mode: meta.mode || meta.analysisMode || analysis?.mode || analysis?.requestMode || null,
     symbol,
     marketType: analysis?.marketType || meta.marketType || null,
     exchangeSource: analysis?.exchangeSource || null,
@@ -526,7 +606,8 @@ function buildRegimeMetrics(records = []) {
         totalMaeR: 0,
         avgScore: 0,
         topBlocks: {},
-        topMissedReasons: {}
+        topMissedReasons: {},
+        missedGroups: {}
       };
     }
     const bucket = buckets[key];
@@ -545,18 +626,31 @@ function buildRegimeMetrics(records = []) {
       if (Number.isFinite(Number(audit.maeR))) bucket.totalMaeR += Number(audit.maeR || 0);
     }
     if (record.missedOpportunity === true || audit.missedOpportunity === true) {
-      bucket.missed += 1;
-      bucket.potentialMissedR += Math.max(0, Number(audit.mfeR || 0));
-      incrementCounter(bucket.topMissedReasons, record.missedReason || audit.missedReason || classifyMissedReason(record));
+      const missedKey = getMissedOpportunityKey(record);
+      const mfeR = Math.max(0, Number(audit.mfeR || 0));
+      if (!bucket.missedGroups[missedKey]) {
+        bucket.missedGroups[missedKey] = {
+          mfeR,
+          reason: getMissedReason(record)
+        };
+        bucket.missed += 1;
+        bucket.potentialMissedR += mfeR;
+        incrementCounter(bucket.topMissedReasons, getMissedReason(record));
+      } else if (mfeR > bucket.missedGroups[missedKey].mfeR) {
+        bucket.potentialMissedR += mfeR - bucket.missedGroups[missedKey].mfeR;
+        bucket.missedGroups[missedKey].mfeR = mfeR;
+      }
     }
     if (audit.correctlyAvoided === true) bucket.correctlyAvoided += 1;
     if (isRecordBlocked(record)) {
       bucket.blocked += 1;
-      const reason = record.executionBlockers?.[0] ||
-        record.rejectionReason ||
-        record.features?.marketRegime?.policy?.hardBlockers?.[0] ||
-        record.features?.scoreCalibration?.caps?.[0]?.reason ||
-        'BLOQUEIO_NAO_MAPEADO';
+      const reason = firstUsefulReason([
+        record.executionBlockers?.[0],
+        record.rejectionReason,
+        record.features?.marketRegime?.policy?.hardBlockers?.[0],
+        record.features?.scoreCalibration?.caps?.[0]?.reason,
+        record.setupQuality
+      ]) || 'BLOQUEIO_NAO_MAPEADO';
       incrementCounter(bucket.topBlocks, reason);
     }
   }
@@ -570,15 +664,10 @@ function buildRegimeMetrics(records = []) {
       potentialMissedR: Number(bucket.potentialMissedR.toFixed(2)),
       watch: Math.max(0, bucket.signals - bucket.scouts - bucket.full - bucket.blocked),
       topBlocks: topEntries(bucket.topBlocks, 4),
-      topMissedReasons: topEntries(bucket.topMissedReasons, 4)
+      topMissedReasons: topEntries(bucket.topMissedReasons, 4),
+      missedGroups: undefined
     }))
     .sort((a, b) => b.signals - a.signals);
-}
-
-function isUsefulDiagnosticReason(reason) {
-  const clean = String(reason || '').trim();
-  if (!clean) return false;
-  return !['LONG', 'SHORT', 'Entrada candidata', 'Setup em formacao', 'Executavel pelo Nexus'].includes(clean);
 }
 
 function percentile(values, ratio) {
@@ -617,22 +706,23 @@ function buildDiagnosticWindow(records, now, hours) {
     }
     for (const cap of record.features?.scoreCalibration?.caps || []) incrementCounter(scoreCaps, cap?.reason);
     incrementCounter(regimes, record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
-    if (record.missedOpportunity === true || record.opportunityAudit?.missedOpportunity === true) {
-      incrementCounter(missedReasons, record.missedReason || record.opportunityAudit?.missedReason || classifyMissedReason(record));
-      incrementCounter(missedRegimes, record.dominantRegime || record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
-    }
   }
 
   const published = scoped.filter(r => r.decisionStatus === 'PUBLISHED' || r.decisionStatus === 'EXECUTABLE');
   const executable = scoped.filter(r => r.isExecutable === true || r.decisionStatus === 'EXECUTABLE');
   const rejected = scoped.filter(r => r.decisionStatus === 'REJECTED');
   const missed = scoped.filter(r => r.missedOpportunity === true || r.opportunityAudit?.missedOpportunity === true);
+  const uniqueMissed = dedupeMissedOpportunities(missed);
+  for (const group of uniqueMissed) {
+    incrementCounter(missedReasons, getMissedReason(group.record));
+    incrementCounter(missedRegimes, group.record.dominantRegime || group.record.features?.marketRegime?.dominantRegime || 'UNMAPPED');
+  }
   const correctlyAvoided = scoped.filter(r => r.opportunityAudit?.correctlyAvoided === true);
   const audited = scoped.filter(r => Number.isFinite(Number(r.opportunityAudit?.mfeR)));
   const scores = scoped.map(r => Number(r.score || 0)).filter(Number.isFinite);
   const mfeRValues = audited.map(r => Number(r.opportunityAudit?.mfeR)).filter(Number.isFinite);
   const maeRValues = audited.map(r => Number(r.opportunityAudit?.maeR)).filter(Number.isFinite);
-  const potentialMissedR = missed.reduce((sum, record) => sum + Math.max(0, Number(record.opportunityAudit?.mfeR || 0)), 0);
+  const potentialMissedR = uniqueMissed.reduce((sum, group) => sum + Math.max(0, Number(group.maxMfeR || 0)), 0);
 
   return {
     hours,
@@ -641,7 +731,9 @@ function buildDiagnosticWindow(records, now, hours) {
     executable: executable.length,
     rejected: rejected.length,
     blocked: scoped.filter(isRecordBlocked).length,
-    missedOpportunities: missed.length,
+    missedOpportunities: uniqueMissed.length,
+    missedOpportunityRecords: missed.length,
+    duplicateMissedRecords: Math.max(0, missed.length - uniqueMissed.length),
     correctlyAvoided: correctlyAvoided.length,
     auditedOpportunities: audited.length,
     potentialMissedR: Number(potentialMissedR.toFixed(2)),
@@ -674,7 +766,8 @@ function buildDiagnosticWindow(records, now, hours) {
       full: executable.length,
       executed: scoped.filter(r => r.executionOutcome === 'EXECUTED').length,
       blocked: scoped.filter(isRecordBlocked).length,
-      missed: missed.length,
+      missed: uniqueMissed.length,
+      missedRecords: missed.length,
       correctlyAvoided: correctlyAvoided.length
     },
   };
@@ -708,12 +801,15 @@ function summarizeOperationalState(recent3h, fullSample) {
     };
   }
   if (recent3h.missedOpportunities > 0) {
-    const missedReason = recent3h.topMissedReasons[0]?.reason || 'motivo ainda nao mapeado';
+    const missedReason = String(recent3h.topMissedReasons[0]?.reason || 'motivo ainda nao mapeado').replace(/\.+$/, '');
+    const recordsText = recent3h.missedOpportunityRecords > recent3h.missedOpportunities
+      ? ` (${recent3h.missedOpportunityRecords} registros no total)`
+      : '';
     return {
       status: 'MISSED_OPPORTUNITIES_DETECTED',
       severity: 'warning',
       title: 'Oportunidades perdidas detectadas',
-      message: `${recent3h.missedOpportunities} setup(s) nao executados andaram a favor depois. Potencial medido: ${recent3h.potentialMissedR}R. Motivo dominante: ${missedReason}.`
+      message: `${recent3h.missedOpportunities} oportunidade(s) unica(s) nao executadas andaram a favor depois${recordsText}. Potencial medido: ${recent3h.potentialMissedR}R. Motivo dominante: ${missedReason}.`
     };
   }
   if (recent3h.published > 0) {
@@ -765,8 +861,8 @@ function summarizeJournalRecord(record) {
     scoutCandidateReady: record.scoutCandidateReady === true,
     opportunityStage: record.opportunityStage || null,
     missedOpportunity: record.missedOpportunity === true || record.opportunityAudit?.missedOpportunity === true,
-    missedReason: record.missedReason || record.opportunityAudit?.missedReason || null,
-    missedReasonLabel: translateDecisionReason(record.missedReason || record.opportunityAudit?.missedReason || ''),
+    missedReason: getMissedReason(record),
+    missedReasonLabel: translateDecisionReason(getMissedReason(record)),
     opportunityAudit: record.opportunityAudit ? {
       mfeR: record.opportunityAudit.mfeR ?? null,
       maeR: record.opportunityAudit.maeR ?? null,

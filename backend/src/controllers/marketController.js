@@ -4,7 +4,7 @@ import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { tickerPrefilter, structurePrefilter } from '../services/scanner/prefilter.js';
 import { buildHybridTriggerDecision, detectMicroReversalTrigger } from '../services/scanner/hybridTrigger.js';
 import { getBacktestStats } from '../services/analysis/backtestService.js';
-import { getSignalMetrics } from '../services/signalJournal.js';
+import { getSignalMetrics, recordSignal } from '../services/signalJournal.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
@@ -40,26 +40,322 @@ const normalizeAnalysisTimeframe = (value = '1h') => {
   return validTFs.includes(normalized) ? normalized : '1h';
 };
 
+const normalizeScreenshotMarket = (value = 'futures') => {
+  const market = String(value || 'futures').trim().toLowerCase();
+  return market === 'spot' ? 'spot' : 'futures';
+};
+
+const directionFromVisual = (result = {}) => {
+  const decision = String(result.decision || '').toUpperCase();
+  const bias = String(result.bias || '').toUpperCase();
+  if (decision.includes('COMPR') || bias.includes('ALTA')) return 'LONG';
+  if (decision.includes('VEND') || bias.includes('BAIX')) return 'SHORT';
+  return 'NO_TRADE';
+};
+
+const directionFromAnalysis = (analysis = {}) => {
+  const signal = String(analysis.rawSignal || analysis.signal || '').toUpperCase();
+  if (signal.includes('LONG')) return 'LONG';
+  if (signal.includes('SHORT')) return 'SHORT';
+  return 'NO_TRADE';
+};
+
+const visualRegimeToDominant = (regime = '') => {
+  const value = String(regime || '').toUpperCase();
+  if (value.includes('SQUEEZE') || value.includes('COMPRESS')) return 'SQUEEZE';
+  if (value.includes('REVERS')) return 'REVERSAL';
+  if (value.includes('ROMP') || value.includes('BREAK')) return 'BREAKOUT';
+  if (value.includes('LATER') || value.includes('RANGE')) return 'RANGE';
+  if (value.includes('TEND')) return 'TREND';
+  return 'UNKNOWN';
+};
+
+const buildVisualJournalAnalysis = (result = {}, meta = {}) => {
+  const direction = directionFromVisual(result);
+  const symbol = meta.symbol || result.symbol;
+  if (!symbol || String(symbol).toUpperCase() === 'NAO_INFORMADO') return null;
+
+  return {
+    symbol,
+    marketType: meta.marketType,
+    rawSignal: direction,
+    signal: direction === 'LONG' ? 'LONG' : direction === 'SHORT' ? 'SHORT' : 'NO_TRADE',
+    confidenceScore: Number(result.confidence || 0),
+    score100: Number(result.confidence || 0),
+    signalStage: direction === 'NO_TRADE' ? 'WATCHING' : 'SETUP',
+    isExecutable: false,
+    setupQuality: 'SCREENSHOT_VISUAL_ONLY',
+    setupType: result.setup || null,
+    analysisMode: 'screenshot',
+    executionTF: meta.timeframe || result.timeframe || null,
+    executionBlockers: ['SCREENSHOT_VISUAL_ONLY_API_REQUIRED'],
+    noTradeReason: 'Captura de tela exige validacao por candles reais antes de qualquer execucao.',
+    marketRegime: {
+      version: 'screenshot-visual-regime-v1',
+      dominantRegime: visualRegimeToDominant(result.regime),
+      action: result.decision || 'AGUARDAR',
+      confidence: Number(result.confidence || 0),
+      regimeScore: Number(result.confidence || 0) / 10,
+      executionScore: 0,
+      direction,
+      scoreVector: {},
+      conflicts: [],
+      executionPolicy: {
+        version: 'screenshot-visual-policy-v1',
+        suggestedRouter: 'visual_context_only',
+        regimeAllowsExecution: false,
+        requiredTrigger: 'Validar com API/candles fechados.',
+        blockers: ['SCREENSHOT_VISUAL_ONLY_API_REQUIRED'],
+        hardBlockers: ['SCREENSHOT_VISUAL_ONLY_API_REQUIRED'],
+        softBlockers: [],
+        scoreCaps: [{ cap: 0, reason: 'SCREENSHOT_VISUAL_ONLY_API_REQUIRED', severity: 'hard' }]
+      }
+    }
+  };
+};
+
+const buildApiValidationVerdict = (visualDirection, apiDirection, analysis) => {
+  if (visualDirection === 'NO_TRADE' && apiDirection === 'NO_TRADE') {
+    return {
+      status: 'AMBOS_AGUARDAM',
+      agreement: 'ALINHADO',
+      summary: 'Print e API indicam que ainda nao existe entrada clara.',
+      recommendation: 'Aguardar novo gatilho antes de qualquer ordem.'
+    };
+  }
+  if (visualDirection !== 'NO_TRADE' && visualDirection === apiDirection) {
+    return {
+      status: analysis.isExecutable ? 'API_CONFIRMA_MAS_NAO_EXECUTA_PRINT' : 'API_CONFIRMA_DIRECAO',
+      agreement: 'ALINHADO',
+      summary: 'A API confirma a mesma direcao vista no print.',
+      recommendation: analysis.isExecutable
+        ? 'A tese existe nos candles reais, mas print continua sendo apoio. Nexus so executa pelo fluxo real do Radar/API.'
+        : 'Monitorar confirmacao: ainda falta virar entrada executavel pelo motor real.'
+    };
+  }
+  if (visualDirection !== 'NO_TRADE' && apiDirection === 'NO_TRADE') {
+    return {
+      status: 'PRINT_SEM_CONFIRMACAO_API',
+      agreement: 'DIVERGENTE',
+      summary: 'O print parece ter direcao, mas os candles reais ainda nao confirmam entrada.',
+      recommendation: 'Nao executar. Esperar candle fechado, fluxo, reteste ou estrutura confirmar.'
+    };
+  }
+  if (visualDirection === 'NO_TRADE' && apiDirection !== 'NO_TRADE') {
+    return {
+      status: 'API_VIU_TEXTO_NAO_VIU',
+      agreement: 'PARCIAL',
+      summary: 'A API encontrou uma tese que nao ficou clara no print.',
+      recommendation: 'Dar prioridade aos candles reais e revisar o grafico ao vivo.'
+    };
+  }
+  return {
+    status: 'CONFLITO_DIRECIONAL',
+    agreement: 'CONFLITO',
+    summary: 'Print e API apontam direcoes diferentes.',
+    recommendation: 'Nao executar. Conferir ativo, timeframe, candle fechado e se o print esta atualizado.'
+  };
+};
+
+async function resolveTickerForAnalysis(rawSymbol, marketType = 'futures') {
+  await exchange.initExchange();
+  const normalizedInput = exchange.normalizeSymbol(String(rawSymbol || '').replace('-', '/'), marketType);
+  const baseSymbol = normalizedInput || String(rawSymbol || '').trim().toUpperCase();
+  const symbolFormats = [
+    baseSymbol,
+    baseSymbol.replace('/', ''),
+    baseSymbol.includes(':') ? baseSymbol.split(':')[0] : baseSymbol,
+    `${baseSymbol.split(':')[0]}:USDT`
+  ];
+
+  for (const exchangeId of ['binance', 'bybit']) {
+    const client = exchange.getClient(exchangeId, marketType);
+    for (const format of symbolFormats) {
+      try {
+        const ticker = await client.fetchTicker(format);
+        if (ticker && ticker.last) {
+          return {
+            ticker,
+            activeExchange: exchangeId,
+            finalSymbol: ticker.symbol || format
+          };
+        }
+      } catch (error) {
+        continue;
+      }
+    }
+  }
+
+  throw new Error('Ativo nao encontrado para validar o print com API.');
+}
+
+async function validateScreenshotWithApi({ symbol, timeframe, marketType, visualResult }) {
+  const resolved = await resolveTickerForAnalysis(symbol, marketType);
+  const { ticker, activeExchange, finalSymbol } = resolved;
+  const [k5m, k15m, k1h, k4h, k1d, k1w] = await Promise.all([
+    exchange.fetchOHLCV(finalSymbol, '5m', 50, activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '15m', 50, activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '1h', 150, activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '4h', 150, activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '1d', 200, activeExchange, marketType),
+    exchange.fetchOHLCV(finalSymbol, '1w', 52, activeExchange, marketType).catch(() => [])
+  ]);
+
+  let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
+  try {
+    derivatives = await exchange.fetchDerivatives(finalSymbol, activeExchange, marketType);
+    derivatives.orderFlow = await exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType);
+  } catch (error) {}
+
+  const analysisData = {
+    ticker: {
+      lastPrice: ticker.last,
+      priceChangePercent: ticker.percentage,
+      quoteVolume: ticker.quoteVolume || 0,
+      high: ticker.high,
+      low: ticker.low
+    },
+    klines5m: k5m,
+    klines15m: k15m,
+    klines1h: k1h,
+    klines4h: k4h,
+    klines1d: k1d,
+    klines1w: k1w,
+    derivatives
+  };
+
+  const targetTimeframe = timeframe === 'multi' ? 'multi' : timeframe;
+  const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, targetTimeframe, {
+    requestedTimeframe: targetTimeframe,
+    manualSelectedTimeframe: targetTimeframe,
+    source: 'screenshot_api_validation',
+    skipAI: true,
+    useMtfConfluence: true
+  });
+
+  const visualDirection = directionFromVisual(visualResult);
+  const apiDirection = directionFromAnalysis(analysis);
+  const verdict = buildApiValidationVerdict(visualDirection, apiDirection, analysis);
+
+  recordSignal(analysis, {
+    source: 'screenshot_api_validation',
+    mode: 'screenshot',
+    marketType,
+    decisionStatus: verdict.status,
+    opportunityStage: 'SCREENSHOT_API_VALIDATION',
+    rejectionReason: analysis.executionBlockers?.[0] || verdict.status,
+    executionOutcome: 'VISUAL_VALIDATION_ONLY'
+  });
+
+  return {
+    version: 'chart-screenshot-api-validation-v1',
+    available: true,
+    marketType,
+    exchange: activeExchange,
+    symbol: finalSymbol,
+    timeframe: targetTimeframe,
+    price: ticker.last,
+    visualDirection,
+    apiDirection,
+    status: verdict.status,
+    agreement: verdict.agreement,
+    summary: verdict.summary,
+    recommendation: verdict.recommendation,
+    screenshotCanExecute: false,
+    nexusCanExecuteFromScreenshot: false,
+    apiSignalStage: analysis.signalStage,
+    apiIsExecutable: analysis.isExecutable === true,
+    apiScore: analysis.confidenceScore,
+    apiRegime: analysis.marketRegime?.dominantRegime || null,
+    apiRegimeAction: analysis.marketRegime?.action || null,
+    apiExecutionScore: analysis.marketRegime?.executionScore ?? null,
+    apiExecutionBlockers: analysis.executionBlockers || [],
+    nextTrigger: analysis.marketRegime?.nextTrigger || analysis.noTradeReason || analysis.signalReason || null,
+    warnings: [
+      'Captura de tela nao executa ordem.',
+      'A decisao operacional oficial vem dos candles fechados e do Nexus/Radar.'
+    ],
+    checkedAt: new Date().toISOString()
+  };
+}
+
 export const getHealth = (req, res) => {
   sendSuccess(res, { status: "ok", uptime: process.uptime() });
 };
 
 export const postChartScreenshotAnalysis = async (req, res) => {
   try {
-    const { image, symbol = '', timeframe = '1h', notes = '' } = req.body || {};
+    const { image, symbol = '', timeframe = '1h', notes = '', market = 'futures' } = req.body || {};
 
     if (!image || typeof image !== 'string') {
       return sendError(res, 'Envie uma captura do grafico para analisar.', 400);
     }
 
     const normalizedTimeframe = normalizeAnalysisTimeframe(timeframe);
+    const marketType = normalizeScreenshotMarket(market);
+    const requestedSymbol = String(symbol || '').trim().slice(0, 32);
     const result = await geminiService.analyzeChartScreenshot({
       image,
-      symbol: String(symbol || '').trim().slice(0, 32),
+      symbol: requestedSymbol,
       timeframe: normalizedTimeframe,
       notes: String(notes || '').trim().slice(0, 600)
     });
 
+    const journalSymbol = requestedSymbol || (result.symbol && String(result.symbol).toUpperCase() !== 'NAO_INFORMADO' ? result.symbol : '');
+    const visualJournalAnalysis = buildVisualJournalAnalysis(result, {
+      symbol: journalSymbol,
+      timeframe: normalizedTimeframe,
+      marketType
+    });
+    if (visualJournalAnalysis) {
+      recordSignal(visualJournalAnalysis, {
+        source: 'screenshot_visual',
+        mode: 'screenshot',
+        marketType,
+        decisionStatus: 'VISUAL_ONLY',
+        opportunityStage: 'SCREENSHOT_VISUAL_ONLY',
+        rejectionReason: 'SCREENSHOT_VISUAL_ONLY_API_REQUIRED',
+        executionOutcome: 'VISUAL_CONTEXT_ONLY'
+      });
+    }
+
+    let apiValidation = {
+      version: 'chart-screenshot-api-validation-v1',
+      available: false,
+      status: journalSymbol ? 'NAO_VALIDADO' : 'SEM_ATIVO_INFORMADO',
+      agreement: 'NAO_VERIFICADO',
+      summary: journalSymbol
+        ? 'Nao foi possivel validar com API nesta chamada.'
+        : 'Informe o ativo para comparar o print com candles reais.',
+      recommendation: journalSymbol
+        ? 'Use a leitura visual apenas como apoio ate a API confirmar.'
+        : 'Digite o ativo, por exemplo BTC ou SOL, para validar com dados reais.',
+      screenshotCanExecute: false,
+      nexusCanExecuteFromScreenshot: false,
+      warnings: ['Captura de tela nao executa ordem sozinha.']
+    };
+
+    if (journalSymbol) {
+      try {
+        apiValidation = await validateScreenshotWithApi({
+          symbol: journalSymbol,
+          timeframe: normalizedTimeframe,
+          marketType,
+          visualResult: result
+        });
+      } catch (validationError) {
+        logger.warn(`[CHART-SCREENSHOT] Validacao API indisponivel para ${journalSymbol}: ${validationError.message}`);
+        apiValidation = {
+          ...apiValidation,
+          status: 'VALIDACAO_API_FALHOU',
+          summary: 'A leitura visual foi feita, mas nao consegui confirmar com candles reais agora.',
+          recommendation: 'Nao executar pelo print. Tente novamente ou confira o grafico ao vivo.',
+          error: validationError.message
+        };
+      }
+    }
+
+    result.apiValidation = apiValidation;
     sendSuccess(res, result);
   } catch (error) {
     logger.error(`[CHART-SCREENSHOT] Falha na analise do print: ${error.message}`);
@@ -326,6 +622,16 @@ export const getAnalyze = async (req, res) => {
               scoreDelta: null
             }
           };
+
+          recordSignal(analysis, {
+            source: `manual_${tf}`,
+            mode: 'manual',
+            marketType,
+            decisionStatus: 'MANUAL_ANALYSIS',
+            opportunityStage: 'MANUAL_REVIEW',
+            rejectionReason: analysis.executionBlockers?.[0] || analysis.noTradeReason || null,
+            executionOutcome: 'MANUAL_ANALYSIS_ONLY'
+          });
 
           try { analysis.backtestStats = await getBacktestStats(finalSymbol); } catch (e) {}
           try { analysis.socialSentiment = await getSocialSentiment(finalSymbol); } catch (e) {}

@@ -28,6 +28,8 @@ import { cvdStreamService } from '../cvdStreamService.js';
 import { detectLateEntryBlocker } from './lateEntryBlocker.js';
 import { getAssetDnaProfile } from './assetDnaProfile.js';
 import { generateVisualReplaySvg } from './visualReplayGenerator.js';
+import { decisionAutoLearner } from './decisionAutoLearner.js';
+
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
 let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', change24h: 0, timestamp: 0 };
@@ -334,6 +336,10 @@ function buildMultiTimeframeComposite({
 export async function analyzeAsset(symbol, data, exchange = 'binance', marketType = 'spot', targetTimeframe = '1h', options = {}) {
   try {
     if (!symbol || typeof symbol !== 'string') throw new Error('Symbol inválido ou ausente');
+    
+    await decisionAutoLearner.init();
+    const adaptiveWeights = decisionAutoLearner.getAdaptiveWeights();
+
     const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;
 
     const normalizedTargetTimeframe = SUPPORTED_EXECUTION_TIMEFRAMES.includes(targetTimeframe) ? targetTimeframe : '1h';
@@ -568,7 +574,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreObj: smcScoreObj,
       htfBias,
       mtf: useMtfConfluence ? mtfConfluence : null,
-      vwapAnalysis
+      vwapAnalysis,
+      adaptiveWeights
     });
     stages.directionalDecision = directionalDecision;
     smcScoreObj.directionalDecision = directionalDecision;

@@ -488,25 +488,41 @@ class BinanceExecutor {
     const startOfDay = this.getStartOfLocalDay(now);
     const configuredMax = Number(riskGuard.getConfig()?.MAX_SCOUT_TRADES_PER_DAY || process.env.MAX_SCOUT_TRADES_PER_DAY || 3);
     const maxPerDay = Number.isFinite(configuredMax) && configuredMax > 0 ? Math.max(1, Math.round(configuredMax)) : 3;
+    const configuredPauseHours = Number(riskGuard.getConfig()?.SCOUT_LOSS_PAUSE_HOURS || process.env.SCOUT_LOSS_PAUSE_HOURS || 4);
+    const lossPauseHours = Number.isFinite(configuredPauseHours) && configuredPauseHours > 0 ? configuredPauseHours : 4;
     const todayScouts = await Trade.find({
       mode,
       executionMode: 'SCOUT',
-      timestamp: { $gte: startOfDay }
+      timestamp: { $gte: startOfDay },
+      isManual: { $ne: true }
     }).sort({ timestamp: -1 });
     const recentClosedScouts = await Trade.find({
       mode,
       executionMode: 'SCOUT',
       status: 'CLOSED',
-      pnl: { $ne: null }
+      pnl: { $ne: null },
+      isManual: { $ne: true }
     }).sort({ closedAt: -1, timestamp: -1 }).limit(2);
     const twoRecentScoutLosses = recentClosedScouts.length >= 2 &&
       recentClosedScouts.every(trade => Number(trade.pnl || 0) < 0);
+    const lastScoutLossAt = twoRecentScoutLosses
+      ? new Date(recentClosedScouts[0].closedAt || recentClosedScouts[0].timestamp)
+      : null;
+    const scoutLossPauseUntil = lastScoutLossAt
+      ? new Date(lastScoutLossAt.getTime() + lossPauseHours * 60 * 60 * 1000)
+      : null;
+    const scoutLossPauseActive = Boolean(twoRecentScoutLosses && scoutLossPauseUntil && now < scoutLossPauseUntil);
 
     return {
       maxPerDay,
       todayCount: todayScouts.length,
       remaining: Math.max(0, maxPerDay - todayScouts.length),
       twoRecentScoutLosses,
+      scoutLossPauseActive,
+      scoutLossPauseUntil,
+      scoutLossPauseRemainingMinutes: scoutLossPauseActive
+        ? Math.max(1, Math.ceil((scoutLossPauseUntil - now) / 60000))
+        : 0,
       recentClosedScouts: recentClosedScouts.map(trade => ({
         symbol: trade.symbol,
         pnl: Number(trade.pnl || 0),
@@ -525,11 +541,16 @@ class BinanceExecutor {
         status
       };
     }
-    if (status.twoRecentScoutLosses) {
+    if (status.scoutLossPauseActive) {
+      const resumeAt = status.scoutLossPauseUntil
+        ? new Date(status.scoutLossPauseUntil).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        : null;
       return {
         allowed: false,
         error: 'SCOUT_PAUSED_AFTER_TWO_LOSSES',
-        reason: 'Scout pausado porque os dois ultimos scouts fecharam no prejuizo.',
+        reason: resumeAt
+          ? `Scout pausado ate ${resumeAt} porque os dois ultimos scouts fecharam no prejuizo.`
+          : 'Scout pausado temporariamente porque os dois ultimos scouts fecharam no prejuizo.',
         status
       };
     }
@@ -805,7 +826,11 @@ class BinanceExecutor {
 
       const riskConfig = await Settings.findOne({ key: 'risk_config' });
       const maxPositions = parseInt(riskConfig?.value?.maxConcurrentTrades || process.env.MAX_CONCURRENT_TRADES || '3');
-      const openDbTrades = await Trade.find({ status: { $in: this.getActiveStatuses() }, mode });
+      const openDbTrades = await Trade.find({
+        status: { $in: this.getActiveStatuses() },
+        mode,
+        isManual: { $ne: true }
+      });
       const activeNexusPositionsCount = openDbTrades.length;
 
       if (activeNexusPositionsCount >= maxPositions && !isManual) {
@@ -824,7 +849,11 @@ class BinanceExecutor {
 
       // ✅ FIX V3.0: Tilt Guard (Pausa por Drawdown Direcional)
       // Checar os últimos 3 trades fechados
-      const recentTrades = await Trade.find({ status: 'CLOSED', mode }).sort({ closedAt: -1 }).limit(3);
+      const recentTrades = await Trade.find({
+        status: 'CLOSED',
+        mode,
+        isManual: { $ne: true }
+      }).sort({ closedAt: -1 }).limit(3);
       if (recentTrades.length >= 2) {
         // Quantos dos recentes foram LOSS na MESMA direção do sinal atual?
         const lastLossesSameDir = recentTrades.filter(t => t.type === signalType && t.pnl < 0);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { analyzeMarketRegime } from '../services/analysis/marketRegimeEngine.js';
 import { structurePrefilter, tickerPrefilter } from '../services/scanner/prefilter.js';
+import { detectEarlyMove } from '../services/analysis/earlyMoveEngine.js';
 
 const makeCompressionKlines = () => {
   const candles = [];
@@ -77,6 +78,25 @@ const makeStrongMomentumKlines = () => {
   return candles;
 };
 
+const makeEarlyLongMoveKlines = () => {
+  const candles = [];
+  let price = 100;
+  for (let i = 0; i < 70; i += 1) {
+    const waking = i >= 55;
+    const drift = waking ? 0.18 : Math.sin(i / 5) * 0.015;
+    price += drift;
+    const open = i === 69 ? price - 0.34 : price - (waking ? 0.08 : 0.015);
+    const close = i === 69 ? price + 0.28 : price;
+    const range = i === 69 ? 0.72 : waking ? 0.24 : 0.12;
+    const high = Math.max(open, close) + range * 0.35;
+    const low = Math.min(open, close) - range * 0.25;
+    const volume = i === 69 ? 1450 : waking ? 850 : 1000;
+    candles.push({ open, high, low, close, volume, time: i * 300000 });
+    price = close;
+  }
+  return candles;
+};
+
 test('analyzeMarketRegime runs independent modules and classifies squeeze without high volume', () => {
   const regime = analyzeMarketRegime({
     symbol: 'TESTUSDT',
@@ -102,6 +122,49 @@ test('analyzeMarketRegime runs independent modules and classifies squeeze withou
   assert.ok(Object.keys(regime.modules).includes('reversal'));
   assert.ok(Object.keys(regime.modules).includes('breakout'));
   assert.ok(Object.keys(regime.modules).includes('range'));
+  assert.ok(Object.prototype.hasOwnProperty.call(regime.scoreVector, 'squeezeLongScore'));
+  assert.ok(Object.prototype.hasOwnProperty.call(regime.scoreVector, 'squeezeShortScore'));
+  assert.ok(Object.prototype.hasOwnProperty.call(regime.scoreVector, 'manipulationScore'));
+  assert.ok(Object.prototype.hasOwnProperty.call(regime.scoreVector, 'fakeoutRisk'));
+});
+
+test('detectEarlyMove flags early long expansion before the 1h move is obvious', () => {
+  const candles = makeEarlyLongMoveKlines();
+  const earlyMove = detectEarlyMove({
+    klines5m: candles,
+    klines15m: candles,
+    derivatives: { oiChangePct: 0.6 },
+    stage1: { trend: 'bullish', bosDirection: 'bullish' },
+    currentPrice: candles.at(-1).close
+  });
+
+  assert.strictEqual(earlyMove.direction, 'LONG');
+  assert.ok(earlyMove.score >= 65);
+  assert.strictEqual(earlyMove.shouldWatch, true);
+  assert.strictEqual(earlyMove.scoutBias, true);
+  assert.ok(earlyMove.reasons.includes('5m_e_15m_apontam_mesma_direcao'));
+});
+
+test('analyzeMarketRegime exposes directional regime scores and early move scores', () => {
+  const candles = makeStrongMomentumKlines();
+  const regime = analyzeMarketRegime({
+    symbol: 'TESTUSDT',
+    klines: candles,
+    currentPrice: candles.at(-1).close,
+    stage1: { trend: 'bullish', phase: 'pullback', bos: true, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: true, volumeStrength: 'STRONG', oiConfirmation: 'OI_EXPANDING' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'none' },
+    earlyMove: { available: true, direction: 'LONG', score: 74, phase: 'EARLY_EXPANSION', shouldWatch: true, scoutBias: true },
+    multiTimeframeComposite: { direction: 'LONG', agreement: 'aligned', opposingPct: 0 }
+  });
+
+  assert.ok(regime.scoreVector.continuationLongScore > 0);
+  assert.strictEqual(regime.scoreVector.continuationShortScore, 0);
+  assert.strictEqual(regime.scoreVector.earlyMoveLongScore, 7.4);
+  assert.strictEqual(regime.scoreVector.earlyMoveShortScore, 0);
 });
 
 test('analyzeMarketRegime routes confirmed breakout separately from trend continuation', () => {

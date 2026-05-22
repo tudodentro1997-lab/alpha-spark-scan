@@ -304,6 +304,15 @@ export function buildSignalRecord(analysis, meta = {}) {
         volumeMomentum: analysis?.institutionalFlow?.volumeMomentum ?? null,
         orderFlowAvailable: analysis?.institutionalFlow?.orderFlow?.available === true,
       },
+      earlyMove: analysis?.earlyMove ? {
+        available: analysis.earlyMove.available === true,
+        direction: analysis.earlyMove.direction || null,
+        score: analysis.earlyMove.score ?? null,
+        phase: analysis.earlyMove.phase || null,
+        shouldWatch: analysis.earlyMove.shouldWatch === true,
+        scoutBias: analysis.earlyMove.scoutBias === true,
+        reasons: analysis.earlyMove.reasons || []
+      } : null,
       marketRegime: analysis?.marketRegime ? {
         version: analysis.marketRegime.version,
         dominantRegime: analysis.marketRegime.dominantRegime,

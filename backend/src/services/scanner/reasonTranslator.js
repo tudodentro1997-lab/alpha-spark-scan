@@ -27,6 +27,9 @@ const REASON_LABELS = {
   MOMENTUM_CONTINUATION_WATCH_SHORT: 'Queda forte em andamento. Monitorar pullback, aceitacao ou scout pequeno.',
   MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY: 'Movimento ja esticado, mas tendencia segue viva. Se entrar, apenas scout pequeno.',
   FAST_MOMENTUM_LANE_SCOUT_ONLY: 'Movimento nascendo no 15m. O Nexus so permite entrada pequena primeiro.',
+  early_move_context: 'Movimento nascendo a favor da tese.',
+  early_move_scout_context: 'Movimento nascendo. Pode permitir scout pequeno se o risco compensar.',
+  early_move_watch_candidate: 'Movimento nascendo. Radar vai monitorar antes de entrar.',
   LATE_ENTRY_SEVERE: 'Entrada muito atrasada. Preco ja escapou da zona ideal.',
   ENTRY_AWAY_FROM_OPERATIONAL_ZONE: 'Preco longe da zona operacional.',
   EXTENDED_FROM_OPERATIONAL_ZONE: 'Preco esticado em relacao a zona operacional.',
@@ -68,7 +71,7 @@ const REASON_LABELS = {
   SCOUT_TRIGGER_SCORE_BELOW_55: 'Scout quase pronto, mas o gatilho ainda ficou fraco.',
   SCOUT_RR_TOO_LOW: 'Risco/retorno baixo para scout.',
   SCOUT_DAILY_LIMIT_REACHED: 'Limite diario de scouts atingido.',
-  SCOUT_PAUSED_AFTER_TWO_LOSSES: 'Scout pausado porque os dois ultimos scouts fecharam no prejuizo.',
+  SCOUT_PAUSED_AFTER_TWO_LOSSES: 'Scout pausado temporariamente apos dois scouts seguidos no prejuizo.',
 
   ONE_MINUTE_SWEEP_RECLAIM_REQUIRED: 'Falta confirmacao no 1m: varrer liquidez e retomar o nivel.',
   TIMING_SCORE_REQUIRED_FOR_STRICT_REVERSAL: 'Falta nota de timing para reversao.',

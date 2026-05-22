@@ -227,6 +227,7 @@ function addFlowScores(state, stages) {
 
 function addMomentumScores(state, stages, mtf = null, klines = []) {
   const stage1 = stages?.stage1 || {};
+  const earlyMove = stages?.earlyMove || null;
   let familyLong = 0, familyShort = 0;
   const cap = FAMILY_CAPS.momentum;
 
@@ -257,6 +258,20 @@ function addMomentumScores(state, stages, mtf = null, klines = []) {
   if (hasLiveDirectionalMomentum(klines, 'SHORT')) {
     familyShort += 10;
     state.liveMomentumSide = 'SHORT';
+  }
+
+  if (earlyMove?.available === true && earlyMove.score >= 55) {
+    const earlyMovePoints = earlyMove.score >= 75 ? 10 : earlyMove.score >= 65 ? 8 : 5;
+    if (earlyMove.direction === 'LONG') {
+      familyLong += earlyMovePoints;
+      state.earlyMoveSide = 'LONG';
+      if (!state.liveMomentumSide && earlyMove.score >= 65) state.liveMomentumSide = 'LONG';
+    }
+    if (earlyMove.direction === 'SHORT') {
+      familyShort += earlyMovePoints;
+      state.earlyMoveSide = 'SHORT';
+      if (!state.liveMomentumSide && earlyMove.score >= 65) state.liveMomentumSide = 'SHORT';
+    }
   }
 
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'momentum_family');
@@ -317,7 +332,8 @@ export function buildDirectionalDecision({
     positionInDiscount: false,
     positionInPremium: false,
     squeeze: false,
-    liveMomentumSide: null
+    liveMomentumSide: null,
+    earlyMoveSide: null
   };
 
   addDirectionalStructureScores(state, stages, scoreObj);
@@ -370,7 +386,13 @@ export function buildDirectionalDecision({
       positionInDiscount: state.positionInDiscount,
       positionInPremium: state.positionInPremium,
       nearestLongLiquidityPct: nearestDistancePct(stages?.stage2?.internal?.highs, klines?.at?.(-1)?.close, p => p > klines?.at?.(-1)?.close),
-      nearestShortLiquidityPct: nearestDistancePct(stages?.stage2?.internal?.lows, klines?.at?.(-1)?.close, p => p < klines?.at?.(-1)?.close)
+      nearestShortLiquidityPct: nearestDistancePct(stages?.stage2?.internal?.lows, klines?.at?.(-1)?.close, p => p < klines?.at?.(-1)?.close),
+      earlyMove: stages?.earlyMove ? {
+        available: stages.earlyMove.available === true,
+        direction: stages.earlyMove.direction,
+        score: stages.earlyMove.score,
+        phase: stages.earlyMove.phase
+      } : null
     }
   };
 }

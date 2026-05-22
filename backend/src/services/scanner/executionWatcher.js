@@ -397,7 +397,10 @@ function buildScoutDecision({
   if (/SQUEEZE/.test(regime) && !brokeLevel) denied.push('SQUEEZE_WAIT_EXPANSION');
   if (/RANGE/.test(regime) && !hasRangeScoutLocation(analysis, pattern)) denied.push('RANGE_NEEDS_EXTREME_OR_SWEEP');
 
-  const triggerContext = brokeLevel || acceptedWithoutPattern || retestConfirmed || directAcceptance || timingScore >= 55;
+  const earlyMoveScoutContext = analysis?.earlyMove?.scoutBias === true &&
+    /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
+    timingScore >= 45;
+  const triggerContext = brokeLevel || acceptedWithoutPattern || retestConfirmed || directAcceptance || timingScore >= 55 || earlyMoveScoutContext;
   if (!triggerContext) denied.push('SCOUT_NEEDS_TRIGGER_CONTEXT');
 
   const rrGoodEnoughForScout = rr >= 1.0 || structuralTarget === true;
@@ -408,6 +411,7 @@ function buildScoutDecision({
   for (const reason of analysis?.riskAdjustment?.reasons || []) reasons.push(reason);
   if (brokeLevel) reasons.push('key_level_engaged');
   if (retestConfirmed || directAcceptance) reasons.push('acceptance_or_retest_present');
+  if (earlyMoveScoutContext) reasons.push('early_move_scout_context');
   if (/TREND|BREAKOUT|REVERSAL/.test(regime)) reasons.push(`regime_${regime.toLowerCase()}_allows_scout`);
   if (/RANGE/.test(regime) && hasRangeScoutLocation(analysis, pattern)) reasons.push('range_extreme_or_sweep_context');
 
@@ -451,6 +455,7 @@ function buildScoutCandidateDecision({
   if (/CHOP/.test(regime)) denied.push('CHOP_BLOCKED_FOR_CANDIDATE');
 
   const hasCandidateContext = analysis.prefilterScoutCandidate === true ||
+    analysis?.earlyMove?.shouldWatch === true ||
     pattern ||
     breakInfo?.level ||
     volume.flowScore >= 35 ||
@@ -460,6 +465,7 @@ function buildScoutCandidateDecision({
   if (!hasCandidateContext) denied.push('NO_EARLY_EDGE_CONTEXT');
 
   if (analysis.prefilterScoutCandidate === true) reasons.push('prefilter_marked_watch_candidate');
+  if (analysis?.earlyMove?.shouldWatch === true) reasons.push('early_move_watch_candidate');
   if (pattern) reasons.push(`pattern_${String(pattern.name || 'detected').toLowerCase().replace(/\s+/g, '_')}_watch`);
   if (breakInfo?.level) reasons.push('key_level_nearby');
   if (volume.flowScore >= 35) reasons.push('partial_flow_context');

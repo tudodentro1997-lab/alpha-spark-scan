@@ -22,6 +22,7 @@ import { buildAntiRepaintLedger } from './antiRepaintLedger.js';
 import { calibrateFinalScore } from './scoreCalibration.js';
 import { analyzeMarketRegime } from './marketRegimeEngine.js';
 import { classifyTradeContext } from './tradeContextClassifier.js';
+import { detectEarlyMove } from './earlyMoveEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 
@@ -528,10 +529,19 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       derivatives.orderFlow = { ...derivatives.orderFlow, realCvd };
     }
 
+    const earlyMove = detectEarlyMove({
+      klines5m: closed5m,
+      klines15m: closed15m,
+      derivatives,
+      stage1: stage1_exec,
+      currentPrice
+    });
+
     // ── Score + Signal ────────────────────────────────────────
     const stages = {
       stage1: stage1_exec, stage1_4h, stage1_1d,
       stage2: stage2_exec, stage3, zoneMap, stage4, stage5, stage6,
+      earlyMove,
       institutionalFlow: stageInst,
       institutionalFlowShort: stageInstShort,
       orderFlow: derivatives?.orderFlow,
@@ -810,6 +820,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       adxData,
       macdData,
       derivatives,
+      earlyMove,
       multiTimeframeComposite,
       antiRepaintLedger
     });
@@ -952,6 +963,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       multiTimeframeComposite,
       manualMultiTimeframe: multiTimeframeComposite,
       marketRegime,
+      earlyMove,
       marketSnapshot,
       antiRepaintLedger,
       signalStage,

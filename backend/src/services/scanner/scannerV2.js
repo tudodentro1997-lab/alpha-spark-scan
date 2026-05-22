@@ -664,7 +664,8 @@ export async function runRotatingScanner(options = {}) {
         try {
           const activeTrades = await Trade.find({
             mode: 'REAL',
-            status: { $in: ['PENDING', 'OPEN'] }
+            status: { $in: ['PENDING', 'OPEN'] },
+            isManual: { $ne: true }
           }).select('symbol type').lean();
           activeCount = activeTrades.length;
           activeTrades.forEach(trade => {

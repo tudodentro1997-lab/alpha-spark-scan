@@ -243,7 +243,8 @@ function buildFeatures(input = {}) {
     stage4,
     stage5,
     stage6,
-    mtf: input.multiTimeframeComposite || {}
+    mtf: input.multiTimeframeComposite || {},
+    earlyMove: input.earlyMove || null
   };
 }
 
@@ -503,6 +504,66 @@ function hasInvalidation(module, reason) {
   return Array.isArray(module?.invalidations) && module.invalidations.includes(reason);
 }
 
+function scoreWhenDirection(module, direction) {
+  return module?.direction === direction ? Number(module.score || 0) : 0;
+}
+
+function buildDetailedScoreVector(modules = {}, features = {}) {
+  const trend = modules.trend || {};
+  const reversal = modules.reversal || {};
+  const squeeze = modules.squeeze || {};
+  const breakout = modules.breakout || {};
+  const range = modules.range || {};
+  const earlyMove = features.earlyMove || {};
+  const breakoutHasWeakFakeoutWick = breakout.direction !== 'NEUTRAL' &&
+    !filterPassed(breakout, 'low_fakeout_wick');
+  const breakoutWithoutRetest = breakout.direction !== 'NEUTRAL' &&
+    !filterPassed(breakout, 'retest_confirmed');
+  const oppositeReversalWarning = breakout.direction !== 'NEUTRAL' &&
+    reversal.direction !== 'NEUTRAL' &&
+    reversal.direction !== breakout.direction &&
+    reversal.score >= 5.5;
+  const fakeoutRisk = clamp(
+    (breakoutHasWeakFakeoutWick ? 3 : 0) +
+    (breakoutWithoutRetest ? 2 : 0) +
+    (oppositeReversalWarning ? 2 : 0) +
+    (range.score >= 6.5 ? 2 : 0) +
+    (filterPassed(reversal, 'liquidity_sweep') ? 1 : 0),
+    0,
+    10
+  );
+  const manipulationScore = clamp(
+    (filterPassed(reversal, 'liquidity_sweep') ? reversal.score : 0) +
+    (filterPassed(reversal, 'wick_rejection') ? 1 : 0) +
+    (breakoutHasWeakFakeoutWick ? 1.5 : 0),
+    0,
+    10
+  );
+  const earlyMoveScore = Number(earlyMove.score || 0) / 10;
+
+  return {
+    trendScore: trend.score || 0,
+    trendLongScore: scoreWhenDirection(trend, 'LONG'),
+    trendShortScore: scoreWhenDirection(trend, 'SHORT'),
+    continuationLongScore: scoreWhenDirection(trend, 'LONG'),
+    continuationShortScore: scoreWhenDirection(trend, 'SHORT'),
+    reversalScore: reversal.score || 0,
+    reversalLongScore: scoreWhenDirection(reversal, 'LONG'),
+    reversalShortScore: scoreWhenDirection(reversal, 'SHORT'),
+    squeezeScore: squeeze.score || 0,
+    squeezeLongScore: scoreWhenDirection(squeeze, 'LONG'),
+    squeezeShortScore: scoreWhenDirection(squeeze, 'SHORT'),
+    breakoutScore: breakout.score || 0,
+    breakoutLongScore: scoreWhenDirection(breakout, 'LONG'),
+    breakdownShortScore: scoreWhenDirection(breakout, 'SHORT'),
+    rangeScore: range.score || 0,
+    earlyMoveLongScore: earlyMove.direction === 'LONG' ? round1(earlyMoveScore) : 0,
+    earlyMoveShortScore: earlyMove.direction === 'SHORT' ? round1(earlyMoveScore) : 0,
+    manipulationScore: round1(manipulationScore),
+    fakeoutRisk: round1(fakeoutRisk)
+  };
+}
+
 function capExecutionScore(current, cap, blocker, policy, severity = 'soft') {
   policy.blockers.push(blocker);
   policy.scoreCaps.push({ cap, reason: blocker, severity });
@@ -708,15 +769,10 @@ export function analyzeMarketRegime(input = {}) {
       reason: 'INSUFFICIENT_CLOSED_CANDLES',
       modules: {},
       conflicts: [],
+      earlyMove: null,
       regimeScore: 0,
       executionScore: 0,
-      scoreVector: {
-        trendScore: 0,
-        reversalScore: 0,
-        squeezeScore: 0,
-        breakoutScore: 0,
-        rangeScore: 0
-      },
+      scoreVector: buildDetailedScoreVector({}, {}),
       executionPolicy: {
         version: POLICY_VERSION,
         mode: 'execution_guard',
@@ -760,14 +816,16 @@ export function analyzeMarketRegime(input = {}) {
     regimeScore: Math.round(Number(resolved.dominant.score || 0) * 10),
     executionScore: executionPolicy.executionScore,
     conflicts: resolved.conflicts,
+    earlyMove: features.earlyMove ? {
+      direction: features.earlyMove.direction || 'NEUTRAL',
+      score: features.earlyMove.score || 0,
+      phase: features.earlyMove.phase || null,
+      shouldWatch: features.earlyMove.shouldWatch === true,
+      scoutBias: features.earlyMove.scoutBias === true,
+      reasons: features.earlyMove.reasons || []
+    } : null,
     modules,
-    scoreVector: {
-      trendScore: modules.trend.score,
-      reversalScore: modules.reversal.score,
-      squeezeScore: modules.squeeze.score,
-      breakoutScore: modules.breakout.score,
-      rangeScore: modules.range.score
-    },
+    scoreVector: buildDetailedScoreVector(modules, features),
     timeframeContext: {
       agreement: features.mtf?.agreement || 'unknown',
       direction: features.mtf?.direction || 'NEUTRAL',

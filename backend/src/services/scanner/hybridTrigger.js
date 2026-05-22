@@ -82,6 +82,8 @@ function buildRegimeRouteChecks({
   timingScore,
   flowScore,
   alignedFastTf,
+  signal,
+  earlyMove,
 }) {
   const modules = regimeContext.modules || {};
   const trend = modules.trend || {};
@@ -127,17 +129,20 @@ function buildRegimeRouteChecks({
   const breakoutStructure = checks.brokeLevel === true ||
     anyFilterPassed(breakout, ['structure_break', 'body_acceptance_outside_range', 'bos']) ||
     microStructureConfirmed;
+  const earlyMoveMatches = earlyMove?.scoutBias === true && earlyMove.direction === signal;
 
   const scoutContext = (() => {
     switch (regimeContext.dominantRegime) {
       case REGIME.TREND:
-        return alignedFastTf && (trendStructure || timingScore >= 55 || flowScore >= 50);
+        return alignedFastTf && (trendStructure || timingScore >= 55 || flowScore >= 50 || earlyMoveMatches);
       case REGIME.REVERSAL:
         return reversalFastConfirmation;
       case REGIME.BREAKOUT:
-        return breakoutStructure && breakoutMomentum && (timingScore >= 55 || flowScore >= 50);
+        return (breakoutStructure && breakoutMomentum && (timingScore >= 55 || flowScore >= 50)) ||
+          (earlyMoveMatches && timingScore >= 50 && flowScore >= 45);
       case REGIME.SQUEEZE:
-        return breakoutStructure && breakoutMomentum;
+        return (breakoutStructure && breakoutMomentum) ||
+          (earlyMoveMatches && earlyMove?.phase === 'EARLY_EXPANSION' && timingScore >= 50);
       case REGIME.RANGE:
         return timingScore >= 55 || flowScore >= 50 || microConfirmed || microStructureConfirmed;
       default:
@@ -152,6 +157,7 @@ function buildRegimeRouteChecks({
     breakoutRetested,
     breakoutMomentum,
     breakoutStructure,
+    earlyMoveMatches,
     scoutContext,
   };
 }
@@ -278,6 +284,8 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     timingScore,
     flowScore,
     alignedFastTf,
+    signal,
+    earlyMove: result.earlyMove,
   });
   const scoutMinScore = Number(executionPlan?.scout?.minScore || 65);
   const fullTriggerScoreMin = [REGIME.TREND, REGIME.BREAKOUT].includes(regimeContext.dominantRegime)
@@ -306,6 +314,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   if (alignedFastTf) add(5, 'fast_timeframe_not_opposing');
   if (scoutReady && score >= scoutMinScore) add(8, 'scout_score_reached');
   if (routeChecks.scoutContext) add(12, `regime_${regimeContext.dominantRegime.toLowerCase()}_router_context`);
+  if (routeChecks.earlyMoveMatches) add(8, 'early_move_context');
 
   const fullRegimeHardReason = () => {
     switch (regimeContext.dominantRegime) {

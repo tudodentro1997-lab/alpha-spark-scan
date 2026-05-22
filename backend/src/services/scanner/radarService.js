@@ -313,7 +313,8 @@ export class RadarService {
             try {
               activeCount = await Trade.countDocuments({
                 mode: 'REAL',
-                status: { $in: ['PENDING', 'OPEN'] }
+                status: { $in: ['PENDING', 'OPEN'] },
+                isManual: { $ne: true }
               });
             } catch (e) {
               logger.warn(`[RADAR] Erro ao checar posicoes: ${e.message}`);
@@ -354,6 +355,7 @@ export class RadarService {
                   data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
                 });
               } else {
+                logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
                 await Radar.updateOne({ symbol: entry.symbol }, {
                   score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,

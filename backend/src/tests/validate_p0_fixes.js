@@ -148,10 +148,10 @@ describe('P0-03: RSI Divergence gradual scoring', () => {
       atr: atrArray
     });
     
-    // Divergência deve existir mas NÃO ser 100 (era o bug antigo)
+    // Divergência deve existir mas NÃO ser 1.0 (era o bug antigo)
     if (result.divergenceType !== 'none') {
-      assert.ok(result.exhaustionLevel < 100 || result.signals.exhaustion.rsiDivergence < 100,
-        `Divergência fraca (5pts RSI) NÃO deve ser 100, got exhaustionLevel=${result.exhaustionLevel}, rsiDiv=${result.signals.exhaustion.rsiDivergence}`);
+      assert.ok(result.exhaustionLevel < 1.0 || result.signals.exhaustion.rsiDivergence < 1.0,
+        `Divergência fraca (5pts RSI) NÃO deve ser 1.0, got exhaustionLevel=${result.exhaustionLevel}, rsiDiv=${result.signals.exhaustion.rsiDivergence}`);
       console.log(`✅ Divergência RSI gradual: tipo=${result.divergenceType}, rsiDivergence=${result.signals.exhaustion.rsiDivergence}, exhaustionLevel=${result.exhaustionLevel}`);
     } else {
       // Pode não detectar divergência se pivôs não caírem exatamente nos swings detectados

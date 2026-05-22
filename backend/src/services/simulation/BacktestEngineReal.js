@@ -46,7 +46,8 @@ export class BacktestEngineReal {
     this.writeProgress(`[${new Date().toISOString()}] START ${symbol} ${startStr} -> ${endStr}`);
     await backtestDataService.init();
     
-    const timeframes = ['1m', '5m', '15m', '1h', '4h'];
+    // 1m removido do carregamento inicial em massa para evitar OutOfMemoryError. Carregado sob demanda em chunks.
+    const timeframes = ['5m', '15m', '1h', '4h'];
     const data = {};
     
     for (const tf of timeframes) {
@@ -54,7 +55,7 @@ export class BacktestEngineReal {
         data[`klines${tf}`] = await backtestDataService.fetchFullHistory(symbol, tf, startTime - offset, endTime);
     }
     data.klines1d = this.buildDailyFromIntraday(data.klines1h);
-    this.writeProgress(`[${new Date().toISOString()}] DATA ${symbol} 1m=${data.klines1m.length} 5m=${data.klines5m.length} 15m=${data.klines15m.length} 1h=${data.klines1h.length} 4h=${data.klines4h.length} 1d=${data.klines1d.length}`);
+    this.writeProgress(`[${new Date().toISOString()}] DATA ${symbol} 5m=${data.klines5m.length} 15m=${data.klines15m.length} 1h=${data.klines1h.length} 4h=${data.klines4h.length} 1d=${data.klines1d.length} (1m fatiado)`);
 
     let btcData = null;
     if (!symbol.startsWith('BTC')) {
@@ -70,7 +71,12 @@ export class BacktestEngineReal {
       .catch(() => []);
 
     const h1 = data.klines1h;
-    const m1 = data.klines1m;
+    
+    // Controle do fatiamento intradiário por chunks de 1m
+    let m1Chunk = [];
+    let m1ChunkStart = 0;
+    let m1ChunkEnd = 0;
+    const CHUNK_MS = 7 * 24 * 3600 * 1000; // 7 dias
     let ptr1m = 0;
     
     let startIndex = h1.findIndex(k => k.time >= startTime);
@@ -148,9 +154,30 @@ export class BacktestEngineReal {
 
       // 5. Simulação granular (1-minute) e primeiro preço executável pós-análise
       const nextH1Time = (h1[i+1]?.time) || (currentTime + 3600000);
+      
+      // Carregar chunk de 1m sob demanda para evitar OutOfMemory
+      if (currentTime >= m1ChunkEnd || m1Chunk.length === 0) {
+        m1Chunk = []; // Liberar referência do chunk anterior para Garbage Collection
+        if (global.gc) {
+          try { global.gc(); } catch (e) {}
+        }
+        
+        m1ChunkStart = currentTime;
+        m1ChunkEnd = currentTime + CHUNK_MS;
+        
+        // Adiciona 2 horas de buffer para garantir que velas no final do chunk estejam disponíveis
+        const chunkFetchEnd = Math.min(m1ChunkEnd + 2 * 3600000, endTime);
+        logger.info(`💾 [MEMORY-OPTIMIZATION] Carregando chunk de 1m para ${symbol}: ${new Date(m1ChunkStart).toISOString()} até ${new Date(chunkFetchEnd).toISOString()}`);
+        
+        m1Chunk = await backtestDataService.fetchFullHistory(symbol, '1m', m1ChunkStart, chunkFetchEnd);
+        ptr1m = 0;
+      }
+
       const m1Slice = [];
-      while (ptr1m < m1.length && m1[ptr1m].time < nextH1Time) {
-        if (m1[ptr1m].time >= currentTime) m1Slice.push(m1[ptr1m]);
+      while (ptr1m < m1Chunk.length && m1Chunk[ptr1m].time < nextH1Time) {
+        if (m1Chunk[ptr1m].time >= currentTime) {
+          m1Slice.push(m1Chunk[ptr1m]);
+        }
         ptr1m++;
       }
 

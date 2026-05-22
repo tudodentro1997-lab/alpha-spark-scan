@@ -2,11 +2,110 @@ import ccxt from 'ccxt';
 import logger from '../utils/logger.js';
 
 /**
+ * Classe para controle de concorrência, Rate Limit RPM e Circuit Breaker para chamadas CCXT
+ */
+class RequestQueueAndCircuitBreaker {
+  constructor() {
+    this.requestsInLastMinute = [];
+    this.rpmLimit = 800; // Limite prudente de 800 RPM por IP/Exchange para evitar WAF/Rate Limit
+    
+    // Estado do Circuit Breaker por exchange:tipo (ex: 'binance:spot')
+    this.states = {}; // 'CLOSED', 'OPEN', 'HALF_OPEN'
+    this.consecutiveFailures = {};
+    this.failureThreshold = 5; // 5 falhas consecutivas tripa o circuito
+    this.coolDownPeriod = 10000; // 10 segundos de cooldown
+    this.lastStateChange = {};
+  }
+
+  getCircuitState(exchangeName, marketType) {
+    const key = `${exchangeName}:${marketType}`;
+    if (!this.states[key]) {
+      this.states[key] = 'CLOSED';
+      this.consecutiveFailures[key] = 0;
+      this.lastStateChange[key] = Date.now();
+    }
+    
+    if (this.states[key] === 'OPEN') {
+      if (Date.now() - this.lastStateChange[key] > this.coolDownPeriod) {
+        this.states[key] = 'HALF_OPEN';
+        this.lastStateChange[key] = Date.now();
+        logger.warn(`🔌 [CIRCUIT-BREAKER] Circuito ${key} entrou em HALF_OPEN. Testando conexão com nova requisição...`);
+      }
+    }
+    
+    return this.states[key];
+  }
+
+  recordSuccess(exchangeName, marketType) {
+    const key = `${exchangeName}:${marketType}`;
+    this.consecutiveFailures[key] = 0;
+    if (this.states[key] === 'HALF_OPEN') {
+      this.states[key] = 'CLOSED';
+      this.lastStateChange[key] = Date.now();
+      logger.info(`🔌 [CIRCUIT-BREAKER] Circuito ${key} totalmente restaurado e reaberto (CLOSED).`);
+    }
+  }
+
+  recordFailure(exchangeName, marketType, error) {
+    const key = `${exchangeName}:${marketType}`;
+    this.consecutiveFailures[key] = (this.consecutiveFailures[key] || 0) + 1;
+    
+    const isRateLimit = error.message?.includes('429') || 
+                        error.message?.toLowerCase().includes('rate limit') || 
+                        error.message?.toLowerCase().includes('ddos') ||
+                        error.message?.toLowerCase().includes('too many requests');
+                        
+    const limitReached = this.consecutiveFailures[key] >= this.failureThreshold || isRateLimit;
+    
+    if (limitReached && this.states[key] !== 'OPEN') {
+      this.states[key] = 'OPEN';
+      this.lastStateChange[key] = Date.now();
+      logger.error(`🔌 [CIRCUIT-BREAKER] Circuit Breaker disparado para ${key}! Bloqueando chamadas por ${this.coolDownPeriod}ms. Motivo: ${error.message}`);
+    }
+  }
+
+  async execute(exchangeName, marketType, fn) {
+    const key = `${exchangeName}:${marketType}`;
+    const state = this.getCircuitState(exchangeName, marketType);
+    
+    if (state === 'OPEN') {
+      throw new Error(`CIRCUIT_BREAKER_OPEN: Conexões com ${key} estão temporariamente suspensas.`);
+    }
+
+    await this.throttle();
+
+    try {
+      this.requestsInLastMinute.push(Date.now());
+      const result = await fn();
+      this.recordSuccess(exchangeName, marketType);
+      return result;
+    } catch (error) {
+      this.recordFailure(exchangeName, marketType, error);
+      throw error;
+    }
+  }
+
+  async throttle() {
+    while (true) {
+      const now = Date.now();
+      this.requestsInLastMinute = this.requestsInLastMinute.filter(t => now - t < 60000);
+      
+      if (this.requestsInLastMinute.length < this.rpmLimit) {
+        break;
+      }
+      
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+}
+
+/**
  * Serviço de Exchange centralizado usando CCXT
  */
 class ExchangeService {
   constructor() {
     this.marketsLoaded = false;
+    this.limiter = new RequestQueueAndCircuitBreaker();
     this.refreshClients();
   }
 
@@ -64,9 +163,34 @@ class ExchangeService {
     }
     this.bybitFutures = new ccxt.bybit(bybitFuturesConfig);
 
+    // 5. Configuração da OKX Spot
+    const okxSpotConfig = {
+      ...commonConfig,
+      options: { defaultType: 'spot' }
+    };
+    if (process.env.OKX_API_KEY) {
+      okxSpotConfig.apiKey = process.env.OKX_API_KEY;
+      okxSpotConfig.secret = process.env.OKX_API_SECRET;
+      okxSpotConfig.password = process.env.OKX_API_PASSWORD;
+    }
+    this.okxSpot = new ccxt.okx(okxSpotConfig);
+
+    // 6. Configuração da OKX Futures
+    const okxFuturesConfig = {
+      ...commonConfig,
+      options: { defaultType: 'swap' }
+    };
+    if (process.env.OKX_API_KEY) {
+      okxFuturesConfig.apiKey = process.env.OKX_API_KEY;
+      okxFuturesConfig.secret = process.env.OKX_API_SECRET;
+      okxFuturesConfig.password = process.env.OKX_API_PASSWORD;
+    }
+    this.okxFutures = new ccxt.okx(okxFuturesConfig);
+
     // Alias legado
     this.binance = this.binanceSpot;
     this.bybit = this.bybitSpot;
+    this.okx = this.okxSpot;
     this.exchange = this.binanceSpot;
     
     // Resetar flag de mercados para forçar recarregamento se chaves mudaram
@@ -81,6 +205,9 @@ class ExchangeService {
     
     if (name === "bybit") {
       return type === 'futures' ? this.bybitFutures : this.bybitSpot;
+    }
+    if (name === "okx") {
+      return type === 'futures' ? this.okxFutures : this.okxSpot;
     }
     return type === 'futures' ? this.binanceFutures : this.binanceSpot;
   }
@@ -106,6 +233,14 @@ class ExchangeService {
         tasks.push({ name: 'bybitFutures', client: this.bybitFutures, required: false });
       } else {
         logger.info('ℹ️ [ENGINE] Bybit ignorada (sem chaves) para economizar memória.');
+      }
+
+      // Só carregar OKX se houver chaves para economizar RAM
+      if (process.env.OKX_API_KEY && process.env.OKX_API_SECRET) {
+        tasks.push({ name: 'okxSpot', client: this.okxSpot, required: false });
+        tasks.push({ name: 'okxFutures', client: this.okxFutures, required: false });
+      } else {
+        logger.info('ℹ️ [ENGINE] OKX ignorada (sem chaves) para economizar memória.');
       }
 
       const results = await Promise.allSettled(tasks.map(task => task.client.loadMarkets(true)));
@@ -137,8 +272,16 @@ class ExchangeService {
         logger.error('[ENGINE] Inicializacao abortada: nenhum mercado Binance foi carregado.');
         return false;
       }
-      // Limpeza agressiva em Spot e Futuros para economizar RAM
-      [this.binanceSpot, this.binanceFutures].forEach(client => {
+      
+      // Limpeza agressiva em Spot e Futuros para economizar RAM para todas as exchanges carregadas
+      const clientsToClean = [
+        this.binanceSpot, this.binanceFutures,
+        ...(process.env.BYBIT_API_KEY ? [this.bybitSpot, this.bybitFutures] : []),
+        ...(process.env.OKX_API_KEY ? [this.okxSpot, this.okxFutures] : [])
+      ];
+
+      clientsToClean.forEach(client => {
+        if (!client || !client.markets) return;
         const allSymbols = Object.keys(client.markets || {});
         allSymbols.forEach(s => {
           if (!s.includes('USDT')) {
@@ -232,17 +375,19 @@ class ExchangeService {
 
   async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance", marketType = 'spot') {
     try {
-      const client = this.getClient(exchangeName, marketType);
-      const candles = await client.fetchOHLCV(symbol, timeframe, undefined, limit);
-      return candles.map(c => ({
-        time: c[0],
-        openTime: c[0],
-        open: parseFloat(c[1]),
-        high: parseFloat(c[2]),
-        low: parseFloat(c[3]),
-        close: parseFloat(c[4]),
-        volume: parseFloat(c[5])
-      }));
+      return await this.limiter.execute(exchangeName, marketType, async () => {
+        const client = this.getClient(exchangeName, marketType);
+        const candles = await client.fetchOHLCV(symbol, timeframe, undefined, limit);
+        return candles.map(c => ({
+          time: c[0],
+          openTime: c[0],
+          open: parseFloat(c[1]),
+          high: parseFloat(c[2]),
+          low: parseFloat(c[3]),
+          close: parseFloat(c[4]),
+          volume: parseFloat(c[5])
+        }));
+      });
     } catch (error) {
       logger.error(`❌ [CCXT] Erro ao buscar OHLCV (${symbol}, ${timeframe}, ${exchangeName}): ${error.message}`);
       return [];
@@ -250,18 +395,22 @@ class ExchangeService {
   }
 
   async fetchTicker(symbol, exchangeName = "binance", marketType = 'spot') {
-    const client = this.getClient(exchangeName, marketType);
-    const normalized = this.normalizeSymbol(symbol, marketType);
-    return await client.fetchTicker(normalized);
+    return await this.limiter.execute(exchangeName, marketType, async () => {
+      const client = this.getClient(exchangeName, marketType);
+      const normalized = this.normalizeSymbol(symbol, marketType);
+      return await client.fetchTicker(normalized);
+    });
   }
 
   async fetchFundingRate(symbol, exchangeName = "binance", marketType = 'futures') {
     try {
-      const client = this.getClient(exchangeName, marketType);
-      if (client.has['fetchFundingRate']) {
-        return await client.fetchFundingRate(symbol);
-      }
-      return null;
+      return await this.limiter.execute(exchangeName, marketType, async () => {
+        const client = this.getClient(exchangeName, marketType);
+        if (client.has['fetchFundingRate']) {
+          return await client.fetchFundingRate(symbol);
+        }
+        return null;
+      });
     } catch (e) {
       return null;
     }
@@ -269,11 +418,13 @@ class ExchangeService {
 
   async fetchOpenInterest(symbol, exchangeName = "binance", marketType = 'futures') {
     try {
-      const client = this.getClient(exchangeName, marketType);
-      if (client.has['fetchOpenInterest']) {
-        return await client.fetchOpenInterest(symbol);
-      }
-      return null;
+      return await this.limiter.execute(exchangeName, marketType, async () => {
+        const client = this.getClient(exchangeName, marketType);
+        if (client.has['fetchOpenInterest']) {
+          return await client.fetchOpenInterest(symbol);
+        }
+        return null;
+      });
     } catch (e) {
       return null;
     }
@@ -281,11 +432,13 @@ class ExchangeService {
 
   async fetchOpenInterestHistory(symbol, exchangeName = "binance", marketType = 'futures', timeframe = '1h', limit = 6) {
     try {
-      const client = this.getClient(exchangeName, marketType);
-      if (client.has['fetchOpenInterestHistory']) {
-        return await client.fetchOpenInterestHistory(symbol, timeframe, undefined, limit);
-      }
-      return [];
+      return await this.limiter.execute(exchangeName, marketType, async () => {
+        const client = this.getClient(exchangeName, marketType);
+        if (client.has['fetchOpenInterestHistory']) {
+          return await client.fetchOpenInterestHistory(symbol, timeframe, undefined, limit);
+        }
+        return [];
+      });
     } catch (e) {
       return [];
     }
@@ -355,46 +508,48 @@ class ExchangeService {
     }
 
     try {
-      const client = this.getClient(exchangeName, marketType);
-      if (!client?.has?.fetchTrades) {
-        return { available: false, reason: 'Exchange sem fetchTrades no conector atual.' };
-      }
+      return await this.limiter.execute(exchangeName, marketType, async () => {
+        const client = this.getClient(exchangeName, marketType);
+        if (!client?.has?.fetchTrades) {
+          return { available: false, reason: 'Exchange sem fetchTrades no conector atual.' };
+        }
 
-      const trades = await client.fetchTrades(normalized, undefined, limit);
-      let buyAggressorVolume = 0;
-      let sellAggressorVolume = 0;
-      let unknownSideVolume = 0;
+        const trades = await client.fetchTrades(normalized, undefined, limit);
+        let buyAggressorVolume = 0;
+        let sellAggressorVolume = 0;
+        let unknownSideVolume = 0;
 
-      for (const trade of trades || []) {
-        const amount = Number(trade.amount || trade.info?.qty || trade.info?.q || 0);
-        if (!Number.isFinite(amount) || amount <= 0) continue;
+        for (const trade of trades || []) {
+          const amount = Number(trade.amount || trade.info?.qty || trade.info?.q || 0);
+          if (!Number.isFinite(amount) || amount <= 0) continue;
 
-        if (trade.side === 'buy') buyAggressorVolume += amount;
-        else if (trade.side === 'sell') sellAggressorVolume += amount;
-        else unknownSideVolume += amount;
-      }
+          if (trade.side === 'buy') buyAggressorVolume += amount;
+          else if (trade.side === 'sell') sellAggressorVolume += amount;
+          else unknownSideVolume += amount;
+        }
 
-      const totalKnown = buyAggressorVolume + sellAggressorVolume;
-      if (totalKnown <= 0) {
+        const totalKnown = buyAggressorVolume + sellAggressorVolume;
+        if (totalKnown <= 0) {
+          return {
+            available: false,
+            reason: 'Trades recentes sem lado agressor confiavel.',
+            unknownSideVolume,
+          };
+        }
+
+        const delta = buyAggressorVolume - sellAggressorVolume;
         return {
-          available: false,
-          reason: 'Trades recentes sem lado agressor confiavel.',
-          unknownSideVolume,
+          available: true,
+          source: `${exchangeName}.fetchTrades`,
+          sampleSize: trades.length,
+          buyAggressorVolume,
+          sellAggressorVolume,
+          delta,
+          deltaRatio: delta / totalKnown,
+          absorptionBias: Math.abs(delta / totalKnown) < 0.08 ? 'balanced_absorption' : delta > 0 ? 'buyer_aggression' : 'seller_aggression',
+          updatedAt: Date.now(),
         };
-      }
-
-      const delta = buyAggressorVolume - sellAggressorVolume;
-      return {
-        available: true,
-        source: `${exchangeName}.fetchTrades`,
-        sampleSize: trades.length,
-        buyAggressorVolume,
-        sellAggressorVolume,
-        delta,
-        deltaRatio: delta / totalKnown,
-        absorptionBias: Math.abs(delta / totalKnown) < 0.08 ? 'balanced_absorption' : delta > 0 ? 'buyer_aggression' : 'seller_aggression',
-        updatedAt: Date.now(),
-      };
+      });
     } catch (error) {
       return { available: false, reason: error.message };
     }
@@ -402,20 +557,22 @@ class ExchangeService {
 
   async fetchTopMovers(exchangeName = "binance", limit = 5) {
     try {
-      const client = this.getClient(exchangeName);
-    const tickers = await client.fetchTickers();
-    const list = Object.values(tickers)
-      .filter(t => t.symbol.includes('/USDT'))
-      .map(t => ({
-          symbol: t.symbol.split('/')[0],
-          change: t.percentage,
-          price: t.last,
-          source: exchangeName,
-          volume: t.quoteVolume
-        }))
-        .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
-      
-      return list.slice(0, limit);
+      return await this.limiter.execute(exchangeName, 'spot', async () => {
+        const client = this.getClient(exchangeName);
+        const tickers = await client.fetchTickers();
+        const list = Object.values(tickers)
+          .filter(t => t.symbol.includes('/USDT'))
+          .map(t => ({
+              symbol: t.symbol.split('/')[0],
+              change: t.percentage,
+              price: t.last,
+              source: exchangeName,
+              volume: t.quoteVolume
+            }))
+            .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+          
+        return list.slice(0, limit);
+      });
     } catch (e) {
       return [];
     }
@@ -426,50 +583,81 @@ class ExchangeService {
    */
   async fetchMarketOverview(exchangeName = "binance", marketType = "spot") {
     try {
-      const client = this.getClient(exchangeName, marketType);
-      const tickers = await client.fetchTickers();
-      const tickerList = Object.values(tickers);
-      if (tickerList.length > 0) {
-        logger.info(`[EXCHANGE] ${exchangeName} (${marketType}) retornou ${tickerList.length} tickers. Amostra: ${tickerList.slice(0, 3).map(t => t.symbol).join(', ')}`);
-      } else {
-        logger.warn(`[EXCHANGE] ${exchangeName} (${marketType}) retornou 0 tickers!`);
-      }
-      
-      const minVolume = 1_000_000; // Filtro de liquidez: Moedas com menos de 1M de volume são ignoradas
-      
-      const maxVolumeRanked = 600;
-      const maxHotMovers = 180;
-      const eligible = tickerList
-        .filter(t => (t.symbol.includes('/USDT') || t.symbol.endsWith('USDT')) && (t.quoteVolume || 0) >= minVolume)
-        .map(t => ({
-          symbol: t.symbol,
-          base: t.symbol.includes('/') ? t.symbol.split('/')[0] : t.symbol.replace('USDT', ''),
-          price: t.last,
-          change24h: t.percentage,
-          volume24h: t.quoteVolume || 0,
-          source: exchangeName
-        }));
+      return await this.limiter.execute(exchangeName, marketType, async () => {
+        const client = this.getClient(exchangeName, marketType);
+        const tickers = await client.fetchTickers();
+        const tickerList = Object.values(tickers);
+        if (tickerList.length > 0) {
+          logger.info(`[EXCHANGE] ${exchangeName} (${marketType}) retornou ${tickerList.length} tickers. Amostra: ${tickerList.slice(0, 3).map(t => t.symbol).join(', ')}`);
+        } else {
+          logger.warn(`[EXCHANGE] ${exchangeName} (${marketType}) retornou 0 tickers!`);
+        }
+        
+        const minVolume = 1_000_000; // Filtro de liquidez: Moedas com menos de 1M de volume são ignoradas
+        
+        const maxVolumeRanked = 600;
+        const maxHotMovers = 180;
+        const eligible = tickerList
+          .filter(t => (t.symbol.includes('/USDT') || t.symbol.endsWith('USDT')) && (t.quoteVolume || 0) >= minVolume)
+          .map(t => ({
+            symbol: t.symbol,
+            base: t.symbol.includes('/') ? t.symbol.split('/')[0] : t.symbol.replace('USDT', ''),
+            price: t.last,
+            change24h: t.percentage,
+            volume24h: t.quoteVolume || 0,
+            source: exchangeName
+          }));
 
-      const selected = new Map();
-      const add = item => {
-        const key = `${item.source}:${item.base}`;
-        if (!selected.has(key)) selected.set(key, item);
-      };
+        const selected = new Map();
+        const add = item => {
+          const key = `${item.source}:${item.base}`;
+          if (!selected.has(key)) selected.set(key, item);
+        };
 
-      eligible
-        .sort((a, b) => b.volume24h - a.volume24h)
-        .slice(0, maxVolumeRanked)
-        .forEach(add);
+        eligible
+          .sort((a, b) => b.volume24h - a.volume24h)
+          .slice(0, maxVolumeRanked)
+          .forEach(add);
 
-      eligible
-        .sort((a, b) => Math.abs(Number(b.change24h || 0)) - Math.abs(Number(a.change24h || 0)))
-        .slice(0, maxHotMovers)
-        .forEach(add);
+        eligible
+          .sort((a, b) => Math.abs(Number(b.change24h || 0)) - Math.abs(Number(a.change24h || 0)))
+          .slice(0, maxHotMovers)
+          .forEach(add);
 
-      return [...selected.values()].sort((a, b) => b.volume24h - a.volume24h);
+        return [...selected.values()].sort((a, b) => b.volume24h - a.volume24h);
+      });
     } catch (e) {
       logger.error(`[EXCHANGE] Falha ao buscar overview de ${exchangeName}:`, e.message);
       return [];
+    }
+  }
+
+  async getActiveExchanges() {
+    try {
+      const { Settings } = await import('../models/Settings.js');
+      const setting = await Settings.findOne({ key: 'active_exchanges' });
+      const value = setting ? setting.value : 'all';
+
+      if (value === 'all' || value === 'todas' || value === 'todos') {
+        return ['binance', 'bybit', 'okx'];
+      }
+      if (Array.isArray(value)) {
+        return value.map(v => String(v).toLowerCase().trim()).filter(Boolean);
+      }
+      if (typeof value === 'string') {
+        const val = value.toLowerCase().trim();
+        if (val === 'all' || val === 'all_exchanges' || val === 'todas' || val === 'todos') {
+          return ['binance', 'bybit', 'okx'];
+        }
+        if (val.includes(',')) {
+          return val.split(',').map(v => v.toLowerCase().trim()).filter(Boolean);
+        }
+        return [val];
+      }
+      return ['binance'];
+    } catch (e) {
+      logger.warn(`[EXCHANGE] Erro ao carregar active_exchanges de Settings, assumindo 'binance', 'bybit', 'okx'. Erro: ${e.message}`);
+      return ['binance', 'bybit', 'okx'];
     }
   }
 }

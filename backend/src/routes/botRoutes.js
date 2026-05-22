@@ -203,12 +203,33 @@ router.get('/status', async (req, res) => {
       scanConfig = { value: { mode: 'GLOBAL', focusedAssets: [] } };
     }
 
+    // Buscar active_exchanges (Default: 'all')
+    let activeExchangesSetting = await Settings.findOne({ key: 'active_exchanges' });
+    if (!activeExchangesSetting) {
+      activeExchangesSetting = { value: 'all' };
+    }
+
+    // Buscar trading_profile (Default: 'MODERATE')
+    let tradingProfileSetting = await Settings.findOne({ key: 'trading_profile' });
+    if (!tradingProfileSetting) {
+      tradingProfileSetting = { value: 'MODERATE' };
+    }
+
+    // Buscar modify_sl_tp_auto (Default: true)
+    let modifySlTpAutoSetting = await Settings.findOne({ key: 'modify_sl_tp_auto' });
+    if (!modifySlTpAutoSetting) {
+      modifySlTpAutoSetting = { value: true };
+    }
+
     res.json({ 
       success: true, 
       active: status.value,
       hasApiKey,
       hasApiSecret,
-      scanConfig: scanConfig.value
+      scanConfig: scanConfig.value,
+      activeExchanges: activeExchangesSetting.value,
+      tradingProfile: tradingProfileSetting.value,
+      modifySlTpAuto: modifySlTpAutoSetting.value
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -242,7 +263,22 @@ router.post('/status', async (req, res) => {
 
 router.post('/settings', async (req, res) => {
   try {
-    const { mode, risk, apiKey, apiSecret, geminiKey, scanInterval, riskConfig, scanConfig } = req.body;
+    const { 
+      mode, 
+      risk, 
+      apiKey, 
+      apiSecret, 
+      geminiKey, 
+      scanInterval, 
+      riskConfig, 
+      scanConfig,
+      activeExchanges,
+      active_exchanges,
+      tradingProfile,
+      trading_profile,
+      modifySlTpAuto,
+      modify_sl_tp_auto
+    } = req.body;
     
     if (mode) {
        process.env.TRADING_MODE = mode;
@@ -261,6 +297,26 @@ router.post('/settings', async (req, res) => {
     if (scanConfig) {
       await Settings.findOneAndUpdate({ key: 'scan_config' }, { value: scanConfig }, { upsert: true });
       logger.info(`🎯 [SCAN-V2] Nova config de varredura: ${scanConfig.mode}`);
+    }
+
+    // ── NOVAS CONFIGURAÇÕES ADICIONADAS ──
+    const targetActiveExchanges = activeExchanges !== undefined ? activeExchanges : active_exchanges;
+    if (targetActiveExchanges !== undefined) {
+      await Settings.findOneAndUpdate({ key: 'active_exchanges' }, { value: targetActiveExchanges }, { upsert: true });
+      logger.info(`🔌 [SETTINGS] active_exchanges atualizado para: ${JSON.stringify(targetActiveExchanges)}`);
+    }
+
+    const targetTradingProfile = tradingProfile !== undefined ? tradingProfile : trading_profile;
+    if (targetTradingProfile !== undefined) {
+      await Settings.findOneAndUpdate({ key: 'trading_profile' }, { value: String(targetTradingProfile).toUpperCase() }, { upsert: true });
+      logger.info(`🛡️ [SETTINGS] trading_profile atualizado para: ${targetTradingProfile}`);
+    }
+
+    const targetModifySlTpAuto = modifySlTpAuto !== undefined ? modifySlTpAuto : modify_sl_tp_auto;
+    if (targetModifySlTpAuto !== undefined) {
+      const parsedBool = targetModifySlTpAuto === true || targetModifySlTpAuto === 'true';
+      await Settings.findOneAndUpdate({ key: 'modify_sl_tp_auto' }, { value: parsedBool }, { upsert: true });
+      logger.info(`🎯 [SETTINGS] modify_sl_tp_auto atualizado para: ${parsedBool}`);
     }
 
     // Atualiza chaves API se fornecidas e se não forem a máscara de visualização

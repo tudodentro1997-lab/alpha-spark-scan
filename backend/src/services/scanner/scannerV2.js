@@ -173,8 +173,19 @@ export async function runRotatingScanner(options = {}) {
 
     // ✅ MODO FOCUS: Substitui a rotação pela lista fixa do usuário
     if (respectFocus && scanMode === 'FOCUS' && focusedAssets.length > 0) {
-      const bncList = await exchange.fetchMarketOverview("binance", marketType);
-      const filteredList = bncList.filter(item => focusedAssets.includes(item.base));
+      const activeExchanges = await exchange.getActiveExchanges();
+      const overviewLists = await Promise.all(
+        activeExchanges.map(async (exName) => {
+          try {
+            return await exchange.fetchMarketOverview(exName, marketType);
+          } catch (e) {
+            logger.error(`⚠️ [SCAN-V2] Falha ao obter moedas de ${exName} no modo FOCUS: ${e.message}`);
+            return [];
+          }
+        })
+      );
+      const combinedList = overviewLists.flat();
+      const filteredList = combinedList.filter(item => focusedAssets.includes(item.base));
       
       // Se não houver rotationEngine ou se mudamos para FOCUS, criamos um engine fixo
       if (!rotationEngine || rotationEngine._mode !== 'FOCUS') {
@@ -189,18 +200,24 @@ export async function runRotatingScanner(options = {}) {
       if (rotationExpired) logger.info('🔄 [SCAN-V2] TTL expirado — renovando lista de ativos...');
       if (marketChanged) logger.info(`🔄 [SCAN-V2] Mercado alterado (${rotationEngine?._market} → ${marketType}) — renovando lista...`);
 
-      const bncList = await exchange.fetchMarketOverview("binance", marketType);
-      const bbtList = await exchange.fetchMarketOverview("bybit", marketType);
-      const binanceTradableBases = new Set(bncList.map(item => item.base));
-      
+      const activeExchanges = await exchange.getActiveExchanges();
+      const overviewLists = await Promise.all(
+        activeExchanges.map(async (exName) => {
+          try {
+            return await exchange.fetchMarketOverview(exName, marketType);
+          } catch (e) {
+            logger.error(`⚠️ [SCAN-V2] Falha ao obter moedas de ${exName} no modo GLOBAL: ${e.message}`);
+            return [];
+          }
+        })
+      );
+
       const masterList = [];
       const seen = new Set();
-      [...bncList, ...bbtList].forEach(item => {
-        if (item.source !== 'binance' && !binanceTradableBases.has(item.base)) {
-          return;
-        }
-        if (!seen.has(item.base)) {
-          seen.add(item.base);
+      overviewLists.flat().forEach(item => {
+        const key = `${item.source}:${item.base}`;
+        if (!seen.has(key)) {
+          seen.add(key);
           masterList.push(item);
         }
       });

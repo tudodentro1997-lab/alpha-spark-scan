@@ -625,6 +625,64 @@ router.post('/trades/:id/toggle-management', async (req, res) => {
   }
 });
 
+// 🧠 ROTEADOR DO CÉREBRO ADAPTATIVO (Fase 5)
+router.get('/adaptive-brain', async (req, res) => {
+  try {
+    const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
+    await decisionAutoLearner.init();
+    res.json({
+      success: true,
+      status: decisionAutoLearner.activeWeights
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/adaptive-brain/reset', async (req, res) => {
+  try {
+    const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
+    const weights = await decisionAutoLearner.resetToFactory();
+    res.json({
+      success: true,
+      message: 'Calibragem de fábrica restaurada com sucesso!',
+      status: weights
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/adaptive-brain/toggle', async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
+    const weights = await decisionAutoLearner.setEnabled(enabled);
+    res.json({
+      success: true,
+      message: `Cérebro adaptativo ${enabled ? 'ativado' : 'desativado'} com sucesso!`,
+      status: weights
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/adaptive-brain/trigger', async (req, res) => {
+  try {
+    const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
+    const result = await decisionAutoLearner.runDailyOptimization();
+    res.json({
+      success: result.success,
+      message: result.success ? 'Otimização executada e aplicada com sucesso!' : result.reason,
+      status: decisionAutoLearner.activeWeights
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 export default router;
+
 
 

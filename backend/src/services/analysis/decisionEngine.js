@@ -113,12 +113,12 @@ function hasLiveDirectionalMomentum(klines = [], candidate = null) {
   return avgVol20 > 0 && avgVol6 >= avgVol20 * 0.7 && oppositeCandles <= 3 && !oneCandleChase;
 }
 
-function addDirectionalStructureScores(state, stages, scoreObj) {
+function addDirectionalStructureScores(state, stages, scoreObj, caps = FAMILY_CAPS, multipliers = null) {
   const stage1 = stages?.stage1 || {};
   const raw = Number(scoreObj?.rawScore || 0);
   const trend = stage1.trend || 'ranging';
   let familyLong = 0, familyShort = 0;
-  const cap = FAMILY_CAPS.structure;
+  const cap = caps?.structure ?? FAMILY_CAPS.structure;
 
   if (trend === 'bullish') {
     familyLong += 18; // structure base
@@ -135,12 +135,17 @@ function addDirectionalStructureScores(state, stages, scoreObj) {
   if (stage1.phase === 'pullback' && trend === 'bullish') familyLong += 5;
   if (stage1.phase === 'pullback' && trend === 'bearish') familyShort += 5;
 
+  if (multipliers && typeof multipliers.structure === 'number') {
+    familyLong *= multipliers.structure;
+    familyShort *= multipliers.structure;
+  }
+
   // Apply family cap to prevent structure from dominating the score
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'structure_family');
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'structure_family');
 }
 
-function addLocationScores(state, stages, klines, vwapAnalysis = null) {
+function addLocationScores(state, stages, klines, vwapAnalysis = null, caps = FAMILY_CAPS, multipliers = null) {
   const stage1 = stages?.stage1 || {};
   const price = klines?.[klines.length - 1]?.close || 0;
   const atr = Number(stages?.atr || 0);
@@ -148,7 +153,7 @@ function addLocationScores(state, stages, klines, vwapAnalysis = null) {
   state.positionInDiscount = Number.isFinite(position) && position < 0.4;
   state.positionInPremium = Number.isFinite(position) && position > 0.6;
   let familyLong = 0, familyShort = 0;
-  const cap = FAMILY_CAPS.location;
+  const cap = caps?.location ?? FAMILY_CAPS.location;
 
   if (state.positionInDiscount) familyLong += 6;
   if (state.positionInPremium) familyShort += 6;
@@ -192,6 +197,11 @@ function addLocationScores(state, stages, klines, vwapAnalysis = null) {
   if (vwapAnalysis?.scoreBonus < 0 && vwapAnalysis.bias === 'bullish') familyLong += Math.max(vwapAnalysis.scoreBonus * 2, -4);
   if (vwapAnalysis?.scoreBonus < 0 && vwapAnalysis.bias === 'bearish') familyShort += Math.max(vwapAnalysis.scoreBonus * 2, -4);
 
+  if (multipliers && typeof multipliers.location === 'number') {
+    familyLong *= multipliers.location;
+    familyShort *= multipliers.location;
+  }
+
   // Apply family cap
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'location_family');
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'location_family');
@@ -199,9 +209,9 @@ function addLocationScores(state, stages, klines, vwapAnalysis = null) {
   if (familyShort < 0) addScore(state, 'SHORT', familyShort, 'location_penalty');
 }
 
-function addFlowScores(state, stages) {
+function addFlowScores(state, stages, caps = FAMILY_CAPS, multipliers = null) {
   let familyLong = 0, familyShort = 0;
-  const cap = FAMILY_CAPS.flow;
+  const cap = caps?.flow ?? FAMILY_CAPS.flow;
 
   const longFlow = Number(stages?.institutionalFlow?.score || 0);
   const shortFlow = Number(stages?.institutionalFlowShort?.score || 0);
@@ -221,15 +231,20 @@ function addFlowScores(state, stages) {
     if (orderFlow.deltaRatio < -0.12) familyShort += 4;
   }
 
+  if (multipliers && typeof multipliers.flow === 'number') {
+    familyLong *= multipliers.flow;
+    familyShort *= multipliers.flow;
+  }
+
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'flow_family');
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'flow_family');
 }
 
-function addMomentumScores(state, stages, mtf = null, klines = []) {
+function addMomentumScores(state, stages, mtf = null, klines = [], caps = FAMILY_CAPS, multipliers = null) {
   const stage1 = stages?.stage1 || {};
   const earlyMove = stages?.earlyMove || null;
   let familyLong = 0, familyShort = 0;
-  const cap = FAMILY_CAPS.momentum;
+  const cap = caps?.momentum ?? FAMILY_CAPS.momentum;
 
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
   if (adx >= 25 && stage1.trend === 'bullish') familyLong += 5;
@@ -274,22 +289,32 @@ function addMomentumScores(state, stages, mtf = null, klines = []) {
     }
   }
 
+  if (multipliers && typeof multipliers.momentum === 'number') {
+    familyLong *= multipliers.momentum;
+    familyShort *= multipliers.momentum;
+  }
+
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'momentum_family');
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'momentum_family');
 
   state.squeeze = stages?.squeeze?.isSqueeze === true || Boolean(stages?.scoreBreakdown?.some?.(item => item.reason === 'volatility_squeeze'));
 }
 
-function addHtfScores(state, stages, htfBias) {
+function addHtfScores(state, stages, htfBias, caps = FAMILY_CAPS, multipliers = null) {
   const trend4h = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || htfBias?.stage1_4h?.trend;
   const trend1d = stages?.stage1_1d?.trend || stages?.htfBias?.trend1d || htfBias?.stage1_1d?.trend;
   let familyLong = 0, familyShort = 0;
-  const cap = FAMILY_CAPS.htf;
+  const cap = caps?.htf ?? FAMILY_CAPS.htf;
 
   if (trend4h === 'bullish') familyLong += 12;
   if (trend4h === 'bearish') familyShort += 12;
   if (trend1d === 'bullish') familyLong += 6;
   if (trend1d === 'bearish') familyShort += 6;
+
+  if (multipliers && typeof multipliers.htf === 'number') {
+    familyLong *= multipliers.htf;
+    familyShort *= multipliers.htf;
+  }
 
   if (familyLong > 0) addScore(state, 'LONG', Math.min(familyLong, cap), 'htf_family');
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'htf_family');
@@ -321,7 +346,8 @@ export function buildDirectionalDecision({
   scoreObj = {},
   htfBias = null,
   mtf = null,
-  vwapAnalysis = null
+  vwapAnalysis = null,
+  adaptiveWeights = null
 } = {}) {
   const state = {
     longScore: 0,
@@ -336,11 +362,27 @@ export function buildDirectionalDecision({
     earlyMoveSide: null
   };
 
-  addDirectionalStructureScores(state, stages, scoreObj);
-  addHtfScores(state, stages, htfBias);
-  addLocationScores(state, stages, klines, vwapAnalysis);
-  addFlowScores(state, stages);
-  addMomentumScores(state, stages, mtf, klines);
+  const caps = {
+    structure: adaptiveWeights?.familyCaps?.structure ?? FAMILY_CAPS.structure,
+    location: adaptiveWeights?.familyCaps?.location ?? FAMILY_CAPS.location,
+    flow: adaptiveWeights?.familyCaps?.flow ?? FAMILY_CAPS.flow,
+    momentum: adaptiveWeights?.familyCaps?.momentum ?? FAMILY_CAPS.momentum,
+    htf: adaptiveWeights?.familyCaps?.htf ?? FAMILY_CAPS.htf,
+  };
+
+  const multipliers = {
+    structure: adaptiveWeights?.familyMultipliers?.structure ?? 1.0,
+    location: adaptiveWeights?.familyMultipliers?.location ?? 1.0,
+    flow: adaptiveWeights?.familyMultipliers?.flow ?? 1.0,
+    momentum: adaptiveWeights?.familyMultipliers?.momentum ?? 1.0,
+    htf: adaptiveWeights?.familyMultipliers?.htf ?? 1.0,
+  };
+
+  addDirectionalStructureScores(state, stages, scoreObj, caps, multipliers);
+  addHtfScores(state, stages, htfBias, caps, multipliers);
+  addLocationScores(state, stages, klines, vwapAnalysis, caps, multipliers);
+  addFlowScores(state, stages, caps, multipliers);
+  addMomentumScores(state, stages, mtf, klines, caps, multipliers);
 
   state.longScore = clamp(state.longScore, 0, 100);
   state.shortScore = clamp(state.shortScore, 0, 100);

@@ -15,6 +15,7 @@ class SchedulerService {
     this.radarTriggerTimer = null;
     this.tradeMonitorTimer = null;
     this.overviewTimer = null;
+    this.adaptiveBrainTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.minMacroIntervalMinutes = 15;
@@ -57,6 +58,7 @@ class SchedulerService {
     if (this.radarTriggerTimer) { clearInterval(this.radarTriggerTimer); this.radarTriggerTimer = null; }
     if (this.tradeMonitorTimer) { clearInterval(this.tradeMonitorTimer); this.tradeMonitorTimer = null; }
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
+    if (this.adaptiveBrainTimer) { clearInterval(this.adaptiveBrainTimer); this.adaptiveBrainTimer = null; }
   }
 
   start() {
@@ -197,6 +199,22 @@ class SchedulerService {
         }
       }, 10 * 60 * 1000); // checa a cada 10 min
     }
+
+    // 🧠 Ciclo de Sintonização IA do Cérebro Adaptativo a cada 24 horas
+    if (!this.adaptiveBrainTimer) {
+      this.adaptiveBrainTimer = setInterval(async () => {
+        try {
+          const { decisionAutoLearner } = await import('./analysis/decisionAutoLearner.js');
+          const result = await decisionAutoLearner.runDailyOptimization();
+          if (result.success) {
+            logger.info('[SCHEDULER] Otimização adaptativa diária executada com sucesso!');
+          }
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no adaptiveBrainTimer: ${e.message}`);
+        }
+      }, 24 * 60 * 60 * 1000); // 24 horas
+      logger.info('🧠 [SCHEDULER] Otimização adaptativa IA iniciada (24h).');
+    }
   }
 
   async updateInterval(minutes) {
@@ -227,7 +245,8 @@ class SchedulerService {
         radar: Boolean(this.radarTimer),
         radarTrigger: Boolean(this.radarTriggerTimer),
         tradeMonitor: Boolean(this.tradeMonitorTimer),
-        overview: Boolean(this.overviewTimer)
+        overview: Boolean(this.overviewTimer),
+        adaptiveBrain: Boolean(this.adaptiveBrainTimer)
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,

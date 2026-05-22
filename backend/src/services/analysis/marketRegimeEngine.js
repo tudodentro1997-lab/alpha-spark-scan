@@ -325,7 +325,7 @@ function evaluateReversal(f) {
   const relevantOb = f.orderBlocks.some(ob => direction === 'LONG' ? ob.type === 'bullish' : direction === 'SHORT' ? ob.type === 'bearish' : false);
   const relevantCandlestick = direction === 'LONG' ? bullishCandlestickContext : direction === 'SHORT' ? bearishCandlestickContext : false;
   const relevantCandlestickName = direction === 'LONG' ? bullishCandlestick?.name : direction === 'SHORT' ? bearishCandlestick?.name : null;
-  const exhaustion = Number(f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0) >= 45 || f.stage6?.isWeakening === true;
+  const exhaustion = Number(f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0) >= 0.45 || f.stage6?.isWeakening === true;
   const divergence = f.stage6?.divergenceType && f.stage6.divergenceType !== 'none';
 
   return scoreModule({

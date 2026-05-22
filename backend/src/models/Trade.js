@@ -22,6 +22,7 @@ const tradeSchema = new mongoose.Schema({
   status: { type: String, enum: ['PENDING', 'OPEN', 'CLOSED', 'ERROR'], default: 'OPEN' },
   mode: { type: String, enum: ['REAL', 'TEST'], default: 'TEST' },
   isManual: { type: Boolean, default: false },
+  exchange: { type: String, default: 'binance' },
   autoManage: { type: Boolean, default: true },
   orderId: { type: String },
   clientOrderId: { type: String },

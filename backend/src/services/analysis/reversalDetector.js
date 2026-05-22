@@ -27,7 +27,7 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   // P0 FIX: Score GRADUAL baseado na amplitude da divergência (delta RSI + separação de pivôs)
   const rsi = indicators.rsi;
   let divergenceType = 'none';
-  let divergenceStrength = 0; // 0-100 gradual
+  let divergenceStrength = 0; // 0-1.0 gradual
   if (Array.isArray(rsi) && rsi.length > 10) {
     const swings = findSwings(candles1h, 5);
 
@@ -37,7 +37,7 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
       const amplitudeScore = Math.min(60, rsiDelta * 3); // 5pts RSI = 15, 20pts = 60
       const separationBonus = pivotSeparation >= 5 && pivotSeparation <= 40 ? 20 : pivotSeparation >= 3 ? 10 : 0;
       const minThreshold = rsiDelta >= 3 ? 20 : 0; // Floor de 20 se delta >= 3 pontos RSI
-      return Math.min(100, Math.max(minThreshold, amplitudeScore + separationBonus));
+      return Math.min(1.0, Math.max(minThreshold, amplitudeScore + separationBonus) / 100);
     };
     
     // Divergência Bullish nos fundos reais
@@ -110,7 +110,7 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   const candleBody = Math.abs(lastCandle.close - lastCandle.open);
   const smallBody = candleBody < candleRange * 0.35;
 
-  signals.exhaustion.volumeClimax = (volSpike && smallBody) ? 90 : 0;
+  signals.exhaustion.volumeClimax = (volSpike && smallBody) ? 0.9 : 0.0;
 
   // 3. ATR Compression (Compressão preparatória)
   const atr = indicators.atr;
@@ -119,7 +119,7 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
     if (atrs.length > 0) {
       const avgAtr = atrs.reduce((a, b) => a + b, 0) / atrs.length;
       const currAtr = atr[atr.length - 1];
-      signals.exhaustion.atrCompression = currAtr < avgAtr * 0.6 ? 75 : 0;
+      signals.exhaustion.atrCompression = currAtr < avgAtr * 0.6 ? 0.75 : 0.0;
     }
   }
 
@@ -135,7 +135,7 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   const wick = Math.max(upperWick, lowerWick);
 
   signals.absorption.rejectionWick =
-    wick >= candleRange * 0.6 ? 85 : wick >= candleRange * 0.45 ? 50 : 0;
+    wick >= candleRange * 0.6 ? 0.85 : wick >= candleRange * 0.45 ? 0.5 : 0.0;
 
 
   // ── RESULTADOS (Sem Score Decisivo) ───────────────────
@@ -153,14 +153,15 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   // divergenceType já extraído geometricamente nos pivôs reais
 
   // ExhaustionScore normalizado (0 a 1) para o motor SMC
-  const exhaustionScore = Math.min(1, Math.max(0, exhaustionLevel / 100));
+  const exhaustionScore = Math.min(1.0, Math.max(0.0, exhaustionLevel));
 
   return {
-    exhaustionLevel: Math.round(exhaustionLevel),
-    absorptionLevel: Math.round(absorptionLevel),
+    exhaustionLevel: Number(exhaustionLevel.toFixed(4)),
+    absorptionLevel: Number(absorptionLevel.toFixed(4)),
     signals,
-    isWeakening: exhaustionLevel > 60 || absorptionLevel > 60,
+    isWeakening: exhaustionLevel > 0.6 || absorptionLevel > 0.6,
     divergenceType,
     exhaustionScore
   };
 }
+

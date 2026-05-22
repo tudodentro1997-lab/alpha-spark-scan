@@ -1,5 +1,6 @@
 import logger from '../utils/logger.js';
 import { Trade } from '../models/Trade.js';
+import { Settings } from '../models/Settings.js';
 import { BotLog } from '../models/BotLog.js';
 import { exchange } from './exchange.js';
 import { binanceExecutor } from './binanceExecutor.js';
@@ -984,7 +985,8 @@ class TradeMonitorEngine {
   }
 
   async monitorTrade(trade, { source = 'manual' } = {}) {
-    const marketData = await this.fetchMarketData(trade.symbol);
+    const exchangeName = trade.exchange || 'binance';
+    const marketData = await this.fetchMarketData(trade.symbol, exchangeName);
     const previousScore = trade.monitor?.healthScore ?? null;
     const assessment = buildTradeMonitorAssessment({
       trade: trade.toObject ? trade.toObject() : trade,
@@ -1015,11 +1017,11 @@ class TradeMonitorEngine {
     };
   }
 
-  async fetchMarketData(symbol) {
+  async fetchMarketData(symbol, exchangeName = 'binance') {
     const normalized = exchange.normalizeSymbol(symbol, 'futures');
     const btcSymbol = exchange.normalizeSymbol('BTC/USDT', 'futures');
     const safe = promise => promise.catch(error => {
-      logger.warn(`[TRADE-MONITOR] Falha ao buscar dado de mercado (${symbol}): ${error.message}`);
+      logger.warn(`[TRADE-MONITOR] Falha ao buscar dado de mercado (${symbol}) na exchange ${exchangeName}: ${error.message}`);
       return null;
     });
 
@@ -1034,15 +1036,15 @@ class TradeMonitorEngine {
       derivatives,
       aggressorFlow
     ] = await Promise.all([
-      safe(exchange.fetchTicker(normalized, 'binance', 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '1m', 140, 'binance', 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '5m', 180, 'binance', 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '15m', 180, 'binance', 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '1h', 180, 'binance', 'futures')),
-      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, 'binance', 'futures')),
-      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, 'binance', 'futures')),
-      safe(exchange.fetchDerivatives(normalized, 'binance', 'futures')),
-      safe(exchange.fetchAggressorFlow(normalized, 'binance', 'futures', 500))
+      safe(exchange.fetchTicker(normalized, exchangeName, 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '1m', 140, exchangeName, 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '5m', 180, exchangeName, 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '15m', 180, exchangeName, 'futures')),
+      safe(exchange.fetchOHLCV(normalized, '1h', 180, exchangeName, 'futures')),
+      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, exchangeName, 'futures')),
+      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, exchangeName, 'futures')),
+      safe(exchange.fetchDerivatives(normalized, exchangeName, 'futures')),
+      safe(exchange.fetchAggressorFlow(normalized, exchangeName, 'futures', 500))
     ]);
 
     return {
@@ -1122,13 +1124,18 @@ class TradeMonitorEngine {
     }
     const executed = [];
 
+    // Buscar trava global de modificação de SL/TP
+    const modifySetting = await Settings.findOne({ key: 'modify_sl_tp_auto' });
+    const modifySlTpAuto = modifySetting ? modifySetting.value !== false : true;
+    const skipPhysical = !modifySlTpAuto;
+
     for (const action of actions) {
       try {
         let result = false;
-        if (action.type === 'MOVE_STOP') result = await this.moveStop(trade, action.stopPrice, action.reason);
-        if (action.type === 'REDUCE_POSITION') result = await this.reducePosition(trade, action.pct, action.reason);
-        if (action.type === 'CLOSE_TRADE') result = await this.closeTrade(trade, assessment, action.reason, action.blockReentry);
-        if (action.type === 'EXPAND_TARGETS') result = await this.expandTargets(trade, action.targets, action.reason);
+        if (action.type === 'MOVE_STOP') result = await this.moveStop(trade, action.stopPrice, action.reason, skipPhysical);
+        if (action.type === 'REDUCE_POSITION') result = await this.reducePosition(trade, action.pct, action.reason, skipPhysical);
+        if (action.type === 'CLOSE_TRADE') result = await this.closeTrade(trade, assessment, action.reason, action.blockReentry, skipPhysical);
+        if (action.type === 'EXPAND_TARGETS') result = await this.expandTargets(trade, action.targets, action.reason, skipPhysical);
 
         if (result) {
           trade.monitorActionCount = numberOr(trade.monitorActionCount) + 1;
@@ -1145,12 +1152,13 @@ class TradeMonitorEngine {
     return executed;
   }
 
-  async moveStop(trade, stopPrice, reason) {
+  async moveStop(trade, stopPrice, reason, skipPhysical = false) {
     if (!isFiniteNumber(stopPrice) || stopPrice <= 0) return false;
     const oldStop = numberOr(trade.stopLoss);
+    const exchangeName = trade.exchange || 'binance';
 
-    if (trade.mode === 'REAL') {
-      const ok = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, stopPrice, null, oldStop || null);
+    if (trade.mode === 'REAL' && !skipPhysical) {
+      const ok = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, stopPrice, null, oldStop || null, exchangeName);
       if (!ok) return false;
     }
 
@@ -1161,16 +1169,18 @@ class TradeMonitorEngine {
       dynamicStopLoss: stopPrice
     };
     trade.markModified('monitor');
-    logger.info(`[TRADE-MONITOR] Stop ajustado em ${trade.symbol}: ${oldStop} -> ${stopPrice}. Motivo: ${reason}`);
+    logger.info(`[TRADE-MONITOR] Stop ajustado em ${trade.symbol}: ${oldStop} -> ${stopPrice}. Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 
-  async reducePosition(trade, pct, reason) {
+  async reducePosition(trade, pct, reason, skipPhysical = false) {
     const reducePct = clamp(numberOr(pct), 0.05, 0.5);
     let openAmount = numberOr(trade.amount);
+    const exchangeName = trade.exchange || 'binance';
 
-    if (trade.mode === 'REAL') {
-      const client = exchange.getClient('binance', 'futures');
+    if (trade.mode === 'REAL' && !skipPhysical) {
+      const client = binanceExecutor.getClient(exchangeName);
+      if (!client) return false;
       const position = await this.fetchPosition(client, trade.symbol);
       openAmount = numberOr(position.amount);
       if (openAmount <= 0) return false;
@@ -1181,11 +1191,14 @@ class TradeMonitorEngine {
       await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
       trade.amount = Math.max(0, openAmount - amount);
       trade.remainingAmount = trade.amount;
+
+      // Usar pesos da estratégia stateless do trade
+      const strategy = trade.monitor?.strategy || { tp1_weight: 0.50, tp2_weight: 0.30, tp3_weight: 0.20 };
       trade.tpOrderIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
-        { price: trade.takeProfit, pct: 0.20, label: 'TP1 realinhado apos parcial defensiva' },
-        { price: trade.takeProfit2, pct: 0.15, label: 'TP2 realinhado apos parcial defensiva' },
-        { price: trade.takeProfit3, pct: 0.15, label: 'TP3 realinhado apos parcial defensiva' }
-      ]);
+        { price: trade.takeProfit, pct: strategy.tp1_weight, label: 'TP1 realinhado apos parcial defensiva' },
+        { price: trade.takeProfit2, pct: strategy.tp2_weight, label: 'TP2 realinhado apos parcial defensiva' },
+        { price: trade.takeProfit3, pct: strategy.tp3_weight, label: 'TP3 realinhado apos parcial defensiva' }
+      ], exchangeName);
     } else {
       const amount = openAmount * reducePct;
       trade.amount = Math.max(0, openAmount - amount);
@@ -1197,20 +1210,22 @@ class TradeMonitorEngine {
       ...(trade.monitor || {}),
       adaptivePartialApplied: true,
       lastProtectionReason: reason,
-      tpOrdersRealignedAt: trade.mode === 'REAL' ? new Date() : trade.monitor?.tpOrdersRealignedAt
+      tpOrdersRealignedAt: (trade.mode === 'REAL' && !skipPhysical) ? new Date() : trade.monitor?.tpOrdersRealignedAt
     };
     trade.markModified('monitor');
-    logger.warn(`[TRADE-MONITOR] Parcial defensiva em ${trade.symbol} (${(reducePct * 100).toFixed(0)}%). Motivo: ${reason}`);
+    logger.warn(`[TRADE-MONITOR] Parcial defensiva em ${trade.symbol} (${(reducePct * 100).toFixed(0)}%). Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 
-  async closeTrade(trade, assessment, reason, blockReentry = true) {
+  async closeTrade(trade, assessment, reason, blockReentry = true, skipPhysical = false) {
     const currentPrice = numberOr(assessment.currentPrice, trade.entryPrice);
     let closeAmount = numberOr(trade.amount);
     let pnlResult = null;
+    const exchangeName = trade.exchange || 'binance';
 
-    if (trade.mode === 'REAL') {
-      const client = exchange.getClient('binance', 'futures');
+    if (trade.mode === 'REAL' && !skipPhysical) {
+      const client = binanceExecutor.getClient(exchangeName);
+      if (!client) return false;
       const position = await this.fetchPosition(client, trade.symbol);
       closeAmount = numberOr(position.amount);
       if (closeAmount <= 0) return false;
@@ -1223,7 +1238,7 @@ class TradeMonitorEngine {
       pnlResult = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, {
         currentPrice,
         amount: closeAmount
-      });
+      }, exchangeName);
     }
 
     const estimatedPnl = trade.type === 'LONG'
@@ -1234,11 +1249,11 @@ class TradeMonitorEngine {
       : estimatedPnl;
 
     trade.status = 'CLOSED';
-    trade.orderState = 'CLOSED_BY_TRADE_MONITOR';
+    trade.orderState = (trade.mode === 'REAL' && skipPhysical) ? 'CLOSED_VIRTUAL_BY_TRADE_MONITOR' : 'CLOSED_BY_TRADE_MONITOR';
     trade.pnl = pnl;
     trade.feesPaid = pnlResult?.fees || trade.feesPaid || 0;
-    trade.realizedPnlSource = pnlResult?.source || (trade.mode === 'REAL' ? 'TRADE_MONITOR_ESTIMATE' : 'SIMULATION');
-    trade.pnlReliable = trade.mode === 'REAL' ? Boolean(pnlResult?.reliable) : true;
+    trade.realizedPnlSource = pnlResult?.source || (trade.mode === 'REAL' ? (skipPhysical ? 'VIRTUAL_MONITOR_ESTIMATE' : 'TRADE_MONITOR_ESTIMATE') : 'SIMULATION');
+    trade.pnlReliable = trade.mode === 'REAL' ? (skipPhysical ? true : Boolean(pnlResult?.reliable)) : true;
     trade.remainingAmount = 0;
     trade.lastSyncAt = new Date();
     trade.closedAt = new Date();
@@ -1284,17 +1299,20 @@ class TradeMonitorEngine {
       mode: trade.mode
     }).catch(() => {});
 
-    logger.warn(`[TRADE-MONITOR] Trade fechado em ${trade.symbol}. Motivo: ${reason}`);
+    logger.warn(`[TRADE-MONITOR] Trade fechado em ${trade.symbol}. Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 
-  async expandTargets(trade, targets, reason) {
+  async expandTargets(trade, targets, reason, skipPhysical = false) {
     if (!targets?.takeProfit2 || !targets?.takeProfit3) return false;
 
     trade.takeProfit2 = targets.takeProfit2;
     trade.takeProfit3 = targets.takeProfit3;
-    if (trade.mode === 'REAL') {
-      const client = exchange.getClient('binance', 'futures');
+    const exchangeName = trade.exchange || 'binance';
+
+    if (trade.mode === 'REAL' && !skipPhysical) {
+      const client = binanceExecutor.getClient(exchangeName);
+      if (!client) return false;
       const position = await this.fetchPosition(client, trade.symbol);
       const openAmount = numberOr(position.amount, numberOr(trade.amount));
       if (openAmount <= 0) return false;
@@ -1302,7 +1320,7 @@ class TradeMonitorEngine {
         { price: trade.takeProfit, pct: 0.20, label: 'TP1 mantido apos expansao' },
         { price: trade.takeProfit2, pct: 0.15, label: 'TP2 expandido' },
         { price: trade.takeProfit3, pct: 0.15, label: 'TP3 expandido' }
-      ]);
+      ], exchangeName);
       trade.remainingAmount = openAmount;
       trade.amount = openAmount;
     }
@@ -1310,10 +1328,10 @@ class TradeMonitorEngine {
       ...(trade.monitor || {}),
       dynamicTargetsExpanded: true,
       lastContinuationReason: reason,
-      tpOrdersRealignedAt: trade.mode === 'REAL' ? new Date() : trade.monitor?.tpOrdersRealignedAt
+      tpOrdersRealignedAt: (trade.mode === 'REAL' && !skipPhysical) ? new Date() : trade.monitor?.tpOrdersRealignedAt
     };
     trade.markModified('monitor');
-    logger.info(`[TRADE-MONITOR] TP2/TP3 expandidos em ${trade.symbol}. Motivo: ${reason}`);
+    logger.info(`[TRADE-MONITOR] TP2/TP3 expandidos em ${trade.symbol}. Motivo: ${reason}${skipPhysical ? ' (VIRTUAL)' : ''}`);
     return true;
   }
 

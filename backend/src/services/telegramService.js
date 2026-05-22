@@ -10,41 +10,118 @@
 
 import logger from '../utils/logger.js';
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const CHAT_ID   = process.env.TELEGRAM_CHAT_ID;
-const BASE_URL  = BOT_TOKEN ? `https://api.telegram.org/bot${BOT_TOKEN}` : null;
+// ── Getters Dinâmicos para suportar reconfiguração em runtime ────────────
+const getBotToken = () => process.env.TELEGRAM_BOT_TOKEN;
+const getChatId = () => process.env.TELEGRAM_CHAT_ID;
+const getBaseUrl = () => {
+  const token = getBotToken();
+  return token ? `https://api.telegram.org/bot${token}` : null;
+};
 
 // ── Verifica se o Telegram está configurado ────────────
 function isEnabled() {
-  if (!BOT_TOKEN || !CHAT_ID) {
+  if (!getBotToken() || !getChatId()) {
     return false;
   }
   return true;
 }
 
-// ── Envio base ─────────────────────────────────────────
+// ── Fila e Controle de Rate Limit (HTTP 429 Blindagem) ────────
+const messageQueue = [];
+let isProcessingQueue = false;
+
+async function processQueue() {
+  if (isProcessingQueue || messageQueue.length === 0) return;
+  isProcessingQueue = true;
+
+  while (messageQueue.length > 0) {
+    const task = messageQueue[0];
+    let success = false;
+    let attempts = 0;
+    const maxAttempts = 5;
+    let delay = 1500; // Recuo exponencial base de 1.5s
+
+    while (!success && attempts < maxAttempts) {
+      if (!isEnabled()) {
+        messageQueue.shift();
+        break;
+      }
+      try {
+        let res;
+        const chatId = getChatId();
+        const baseUrl = getBaseUrl();
+        if (task.type === 'document') {
+          const formData = new FormData();
+          formData.append('chat_id', chatId);
+          const blob = new Blob([task.document], { type: 'image/svg+xml' });
+          formData.append('document', blob, task.filename || 'replay.svg');
+          if (task.caption) {
+            formData.append('caption', task.caption);
+            formData.append('parse_mode', task.parseMode || 'HTML');
+          }
+          res = await fetch(`${baseUrl}/sendDocument`, {
+            method: 'POST',
+            body: formData,
+          });
+        } else {
+          res = await fetch(`${baseUrl}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: task.text,
+              parse_mode: task.parseMode,
+              disable_web_page_preview: true,
+            }),
+          });
+        }
+
+        if (res.ok) {
+          success = true;
+          messageQueue.shift(); // Remove somente após confirmação da API
+          // Intervalo de segurança intradiário para manter chamadas sob controle (máx 6.6 msgs/seg)
+          await new Promise(resolve => setTimeout(resolve, 150));
+        } else if (res.status === 429) {
+          attempts++;
+          const retryAfter = res.headers.get('retry-after');
+          const waitTime = retryAfter ? (parseInt(retryAfter) * 1000) + 500 : delay;
+          logger.warn(`[TELEGRAM] Rate limit ativo (HTTP 429). Aguardando ${waitTime}ms antes da tentativa ${attempts}/${maxAttempts}...`);
+          await new Promise(resolve => setTimeout(resolve, waitTime));
+          delay *= 2;
+        } else {
+          // Erros fatais (ex: canal incorreto ou bot desativado) -> descarta para evitar loop
+          const err = await res.text();
+          logger.error(`[TELEGRAM] Erro fatal de entrega (HTTP ${res.status}): ${err}`);
+          messageQueue.shift();
+          break;
+        }
+      } catch (e) {
+        attempts++;
+        logger.warn(`[TELEGRAM] Instabilidade de rede (Tentativa ${attempts}/${maxAttempts}): ${e.message}`);
+        if (attempts >= maxAttempts) {
+          messageQueue.shift(); // Remover para evitar gargalo total da fila se internet cair por muito tempo
+        } else {
+          await new Promise(resolve => setTimeout(resolve, delay));
+          delay *= 2;
+        }
+      }
+    }
+  }
+
+  isProcessingQueue = false;
+}
+
+// ── Envio base enriquecido com Fila Assíncrona ──────────
 async function sendMessage(text, parseMode = 'HTML') {
   if (!isEnabled()) return; // Silencioso se não configurado
+  messageQueue.push({ text, parseMode });
+  processQueue().catch(err => logger.error(`[TELEGRAM] Erro crítico na fila: ${err.message}`));
+}
 
-  try {
-    const res = await fetch(`${BASE_URL}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: CHAT_ID,
-        text,
-        parse_mode: parseMode,
-        disable_web_page_preview: true,
-      }),
-    });
-
-    if (!res.ok) {
-      const err = await res.text();
-      logger.warn(`[TELEGRAM] Falha ao enviar mensagem: ${err}`);
-    }
-  } catch (e) {
-    logger.warn(`[TELEGRAM] Erro de rede: ${e.message}`);
-  }
+async function sendDocument(document, filename, caption = '', parseMode = 'HTML') {
+  if (!isEnabled()) return; // Silencioso se não configurado
+  messageQueue.push({ type: 'document', document, filename, caption, parseMode });
+  processQueue().catch(err => logger.error(`[TELEGRAM] Erro crítico na fila: ${err.message}`));
 }
 
 // ── Notificações de Trade ──────────────────────────────
@@ -52,19 +129,23 @@ async function sendMessage(text, parseMode = 'HTML') {
 /**
  * Trade aberto pelo NEXUS
  */
-export async function notifyTradeOpen({ symbol, type, entry, stopLoss, takeProfit, score, mode }) {
+export async function notifyTradeOpen({ symbol, type, entry, stopLoss, takeProfit, score, mode, visualReplaySvg }) {
   const emoji = type === 'LONG' ? '🟢' : '🔴';
   const modeTag = mode === 'TEST' ? ' <i>[SIMULAÇÃO]</i>' : '';
 
-  await sendMessage(
-    `${emoji} <b>NEXUS — Trade Aberto${modeTag}</b>\n\n` +
+  const captionText = `${emoji} <b>NEXUS — Trade Aberto${modeTag}</b>\n\n` +
     `📌 <b>${symbol}</b> — ${type}\n` +
     `💰 Entrada: <code>${parseFloat(entry).toFixed(4)}</code>\n` +
     `🛡️ Stop Loss: <code>${parseFloat(stopLoss).toFixed(4)}</code>\n` +
     `🎯 Take Profit: <code>${parseFloat(takeProfit).toFixed(4)}</code>\n` +
     `⭐ Score: <b>${score}/100</b>\n` +
-    `🕐 ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
-  );
+    `🕐 ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`;
+
+  if (visualReplaySvg) {
+    await sendDocument(visualReplaySvg, 'replay.svg', captionText);
+  } else {
+    await sendMessage(captionText);
+  }
 }
 
 /**
@@ -185,4 +266,5 @@ export const telegramService = {
   notifyDailyStatus,
   isEnabled,
   sendMessage,
+  sendDocument,
 };

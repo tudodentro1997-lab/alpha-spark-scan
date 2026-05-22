@@ -48,13 +48,26 @@ export async function runStreamingScan(options = {}) {
 
     await exchange.initExchange();
     
-    const bncList = await exchange.fetchMarketOverview("binance", marketType);
-    const bbtList = await exchange.fetchMarketOverview("bybit", marketType);
-    
+    // Obter dinamicamente as exchanges selecionadas pelo usuário nas configurações
+    const activeExchanges = await exchange.getActiveExchanges();
+    logger.info(`🔌 [SCAN] Mapeando mercado nas exchanges ativas: ${activeExchanges.join(', ')}`);
+
     const masterList = [];
     const seen = new Set();
-    
-    [...bncList, ...bbtList].forEach(item => {
+
+    // Paralelizar a busca de moedas nas exchanges selecionadas
+    const overviewLists = await Promise.all(
+      activeExchanges.map(async (exName) => {
+        try {
+          return await exchange.fetchMarketOverview(exName, marketType);
+        } catch (exErr) {
+          logger.error(`⚠️ [SCAN] Falha ao obter moedas de ${exName}: ${exErr.message}`);
+          return [];
+        }
+      })
+    );
+
+    overviewLists.flat().forEach(item => {
       const symbolClean = item.base.toUpperCase();
       if (!seen.has(symbolClean)) {
         seen.add(symbolClean);

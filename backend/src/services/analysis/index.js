@@ -25,6 +25,9 @@ import { classifyTradeContext } from './tradeContextClassifier.js';
 import { detectEarlyMove } from './earlyMoveEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
+import { detectLateEntryBlocker } from './lateEntryBlocker.js';
+import { getAssetDnaProfile } from './assetDnaProfile.js';
+import { generateVisualReplaySvg } from './visualReplayGenerator.js';
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
 let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', change24h: 0, timestamp: 0 };
@@ -853,12 +856,25 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     ) {
       aiResult.reason = tradeContext.tradeType;
     }
+    const currentAtr = atrArray?.[atrArray.length - 1] || 0;
+    let lateEntryResult = { blocked: false, reason: 'OK', slippagePct: 0 };
+    if (hasDirectionalIntent && aiResult.entry && aiResult.stopLoss) {
+      lateEntryResult = detectLateEntryBlocker(
+        currentPrice,
+        aiResult.entry,
+        aiResult.stopLoss,
+        currentAtr,
+        aiResult.signal
+      );
+    }
+
     const regimeExecutionBlockers = hasDirectionalIntent
       ? (marketRegime?.executionPolicy?.hardBlockers || [])
       : [];
     const executionBlockers = [
       ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
       ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
+      ...(lateEntryResult.blocked ? [lateEntryResult.reason] : []),
       ...regimeExecutionBlockers,
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
     ];
@@ -892,13 +908,34 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       try { return parseInt(riskGuard.getConfig().MIN_SCORE_ENTRY) || 85; }
       catch { return 85; }
     })();
+
+    // 🧬 DNA da Moeda: Calibração Dinâmica do Sarrafo Técnico
+    const dnaProfile = await getAssetDnaProfile(baseSymbol);
+    let requiredMinScore = userMinScore;
+    let dnaAdjustedReason = null;
+
+    if (dnaProfile && dnaProfile.totalTrades >= 3) {
+      if (dnaProfile.fakeoutRatio > 0.35) {
+        requiredMinScore = Math.max(requiredMinScore, 90);
+        dnaAdjustedReason = `DNA: Fakeout ratio elevado (${(dnaProfile.fakeoutRatio * 100).toFixed(0)}%)`;
+      } else if (dnaProfile.winrate < 40.0) {
+        requiredMinScore = Math.max(requiredMinScore, 88);
+        dnaAdjustedReason = `DNA: Winrate histórico baixo (${dnaProfile.winrate.toFixed(1)}%)`;
+      }
+    }
+
+    // Se o score 100 não atinge o sarrafo inflado pelo DNA, geramos um blocker
+    if (dnaAdjustedReason && score100 < requiredMinScore && score100 >= userMinScore) {
+      executionBlockers.push('DNA_BARRIER_HIGH_RISK_ASSET_FILTER');
+    }
+
     const isExecutable = hasDirectionalIntent
-      && score100 >= userMinScore
+      && score100 >= requiredMinScore
       && !blockedByGuard
       && !reducedToScoutOnly
       && executionBlockers.length === 0
       && hasStructuralTarget;
-    const entryThreshold = Math.max(60, userMinScore - 5);
+    const entryThreshold = Math.max(60, requiredMinScore - 5);
     // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
     // para que o usuário entenda que o score é técnico mas a execução está pausada
     const signalStage = blockedByGuard && hasDirectionalIntent
@@ -932,10 +969,31 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       volumeMomentum = indicators.calcVolumeMomentum(closed5m);
     }
 
+    // 🎨 Gerar Replay Visual Premium do Setup
+    let visualReplaySvg = null;
+    if (hasDirectionalIntent) {
+      visualReplaySvg = generateVisualReplaySvg({
+        symbol: baseSymbol,
+        timeframe: execTF.toUpperCase(),
+        signal: aiResult.signal,
+        entry: aiResult.entry,
+        stopLoss: aiResult.stopLoss,
+        takeProfit1: aiResult.takeProfit1,
+        takeProfit2: aiResult.takeProfit2,
+        takeProfit3: aiResult.takeProfit3,
+        score: score100,
+        scenario: aiResult.reason || directionalDecision.primaryReason || 'Confluência de liquidez e estruturas SMC detectada',
+        klines: execKlines,
+        orderBlocks: stage3.orderBlocks || []
+      });
+    }
+
     const result = {
       symbol: baseSymbol,
       name: baseSymbol,
       price: displayPrice,
+      visualReplaySvg,
+      visualReplayDataUri: svgToDataUri(visualReplaySvg),
       analysisPrice: currentPrice,
       change24h: ticker.priceChangePercent ? parseFloat(ticker.priceChangePercent) : (ticker.change24h || 0),
       volume24h: ticker.quoteVolume ? parseFloat(ticker.quoteVolume) : 0,
@@ -1145,7 +1203,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         { name: 'MACD Histograma', value: Number.isFinite(macdData?.histogram) ? macdData.histogram.toFixed(4) : 'N/D', signal: macdData?.histogram > 0 ? 'Long' : macdData?.histogram < 0 ? 'Short' : 'Neutral', interpretation: Number.isFinite(macdData?.histogram) ? (macdData.histogram > 0 ? 'Momentum positivo' : 'Momentum negativo') : 'Dados insuficientes' },
         { name: 'Vol. Strength', value: stage4.volumeStrength, signal: stage4.volumeStrength === 'STRONG' ? 'Long' : 'Neutral' },
         { name: 'OI Conf.', value: stage4.oiConfirmation, signal: (stage4.oiConfirmation || '').includes('EXPANDING') ? 'Long' : 'Neutral' },
-        { name: 'Momentum Loss', value: `${Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
+        { name: 'Momentum Loss', value: `${Math.round(Math.max(stage6?.exhaustionLevel || 0, stage6?.absorptionLevel || 0) * 100)}%`, signal: 'Neutral', interpretation: stage6?.isWeakening ? 'Sinais de exaustão/absorção' : 'Momentum normal' },
       ],
 
       patterns: (stages.stage5?.patterns || []).map(p => ({
@@ -1289,6 +1347,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         news: { blocked: newsBlock.blocked, reason: newsBlock.reason },
         btcRiskOff: { blocked: btcBlock.blocked, reason: btcBlock.reason },
       },
+      lateEntryBlocker: {
+        blocked: lateEntryResult.blocked,
+        reason: lateEntryResult.reason,
+        slippagePct: lateEntryResult.slippagePct
+      },
+      assetDna: dnaProfile ? {
+        winrate: dnaProfile.winrate,
+        totalTrades: dnaProfile.totalTrades,
+        fakeoutRatio: dnaProfile.fakeoutRatio,
+        averageWin: dnaProfile.averageWin,
+        averageLoss: dnaProfile.averageLoss,
+        requiredMinScoreAdjusted: requiredMinScore,
+        dnaAdjustedReason
+      } : null,
       aiAnalysis: null,
       reason: newsBlock?.blocked ? `⛔ News Guard: ${newsBlock.reason}` : btcBlock?.blocked ? `⛔ BTC Risk-Off: ${btcBlock.reason}` : (aiResult?.reason || 'Confluência institucional detectada.'),
       cockpit: generateCockpitData({

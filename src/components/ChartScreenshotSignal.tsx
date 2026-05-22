@@ -25,6 +25,14 @@ const decisionStyle: Record<string, string> = {
   EVITAR: "border-amber-400/40 bg-amber-400/10 text-amber-300"
 };
 
+const validationTone = (agreement?: string) => {
+  const value = String(agreement || "").toUpperCase();
+  if (value === "ALINHADO") return "border-emerald-400/25 bg-emerald-400/10 text-emerald-200";
+  if (value === "CONFLITO" || value === "DIVERGENTE") return "border-red-400/25 bg-red-400/10 text-red-200";
+  if (value === "PARCIAL") return "border-amber-400/25 bg-amber-400/10 text-amber-200";
+  return "border-cyan-400/25 bg-cyan-400/10 text-cyan-200";
+};
+
 const textFromValue = (value: unknown, fallback = "Nao definido") => {
   if (value === null || value === undefined || value === "") return fallback;
   if (Array.isArray(value)) return value.map(item => textFromValue(item, "")).filter(Boolean).join(" | ") || fallback;
@@ -103,7 +111,8 @@ export const ChartScreenshotSignal = () => {
         image: imagePreview,
         symbol: symbol.trim(),
         timeframe,
-        notes: notes.trim()
+        notes: notes.trim(),
+        market: "futures"
       });
       setResult(analysis);
       if (analysis.available === false) {
@@ -288,6 +297,33 @@ export const ChartScreenshotSignal = () => {
                   </div>
                   <p className="text-sm font-black leading-relaxed text-white">{result.bestPath}</p>
                 </div>
+
+                {result.apiValidation && (
+                  <div className={cn("rounded-xl border p-3", validationTone(result.apiValidation.agreement))}>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {result.apiValidation.agreement === "ALINHADO" ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                        <p className="text-[9px] font-black uppercase tracking-[0.18em]">Validacao por candles reais</p>
+                      </div>
+                      <span className="rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[9px] font-black uppercase tracking-widest">
+                        {result.apiValidation.agreement || "nao verificado"}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold leading-relaxed text-white">{result.apiValidation.summary}</p>
+                    <p className="mt-1 text-[11px] font-semibold leading-relaxed text-white/75">{result.apiValidation.recommendation}</p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      <InfoLine label="API" value={result.apiValidation.apiDirection || "Nao verificado"} />
+                      <InfoLine label="Regime API" value={result.apiValidation.apiRegime || result.apiValidation.status} />
+                      <InfoLine label="Score API" value={result.apiValidation.apiScore !== undefined ? `${result.apiValidation.apiScore}%` : "Sem score"} />
+                    </div>
+                    {result.apiValidation.nextTrigger && (
+                      <div className="mt-2 rounded-lg border border-white/10 bg-black/20 p-2">
+                        <p className="text-[9px] font-black uppercase tracking-[0.16em] text-white/45">O que falta</p>
+                        <p className="mt-1 text-[11px] font-bold leading-relaxed text-white">{textFromValue(result.apiValidation.nextTrigger)}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid gap-3 md:grid-cols-2">
                   <InfoLine label="Regime visto" value={result.regime} />

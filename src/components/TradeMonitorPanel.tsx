@@ -460,6 +460,11 @@ export const TradeMonitorPanel: React.FC = () => {
               {diagnosticsWindow?.missedOpportunities ?? 0}
               <span className="text-xs text-white/30"> / {diagnosticsWindow?.potentialMissedR ?? 0}R</span>
             </p>
+            {Number(diagnosticsWindow?.missedOpportunityRecords || 0) > Number(diagnosticsWindow?.missedOpportunities || 0) && (
+              <p className="mt-1 text-[9px] font-bold uppercase tracking-widest text-white/30">
+                {diagnosticsWindow.missedOpportunityRecords} registros no total
+              </p>
+            )}
           </div>
           <div className="p-4 rounded-2xl bg-black/35 border border-white/5">
             <p className="text-[9px] font-black uppercase tracking-widest text-white/30">Score max/p95</p>

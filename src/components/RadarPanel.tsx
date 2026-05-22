@@ -296,6 +296,10 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
             const candidateReady = asset.scoutCandidate?.ready === true || plan?.candidateReady === true || plan?.scoutCandidate?.ready === true;
             const routeLabel = asset.routeLabel || plan?.route?.label || checks.routeLabel || humanizeDecisionReason(asset.dominantRegime || '');
             const routeWatchFor = plan?.route?.watchFor || checks.routeWatchFor || '';
+            const plainReasons = (plan?.displayReasons || plan?.reasons || asset.reasons || [])
+              .map((item: any) => typeof item === 'string' ? toUserText(item) : toUserText(item?.label || item?.code || item?.reason || ''))
+              .filter(Boolean)
+              .slice(0, 3);
 
             return (
             <div
@@ -401,6 +405,16 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                   <p className="text-[11px] text-white/70 italic leading-tight">
                     {nextAction}
                   </p>
+                  {plainReasons.length > 0 && (
+                    <div className="mt-3 space-y-1.5 border-t border-white/5 pt-3">
+                      <p className="text-[8px] font-black uppercase tracking-widest text-white/30">O que ainda esta segurando</p>
+                      {plainReasons.map((reason, index) => (
+                        <p key={`${asset._id}-reason-${index}`} className="text-[10px] font-semibold leading-snug text-white/55">
+                          {reason}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

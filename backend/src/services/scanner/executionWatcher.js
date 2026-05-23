@@ -70,6 +70,13 @@ const HARD_SCOUT_BLOCKERS = [
   'STRUCTURAL_STOP_TOO_WIDE',
   'SQUEEZE_IS_WATCHLIST_ONLY',
   'HARD_RANGE_NO_EDGE',
+  'RANGE_OR_LOW_EDGE_NO_TRADE',
+  'REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION',
+  'REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION',
+  'REVERSAL_WAIT_CONFIRMATION',
+  'MANIPULATION_RISK_SCOUT_BLOCKED',
+  'BTC RISK-OFF',
+  'BTC RISK-ON',
 ];
 const MICRO_SCOUT_SOFT_BLOCKERS = [
   'TARGET_ZONE_RR_TOO_LOW',
@@ -80,10 +87,52 @@ const MICRO_SCOUT_SOFT_BLOCKERS = [
   'REGIME_EXECUTION_SCORE_NOT_FULLY_CONFIRMED',
   'MTF_CONFLICT_EXECUTION_CAP',
   'AGAINST_ASSET_4H_TREND',
-  'BTC RISK-OFF',
-  'BTC RISK-ON',
   'BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED'
 ];
+
+function resolveRegimeScoutThresholds(routeKey = 'UNKNOWN', {
+  scoutMinScore = DEFAULT_SCOUT_MIN_SCORE,
+  microScoutMinScore = DEFAULT_MICRO_SCOUT_MIN_SCORE,
+  scoutCandidateMinScore = DEFAULT_SCOUT_CANDIDATE_MIN_SCORE
+} = {}) {
+  const route = String(routeKey || 'UNKNOWN').toUpperCase();
+  const base = {
+    scoutMinScore: num(scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE,
+    microScoutMinScore: num(microScoutMinScore, DEFAULT_MICRO_SCOUT_MIN_SCORE) || DEFAULT_MICRO_SCOUT_MIN_SCORE,
+    scoutCandidateMinScore: num(scoutCandidateMinScore, DEFAULT_SCOUT_CANDIDATE_MIN_SCORE) || DEFAULT_SCOUT_CANDIDATE_MIN_SCORE
+  };
+
+  if (route === 'TREND') {
+    return {
+      scoutMinScore: Math.min(base.scoutMinScore, 58),
+      microScoutMinScore: Math.min(base.microScoutMinScore, 52),
+      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 45)
+    };
+  }
+  if (route === 'BREAKOUT') {
+    return {
+      scoutMinScore: Math.min(base.scoutMinScore, 60),
+      microScoutMinScore: Math.min(base.microScoutMinScore, 54),
+      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 48)
+    };
+  }
+  if (route === 'SQUEEZE') {
+    return {
+      scoutMinScore: Math.min(base.scoutMinScore, 60),
+      microScoutMinScore: Math.min(base.microScoutMinScore, 56),
+      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 42)
+    };
+  }
+  if (route === 'REVERSAL') {
+    return {
+      scoutMinScore: Math.max(base.scoutMinScore, 68),
+      microScoutMinScore: Math.max(base.microScoutMinScore, 62),
+      scoutCandidateMinScore: Math.max(base.scoutCandidateMinScore, 55)
+    };
+  }
+
+  return base;
+}
 
 function normalizeSignal(signal) {
   const upper = String(signal || '').toUpperCase();
@@ -219,6 +268,16 @@ function normalizeRegimeRoute(regime = '', router = '') {
 
 function getRegimeRouteProfile(analysis = {}, previousPlan = null) {
   const tradeType = String(analysis?.tradeContext?.tradeType || previousPlan?.tradeContext?.tradeType || '').toUpperCase();
+  const dominantContext = [
+    analysis?.marketRegime?.dominantRegime,
+    analysis?.marketRegime?.action,
+    previousPlan?.thesis?.dominantRegime,
+    previousPlan?.thesis?.regimeAction
+  ].filter(Boolean).join(' ').toUpperCase();
+
+  if (/REVERSAL/.test(dominantContext)) return REGIME_ROUTE_PROFILES.REVERSAL;
+  if (/SQUEEZE|COMPRESSION|PRE_BREAKOUT/.test(dominantContext)) return REGIME_ROUTE_PROFILES.SQUEEZE;
+  if (/RANGE|SIDEWAYS|LOW_EDGE|NO_TRADE/.test(dominantContext)) return REGIME_ROUTE_PROFILES.RANGE;
   if (/REVERSAL/.test(tradeType)) return REGIME_ROUTE_PROFILES.REVERSAL;
   if (/CONTINUATION|PULLBACK|REJECTION/.test(tradeType)) return REGIME_ROUTE_PROFILES.TREND;
   if (/BREAKOUT|BREAKDOWN/.test(tradeType)) return REGIME_ROUTE_PROFILES.BREAKOUT;
@@ -230,6 +289,52 @@ function getRegimeRouteProfile(analysis = {}, previousPlan = null) {
     analysis?.marketRegime?.executionPolicy?.suggestedRouter || previousPlan?.route?.router
   );
   return REGIME_ROUTE_PROFILES[route] || REGIME_ROUTE_PROFILES.UNKNOWN;
+}
+
+function getEarlyMovePromotion(analysis = {}, previousPlan = null) {
+  const earlyMove = analysis?.earlyMove || {};
+  const direction = normalizeSignal(earlyMove.direction);
+  const earlyScore = num(earlyMove.score, 0) || 0;
+  if (direction !== 'LONG' && direction !== 'SHORT') return null;
+  if (earlyMove.shouldWatch !== true && earlyMove.scoutBias !== true) return null;
+  if (earlyScore < 72) return null;
+
+  const route = getRegimeRouteProfile(analysis, previousPlan);
+  if (route.key === 'REVERSAL') return null;
+  if (route.key === 'RANGE' && earlyScore < 82) return null;
+
+  const directionalScore = num(
+    analysis?.directionalScores?.selected,
+    num(analysis?.scoreComponents?.directionalEdge, 0)
+  ) || 0;
+  const routeFloor = route.key === 'SQUEEZE' ? 52 : route.key === 'BREAKOUT' ? 54 : 52;
+  const routeCap = route.key === 'TREND' ? 58 : route.key === 'SQUEEZE' ? 56 : 60;
+  const earlyWeightedScore = Math.round(earlyScore * 0.68);
+  const promotedScore = Math.max(
+    routeFloor,
+    Math.min(routeCap, Math.max(earlyWeightedScore, Math.round(directionalScore)))
+  );
+
+  return {
+    direction,
+    score: promotedScore,
+    route,
+    reason: 'EARLY_MOVE_RADAR_PROMOTION'
+  };
+}
+
+function resolveWatcherDirection(analysis = {}, previousPlan = null) {
+  const directSignal = normalizeSignal(analysis.rawSignal || analysis.signal);
+  if (directSignal !== 'NO_TRADE') return directSignal;
+  const promotion = getEarlyMovePromotion(analysis, previousPlan);
+  if (promotion?.direction) return promotion.direction;
+  return normalizeSignal(previousPlan?.direction);
+}
+
+function resolveWatcherScore(analysis = {}, previousPlan = null) {
+  const baseScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
+  const promotion = getEarlyMovePromotion(analysis, previousPlan);
+  return promotion?.score ? Math.max(baseScore, promotion.score) : baseScore;
 }
 
 function regimeFilterPassed(analysis = {}, moduleKey, names = []) {
@@ -380,6 +485,30 @@ function hasRangeScoutLocation(analysis = {}, pattern = null) {
     nearPrimaryZone;
 }
 
+function hasTrendScoutQuality(analysis = {}) {
+  if (analysis?.smartMoneyData?.bosDetected === true || analysis?.earlyMove?.scoutBias === true) return true;
+  const trendModule = analysis?.marketRegime?.modules?.trend;
+  return Array.isArray(trendModule?.filters) && trendModule.filters.some(filter =>
+    filter?.passed === true &&
+    [
+      'healthy_pullback_or_impulse',
+      'bos_confirmed',
+      'continuation_candle',
+      'continuation_candlestick_pattern',
+      'ema_stack',
+      'macd_favorable',
+      'volume_growing'
+    ].includes(filter?.name)
+  );
+}
+
+function hasHighManipulationRisk(analysis = {}) {
+  const vector = analysis?.marketRegime?.scoreVector || {};
+  const fakeoutRisk = num(vector.fakeoutRisk, 0) || 0;
+  const manipulationScore = num(vector.manipulationScore, 0) || 0;
+  return fakeoutRisk >= 7 || manipulationScore >= 7;
+}
+
 function buildScoutDecision({
   analysis,
   direction,
@@ -397,14 +526,19 @@ function buildScoutDecision({
   directAcceptance,
   options
 }) {
-  const scoutMinScore = num(options.scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE;
-  const microScoutMinScore = num(options.microScoutMinScore, DEFAULT_MICRO_SCOUT_MIN_SCORE) || DEFAULT_MICRO_SCOUT_MIN_SCORE;
+  const route = getRegimeRouteProfile(analysis);
+  const thresholds = resolveRegimeScoutThresholds(route.key, {
+    scoutMinScore: num(options.scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE,
+    microScoutMinScore: num(options.microScoutMinScore, DEFAULT_MICRO_SCOUT_MIN_SCORE) || DEFAULT_MICRO_SCOUT_MIN_SCORE,
+    scoutCandidateMinScore: num(options.scoutCandidateMinScore, DEFAULT_SCOUT_CANDIDATE_MIN_SCORE) || DEFAULT_SCOUT_CANDIDATE_MIN_SCORE
+  });
+  const scoutMinScore = thresholds.scoutMinScore;
+  const microScoutMinScore = thresholds.microScoutMinScore;
   const configuredScoutMax = num(options.scoutMaxScore, Math.max(DEFAULT_SCOUT_MAX_SCORE, alphaEntryScore - 1));
   const scoutMaxScore = Math.max(scoutMinScore, configuredScoutMax || DEFAULT_SCOUT_MAX_SCORE);
   const riskAdjustedSize = num(analysis?.riskAdjustment?.positionSizeMultiplier, null);
-  const route = getRegimeRouteProfile(analysis);
   const softBlockers = getMicroScoutSoftBlockers(blockers);
-  const microEligibleRoute = ['TREND', 'BREAKOUT'].includes(route.key);
+  const microEligibleRoute = ['TREND', 'BREAKOUT', 'SQUEEZE'].includes(route.key);
   const regime = getRegimeName(analysis);
   const entryTiming = analysis?.entryTiming || {};
   const entryTimingPhase = String(entryTiming.phase || '').toUpperCase();
@@ -431,7 +565,7 @@ function buildScoutDecision({
       (timingScore >= 45 && volume.flowScore >= 45)
     );
   const useMicroScout = score >= microScoutMinScore &&
-    (score < scoutMinScore || softBlockers.length > 0) &&
+    (score < scoutMinScore || (earlyContinuationTiming && score <= scoutMinScore) || softBlockers.length > 0) &&
     microContext &&
     !hardScoutBlocked;
   const sizeMultiplier = useMicroScout
@@ -465,6 +599,10 @@ function buildScoutDecision({
   if (/CHOP/.test(regime)) denied.push('CHOP_BLOCKED_FOR_SCOUT');
   if (/SQUEEZE/.test(regime) && !brokeLevel) denied.push('SQUEEZE_WAIT_EXPANSION');
   if (/RANGE/.test(regime) && !hasRangeScoutLocation(analysis, pattern)) denied.push('RANGE_NEEDS_EXTREME_OR_SWEEP');
+  if (route.key === 'TREND' && score < 68 && !hasTrendScoutQuality(analysis)) denied.push('TREND_SCOUT_NEEDS_STRUCTURE_OR_EARLY_MOVE');
+  if (route.key === 'TREND' && hasHighManipulationRisk(analysis) && !retestConfirmed && !directAcceptance) {
+    denied.push('MANIPULATION_RISK_SCOUT_BLOCKED');
+  }
 
   const triggerContext = brokeLevel ||
     acceptedWithoutPattern ||
@@ -525,8 +663,14 @@ function buildScoutCandidateDecision({
   scout,
   options
 }) {
-  const candidateMinScore = num(options.scoutCandidateMinScore, num(options.radarMinScore, DEFAULT_SCOUT_CANDIDATE_MIN_SCORE)) || DEFAULT_SCOUT_CANDIDATE_MIN_SCORE;
-  const scoutMinScore = num(options.scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE;
+  const route = getRegimeRouteProfile(analysis);
+  const thresholds = resolveRegimeScoutThresholds(route.key, {
+    scoutMinScore: num(options.scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE,
+    microScoutMinScore: num(options.microScoutMinScore, DEFAULT_MICRO_SCOUT_MIN_SCORE) || DEFAULT_MICRO_SCOUT_MIN_SCORE,
+    scoutCandidateMinScore: num(options.scoutCandidateMinScore, num(options.radarMinScore, DEFAULT_SCOUT_CANDIDATE_MIN_SCORE)) || DEFAULT_SCOUT_CANDIDATE_MIN_SCORE
+  });
+  const candidateMinScore = thresholds.scoutCandidateMinScore;
+  const scoutMinScore = thresholds.scoutMinScore;
   const regime = getRegimeName(analysis);
   const reasons = [];
   const denied = [];
@@ -593,9 +737,9 @@ function buildSummary(state, context) {
 }
 
 export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null, options = {}) {
-  const direction = normalizeSignal(analysis.rawSignal || analysis.signal || previousPlan?.direction);
+  const direction = resolveWatcherDirection(analysis, previousPlan);
   const price = currentPriceOf(analysis);
-  const score = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
+  const score = resolveWatcherScore(analysis, previousPlan);
   const alphaEntryScore = num(options.alphaEntryScore, 85) || 85;
   const route = getRegimeRouteProfile(analysis, previousPlan);
   const pattern = getBestDirectionalPattern(analysis, direction);

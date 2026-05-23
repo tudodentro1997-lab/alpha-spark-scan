@@ -23,6 +23,19 @@ function normalizeSignal(signal) {
   return 'NO_TRADE';
 }
 
+function resolveTriggerSignal(result = {}, radarEntry = {}, executionPlan = null) {
+  const direct = normalizeSignal(result.rawSignal || result.signal);
+  if (direct !== 'NO_TRADE') return direct;
+  const planDirection = normalizeSignal(executionPlan?.direction);
+  if (planDirection !== 'NO_TRADE') return planDirection;
+  const radarDirection = normalizeSignal(radarEntry.signal);
+  if (radarDirection !== 'NO_TRADE') return radarDirection;
+  const earlyMoveDirection = result.earlyMove?.shouldWatch === true || result.earlyMove?.scoutBias === true
+    ? normalizeSignal(result.earlyMove?.direction)
+    : 'NO_TRADE';
+  return earlyMoveDirection;
+}
+
 function normalizeRegime(regime, router = '') {
   const value = `${regime || ''} ${router || ''}`.toUpperCase();
   if (/TREND|CONTINUATION/.test(value)) return REGIME.TREND;
@@ -72,6 +85,24 @@ function getRegimeContext(result = {}, executionPlan = null) {
     modules: marketRegime.modules || {},
     policy,
   };
+}
+
+function resolveScoutTriggerScoreMin(regime = REGIME.UNKNOWN, base = DEFAULT_SCOUT_TRIGGER_SCORE_MIN) {
+  const value = Number(base || DEFAULT_SCOUT_TRIGGER_SCORE_MIN);
+  switch (regime) {
+    case REGIME.TREND:
+      return Math.min(value, 48);
+    case REGIME.BREAKOUT:
+      return Math.min(value, 52);
+    case REGIME.SQUEEZE:
+      return Math.min(value, 52);
+    case REGIME.REVERSAL:
+      return Math.max(value, 62);
+    case REGIME.RANGE:
+      return Math.max(value, 60);
+    default:
+      return value;
+  }
 }
 
 function buildRegimeRouteChecks({
@@ -239,15 +270,15 @@ export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE') {
 
 export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options = {}) {
   const phase = options.phase || WATCHER_PHASE;
-  const signal = normalizeSignal(result.rawSignal || result.signal || radarEntry.signal);
+  const executionPlan = options.executionPlan || result.executionPlan || null;
+  const signal = resolveTriggerSignal(result, radarEntry, executionPlan);
   const score = Number(result.score100 ?? result.confidenceScore ?? 0);
   const alphaEntryScore = Number(options.alphaEntryScore || DEFAULT_ALPHA_ENTRY_SCORE);
   const strictTimingMinScore = Number(options.strictTimingMinScore || DEFAULT_STRICT_TIMING_MIN_SCORE);
   const strictMtfOpposingLimit = Number(options.strictMtfOpposingLimit || DEFAULT_STRICT_MTF_OPPOSING_LIMIT);
   const strictTriggerScoreMin = Number(options.strictTriggerScoreMin || DEFAULT_STRICT_TRIGGER_SCORE_MIN);
-  const scoutTriggerScoreMin = Number(options.scoutTriggerScoreMin || DEFAULT_SCOUT_TRIGGER_SCORE_MIN);
+  const baseScoutTriggerScoreMin = Number(options.scoutTriggerScoreMin || DEFAULT_SCOUT_TRIGGER_SCORE_MIN);
   const microTrigger = options.microTrigger || { available: false, confirmed: false, score: 0 };
-  const executionPlan = options.executionPlan || result.executionPlan || null;
   const blockers = [
     ...(Array.isArray(result.executionBlockers) ? result.executionBlockers : []),
     ...(result.blockedByGuard ? [result.guardReason || 'RISK_GUARD_BLOCKED'] : []),
@@ -280,6 +311,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const microConfirmed = microTrigger.available === true && microTrigger.confirmed === true;
   const alignedFastTf = !tf15 || tf15.direction === signal || tf15.direction === 'NEUTRAL';
   const regimeContext = getRegimeContext(result, executionPlan);
+  const scoutTriggerScoreMin = resolveScoutTriggerScoreMin(regimeContext.dominantRegime, baseScoutTriggerScoreMin);
   const routeChecks = buildRegimeRouteChecks({
     regimeContext,
     executionPlan,

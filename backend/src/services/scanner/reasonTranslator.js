@@ -19,6 +19,8 @@ const REASON_LABELS = {
   TREND_NEEDS_FLOW_OR_STRONG_STRUCTURE: 'Tendencia precisa de fluxo ou estrutura mais forte.',
   TREND_TIMING_CONTEXT_REQUIRED: 'Tendencia boa, mas timing ainda nao esta ideal.',
   TREND_SCOUT_NEEDS_PULLBACK_TIMING_OR_FLOW: 'Para scout de tendencia, falta pullback, timing ou fluxo.',
+  TREND_SCOUT_NEEDS_STRUCTURE_OR_EARLY_MOVE: 'Para scout de continuacao, falta estrutura ou movimento nascendo claro.',
+  MANIPULATION_RISK_SCOUT_BLOCKED: 'Risco alto de manipulacao/fakeout. Scout bloqueado.',
   FAST_TIMEFRAME_OPPOSES_TREND: 'O timeframe rapido esta contra a tendencia.',
 
   SQUEEZE_IS_WATCHLIST_ONLY: 'Mercado comprimido. Ainda e observacao; entrada so depois da expansao.',
@@ -28,6 +30,7 @@ const REASON_LABELS = {
   MOMENTUM_CONTINUATION_WATCH_SHORT: 'Queda forte em andamento. Monitorar pullback, aceitacao ou scout pequeno.',
   MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY: 'Movimento ja esticado, mas tendencia segue viva. Se entrar, apenas scout pequeno.',
   FAST_MOMENTUM_LANE_SCOUT_ONLY: 'Movimento nascendo no 15m. O Nexus so permite entrada pequena primeiro.',
+  EARLY_MOVE_RADAR_PROMOTION: 'Movimento nascendo. Radar vai observar e so permite scout pequeno se aparecer gatilho real.',
   early_move_context: 'Movimento nascendo a favor da tese.',
   early_move_scout_context: 'Movimento nascendo. Pode permitir scout pequeno se o risco compensar.',
   early_move_watch_candidate: 'Movimento nascendo. Radar vai monitorar antes de entrar.',

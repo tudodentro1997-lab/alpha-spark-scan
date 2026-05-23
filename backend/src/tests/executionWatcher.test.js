@@ -210,7 +210,7 @@ test('execution watcher promotes continuation with soft blockers to micro scout'
     analysisPrice: 100.9,
     executionBlockers: [
       'TARGET_ZONE_RR_TOO_LOW',
-      'BTC Risk-Off: Estrutura BTC 4H=bearish | 1H=bearish. Longs em Altcoins bloqueados.'
+      'MTF_CONFLICT_EXECUTION_CAP'
     ],
     executionQuality: { timingScore: 56 },
     scoreComponents: { flowConfirmation: 54 },
@@ -250,7 +250,7 @@ test('execution watcher promotes continuation with soft blockers to micro scout'
   assert.strictEqual(plan.scout.allowMathematicalTarget, true);
   assert.deepStrictEqual(plan.scout.softBlockers, [
     'TARGET_ZONE_RR_TOO_LOW',
-    'BTC Risk-Off: Estrutura BTC 4H=bearish | 1H=bearish. Longs em Altcoins bloqueados.'
+    'MTF_CONFLICT_EXECUTION_CAP'
   ]);
 });
 
@@ -444,6 +444,52 @@ test('execution watcher marks early directional thesis as scout candidate withou
   assert.strictEqual(plan.candidateReady, true);
   assert.strictEqual(plan.executionMode, 'WATCH');
   assert.strictEqual(plan.state, 'SCOUT_CANDIDATE');
+});
+
+test('execution watcher preserves strong early move even when final signal is still no trade', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    rawSignal: 'NO_TRADE',
+    signal: 'Aguardar',
+    confidenceScore: 15,
+    score100: 15,
+    signalStage: 'NEUTRAL',
+    isExecutable: false,
+    setupType: 'NO_TRADE',
+    earlyMove: {
+      available: true,
+      direction: 'LONG',
+      score: 86,
+      phase: 'EARLY_EXPANSION',
+      shouldWatch: true,
+      scoutBias: true,
+      reasons: ['pressao_na_borda_de_cima', 'fundos_ascendentes']
+    },
+    executionQuality: { timingScore: 0 },
+    scoreComponents: { directionalEdge: 56, flowConfirmation: 0, executionTiming: 0 },
+    tradeStrategy: {
+      plannedEntry: 0.10794,
+      riskReward: '0',
+      hasStructuralTarget: false,
+      stopLoss: 0,
+      takeProfit: 0,
+    },
+    smartMoneyData: { bosDetected: false },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: { trend: { filters: [] } }
+    },
+  }, null, { alphaEntryScore: 85, radarMinScore: 50, scoutMinScore: 62 });
+
+  assert.strictEqual(plan.direction, 'LONG');
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.candidateReady, true);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+  assert.strictEqual(plan.state, 'WAIT_BREAK');
+  assert.ok(plan.score >= 52);
 });
 
 test('hybrid trigger refuses execution when watcher plan is not ready', () => {

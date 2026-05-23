@@ -320,22 +320,54 @@ function addHtfScores(state, stages, htfBias, caps = FAMILY_CAPS, multipliers = 
   if (familyShort > 0) addScore(state, 'SHORT', Math.min(familyShort, cap), 'htf_family');
 }
 
-function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, klines = [] }) {
+function hasScoutableDirectionalContext({ candidate, stages, state, setupType, selectedScore, edgeDelta, liveMomentum }) {
+  if (candidate !== 'LONG' && candidate !== 'SHORT') return false;
+  if (!['CONTINUATION', 'PULLBACK', 'COMPRESSION'].includes(String(setupType || '').toUpperCase())) return false;
+
+  const stage1 = stages?.stage1 || {};
+  const trendAligned = candidate === 'LONG'
+    ? stage1.trend === 'bullish'
+    : stage1.trend === 'bearish';
+  const earlyMoveAligned = state?.earlyMoveSide === candidate;
+  const hasContinuationStructure = Boolean(
+    stage1.bos ||
+    stage1.phase === 'pullback' ||
+    stage1.isPullback ||
+    liveMomentum ||
+    earlyMoveAligned ||
+    trendAligned
+  );
+
+  return hasContinuationStructure && selectedScore >= 38 && edgeDelta >= 5;
+}
+
+function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, klines = [], setupType, state }) {
   const blockers = [];
   const rawScore = Number(scoreObj?.rawScore || 0);
   const stage1 = stages?.stage1 || {};
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
   const liveMomentum = hasLiveDirectionalMomentum(klines, candidate);
+  const scoutableDirectionalContext = hasScoutableDirectionalContext({
+    candidate,
+    stages,
+    state,
+    setupType,
+    selectedScore,
+    edgeDelta,
+    liveMomentum
+  });
 
   if (scoreObj?.hardBlockers?.includes('HARD_CHOP_REGIME')) blockers.push('HARD_CHOP_REGIME');
-  if (rawScore < 5.0) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
+  if (rawScore < 5.0 && !scoutableDirectionalContext) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
   if ((stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') && !liveMomentum) {
     blockers.push(rawScore >= 7.5 ? 'RANGE_PREMOVEMENT_NO_EXECUTION' : 'RANGING_STRUCTURE');
   }
   if (stage1.bos && adx > 0 && adx < 18) blockers.push('BOS_IN_LOW_ADX_FAKEOUT_RISK');
   if (!candidate) blockers.push('NO_DIRECTIONAL_CANDIDATE');
-  if (selectedScore < 45) blockers.push('DIRECTIONAL_SCORE_TOO_LOW');
-  if (edgeDelta < 8) blockers.push('DIRECTIONAL_EDGE_TOO_SMALL');
+  const minDirectionalScore = scoutableDirectionalContext ? 38 : 45;
+  const minEdgeDelta = scoutableDirectionalContext ? 5 : 8;
+  if (selectedScore < minDirectionalScore) blockers.push('DIRECTIONAL_SCORE_TOO_LOW');
+  if (edgeDelta < minEdgeDelta) blockers.push('DIRECTIONAL_EDGE_TOO_SMALL');
 
   return [...new Set(blockers)];
 }
@@ -395,8 +427,8 @@ export function buildDirectionalDecision({
   const selectedScore = candidate === 'LONG' ? state.longScore : candidate === 'SHORT' ? state.shortScore : 0;
   const opposingScore = candidate === 'LONG' ? state.shortScore : candidate === 'SHORT' ? state.longScore : 0;
   const edgeDelta = Math.abs(state.longScore - state.shortScore);
-  const blockers = buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, klines });
   const setupType = inferSetupType({ candidate, stages, scoreObj, state });
+  const blockers = buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, klines, setupType, state });
   const signal = blockers.length ? 'NO_TRADE' : candidate;
   const primaryReason = blockers[0] || `${setupType}_${candidate}`;
 
@@ -427,6 +459,7 @@ export function buildDirectionalDecision({
       primaryResistance: stages?.zoneMap?.primaryResistance?.midpoint ?? null,
       positionInDiscount: state.positionInDiscount,
       positionInPremium: state.positionInPremium,
+      lowRawScoreScoutable: Number(scoreObj?.rawScore || 0) < 5.0 && blockers.length === 0 && ['CONTINUATION', 'PULLBACK', 'COMPRESSION'].includes(setupType),
       nearestLongLiquidityPct: nearestDistancePct(stages?.stage2?.internal?.highs, klines?.at?.(-1)?.close, p => p > klines?.at?.(-1)?.close),
       nearestShortLiquidityPct: nearestDistancePct(stages?.stage2?.internal?.lows, klines?.at?.(-1)?.close, p => p < klines?.at?.(-1)?.close),
       earlyMove: stages?.earlyMove ? {

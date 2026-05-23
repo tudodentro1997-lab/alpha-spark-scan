@@ -47,14 +47,15 @@ export class RadarService {
    * Adiciona ou atualiza um ativo no Radar.
    */
   async addToRadar(analysis) {
-    const symbol = analysis.symbol || analysis.asset?.symbol;
-    const base = analysis.asset?.base || symbol?.split('/')[0];
-    const signal = normalizeRadarSignal(analysis.rawSignal || analysis.signal);
-    const score100 = Number(analysis.score100 ?? analysis.confidenceScore ?? 0);
-    const scoreObj = analysis.scoreObj || {};
-    const aiResult = analysis.aiResult || {};
+    const radarAnalysis = promoteEarlyMoveForRadar(analysis);
+    const symbol = radarAnalysis.symbol || radarAnalysis.asset?.symbol;
+    const base = radarAnalysis.asset?.base || symbol?.split('/')[0];
+    const signal = normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal);
+    const score100 = Number(radarAnalysis.score100 ?? radarAnalysis.confidenceScore ?? 0);
+    const scoreObj = radarAnalysis.scoreObj || {};
+    const aiResult = radarAnalysis.aiResult || {};
     const alphaEntryScore = getAlphaEntryScore();
-    const radarMinScore = getRadarMinScore(alphaEntryScore);
+    const radarMinScore = getAdaptiveRadarMinScore(radarAnalysis, alphaEntryScore);
 
     if (
       !symbol ||
@@ -72,7 +73,7 @@ export class RadarService {
       // 1. Verificar se ja existe no radar
       const existing = await Radar.findOne({ symbol: fullSymbol });
       const previousPlan = existing?.executionPlan || existing?.data?.executionPlan || null;
-      const executionPlan = buildExecutionWatcherDecision(analysis, previousPlan, {
+      const executionPlan = buildExecutionWatcherDecision(radarAnalysis, previousPlan, {
         alphaEntryScore,
         radarMinScore,
         scoutCandidateMinScore: getScoutCandidateMinScore(),
@@ -81,7 +82,7 @@ export class RadarService {
         scoutSizeMultiplier: getScoutSizeMultiplier(),
         microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
       });
-      const handoff = buildRegimeHandoff(analysis, executionPlan);
+      const handoff = buildRegimeHandoff(radarAnalysis, executionPlan);
       const nextPhase = executionPlan.readyToExecute || executionPlan.scoutReady ? 'TRIGGER' : 'WATCHER';
       if (existing) {
         await Radar.updateOne({ symbol: fullSymbol }, {
@@ -106,7 +107,7 @@ export class RadarService {
           lastCheckedAt: new Date(),
           expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff },
+          data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null },
         });
         return;
       }
@@ -150,7 +151,7 @@ export class RadarService {
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff },
+        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null },
       });
 
       logger.info(`[RADAR] Ativo ${fullSymbol} adicionado ao Radar (slot ocupado).`);
@@ -252,15 +253,16 @@ export class RadarService {
         };
 
         const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
-        const result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', targetTimeframe, {
+        let result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', targetTimeframe, {
           skipAI: true,
           source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
           useMtfConfluence: true
         });
+        result = promoteEarlyMoveForRadar(result, entry);
         const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
           phase,
           alphaEntryScore: getAlphaEntryScore(),
-          radarMinScore: getRadarMinScore(getAlphaEntryScore()),
+          radarMinScore: getAdaptiveRadarMinScore(result, getAlphaEntryScore(), entry),
           scoutCandidateMinScore: getScoutCandidateMinScore(),
           scoutMinScore: getScoutMinScore(),
           microScoutMinScore: getMicroScoutMinScore(),
@@ -434,23 +436,22 @@ export class RadarService {
           }
         } else {
           const updatedScore = Number(result.score100 ?? result.confidenceScore ?? entry.score100);
-          const radarMinScore = getRadarMinScore(getAlphaEntryScore());
+          const radarMinScore = getAdaptiveRadarMinScore(result, getAlphaEntryScore(), entry);
 
           if (updatedScore < radarMinScore) {
             const weakSince = entry.scoreWeakSince || new Date();
             const weakChecks = Number(entry.scoreWeakChecks || 0) + 1;
             const weakAgeMs = Date.now() - new Date(weakSince).getTime();
-            const scoreDropGraceChecks = getScoreDropGraceChecks();
-            const scoreDropGraceMs = getScoreDropGraceMs();
             const weakPlan = buildScoreRecoveryPlan(executionPlan, {
               updatedScore,
               radarMinScore,
               weakChecks,
               weakSince
             });
+            const scoreDropGrace = getAdaptiveScoreDropGrace(weakPlan, result, entry);
             const weakHandoff = buildRegimeHandoff(result, weakPlan);
 
-            if (weakChecks >= scoreDropGraceChecks && weakAgeMs >= scoreDropGraceMs) {
+            if (weakChecks >= scoreDropGrace.checks && weakAgeMs >= scoreDropGrace.ms) {
               await Radar.updateOne({ symbol: entry.symbol }, {
                 status: 'EXPIRED',
                 score100: updatedScore,
@@ -501,7 +502,7 @@ export class RadarService {
               reason: weakPlan.summary,
               data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
             });
-            logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${scoreDropGraceChecks}).`);
+            logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${scoreDropGrace.checks}).`);
             continue;
           }
 
@@ -562,6 +563,161 @@ function normalizeRadarSignal(signal) {
   const upper = String(signal || '').toUpperCase();
   if (upper === 'LONG' || upper === 'SHORT') return upper;
   return 'NO_TRADE';
+}
+
+function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
+  const currentSignal = normalizeRadarSignal(analysis.rawSignal || analysis.signal);
+  const earlyMove = analysis.earlyMove || {};
+  const earlyDirection = normalizeRadarSignal(earlyMove.direction);
+  const earlyScore = Number(earlyMove.score || 0);
+  const shouldWatch = earlyMove.shouldWatch === true || earlyMove.scoutBias === true;
+  if (!shouldWatch || earlyScore < 72 || (earlyDirection !== 'LONG' && earlyDirection !== 'SHORT')) {
+    return analysis;
+  }
+
+  const route = getAnalysisRouteKey(analysis, analysis.executionPlan || existingEntry?.executionPlan || existingEntry?.data?.executionPlan);
+  if (route === 'REVERSAL') return analysis;
+  if (route === 'RANGE' && earlyScore < 82) return analysis;
+
+  const baseScore = Number(analysis.score100 ?? analysis.confidenceScore ?? 0) || 0;
+  const directionalScore = Number(analysis.directionalScores?.selected || analysis.scoreComponents?.directionalEdge || 0) || 0;
+  const routeFloor = route === 'SQUEEZE' ? 52 : route === 'BREAKOUT' ? 54 : 52;
+  const routeCap = route === 'TREND' ? 58 : route === 'SQUEEZE' ? 56 : 60;
+  const promotedScore = Math.max(
+    baseScore,
+    routeFloor,
+    Math.min(routeCap, Math.max(Math.round(earlyScore * 0.68), Math.round(directionalScore)))
+  );
+
+  if (currentSignal !== 'NO_TRADE' && baseScore >= promotedScore) return analysis;
+
+  const existingWarnings = Array.isArray(analysis.executionWarnings) ? analysis.executionWarnings : [];
+  const setupType = analysis.setupType && analysis.setupType !== 'NO_TRADE'
+    ? analysis.setupType
+    : earlyDirection === 'LONG'
+      ? 'LONG_CONTINUATION'
+      : 'SHORT_CONTINUATION';
+  const tradeContext = analysis.tradeContext?.tradeType && analysis.tradeContext.tradeType !== 'NO_TRADE'
+    ? analysis.tradeContext
+    : {
+        version: 'radar-early-move-v1',
+        signal: earlyDirection,
+        tradeType: setupType,
+        label: earlyDirection === 'LONG' ? 'Continuidade de alta nascendo' : 'Continuidade de queda nascendo',
+        marketContext: route === 'SQUEEZE' ? 'SQUEEZE' : 'TREND',
+        managementProfile: 'scout',
+        invalidatesIf: [],
+        normalNoise: [],
+        confidence: Math.round(earlyScore)
+      };
+  const currentTiming = Number(analysis.executionQuality?.timingScore || analysis.scoreComponents?.executionTiming || 0) || 0;
+  const promotedTiming = route === 'SQUEEZE' ? 45 : 48;
+  const executionQuality = {
+    ...(analysis.executionQuality || {}),
+    timingScore: Math.max(currentTiming, promotedTiming),
+    warnings: [
+      ...new Set([
+        ...((analysis.executionQuality?.warnings || []).filter(Boolean)),
+        'EARLY_MOVE_RADAR_PROMOTION'
+      ])
+    ]
+  };
+  const scoreComponents = {
+    ...(analysis.scoreComponents || {}),
+    executionTiming: Math.max(Number(analysis.scoreComponents?.executionTiming || 0) || 0, executionQuality.timingScore),
+    finalConfidence: promotedScore
+  };
+
+  return {
+    ...analysis,
+    rawSignal: earlyDirection,
+    signal: earlyDirection === 'LONG' ? 'Long' : 'Short',
+    confidenceScore: promotedScore,
+    score100: promotedScore,
+    signalStage: ['ENTRY', 'EXECUTABLE', 'SETUP', 'WATCHING'].includes(String(analysis.signalStage || '').toUpperCase())
+      ? analysis.signalStage
+      : 'WATCHING',
+    isExecutable: false,
+    setupType,
+    rawSetupType: analysis.rawSetupType || 'CONTINUATION',
+    tradeContext,
+    executionQuality,
+    scoreComponents,
+    entryTiming: analysis.entryTiming?.available === true
+      ? analysis.entryTiming
+      : {
+          version: 'radar-early-move-v1',
+          available: true,
+          phase: 'EARLY_CONTINUATION_SCOUT',
+          action: 'SCOUT_ALLOWED',
+          blocked: false,
+          blockers: [],
+          warnings: ['EARLY_MOVE_RADAR_PROMOTION'],
+          reasons: earlyMove.reasons || [],
+          sizeMultiplierCap: 0.15
+        },
+    executionWarnings: [
+      ...new Set([
+        ...existingWarnings,
+        'EARLY_MOVE_RADAR_PROMOTION',
+        'Movimento nascendo: Radar vai observar para scout pequeno se aparecer gatilho real.'
+      ])
+    ],
+    radarPromotion: {
+      type: 'EARLY_MOVE',
+      route,
+      direction: earlyDirection,
+      originalSignal: currentSignal,
+      originalScore: baseScore,
+      promotedScore,
+      earlyScore,
+      reasons: earlyMove.reasons || []
+    }
+  };
+}
+
+function getAnalysisRouteKey(analysis = {}, executionPlan = null) {
+  const tradeType = String(analysis.tradeContext?.tradeType || executionPlan?.tradeContext?.tradeType || '').toUpperCase();
+  if (/CONTINUATION|PULLBACK|REJECTION/.test(tradeType)) return 'TREND';
+  if (/REVERSAL/.test(tradeType)) return 'REVERSAL';
+  if (/BREAKOUT|BREAKDOWN/.test(tradeType)) return 'BREAKOUT';
+  if (/SQUEEZE/.test(tradeType)) return 'SQUEEZE';
+  if (/RANGE/.test(tradeType)) return 'RANGE';
+
+  const value = [
+    analysis.marketRegime?.dominantRegime,
+    analysis.marketRegime?.action,
+    analysis.marketRegime?.executionPolicy?.suggestedRouter,
+    executionPlan?.thesis?.dominantRegime,
+    executionPlan?.route?.key,
+    executionPlan?.route?.router,
+    analysis.setupType,
+    analysis.rawSetupType
+  ].filter(Boolean).join(' ').toUpperCase();
+
+  if (/TREND|CONTINUATION|PULLBACK/.test(value)) return 'TREND';
+  if (/REVERSAL|REVERSION/.test(value)) return 'REVERSAL';
+  if (/BREAKOUT|BREAKDOWN/.test(value)) return 'BREAKOUT';
+  if (/SQUEEZE|COMPRESSION|PRE_BREAKOUT/.test(value)) return 'SQUEEZE';
+  if (/RANGE|SIDEWAYS/.test(value)) return 'RANGE';
+  return 'UNKNOWN';
+}
+
+function getAdaptiveRadarMinScore(analysis = {}, alphaEntryScore, existingEntry = null) {
+  const base = getRadarMinScore(alphaEntryScore);
+  const route = getAnalysisRouteKey(analysis, analysis.executionPlan || existingEntry?.executionPlan || existingEntry?.data?.executionPlan);
+  const candidateContext = analysis.prefilterScoutCandidate === true ||
+    analysis.earlyMove?.shouldWatch === true ||
+    analysis.earlyMove?.scoutBias === true ||
+    analysis.executionPlan?.candidateReady === true ||
+    analysis.executionPlan?.scoutCandidate?.ready === true ||
+    existingEntry?.scoutCandidate?.ready === true;
+
+  if (route === 'SQUEEZE') return Math.min(base, 42);
+  if (route === 'TREND') return Math.min(base, candidateContext ? 45 : 48);
+  if (route === 'BREAKOUT') return Math.min(base, candidateContext ? 46 : 48);
+  if (route === 'REVERSAL') return Math.max(base, 55);
+  return base;
 }
 
 function buildRegimeHandoff(analysis = {}, executionPlan = {}) {
@@ -661,6 +817,33 @@ function getScoreDropGraceMs() {
   const minutes = Number(config.RADAR_SCORE_DROP_GRACE_MINUTES ?? config.SCORE_DROP_GRACE_MINUTES);
   if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_SCORE_DROP_GRACE_MS;
   return Math.max(15, Math.min(6 * 60, minutes)) * 60 * 1000;
+}
+
+function getAdaptiveScoreDropGrace(executionPlan = {}, analysis = {}, entry = {}) {
+  const baseChecks = getScoreDropGraceChecks();
+  const baseMs = getScoreDropGraceMs();
+  const route = getAnalysisRouteKey(analysis, executionPlan);
+  const state = String(executionPlan?.state || entry?.watcherState || '').toUpperCase();
+  const candidateReady = executionPlan?.candidateReady === true ||
+    executionPlan?.scoutCandidate?.ready === true ||
+    entry?.scoutCandidate?.ready === true;
+  const scoutReady = executionPlan?.scoutReady === true ||
+    executionPlan?.executionMode === 'SCOUT' ||
+    entry?.executionMode === 'SCOUT';
+
+  if (route === 'SQUEEZE') {
+    return {
+      checks: Math.max(baseChecks, 12),
+      ms: Math.max(baseMs, 4 * 60 * 60 * 1000)
+    };
+  }
+  if (['TREND', 'BREAKOUT'].includes(route) || candidateReady || scoutReady || state === 'SCOUT_CANDIDATE') {
+    return {
+      checks: Math.max(baseChecks, 8),
+      ms: Math.max(baseMs, 2 * 60 * 60 * 1000)
+    };
+  }
+  return { checks: baseChecks, ms: baseMs };
 }
 
 async function findRecyclableRadarSlot(maxRadarSlots) {

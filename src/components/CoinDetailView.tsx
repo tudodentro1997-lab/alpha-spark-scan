@@ -7,7 +7,8 @@ import {
   ChevronDown, ChevronUp, Target, Shield, BarChart3, Activity, Info,
   Crosshair, MessageSquareText, TrendingUp, AlertTriangle, CheckCircle2,
   XCircle, Clock, ListChecks, Zap, Eye, Layers, Compass, BookOpen,
-  Play, ArrowLeft, Box, Lock, Map, LayoutDashboard, Database, Scale
+  Play, ArrowLeft, Box, Lock, Map, LayoutDashboard, Database, Scale,
+  Plus, Minus
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { TradingChart } from "./TradingChart";
@@ -31,6 +32,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const { t } = useI18n();
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["regime", "indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
+  const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
   const { user } = useAuth();
   const isFree = user?.plano === 'free';
 
@@ -1002,20 +1004,90 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
               {asset.assetDna.totalTrades > 0 ? (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   {/* Winrate */}
-                  <div className="p-4 rounded-xl bg-black/40 border border-white/5 relative overflow-hidden group/card hover:border-[#00FF9C]/20 transition-colors">
-                    <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Winrate Histórico</p>
-                    <p className={cn(
-                      "text-lg font-black number-mono",
-                      asset.assetDna.winrate >= 50 ? "text-[#00FF9C]" : asset.assetDna.winrate >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
-                    )}>
-                      {asset.assetDna.winrate.toFixed(1)}%
-                    </p>
+                  <div className={cn(
+                    "p-4 rounded-xl bg-black/40 border border-white/5 relative overflow-hidden group/card hover:border-[#00FF9C]/20 transition-all duration-300",
+                    showLayeredWinrate ? "col-span-2 md:col-span-2 row-span-2 border-[#00FF9C]/30 bg-black/60 shadow-lg shadow-[#00FF9C]/5" : ""
+                  )}>
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Winrate Histórico</p>
+                        <p className={cn(
+                          "text-lg font-black number-mono",
+                          asset.assetDna.winrate >= 50 ? "text-[#00FF9C]" : asset.assetDna.winrate >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
+                        )}>
+                          {asset.assetDna.winrate.toFixed(1)}%
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => setShowLayeredWinrate(!showLayeredWinrate)}
+                        className={cn(
+                          "p-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-white/60 hover:text-white transition-all flex items-center justify-center gap-1",
+                          showLayeredWinrate ? "bg-[#00FF9C]/10 border-[#00FF9C]/20 text-[#00FF9C] hover:bg-[#00FF9C]/20 hover:text-[#00FF9C]" : ""
+                        )}
+                        title="Ver Winrate por Camadas (Nexus)"
+                      >
+                        {showLayeredWinrate ? <Minus size={11} className="animate-pulse" /> : <Plus size={11} />}
+                        <span className="text-[8px] font-bold uppercase tracking-wider px-0.5">Camadas</span>
+                      </button>
+                    </div>
+
                     <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden mt-2">
                       <div 
-                        className={cn("h-full", asset.assetDna.winrate >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")} 
+                        className={cn("h-full transition-all duration-500", asset.assetDna.winrate >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")} 
                         style={{ width: `${asset.assetDna.winrate}%` }}
                       />
                     </div>
+
+                    {showLayeredWinrate && (
+                      <div className="mt-4 pt-3 border-t border-white/5 space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <Layers size={10} className="text-[#00FF9C]" />
+                          <span className="text-[9px] font-black text-white/60 uppercase tracking-wider">Métricas por Camada (Nexus)</span>
+                        </div>
+                        
+                        {/* Camada Reversão */}
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[9px] font-bold">
+                            <span className="text-white/50">🔄 Setups de Reversão</span>
+                            <span className={cn(
+                              "number-mono",
+                              (asset.assetDna.reversalWinrate || 0) >= 50 ? "text-[#00FF9C]" : (asset.assetDna.reversalWinrate || 0) >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
+                            )}>
+                              {(asset.assetDna.reversalWinrate || 0).toFixed(1)}% <span className="text-white/35 font-normal">({asset.assetDna.reversalWins || 0}/{asset.assetDna.reversalTrades || 0} trades)</span>
+                            </span>
+                          </div>
+                          <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden">
+                            <div 
+                              className={cn("h-full transition-all duration-500", (asset.assetDna.reversalWinrate || 0) >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")}
+                              style={{ width: `${asset.assetDna.reversalWinrate || 0}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Camada Continuidade */}
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[9px] font-bold">
+                            <span className="text-white/50">🚀 Tendência & Continuidade</span>
+                            <span className={cn(
+                              "number-mono",
+                              (asset.assetDna.continuationWinrate || 0) >= 50 ? "text-[#00FF9C]" : (asset.assetDna.continuationWinrate || 0) >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
+                            )}>
+                              {(asset.assetDna.continuationWinrate || 0).toFixed(1)}% <span className="text-white/35 font-normal">({asset.assetDna.continuationWins || 0}/{asset.assetDna.continuationTrades || 0} trades)</span>
+                            </span>
+                          </div>
+                          <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden">
+                            <div 
+                              className={cn("h-full transition-all duration-500", (asset.assetDna.continuationWinrate || 0) >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")}
+                              style={{ width: `${asset.assetDna.continuationWinrate || 0}%` }}
+                            />
+                          </div>
+                        </div>
+                        
+                        <p className="text-[8px] text-white/30 leading-normal italic mt-1 bg-white/[0.02] p-1.5 rounded border border-white/5">
+                          💡 O robô calibra o peso operacional com base em qual setup o Nexus decifra melhor no gráfico do ativo ({asset.symbol}).
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Fakeout Ratio */}

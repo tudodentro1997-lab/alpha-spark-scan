@@ -10,9 +10,13 @@ const assetDnaSchema = new mongoose.Schema({
   fakeoutRatio: { type: Number, default: 0 },
   averageWin: { type: Number, default: 0 },
   averageLoss: { type: Number, default: 0 },
+  reversalTrades: { type: Number, default: 0 },
+  reversalWins: { type: Number, default: 0 },
+  reversalWinrate: { type: Number, default: 0 },
+  continuationTrades: { type: Number, default: 0 },
+  continuationWins: { type: Number, default: 0 },
+  continuationWinrate: { type: Number, default: 0 },
   lastCalibratedAt: { type: Date, default: Date.now }
 });
-
-assetDnaSchema.index({ symbol: 1 });
 
 export const AssetDna = mongoose.model('AssetDna', assetDnaSchema);

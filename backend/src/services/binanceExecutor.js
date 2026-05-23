@@ -598,21 +598,26 @@ class BinanceExecutor {
   }
 
   resolveManagementStrategy(signal = {}, activeStrategy = {}, executionMode = 'FULL', tradeContext = null) {
-    if (executionMode !== 'SCOUT') return activeStrategy;
-
     const profile = String(tradeContext?.managementProfile || signal.tradeContext?.managementProfile || '').toLowerCase();
-    const base = signal.management || {};
+    const mode = String(executionMode || 'FULL').toUpperCase();
+    const base = {
+      ...(activeStrategy || {}),
+      ...(signal.management || {})
+    };
 
     if (profile === 'trend_continuation') {
+      const isScout = mode === 'SCOUT';
       return {
         ...base,
-        tp1_weight: 0.30,
+        tp1_weight: isScout ? 0.30 : Math.min(Number(base.tp1_weight || 0.40), 0.40),
         tp2_weight: 0.25,
         tp3_weight: 0.20,
-        partialAtR: 0.9,
-        breakevenAtR: 0.9
+        partialAtR: Math.max(Number(base.partialAtR || 0), isScout ? 1.0 : 1.1),
+        breakevenAtR: Math.max(Number(base.breakevenAtR || 0), isScout ? 1.35 : 1.25)
       };
     }
+
+    if (mode !== 'SCOUT') return activeStrategy;
 
     if (profile === 'reversal') {
       return {
@@ -1481,7 +1486,7 @@ class BinanceExecutor {
         autoManage: options.autoManage !== false,
         exchange: exchangeName,
         monitor: {
-          strategy: activeProfile.strategy
+          strategy: managementForExecution
         },
         executionEvents: [{
           type: 'ENTRY_FILLED',
@@ -1883,19 +1888,36 @@ class BinanceExecutor {
                   trade.amount = contracts - partialAmount;
                   trade.remainingAmount = trade.amount;
 
-                  // Move para Breakeven imediatamente após o parcial
-                  const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
-                  
-                  let beOk = true;
-                  if (allowPhysical) {
-                    beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss, exchangeName);
-                  } else {
-                    logger.info(`[NEXUS] [VIRTUAL BE] Movendo stop loss virtualmente para Breakeven (${bePrice}) em ${trade.symbol}.`);
-                  }
+                  const tradeContextType = String(trade.tradeContext?.tradeType || '').toUpperCase();
+                  const managementProfile = String(trade.tradeContext?.managementProfile || '').toLowerCase();
+                  const keepStructuralStopAfterPartial = managementProfile === 'trend_continuation' ||
+                    /CONTINUATION|PULLBACK|REJECTION|BREAKOUT|BREAKDOWN/.test(tradeContextType);
+                  let postPartialProtection = 'BREAKEVEN_MOVED';
 
-                  if (beOk) {
-                    trade.stopLoss = bePrice;
-                    trade.breakevenApplied = true;
+                  if (keepStructuralStopAfterPartial) {
+                    postPartialProtection = 'STRUCTURAL_STOP_MAINTAINED';
+                    trade.monitor = {
+                      ...(trade.monitor || {}),
+                      strategy,
+                      postPartialStopPolicy: 'STRUCTURAL_STOP_UNTIL_BREAKEVEN_TRIGGER',
+                      lastProtectionReason: 'Parcial executada; stop estrutural mantido para nao cortar continuacao por repique curto.'
+                    };
+                    logger.info(`[NEXUS] Continuidade em ${trade.symbol}: parcial executada, mantendo stop estrutural ate confirmacao maior.`);
+                  } else {
+                    // Reversoes precisam responder rapido; nesses casos o parcial ja protege no breakeven.
+                    const bePrice = trade.type === 'LONG' ? trade.entryPrice * 1.0002 : trade.entryPrice * 0.9998;
+
+                    let beOk = true;
+                    if (allowPhysical) {
+                      beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, null, trade.stopLoss, exchangeName);
+                    } else {
+                      logger.info(`[NEXUS] [VIRTUAL BE] Movendo stop loss virtualmente para Breakeven (${bePrice}) em ${trade.symbol}.`);
+                    }
+
+                    if (beOk) {
+                      trade.stopLoss = bePrice;
+                      trade.breakevenApplied = true;
+                    }
                   }
 
                   if (trade.takeProfit || trade.takeProfit2 || trade.takeProfit3) {
@@ -1914,7 +1936,7 @@ class BinanceExecutor {
 
                   const capturedPnl = (move * partialAmount);
                   await telegramService.notifyPartial({ symbol: trade.symbol, amount: partialAmount, pnl: capturedPnl });
-                  logger.info(`[NEXUS] 🛡️ Stop movido para Breakeven após Parcial em ${trade.symbol}`);
+                  logger.info(`[NEXUS] Parcial concluida em ${trade.symbol}. Protecao pos-parcial: ${postPartialProtection}.`);
                 } catch (err) {
                   logger.error(`[NEXUS] Falha ao executar Parcial v3.5 em ${exchangeName}: ${err.message}`);
                 }

@@ -1,8 +1,11 @@
 import express from 'express';
 import { radarService } from '../services/scanner/radarService.js';
 import logger from '../utils/logger.js';
+import { requireAdmin, requireAuth } from '../middlewares/auth.js';
 
 const router = express.Router();
+
+router.use(requireAuth);
 
 // Listar moedas no radar
 router.get('/', async (req, res) => {
@@ -15,7 +18,7 @@ router.get('/', async (req, res) => {
 });
 
 // Remover moeda do radar (cancelar monitoramento)
-router.delete('/:symbol', async (req, res) => {
+router.delete('/:symbol', requireAdmin, async (req, res) => {
   try {
     const { symbol } = req.params;
     await radarService.removeAsset(symbol);

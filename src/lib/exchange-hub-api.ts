@@ -306,7 +306,7 @@ export async function analyzeChartScreenshot(payload: {
   notes?: string;
   market?: "spot" | "futures";
 }): Promise<ChartScreenshotAnalysis> {
-  const response = await fetch(`${getApiBaseUrl()}/market/chart-screenshot`, {
+  const response = await authFetch(`${getApiBaseUrl()}/market/chart-screenshot`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

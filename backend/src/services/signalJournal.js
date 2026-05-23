@@ -394,6 +394,16 @@ export function buildSignalRecord(analysis, meta = {}) {
         scoutBias: analysis.earlyMove.scoutBias === true,
         reasons: analysis.earlyMove.reasons || []
       } : null,
+      entryTiming: analysis?.entryTiming ? {
+        phase: analysis.entryTiming.phase || null,
+        action: analysis.entryTiming.action || null,
+        blocked: analysis.entryTiming.blocked === true,
+        sizeMultiplierCap: analysis.entryTiming.sizeMultiplierCap ?? null,
+        blockers: analysis.entryTiming.blockers || [],
+        warnings: analysis.entryTiming.warnings || [],
+        reasons: analysis.entryTiming.reasons || [],
+        metrics: analysis.entryTiming.metrics || {}
+      } : null,
       marketRegime: analysis?.marketRegime ? {
         version: analysis.marketRegime.version,
         dominantRegime: analysis.marketRegime.dominantRegime,
@@ -877,7 +887,16 @@ function summarizeJournalRecord(record) {
     executionBlockersLabel: translateReasonList(record.executionBlockers || []),
     hardBlockers: record.features?.marketRegime?.policy?.hardBlockers || [],
     hardBlockersLabel: translateReasonList(record.features?.marketRegime?.policy?.hardBlockers || []),
-    scoreCaps: (record.features?.scoreCalibration?.caps || []).map(cap => cap?.reason).filter(Boolean)
+    scoreCaps: (record.features?.scoreCalibration?.caps || []).map(cap => cap?.reason).filter(Boolean),
+    entryTiming: record.features?.entryTiming ? {
+      phase: record.features.entryTiming.phase || null,
+      action: record.features.entryTiming.action || null,
+      blocked: record.features.entryTiming.blocked === true,
+      blockers: record.features.entryTiming.blockers || [],
+      blockersLabel: translateReasonList(record.features.entryTiming.blockers || []),
+      warnings: record.features.entryTiming.warnings || [],
+      warningsLabel: translateReasonList(record.features.entryTiming.warnings || [])
+    } : null
   };
 }
 

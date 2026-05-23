@@ -263,6 +263,10 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     tf5?.structure?.bos
   );
   const timingScore = Number(result.executionQuality?.timingScore || result.scoreComponents?.executionTiming || 0);
+  const entryTiming = result.entryTiming || executionPlan?.entryTiming || null;
+  const entryTimingPhase = String(entryTiming?.phase || '').toUpperCase();
+  const earlyContinuationTiming = entryTimingPhase === 'EARLY_CONTINUATION_SCOUT';
+  const waitPullbackTiming = entryTiming?.blocked === true || String(entryTiming?.action || '').toUpperCase() === 'WAIT_PULLBACK';
   const flowScore = Number(result.scoreComponents?.flowConfirmation || 0);
   const mtfOpposingPct = Number(mtf.opposingPct || 0);
   const mtfAgreement = mtf.agreement || 'unknown';
@@ -316,6 +320,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   if (scoutReady && score >= scoutMinScore) add(8, 'scout_score_reached');
   if (routeChecks.scoutContext) add(12, `regime_${regimeContext.dominantRegime.toLowerCase()}_router_context`);
   if (routeChecks.earlyMoveMatches) add(8, 'early_move_context');
+  if (earlyContinuationTiming) add(10, 'early_continuation_scout_timing');
 
   const fullRegimeHardReason = () => {
     switch (regimeContext.dominantRegime) {
@@ -370,6 +375,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
+    if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if (executionPlan && planAllowsExecution !== true) {
       return executionPlan.state ? `EXECUTION_PLAN_${executionPlan.state}` : 'EXECUTION_PLAN_NOT_READY';
     }
@@ -388,6 +394,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
+    if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if ((executionPlan?.scout?.blockers || []).length > 0) return executionPlan.scout.blockers[0];
     if (blockers.some(blocker => /HARD_CHOP|RISK_GUARD|NEWS|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE/i.test(String(blocker)))) {
       return blockers[0];
@@ -448,6 +455,8 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       executionPlanState: executionPlan?.state || null,
       executionPlanReady: executionPlan ? executionPlan.readyToExecute === true : null,
       executionPlanScoutReady: executionPlan ? scoutReady : null,
+      entryTimingPhase: entryTiming?.phase || null,
+      entryTimingAction: entryTiming?.action || null,
       executionPlanReason: executionPlan?.nextAction || executionPlan?.summary || null
     }
   };

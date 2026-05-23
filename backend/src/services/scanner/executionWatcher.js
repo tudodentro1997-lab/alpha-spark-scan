@@ -614,8 +614,10 @@ function buildScoutDecision({
     (useMicroScout && microContext);
   if (!triggerContext) denied.push('SCOUT_NEEDS_TRIGGER_CONTEXT');
 
-  const rrGoodEnoughForScout = rr >= 1.0 || structuralTarget === true;
-  const rrGoodEnoughForMicro = useMicroScout && microEligibleRoute && (rr >= 0.5 || structuralTarget === true);
+  const isHunter = options.operationalMode === 'HUNTER_STANDARD';
+  const hunterRrOk = isHunter && (volume?.flowScore >= 50 || volume?.dirFlowScore >= 4) && !/CHOP|RANGE/.test(regime) && rr >= 0.8;
+  const rrGoodEnoughForScout = rr >= 1.0 || structuralTarget === true || hunterRrOk;
+  const rrGoodEnoughForMicro = useMicroScout && microEligibleRoute && (rr >= 0.5 || structuralTarget === true || hunterRrOk);
   if (!rrGoodEnoughForScout && !rrGoodEnoughForMicro) denied.push('SCOUT_RR_TOO_LOW');
 
   if (volume.confirmed) reasons.push('volume_or_flow_supports_scout');
@@ -737,10 +739,18 @@ function buildSummary(state, context) {
 }
 
 export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null, options = {}) {
+  const isHunter = options.operationalMode === 'HUNTER_STANDARD';
+  const alphaScoreDefault = isHunter ? 75 : 85;
+  const scoutDefault = isHunter ? 55 : 62;
+  const microDefault = isHunter ? 48 : 55;
+  
   const direction = resolveWatcherDirection(analysis, previousPlan);
   const price = currentPriceOf(analysis);
   const score = resolveWatcherScore(analysis, previousPlan);
-  const alphaEntryScore = num(options.alphaEntryScore, 85) || 85;
+  const alphaEntryScore = num(options.alphaEntryScore, alphaScoreDefault) || alphaScoreDefault;
+  options.scoutMinScore = num(options.scoutMinScore, scoutDefault) || scoutDefault;
+  options.microScoutMinScore = num(options.microScoutMinScore, microDefault) || microDefault;
+  
   const route = getRegimeRouteProfile(analysis, previousPlan);
   const pattern = getBestDirectionalPattern(analysis, direction);
   const breakInfo = getBreakLevel({ analysis, direction, pattern, price });

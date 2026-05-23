@@ -888,7 +888,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           executionQuality,
           tradeContext,
           marketRegime,
-          directionalDecision
+          directionalDecision,
+          options
         })
       : {
           version: 'entry-timing-v1',
@@ -955,6 +956,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       : null;
     // ✅ Score mínimo configurável pelo usuário no painel da Bebel (RiskGuard)
     const userMinScore = (() => {
+      if (options.operationalMode === 'HUNTER_STANDARD') return 75;
       try { return parseInt(riskGuard.getConfig().MIN_SCORE_ENTRY) || 85; }
       catch { return 85; }
     })();

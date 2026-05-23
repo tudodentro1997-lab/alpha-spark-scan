@@ -1070,19 +1070,27 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     (stage1.choch || stage1.isReversalWarning) &&
     directionalFlowEarly >= 4 &&
     hasFreshDirectionalSweep;
+    
+  const isHunter = options.operationalMode === 'HUNTER_STANDARD';
+  const hunterHtfAllowed = isHunter && 
+    stage1.choch && 
+    hasFreshDirectionalSweep && 
+    directionalFlowEarly >= 4;
+
   const htfAgainstScoutAllowed =
-    directionalDecision?.setupType === 'REVERSAL' &&
-    (stage1.choch || stage1.isReversalWarning || directionalFlowEarly >= 4);
-  if (signal === 'SHORT' && htfTrend === 'bullish' && !reversalAgainstHtfAllowed) {
+    (directionalDecision?.setupType === 'REVERSAL' &&
+    (stage1.choch || stage1.isReversalWarning || directionalFlowEarly >= 4)) || hunterHtfAllowed;
+    
+  if (signal === 'SHORT' && htfTrend === 'bullish' && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
     if (htfAgainstScoutAllowed) {
-      reason = 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
-      executionWarnings.push('HTF_AGAINST_REDUCED_SCOUT_ONLY');
+      reason = isHunter ? 'HUNTER_HTF_EXCEPTION_REDUCED_SIZE' : 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
+      executionWarnings.push(isHunter ? 'HUNTER_HTF_EXCEPTION_REDUCED_SIZE' : 'HTF_AGAINST_REDUCED_SCOUT_ONLY');
     } else {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
     logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
     }
-  } else if (signal === 'LONG' && htfTrend === 'bearish' && !reversalAgainstHtfAllowed) {
+  } else if (signal === 'LONG' && htfTrend === 'bearish' && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
     if (htfAgainstScoutAllowed) {
       reason = 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
       executionWarnings.push('HTF_AGAINST_REDUCED_SCOUT_ONLY');
@@ -1284,11 +1292,16 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     structuralTP3 = tp3;
   }
 
-  // 3. VALIDAÇÃO DE RR (Flexível 2.5:1)
-  const minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * 3 : -riskAmount * 3);
-  const minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * 2.5 : -riskAmount * 2.5);
+  // 3. VALIDAÇÃO DE RR (Flexível)
+  const isHunterMode = options.operationalMode === 'HUNTER_STANDARD';
+  const minStrictRR = isHunterMode ? 1.5 : 3;
+  const minFlexibleRR = isHunterMode ? 1.0 : 2.5;
+  const minZoneRR = isHunterMode ? 0.8 : 1.2;
 
-  const minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * 1.2 : -riskAmount * 1.2);
+  const minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * minStrictRR : -riskAmount * minStrictRR);
+  const minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * minFlexibleRR : -riskAmount * minFlexibleRR);
+
+  const minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * minZoneRR : -riskAmount * minZoneRR);
   if (tpSource === 'Operational Zone' && (signal === 'LONG' ? tp1 < minTargetZone : tp1 > minTargetZone)) {
     executionBlocked = true;
     executionBlocker = 'TARGET_ZONE_RR_TOO_LOW';
@@ -1378,12 +1391,11 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // 🚀 UPGRADE: Aliviando restrição extrema sobre alvos matemáticos
   // Se o score for alto e o fluxo direcional for claro, permite o trade mesmo sem um alvo estrutural óbvio (ex: price discovery)
+  const hunterMathematicalOk = isHunterMode && scoreObj.rawScore >= 7.0 && directionalFlowScore >= 4;
+  
   const qualifiedMathematicalTP =
     tpSource === 'Mathematical RR 3:1' &&
-    scoreObj.rawScore >= 8.2 &&
-    riskAmount > 0 &&
-    hasStrongFlowOrTrend &&
-    structuralContinuationOk &&
+    ((scoreObj.rawScore >= 8.2 && riskAmount > 0 && hasStrongFlowOrTrend && structuralContinuationOk) || hunterMathematicalOk) &&
     !executionBlocked;
 
   const structuralTpSources = ['Structural Liquidity', 'Structural Liquidity Pool', 'Operational Zone'];

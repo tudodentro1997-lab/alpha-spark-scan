@@ -69,9 +69,10 @@ function classifySetup({ tradeContext = {}, marketRegime = {}, directionalDecisi
     dominantRegime,
     isContinuation: /CONTINUATION|PULLBACK|REJECTION/.test(tradeType) ||
       dominantRegime === 'TREND' ||
-      /CONTINUATION|PULLBACK/.test(setupType),
-    isBreakout: /BREAKOUT|BREAKDOWN/.test(tradeType) || dominantRegime === 'BREAKOUT',
-    isReversal: /REVERSAL/.test(tradeType) || dominantRegime === 'REVERSAL' || setupType === 'REVERSAL',
+      /CONTINUATION|PULLBACK/.test(setupType) ||
+      setupType.includes('CONTINUATION'),
+    isBreakout: /BREAKOUT|BREAKDOWN/.test(tradeType) || dominantRegime === 'BREAKOUT' || setupType.includes('BREAKOUT'),
+    isReversal: /REVERSAL/.test(tradeType) || dominantRegime === 'REVERSAL' || setupType.includes('REVERSAL'),
     trendAligned: stage1.trend === directionTrend(directionalDecision.signal || tradeContext.direction)
   };
 }
@@ -87,7 +88,8 @@ export function classifyEntryTiming({
   executionQuality = {},
   tradeContext = {},
   marketRegime = {},
-  directionalDecision = {}
+  directionalDecision = {},
+  options = {}
 } = {}) {
   const direction = normalizeDirection(signal);
   if (direction === 'NO_TRADE') {
@@ -168,6 +170,29 @@ export function classifyEntryTiming({
   }
 
   if (tooLate) {
+    const isHunter = options.operationalMode === 'HUNTER_STANDARD';
+    const flowScore = direction === 'LONG' ? (stages?.institutionalFlow?.score || 0) : (stages?.institutionalFlowShort?.score || 0);
+    const isExhausted = stages?.stage6?.isWeakening === true;
+    const structureOk = stage1.bos || stage1.choch || setup?.isContinuation || setup?.isBreakout;
+    
+    if (isHunter && flowScore >= 4 && structureOk && !isExhausted) {
+      warnings.push('HUNTER_LATE_ENTRY_ACCEPTED');
+      reasons.push('hunter_mode_forca_institucional_ignora_atraso');
+      return {
+        version: 'entry-timing-v1',
+        available: true,
+        phase: 'SLIGHTLY_LATE_REDUCED_SIZE',
+        action: 'SCOUT_ONLY',
+        sizeMultiplierCap: 0.25,
+        scoreAdjustment: -5,
+        blocked: false,
+        blockers,
+        warnings: [...new Set([...warnings, 'ENTRY_SLIGHTLY_LATE_REDUCED_SIZE'])],
+        reasons,
+        metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+      };
+    }
+
     blockers.push('ENTRY_TOO_LATE_WAIT_PULLBACK');
     reasons.push('preco_ja_andou_demais_esperar_pullback');
     return {
@@ -176,7 +201,7 @@ export function classifyEntryTiming({
       phase: 'TOO_LATE_WAIT_PULLBACK',
       action: 'WAIT_PULLBACK',
       sizeMultiplierCap: 0,
-      scoreAdjustment: -14,
+      scoreAdjustment: isHunter ? -10 : -14,
       blocked: true,
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_TOO_LATE_WAIT_PULLBACK'])],

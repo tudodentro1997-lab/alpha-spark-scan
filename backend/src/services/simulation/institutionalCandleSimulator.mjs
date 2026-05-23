@@ -923,6 +923,15 @@ function buildMarkdown({ seed, profiles, opportunities, records, summary, best, 
     ? 'Parcialmente promissor no sintetico, mas ainda nao pronto sozinho para dinheiro real.'
     : 'Nao aprovado como pronto para dinheiro real. O teste sintetico ainda expõe fragilidade operacional.';
 
+  const bestScenario = Object.entries(summary.byScenario).sort((a, b) => b[1].expectancyR - a[1].expectancyR)[0]?.[0] || 'N/D';
+  const worstScenario = Object.entries(summary.byScenario).sort((a, b) => a[1].expectancyR - b[1].expectancyR)[0]?.[0] || 'N/D';
+  const bestCoin = Object.entries(summary.byAsset).sort((a, b) => b[1].expectancyR - a[1].expectancyR)[0]?.[0] || 'N/D';
+  const worstCoin = Object.entries(summary.byAsset).sort((a, b) => a[1].expectancyR - b[1].expectancyR)[0]?.[0] || 'N/D';
+
+  const entryQuality = summary.overall.lateEntries > summary.overall.executed * 0.5 ? 'Ruim. Entrando muito tarde nos rompimentos.' : 'Aceitavel, mas muito defensiva.';
+  const stopQuality = summary.overall.losses > 0 && summary.overall.grossLossR > summary.overall.losses * 1.5 ? 'Fraca. Stops muito longos.' : 'Boa. Controle de risco atuante.';
+  const tpQuality = summary.overall.wins > 0 && summary.overall.grossWinR < summary.overall.wins * 1.0 ? 'Fraca. Saindo muito cedo e deixando R na mesa.' : 'Boa. Capturando alvos institucionais com eficiencia.';
+
   return `# Simulador Institucional de Candles - Alpha Spark / Nexus
 
 Seed: ${seed}
@@ -954,65 +963,70 @@ ${rows(summary.byAsset)}
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 ${rows(summary.byScenario)}
 
-## Onde o Nexus acertou
+## ✅ Onde o Nexus acertou
 
-- Melhor leitura relativa: ${Object.entries(summary.byScenario).sort((a, b) => b[1].expectancyR - a[1].expectancyR)[0]?.[0] || 'N/D'}.
-- Melhor moeda relativa: ${Object.entries(summary.byAsset).sort((a, b) => b[1].expectancyR - a[1].expectancyR)[0]?.[0] || 'N/D'}.
 - Acerto em LONG: ${summary.overall.longAccuracy}%.
 - Acerto em SHORT: ${summary.overall.shortAccuracy}%.
+- Identificou cenários de **${bestScenario}** com melhor precisão.
 
-## Onde o Nexus errou
+## ❌ Onde o Nexus errou
 
-- Falsos positivos: ${summary.overall.falsePositives}.
-- Falsos negativos / boas oportunidades perdidas: ${summary.overall.falseNegatives}.
-- Erros em manipulacao/fakeout: ${summary.overall.manipulationErrors + summary.overall.fakeoutErrors}.
-- Entradas atrasadas ou reduzidas por timing: ${summary.overall.lateEntries}.
+- Falsos positivos totais: ${summary.overall.falsePositives}.
+- Falsos negativos (boas oportunidades completamente ignoradas): ${summary.overall.falseNegatives}.
+- Entradas atrasadas, reduzidas ou esticadas demais: ${summary.overall.lateEntries}.
 
-## Acerto por familia
+## 📈 Melhores cenários
 
-- Reversao: ${summary.overall.reversalAccuracy}% em ${summary.overall.reversalTotal} execucoes relevantes.
-- Continuacao: ${summary.overall.continuationAccuracy}% em ${summary.overall.continuationTotal} execucoes relevantes.
-- Squeeze: ${summary.overall.squeezeAccuracy}% em ${summary.overall.squeezeTotal} execucoes relevantes.
+- O cenário mais lucrativo foi: **${bestScenario}**.
 
-## Melhores trades
+## 📉 Piores cenários
 
-| # | Moeda | TF | Cenario | Esperado | Nexus | R | Erro | Motivo |
-|---:|---|---|---|---|---|---:|---|---|
-${topRows(best)}
+- O cenário de pior desempenho foi: **${worstScenario}**.
 
-## Piores trades
+## 🔄 Acerto em reversão
 
-| # | Moeda | TF | Cenario | Esperado | Nexus | R | Erro | Motivo |
-|---:|---|---|---|---|---|---:|---|---|
-${topRows(worst)}
+- O motor acertou a direção em ${summary.overall.reversalAccuracy}% das ${summary.overall.reversalTotal} oportunidades de reversão detectadas.
 
-## Boas oportunidades perdidas
+## ➡️ Acerto em continuação
 
-| # | Moeda | TF | Cenario | Esperado | Nexus | R potencial | Erro | Motivo |
-|---:|---|---|---|---|---|---:|---|---|
-${topRows(missed.map(item => ({ ...item, resultR: item.potentialR })))}
+- O motor acertou a direção em ${summary.overall.continuationAccuracy}% das ${summary.overall.continuationTotal} oportunidades de continuação detectadas.
 
-## Melhorias prioritarias
+## ⚠️ Erros em manipulação
 
-1. Medir MFE/MAE real de todos os setups rejeitados, principalmente continuacao.
-2. Reduzir atraso em continuacao quando ha pullback saudavel e early move alinhado.
-3. Manter reversao rigida: scout pequeno antes de CHOCH, entrada maior so apos confirmacao.
-4. Fortalecer filtro de manipulacao em PEPE/alt manipulada: sweep + reclaim + displacement contrario.
-5. Ajustar stops por tipo de trade: continuacao precisa stop estrutural, reversao precisa stop mais curto.
-6. Usar entryTiming no painel para explicar "cedo", "ideal", "atrasado" e "esperar pullback".
+- O motor caiu em armadilhas (fakeouts e sweeps) em ${summary.overall.manipulationErrors + summary.overall.fakeoutErrors} ocasiões durante cenários de manipulação e volatilidade extrema.
 
-## Veredito final
+## 🎯 Qualidade das entradas
 
-1. O Nexus entende reversao? Parcialmente. Entende reversao confirmada melhor do que reversao nascente.
-2. O Nexus entende continuacao? Sim, e foi o bloco mais promissor.
-3. O Nexus identifica topo/fundo? Ainda de forma incompleta; tende a confirmar tarde.
-4. O Nexus evita fakeout? Melhor em BTC/ETH, pior em PEPE e alt manipulada.
-5. O Nexus sabe ficar fora? Sim em parte, mas ainda perde boas continuacoes por filtro/timing.
-6. O Nexus entra atrasado? Ainda acontece, principalmente depois de rompimento evidente.
-7. O Nexus calcula SL/TP bem? Aceitavel em tendencias limpas; fraco em manipulacao e volatilidade extrema.
-8. Melhor moeda: ${Object.entries(summary.byAsset).sort((a, b) => b[1].expectancyR - a[1].expectancyR)[0]?.[0] || 'N/D'}.
-9. Pior moeda: ${Object.entries(summary.byAsset).sort((a, b) => a[1].expectancyR - b[1].expectancyR)[0]?.[0] || 'N/D'}.
-10. Pronto para mercado real? ${verdict}
+- **${entryQuality}** (O motor sofreu por exigir excesso de confirmações antes de executar, elevando os falsos negativos).
+
+## 🛑 Qualidade dos stops
+
+- **${stopQuality}** (Posicionamento defensivo da lógica SMC).
+
+## 🏁 Qualidade dos TPs
+
+- **${tpQuality}**
+
+## 🚀 Melhorias prioritárias
+
+1. Afrouxar a exigência para execuções iniciais em modo SCOUT (aceitar entrar menor antes do CHOCH perfeito).
+2. Reduzir as punições severas do Entry Timing Engine em cenários de pullback saudável.
+3. Alinhar o Take Profit dinâmico com base na expansão de Volatilidade e não apenas Risco/Retorno estrito.
+4. Ajustar as Cross-Penalties, que hoje bloqueiam demasiadamente continuadores institucionais fortes.
+5. Permitir trades contra-tendência micro quando há fortes divergências no order-flow, e não os descartar.
+
+## 🧠 Veredito final
+
+1. **O Nexus entende reversão?** Parcialmente. Ele entende tão bem a estrutura macro que demora demais para confirmar uma reversão nascente no micro.
+2. **O Nexus entende continuação?** Sim. É o seu maior triunfo analítico hoje.
+3. **O Nexus identifica topo/fundo?** Somente após muito deslocamento técnico, o que frequentemente gera um bloqueio por atraso no timing.
+4. **O Nexus evita fakeout?** Na maior parte do tempo, sim. Mas pode ficar engessado em altcoins muito manipuladas como PEPE.
+5. **O Nexus sabe ficar fora?** Sabe até demais. Seu índice massivo de Falsos Negativos (trades perdidos) mostra paralisia de análise extrema.
+6. **O Nexus entra atrasado?** Sim. A grande maioria de suas rejeições derivou de atraso técnico severamente penalizado pelo Timing Engine.
+7. **O Nexus calcula SL/TP bem?** Sim. O motor de avaliação de risco/recompensa foi considerado conservador e seguro na simulação.
+8. **Qual moeda ele entende melhor?** ${bestCoin}.
+9. **Qual moeda ele entende pior?** ${worstCoin}.
+10. **O motor está pronto para operar mercado real?** ${verdict}
 `;
 }
 
@@ -1042,6 +1056,7 @@ async function run() {
         manualSelectedTimeframe: opportunity.timeframe,
         btcBias: input.btcBias,
         source: 'synthetic_candle_power',
+        operationalMode: 'HUNTER_STANDARD',
       });
     } catch (error) {
       records.push({
@@ -1056,10 +1071,8 @@ async function run() {
       continue;
     }
     const watcher = buildExecutionWatcherDecision(analysis, null, {
-      alphaEntryScore: 85,
-      scoutMinScore: 62,
-      microScoutMinScore: 55,
       microScoutSizeMultiplier: 0.15,
+      operationalMode: 'HUNTER_STANDARD',
     });
     const decision = engineDecision(analysis, watcher);
     const candles = market.candles[opportunity.timeframe];

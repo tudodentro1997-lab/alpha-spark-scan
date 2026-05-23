@@ -1,0 +1,250 @@
+import ccxt from 'ccxt';
+import logger from '../../utils/logger.js';
+
+/**
+ * ═══════════════════════════════════════════════════════
+ *   BASE EXCHANGE ADAPTER — Alpha Spark NEXUS
+ *   Interface unificada para Market Data e Execução Física
+ * ═══════════════════════════════════════════════════════
+ */
+export class BaseExchangeAdapter {
+  constructor(exchangeId, apiKey, secret, password = null, options = {}) {
+    this.exchangeId = exchangeId;
+    this.apiKey = apiKey;
+    this.secret = secret;
+    this.password = password;
+
+    const commonConfig = {
+      apiKey,
+      secret,
+      password,
+      enableRateLimit: true,
+      timeout: 15000,
+      options: {
+        defaultType: options.defaultType || 'swap', // Futuros perpétuos/swap
+        ...options.additionalOptions
+      }
+    };
+
+    if (process.env.PROXY_URL) {
+      commonConfig.proxy = process.env.PROXY_URL;
+    }
+
+    // Instanciação segura do cliente CCXT
+    this.ccxt = new ccxt[exchangeId](commonConfig);
+  }
+
+  /**
+   * Inicialização e carregamento de mercados da exchange
+   */
+  async initialize() {
+    try {
+      await this.ccxt.loadMarkets();
+      // Filtragem interna para carregar apenas USDT na memória para otimização de RAM
+      if (this.ccxt.markets) {
+        const allSymbols = Object.keys(this.ccxt.markets);
+        allSymbols.forEach(s => {
+          if (!s.includes('USDT')) {
+            delete this.ccxt.markets[s];
+            const symIdx = this.ccxt.symbols.indexOf(s);
+            if (symIdx > -1) this.ccxt.symbols.splice(symIdx, 1);
+          }
+        });
+      }
+      logger.info(`✅ [EXCHANGE-ADAPTER] ${this.exchangeId.toUpperCase()} carregado com sucesso.`);
+      return true;
+    } catch (error) {
+      logger.error(`❌ [EXCHANGE-ADAPTER] Falha ao inicializar ${this.exchangeId}: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Normalização robusta de símbolos para o padrão unificado da CCXT (ex: BTCUSDT -> BTC/USDT:USDT)
+   */
+  normalizeSymbol(symbol) {
+    if (!symbol) return null;
+    let normalized = symbol.toUpperCase().trim().replace(/\s+/g, '').replace(/[-_]/g, '/');
+    normalized = normalized.split(':')[0]; // Remove resíduos de pares antigos
+
+    const quotes = ['USDT', 'USDC', 'BUSD'];
+    const hasQuote = quotes.some(q => normalized.endsWith(q) && normalized.length > q.length);
+    
+    if (!normalized.includes('/') && !hasQuote) {
+      normalized = `${normalized}/USDT`;
+    }
+
+    if (!normalized.includes('/')) {
+      for (const q of quotes) {
+        if (normalized.endsWith(q) && normalized.length > q.length) {
+          normalized = normalized.replace(new RegExp(`${q}$`), `/${q}`);
+          break;
+        }
+      }
+    }
+
+    // Suporte para Swap Perpetuo Linear (BTC/USDT:USDT)
+    if (!normalized.includes(':')) {
+      const [base, quote] = normalized.split('/');
+      return `${base}/${quote || 'USDT'}:${quote || 'USDT'}`;
+    }
+
+    return normalized;
+  }
+
+  formatResponse(symbol, price, type = 'futures') {
+    return {
+      source: this.exchangeId,
+      symbol: this.normalizeSymbol(symbol),
+      price: parseFloat(price),
+      timestamp: Date.now(),
+      type: type,
+      fallbackActive: false 
+    };
+  }
+
+  /**
+   * ── MARKET DATA METHODS ──
+   */
+  async getPrice(symbol) {
+    const normalized = this.normalizeSymbol(symbol);
+    try {
+      const ticker = await this.ccxt.fetchTicker(normalized);
+      return this.formatResponse(symbol, ticker.last);
+    } catch (error) {
+      logger.warn(`⚠️ [${this.exchangeId.toUpperCase()}] Erro ao buscar preço de ${symbol}: ${error.message}`);
+      throw error;
+    }
+  }
+
+  async getCandles(symbol, timeframe = '1h', limit = 100) {
+    const normalized = this.normalizeSymbol(symbol);
+    try {
+      const candles = await this.ccxt.fetchOHLCV(normalized, timeframe, undefined, limit);
+      return candles.map(c => ({
+        openTime: c[0],
+        open: parseFloat(c[1]),
+        high: parseFloat(c[2]),
+        low: parseFloat(c[3]),
+        close: parseFloat(c[4]),
+        volume: parseFloat(c[5])
+      }));
+    } catch (error) {
+      logger.warn(`⚠️ [${this.exchangeId.toUpperCase()}] Erro ao buscar candles de ${symbol}: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * ── EXECUTION CONTRACTS (Métodos abstratos com comportamento padrão) ──
+   */
+  async setMarginAndLeverage(symbol, marginMode, leverage) {
+    const normalized = this.normalizeSymbol(symbol);
+    try {
+      try {
+        await this.ccxt.setMarginMode(marginMode.toLowerCase() === 'crossed' ? 'cross' : 'isolated', normalized);
+      } catch (e) {
+        if (!e.message?.includes('No need to change margin type') && !e.message?.includes('already isolated')) {
+          logger.warn(`[${this.exchangeId.toUpperCase()}] Não foi possível definir margem ${marginMode} em ${symbol}: ${e.message}`);
+        }
+      }
+      await this.ccxt.setLeverage(leverage, normalized);
+      logger.info(`[${this.exchangeId.toUpperCase()}] Margem (${marginMode}) e Alavancagem (${leverage}x) alinhadas para ${normalized}`);
+      return true;
+    } catch (error) {
+      logger.warn(`[${this.exchangeId.toUpperCase()}] Erro ao definir margem/alavancagem em ${symbol}: ${error.message}`);
+      return false;
+    }
+  }
+
+  async createMarketOrder(symbol, side, amount, clientOrderId) {
+    throw new Error('Método createMarketOrder deve ser implementado no adaptador concreto.');
+  }
+
+  async createConditionalStopOrder(symbol, side, stopPrice, amount, clientOrderId, isClosePosition) {
+    throw new Error('Método createConditionalStopOrder deve ser implementado no adaptador concreto.');
+  }
+
+  async createConditionalLimitOrder(symbol, side, price, amount, clientOrderId) {
+    throw new Error('Método createConditionalLimitOrder deve ser implementado no adaptador concreto.');
+  }
+
+  async cancelOrdersBySymbol(symbol, typeFilter) {
+    const normalized = this.normalizeSymbol(symbol);
+    try {
+      if (this.ccxt.has['cancelAllOrders']) {
+        await this.ccxt.cancelAllOrders(normalized);
+        logger.info(`[${this.exchangeId.toUpperCase()}] Todas as ordens canceladas para ${normalized}`);
+        return true;
+      } else {
+        const orders = await this.ccxt.fetchOpenOrders(normalized);
+        for (const order of orders) {
+          await this.ccxt.cancelOrder(order.id, normalized).catch(() => null);
+        }
+        return true;
+      }
+    } catch (error) {
+      logger.error(`[${this.exchangeId.toUpperCase()}] Erro ao cancelar ordens de ${symbol}: ${error.message}`);
+      return false;
+    }
+  }
+
+  async fetchPosition(symbol) {
+    const normalized = this.normalizeSymbol(symbol);
+    try {
+      const positions = await this.ccxt.fetchPositions([normalized]).catch(() => []);
+      const pos = positions.find(p => p.symbol === normalized || p.info?.symbol === normalized.replace('/', '').replace(':USDT', ''));
+      if (!pos) return { contracts: 0, entryPrice: 0, unrealizedPnl: 0 };
+      
+      const contracts = Math.abs(parseFloat(pos.contracts ?? pos.size ?? pos.info?.positionAmt ?? pos.info?.size ?? 0));
+      const entryPrice = parseFloat(pos.entryPrice ?? pos.info?.entryPrice ?? pos.info?.entry_price ?? 0);
+      const unrealizedPnl = parseFloat(pos.unrealizedPnl ?? pos.info?.unRealizedProfit ?? pos.info?.unrealised_pnl ?? 0);
+      
+      return { contracts, entryPrice, unrealizedPnl, raw: pos };
+    } catch (error) {
+      logger.warn(`[${this.exchangeId.toUpperCase()}] Erro ao buscar posição de ${symbol}: ${error.message}`);
+      return { contracts: 0, entryPrice: 0, unrealizedPnl: 0 };
+    }
+  }
+
+  async fetchMyTradesNormalized(symbol, since) {
+    const normalized = this.normalizeSymbol(symbol);
+    try {
+      const trades = await this.ccxt.fetchMyTrades(normalized, since, 50);
+      return trades.map(t => ({
+        id: t.id,
+        timestamp: t.timestamp,
+        price: parseFloat(t.price),
+        amount: parseFloat(t.amount),
+        side: t.side,
+        fee: parseFloat(t.fee?.cost || t.info?.commission || 0),
+        raw: t
+      }));
+    } catch (error) {
+      logger.warn(`[${this.exchangeId.toUpperCase()}] Erro ao buscar fills de ${symbol}: ${error.message}`);
+      return [];
+    }
+  }
+
+  /**
+   * Tratamento de Erros Padronizado do Nexus
+   */
+  handleCcxtError(error, symbol, operationContext = '') {
+    const errMsg = error.message?.toLowerCase() || '';
+    logger.error(`[${this.exchangeId.toUpperCase()}] Erro crítico em ${operationContext} para ${symbol}: ${error.message}`);
+    
+    if (error instanceof ccxt.InsufficientFunds || errMsg.includes('insufficient balance') || errMsg.includes('margin_not_enough')) {
+      return { success: false, error: 'INSUFFICIENT_MARGIN', reason: 'Margem disponível insuficiente na exchange.' };
+    }
+    if (error instanceof ccxt.DDoSProtection || errMsg.includes('too many requests') || errMsg.includes('429')) {
+      return { success: false, error: 'RATE_LIMIT_EXCEEDED', reason: 'Limite de requisições excedido (HTTP 429).' };
+    }
+    if (error instanceof ccxt.InvalidOrder || errMsg.includes('order_price_out_of_range') || errMsg.includes('tick size')) {
+      return { success: false, error: 'INVALID_PRICE_TICK', reason: 'Preço ou quantidade viola regras decimais de tick size.' };
+    }
+    if (error instanceof ccxt.AuthenticationError || errMsg.includes('api key') || errMsg.includes('invalid api')) {
+      return { success: false, error: 'AUTHENTICATION_FAILED', reason: 'Chave API ou assinatura inválida/expirada.' };
+    }
+    return { success: false, error: 'EXCHANGE_ERROR', reason: error.message };
+  }
+}

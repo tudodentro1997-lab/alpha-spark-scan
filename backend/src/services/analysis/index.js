@@ -1365,6 +1365,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         fakeoutRatio: dnaProfile.fakeoutRatio,
         averageWin: dnaProfile.averageWin,
         averageLoss: dnaProfile.averageLoss,
+        reversalTrades: dnaProfile.reversalTrades || 0,
+        reversalWins: dnaProfile.reversalWins || 0,
+        reversalWinrate: dnaProfile.reversalWinrate || 0,
+        continuationTrades: dnaProfile.continuationTrades || 0,
+        continuationWins: dnaProfile.continuationWins || 0,
+        continuationWinrate: dnaProfile.continuationWinrate || 0,
         requiredMinScoreAdjusted: requiredMinScore,
         dnaAdjustedReason
       } : null,

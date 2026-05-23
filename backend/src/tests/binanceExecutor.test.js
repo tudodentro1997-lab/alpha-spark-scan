@@ -157,6 +157,21 @@ test('BinanceExecutor uses lighter TP1 for continuation scouts', () => {
   assert.strictEqual(strategy.tp1_weight, 0.30);
   assert.strictEqual(strategy.tp2_weight, 0.25);
   assert.strictEqual(strategy.tp3_weight, 0.20);
-  assert.strictEqual(strategy.partialAtR, 0.9);
-  assert.strictEqual(strategy.breakevenAtR, 0.9);
+  assert.strictEqual(strategy.partialAtR, 1.0);
+  assert.strictEqual(strategy.breakevenAtR, 1.35);
+});
+
+test('BinanceExecutor delays breakeven for full continuation trades', () => {
+  const strategy = binanceExecutor.resolveManagementStrategy(
+    {},
+    { tp1_weight: 0.5, tp2_weight: 0.3, tp3_weight: 0.2, partialAtR: 1, breakevenAtR: 0.7 },
+    'FULL',
+    { managementProfile: 'trend_continuation' }
+  );
+
+  assert.strictEqual(strategy.tp1_weight, 0.40);
+  assert.strictEqual(strategy.tp2_weight, 0.25);
+  assert.strictEqual(strategy.tp3_weight, 0.20);
+  assert.strictEqual(strategy.partialAtR, 1.1);
+  assert.strictEqual(strategy.breakevenAtR, 1.25);
 });

@@ -1,8 +1,11 @@
 import express from 'express';
 import { TradeHistory } from '../models/TradeHistory.js';
+import { requireAdmin, requireAuth } from '../middlewares/auth.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
+
+router.use(requireAuth);
 
 router.get('/metrics', async (req, res) => {
   try {
@@ -151,7 +154,7 @@ router.get('/equity-curve', async (req, res) => {
   }
 });
 
-router.delete('/reset-history', async (req, res) => {
+router.delete('/reset-history', requireAdmin, async (req, res) => {
   try {
     // Delete all records to start fresh
     await TradeHistory.deleteMany({});

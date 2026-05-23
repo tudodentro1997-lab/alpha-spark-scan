@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/crypto-data';
+import { authFetch } from '@/lib/exchange-hub-api';
 import { cn } from '@/lib/utils';
 import {
   AreaChart,
@@ -27,9 +28,9 @@ export const NexusHistory = () => {
     setLoading(true);
     try {
       const [metricsRes, equityRes, historyRes] = await Promise.all([
-        fetch(`${window.location.origin}/api/performance/metrics`),
-        fetch(`${window.location.origin}/api/performance/equity-curve`),
-        fetch(`${window.location.origin}/api/performance/history`)
+        authFetch('/api/performance/metrics'),
+        authFetch('/api/performance/equity-curve'),
+        authFetch('/api/performance/history')
       ]);
 
       const metricsData = await metricsRes.json();
@@ -86,7 +87,7 @@ export const NexusHistory = () => {
     if (!window.confirm('🚨 VOCÊ TEM CERTEZA? Isso apagará TODO o histórico de trades permanentemente.')) return;
     
     try {
-      const res = await fetch(`${window.location.origin}/api/performance/reset-history`, {
+      const res = await authFetch('/api/performance/reset-history', {
         method: 'DELETE'
       });
       const data = await res.json();

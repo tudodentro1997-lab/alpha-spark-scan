@@ -725,7 +725,7 @@ class BinanceExecutor {
 
   getHardScoutBlocker(blockers = []) {
     return blockers.find(blocker =>
-      /HARD_CHOP|RISK_GUARD|NEWS|BAD_SESSION|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE|TARGET_ZONE_RR_TOO_LOW|SQUEEZE_IS_WATCHLIST_ONLY|HARD_RANGE/i
+      /HARD_CHOP|RISK_GUARD|NEWS|BAD_SESSION|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE|SQUEEZE_IS_WATCHLIST_ONLY|HARD_RANGE/i
         .test(String(blocker || ''))
     ) || null;
   }
@@ -765,7 +765,7 @@ class BinanceExecutor {
   }
 
   resolveProfileMinScore({ executionMode = 'FULL', scoutPlan = null, activeProfile = {} } = {}) {
-    const scoutMinScore = Number(scoutPlan?.minScore || 65);
+    const scoutMinScore = Number(scoutPlan?.minScore || riskGuard.getConfig()?.SCOUT_MIN_SCORE || riskGuard.getConfig()?.NEXUS_SCOUT_MIN_SCORE || 62);
     if (String(executionMode).toUpperCase() === 'SCOUT') return scoutMinScore;
     return Number(activeProfile.minScore || PROFILES.MODERATE.minScore);
   }
@@ -915,6 +915,10 @@ class BinanceExecutor {
     const executionBlockers = signal.executionBlockers || [];
     const hasPureMathematicalTarget = signal.tradeStrategy?.tpSource === 'Mathematical RR 3:1'
       && signal.tradeStrategy?.hasStructuralTarget !== true;
+    const scoutAllowsFlexibleTarget = executionMode === 'SCOUT' && (
+      scoutPlan?.allowMathematicalTarget === true ||
+      String(scoutPlan?.tier || '').toUpperCase() === 'MICRO'
+    );
     const hardScoutBlocker = this.getHardScoutBlocker(executionBlockers);
     const fullReady = signal.isExecutable === true &&
       signal.signalStage === 'EXECUTABLE' &&
@@ -922,7 +926,7 @@ class BinanceExecutor {
       executionBlockers.length === 0;
     const scoutExecutable = executionMode === 'SCOUT' &&
       scoutReady &&
-      !hasPureMathematicalTarget &&
+      (!hasPureMathematicalTarget || scoutAllowsFlexibleTarget) &&
       !hardScoutBlocker;
 
     if (!isManual && executionMode === 'FULL' && !fullReady) {

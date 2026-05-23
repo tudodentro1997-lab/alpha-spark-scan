@@ -15,8 +15,10 @@ const DEFAULT_MAX_TRIGGER_ASSETS = 10;
 const DEFAULT_ALPHA_ENTRY_SCORE = 85;
 const DEFAULT_RADAR_MIN_SCORE = 50;
 const DEFAULT_SCOUT_CANDIDATE_MIN_SCORE = 50;
-const DEFAULT_SCOUT_MIN_SCORE = 65;
+const DEFAULT_SCOUT_MIN_SCORE = 62;
+const DEFAULT_MICRO_SCOUT_MIN_SCORE = 55;
 const DEFAULT_SCOUT_SIZE_MULTIPLIER = 0.3;
+const DEFAULT_MICRO_SCOUT_SIZE_MULTIPLIER = 0.15;
 const DEFAULT_RADAR_TTL_MS = 4 * 60 * 60 * 1000;
 const WATCHER_PHASE = 'watcher';
 const TRIGGER_PHASE = 'trigger';
@@ -75,7 +77,9 @@ export class RadarService {
         radarMinScore,
         scoutCandidateMinScore: getScoutCandidateMinScore(),
         scoutMinScore: getScoutMinScore(),
-        scoutSizeMultiplier: getScoutSizeMultiplier()
+        microScoutMinScore: getMicroScoutMinScore(),
+        scoutSizeMultiplier: getScoutSizeMultiplier(),
+        microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
       });
       const handoff = buildRegimeHandoff(analysis, executionPlan);
       const nextPhase = executionPlan.readyToExecute || executionPlan.scoutReady ? 'TRIGGER' : 'WATCHER';
@@ -259,7 +263,9 @@ export class RadarService {
           radarMinScore: getRadarMinScore(getAlphaEntryScore()),
           scoutCandidateMinScore: getScoutCandidateMinScore(),
           scoutMinScore: getScoutMinScore(),
-          scoutSizeMultiplier: getScoutSizeMultiplier()
+          microScoutMinScore: getMicroScoutMinScore(),
+          scoutSizeMultiplier: getScoutSizeMultiplier(),
+          microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
         });
         result.executionPlan = executionPlan;
         const handoff = buildRegimeHandoff(result, executionPlan);
@@ -595,11 +601,24 @@ function getScoutMinScore() {
   return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_SCOUT_MIN_SCORE;
 }
 
+function getMicroScoutMinScore() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.MICRO_SCOUT_MIN_SCORE ?? config.NEXUS_MICRO_SCOUT_MIN_SCORE);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_MICRO_SCOUT_MIN_SCORE;
+}
+
 function getScoutSizeMultiplier() {
   const config = riskGuard.getConfig() || {};
   const configured = Number(config.SCOUT_SIZE_MULTIPLIER ?? config.NEXUS_SCOUT_SIZE_MULTIPLIER);
   if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_SCOUT_SIZE_MULTIPLIER;
   return Math.min(0.5, Math.max(0.1, configured));
+}
+
+function getMicroScoutSizeMultiplier() {
+  const config = riskGuard.getConfig() || {};
+  const configured = Number(config.MICRO_SCOUT_SIZE_MULTIPLIER ?? config.NEXUS_MICRO_SCOUT_SIZE_MULTIPLIER);
+  if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_MICRO_SCOUT_SIZE_MULTIPLIER;
+  return Math.min(0.25, Math.max(0.1, configured));
 }
 
 function getMaxRadarSlots() {
@@ -655,9 +674,14 @@ function isProtectedRadarEntry(entry = {}) {
   const state = String(entry.watcherState || entry.executionPlan?.state || '').toUpperCase();
   const mode = String(entry.executionMode || entry.executionPlan?.executionMode || '').toUpperCase();
   const phase = String(entry.phase || '').toUpperCase();
+  const score = Number(entry.score100 || 0);
+  const candidateReady = entry.scoutCandidate?.ready === true ||
+    entry.executionPlan?.candidateReady === true ||
+    entry.executionPlan?.scoutCandidate?.ready === true;
   if (PROTECTED_RADAR_STATES.has(state)) return true;
   if (mode === 'SCOUT' || mode === 'FULL') return true;
-  if (phase === 'TRIGGER' && Number(entry.score100 || 0) >= getScoutMinScore()) return true;
+  if (phase === 'TRIGGER' && score >= getScoutMinScore()) return true;
+  if (candidateReady && score >= getMicroScoutMinScore()) return true;
   return false;
 }
 

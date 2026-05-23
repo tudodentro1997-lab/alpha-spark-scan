@@ -68,6 +68,8 @@ const REASON_LABELS = {
   PREFILTER_SCOUT_CANDIDATE: 'Pre-filtro marcou como oportunidade pequena para monitorar.',
   PREFILTER_MARKED_WATCH_CANDIDATE: 'Pre-filtro marcou para monitoramento.',
   SCOUT_TRIGGER_CONFIRMED: 'Scout confirmado com risco reduzido.',
+  MICRO_SCOUT_SMALL_SIZE: 'Micro scout: entrada bem pequena para testar movimento nascendo.',
+  SOFT_BLOCKERS_REDUCED_TO_MICRO_SCOUT: 'Havia bloqueio leve, entao o Nexus reduziu para micro scout em vez de entrada cheia.',
   HYBRID_TRIGGER_CONFIRMED: 'Gatilho confirmado.',
   SCOUT_TRIGGER_SCORE_BELOW_55: 'Scout quase pronto, mas o gatilho ainda ficou fraco.',
   SCOUT_RR_TOO_LOW: 'Risco/retorno baixo para scout.',
@@ -202,6 +204,9 @@ export function translateDecisionReason(reason) {
 
   const scoreBelowAlpha = raw.match(/^SCORE_BELOW_ALPHA_ENTRY_(\d+)$/);
   if (scoreBelowAlpha) return `Score abaixo do minimo para entrada cheia (${scoreBelowAlpha[1]}).`;
+
+  const scoreBelowMicroScout = raw.match(/^SCORE_BELOW_MICRO_SCOUT_(\d+)$/);
+  if (scoreBelowMicroScout) return `Score abaixo do minimo ate para micro scout (${scoreBelowMicroScout[1]}).`;
 
   const scoreBelowScout = raw.match(/^SCORE_BELOW_SCOUT_(\d+)$/);
   if (scoreBelowScout) return `Score abaixo do minimo para scout (${scoreBelowScout[1]}).`;

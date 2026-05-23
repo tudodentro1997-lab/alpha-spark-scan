@@ -284,6 +284,63 @@ test('buildHybridTriggerDecision allows breakout scout when retest is missing bu
   assert.strictEqual(decision.positionSizeMultiplier, 0.3);
 });
 
+test('buildHybridTriggerDecision allows micro scout continuation with soft blockers', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'LONG',
+    isExecutable: false,
+    signalStage: 'GUARD_BLOCKED',
+    confidenceScore: 58,
+    executionQuality: { timingScore: 58 },
+    scoreComponents: { flowConfirmation: 54 },
+    executionBlockers: ['TARGET_ZONE_RR_TOO_LOW'],
+    multiTimeframeComposite: {
+      agreement: 'mixed',
+      opposingPct: 30,
+      timeframes: [
+        { timeframe: '5m', direction: 'LONG', structure: { bos: true } },
+        { timeframe: '15m', direction: 'LONG', structure: {} }
+      ]
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    }
+  }, { signal: 'LONG' }, {
+    phase: 'trigger',
+    alphaEntryScore: 85,
+    executionPlan: {
+      readyToExecute: false,
+      scoutReady: true,
+      executionMode: 'SCOUT',
+      positionSizeMultiplier: 0.15,
+      scout: {
+        ready: true,
+        tier: 'MICRO',
+        minScore: 55,
+        sizeMultiplier: 0.15,
+        allowMathematicalTarget: true,
+        blockers: []
+      }
+    },
+    microTrigger: { available: false, confirmed: false, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' }
+  });
+
+  assert.strictEqual(decision.allowed, true);
+  assert.strictEqual(decision.executionMode, 'SCOUT');
+  assert.strictEqual(decision.positionSizeMultiplier, 0.15);
+  assert.strictEqual(decision.checks.dominantRegime, 'TREND');
+});
+
 test('buildHybridTriggerDecision allows only executable trigger with micro confirmation', () => {
   const decision = buildHybridTriggerDecision({
     rawSignal: 'LONG',

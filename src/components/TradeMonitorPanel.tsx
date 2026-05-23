@@ -3,7 +3,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, AlertTriangle, Play, RefreshCw, 
   TrendingUp, TrendingDown, Clock, Database, 
-  Activity, Cpu, CheckCircle2, XCircle, ArrowUpRight, ArrowDownRight, Zap
+  Activity, Cpu, CheckCircle2, XCircle, ArrowUpRight, ArrowDownRight, Zap,
+  Plus, Minus, Layers
 } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, 
@@ -114,6 +115,13 @@ export const TradeMonitorPanel: React.FC = () => {
   const [simProfit, setSimProfit] = useState(0.00);
   const [totalProfit, setTotalProfit] = useState(0.00);
   const [winRate, setWinRate] = useState(0.00);
+  const [reversalTrades, setReversalTrades] = useState(0);
+  const [reversalWins, setReversalWins] = useState(0);
+  const [reversalWinrate, setReversalWinrate] = useState(0.00);
+  const [continuationTrades, setContinuationTrades] = useState(0);
+  const [continuationWins, setContinuationWins] = useState(0);
+  const [continuationWinrate, setContinuationWinrate] = useState(0.00);
+  const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
   const [botLogs, setBotLogs] = useState<any[]>([]);
   const [equityData, setEquityData] = useState<any[]>([]);
   const [scanInterval, setScanInterval] = useState(15);
@@ -154,6 +162,12 @@ export const TradeMonitorPanel: React.FC = () => {
         if (logsData.profit !== undefined) setSimProfit(logsData.profit);
         if (logsData.totalProfit !== undefined) setTotalProfit(logsData.totalProfit);
         if (logsData.winRate !== undefined) setWinRate(logsData.winRate);
+        if (logsData.reversalTrades !== undefined) setReversalTrades(logsData.reversalTrades);
+        if (logsData.reversalWins !== undefined) setReversalWins(logsData.reversalWins);
+        if (logsData.reversalWinrate !== undefined) setReversalWinrate(logsData.reversalWinrate);
+        if (logsData.continuationTrades !== undefined) setContinuationTrades(logsData.continuationTrades);
+        if (logsData.continuationWins !== undefined) setContinuationWins(logsData.continuationWins);
+        if (logsData.continuationWinrate !== undefined) setContinuationWinrate(logsData.continuationWinrate);
 
         const equityRes = await apiFetch(`/bot/equity?mode=${currentMode}`);
         const equityDataJson = await equityRes.json();
@@ -404,7 +418,256 @@ export const TradeMonitorPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* DIAGNOSTICO DE NAO EXECUCAO */}
+      {/* SECÇÃO TOPO: PAINEL DE ATIVIDADES GERAIS & PERFORMANCE DO NEXUS */}
+      <div className="space-y-6">
+        <div className="space-y-1 px-2">
+          <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
+            <Cpu size={14} className="text-accent" />
+            Performance Global & Atividades da Automação
+          </h3>
+          <p className="text-[10px] text-white/40 italic">
+            Monitoramento centralizado de risco, evolução patrimonial e console de execução geral.
+          </p>
+        </div>
+
+        {/* Componente de Proteção de Risco em Tempo Real */}
+        <RiskGuardPanel />
+
+        {/* Gráfico de Evolução do Patrimônio e Grid de Estatísticas */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Gráfico Ocupando 2 Colunas */}
+          <div className="lg:col-span-2 p-6 rounded-[2.5rem] bg-black/40 border border-white/5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                <TrendingUp size={12} className="text-primary" /> Curva de Evolução Patrimonial
+              </h4>
+              <span className="text-[9px] font-bold text-primary uppercase px-2 py-0.5 rounded bg-primary/10 border border-primary/20">
+                PnL Acumulado ({tradingMode})
+              </span>
+            </div>
+
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={equityData}>
+                  <defs>
+                    <linearGradient id="colorMonitorBalance" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#00ff9c" stopOpacity={0.3}/>
+                      <stop offset="95%" stopColor="#00ff9c" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" vertical={false} />
+                  <XAxis 
+                    dataKey="date" 
+                    axisLine={false} 
+                    tickLine={false} 
+                    tick={{fontSize: 9, fill: '#ffffff30', fontWeight: 'bold'}}
+                  />
+                  <YAxis hide domain={['auto', 'auto']} />
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: '#0D1117', 
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: '1rem',
+                      fontSize: '10px',
+                      color: '#fff'
+                    }}
+                    itemStyle={{ color: '#00ff9c', fontWeight: 'bold' }}
+                  />
+                  <Area 
+                    type="monotone" 
+                    dataKey="balance" 
+                    stroke="#00ff9c" 
+                    strokeWidth={3}
+                    fillOpacity={1} 
+                    fill="url(#colorMonitorBalance)" 
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Grid de Estatísticas Laterais */}
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-4 flex-1">
+            {/* 1. Resultado Diário */}
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-primary/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <TrendingUp size={14} className="text-primary" />
+                <span className="text-[8px] font-black text-white/30 uppercase">Resultado Diário</span>
+              </div>
+              <p className={cn("text-2xl font-black number-mono", simProfit >= 0 ? "text-primary" : "text-destructive")}>
+                {simProfit >= 0 ? '+' : ''}{simProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                {tradingMode === 'REAL' ? 'PnL de Hoje' : 'Lucro Hoje'}
+              </p>
+            </div>
+
+            {/* 2. PnL Total */}
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-emerald-500/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <CheckCircle2 size={14} className="text-emerald-500" />
+                <span className="text-[8px] font-black text-white/30 uppercase">PnL Total</span>
+              </div>
+              <p className={cn("text-2xl font-black number-mono", totalProfit >= 0 ? "text-emerald-500" : "text-destructive")}>
+                {totalProfit >= 0 ? '+' : ''}{totalProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                Resultado Acumulado
+              </p>
+            </div>
+
+            {/* 3. Taxa de Acerto (Toggle por Camadas) */}
+            <div className={cn(
+              "p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-amber-400/20 transition-all duration-300 relative",
+              showLayeredWinrate ? "border-[#00FF9C]/25 bg-black/55 shadow-lg shadow-[#00FF9C]/5" : ""
+            )}>
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-1.5">
+                  <Zap size={14} className="text-amber-400" />
+                  <span className="text-[8px] font-black text-white/30 uppercase">Taxa de Acerto</span>
+                </div>
+                <button
+                  onClick={() => setShowLayeredWinrate(!showLayeredWinrate)}
+                  className={cn(
+                    "w-4 h-4 rounded-md border border-white/10 bg-white/5 hover:bg-white/10 hover:border-[#00FF9C]/30 text-white/40 hover:text-[#00FF9C] transition-all flex items-center justify-center",
+                    showLayeredWinrate ? "bg-[#00FF9C]/10 border-[#00FF9C]/20 text-[#00FF9C] hover:bg-[#00FF9C]/20" : ""
+                  )}
+                  title="Ver Winrate por Camadas (Nexus)"
+                >
+                  {showLayeredWinrate ? <Minus size={8} /> : <Plus size={8} />}
+                </button>
+              </div>
+              <p className="text-2xl font-black number-mono text-amber-400">
+                {winRate.toFixed(1)}%
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                Winrate Operacional
+              </p>
+
+              {showLayeredWinrate && (
+                <div className="mt-4 pt-3 border-t border-white/5 space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <Layers size={10} className="text-[#00FF9C]" />
+                    <span className="text-[8px] font-black text-white/60 uppercase tracking-wider">Nexus por Camada</span>
+                  </div>
+                  
+                  {/* Camada Reversão */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[8px] font-bold">
+                      <span className="text-white/50">🔄 Reversão</span>
+                      <span className={cn(
+                        "number-mono",
+                        (reversalWinrate || 0) >= 50 ? "text-[#00FF9C]" : (reversalWinrate || 0) >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
+                      )}>
+                        {(reversalWinrate || 0).toFixed(0)}% <span className="text-white/35 font-normal">({reversalWins || 0}/{reversalTrades || 0})</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden">
+                      <div 
+                        className={cn("h-full transition-all duration-500", (reversalWinrate || 0) >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")}
+                        style={{ width: `${reversalWinrate || 0}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Camada Continuidade */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[8px] font-bold">
+                      <span className="text-white/50">🚀 Tendência</span>
+                      <span className={cn(
+                        "number-mono",
+                        (continuationWinrate || 0) >= 50 ? "text-[#00FF9C]" : (continuationWinrate || 0) >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
+                      )}>
+                        {(continuationWinrate || 0).toFixed(0)}% <span className="text-white/35 font-normal">({continuationWins || 0}/{continuationTrades || 0})</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden">
+                      <div 
+                        className={cn("h-full transition-all duration-500", (continuationWinrate || 0) >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")}
+                        style={{ width: `${continuationWinrate || 0}%` }}
+                      />
+                    </div>
+                  </div>
+                  
+                  <p className="text-[7.5px] text-white/30 leading-normal italic mt-1 bg-white/[0.01] p-1 rounded border border-white/5">
+                    💡 Performance global dividida por setups.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Banca Atual */}
+            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-accent/20 transition-all">
+              <div className="flex items-center justify-between mb-1">
+                <Database size={14} className="text-accent" />
+                <span className="text-[8px] font-black text-white/30 uppercase">Banca Atual</span>
+              </div>
+              <p className="text-2xl font-black number-mono">
+                ${simBalance.toFixed(2)}
+              </p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
+                {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Banca Simulação'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Console de Log Geral & Timer */}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          <div className="lg:col-span-3 space-y-3">
+            <div className="flex items-center justify-between px-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
+                <Activity size={12} /> Console de Atividade Global Nexus
+              </span>
+              <div className="flex items-center gap-1.5">
+                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                <span className="text-[8px] font-bold text-white/20 uppercase tracking-widest">
+                  Stream de Execução
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
+              {botLogs.length > 0 ? (
+                botLogs.map((log, i) => (
+                  <div key={i} className="flex gap-3">
+                    <span className="text-white/20 whitespace-nowrap hidden sm:inline">[{log.timestamp}]</span>
+                    <span className={cn(
+                      "font-bold",
+                      log.type === 'BUY' ? "text-primary" : 
+                      log.type === 'SELL' ? "text-accent" : 
+                      log.type === 'ERROR' ? "text-destructive" : "text-white/60"
+                    )}>
+                      {log.message}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-2">
+                  <Activity size={24} className="animate-pulse" />
+                  <p className="text-[9px] font-black uppercase tracking-widest">
+                    Aguardando eventos operacionais do sistema...
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Coluna do Cronômetro */}
+          <div className="p-6 rounded-[2.5rem] bg-black/40 border border-white/5 flex flex-col items-center justify-center space-y-4 group hover:border-blue-500/20 transition-all">
+            <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500">
+              <Clock size={24} />
+            </div>
+            <div className="text-center space-y-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-white/30">Próxima Varredura</p>
+              <p className="text-3xl font-black number-mono text-blue-500">{remainingTime}</p>
+              <p className="text-[9px] font-bold text-white/20 uppercase tracking-widest">Intervalo: {scanInterval}m</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* MEIO: DIAGNOSTICO DE NAO EXECUCAO */}
       <div className="glass-premium p-6 rounded-[2rem] border border-amber-400/20 bg-amber-400/[0.03] space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -605,8 +868,18 @@ export const TradeMonitorPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* SECÇÃO 1: TRADES ATIVOS EM MONITORAMENTO */}
+      {/* BASE: SECÇÃO DE TRADES ATIVOS EM MONITORAMENTO */}
       <div className="space-y-4">
+        <div className="space-y-1 px-2">
+          <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
+            <ShieldCheck size={14} className="text-primary" />
+            Trades Ativos em Monitoramento
+          </h3>
+          <p className="text-[10px] text-white/40 italic">
+            Posições em aberto gerenciadas ou monitoradas pelo Nexus em tempo real.
+          </p>
+        </div>
+
         {trades.length === 0 ? (
           <div className="glass-premium p-8 rounded-[2rem] text-center border-white/5 bg-white/[0.01]">
             <p className="text-sm text-white/40 font-medium">Nenhum trade ativo em monitoramento neste ciclo.</p>
@@ -805,7 +1078,7 @@ export const TradeMonitorPanel: React.FC = () => {
 
                     <div className="md:col-span-2 space-y-1">
                       <span className="text-[9px] font-black uppercase tracking-widest text-white/40 block">
-                        Justificativa Técnica Operacional
+                        Justificativa Técnico Operacional
                       </span>
                       <p className="text-xs text-white/80 leading-relaxed font-medium">
                         {monitor.summary || monitor.protectionReason || 'Aguardando consolidação de dados ou fechamento do candle para emitir parecer técnico.'}
@@ -842,186 +1115,6 @@ export const TradeMonitorPanel: React.FC = () => {
             })}
           </div>
         )}
-      </div>
-
-      {/* SECÇÃO 2: PAINEL DE ATIVIDADES GERAIS & PERFORMANCE DO NEXUS */}
-      {/* (Movido da antiga Janela do Bot para centralizar o acompanhamento operacional) */}
-      <div className="space-y-6 pt-6 border-t border-white/5">
-        <div className="space-y-1 px-2">
-          <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.2em] flex items-center gap-2">
-            <Cpu size={14} className="text-accent" />
-            Performance Global & Atividades da Automação
-          </h3>
-          <p className="text-[10px] text-white/40 italic">
-            Monitoramento centralizado de risco, evolução patrimonial e console de execução geral.
-          </p>
-        </div>
-
-        {/* Componente de Proteção de Risco em Tempo Real */}
-        <RiskGuardPanel />
-
-        {/* Gráfico de Evolução do Patrimônio e Grid de Estatísticas */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Gráfico Ocupando 2 Colunas */}
-          <div className="lg:col-span-2 p-6 rounded-[2.5rem] bg-black/40 border border-white/5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h4 className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
-                <TrendingUp size={12} className="text-primary" /> Curva de Evolução Patrimonial
-              </h4>
-              <span className="text-[9px] font-bold text-primary uppercase px-2 py-0.5 rounded bg-primary/10 border border-primary/20">
-                PnL Acumulado ({tradingMode})
-              </span>
-            </div>
-
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={equityData}>
-                  <defs>
-                    <linearGradient id="colorMonitorBalance" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#00ff9c" stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor="#00ff9c" stopOpacity={0}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" vertical={false} />
-                  <XAxis 
-                    dataKey="date" 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tick={{fontSize: 9, fill: '#ffffff30', fontWeight: 'bold'}}
-                  />
-                  <YAxis hide domain={['auto', 'auto']} />
-                  <Tooltip 
-                    contentStyle={{ 
-                      backgroundColor: '#0D1117', 
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      borderRadius: '1rem',
-                      fontSize: '10px',
-                      color: '#fff'
-                    }}
-                    itemStyle={{ color: '#00ff9c', fontWeight: 'bold' }}
-                  />
-                  <Area 
-                    type="monotone" 
-                    dataKey="balance" 
-                    stroke="#00ff9c" 
-                    strokeWidth={3}
-                    fillOpacity={1} 
-                    fill="url(#colorMonitorBalance)" 
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Grid de Estatísticas Laterais */}
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-4 flex-1">
-            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-primary/20 transition-all">
-              <div className="flex items-center justify-between mb-1">
-                <TrendingUp size={14} className="text-primary" />
-                <span className="text-[8px] font-black text-white/30 uppercase">Resultado Diário</span>
-              </div>
-              <p className={cn("text-2xl font-black number-mono", simProfit >= 0 ? "text-primary" : "text-destructive")}>
-                {simProfit >= 0 ? '+' : ''}{simProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
-              </p>
-              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                {tradingMode === 'REAL' ? 'PnL de Hoje' : 'Lucro Hoje'}
-              </p>
-            </div>
-
-            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-emerald-500/20 transition-all">
-              <div className="flex items-center justify-between mb-1">
-                <CheckCircle2 size={14} className="text-emerald-500" />
-                <span className="text-[8px] font-black text-white/30 uppercase">PnL Total</span>
-              </div>
-              <p className={cn("text-2xl font-black number-mono", totalProfit >= 0 ? "text-emerald-500" : "text-destructive")}>
-                {totalProfit >= 0 ? '+' : ''}{totalProfit.toFixed(1)}{tradingMode === 'REAL' ? ' USDT' : '%'}
-              </p>
-              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                Resultado Acumulado
-              </p>
-            </div>
-
-            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-amber-400/20 transition-all">
-              <div className="flex items-center justify-between mb-1">
-                <Zap size={14} className="text-amber-400" />
-                <span className="text-[8px] font-black text-white/30 uppercase">Taxa de Acerto</span>
-              </div>
-              <p className="text-2xl font-black number-mono text-amber-400">
-                {winRate.toFixed(1)}%
-              </p>
-              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                Winrate Operacional
-              </p>
-            </div>
-
-            <div className="p-5 rounded-[2rem] bg-black/40 border border-white/5 space-y-1 group hover:border-accent/20 transition-all">
-              <div className="flex items-center justify-between mb-1">
-                <Database size={14} className="text-accent" />
-                <span className="text-[8px] font-black text-white/30 uppercase">Banca Atual</span>
-              </div>
-              <p className="text-2xl font-black number-mono">
-                ${simBalance.toFixed(2)}
-              </p>
-              <p className="text-[9px] font-bold text-white/20 uppercase tracking-tighter">
-                {tradingMode === 'REAL' ? 'Saldo Futuros' : 'Banca Simulação'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Console de Log Geral & Timer */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          <div className="lg:col-span-3 space-y-3">
-            <div className="flex items-center justify-between px-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-white/40 flex items-center gap-2">
-                <Activity size={12} /> Console de Atividade Global Nexus
-              </span>
-              <div className="flex items-center gap-1.5">
-                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                <span className="text-[8px] font-bold text-white/20 uppercase tracking-widest">
-                  Stream de Execução
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-black/60 rounded-[2rem] border border-white/5 p-4 md:p-6 h-56 overflow-y-auto font-mono text-[10px] space-y-2 custom-scrollbar">
-              {botLogs.length > 0 ? (
-                botLogs.map((log, i) => (
-                  <div key={i} className="flex gap-3">
-                    <span className="text-white/20 whitespace-nowrap hidden sm:inline">[{log.timestamp}]</span>
-                    <span className={cn(
-                      "font-bold",
-                      log.type === 'BUY' ? "text-primary" : 
-                      log.type === 'SELL' ? "text-accent" : 
-                      log.type === 'ERROR' ? "text-destructive" : "text-white/60"
-                    )}>
-                      {log.message}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center opacity-20 space-y-2">
-                  <Activity size={24} className="animate-pulse" />
-                  <p className="text-[9px] font-black uppercase tracking-widest">
-                    Aguardando eventos operacionais do sistema...
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Coluna do Cronômetro */}
-          <div className="p-6 rounded-[2.5rem] bg-black/40 border border-white/5 flex flex-col items-center justify-center space-y-4 group hover:border-blue-500/20 transition-all">
-            <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500">
-              <Clock size={24} />
-            </div>
-            <div className="text-center space-y-1">
-              <p className="text-[10px] font-black uppercase tracking-widest text-white/30">Próxima Varredura</p>
-              <p className="text-3xl font-black number-mono text-blue-500">{remainingTime}</p>
-              <p className="text-[9px] font-bold text-white/20 uppercase tracking-widest">Intervalo: {scanInterval}m</p>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );

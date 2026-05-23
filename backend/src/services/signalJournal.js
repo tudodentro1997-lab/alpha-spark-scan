@@ -131,7 +131,8 @@ function classifyMissedReason(record = {}) {
     record.riskAdjustment?.executionModeOverride === 'SCOUT' ||
     record.signalStage === 'WATCHING';
   if (wantsScout && record.scoutReady !== true) return 'SCOUT_NEEDS_TRIGGER_CONTEXT';
-  if (Number.isFinite(score) && score > 0 && score < 65) return 'SCORE_BELOW_SCOUT_65';
+  if (Number.isFinite(score) && score > 0 && score < 55) return 'SCORE_BELOW_MICRO_SCOUT_55';
+  if (Number.isFinite(score) && score > 0 && score < 62) return 'SCORE_BELOW_SCOUT_62';
   if (Number.isFinite(score) && score < 85) return 'SCORE_BELOW_ALPHA_ENTRY_85';
   return 'MOTIVO_NAO_MAPEADO';
 }

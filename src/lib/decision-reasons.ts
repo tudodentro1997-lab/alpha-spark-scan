@@ -33,6 +33,8 @@ const REASON_LABELS: Record<string, string> = {
   PREFILTER_SCOUT_CANDIDATE: "Pre-filtro marcou como oportunidade pequena para monitorar.",
   PREFILTER_MARKED_WATCH_CANDIDATE: "Pre-filtro marcou para monitoramento.",
   SCOUT_TRIGGER_CONFIRMED: "Scout confirmado com risco reduzido.",
+  MICRO_SCOUT_SMALL_SIZE: "Micro scout: entrada bem pequena para testar movimento nascendo.",
+  SOFT_BLOCKERS_REDUCED_TO_MICRO_SCOUT: "Havia bloqueio leve, entao o Nexus reduziu para micro scout.",
   HYBRID_TRIGGER_CONFIRMED: "Gatilho confirmado.",
   SCOUT_DAILY_LIMIT_REACHED: "Limite diario de scouts atingido.",
   SCOUT_PAUSED_AFTER_TWO_LOSSES: "Scout pausado temporariamente apos dois scouts seguidos no prejuizo.",
@@ -139,6 +141,9 @@ export function humanizeDecisionReason(reason?: string | null): string {
 
   const scoreAlpha = raw.match(/^SCORE_BELOW_ALPHA_ENTRY_(\d+)$/);
   if (scoreAlpha) return `Score abaixo do minimo para entrada cheia (${scoreAlpha[1]}).`;
+
+  const scoreMicroScout = raw.match(/^SCORE_BELOW_MICRO_SCOUT_(\d+)$/);
+  if (scoreMicroScout) return `Score abaixo do minimo ate para micro scout (${scoreMicroScout[1]}).`;
 
   const scoreScout = raw.match(/^SCORE_BELOW_SCOUT_(\d+)$/);
   if (scoreScout) return `Score abaixo do minimo para scout (${scoreScout[1]}).`;

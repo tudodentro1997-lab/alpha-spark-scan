@@ -117,6 +117,11 @@ test('BinanceExecutor uses scout min score instead of full profile min for scout
   assert.strictEqual(minScore, 65);
 });
 
+test('BinanceExecutor treats target-zone RR as soft for scout but keeps structural risk hard', () => {
+  assert.strictEqual(binanceExecutor.getHardScoutBlocker(['TARGET_ZONE_RR_TOO_LOW']), null);
+  assert.strictEqual(binanceExecutor.getHardScoutBlocker(['STRUCTURAL_STOP_TOO_WIDE']), 'STRUCTURAL_STOP_TOO_WIDE');
+});
+
 test('BinanceExecutor builds quick scout targets from stop distance', () => {
   const strategy = binanceExecutor.buildScoutTradeStrategy({
     stopLoss: 98,

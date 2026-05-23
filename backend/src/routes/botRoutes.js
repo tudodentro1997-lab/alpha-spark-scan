@@ -116,13 +116,57 @@ router.get('/logs', async (req, res) => {
        }));
     }
 
-    logger.info(`[API] Enviando status para UI: Saldo=$${balance.toFixed(2)} | Profit=$${profit.toFixed(2)} | Total=$${totalProfit.toFixed(2)} | Winrate=${winRate.toFixed(1)}%`);
+    // Calcular winrate global por camadas para o modo ativo
+    let allClosedTrades = [];
+    if (isRealMode) {
+      allClosedTrades = await Trade.find({ mode: 'REAL', status: 'CLOSED', isManual: { $ne: true } });
+    } else {
+      allClosedTrades = await Trade.find({ mode: 'TEST', status: 'CLOSED', isManual: { $ne: true } });
+    }
+
+    let reversalTrades = 0;
+    let reversalWins = 0;
+    let continuationTrades = 0;
+    let continuationWins = 0;
+
+    for (const t of allClosedTrades) {
+      const pnl = t.pnl || 0;
+      const isWin = pnl > 0;
+
+      const context = t.tradeContext || {};
+      const profile = context.managementProfile || '';
+      const typeStr = context.tradeType || t.reason || '';
+
+      const isReversal = profile === 'reversal' || 
+                         /^REVERSAL/.test(typeStr) || 
+                         String(t.reason || '').toUpperCase().includes('REVERSAL') ||
+                         String(t.setupType || '').toUpperCase().includes('REVERSAL');
+
+      if (isReversal) {
+        reversalTrades++;
+        if (isWin) reversalWins++;
+      } else {
+        continuationTrades++;
+        if (isWin) continuationWins++;
+      }
+    }
+
+    const reversalWinrate = reversalTrades > 0 ? (reversalWins / reversalTrades) * 100 : 0;
+    const continuationWinrate = continuationTrades > 0 ? (continuationWins / continuationTrades) * 100 : 0;
+
+    logger.info(`[API] Enviando status para UI: Saldo=$${balance.toFixed(2)} | Profit=$${profit.toFixed(2)} | Total=$${totalProfit.toFixed(2)} | Winrate=${winRate.toFixed(1)}% | ReversalWinrate=${reversalWinrate.toFixed(1)}% | ContinuationWinrate=${continuationWinrate.toFixed(1)}%`);
 
     res.json({
       balance,
       profit,
       totalProfit,
       winRate,
+      reversalTrades,
+      reversalWins,
+      reversalWinrate: Number(reversalWinrate.toFixed(2)),
+      continuationTrades,
+      continuationWins,
+      continuationWinrate: Number(continuationWinrate.toFixed(2)),
       logs: formattedLogs,
       mode: isRealMode ? 'REAL' : 'TEST',
       risk: process.env.RISK_PER_TRADE || '2'

@@ -16,10 +16,12 @@ const STATES = {
   INVALIDATED: 'INVALIDATED',
 };
 
-const DEFAULT_SCOUT_MIN_SCORE = 65;
+const DEFAULT_SCOUT_MIN_SCORE = 62;
+const DEFAULT_MICRO_SCOUT_MIN_SCORE = 55;
 const DEFAULT_SCOUT_CANDIDATE_MIN_SCORE = 50;
 const DEFAULT_SCOUT_MAX_SCORE = 84;
 const DEFAULT_SCOUT_SIZE_MULTIPLIER = 0.3;
+const DEFAULT_MICRO_SCOUT_SIZE_MULTIPLIER = 0.15;
 const REGIME_ROUTE_PROFILES = {
   TREND: {
     key: 'TREND',
@@ -66,9 +68,21 @@ const HARD_SCOUT_BLOCKERS = [
   'MAX_CONCURRENT_TRADES_REACHED',
   'CORRELATION_GUARD_ACTIVE',
   'STRUCTURAL_STOP_TOO_WIDE',
-  'TARGET_ZONE_RR_TOO_LOW',
   'SQUEEZE_IS_WATCHLIST_ONLY',
   'HARD_RANGE_NO_EDGE',
+];
+const MICRO_SCOUT_SOFT_BLOCKERS = [
+  'TARGET_ZONE_RR_TOO_LOW',
+  'TP1_MATHEMATICAL_NOT_EXECUTABLE',
+  'NO_QUALIFIED_TARGET',
+  'NO_STRUCTURAL_LIQUIDITY_TARGET',
+  'REGIME_EXECUTION_SCORE_LOW',
+  'REGIME_EXECUTION_SCORE_NOT_FULLY_CONFIRMED',
+  'MTF_CONFLICT_EXECUTION_CAP',
+  'AGAINST_ASSET_4H_TREND',
+  'BTC RISK-OFF',
+  'BTC RISK-ON',
+  'BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED'
 ];
 
 function normalizeSignal(signal) {
@@ -336,6 +350,13 @@ function hasHardScoutBlocker(blockers = []) {
   });
 }
 
+function getMicroScoutSoftBlockers(blockers = []) {
+  return blockers.filter(blocker => {
+    const upper = String(blocker || '').toUpperCase();
+    return MICRO_SCOUT_SOFT_BLOCKERS.some(soft => upper.includes(soft));
+  });
+}
+
 function getRegimeName(analysis = {}) {
   return String(
     analysis?.marketRegime?.dominantRegime ||
@@ -373,38 +394,72 @@ function buildScoutDecision({
   options
 }) {
   const scoutMinScore = num(options.scoutMinScore, DEFAULT_SCOUT_MIN_SCORE) || DEFAULT_SCOUT_MIN_SCORE;
+  const microScoutMinScore = num(options.microScoutMinScore, DEFAULT_MICRO_SCOUT_MIN_SCORE) || DEFAULT_MICRO_SCOUT_MIN_SCORE;
   const configuredScoutMax = num(options.scoutMaxScore, Math.max(DEFAULT_SCOUT_MAX_SCORE, alphaEntryScore - 1));
   const scoutMaxScore = Math.max(scoutMinScore, configuredScoutMax || DEFAULT_SCOUT_MAX_SCORE);
   const riskAdjustedSize = num(analysis?.riskAdjustment?.positionSizeMultiplier, null);
-  const sizeMultiplier = Math.min(
-    0.5,
-    Math.max(
-      0.1,
-      riskAdjustedSize ?? num(options.scoutSizeMultiplier, DEFAULT_SCOUT_SIZE_MULTIPLIER) ?? DEFAULT_SCOUT_SIZE_MULTIPLIER
-    )
-  );
+  const route = getRegimeRouteProfile(analysis);
+  const softBlockers = getMicroScoutSoftBlockers(blockers);
+  const microEligibleRoute = ['TREND', 'BREAKOUT'].includes(route.key);
   const regime = getRegimeName(analysis);
   const reasons = [];
   const denied = [];
+  const hardScoutBlocked = hasHardScoutBlocker(blockers);
+  const earlyMoveScoutContext = analysis?.earlyMove?.scoutBias === true &&
+    /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
+    timingScore >= 45;
+  const microContext = microEligibleRoute &&
+    (
+      brokeLevel ||
+      acceptedWithoutPattern ||
+      retestConfirmed ||
+      directAcceptance ||
+      timingScore >= 50 ||
+      earlyMoveScoutContext ||
+      (timingScore >= 45 && volume.flowScore >= 45)
+    );
+  const useMicroScout = score >= microScoutMinScore &&
+    (score < scoutMinScore || softBlockers.length > 0) &&
+    microContext &&
+    !hardScoutBlocked;
+  const sizeMultiplier = useMicroScout
+    ? Math.min(
+        0.2,
+        Math.max(
+          0.1,
+          riskAdjustedSize ?? num(options.microScoutSizeMultiplier, DEFAULT_MICRO_SCOUT_SIZE_MULTIPLIER) ?? DEFAULT_MICRO_SCOUT_SIZE_MULTIPLIER
+        )
+      )
+    : Math.min(
+        0.5,
+        Math.max(
+          0.1,
+          riskAdjustedSize ?? num(options.scoutSizeMultiplier, DEFAULT_SCOUT_SIZE_MULTIPLIER) ?? DEFAULT_SCOUT_SIZE_MULTIPLIER
+        )
+      );
 
   if (direction !== 'LONG' && direction !== 'SHORT') denied.push('NO_DIRECTIONAL_THESIS');
-  if (score < scoutMinScore) denied.push(`SCORE_BELOW_SCOUT_${scoutMinScore}`);
+  if (score < scoutMinScore && !useMicroScout) denied.push(`SCORE_BELOW_SCOUT_${scoutMinScore}`);
   if (score > scoutMaxScore && analysis?.isExecutable === true) denied.push('FULL_ENTRY_SCORE_RANGE');
   if (pattern && pattern.confirmed !== true) denied.push('PATTERN_NOT_CONFIRMED_FOR_SCOUT');
   if (pattern && pattern.confirmed === true && pattern.tradable !== true) denied.push('PATTERN_NOT_TRADABLE_FOR_SCOUT');
-  if (hasHardScoutBlocker(blockers)) denied.push('HARD_SCOUT_BLOCKER');
+  if (hardScoutBlocked) denied.push('HARD_SCOUT_BLOCKER');
   if (/CHOP/.test(regime)) denied.push('CHOP_BLOCKED_FOR_SCOUT');
   if (/SQUEEZE/.test(regime) && !brokeLevel) denied.push('SQUEEZE_WAIT_EXPANSION');
   if (/RANGE/.test(regime) && !hasRangeScoutLocation(analysis, pattern)) denied.push('RANGE_NEEDS_EXTREME_OR_SWEEP');
 
-  const earlyMoveScoutContext = analysis?.earlyMove?.scoutBias === true &&
-    /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
-    timingScore >= 45;
-  const triggerContext = brokeLevel || acceptedWithoutPattern || retestConfirmed || directAcceptance || timingScore >= 55 || earlyMoveScoutContext;
+  const triggerContext = brokeLevel ||
+    acceptedWithoutPattern ||
+    retestConfirmed ||
+    directAcceptance ||
+    timingScore >= 55 ||
+    earlyMoveScoutContext ||
+    (useMicroScout && microContext);
   if (!triggerContext) denied.push('SCOUT_NEEDS_TRIGGER_CONTEXT');
 
   const rrGoodEnoughForScout = rr >= 1.0 || structuralTarget === true;
-  if (!rrGoodEnoughForScout) denied.push('SCOUT_RR_TOO_LOW');
+  const rrGoodEnoughForMicro = useMicroScout && microEligibleRoute && (rr >= 0.5 || structuralTarget === true);
+  if (!rrGoodEnoughForScout && !rrGoodEnoughForMicro) denied.push('SCOUT_RR_TOO_LOW');
 
   if (volume.confirmed) reasons.push('volume_or_flow_supports_scout');
   if (timingScore >= 55) reasons.push('timing_clean_enough_for_scout');
@@ -414,15 +469,22 @@ function buildScoutDecision({
   if (earlyMoveScoutContext) reasons.push('early_move_scout_context');
   if (/TREND|BREAKOUT|REVERSAL/.test(regime)) reasons.push(`regime_${regime.toLowerCase()}_allows_scout`);
   if (/RANGE/.test(regime) && hasRangeScoutLocation(analysis, pattern)) reasons.push('range_extreme_or_sweep_context');
+  if (useMicroScout) reasons.push('MICRO_SCOUT_SMALL_SIZE');
+  if (softBlockers.length > 0 && useMicroScout) reasons.push('SOFT_BLOCKERS_REDUCED_TO_MICRO_SCOUT');
 
   const ready = denied.length === 0;
   return {
     enabled: true,
     ready,
-    minScore: scoutMinScore,
+    tier: useMicroScout ? 'MICRO' : 'STANDARD',
+    minScore: useMicroScout ? microScoutMinScore : scoutMinScore,
+    standardMinScore: scoutMinScore,
+    microMinScore: microScoutMinScore,
     maxScore: scoutMaxScore,
     sizeMultiplier,
-    label: 'SCOUT',
+    label: useMicroScout ? 'MICRO_SCOUT' : 'SCOUT',
+    allowMathematicalTarget: useMicroScout,
+    softBlockers,
     reasons,
     blockers: denied,
   };

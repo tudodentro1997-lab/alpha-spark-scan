@@ -378,7 +378,14 @@ class DecisionAutoLearnerService {
       // Decisão simulada: o trade seria aberto sob a nova calibragem?
       // Usamos as mesmas regras de proteção do bot (nota >= 65 para scout, >= 85 para alpha)
       const executionMode = record.executionMode || 'FULL';
-      const requiredScore = executionMode === 'SCOUT' ? 65 : 85;
+      const recordedScoutMin = Number(
+        record.executionPlan?.scout?.minScore ??
+        record.features?.decision?.executionPlan?.scout?.minScore ??
+        record.features?.executionPlan?.scout?.minScore
+      );
+      const requiredScore = executionMode === 'SCOUT'
+        ? (Number.isFinite(recordedScoutMin) && recordedScoutMin > 0 ? recordedScoutMin : 62)
+        : 85;
 
       if (proposedTechnicalScore >= requiredScore) {
         simulatedTrades++;

@@ -41,9 +41,13 @@ interface RadarAsset {
     positionSizeMultiplier?: number;
     scout?: {
       ready?: boolean;
+      tier?: string;
+      label?: string;
+      allowMathematicalTarget?: boolean;
       sizeMultiplier?: number;
       reasons?: string[];
       blockers?: string[];
+      softBlockers?: string[];
     };
     scoutCandidate?: RadarAsset['scoutCandidate'];
     route?: {
@@ -99,7 +103,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
   const fetchRadar = async () => {
     try {
       setError(null);
-      const res = await fetch(`${getApiBaseUrl()}/radar`, {
+      const res = await authFetch(`${getApiBaseUrl()}/radar`, {
         headers: { 'Bypass-Tunnel-Reminder': 'true' }
       });
       const text = await res.text();
@@ -136,8 +140,9 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
 
   const handleCancel = async (symbol: string) => {
     try {
-      const res = await fetch(`${getApiBaseUrl()}/radar/${encodeURIComponent(symbol)}`, {
-        method: 'DELETE'
+      const res = await authFetch(`${getApiBaseUrl()}/radar/${encodeURIComponent(symbol)}`, {
+        method: 'DELETE',
+        headers: { 'Bypass-Tunnel-Reminder': 'true' }
       });
       if (res.ok) {
         toast.success(`Monitoramento de ${symbol} cancelado.`);
@@ -292,6 +297,8 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
             const pattern = plan?.pattern;
             const executionMode = asset.executionMode || plan?.executionMode || 'WATCH';
             const sizeMultiplier = asset.positionSizeMultiplier ?? plan?.positionSizeMultiplier ?? plan?.scout?.sizeMultiplier ?? 0;
+            const scoutTier = String(plan?.scout?.tier || '').toUpperCase();
+            const scoutLabel = scoutTier === 'MICRO' ? 'Micro' : 'Pequena';
             const scoutPct = Math.round(Number(sizeMultiplier || 0) * 100);
             const candidateReady = asset.scoutCandidate?.ready === true || plan?.candidateReady === true || plan?.scoutCandidate?.ready === true;
             const routeLabel = asset.routeLabel || plan?.route?.label || checks.routeLabel || humanizeDecisionReason(asset.dominantRegime || '');
@@ -350,7 +357,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                 </span>
                 {executionMode === 'SCOUT' && (
                   <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">
-                    Pequena {scoutPct || 30}%
+                    {scoutLabel} {scoutPct || (scoutTier === 'MICRO' ? 15 : 30)}%
                   </span>
                 )}
                 {executionMode === 'WATCH' && candidateReady && (

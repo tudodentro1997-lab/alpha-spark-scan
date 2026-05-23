@@ -307,6 +307,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   else if (microStructureConfirmed) add(8, 'micro_structure_context_only');
   if (timingScore >= 70) add(15, 'timing_near_operational_zone');
   else if (timingScore >= strictTimingMinScore) add(8, 'timing_clean_enough');
+  else if ([REGIME.TREND, REGIME.BREAKOUT].includes(regimeContext.dominantRegime) && timingScore >= 55) add(4, 'timing_watchable');
   if (flowScore >= 65) add(10, 'flow_confirmed');
   else if (flowScore >= 50) add(5, 'flow_partial');
   if (mtfAgreement === 'aligned') add(8, 'mtf_aligned');

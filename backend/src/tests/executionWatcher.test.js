@@ -199,6 +199,104 @@ test('execution watcher uses trend route without forcing breakout level', () => 
   assert.strictEqual(plan.executionMode, 'SCOUT');
 });
 
+test('execution watcher promotes continuation with soft blockers to micro scout', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 58,
+    score100: 58,
+    signalStage: 'GUARD_BLOCKED',
+    isExecutable: false,
+    setupType: 'CONTINUATION',
+    analysisPrice: 100.9,
+    executionBlockers: [
+      'TARGET_ZONE_RR_TOO_LOW',
+      'BTC Risk-Off: Estrutura BTC 4H=bearish | 1H=bearish. Longs em Altcoins bloqueados.'
+    ],
+    executionQuality: { timingScore: 56 },
+    scoreComponents: { flowConfirmation: 54 },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      riskReward: '0.95',
+      hasStructuralTarget: false,
+      plannedEntry: 101,
+    },
+  }, null, {
+    alphaEntryScore: 85,
+    scoutMinScore: 62,
+    microScoutMinScore: 55,
+    microScoutSizeMultiplier: 0.15,
+  });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, true);
+  assert.strictEqual(plan.executionMode, 'SCOUT');
+  assert.strictEqual(plan.positionSizeMultiplier, 0.15);
+  assert.strictEqual(plan.scout.tier, 'MICRO');
+  assert.strictEqual(plan.scout.allowMathematicalTarget, true);
+  assert.deepStrictEqual(plan.scout.softBlockers, [
+    'TARGET_ZONE_RR_TOO_LOW',
+    'BTC Risk-Off: Estrutura BTC 4H=bearish | 1H=bearish. Longs em Altcoins bloqueados.'
+  ]);
+});
+
+test('execution watcher refuses micro scout when structural risk is hard blocked', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 58,
+    score100: 58,
+    signalStage: 'GUARD_BLOCKED',
+    isExecutable: false,
+    setupType: 'CONTINUATION',
+    analysisPrice: 100.9,
+    executionBlockers: ['STRUCTURAL_STOP_TOO_WIDE'],
+    executionQuality: { timingScore: 60 },
+    scoreComponents: { flowConfirmation: 60 },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      riskReward: '1.20',
+      plannedEntry: 101,
+    },
+  }, null, {
+    alphaEntryScore: 85,
+    scoutMinScore: 62,
+    microScoutMinScore: 55,
+  });
+
+  assert.strictEqual(plan.scoutReady, false);
+  assert.notStrictEqual(plan.state, 'SCOUT_READY');
+  assert.ok(plan.scout.blockers.includes('HARD_SCOUT_BLOCKER'));
+});
+
 test('execution watcher marks early directional thesis as scout candidate without allowing entry', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RadarPanel } from "./RadarPanel";
 
 vi.mock("@/lib/exchange-hub-api", () => ({
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
   getApiBaseUrl: () => "http://localhost/api",
 }));
 
@@ -67,7 +68,7 @@ describe("RadarPanel", () => {
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
         "http://localhost/api/radar/XRP%2FUSDT%3AUSDT",
-        { method: "DELETE" }
+        { method: "DELETE", headers: { "Bypass-Tunnel-Reminder": "true" } }
       );
     });
     expect(onAnalyzeAsset).not.toHaveBeenCalled();

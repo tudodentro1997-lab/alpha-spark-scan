@@ -1,3 +1,4 @@
+// Nexus Layered Winrate Watch Trigger
 import { config } from './src/config/env.js';
 import http from 'http';
 import app from './src/app.js';
@@ -21,6 +22,10 @@ const startServer = async () => {
     const { riskGuard } = await import('./src/services/riskGuard.js');
     await riskGuard.loadConfig();
     await riskGuard.initFromDatabase();
+
+    // 2.5 Inicializar ExchangeRegistry (adaptadores multiexchange)
+    const { exchangeRegistry } = await import('./src/services/exchange/ExchangeRegistry.js');
+    await exchangeRegistry.initialize();
 
     const { binanceExecutor } = await import('./src/services/binanceExecutor.js');
     await binanceExecutor.init();
@@ -68,8 +73,6 @@ const startServer = async () => {
       logger.info('🧹 [SYSTEM] Executando limpeza de memória pós-boot...');
       global.gc();
     }
-
-    // Handle Graceful Shutdown
 
     // Handle Graceful Shutdown
     process.on('SIGTERM', () => {

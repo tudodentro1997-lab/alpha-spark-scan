@@ -960,7 +960,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     })();
 
     // 🧬 DNA da Moeda: Calibração Dinâmica do Sarrafo Técnico
-    const dnaProfile = await getAssetDnaProfile(baseSymbol);
+    const dnaProfile = options.skipDnaProfile === true ? null : await getAssetDnaProfile(baseSymbol);
     let requiredMinScore = userMinScore;
     let dnaAdjustedReason = null;
 

@@ -15,6 +15,8 @@ import { buildZoneMap } from '../services/analysis/zoneEngine.js';
 import { calcVWAP } from '../services/analysis/indicators.js';
 import { buildAntiRepaintLedger } from '../services/analysis/antiRepaintLedger.js';
 import { calibrateFinalScore } from '../services/analysis/scoreCalibration.js';
+import { classifyEntryTiming } from '../services/analysis/entryTimingEngine.js';
+import { detectLateEntryBlocker } from '../services/analysis/lateEntryBlocker.js';
 
 const makeKlines = (length = 60, start = 100, step = 0.25) => (
   Array.from({ length }).map((_, i) => {
@@ -549,6 +551,80 @@ test('assessExecutionQuality separates late timing from risk reward quality', ()
   assert.ok(quality.timingScore < 65);
   assert.ok(quality.riskRewardScore >= 70);
   assert.ok(quality.warnings.includes('ENTRY_FAR_FROM_ORDER_BLOCK'));
+});
+
+test('classifyEntryTiming permits early continuation scout but blocks chasing late continuation', () => {
+  const klines = makeKlines(70, 100, 0.08);
+  const stages = {
+    stage1: { trend: 'bullish', phase: 'impulse', bos: true },
+    stage2: { sweeps: [] },
+    earlyMove: {
+      direction: 'LONG',
+      score: 68,
+      scoutBias: true,
+      metrics: { extended: false }
+    }
+  };
+  const early = classifyEntryTiming({
+    signal: 'LONG',
+    klines,
+    stages,
+    currentPrice: 104,
+    plannedEntry: 103.9,
+    stopLoss: 101,
+    atr: 1.2,
+    executionQuality: {
+      timingScore: 56,
+      metrics: { entryZoneDistancePct: 0.005 }
+    },
+    tradeContext: { tradeType: 'LONG_CONTINUATION' },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    }
+  });
+  const late = classifyEntryTiming({
+    signal: 'LONG',
+    klines,
+    stages: {
+      ...stages,
+      earlyMove: { direction: 'LONG', score: 78, scoutBias: false, metrics: { extended: true } }
+    },
+    currentPrice: 108,
+    plannedEntry: 104,
+    stopLoss: 101,
+    atr: 1.5,
+    executionQuality: {
+      timingScore: 52,
+      warnings: ['CHASE_CANDLE_RISK'],
+      metrics: { entryZoneDistancePct: 0.05 }
+    },
+    tradeContext: { tradeType: 'LONG_CONTINUATION' },
+    marketRegime: { dominantRegime: 'TREND', modules: { trend: { filters: [] } } }
+  });
+
+  assert.strictEqual(early.phase, 'EARLY_CONTINUATION_SCOUT');
+  assert.strictEqual(early.action, 'SCOUT_ALLOWED');
+  assert.strictEqual(late.phase, 'TOO_LATE_WAIT_PULLBACK');
+  assert.strictEqual(late.blocked, true);
+});
+
+test('detectLateEntryBlocker warns on small delay and blocks only severe chase', () => {
+  const warning = detectLateEntryBlocker(100.4, 100, 98, 1.5, 'LONG');
+  const severe = detectLateEntryBlocker(101.8, 100, 98, 1.5, 'LONG');
+
+  assert.strictEqual(warning.blocked, false);
+  assert.strictEqual(warning.isWarning, true);
+  assert.strictEqual(warning.reason, 'LATE_ENTRY_WARNING_RISK_USED');
+  assert.strictEqual(severe.blocked, true);
+  assert.ok(severe.reason.startsWith('LATE_ENTRY_SEVERE'));
 });
 
 test('buildAntiRepaintLedger records discarded current candles per timeframe', () => {

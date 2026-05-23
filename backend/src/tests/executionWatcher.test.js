@@ -254,6 +254,129 @@ test('execution watcher promotes continuation with soft blockers to micro scout'
   ]);
 });
 
+test('execution watcher allows early continuation timing as micro scout without waiting for perfect breakout', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 58,
+    score100: 58,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    setupType: 'CONTINUATION',
+    analysisPrice: 101.2,
+    executionQuality: { timingScore: 58 },
+    scoreComponents: { flowConfirmation: 48 },
+    earlyMove: { direction: 'LONG', score: 68, scoutBias: true, phase: 'EARLY_EXPANSION' },
+    entryTiming: {
+      phase: 'EARLY_CONTINUATION_SCOUT',
+      action: 'SCOUT_ALLOWED',
+      sizeMultiplierCap: 0.2,
+      blocked: false,
+      reasons: ['movimento_nascendo_a_favor_da_tese']
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      riskReward: '0.90',
+      hasStructuralTarget: true,
+      plannedEntry: null,
+    },
+  }, null, {
+    alphaEntryScore: 85,
+    scoutMinScore: 62,
+    microScoutMinScore: 55,
+    microScoutSizeMultiplier: 0.15,
+  });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, true);
+  assert.strictEqual(plan.executionMode, 'SCOUT');
+  assert.strictEqual(plan.positionSizeMultiplier, 0.15);
+  assert.strictEqual(plan.scout.tier, 'MICRO');
+  assert.ok(plan.scout.reasons.includes('early_continuation_scout_timing'));
+});
+
+test('execution watcher blocks chasing when entry timing says wait for pullback', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 72,
+    score100: 72,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    setupType: 'CONTINUATION',
+    analysisPrice: 106,
+    executionQuality: { timingScore: 62 },
+    scoreComponents: { flowConfirmation: 66 },
+    entryTiming: {
+      phase: 'TOO_LATE_WAIT_PULLBACK',
+      action: 'WAIT_PULLBACK',
+      blocked: true,
+      blockers: ['ENTRY_TOO_LATE_WAIT_PULLBACK']
+    },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: { filters: [{ name: 'healthy_pullback_or_impulse', passed: true }] }
+      }
+    },
+  }, null, { alphaEntryScore: 85, scoutMinScore: 62 });
+
+  assert.strictEqual(plan.scoutReady, false);
+  assert.notStrictEqual(plan.executionMode, 'SCOUT');
+  assert.ok(plan.scout.blockers.includes('ENTRY_TOO_LATE_WAIT_PULLBACK'));
+});
+
+test('execution watcher does not loosen reversal before confirmation', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    rawSignal: 'SHORT',
+    signal: 'Short',
+    confidenceScore: 70,
+    score100: 70,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    setupType: 'REVERSAL',
+    executionQuality: { timingScore: 66 },
+    scoreComponents: { flowConfirmation: 62 },
+    entryTiming: {
+      phase: 'REVERSAL_WAIT_CONFIRMATION',
+      action: 'WAIT_CONFIRMATION',
+      blocked: false,
+    },
+    smartMoneyData: { chochDetected: false, liquiditySweeps: [] },
+    marketRegime: {
+      dominantRegime: 'REVERSAL',
+      action: 'SHORT_REVERSAL',
+      executionPolicy: { suggestedRouter: 'reversal_sweep_reclaim_trigger' },
+      modules: {
+        reversal: {
+          filters: [
+            { name: 'wick_rejection', passed: true },
+            { name: 'candlestick_reversal', passed: true }
+          ]
+        }
+      }
+    },
+  }, null, { alphaEntryScore: 85, scoutMinScore: 62 });
+
+  assert.strictEqual(plan.scoutReady, false);
+  assert.ok(plan.scout.blockers.includes('REVERSAL_WAIT_CONFIRMATION'));
+});
+
 test('execution watcher refuses micro scout when structural risk is hard blocked', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,

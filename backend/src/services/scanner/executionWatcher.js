@@ -247,11 +247,15 @@ function hasRouteTriggerContext({
   patternConfirmed,
   plannedEntryAccepted,
   entryStageReady,
-  timingScore
+  timingScore,
+  entryTiming
 }) {
   const structuralBreak = isDirectionallyBroken(direction, price, breakInfo.level);
   const sweeps = analysis?.smartMoneyData?.liquiditySweeps || [];
   const routeKey = route?.key || 'UNKNOWN';
+  const entryTimingPhase = String(entryTiming?.phase || '').toUpperCase();
+  const earlyContinuationTiming = entryTimingPhase === 'EARLY_CONTINUATION_SCOUT';
+  const idealPullbackTiming = entryTimingPhase === 'IDEAL_PULLBACK_ENTRY';
 
   if (patternConfirmed || plannedEntryAccepted) {
     return { confirmed: true, reason: 'planned_or_pattern_level_confirmed', structuralBreak };
@@ -266,7 +270,7 @@ function hasRouteTriggerContext({
       'ema_stack',
       'macd_favorable'
     ]) || analysis?.smartMoneyData?.bosDetected === true;
-    const confirmed = entryStageReady || (trendContext && timingScore >= 45) || timingScore >= 55;
+    const confirmed = entryStageReady || earlyContinuationTiming || idealPullbackTiming || (trendContext && timingScore >= 45) || timingScore >= 55;
     return { confirmed, reason: confirmed ? 'trend_pullback_or_continuation_context' : 'trend_waiting_pullback_or_timing', structuralBreak };
   }
 
@@ -402,6 +406,13 @@ function buildScoutDecision({
   const softBlockers = getMicroScoutSoftBlockers(blockers);
   const microEligibleRoute = ['TREND', 'BREAKOUT'].includes(route.key);
   const regime = getRegimeName(analysis);
+  const entryTiming = analysis?.entryTiming || {};
+  const entryTimingPhase = String(entryTiming.phase || '').toUpperCase();
+  const entryTimingAction = String(entryTiming.action || '').toUpperCase();
+  const earlyContinuationTiming = entryTimingPhase === 'EARLY_CONTINUATION_SCOUT';
+  const slightlyLateTiming = entryTimingPhase === 'SLIGHTLY_LATE_REDUCED_SIZE' || entryTimingAction === 'SCOUT_ONLY';
+  const waitPullbackTiming = entryTiming.blocked === true || entryTimingAction === 'WAIT_PULLBACK';
+  const reversalWaitTiming = entryTimingPhase === 'REVERSAL_WAIT_CONFIRMATION';
   const reasons = [];
   const denied = [];
   const hardScoutBlocked = hasHardScoutBlocker(blockers);
@@ -410,6 +421,7 @@ function buildScoutDecision({
     timingScore >= 45;
   const microContext = microEligibleRoute &&
     (
+      earlyContinuationTiming ||
       brokeLevel ||
       acceptedWithoutPattern ||
       retestConfirmed ||
@@ -434,9 +446,13 @@ function buildScoutDecision({
         0.5,
         Math.max(
           0.1,
-          riskAdjustedSize ?? num(options.scoutSizeMultiplier, DEFAULT_SCOUT_SIZE_MULTIPLIER) ?? DEFAULT_SCOUT_SIZE_MULTIPLIER
+          riskAdjustedSize ?? num(entryTiming.sizeMultiplierCap, null) ?? num(options.scoutSizeMultiplier, DEFAULT_SCOUT_SIZE_MULTIPLIER) ?? DEFAULT_SCOUT_SIZE_MULTIPLIER
         )
       );
+  const cappedSizeMultiplier = num(entryTiming.sizeMultiplierCap, null);
+  const finalSizeMultiplier = cappedSizeMultiplier !== null && cappedSizeMultiplier > 0
+    ? Math.min(sizeMultiplier, cappedSizeMultiplier)
+    : sizeMultiplier;
 
   if (direction !== 'LONG' && direction !== 'SHORT') denied.push('NO_DIRECTIONAL_THESIS');
   if (score < scoutMinScore && !useMicroScout) denied.push(`SCORE_BELOW_SCOUT_${scoutMinScore}`);
@@ -444,6 +460,8 @@ function buildScoutDecision({
   if (pattern && pattern.confirmed !== true) denied.push('PATTERN_NOT_CONFIRMED_FOR_SCOUT');
   if (pattern && pattern.confirmed === true && pattern.tradable !== true) denied.push('PATTERN_NOT_TRADABLE_FOR_SCOUT');
   if (hardScoutBlocked) denied.push('HARD_SCOUT_BLOCKER');
+  if (waitPullbackTiming) denied.push('ENTRY_TOO_LATE_WAIT_PULLBACK');
+  if (route.key === 'REVERSAL' && reversalWaitTiming) denied.push('REVERSAL_WAIT_CONFIRMATION');
   if (/CHOP/.test(regime)) denied.push('CHOP_BLOCKED_FOR_SCOUT');
   if (/SQUEEZE/.test(regime) && !brokeLevel) denied.push('SQUEEZE_WAIT_EXPANSION');
   if (/RANGE/.test(regime) && !hasRangeScoutLocation(analysis, pattern)) denied.push('RANGE_NEEDS_EXTREME_OR_SWEEP');
@@ -452,6 +470,7 @@ function buildScoutDecision({
     acceptedWithoutPattern ||
     retestConfirmed ||
     directAcceptance ||
+    earlyContinuationTiming ||
     timingScore >= 55 ||
     earlyMoveScoutContext ||
     (useMicroScout && microContext);
@@ -467,6 +486,8 @@ function buildScoutDecision({
   if (brokeLevel) reasons.push('key_level_engaged');
   if (retestConfirmed || directAcceptance) reasons.push('acceptance_or_retest_present');
   if (earlyMoveScoutContext) reasons.push('early_move_scout_context');
+  if (earlyContinuationTiming) reasons.push('early_continuation_scout_timing');
+  if (slightlyLateTiming) reasons.push('entry_slightly_late_reduced_size');
   if (/TREND|BREAKOUT|REVERSAL/.test(regime)) reasons.push(`regime_${regime.toLowerCase()}_allows_scout`);
   if (/RANGE/.test(regime) && hasRangeScoutLocation(analysis, pattern)) reasons.push('range_extreme_or_sweep_context');
   if (useMicroScout) reasons.push('MICRO_SCOUT_SMALL_SIZE');
@@ -481,7 +502,7 @@ function buildScoutDecision({
     standardMinScore: scoutMinScore,
     microMinScore: microScoutMinScore,
     maxScore: scoutMaxScore,
-    sizeMultiplier,
+    sizeMultiplier: finalSizeMultiplier,
     label: useMicroScout ? 'MICRO_SCOUT' : 'SCOUT',
     allowMathematicalTarget: useMicroScout,
     softBlockers,
@@ -591,6 +612,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   const entryStageReady = ['ENTRY', 'EXECUTABLE'].includes(String(analysis.signalStage || '').toUpperCase());
   const plannedEntryAccepted = breakInfo.source === 'planned_entry' && entryStageReady;
   const timingScore = num(analysis?.executionQuality?.timingScore, 0) || 0;
+  const entryTiming = analysis?.entryTiming || previousPlan?.entryTiming || null;
   const routeTrigger = hasRouteTriggerContext({
     analysis,
     route,
@@ -600,7 +622,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     patternConfirmed,
     plannedEntryAccepted,
     entryStageReady,
-    timingScore
+    timingScore,
+    entryTiming
   });
   const brokeLevel = routeTrigger.confirmed === true;
   const retestConfirmed = pattern?.lifecycle?.retestConfirmed === true;
@@ -823,6 +846,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       dominantRegime: analysis.marketRegime?.dominantRegime || null,
       regimeAction: analysis.marketRegime?.action || null,
     },
+    entryTiming,
     tradeContext: analysis.tradeContext || previousPlan?.tradeContext || null,
     route,
     levels: {
@@ -854,6 +878,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       rrOk,
       structuralTarget,
       timingScore,
+      entryTimingPhase: entryTiming?.phase || null,
+      entryTimingAction: entryTiming?.action || null,
       blockers,
       route: route.key,
       routeLabel: route.label,

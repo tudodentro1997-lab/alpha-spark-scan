@@ -23,6 +23,7 @@ import { calibrateFinalScore } from './scoreCalibration.js';
 import { analyzeMarketRegime } from './marketRegimeEngine.js';
 import { classifyTradeContext } from './tradeContextClassifier.js';
 import { detectEarlyMove } from './earlyMoveEngine.js';
+import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entryTimingEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 import { detectLateEntryBlocker } from './lateEntryBlocker.js';
@@ -650,7 +651,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Bônus institucionais agora empurram a nota suavemente para o limite
     const totalBonus = (sessionAdj + vwapBonus + cvdBonus) * 0.4;
     const adjustedScore = Math.max(0, Math.min(10, rawScore + totalBonus));
-    const executionQuality = aiResult.executionQuality || {
+    let executionQuality = aiResult.executionQuality || {
       timingScore: 0,
       riskRewardScore: 0,
       label: aiResult.signal === 'NO_TRADE' ? 'no_trade' : 'unknown',
@@ -809,7 +810,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         setScoutReduction('BTC_MIXED_AGAINST_REDUCE_SIZE', 0.25);
       }
     }
-    const reducedToScoutOnly = riskAdjustment.executionModeOverride === 'SCOUT';
+    let reducedToScoutOnly = riskAdjustment.executionModeOverride === 'SCOUT';
     const baseScore100 = Math.round((adjustedScore || 0) * 10);
     const preCalibrationScore100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
       ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
@@ -875,6 +876,47 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       );
     }
 
+    const entryTiming = hasDirectionalIntent
+      ? classifyEntryTiming({
+          signal: aiResult.signal,
+          klines: execKlines,
+          stages,
+          currentPrice,
+          plannedEntry: aiResult.plannedEntry || aiResult.entry,
+          stopLoss: aiResult.stopLoss,
+          atr: currentAtr,
+          executionQuality,
+          tradeContext,
+          marketRegime,
+          directionalDecision
+        })
+      : {
+          version: 'entry-timing-v1',
+          available: false,
+          phase: 'NO_DIRECTION',
+          action: 'WAIT',
+          blockers: [],
+          warnings: [],
+          reasons: []
+        };
+    executionQuality = applyEntryTimingToExecutionQuality(executionQuality, entryTiming);
+    aiResult.executionQuality = executionQuality;
+    scoreComponents.executionTiming = Number(executionQuality.timingScore || 0);
+    if (entryTiming.action === 'SCOUT_ALLOWED') {
+      setScoutReduction('EARLY_CONTINUATION_SCOUT_ONLY', entryTiming.sizeMultiplierCap || 0.25);
+      aiResult.executionWarnings = [
+        ...(aiResult.executionWarnings || []),
+        'EARLY_CONTINUATION_SCOUT_ONLY'
+      ];
+    } else if (entryTiming.action === 'SCOUT_ONLY') {
+      setScoutReduction('ENTRY_SLIGHTLY_LATE_REDUCED_SIZE', entryTiming.sizeMultiplierCap || 0.25);
+      aiResult.executionWarnings = [
+        ...(aiResult.executionWarnings || []),
+        'ENTRY_SLIGHTLY_LATE_REDUCED_SIZE'
+      ];
+    }
+    reducedToScoutOnly = riskAdjustment.executionModeOverride === 'SCOUT';
+
     const regimeExecutionBlockers = hasDirectionalIntent
       ? (marketRegime?.executionPolicy?.hardBlockers || [])
       : [];
@@ -882,6 +924,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
       ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
       ...(lateEntryResult.blocked ? [lateEntryResult.reason] : []),
+      ...(entryTiming.blocked ? (entryTiming.blockers || ['ENTRY_TOO_LATE_WAIT_PULLBACK']) : []),
       ...regimeExecutionBlockers,
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
     ];
@@ -1036,12 +1079,15 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreBucket: getScoreBucket(score100),
       isExecutable,
       executionBlockers,
-      executionWarnings: [
+      executionWarnings: [...new Set([
         ...(aiResult.executionWarnings || []),
         ...(riskAdjustment.reasons || []),
-        ...((executionQuality.warnings || []).filter(Boolean))
-      ],
+        ...(lateEntryResult.isWarning ? [lateEntryResult.reason] : []),
+        ...((executionQuality.warnings || []).filter(Boolean)),
+        ...((entryTiming.warnings || []).filter(Boolean))
+      ])],
       riskAdjustment,
+      entryTiming,
       unifiedAnalysisVersion: 'alpha-unified-v4',
       decisionEngineVersion: directionalDecision.version,
       setupType: tradeContext.tradeType || directionalDecision.setupType,

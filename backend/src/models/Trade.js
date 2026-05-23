@@ -7,6 +7,8 @@ const tradeSchema = new mongoose.Schema({
   amount: { type: Number, required: true },
   entryPrice: { type: Number, required: true },
   stopLoss: { type: Number },
+  initialStopLoss: { type: Number },
+  initialRiskDistance: { type: Number },
   takeProfit: { type: Number },
   takeProfit2: { type: Number },
   takeProfit3: { type: Number },

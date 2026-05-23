@@ -33,6 +33,7 @@ export const config = {
   port: process.env.PORT || 3001,
   mongoUri: process.env.MONGO_URI || process.env.MONGODB_URI,
   jwtSecret: process.env.JWT_SECRET,
+  adminEmail: process.env.ADMIN_EMAIL || process.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com',
   allowedOrigin: process.env.ALLOWED_ORIGIN || '*',
   isProduction: process.env.NODE_ENV === 'production',
   email: {

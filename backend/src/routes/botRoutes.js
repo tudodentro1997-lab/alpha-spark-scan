@@ -10,10 +10,13 @@ import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { riskGuard } from '../services/riskGuard.js';
 import { getBTCMacroCompass } from '../services/analysis/macroCompass.js';
 import { getOperationDiagnostics } from '../services/signalJournal.js';
+import { requireAdmin, requireAuth } from '../middlewares/auth.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOG_PATH = path.join(__dirname, '../../../simulacao_ao_vivo.txt');
+
+router.use(requireAuth);
 
 router.get('/logs', async (req, res) => {
   try {
@@ -187,7 +190,7 @@ router.get('/history', async (req, res) => {
 });
 
 // 🟢 Rota para obter o status atual do bot (Ligado/Desligado)
-router.get('/status', async (req, res) => {
+router.get('/status', requireAdmin, async (req, res) => {
   try {
     let status = await Settings.findOne({ key: 'bot_active' });
     if (!status) {
@@ -237,7 +240,7 @@ router.get('/status', async (req, res) => {
 });
 
 // 🔴 Rota para Ligar/Desligar o bot
-router.post('/status', async (req, res) => {
+router.post('/status', requireAdmin, async (req, res) => {
   try {
     const { active } = req.body;
     await Settings.findOneAndUpdate(
@@ -261,7 +264,7 @@ router.post('/status', async (req, res) => {
   }
 });
 
-router.post('/settings', async (req, res) => {
+router.post('/settings', requireAdmin, async (req, res) => {
   try {
     const { 
       mode, 
@@ -396,7 +399,7 @@ router.get('/trade-monitor', async (req, res) => {
   }
 });
 
-router.post('/trade-monitor/run', async (req, res) => {
+router.post('/trade-monitor/run', requireAdmin, async (req, res) => {
   try {
     const { tradeMonitorEngine } = await import('../services/TradeMonitorEngine.js');
     const result = await tradeMonitorEngine.runCycle({ source: 'manual_api' });
@@ -406,122 +409,25 @@ router.post('/trade-monitor/run', async (req, res) => {
   }
 });
 
-// 🚨 KILL SWITCH — Fechar todas posições e cancelar todas ordens
-router.post('/emergency-close-all', async (req, res) => {
+// 🚨 KILL SWITCH — Fechar todas posições e cancelar todas ordens em todas as exchanges ativas
+router.post('/emergency-close-all', requireAdmin, async (req, res) => {
   try {
-    const { exchange: exchangeService } = await import('../services/exchange.js');
-    const client = exchangeService.binanceFutures;
+    const { globalKillSwitchService } = await import('../services/exchange/GlobalKillSwitchService.js');
+    const result = await globalKillSwitchService.executeAll();
     
-    if (!client) {
-      return res.status(400).json({ success: false, error: 'Exchange não inicializada.' });
+    if (result.success) {
+      res.json({ success: true, ...result });
+    } else {
+      res.status(500).json({ success: false, error: result.error || 'Erro no Kill Switch emergencial.' });
     }
-
-    const results = { positionsClosed: 0, ordersCancelled: 0, tradesMarked: 0, errors: [] };
-
-    // 1. Buscar todas posições abertas
-    const positions = await client.fetchPositions();
-    const openPositions = (positions || []).filter(p => {
-      const amount = Math.abs(Number(p?.contracts ?? p?.size ?? p?.info?.positionAmt ?? 0));
-      return amount > 0;
-    });
-
-    // 2. Fechar cada posição com market order
-    for (const pos of openPositions) {
-      try {
-        const symbol = pos.symbol;
-        const amount = Math.abs(Number(pos.contracts ?? pos.size ?? pos.info?.positionAmt ?? 0));
-        const side = Number(pos.contracts ?? pos.info?.positionAmt ?? 0) > 0 ? 'sell' : 'buy'; // Se LONG, vende. Se SHORT, compra.
-        const precisionAmount = Number(client.amountToPrecision(symbol, amount));
-        if (precisionAmount > 0) {
-          await client.createMarketOrder(symbol, side, precisionAmount, { reduceOnly: true });
-          results.positionsClosed++;
-          logger.warn(`[KILL-SWITCH] 🚨 Posição fechada: ${symbol} | ${side} ${precisionAmount}`);
-        }
-      } catch (e) {
-        results.errors.push(`Fechar ${pos.symbol}: ${e.message}`);
-        logger.error(`[KILL-SWITCH] Erro ao fechar ${pos.symbol}: ${e.message}`);
-      }
-    }
-
-    // 3. Cancelar TODAS as ordens abertas em todos os símbolos com posição
-    const symbolsToClean = new Set(openPositions.map(p => p.symbol));
-    // Também incluir símbolos de trades no banco
-    const openDbTrades = await Trade.find({ status: { $in: ['PENDING', 'OPEN'] } });
-    for (const t of openDbTrades) {
-      symbolsToClean.add(t.symbol);
-    }
-    
-    for (const symbol of symbolsToClean) {
-      try {
-        if (client.has?.cancelAllOrders) {
-          await client.cancelAllOrders(symbol);
-        } else {
-          const orders = await client.fetchOpenOrders(symbol);
-          for (const order of (orders || [])) {
-            await client.cancelOrder(order.id, symbol).catch(() => null);
-          }
-        }
-        results.ordersCancelled++;
-        logger.warn(`[KILL-SWITCH] 🚨 Ordens canceladas em ${symbol}`);
-      } catch (e) {
-        // Ignorar erros de "no orders" 
-        if (!e.message?.includes('Unknown order')) {
-          results.errors.push(`Cancelar ordens ${symbol}: ${e.message}`);
-        }
-      }
-    }
-
-    // 4. Marcar todos trades como CLOSED no banco
-    for (const trade of openDbTrades) {
-      try {
-        trade.status = 'CLOSED';
-        trade.orderState = 'CLOSED_BY_KILL_SWITCH';
-        trade.closeReason = 'EMERGENCY_CLOSE_ALL (Kill Switch)';
-        trade.closedAt = new Date();
-        trade.lastSyncAt = new Date();
-        trade.remainingAmount = 0;
-        await trade.save();
-        results.tradesMarked++;
-      } catch (e) {
-        results.errors.push(`Marcar trade ${trade.symbol}: ${e.message}`);
-      }
-    }
-
-    // 5. Ativar circuit breaker para impedir novos trades
-    riskGuard.canTrade(); // Force daily reset check
-    await riskGuard.resetCircuitBreaker(); // Reset primeiro para poder setar de novo
-    // Não queremos resetar, queremos ATIVAR — vamos reportar um loss fictício grande
-    // Melhor: simplesmente setar estado diretamente
-    const riskStatus = riskGuard.getRiskStatus();
-    
-    // Desligar o bot automaticamente
-    await Settings.findOneAndUpdate(
-      { key: 'bot_active' },
-      { value: false, updatedAt: new Date() },
-      { upsert: true }
-    );
-
-    const { telegramService: tg } = await import('../services/telegramService.js');
-    await tg.sendMessage(
-      `🚨 <b>KILL SWITCH ATIVADO — NEXUS</b>\n\n` +
-      `✅ ${results.positionsClosed} posições fechadas\n` +
-      `✅ ${results.ordersCancelled} símbolos com ordens canceladas\n` +
-      `✅ ${results.tradesMarked} trades marcados como CLOSED\n` +
-      `⛔ Bot DESLIGADO automaticamente.\n` +
-      (results.errors.length > 0 ? `\n⚠️ ${results.errors.length} erros: ${results.errors[0]}` : '')
-    ).catch(() => {});
-
-    logger.error(`[KILL-SWITCH] 🚨 KILL SWITCH COMPLETO. ${results.positionsClosed} posições fechadas, ${results.ordersCancelled} símbolos limpos, ${results.tradesMarked} trades marcados.`);
-
-    res.json({ success: true, ...results });
   } catch (error) {
-    logger.error(`[KILL-SWITCH] Erro fatal: ${error.message}`);
+    logger.error(`[KILL-SWITCH-ROUTE] Erro fatal: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
   }
 });
 
 // ⚡ Rota para Execução de Trade Manual via Nexus
-router.post('/execute-manual', async (req, res) => {
+router.post('/execute-manual', requireAdmin, async (req, res) => {
   try {
     const rawSignal = req.body;
     if (!rawSignal || !rawSignal.symbol) {
@@ -587,7 +493,7 @@ router.post('/execute-manual', async (req, res) => {
 });
 
 // 🔄 Rota para ativar/desativar a gestão de stops pelo Nexus em um trade específico
-router.post('/trades/:id/toggle-management', async (req, res) => {
+router.post('/trades/:id/toggle-management', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { autoManage } = req.body;
@@ -626,7 +532,7 @@ router.post('/trades/:id/toggle-management', async (req, res) => {
 });
 
 // 🧠 ROTEADOR DO CÉREBRO ADAPTATIVO (Fase 5)
-router.get('/adaptive-brain', async (req, res) => {
+router.get('/adaptive-brain', requireAdmin, async (req, res) => {
   try {
     const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
     await decisionAutoLearner.init();
@@ -639,7 +545,7 @@ router.get('/adaptive-brain', async (req, res) => {
   }
 });
 
-router.post('/adaptive-brain/reset', async (req, res) => {
+router.post('/adaptive-brain/reset', requireAdmin, async (req, res) => {
   try {
     const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
     const weights = await decisionAutoLearner.resetToFactory();
@@ -653,7 +559,7 @@ router.post('/adaptive-brain/reset', async (req, res) => {
   }
 });
 
-router.post('/adaptive-brain/toggle', async (req, res) => {
+router.post('/adaptive-brain/toggle', requireAdmin, async (req, res) => {
   try {
     const { enabled } = req.body;
     const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
@@ -668,7 +574,7 @@ router.post('/adaptive-brain/toggle', async (req, res) => {
   }
 });
 
-router.post('/adaptive-brain/trigger', async (req, res) => {
+router.post('/adaptive-brain/trigger', requireAdmin, async (req, res) => {
   try {
     const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
     const result = await decisionAutoLearner.runDailyOptimization();
@@ -683,6 +589,4 @@ router.post('/adaptive-brain/trigger', async (req, res) => {
 });
 
 export default router;
-
-
 

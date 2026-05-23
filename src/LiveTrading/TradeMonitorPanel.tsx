@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, RefreshCw, ShieldCheck, TrendingUp } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { getApiBaseUrl } from '../lib/exchange-hub-api';
+import { authFetch, getApiBaseUrl } from '../lib/exchange-hub-api';
 
 interface MonitorSignal {
   key: string;
@@ -97,7 +97,7 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
 
     const fetchStatus = async () => {
       try {
-        const response = await fetch(`${getApiBaseUrl()}/bot/trade-monitor`, {
+        const response = await authFetch(`${getApiBaseUrl()}/bot/trade-monitor`, {
           headers: { 'Bypass-Tunnel-Reminder': 'true' }
         });
         const data = await response.json();
@@ -135,7 +135,7 @@ export const TradeMonitorPanel: React.FC<TradeMonitorPanelProps> = ({ symbol, cl
   const handleToggleManagement = async (tradeId: string, currentVal: boolean) => {
     const newVal = !currentVal;
     try {
-      const response = await fetch(`${getApiBaseUrl()}/bot/trades/${tradeId}/toggle-management`, {
+      const response = await authFetch(`${getApiBaseUrl()}/bot/trades/${tradeId}/toggle-management`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',

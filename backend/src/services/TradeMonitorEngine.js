@@ -300,8 +300,34 @@ function signal(key, label, weight, options = {}) {
   };
 }
 
-function getRMultiple(trade, currentPrice) {
-  const risk = Math.abs(numberOr(trade.entryPrice) - numberOr(trade.stopLoss));
+export function getStableRiskDistance(trade = {}) {
+  const entry = numberOr(trade.actualEntryPrice || trade.entryPrice);
+  if (!entry) return 0;
+
+  const minRisk = entry * 0.0002;
+  const initialRisk = numberOr(trade.initialRiskDistance || trade.riskUnitPrice);
+  if (initialRisk > minRisk) return initialRisk;
+
+  const initialStop = numberOr(trade.initialStopLoss);
+  if (initialStop) {
+    const distance = Math.abs(entry - initialStop);
+    if (distance > minRisk) return distance;
+  }
+
+  const currentDistance = Math.abs(entry - numberOr(trade.stopLoss));
+  const targetDistance = Math.abs(entry - numberOr(trade.takeProfit));
+
+  if (targetDistance > minRisk && currentDistance > 0 && currentDistance < targetDistance * 0.35) {
+    return targetDistance / 0.7;
+  }
+
+  if (currentDistance > minRisk) return currentDistance;
+  if (targetDistance > minRisk) return targetDistance / 0.7;
+  return currentDistance;
+}
+
+export function getRMultiple(trade, currentPrice) {
+  const risk = getStableRiskDistance(trade);
   if (!risk) return 0;
   const move = trade.type === 'LONG'
     ? currentPrice - trade.entryPrice
@@ -809,9 +835,8 @@ function getProtectiveStop(trade, assessment, multiplier) {
 function buildExpandedTargets(trade, assessment) {
   const currentPrice = numberOr(assessment.currentPrice);
   const entry = numberOr(trade.entryPrice);
-  const stop = numberOr(trade.stopLoss);
   const atr = Math.max(numberOr(assessment.indicatorSnapshot?.atr), currentPrice * 0.002);
-  const risk = Math.max(Math.abs(entry - stop), atr);
+  const risk = Math.max(getStableRiskDistance(trade), atr);
   const tp1 = numberOr(trade.takeProfit) || (trade.type === 'LONG' ? entry + risk * 2 : entry - risk * 2);
 
   if (trade.type === 'LONG') {

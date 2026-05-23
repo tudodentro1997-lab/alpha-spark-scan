@@ -859,6 +859,214 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </ul>
       </div>
 
+      {/* 🎨 REPLAY VISUAL PREMIUM DO SETUP */}
+      {asset.visualReplayDataUri && (
+        <div className="glass-card p-0 overflow-hidden border border-[#00ff88]/30 bg-black/45 shadow-[0_0_25px_rgba(0,255,136,0.1)] mb-8 transition-all duration-500 hover:shadow-[0_0_35px_rgba(0,255,136,0.15)] group relative">
+          <div className="bg-gradient-to-r from-[#090d14] via-[#101726] to-[#090d14] px-5 py-3 border-b border-white/5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Layers size={18} className="text-[#00ff88] animate-pulse" />
+              <div>
+                <h3 className="font-black text-sm uppercase tracking-wider text-white">Replay Visual do Setup</h3>
+                <p className="text-[9px] text-[#00ff88] font-black uppercase tracking-widest leading-none mt-0.5">Renderização de Microestrutura SMC</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[9px] bg-white/5 border border-white/10 px-2.5 py-1 rounded-xl text-white/60 font-bold uppercase tracking-wider">
+                Auto-Gerado pelo Motor
+              </span>
+            </div>
+          </div>
+          
+          <div className="p-4 bg-black/20 flex items-center justify-center relative overflow-hidden">
+            {/* Imagem do SVG com brilho neon */}
+            <img 
+              src={asset.visualReplayDataUri} 
+              alt={`Setup Replay ${asset.symbol}`}
+              className="w-full max-w-[850px] h-auto rounded-xl border border-white/5 transition-transform duration-500 hover:scale-[1.015]"
+              style={{ filter: 'drop-shadow(0 4px 15px rgba(0,0,0,0.5))' }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 🧬 DNA DO ATIVO & BLINDAGEM DE ENTRADA */}
+      {(asset.assetDna || asset.lateEntryBlocker) && (
+        <div className="glass-card p-6 border border-white/10 bg-secondary/5 mb-8 relative overflow-hidden group">
+          {/* Efeito sutil de scan line de fundo */}
+          <div className="absolute inset-0 bg-gradient-to-b from-white/[0.01] to-transparent pointer-events-none" />
+          
+          <div className="flex items-center justify-between mb-6 pb-4 border-b border-white/5">
+            <div className="flex items-center gap-3">
+              <Database size={22} className="text-primary animate-pulse" />
+              <div>
+                <h3 className="text-lg font-black text-white uppercase tracking-wider">DNA do Ativo & Blindagem de Risco</h3>
+                <p className="text-[10px] text-primary font-black uppercase tracking-widest leading-none mt-0.5">Proteção Estatística e Anti-Slippage</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-right">
+              <span className="text-[9px] font-black uppercase px-2.5 py-1 rounded bg-[#00FF9C]/10 text-[#00FF9C] border border-[#00FF9C]/20">
+                Rigor de Execução: Ativo
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            {/* 🚀 CARD LATE ENTRY BLOCKER */}
+            <div className="lg:col-span-2 space-y-4">
+              <p className="text-[10px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1.5">
+                <Shield size={12} className="text-primary" /> Blindagem de Entrada (Late Entry Blocker)
+              </p>
+              
+              {asset.lateEntryBlocker?.blocked ? (
+                <div className="p-4 rounded-2xl bg-destructive/10 border border-destructive/20 shadow-[0_0_15px_rgba(239,68,68,0.1)] flex items-start gap-4">
+                  <XCircle size={22} className="text-[#FF4D4F] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-black text-white uppercase tracking-wider">Entrada Física Bloqueada (Late Entry)</p>
+                    <p className="text-xs text-white/70">
+                      O preço atual se distanciou excessivamente da entrada ideal ({asset.entryPrice ? formatCurrency(asset.entryPrice) : 'ideal'}), deteriorando a relação Risco:Recompensa. Ordem barrada preventivamente para impedir compra de topo.
+                    </p>
+                    <div className="pt-2 flex flex-wrap gap-2 text-[10px] font-bold">
+                      <span className="bg-destructive/20 border border-destructive/30 px-2 py-0.5 rounded text-destructive">
+                        Slippage Real: {asset.lateEntryBlocker.slippagePct?.toFixed(3)}%
+                      </span>
+                      <span className="bg-black/35 px-2 py-0.5 rounded text-white/50">
+                        Motivo: {asset.lateEntryBlocker.reason}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-success/10 border border-success/20 shadow-[0_0_15px_rgba(34,197,94,0.1)] flex items-start gap-4">
+                  <CheckCircle2 size={22} className="text-[#00FF9C] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-black text-white uppercase tracking-wider">Janela de Preço Validada</p>
+                    <p className="text-xs text-white/70">
+                      O preço atual real do mercado está dentro do desvio seguro aceito. A entrada física é elegível e saudável caso o score técnico seja atingido.
+                    </p>
+                    {asset.lateEntryBlocker && (
+                      <div className="pt-2 flex flex-wrap gap-2 text-[10px] font-bold">
+                        <span className="bg-[#00FF9C]/20 border border-[#00FF9C]/30 px-2 py-0.5 rounded text-[#00FF9C]">
+                          Slippage Atual: {asset.lateEntryBlocker.slippagePct?.toFixed(3)}%
+                        </span>
+                        <span className="bg-black/35 px-2 py-0.5 rounded text-white/50">
+                          Status: Seguro para Execução
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 🧬 AJUSTE DINÂMICO DE SARRAFO TÉCNICO */}
+            <div className="space-y-4">
+              <p className="text-[10px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1.5">
+                <Scale size={12} className="text-[#00b0ff]" /> Calibragem de Dificuldade
+              </p>
+              
+              <div className="p-4 rounded-2xl bg-black/40 border border-white/5 flex flex-col justify-between h-[115px]">
+                <div>
+                  <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Score Mínimo Exigido</p>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-white number-mono">
+                      {asset.assetDna?.requiredMinScoreAdjusted || 85}
+                    </span>
+                    <span className="text-xs text-white/35 font-bold">/100</span>
+                  </div>
+                </div>
+                
+                <div className="text-[10px] text-white/60 leading-none">
+                  {asset.assetDna?.dnaAdjustedReason ? (
+                    <p className="text-warning leading-tight flex items-start gap-1">
+                      <AlertTriangle size={10} className="shrink-0 mt-0.5" />
+                      <span>Score inflado devido a: {asset.assetDna.dnaAdjustedReason}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[#00FF9C] leading-tight flex items-start gap-1">
+                      <CheckCircle2 size={10} className="shrink-0 mt-0.5 animate-pulse" />
+                      <span>Operando sob o sarrafo padrão do RiskGuard</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 📊 DNA QUANTITATIVO (ESTATÍSTICAS DO ATIVO) */}
+          {asset.assetDna && (
+            <div className="space-y-4">
+              <p className="text-[10px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1.5">
+                <Database size={12} className="text-primary" /> Métricas Históricas no Bot ({asset.symbol})
+              </p>
+              
+              {asset.assetDna.totalTrades > 0 ? (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {/* Winrate */}
+                  <div className="p-4 rounded-xl bg-black/40 border border-white/5 relative overflow-hidden group/card hover:border-[#00FF9C]/20 transition-colors">
+                    <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Winrate Histórico</p>
+                    <p className={cn(
+                      "text-lg font-black number-mono",
+                      asset.assetDna.winrate >= 50 ? "text-[#00FF9C]" : asset.assetDna.winrate >= 40 ? "text-amber-400" : "text-[#FF4D4F]"
+                    )}>
+                      {asset.assetDna.winrate.toFixed(1)}%
+                    </p>
+                    <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden mt-2">
+                      <div 
+                        className={cn("h-full", asset.assetDna.winrate >= 50 ? "bg-[#00FF9C]" : "bg-amber-400")} 
+                        style={{ width: `${asset.assetDna.winrate}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Fakeout Ratio */}
+                  <div className="p-4 rounded-xl bg-black/40 border border-white/5 relative overflow-hidden group/card hover:border-warning/20 transition-colors">
+                    <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Proporção de Fakeouts</p>
+                    <p className={cn(
+                      "text-lg font-black number-mono",
+                      asset.assetDna.fakeoutRatio > 0.35 ? "text-destructive" : "text-[#00b0ff]"
+                    )}>
+                      {(asset.assetDna.fakeoutRatio * 100).toFixed(0)}%
+                    </p>
+                    <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden mt-2">
+                      <div 
+                        className="h-full bg-[#00b0ff]" 
+                        style={{ width: `${Math.min(100, asset.assetDna.fakeoutRatio * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Total Trades */}
+                  <div className="p-4 rounded-xl bg-black/40 border border-white/5 hover:border-white/10 transition-colors">
+                    <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Trades no Banco</p>
+                    <p className="text-lg font-black text-white number-mono">
+                      {asset.assetDna.totalTrades}
+                    </p>
+                    <p className="text-[9px] text-white/35 font-bold uppercase mt-2">Closed Positions</p>
+                  </div>
+
+                  {/* Average Win/Loss */}
+                  <div className="p-4 rounded-xl bg-black/40 border border-white/5 hover:border-white/10 transition-colors">
+                    <p className="text-[9px] font-bold text-white/40 uppercase mb-1">Média P&L (W / L)</p>
+                    <p className="text-xs font-black number-mono flex items-baseline gap-1 mt-1 truncate">
+                      <span className="text-success">+{asset.assetDna.averageWin.toFixed(2)}%</span>
+                      <span className="text-white/20 px-0.5">/</span>
+                      <span className="text-destructive">{asset.assetDna.averageLoss.toFixed(2)}%</span>
+                    </p>
+                    <p className="text-[9px] text-white/35 font-bold uppercase mt-2">Fator R:R Realizado</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-black/25 border border-white/5 text-center">
+                  <p className="text-xs text-white/40 italic">
+                    🧪 Perfil Estatístico em Calibração: Executando leituras intradiárias e aguardando histórico de trades para consolidar DNA comportamental.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 1️⃣2️⃣ DETECÇÃO DE MANIPULAÇÃO (SMART MONEY) */}
       {asset.manipulationDetection?.manipulationDetected && (
         <div className="glass-card p-6 border-l-4 border-l-destructive bg-destructive/10 animate-pulse-glow">

@@ -18,6 +18,29 @@ export const getApiBaseUrl = () => {
   return "https://alpha-spark-scan-1.onrender.com/api"; 
 };
 
+export const getStoredAuthToken = () => {
+  if (typeof window === 'undefined') return null;
+  return window.localStorage.getItem('auth_token');
+};
+
+export const getAuthHeaders = (headers?: HeadersInit) => {
+  const next = new Headers(headers || {});
+  next.set('Bypass-Tunnel-Reminder', 'true');
+
+  const token = getStoredAuthToken();
+  if (token && !next.has('Authorization')) {
+    next.set('Authorization', `Bearer ${token}`);
+  }
+
+  return next;
+};
+
+export const authFetch = (input: RequestInfo | URL, init: RequestInit = {}) => (
+  fetch(input, {
+    ...init,
+    headers: getAuthHeaders(init.headers)
+  })
+);
 
 export const getWsUrl = () => {
   const apiBase = getApiBaseUrl();
@@ -25,7 +48,9 @@ export const getWsUrl = () => {
   
   // Garantir protocolo seguro (wss://) se o backend usar https
   const protocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
-  return baseUrl.replace(/^https?/, protocol) + '/ws';
+  const wsUrl = baseUrl.replace(/^https?/, protocol) + '/ws';
+  const token = getStoredAuthToken();
+  return token ? `${wsUrl}?token=${encodeURIComponent(token)}` : wsUrl;
 };
 
 /**
@@ -297,7 +322,7 @@ export async function analyzeChartScreenshot(payload: {
  * Execute a trade manually through the Hub backend
  */
 export async function executeManualTrade(signal: any) {
-  const response = await fetch(`${getApiBaseUrl()}/bot/execute-manual`, {
+  const response = await authFetch(`${getApiBaseUrl()}/bot/execute-manual`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

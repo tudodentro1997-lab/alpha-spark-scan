@@ -107,6 +107,16 @@ test('BinanceExecutor resolves scout profile with capped reduced size', () => {
   assert.strictEqual(profile.positionSizeMultiplier, 0.5);
 });
 
+test('BinanceExecutor uses scout min score instead of full profile min for scout entries', () => {
+  const minScore = binanceExecutor.resolveProfileMinScore({
+    executionMode: 'SCOUT',
+    scoutPlan: { minScore: 65 },
+    activeProfile: { minScore: 88 }
+  });
+
+  assert.strictEqual(minScore, 65);
+});
+
 test('BinanceExecutor builds quick scout targets from stop distance', () => {
   const strategy = binanceExecutor.buildScoutTradeStrategy({
     stopLoss: 98,
@@ -121,4 +131,32 @@ test('BinanceExecutor builds quick scout targets from stop distance', () => {
   assert.ok(Math.abs(strategy.takeProfit - 101.4) < 1e-9);
   assert.ok(Math.abs(strategy.takeProfit2 - 102.4) < 1e-9);
   assert.ok(Math.abs(strategy.takeProfit3 - 103.6) < 1e-9);
+});
+
+test('BinanceExecutor keeps original risk after breakeven stop on scout short', () => {
+  const risk = binanceExecutor.getStableRiskDistance({
+    type: 'SHORT',
+    entryPrice: 0.2121764,
+    stopLoss: 0.21213396472,
+    takeProfit: 0.2086776,
+    breakevenApplied: true
+  });
+
+  assert.ok(risk > 0.0049);
+  assert.ok(risk < 0.0051);
+});
+
+test('BinanceExecutor uses lighter TP1 for continuation scouts', () => {
+  const strategy = binanceExecutor.resolveManagementStrategy(
+    {},
+    { tp1_weight: 0.5, tp2_weight: 0.3, tp3_weight: 0.2, partialAtR: 1, breakevenAtR: 0.7 },
+    'SCOUT',
+    { managementProfile: 'trend_continuation' }
+  );
+
+  assert.strictEqual(strategy.tp1_weight, 0.30);
+  assert.strictEqual(strategy.tp2_weight, 0.25);
+  assert.strictEqual(strategy.tp3_weight, 0.20);
+  assert.strictEqual(strategy.partialAtR, 0.9);
+  assert.strictEqual(strategy.breakevenAtR, 0.9);
 });

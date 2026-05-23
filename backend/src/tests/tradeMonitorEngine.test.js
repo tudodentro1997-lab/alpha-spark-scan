@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { planTradeManagementActions } from '../services/TradeMonitorEngine.js';
+import { getRMultiple, planTradeManagementActions } from '../services/TradeMonitorEngine.js';
 
 const oldTrade = (overrides = {}) => ({
   symbol: 'XRP/USDT:USDT',
@@ -155,4 +155,17 @@ test('TradeMonitorEngine expands dynamic targets when continuation strengthens',
   assert.strictEqual(actions[0].type, 'EXPAND_TARGETS');
   assert.ok(actions[0].targets.takeProfit2 > 112);
   assert.ok(actions[0].targets.takeProfit3 > actions[0].targets.takeProfit2);
+});
+
+test('TradeMonitorEngine does not inflate R after stop moves to breakeven', () => {
+  const r = getRMultiple({
+    type: 'SHORT',
+    entryPrice: 0.2121764,
+    stopLoss: 0.21213396472,
+    takeProfit: 0.2086776,
+    breakevenApplied: true
+  }, 0.2086776);
+
+  assert.ok(r > 0.69);
+  assert.ok(r < 0.71);
 });

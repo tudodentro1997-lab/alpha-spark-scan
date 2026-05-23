@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Shield, AlertCircle, CheckCircle2, TrendingDown, Info, Zap } from "lucide-react";
-import { getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { authFetch, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
@@ -26,7 +26,7 @@ export function RiskGuardPanel() {
 
   const fetchStatus = async () => {
     try {
-      const res = await fetch(`${getApiBaseUrl()}/bot/risk`);
+      const res = await authFetch(`${getApiBaseUrl()}/bot/risk`);
       const data = await res.json();
       if (data.success) {
         setStatus(data);

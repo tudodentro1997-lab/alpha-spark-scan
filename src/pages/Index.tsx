@@ -1,7 +1,7 @@
 // @ts-nocheck
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { mockSentiment, normalizeCryptoAsset, type CryptoAsset } from "@/lib/crypto-data";
-import { fetchMarketScan, fetchAssetAnalysis } from "@/lib/exchange-hub-api";
+import { authFetch, fetchMarketScan, fetchAssetAnalysis } from "@/lib/exchange-hub-api";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { CryptoCard } from "@/components/CryptoCard";
@@ -84,7 +84,7 @@ const Index = () => {
   useEffect(() => {
     const checkBotStatus = async () => {
       try {
-        const res = await fetch('/api/bot/status');
+        const res = await authFetch('/api/bot/status');
         const data = await res.json();
         if (data.success) setIsBotActive(data.active);
       } catch (e) {
@@ -129,6 +129,11 @@ const Index = () => {
     onMessage: (msg: any) => {
       // 📡 Processamento de Sinais de Varredura via WebSocket
       switch (msg.type) {
+        case 'AUTH_REQUIRED':
+          setIsScanning(false);
+          toast.error(msg.data?.message || 'Apenas o administrador pode controlar a varredura do Nexus.');
+          break;
+
         case 'SCAN_UPDATE':
           if (['ERRO', 'CANCELADO'].includes(msg.data?.status)) {
             setIsScanning(false);

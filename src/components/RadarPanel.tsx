@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Radar, X, Zap, Clock, ShieldCheck, TrendingUp, TrendingDown, Target, AlertTriangle, RefreshCw } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/exchange-hub-api';
+import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -113,7 +113,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
       setLastUpdated(new Date());
 
       try {
-        const diagRes = await fetch(`${getApiBaseUrl()}/bot/operation-diagnostics?hours=3&sampleLimit=5000`, {
+        const diagRes = await authFetch(`${getApiBaseUrl()}/bot/operation-diagnostics?hours=3&sampleLimit=5000`, {
           headers: { 'Bypass-Tunnel-Reminder': 'true' }
         });
         if (diagRes.ok) setDiagnostics(await diagRes.json());

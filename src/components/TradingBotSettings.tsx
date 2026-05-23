@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { authFetch } from '@/lib/exchange-hub-api';
 
 export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (active: boolean) => void }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -38,6 +39,10 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
   const [weeklyLossLimit, setWeeklyLossLimit] = useState(8);
   const [isKillSwitchPending, setIsKillSwitchPending] = useState(false);
 
+  // Diretrizes de Risco & Perfis Elite (Fase 4.2)
+  const [tradingProfile, setTradingProfile] = useState<'CONSERVATIVE' | 'MODERATE' | 'AGGRESSIVE' | 'SNIPER'>('MODERATE');
+  const [modifySlTpAuto, setModifySlTpAuto] = useState<boolean>(true);
+
   // Cérebro Adaptativo (IA - Fase 5)
   const [activeTab, setActiveTab] = useState<'settings' | 'brain'>('settings');
   const [brainStatus, setBrainStatus] = useState<any>(null);
@@ -54,9 +59,9 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
     const fetchInitialStatus = async () => {
       try {
         const [statusRes, schedRes, riskRes] = await Promise.all([
-          fetch('/api/bot/status'),
-          fetch('/api/bot/scheduler'),
-          fetch('/api/bot/risk')
+          authFetch('/api/bot/status'),
+          authFetch('/api/bot/scheduler'),
+          authFetch('/api/bot/risk')
         ]);
         const statusData = await statusRes.json();
         const schedData = await schedRes.json();
@@ -87,6 +92,13 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                 setActiveExchanges([val.toLowerCase().trim()]);
               }
             }
+          }
+
+          if (statusData.tradingProfile) {
+            setTradingProfile(statusData.tradingProfile.toUpperCase() as any);
+          }
+          if (statusData.modifySlTpAuto !== undefined) {
+            setModifySlTpAuto(statusData.modifySlTpAuto === true || statusData.modifySlTpAuto === 'true');
           }
         }
         if (schedData.success) {
@@ -119,7 +131,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
   const fetchBrainStatus = async () => {
     setIsBrainLoading(true);
     try {
-      const res = await fetch('/api/bot/adaptive-brain');
+      const res = await authFetch('/api/bot/adaptive-brain');
       const data = await res.json();
       if (data.success && data.status) {
         setBrainStatus(data.status);
@@ -140,7 +152,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
   const handleToggleBrain = async (checked: boolean) => {
     setIsTogglingBrain(true);
     try {
-      const res = await fetch('/api/bot/adaptive-brain/toggle', {
+      const res = await authFetch('/api/bot/adaptive-brain/toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: checked })
@@ -173,7 +185,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
       description: 'Isso recalculará os pesos e avaliará os últimos 15 dias.'
     });
     try {
-      const res = await fetch('/api/bot/adaptive-brain/trigger', {
+      const res = await authFetch('/api/bot/adaptive-brain/trigger', {
         method: 'POST'
       });
       const data = await res.json();
@@ -198,7 +210,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
     if (!confirm('⚠️ RESTAURAR FÁBRICA: Isso apagará todas as otimizações acumuladas e retornará todos os pesos para 1.0.\n\nConfirmar restauração?')) return;
     setIsResettingBrain(true);
     try {
-      const res = await fetch('/api/bot/adaptive-brain/reset', {
+      const res = await authFetch('/api/bot/adaptive-brain/reset', {
         method: 'POST'
       });
       const data = await res.json();
@@ -223,7 +235,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
     setIsBotActive(checked);
 
     try {
-      const res = await fetch('/api/bot/status', {
+      const res = await authFetch('/api/bot/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ active: checked })
@@ -242,11 +254,11 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           });
         }
       } else {
-        throw new Error("Falha no servidor");
+        throw new Error(data.message || data.error || "Falha no servidor");
       }
     } catch (e) {
       setIsBotActive(originalState);
-      toast.error("Erro ao alterar status do bot. Verifique sua conexão.");
+      toast.error(e instanceof Error ? e.message : "Erro ao alterar status do bot. Verifique sua conexao.");
     } finally {
       setIsPending(false);
     }
@@ -254,7 +266,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
 
   const saveConfig = async () => {
     try {
-      const response = await fetch('/api/bot/settings', {
+      const response = await authFetch('/api/bot/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -264,6 +276,8 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
           apiSecret: apiSecret,
           scanInterval: scanInterval,
           activeExchanges: activeExchanges,
+          tradingProfile: tradingProfile,
+          modifySlTpAuto: modifySlTpAuto,
           riskConfig: {
             MAX_CONSECUTIVE_LOSSES: maxLosses,
             MAX_TRADES_PER_DAY: maxDailyTrades,
@@ -563,6 +577,104 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                   </p>
                 </div>
 
+                {/* 🛡️ DIRETRIZES DE RISCO & PERSONALIDADE DO BOT (Fase 4.2) */}
+                <div className="space-y-4 pt-2 border-t border-white/5">
+                  <label className="text-[10px] font-black text-white/40 uppercase tracking-widest flex items-center gap-2">
+                    <Shield size={12} className="text-primary" /> Perfil de Risco (Personalidade do Nexus)
+                  </label>
+                  
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {/* CONSERVATIVE */}
+                    <button 
+                      onClick={() => setTradingProfile('CONSERVATIVE')}
+                      className={cn(
+                        "p-3 rounded-2xl border text-left flex flex-col justify-between transition-all duration-300 relative overflow-hidden h-[95px]",
+                        tradingProfile === 'CONSERVATIVE' 
+                          ? "bg-success/15 border-success/40 shadow-[0_0_15px_rgba(34,197,94,0.15)]" 
+                          : "bg-black/45 border-white/5 hover:border-white/10"
+                      )}
+                    >
+                      <div>
+                        <p className={cn("text-[10px] font-black uppercase tracking-wider", tradingProfile === 'CONSERVATIVE' ? "text-success" : "text-white/60")}>Conservador 🛡️</p>
+                        <p className="text-[8px] text-white/35 leading-tight mt-1">Alavancagem 5x máx, risco 0.5x, SL BE curto.</p>
+                      </div>
+                      <span className="text-[9px] font-black number-mono text-white/30">Min: 80%</span>
+                    </button>
+
+                    {/* MODERATE */}
+                    <button 
+                      onClick={() => setTradingProfile('MODERATE')}
+                      className={cn(
+                        "p-3 rounded-2xl border text-left flex flex-col justify-between transition-all duration-300 relative overflow-hidden h-[95px]",
+                        tradingProfile === 'MODERATE' 
+                          ? "bg-primary/15 border-primary/40 shadow-[0_0_15px_rgba(0,176,255,0.15)]" 
+                          : "bg-black/45 border-white/5 hover:border-white/10"
+                      )}
+                    >
+                      <div>
+                        <p className={cn("text-[10px] font-black uppercase tracking-wider", tradingProfile === 'MODERATE' ? "text-primary" : "text-white/60")}>Moderado ⚖️</p>
+                        <p className="text-[8px] text-white/35 leading-tight mt-1">Equilíbrio perfeito de sizing, BE e parciais.</p>
+                      </div>
+                      <span className="text-[9px] font-black number-mono text-white/30">Min: 75%</span>
+                    </button>
+
+                    {/* AGGRESSIVE */}
+                    <button 
+                      onClick={() => setTradingProfile('AGGRESSIVE')}
+                      className={cn(
+                        "p-3 rounded-2xl border text-left flex flex-col justify-between transition-all duration-300 relative overflow-hidden h-[95px]",
+                        tradingProfile === 'AGGRESSIVE' 
+                          ? "bg-orange-500/15 border-orange-500/40 shadow-[0_0_15px_rgba(249,115,22,0.15)]" 
+                          : "bg-black/45 border-white/5 hover:border-white/10"
+                      )}
+                    >
+                      <div>
+                        <p className={cn("text-[10px] font-black uppercase tracking-wider", tradingProfile === 'AGGRESSIVE' ? "text-orange-400" : "text-white/60")}>Agressivo 🔥</p>
+                        <p className="text-[8px] text-white/35 leading-tight mt-1">Alavancagem 20x máx, risco 1.5x, alvos estendidos.</p>
+                      </div>
+                      <span className="text-[9px] font-black number-mono text-white/30">Min: 70%</span>
+                    </button>
+
+                    {/* SNIPER */}
+                    <button 
+                      onClick={() => setTradingProfile('SNIPER')}
+                      className={cn(
+                        "p-3 rounded-2xl border text-left flex flex-col justify-between transition-all duration-300 relative overflow-hidden h-[95px]",
+                        tradingProfile === 'SNIPER' 
+                          ? "bg-accent/15 border-accent/40 shadow-[0_0_15px_rgba(168,85,247,0.15)]" 
+                          : "bg-black/45 border-white/5 hover:border-white/10"
+                      )}
+                    >
+                      <div>
+                        <p className={cn("text-[10px] font-black uppercase tracking-wider", tradingProfile === 'SNIPER' ? "text-accent" : "text-white/60")}>Sniper 🎯</p>
+                        <p className="text-[8px] text-white/35 leading-tight mt-1">Rigor extremo, máx 1 trade ativo, score mínimo 88.</p>
+                      </div>
+                      <span className="text-[9px] font-black number-mono text-white/30">Min: 88%</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 🛡️ SWITCH TRAVA FÍSICA VS VIRTUAL */}
+                <div className="space-y-4 pt-2">
+                  <div className="p-4 rounded-[2rem] bg-black/40 border border-white/5 flex items-center justify-between">
+                    <div className="space-y-1 pr-4">
+                      <label className="text-[11px] font-black text-white uppercase tracking-widest flex items-center gap-2">
+                        <Activity size={14} className="text-[#00FF9C]" /> Trava Virtual (Shadow Protection)
+                      </label>
+                      <p className="text-[9px] text-white/40 leading-normal">
+                        {modifySlTpAuto 
+                          ? "🛡️ Shadow Protection Ativa: O bot gerenciará stops na memória síncrona, sem expor os níveis no livro físico da corretora (protegido contra stop-hunting)." 
+                          : "🏦 Trava Física Ativa: As ordens de SL e TPs serão enviadas de forma real para a exchange."}
+                      </p>
+                    </div>
+                    <Switch 
+                      checked={modifySlTpAuto}
+                      onCheckedChange={(checked) => setModifySlTpAuto(checked)}
+                      className="data-[state=checked]:bg-[#00FF9C]"
+                    />
+                  </div>
+                </div>
+
                 {/* Risco e Agressividade */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -808,7 +920,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
                       if (!confirm('⚠️ ATENÇÃO: Isso vai FECHAR todas as posições abertas, CANCELAR todas as ordens e DESLIGAR o bot.\n\nTem certeza?')) return;
                       setIsKillSwitchPending(true);
                       try {
-                        const res = await fetch('/api/bot/emergency-close-all', { method: 'POST' });
+                        const res = await authFetch('/api/bot/emergency-close-all', { method: 'POST' });
                         const data = await res.json();
                         if (data.success) {
                           setIsBotActive(false);
@@ -1097,3 +1209,4 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
   );
 };
 export default TradingBotSettings;
+

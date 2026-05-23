@@ -13,7 +13,7 @@ import { RiskGuardPanel } from './RiskGuardPanel';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { checkHealth, getApiBaseUrl } from '@/lib/exchange-hub-api';
+import { authFetch, checkHealth, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
 
 interface IndicatorSnapshot {
@@ -91,7 +91,7 @@ interface OpenTrade {
 const apiFetch = (path: string, init: RequestInit = {}) => {
   const headers = new Headers(init.headers);
   headers.set('Bypass-Tunnel-Reminder', 'true');
-  return fetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
+  return authFetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
 };
 
 const waitForApiReady = async (attempts = 12, delayMs = 750) => {

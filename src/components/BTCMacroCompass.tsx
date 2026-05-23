@@ -11,7 +11,7 @@ import {
   ChevronRight,
   Info
 } from "lucide-react";
-import { getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { authFetch, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
 
 const API_BASE = getApiBaseUrl();
@@ -76,7 +76,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   useEffect(() => {
     const fetchCompass = async () => {
       try {
-        const res = await fetch(`${API_BASE}/bot/btc-macro-compass`);
+        const res = await authFetch(`${API_BASE}/bot/btc-macro-compass`);
         const json = await res.json();
         if (json.success) setData(json);
       } catch (e) {

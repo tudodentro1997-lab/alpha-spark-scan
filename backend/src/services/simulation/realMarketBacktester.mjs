@@ -78,26 +78,43 @@ function sliceToTime(klines, timeMs) {
 }
 
 function calcMockDerivatives(klines1m, time) {
-  const oneMinute = klines1m.slice(-1440); // last 24h
-  const last = klines1m.at(-1) || { volume: 0 };
-  const volume = oneMinute.reduce((sum, c) => sum + c.volume, 0);
-  const delta = oneMinute.reduce((sum, c) => sum + c.volume * (c.close > c.open ? 0.6 : -0.6), 0); // Fake delta
+  const last30 = klines1m.slice(-30);
+  if (last30.length === 0) return { orderFlow: { available: false } };
   
-  const fakeOi = 1_000_000 + volume * 10;
+  const recent5 = last30.slice(-5);
+  const recentVol = recent5.reduce((s, c) => s + c.volume, 0);
+  const avgVol = last30.reduce((s, c) => s + c.volume, 0) / (last30.length || 1);
+  const volSpike = recentVol / (avgVol * 5 + 0.0001);
+  
+  const delta = recent5.reduce((sum, c) => {
+    const isBull = c.close >= c.open;
+    const bodySize = Math.abs(c.close - c.open) / (Math.max(c.high - c.low, 0.00000001));
+    return sum + (c.volume * bodySize * (isBull ? 1 : -1));
+  }, 0);
+  
+  const fakeOi = 1_000_000 + recentVol * 10;
   return {
     fundingRate: 0.01,
     openInterest: fakeOi,
     openInterestUsd: fakeOi,
-    oiHistory: [fakeOi * 0.9, fakeOi * 0.95, fakeOi],
-    oiChangePct: 10,
+    oiHistory: [fakeOi * 0.8, fakeOi * 0.9, fakeOi],
+    oiChangePct: volSpike > 1.5 ? 15 : 2,
     orderFlow: {
       available: true,
-      delta,
-      volume,
-      deltaRatio: volume ? delta / volume : 0,
-      imbalance: 0.2,
+      delta: delta,
+      volume: recentVol,
+      deltaRatio: recentVol > 0 ? (delta / recentVol) : 0,
+      imbalance: volSpike > 2 ? 0.7 : 0.2,
     },
   };
+}
+
+function calcBtcBias(btcMarket, timeMs) {
+  const k4h = sliceToTime(btcMarket['4h'], timeMs);
+  if (k4h.length < 20) return { trend1d: 'bullish', trend4h: 'bullish', trend1h: 'bullish' };
+  const avg = k4h.slice(-20).reduce((s, c) => s + c.close, 0) / 20;
+  const bias = k4h.at(-1).close > avg ? 'bullish' : 'bearish';
+  return { trend1d: bias, trend4h: bias, trend1h: bias };
 }
 
 async function runBacktest() {
@@ -149,7 +166,7 @@ async function runBacktest() {
     for (let i = startIdx; i < raw.length; i += JUMP) {
       const timeMs = raw[i].timestamp;
       
-      const btcBias = { trend1d: 'bullish', trend4h: 'bullish', trend1h: 'bullish' }; // Simplified for now
+      const btcBias = calcBtcBias(btcMarket, timeMs);
       
       const last = raw[i];
       const first24h = raw[Math.max(0, i - 1440)];

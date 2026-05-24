@@ -244,7 +244,9 @@ function buildFeatures(input = {}) {
     stage5,
     stage6,
     mtf: input.multiTimeframeComposite || {},
-    earlyMove: input.earlyMove || null
+    earlyMove: input.earlyMove || null,
+    realCvd: input.realCvd || null,
+    orderFlow: input.derivatives?.orderFlow || {}
   };
 }
 
@@ -589,11 +591,29 @@ function buildRegimePolicy(modules, resolved, features) {
   }
 
   if (dominant.key === 'squeeze') {
-    executionScore = Math.min(executionScore, 20);
-    policy.blockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
-    policy.hardBlockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
-    policy.scoreCaps.push({ cap: 20, reason: 'SQUEEZE_IS_WATCHLIST_ONLY', severity: 'hard' });
-    requiredTrigger = 'Confirmed close outside compression edge plus expansion trigger.';
+    // 🚀 SQUEEZE BREAKOUT FLEXIVEL: Permite trade executável direto se houver volume e CVD com agressão direcional
+    const realCvd = features.realCvd || null;
+    const orderFlow = features.orderFlow || {};
+    const deltaRatio = Number(orderFlow.deltaRatio || 0);
+    const cvdDelta = realCvd ? Number(realCvd.delta || 0) : 0;
+    const direction = resolved.dominant.direction || 'NEUTRAL';
+
+    const bullishAggression = direction === 'LONG' && (cvdDelta > 0 || deltaRatio > 0.05 || realCvd?.absorption === 'BULLISH');
+    const bearishAggression = direction === 'SHORT' && (cvdDelta < 0 || deltaRatio < -0.05 || realCvd?.absorption === 'BEARISH');
+    const hasVolumeSpike = features.volumeExpansion || features.volumeImpulse;
+
+    const allowedSqueezeBreakout = (bullishAggression || bearishAggression) && hasVolumeSpike;
+
+    if (allowedSqueezeBreakout) {
+      requiredTrigger = 'Squeeze breakout validado por volume e CVD com agressão direcional.';
+      // Não capamos o score e não colocamos a barreira SQUEEZE_IS_WATCHLIST_ONLY!
+    } else {
+      executionScore = Math.min(executionScore, 20);
+      policy.blockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
+      policy.hardBlockers.push('SQUEEZE_IS_WATCHLIST_ONLY');
+      policy.scoreCaps.push({ cap: 20, reason: 'SQUEEZE_IS_WATCHLIST_ONLY', severity: 'hard' });
+      requiredTrigger = 'Confirmed close outside compression edge plus expansion trigger.';
+    }
   } else if (dominant.key === 'range') {
     executionScore = 0;
     policy.blockers.push('RANGE_OR_LOW_EDGE_NO_TRADE');

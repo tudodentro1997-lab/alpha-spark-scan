@@ -179,7 +179,9 @@ class DecisionAutoLearnerService {
     try {
       closedTrades = await Trade.find({
         status: 'CLOSED',
-        timestamp: { $gte: new Date(thirtyDaysAgo) }
+        timestamp: { $gte: new Date(thirtyDaysAgo) },
+        orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
+        closeReason: { $not: /Stop Loss/i }
       }).lean();
     } catch (dbErr) {
       logger.warn(`[AUTO LEARNER] Falha ao ler Trades do banco: ${dbErr.message}. Usando apenas Signal Journal.`);

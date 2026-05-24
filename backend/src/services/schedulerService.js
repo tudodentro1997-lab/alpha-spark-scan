@@ -14,6 +14,7 @@ class SchedulerService {
     this.radarTimer = null;
     this.radarTriggerTimer = null;
     this.tradeMonitorTimer = null;
+    this.positionReconcilerTimer = null;
     this.overviewTimer = null;
     this.adaptiveBrainTimer = null;
     this.nextRunTime = null;
@@ -57,6 +58,7 @@ class SchedulerService {
     if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
     if (this.radarTriggerTimer) { clearInterval(this.radarTriggerTimer); this.radarTriggerTimer = null; }
     if (this.tradeMonitorTimer) { clearInterval(this.tradeMonitorTimer); this.tradeMonitorTimer = null; }
+    if (this.positionReconcilerTimer) { clearInterval(this.positionReconcilerTimer); this.positionReconcilerTimer = null; }
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
     if (this.adaptiveBrainTimer) { clearInterval(this.adaptiveBrainTimer); this.adaptiveBrainTimer = null; }
   }
@@ -158,6 +160,18 @@ class SchedulerService {
       logger.info('[SCHEDULER] TradeMonitorEngine iniciado (1m).');
     }
 
+    if (!this.positionReconcilerTimer) {
+      this.positionReconcilerTimer = setInterval(async () => {
+        try {
+          const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
+          await tradeMonitorEngine.reconcilePositions();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no PositionReconciler: ${e.message}`);
+        }
+      }, 30000);
+      logger.info('🔄 [SCHEDULER] PositionReconciler de ordens iniciado (30s).');
+    }
+
     if (!this.heartbeatTimer) {
       this.heartbeatTimer = setInterval(() => {
         logger.debug('💓 Heartbeat: Bebel operando em segundo plano.');
@@ -245,6 +259,7 @@ class SchedulerService {
         radar: Boolean(this.radarTimer),
         radarTrigger: Boolean(this.radarTriggerTimer),
         tradeMonitor: Boolean(this.tradeMonitorTimer),
+        positionReconciler: Boolean(this.positionReconcilerTimer),
         overview: Boolean(this.overviewTimer),
         adaptiveBrain: Boolean(this.adaptiveBrainTimer)
       },

@@ -98,7 +98,8 @@ class ExchangeRegistry {
       throw new Error(`Adaptador multiexchange não cadastrado ou com falha de carregamento: ${name}`);
     }
 
-    const isPaperExecution = this.paperMode || executionMode === 'SCOUT' || !adapter.apiKey;
+    const mode = String(executionMode || 'FULL').toUpperCase();
+    const isPaperExecution = this.paperMode || mode === 'PAPER' || mode === 'SIMULATION' || !adapter.apiKey;
     
     if (isPaperExecution) {
       return new PaperExchangeAdapter(adapter);

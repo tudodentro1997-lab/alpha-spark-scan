@@ -65,7 +65,9 @@ export async function calibrateAssetDna(symbol) {
   try {
     const closedTrades = await Trade.find({
       symbol: cleanSymbol,
-      status: 'CLOSED'
+      status: 'CLOSED',
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
+      closeReason: { $not: /Stop Loss/i }
     });
     
     if (closedTrades.length === 0) {

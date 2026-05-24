@@ -18,6 +18,64 @@ const LOG_PATH = path.join(__dirname, '../../../simulacao_ao_vivo.txt');
 
 router.use(requireAuth);
 
+function getTradeActivityOrigin(trade) {
+  if (trade.isManual === true) {
+    return {
+      label: 'MANUAL',
+      type: 'INFO',
+      description: 'Trade manual/exchange'
+    };
+  }
+
+  if (trade.clientOrderId && String(trade.clientOrderId).startsWith('MANUAL_')) {
+    return {
+      label: 'MANUAL',
+      type: 'INFO',
+      description: 'Trade manual/exchange'
+    };
+  }
+
+  return {
+    label: 'NEXUS',
+    type: trade.side === 'buy' ? 'BUY' : 'SELL',
+    description: trade.executionMode === 'SCOUT' ? 'Scout do Nexus' : 'Trade do Nexus'
+  };
+}
+
+function formatTradeStatus(status) {
+  if (status === 'OPEN') return 'aberto';
+  if (status === 'CLOSED') return 'fechado';
+  if (status === 'PENDING') return 'pendente';
+  if (status === 'ERROR') return 'com erro';
+  return String(status || 'desconhecido').toLowerCase();
+}
+
+function formatTradeActivityMessage(trade) {
+  const origin = getTradeActivityOrigin(trade);
+  const protectionFailed = trade.orderState === 'EMERGENCY_CANCELLED_NO_PROTECTION';
+  const price = Number(trade.entryPrice || 0);
+  const priceText = price > 0 ? ` @ ${price}` : '';
+  const management = trade.isManual === true && trade.autoManage !== false
+    ? ' - apenas monitorado pelo Nexus'
+    : '';
+  const closeReason = trade.closeReason ? ` - motivo: ${trade.closeReason}` : '';
+  const description = protectionFailed
+    ? 'Execucao falhou na protecao'
+    : `${origin.description} ${formatTradeStatus(trade.status)}`;
+
+  return {
+    type: protectionFailed ? 'ERROR' : origin.type,
+    message: `[${origin.label}] ${description} em ${trade.symbol}${priceText}${management}${closeReason}`,
+    date: trade.closedAt || trade.timestamp
+  };
+}
+
+const validBotOutcomeFilter = {
+  isManual: { $ne: true },
+  orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
+  closeReason: { $not: /Stop Loss/i }
+};
+
 router.get('/logs', async (req, res) => {
   try {
     const isTestMode = await binanceExecutor.getIsTestMode();
@@ -41,9 +99,13 @@ router.get('/logs', async (req, res) => {
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
       
+      const botTradeFilter = {
+        mode: 'REAL',
+        ...validBotOutcomeFilter
+      };
       const [todayTrades, allClosedTrades] = await Promise.all([
-        Trade.find({ mode: 'REAL', timestamp: { $gte: startOfDay }, isManual: { $ne: true } }),
-        Trade.find({ mode: 'REAL', status: 'CLOSED', isManual: { $ne: true } })
+        Trade.find({ ...botTradeFilter, timestamp: { $gte: startOfDay } }),
+        Trade.find({ ...botTradeFilter, status: 'CLOSED' })
       ]);
       
       profit = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
@@ -96,11 +158,7 @@ router.get('/logs', async (req, res) => {
        ]);
 
        const rawLogs = [
-         ...recentTrades.map(t => ({
-           type: t.side === 'buy' ? 'BUY' : 'SELL',
-           message: `[${t.mode}] Trade em ${t.symbol} @ ${t.entryPrice} - Status: ${t.status}`,
-           date: t.timestamp
-         })),
+         ...recentTrades.map(formatTradeActivityMessage),
          ...recentEvents.map(e => ({
            type: e.type,
            message: `[BEBEL] ${e.message}`,
@@ -119,9 +177,9 @@ router.get('/logs', async (req, res) => {
     // Calcular winrate global por camadas para o modo ativo
     let allClosedTrades = [];
     if (isRealMode) {
-      allClosedTrades = await Trade.find({ mode: 'REAL', status: 'CLOSED', isManual: { $ne: true } });
+      allClosedTrades = await Trade.find({ mode: 'REAL', status: 'CLOSED', ...validBotOutcomeFilter });
     } else {
-      allClosedTrades = await Trade.find({ mode: 'TEST', status: 'CLOSED', isManual: { $ne: true } });
+      allClosedTrades = await Trade.find({ mode: 'TEST', status: 'CLOSED', ...validBotOutcomeFilter });
     }
 
     let reversalTrades = 0;
@@ -523,6 +581,14 @@ router.post('/execute-manual', requireAdmin, async (req, res) => {
 
     logger.info(`[API] ⚡ Recebida ordem manual para ${signal.symbol} (${signal.direction})`);
 
+    if (!(signal.stopLoss > 0) || !(signal.takeProfit > 0)) {
+      return res.status(400).json({
+        success: false,
+        error: 'MANUAL_TRADE_REQUIRES_PROTECTION',
+        message: 'Trade manual precisa ter Stop Loss e Take Profit validos antes de ser enviado ao Nexus.'
+      });
+    }
+
     const result = await binanceExecutor.executeTrade(signal, { isManual: true });
 
     if (result && result.success) {
@@ -633,4 +699,3 @@ router.post('/adaptive-brain/trigger', requireAdmin, async (req, res) => {
 });
 
 export default router;
-

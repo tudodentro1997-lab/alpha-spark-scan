@@ -547,6 +547,362 @@ export class RadarService {
     }
   }
 
+  /**
+   * Processa uma única entrada do radar (reutilizável por cron e websocket).
+   */
+  async processRadarEntry(entry, phase) {
+    try {
+      const symbol = exchange.normalizeSymbol(entry.symbol, 'futures');
+      if (!exchange.hasMarket(symbol, 'binance', 'futures')) {
+        await Radar.updateOne({ symbol: entry.symbol }, {
+          status: 'CANCELLED',
+          reason: 'Ativo indisponivel na Binance Futures',
+          watcherState: 'INVALIDATED',
+          nextAction: 'Removido do Radar: ativo nao existe na Binance Futures',
+          lastCheckedAt: new Date(),
+        });
+        logger.info(`[RADAR] ${symbol} removido: ativo nao existe na Binance Futures.`);
+        return;
+      }
+
+      // 1. Buscar dados frescos
+      const [
+        ticker,
+        klines1m,
+        klines5m,
+        klines15m,
+        klines1h,
+        klines4h,
+        klines1d,
+        klines1w,
+        derivatives
+      ] = await Promise.all([
+        exchange.fetchTicker(symbol, 'binance', 'futures'),
+        phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', 'futures').catch(() => []) : Promise.resolve([]),
+        exchange.fetchOHLCV(symbol, '5m', 50, 'binance', 'futures'),
+        exchange.fetchOHLCV(symbol, '15m', 50, 'binance', 'futures'),
+        exchange.fetchOHLCV(symbol, '1h', 150, 'binance', 'futures'),
+        exchange.fetchOHLCV(symbol, '4h', 150, 'binance', 'futures').catch(() => []),
+        exchange.fetchOHLCV(symbol, '1d', 200, 'binance', 'futures').catch(() => []),
+        exchange.fetchOHLCV(symbol, '1w', 52, 'binance', 'futures').catch(() => []),
+        exchange.fetchDerivatives(symbol, 'binance', 'futures').catch(() => (
+          { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+        ))
+      ]);
+
+      if (!klines15m || klines15m.length < 20 || !klines1h || klines1h.length < 50) return;
+
+      try {
+        derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', 'futures');
+      } catch (flowErr) {
+        derivatives.orderFlow = { available: false, reason: flowErr.message };
+      }
+
+      // 2. Re-analisar com dados basicos, simulando o payload do scanner
+      const analysisData = {
+        ticker: {
+          lastPrice: ticker.last,
+          priceChangePercent: ticker.percentage,
+          quoteVolume: ticker.quoteVolume || 0
+        },
+        klines5m,
+        klines15m,
+        klines1h,
+        klines4h,
+        klines1d,
+        klines1w,
+        derivatives
+      };
+
+      const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
+      let result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', targetTimeframe, {
+        skipAI: true,
+        source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
+        useMtfConfluence: true
+      });
+      result = promoteEarlyMoveForRadar(result, entry);
+      const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
+        phase,
+        alphaEntryScore: getAlphaEntryScore(),
+        radarMinScore: getAdaptiveRadarMinScore(result, getAlphaEntryScore(), entry),
+        scoutCandidateMinScore: getScoutCandidateMinScore(),
+        scoutMinScore: getScoutMinScore(),
+        microScoutMinScore: getMicroScoutMinScore(),
+        scoutSizeMultiplier: getScoutSizeMultiplier(),
+        microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
+      });
+      result.executionPlan = executionPlan;
+      const handoff = buildRegimeHandoff(result, executionPlan);
+
+      if (executionPlan.state === 'INVALIDATED') {
+        await Radar.updateOne({ symbol: entry.symbol }, {
+          status: 'CANCELLED',
+          score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+          alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+          watcherState: executionPlan.state,
+          nextAction: executionPlan.nextAction,
+          keyLevel: executionPlan.levels?.keyLevel ?? null,
+          invalidation: executionPlan.levels?.invalidation ?? null,
+          executionMode: executionPlan.executionMode,
+          positionSizeMultiplier: executionPlan.positionSizeMultiplier,
+          scoutCandidate: executionPlan.scoutCandidate,
+          ...handoff,
+          executionPlan,
+          lastCheckedAt: new Date(),
+          reason: executionPlan.summary,
+          triggerReason: 'THESIS_INVALIDATED',
+          data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+        });
+        logger.info(`[RADAR] ${entry.symbol} cancelado: ${executionPlan.summary}`);
+        return;
+      }
+
+      const microTrigger = detectMicroReversalTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal));
+      const hybridDecision = buildHybridTriggerDecision(result, entry, {
+        phase,
+        microTrigger,
+        alphaEntryScore: getAlphaEntryScore(),
+        executionPlan
+      });
+      result.hybridTrigger = hybridDecision;
+
+      // 3. Verificar se virou executavel
+      if (hybridDecision.allowed) {
+        result.executionMode = hybridDecision.executionMode;
+        result.positionSizeMultiplier = hybridDecision.positionSizeMultiplier;
+        result.scoutPlan = executionPlan.scout || null;
+        logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
+
+        const botStatus = await Settings.findOne({ key: 'bot_active' });
+        const isBotActive = botStatus?.value === true;
+
+        if (isBotActive) {
+          const riskConfig = riskGuard.getConfig();
+          const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
+          let activeCount = 0;
+          try {
+            activeCount = await Trade.countDocuments({
+              mode: 'REAL',
+              status: { $in: ['PENDING', 'OPEN'] },
+              isManual: { $ne: true }
+            });
+          } catch (e) {
+            logger.warn(`[RADAR] Erro ao checar posicoes: ${e.message}`);
+          }
+
+          if (activeCount < maxSimultaneous) {
+            logger.info(`[RADAR] Executando trade automatica para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
+            const execution = await binanceExecutor.executeTrade(result);
+
+            if (execution?.success) {
+              recordSignal(result, {
+                source: 'radar_trigger_executed',
+                decisionStatus: 'EXECUTED',
+                executionOutcome: 'EXECUTED',
+                executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
+                executionMode: hybridDecision.executionMode,
+                positionSizeMultiplier: hybridDecision.positionSizeMultiplier
+              });
+              await Radar.updateOne({ symbol: entry.symbol }, {
+                status: 'EXECUTED',
+                score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+                alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                phase: 'TRIGGER',
+                triggerScore: hybridDecision.triggerScore,
+                triggerReason: hybridDecision.reason,
+                executionMode: hybridDecision.executionMode,
+                positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+                scoutCandidate: executionPlan.scoutCandidate,
+                ...handoff,
+                watcherState: executionPlan.state,
+                nextAction: executionPlan.nextAction,
+                keyLevel: executionPlan.levels?.keyLevel ?? null,
+                invalidation: executionPlan.levels?.invalidation ?? null,
+                executionPlan,
+                lastCheckedAt: new Date(),
+                lastTriggeredAt: new Date(),
+                reason: 'Executado pelo Nexus apos gatilho hibrido confirmado.',
+                data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+              });
+            } else {
+              logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
+              await Radar.updateOne({ symbol: entry.symbol }, {
+                score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+                alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                signal: normalizeRadarSignal(result.rawSignal || result.signal),
+                phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
+                triggerScore: hybridDecision.triggerScore,
+                triggerReason: execution?.reason || execution?.error || hybridDecision.reason,
+                executionMode: hybridDecision.executionMode,
+                positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+                scoutCandidate: executionPlan.scoutCandidate,
+                ...handoff,
+                watcherState: executionPlan.state,
+                nextAction: executionPlan.nextAction,
+                keyLevel: executionPlan.levels?.keyLevel ?? null,
+                invalidation: executionPlan.levels?.invalidation ?? null,
+                executionPlan,
+                lastCheckedAt: new Date(),
+                expiresAt: getRadarExpiresAt(),
+                reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
+                data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+              });
+            }
+          } else {
+            logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
+            await Radar.updateOne({ symbol: entry.symbol }, {
+              score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+              alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+              phase: 'TRIGGER',
+              triggerScore: hybridDecision.triggerScore,
+              triggerReason: 'MAX_CONCURRENT_TRADES_REACHED',
+              executionMode: hybridDecision.executionMode,
+              positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+              scoutCandidate: executionPlan.scoutCandidate,
+              ...handoff,
+              watcherState: executionPlan.state,
+              nextAction: executionPlan.nextAction,
+              keyLevel: executionPlan.levels?.keyLevel ?? null,
+              invalidation: executionPlan.levels?.invalidation ?? null,
+              executionPlan,
+              lastCheckedAt: new Date(),
+              lastTriggeredAt: new Date(),
+              expiresAt: getRadarExpiresAt(),
+              reason: `Gatilho confirmado, mas limite de ${maxSimultaneous} trades cheio.`,
+              data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+            });
+          }
+        } else {
+          logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            score100: Number(result.score100 ?? result.confidenceScore ?? entry.score100),
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+            phase: 'TRIGGER',
+            triggerScore: hybridDecision.triggerScore,
+            triggerReason: 'BOT_INACTIVE',
+            executionMode: hybridDecision.executionMode,
+            positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+            scoutCandidate: executionPlan.scoutCandidate,
+            ...handoff,
+            watcherState: executionPlan.state,
+            nextAction: executionPlan.nextAction,
+            keyLevel: executionPlan.levels?.keyLevel ?? null,
+            invalidation: executionPlan.levels?.invalidation ?? null,
+            executionPlan,
+            lastCheckedAt: new Date(),
+            lastTriggeredAt: new Date(),
+            expiresAt: getRadarExpiresAt(),
+            reason: 'Gatilho confirmado, mas Nexus esta desligado.',
+            data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+          });
+        }
+      } else {
+        const updatedScore = Number(result.score100 ?? result.confidenceScore ?? entry.score100);
+        const radarMinScore = getAdaptiveRadarMinScore(result, getAlphaEntryScore(), entry);
+
+        if (updatedScore < radarMinScore) {
+          const weakSince = entry.scoreWeakSince || new Date();
+          const weakChecks = Number(entry.scoreWeakChecks || 0) + 1;
+          const weakAgeMs = Date.now() - new Date(weakSince).getTime();
+          const weakPlan = buildScoreRecoveryPlan(executionPlan, {
+            updatedScore,
+            radarMinScore,
+            weakChecks,
+            weakSince
+          });
+          const scoreDropGrace = getAdaptiveScoreDropGrace(weakPlan, result, entry);
+          const weakHandoff = buildRegimeHandoff(result, weakPlan);
+
+          if (weakChecks >= scoreDropGrace.checks && weakAgeMs >= scoreDropGrace.ms) {
+            await Radar.updateOne({ symbol: entry.symbol }, {
+              status: 'EXPIRED',
+              score100: updatedScore,
+              alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+              phase: 'WATCHER',
+              scoreWeakChecks: weakChecks,
+              scoreWeakSince: weakSince,
+              lastWeakReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
+              watcherState: weakPlan.state,
+              nextAction: weakPlan.nextAction,
+              keyLevel: weakPlan.levels?.keyLevel ?? null,
+              invalidation: weakPlan.levels?.invalidation ?? null,
+              executionMode: 'WATCH',
+              positionSizeMultiplier: 0,
+              scoutCandidate: weakPlan.scoutCandidate,
+              ...weakHandoff,
+              executionPlan: weakPlan,
+              lastCheckedAt: new Date(),
+              reason: weakPlan.summary,
+              triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
+              data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
+            });
+            logger.info(`[RADAR] ${entry.symbol} expirado: score ficou abaixo do minimo ${radarMinScore} por ${weakChecks} checks.`);
+            return;
+          }
+
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            score100: updatedScore,
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+            signal: normalizeRadarSignal(result.rawSignal || result.signal || entry.signal),
+            phase: 'WATCHER',
+            scoreWeakChecks: weakChecks,
+            scoreWeakSince: weakSince,
+            lastWeakReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE',
+            watcherState: weakPlan.state,
+            nextAction: weakPlan.nextAction,
+            keyLevel: weakPlan.levels?.keyLevel ?? null,
+            invalidation: weakPlan.levels?.invalidation ?? null,
+            executionMode: 'WATCH',
+            positionSizeMultiplier: 0,
+            scoutCandidate: weakPlan.scoutCandidate,
+            ...weakHandoff,
+            executionPlan: weakPlan,
+            triggerScore: hybridDecision.triggerScore,
+            triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE',
+            lastCheckedAt: new Date(),
+            expiresAt: getRadarExpiresAt(),
+            reason: weakPlan.summary,
+            data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
+          });
+          logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${scoreDropGrace.checks}).`);
+          return;
+        }
+
+        await Radar.updateOne({ symbol: entry.symbol }, {
+          score100: updatedScore,
+          alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+          signal: normalizeRadarSignal(result.rawSignal || result.signal),
+          phase: executionPlan.readyToExecute || executionPlan.scoutReady || phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
+          scoreWeakChecks: 0,
+          scoreWeakSince: null,
+          lastWeakReason: '',
+          triggerScore: hybridDecision.triggerScore,
+          triggerReason: hybridDecision.reason,
+          watcherState: executionPlan.state,
+          nextAction: executionPlan.nextAction,
+          keyLevel: executionPlan.levels?.keyLevel ?? null,
+          invalidation: executionPlan.levels?.invalidation ?? null,
+          executionMode: executionPlan.executionMode,
+          positionSizeMultiplier: executionPlan.positionSizeMultiplier,
+          scoutCandidate: executionPlan.scoutCandidate,
+          ...handoff,
+          executionPlan,
+          lastCheckedAt: new Date(),
+          expiresAt: getRadarExpiresAt(),
+          reason: executionPlan.summary || (phase === TRIGGER_PHASE
+            ? hybridDecision.reason
+            : result.aiResult?.reason || result.noTradeReason || entry.reason),
+          data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+        });
+      }
+    } catch (err) {
+      logger.error(`[RADAR] Erro ao processar entrada do radar para ${entry.symbol}: ${err.message}`, {
+        symbol: entry.symbol,
+        stack: err.stack,
+      });
+    }
+  }
+
   async removeAsset(symbol) {
     await Radar.deleteOne({ symbol });
     logger.info(`[RADAR] Ativo ${symbol} removido pelo usuario.`);

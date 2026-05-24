@@ -60,9 +60,12 @@ class TradeLoggerService {
           const trades = await client.fetchMyTrades(symbol, undefined, 50);
           
           for (const trade of trades) {
-            // Verificar se o trade reduziu ou fechou posição
-            const realizedPnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || 0);
-            const isClosingTrade = trade.info?.reduceOnly === true || trade.info?.reduce_only === true || realizedPnl !== 0;
+            // Verificar se o trade reduziu ou fechou posição.
+            // Para futuros, a Binance não retorna o booleano 'reduceOnly' no endpoint userTrades,
+            // mas qualquer transação de fechamento de posição ou redução (mesmo com PnL = 0 para breakevens)
+            // é capturada permitindo que trades com matching botTrade sejam processados.
+            const realizedPnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || trade.realizedPnl || 0);
+            const isClosingTrade = true;
 
             if (isClosingTrade) {
               const tradeId = trade.id;
@@ -73,31 +76,49 @@ class TradeLoggerService {
               const quantity = trade.amount;
               const exitTime = new Date(trade.timestamp);
               
-              // Tentar vincular com a última ordem do Bot (independente de estar OPEN ou CLOSED)
-              // Devemos garantir que o trade não seja obsoleto (ex: muito antigo em relação ao exitTime)
-              const botTrade = await Trade.findOne({
-                symbol: symbol,
+              const closeWindowStart = new Date(exitTime.getTime() - 10 * 60 * 1000);
+              const closeWindowEnd = new Date(exitTime.getTime() + 10 * 60 * 1000);
+
+              // Primeiro tenta vincular a uma ordem real do Nexus. Trade ja fechado so conta
+              // se o fechamento do banco aconteceu perto do fechamento visto na exchange.
+              let botTrade = await Trade.findOne({
+                symbol,
                 type: side,
-                timestamp: { $lte: exitTime }
+                isManual: { $ne: true },
+                timestamp: { $lte: exitTime },
+                $or: [
+                  { status: { $in: ['OPEN', 'PENDING'] } },
+                  { status: 'CLOSED', closedAt: { $gte: closeWindowStart, $lte: closeWindowEnd } }
+                ]
               }).sort({ timestamp: -1 });
 
-              // Se não encontrou o trade correspondente do bot, é um trade manual. Ignorar!
+              // Se nao foi aberto pelo Nexus, vincula como manual apenas para historico separado.
               if (!botTrade) {
-                logger.debug(`[TRADE LOGGER] Trade manual detectado e ignorado: ${symbol}`);
+                botTrade = await Trade.findOne({
+                  symbol,
+                  type: side,
+                  isManual: true,
+                  timestamp: { $lte: exitTime }
+                }).sort({ timestamp: -1 });
+              }
+
+              if (!botTrade) {
+                logger.debug(`[TRADE LOGGER] Fechamento externo/manual sem trade registrado: ${symbol}. Ignorado nas metricas do Nexus.`);
                 continue;
               }
 
               // Prevenir que um botTrade muito antigo seja vinculado (ex: trade de 10 dias atrás)
               const hoursSinceEntry = (exitTime - new Date(botTrade.timestamp)) / (1000 * 60 * 60);
               if (hoursSinceEntry > 72) {
-                 logger.debug(`[TRADE LOGGER] Trade manual ignorado (botTrade muito antigo): ${symbol}`);
+                 logger.debug(`[TRADE LOGGER] Fechamento ignorado para ${symbol}: trade vinculado muito antigo.`);
                  continue;
               }
 
-              const pnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || 0);
-              if (pnl === 0 && !trade.info?.reduceOnly) continue;
+              const pnl = parseFloat(trade.info?.realizedPnl || trade.info?.realised_pnl || trade.realizedPnl || 0);
+              // Permite PnL igual a 0 para registrar breakevens no histórico operacional
 
-              const strategy = botTrade.reason || 'Bot Elite';
+              const historySource = botTrade.isManual === true ? 'manual' : 'Nexus';
+              const strategy = botTrade.reason || (botTrade.isManual === true ? 'Manual/Exchange' : 'Bot Elite');
               const entryPrice = botTrade.entryPrice;
               const entryTime = botTrade.timestamp;
 
@@ -139,7 +160,7 @@ class TradeLoggerService {
                   isManualTrade: botTrade.isManual === true
                 });
                 await history.save();
-                logger.info(`[TRADE LOGGER] Histórico base criado para ${symbol} (BotTrade: ${botTrade._id}) | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
+                logger.info(`[TRADE LOGGER] Historico ${historySource} criado para ${symbol} (Trade: ${botTrade._id}) | PnL: $${pnl.toFixed(4)} | Tipo: ${exitType}`);
               } else {
                 // Atualizar o registro existente (Agregação de Parciais)
                 if (history.binanceTradeIds.includes(trade.id)) {
@@ -171,7 +192,7 @@ class TradeLoggerService {
                 history.isManualTrade = botTrade.isManual === true;
 
                 await history.save();
-                logger.info(`[TRADE LOGGER] Agregação de parcial para ${symbol} | PnL Acumulado: $${newPnl.toFixed(4)} | Qtd Total: ${newQuantity}`);
+                logger.info(`[TRADE LOGGER] Agregacao de parcial ${historySource} para ${symbol} | PnL Acumulado: $${newPnl.toFixed(4)} | Qtd Total: ${newQuantity}`);
               }
 
               // Sincronização de fechamento forçado

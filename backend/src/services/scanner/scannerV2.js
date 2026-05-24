@@ -869,3 +869,189 @@ function buildExecutionDecisionEvent(status, signal = {}, meta = {}) {
     sector: meta.sector
   };
 }
+
+/**
+ * Executa uma varredura em tempo real em milissegundos para um unico ativo.
+ * Gatilhado pelo fechamento de vela no WebSocket.
+ */
+export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
+  try {
+    const symbolFormatted = exchange.normalizeSymbol(symbol, 'futures');
+    const marketType = 'futures';
+    
+    // 1. Verificar se o bot ou a execucao e permitida
+    const botStatus = await Settings.findOne({ key: 'bot_active' });
+    const isBotActive = botStatus && botStatus.value === true;
+    
+    // 2. Carregar configuracoes do scan
+    const scanSettings = await Settings.findOne({ key: 'scan_config' }) || { value: { mode: 'GLOBAL', focusedAssets: [] } };
+    const scanMode = scanSettings.value.mode || 'GLOBAL';
+    const focusedAssets = scanSettings.value.focusedAssets || [];
+    
+    const base = symbol.split('/')[0].replace(':USDT', '');
+    const isFocused = scanMode === 'FOCUS' && focusedAssets.includes(base);
+
+    // 3. Buscar dados de mercado frescos da exchange via REST em paralelo (apenas para este simbolo)
+    logger.info(`⚡ [REAL-TIME SCAN] Buscando dados de mercado frescos para ${symbolFormatted}...`);
+    const client = exchange.getClient('binance', marketType);
+
+    const [ticker, k5m, k15m, k1h, k4h, k1d, k1w, derivatives] = await Promise.all([
+      client.fetchTicker(symbolFormatted),
+      exchange.fetchOHLCV(symbolFormatted, '5m', 50, 'binance', marketType),
+      exchange.fetchOHLCV(symbolFormatted, '15m', 50, 'binance', marketType),
+      exchange.fetchOHLCV(symbolFormatted, '1h', 150, 'binance', marketType),
+      exchange.fetchOHLCV(symbolFormatted, '4h', 150, 'binance', marketType).catch(() => []),
+      exchange.fetchOHLCV(symbolFormatted, '1d', 200, 'binance', marketType).catch(() => []),
+      exchange.fetchOHLCV(symbolFormatted, '1w', 52, 'binance', marketType).catch(() => []),
+      exchange.fetchDerivatives(symbolFormatted, 'binance', marketType).catch(() => (
+        { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+      ))
+    ]);
+
+    if (!k1h || k1h.length < 20 || !k15m || k15m.length < 20) {
+      logger.warn(`⚠️ [REAL-TIME SCAN] Dados insuficientes para analisar ${symbolFormatted}. Ignorando.`);
+      return null;
+    }
+
+    try {
+      derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, 'binance', marketType);
+    } catch (flowErr) {
+      derivatives.orderFlow = { available: false, reason: flowErr.message };
+    }
+
+    const analysisData = {
+      ticker: { 
+        lastPrice: ticker.last, 
+        priceChangePercent: ticker.percentage, 
+        quoteVolume: ticker.quoteVolume || ticker.baseVolume || 0 
+      },
+      klines5m: k5m, 
+      klines15m: k15m, 
+      klines1h: k1h, 
+      klines4h: k4h, 
+      klines1d: k1d,
+      klines1w: k1w,
+      derivatives
+    };
+
+    // 4. Executar a analise unificada (analyzeAsset)
+    const targetTimeframe = timeframe === '15m' ? '15m' : 'multi';
+    const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, 'binance', marketType, targetTimeframe, {
+      skipAI: true,
+      source: 'websocket_realtime_scan',
+      useMtfConfluence: true
+    });
+
+    // 5. Adicionar/Promover no Radar se for promissor
+    await radarService.addToRadar(analysis);
+
+    const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
+    const shouldPublishSetup = ['SETUP', 'ENTRY', 'EXECUTABLE'].includes(analysis.signalStage) && analysis.rawSignal !== 'NO_TRADE';
+    const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
+
+    if (shouldPublishSetup) {
+      const cooldown = canPublishSignal(analysis);
+      if (!cooldown.allowed) {
+        logger.info(`[REAL-TIME SCAN] Sinal repetido suprimido por cooldown para ${symbolFormatted}`);
+        return analysis;
+      }
+
+      markSignalPublished(analysis);
+      recordSignal(analysis, { source: 'websocket_realtime_scan', decisionStatus: shouldQueueForNexus ? 'EXECUTABLE' : 'PUBLISHED' });
+      
+      const quality = analysis.confidenceScore;
+      logger.info(`🎯 [REAL-TIME SCAN] Setup detectado em ${symbolFormatted} | Direcao: ${analysis.rawSignal} | Score: ${quality}`);
+      
+      // Emitir via WebSocket para UI
+      webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+
+      // 6. Execucao pelo Nexus
+      if (shouldQueueForNexus) {
+        if (isBotActive) {
+          const riskConfig = riskGuard.getConfig();
+          const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
+
+          // --- 🛡️ MAPA DE SETORES E POSIÇÕES ATIVAS ---
+          const sectorMap = {
+            'MEMES': ['PEPE', 'FLOKI', 'SHIB', 'DOGE', 'WIF', 'BONK', 'BOME', 'PEOPLE'],
+            'IA': ['RENDER', 'FET', 'AGIX', 'WLD', 'NEAR', 'FIL', 'GRT', 'IO'],
+            'L1_L2': ['SOL', 'AVAX', 'ADA', 'MATIC', 'ARB', 'OP', 'SUI', 'APT', 'INJ', 'FTM'],
+            'DEFI': ['LINK', 'UNI', 'AAVE', 'CRV', 'MKR', 'SNX']
+          };
+
+          const getSector = (sym) => {
+            if (!sym) return 'GENERAL';
+            const clean = sym.toUpperCase().split('/')[0].replace(/[^A-Z0-9]/g, '');
+            for (const [sec, coins] of Object.entries(sectorMap)) {
+              if (coins.includes(clean)) return sec;
+            }
+            return 'GENERAL';
+          };
+
+          let activeCount = 0;
+          const activeSectors = new Set();
+          try {
+            const activeTrades = await Trade.find({
+              mode: 'REAL',
+              status: { $in: ['PENDING', 'OPEN'] },
+              isManual: { $ne: true }
+            }).select('symbol type').lean();
+            activeCount = activeTrades.length;
+            activeTrades.forEach(trade => {
+              activeSectors.add(getSector(trade.symbol));
+            });
+          } catch (e) {
+            logger.warn(`[REAL-TIME SCAN] Erro ao checar trades ativos: ${e.message}`);
+          }
+
+          const slotsAvailable = Math.max(0, maxSimultaneous - activeCount);
+          const sigSector = getSector(analysis.symbol);
+
+          if (slotsAvailable === 0) {
+            logger.info(`🤖 [REAL-TIME SCAN] Sinal executavel, mas limite de ${maxSimultaneous} trades ja foi atingido.`);
+            recordSignal(analysis, {
+              source: 'realtime_scan_blocked',
+              decisionStatus: 'EXECUTION_BLOCKED',
+              rejectionReason: 'MAX_CONCURRENT_TRADES_REACHED',
+              executionOutcome: 'BLOCKED_MAX_CONCURRENT_TRADES',
+              executionReason: `Limite de ${maxSimultaneous} trades simultaneos atingido.`
+            });
+          } else if (sigSector !== 'GENERAL' && activeSectors.has(sigSector)) {
+            logger.info(`🛡️ [REAL-TIME SCAN] [CORRELATION GUARD] Sinal ignorado para ${analysis.symbol} (Setor ${sigSector} ja possui posicao ativa).`);
+            recordSignal(analysis, {
+              source: 'realtime_scan_blocked',
+              decisionStatus: 'EXECUTION_BLOCKED',
+              rejectionReason: 'CORRELATION_GUARD_ACTIVE',
+              executionOutcome: 'BLOCKED_CORRELATION_GUARD',
+              executionReason: `Setor ${sigSector} ja possui posicao ativa.`
+            });
+          } else {
+            // Executar
+            const { binanceExecutor } = await import('../binanceExecutor.js');
+            logger.info(`🤖 [REAL-TIME SCAN] [NEXUS] Executando TOP SIGNAL em tempo real: ${analysis.symbol} (Score: ${analysis.confidenceScore})`);
+            const execution = await binanceExecutor.executeTrade(analysis);
+            if (execution?.success) {
+              recordSignal(analysis, {
+                source: 'realtime_scan_executed',
+                decisionStatus: 'EXECUTED',
+                executionOutcome: 'EXECUTED',
+                executionReason: 'Ordem aceita via scan real-time.',
+                executionMode: 'FULL'
+              });
+            } else {
+              logger.warn(`[REAL-TIME SCAN] [NEXUS] Execucao rejeitada pelo binanceExecutor: ${execution?.reason || 'UNKNOWN'}`);
+            }
+          }
+        } else {
+          logger.info(`🤖 [REAL-TIME SCAN] Sinal executavel detectado para ${analysis.symbol}, mas o bot esta inativo.`);
+        }
+      }
+    }
+
+    return analysis;
+  } catch (err) {
+    logger.error(`❌ [REAL-TIME SCAN] Erro na varredura em tempo real para ${symbol}: ${err.message}`);
+    return null;
+  }
+}
+

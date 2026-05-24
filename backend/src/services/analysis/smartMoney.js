@@ -1077,9 +1077,25 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     hasFreshDirectionalSweep && 
     directionalFlowEarly >= 4;
 
+  const earlyMove = safeStages?.earlyMove || {};
+  const earlyMoveAligned = earlyMove.direction === signal &&
+    earlyMove.shouldWatch === true &&
+    Number(earlyMove.score || 0) >= 72;
+  const setupType = String(directionalDecision?.setupType || '').toUpperCase();
+  const continuationAgainstHtfAllowed =
+    ['CONTINUATION', 'PULLBACK', 'COMPRESSION'].includes(setupType) &&
+    (
+      earlyMoveAligned ||
+      stage1.bos ||
+      stage1.phase === 'pullback' ||
+      directionalFlowEarly >= 4
+    );
+
   const htfAgainstScoutAllowed =
     (directionalDecision?.setupType === 'REVERSAL' &&
-    (stage1.choch || stage1.isReversalWarning || directionalFlowEarly >= 4)) || hunterHtfAllowed;
+    (stage1.choch || stage1.isReversalWarning || directionalFlowEarly >= 4)) ||
+    continuationAgainstHtfAllowed ||
+    hunterHtfAllowed;
     
   if (signal === 'SHORT' && htfTrend === 'bullish' && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
     if (htfAgainstScoutAllowed) {

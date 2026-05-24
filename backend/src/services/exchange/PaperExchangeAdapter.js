@@ -10,6 +10,7 @@ export class PaperExchangeAdapter {
   constructor(realAdapter) {
     this.realAdapter = realAdapter;
     this.exchangeId = realAdapter.exchangeId;
+    this.isPaper = true;
   }
 
   // ── Delegadores de Conectividade & Market Data ──

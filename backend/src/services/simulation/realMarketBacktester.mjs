@@ -151,9 +151,9 @@ async function runBacktest() {
     return;
   }
   
-  // We will sample opportunities every 1 hour
-  // We'll jump by 1h (60 minutes)
-  const JUMP = 60;
+  // We will sample opportunities every 5 minutes
+  // We'll jump by 5m (5 minutes)
+  const JUMP = 5;
   
   for (const symbol of Object.keys(markets)) {
     const market = markets[symbol];

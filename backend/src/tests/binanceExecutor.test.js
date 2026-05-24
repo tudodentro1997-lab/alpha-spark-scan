@@ -166,6 +166,29 @@ test('BinanceExecutor uses lighter TP1 for continuation scouts', () => {
   assert.strictEqual(strategy.breakevenAtR, 1.35);
 });
 
+test('BinanceExecutor rejects real execution plans without valid SL and TP direction', () => {
+  assert.strictEqual(binanceExecutor.validateProtectionPlan({
+    side: 'buy',
+    entryPrice: 100,
+    stopLoss: 0,
+    takeProfit: 104
+  }).error, 'MISSING_PROTECTIVE_STOP');
+
+  assert.strictEqual(binanceExecutor.validateProtectionPlan({
+    side: 'buy',
+    entryPrice: 100,
+    stopLoss: 102,
+    takeProfit: 104
+  }).error, 'INVALID_STOP_SIDE');
+
+  assert.strictEqual(binanceExecutor.validateProtectionPlan({
+    side: 'sell',
+    entryPrice: 100,
+    stopLoss: 102,
+    takeProfit: 97
+  }).valid, true);
+});
+
 test('BinanceExecutor delays breakeven for full continuation trades', () => {
   const strategy = binanceExecutor.resolveManagementStrategy(
     {},

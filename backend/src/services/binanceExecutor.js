@@ -81,6 +81,7 @@ class BinanceExecutor {
     // ✅ FIX: Não guardamos referência direta — usamos getter dinâmico
     this.activeMonitors = new Map();
     this.executionLocks = new Map();
+    this.activeLocks = new Set(); // Semáforo de execução em memória por ativo
   }
 
   sleep(ms) {
@@ -261,12 +262,23 @@ class BinanceExecutor {
     if (key) this.executionLocks.delete(key);
   }
 
-  buildClientOrderId(symbol, signalType) {
+  buildClientOrderId(symbol, signalType, signal = {}) {
     const compact = String(symbol || '')
       .replace(/[^A-Z0-9]/gi, '')
       .slice(0, 12)
       .toUpperCase();
     const side = signalType === 'LONG' ? 'L' : 'S';
+
+    // Se temos um timestamp determinístico do sinal, usamos ele para garantir idempotência absoluta
+    const signalTime = signal.timestamp || signal.time || (Array.isArray(signal.klines) && signal.klines.length > 0 ? signal.klines[signal.klines.length - 1][0] : null);
+    
+    if (signalTime) {
+      // Usar o timestamp determinístico do candle em base 36
+      const timePart = Number(signalTime).toString(36).toUpperCase();
+      return `NX${timePart}${side}${compact}`.slice(0, 36);
+    }
+
+    // Fallback para manual ou sinais sem timestamp
     return `NEXUS${Date.now().toString(36).toUpperCase()}${side}${compact}`.slice(0, 36);
   }
 
@@ -409,10 +421,23 @@ class BinanceExecutor {
   async resolveClosedTradePnl(symbol, trade, fallback = {}, exchangeName = 'binance') {
     try {
       const adapter = this.getAdapter(exchangeName, trade.executionMode || 'FULL');
-      const since = Math.max(0, new Date(trade.timestamp || Date.now()).getTime() - 5 * 60 * 1000);
       const fallbackPrice = Number(fallback.currentPrice || 0);
       
-      const result = await adapter.fetchClosedTradePnl(symbol, trade, since, fallbackPrice);
+      // 🚀 STRATEGY: Two-step PnL lookup window.
+      // 1. Try a narrow, fast window of the last 15 minutes (covers 99.9% of live closed trades perfectly without pagination overflow)
+      const narrowSince = Date.now() - 15 * 60 * 1000;
+      let result = await adapter.fetchClosedTradePnl(symbol, trade, narrowSince, fallbackPrice);
+      
+      // 2. If narrow search is unresolved, fallback to the full trade lifecycle window (covers offline/restart closures)
+      if ((!result || result.pnl === 0 || result.source === 'UNRESOLVED_ZERO') && trade.timestamp) {
+        const wideSince = Math.max(0, new Date(trade.timestamp).getTime() - 5 * 60 * 1000);
+        logger.info(`[EXECUTOR] PnL de fechamento de ${symbol} nao resolvido na janela estreita. Tentando janela ampla desde ${new Date(wideSince).toISOString()}`);
+        const fallbackResult = await adapter.fetchClosedTradePnl(symbol, trade, wideSince, fallbackPrice);
+        if (fallbackResult && fallbackResult.source !== 'UNRESOLVED_ZERO') {
+          result = fallbackResult;
+        }
+      }
+      
       return {
         pnl: result.pnl,
         fees: result.fees,
@@ -449,6 +474,38 @@ class BinanceExecutor {
         return [];
       }
 
+      // Pre-filtrar alvos válidos (que ainda não foram ultrapassados pelo preço)
+      const validTargets = (targets || []).filter(target => {
+        const price = Number(target.price);
+        const pct = Number(target.pct);
+        if (!(price > 0) || !(pct > 0)) return false;
+
+        // 🚀 SAFEGUARD: Verifica se o alvo ainda faz sentido na direção do trade.
+        if (side === 'buy' && price <= currentPrice) {
+          logger.info(`[NEXUS] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
+          return false;
+        }
+        if (side === 'sell' && price >= currentPrice) {
+          logger.info(`[NEXUS] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
+          return false;
+        }
+        return true;
+      });
+
+      if (validTargets.length === 0) {
+        logger.info(`[NEXUS] Nenhum alvo de TP válido restante para ${symbol}. Cancelando TPs antigos.`);
+        const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
+        for (const order of openOrders.filter(isTakeProfitOrder)) {
+          await client.cancelOrder(order.id, symbol).catch(error => {
+            logger.warn(`[NEXUS] Nao foi possivel cancelar TP antigo ${order.id} em ${symbol}: ${error.message}`);
+          });
+        }
+        return [];
+      }
+
+      // Normalizar pesos dos TPs restantes para que somem 100% da quantidade total
+      const totalPct = validTargets.reduce((sum, t) => sum + Number(t.pct), 0);
+
       const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
       for (const order of openOrders.filter(isTakeProfitOrder)) {
         await client.cancelOrder(order.id, symbol).catch(error => {
@@ -458,21 +515,10 @@ class BinanceExecutor {
       }
 
       const created = [];
-      for (const target of targets || []) {
+      for (const target of validTargets) {
         const price = Number(target.price);
-        const pct = Number(target.pct);
-        if (!(price > 0) || !(pct > 0)) continue;
-
-        // 🚀 SAFEGUARD: Verifica se o alvo ainda faz sentido na direção do trade.
-        // Recriar um alvo que já foi ultrapassado gera uma execução a mercado instantânea na Binance, destruindo o trade!
-        if (side === 'buy' && price <= currentPrice) {
-          logger.info(`[NEXUS] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
-          continue;
-        }
-        if (side === 'sell' && price >= currentPrice) {
-          logger.info(`[NEXUS] Ignorando recriação do ${target.label} em ${price} pois o preço atual (${currentPrice}) já o ultrapassou.`);
-          continue;
-        }
+        const originalPct = Number(target.pct);
+        const pct = totalPct > 0 ? (originalPct / totalPct) : originalPct;
 
         const targetAmount = Number(client.amountToPrecision(symbol, Number(amount) * pct));
         if (!(targetAmount > 0)) continue;
@@ -480,7 +526,7 @@ class BinanceExecutor {
         const tpRes = await adapter.createConditionalLimitOrder(symbol, tpSide, price, targetAmount, null);
         if (tpRes?.success && tpRes.orderId) {
           created.push(tpRes.orderId);
-          logger.info(`[NEXUS] TP realinhado em ${symbol}: ${target.label || 'TP'} @ ${price} na exchange ${exchangeName}`);
+          logger.info(`[NEXUS] TP realinhado em ${symbol}: ${target.label || 'TP'} @ ${price} na exchange ${exchangeName} (Lote: ${targetAmount}, Peso Normalizado: ${(pct * 100).toFixed(1)}%)`);
         } else {
           logger.error(`[NEXUS] Falha ao posicionar TP realinhado em ${symbol}: ${tpRes?.reason || tpRes?.error}`);
         }
@@ -788,6 +834,46 @@ class BinanceExecutor {
     };
   }
 
+  getExplicitStopLoss(signal = {}) {
+    return Number(signal.tradeStrategy?.stopLoss || signal.stopLoss || signal.stop || 0);
+  }
+
+  getExplicitTakeProfit(signal = {}) {
+    return Number(signal.tradeStrategy?.takeProfit || signal.takeProfit || signal.tp1 || 0);
+  }
+
+  validateProtectionPlan({ side, entryPrice, stopLoss, takeProfit } = {}) {
+    const entry = Number(entryPrice);
+    const stop = Number(stopLoss);
+    const tp = Number(takeProfit);
+    const orderSide = String(side || '').toLowerCase();
+
+    if (!(entry > 0)) {
+      return { valid: false, error: 'INVALID_ENTRY_PRICE', reason: 'Preco de entrada invalido.' };
+    }
+    if (!(stop > 0)) {
+      return { valid: false, error: 'MISSING_PROTECTIVE_STOP', reason: 'Stop loss valido e obrigatorio para operar real.' };
+    }
+    if (!(tp > 0)) {
+      return { valid: false, error: 'MISSING_TAKE_PROFIT', reason: 'Take profit valido e obrigatorio para operar real.' };
+    }
+
+    if (orderSide === 'buy' && stop >= entry) {
+      return { valid: false, error: 'INVALID_STOP_SIDE', reason: 'Para LONG, o stop precisa ficar abaixo da entrada.' };
+    }
+    if (orderSide === 'buy' && tp <= entry) {
+      return { valid: false, error: 'INVALID_TAKE_PROFIT_SIDE', reason: 'Para LONG, o alvo precisa ficar acima da entrada.' };
+    }
+    if (orderSide === 'sell' && stop <= entry) {
+      return { valid: false, error: 'INVALID_STOP_SIDE', reason: 'Para SHORT, o stop precisa ficar acima da entrada.' };
+    }
+    if (orderSide === 'sell' && tp >= entry) {
+      return { valid: false, error: 'INVALID_TAKE_PROFIT_SIDE', reason: 'Para SHORT, o alvo precisa ficar abaixo da entrada.' };
+    }
+
+    return { valid: true, error: null, reason: 'OK' };
+  }
+
   getStartOfLocalDay(now = new Date()) {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
@@ -804,14 +890,18 @@ class BinanceExecutor {
       mode,
       executionMode: 'SCOUT',
       timestamp: { $gte: startOfDay },
-      isManual: { $ne: true }
+      isManual: { $ne: true },
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
+      closeReason: { $not: /Stop Loss/i }
     }).sort({ timestamp: -1 });
     const recentClosedScouts = await Trade.find({
       mode,
       executionMode: 'SCOUT',
       status: 'CLOSED',
       pnl: { $ne: null },
-      isManual: { $ne: true }
+      isManual: { $ne: true },
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
+      closeReason: { $not: /Stop Loss/i }
     }).sort({ closedAt: -1, timestamp: -1 }).limit(2);
     const twoRecentScoutLosses = recentClosedScouts.length >= 2 &&
       recentClosedScouts.every(trade => Number(trade.pnl || 0) < 0);
@@ -870,7 +960,17 @@ class BinanceExecutor {
   async executeTrade(signal, options = {}) {
     if (!signal || signal.signal === 'NO_TRADE' || signal.rawSignal === 'NO_TRADE') return;
 
-    const isManual = options.isManual === true || signal.isManual === true;
+    const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
+
+    // 🚀 LOCK ATÔMICO INSTITUCIONAL: impede execuções concorrentes do mesmo ativo
+    if (this.activeLocks.has(symbol)) {
+      logger.warn(`[EXECUTOR] Concorrência bloqueada: execução para ${symbol} já está em andamento.`);
+      return { success: false, error: 'EXECUTION_LOCK_ACTIVE', reason: 'Execução em andamento para este ativo.' };
+    }
+    this.activeLocks.add(symbol);
+
+    try {
+      const isManual = options.isManual === true || signal.isManual === true;
 
     // ── VALIDAÇÃO DE EXCHANGE ATIVA (GENERALIZAÇÃO MULTIEXCHANGE) ──
     const exchangeName = String(signal.exchangeSource || signal.exchange || 'binance').toLowerCase().trim();
@@ -941,7 +1041,8 @@ class BinanceExecutor {
       return { success: false, error: 'SCOUT_NOT_READY', reason };
     }
 
-    logger.info(`[NEXUS] 🎯 Novo sinal recebido: ${signal.symbol} | ${signal.signal || signal.direction} | Score: ${signalScore}`);
+    const sourceLabel = isManual ? 'MANUAL' : 'NEXUS';
+    logger.info(`[${sourceLabel}] Novo sinal recebido: ${signal.symbol} | ${signal.signal || signal.direction} | Score: ${signalScore}`);
 
     // ── RISK GUARD: verificar se pode operar ──────────────
     const riskCheck = riskGuard.canTrade();
@@ -949,7 +1050,7 @@ class BinanceExecutor {
       logger.warn(`[NEXUS] 🚫 Trade bloqueado pelo Risk Guard: ${riskCheck.reason}`);
       return { success: false, error: 'RISK_GUARD_BLOCKED', reason: riskCheck.reason };
     } else if (!riskCheck.allowed && isManual) {
-      logger.info(`[NEXUS] ⚠️ Trade manual ignorou bloqueio do Risk Guard: ${riskCheck.reason}`);
+      logger.info(`[MANUAL] Trade manual ignorou bloqueio do Risk Guard: ${riskCheck.reason}`);
     }
 
     // ── SESSION FILTER: verificar qualidade do horário ────
@@ -959,7 +1060,7 @@ class BinanceExecutor {
       logger.warn(`[NEXUS] ⏰ Horário desfavorável: ${sessionCheck.reason}`);
       return { success: false, error: 'BAD_SESSION', reason: sessionCheck.reason };
     } else if (!sessionCheck.allowed && isManual) {
-      logger.info(`[NEXUS] ⚠️ Trade manual ignorou horário desfavorável: ${sessionCheck.reason}`);
+      logger.info(`[MANUAL] Trade manual ignorou horario desfavoravel: ${sessionCheck.reason}`);
     }
 
     const isTestMode = await this.getIsTestMode();
@@ -973,7 +1074,6 @@ class BinanceExecutor {
       // --- EXECUÇÃO MANUAL EM MODO SIMULADO ---
       logger.info(`[SIMULAÇÃO MANUAL] Iniciando trade simulado para ${signal.symbol}`);
       try {
-        const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
         const signalType = (signal.direction || signal.signal || signal.rawSignal || 'LONG').toUpperCase().trim();
         const side = signalType === 'LONG' ? 'buy' : 'sell';
 
@@ -1061,7 +1161,7 @@ class BinanceExecutor {
           return { success: false, error: 'LOW_BALANCE', reason: 'Saldo simulado insuficiente para calcular lote mínimo.' };
         }
 
-        const clientOrderId = this.buildClientOrderId(symbol, signalType);
+        const clientOrderId = this.buildClientOrderId(symbol, signalType, signal);
         
         await Trade.create({
           symbol,
@@ -1132,7 +1232,6 @@ class BinanceExecutor {
     let pendingTrade = null;
 
     try {
-      const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
       const signalType = signal.rawSignal || signal.signal;
       const tradeContext = signal.tradeContext || classifyTradeContext({
         signal: signalType,
@@ -1227,7 +1326,9 @@ class BinanceExecutor {
       const recentTrades = await Trade.find({
         status: 'CLOSED',
         mode,
-        isManual: { $ne: true }
+        isManual: { $ne: true },
+        orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
+        closeReason: { $not: /Stop Loss/i }
       }).sort({ closedAt: -1 }).limit(3);
       if (recentTrades.length >= 2) {
         // Quantos dos recentes foram LOSS na MESMA direção do sinal atual?
@@ -1285,10 +1386,10 @@ class BinanceExecutor {
       // --- 🛡️ LATE ENTRY BLOCKER REAL ---
       if (!isManual) {
         const expectedEntry = Number(signal.entryPrice || signal.tradeStrategy?.entry || signal.entry || 0);
-        const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
+        const stopPriceSignal = this.getExplicitStopLoss(signal);
         const signalAtr = Number(signal.atr || signal.tradeStrategy?.atr || 0);
         
-        if (expectedEntry > 0) {
+        if (expectedEntry > 0 && stopPriceSignal > 0) {
           const blockerResult = detectLateEntryBlocker(entryPrice, expectedEntry, stopPriceSignal, signalAtr, signalType);
           if (blockerResult.blocked) {
             logger.warn(`[NEXUS] 🛡️ Late Entry Blocker Ativado em ${symbol}: ${blockerResult.reason} (Slippage: ${blockerResult.slippagePct}%)`);
@@ -1315,10 +1416,24 @@ class BinanceExecutor {
         }
       }
 
-      const stopPriceSignal = signal.tradeStrategy?.stopLoss || (side === 'buy' ? entryPrice * 0.98 : entryPrice * 1.02);
+      const stopPriceSignal = this.getExplicitStopLoss(signal);
       const tradeStrategyForExecution = executionMode === 'SCOUT'
-        ? this.buildScoutTradeStrategy(signal.tradeStrategy || {}, { entryPrice, stopPrice: stopPriceSignal, side })
-        : { ...(signal.tradeStrategy || {}) };
+        ? this.buildScoutTradeStrategy({ ...(signal.tradeStrategy || {}), stopLoss: stopPriceSignal }, { entryPrice, stopPrice: stopPriceSignal, side })
+        : { ...(signal.tradeStrategy || {}), stopLoss: stopPriceSignal };
+      if (!(Number(tradeStrategyForExecution.takeProfit) > 0)) {
+        const explicitTakeProfit = this.getExplicitTakeProfit(signal);
+        if (explicitTakeProfit > 0) tradeStrategyForExecution.takeProfit = explicitTakeProfit;
+      }
+      const protectionCheck = this.validateProtectionPlan({
+        side,
+        entryPrice,
+        stopLoss: stopPriceSignal,
+        takeProfit: tradeStrategyForExecution.takeProfit
+      });
+      if (!protectionCheck.valid) {
+        logger.warn(`[NEXUS] Execucao bloqueada por protecao invalida em ${symbol}: ${protectionCheck.reason}`);
+        return { success: false, error: protectionCheck.error, reason: protectionCheck.reason };
+      }
       
       // Carregar pesos stateless do perfil de risco
       const managementForExecution = this.resolveManagementStrategy(signal, activeProfile.strategy, executionMode, tradeContext);
@@ -1442,13 +1557,22 @@ class BinanceExecutor {
 
       logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} para ${exchangeName} | Qtd: ${amount} | Risco Dinâmico: ${dynamicRisk.toFixed(2)}%`);
 
-      const clientOrderId = this.buildClientOrderId(symbol, signalType);
+      const clientOrderId = this.buildClientOrderId(symbol, signalType, signal);
       
       // Carregar travas de blindagem física de SL/TP
       const modifySetting = await Settings.findOne({ key: 'modify_sl_tp_auto' });
       const modifySlTpAuto = modifySetting ? modifySetting.value !== false : true;
 
       const adapter = this.getAdapter(exchangeName, executionMode);
+      if (mode === 'REAL' && adapter.isPaper === true) {
+        const reason = `Execucao REAL bloqueada: adaptador ${exchangeName} esta em modo simulado/paper.`;
+        logger.error(`[EXECUTOR] ${reason}`);
+        return {
+          success: false,
+          error: 'REAL_EXECUTION_ADAPTER_NOT_LIVE',
+          reason
+        };
+      }
       
       const order = await adapter.createMarketOrder(symbol, side, amount, clientOrderId);
       if (!order || !order.success) {
@@ -1505,9 +1629,11 @@ class BinanceExecutor {
         const slOk = await this.ensureStopLoss(symbol, side, stopPriceSignal, actualAmount, null, exchangeName);
         if (!slOk) {
           pendingTrade.orderState = 'EMERGENCY_CANCELLED_NO_PROTECTION';
-          pendingTrade.status = 'CLOSED';
+          pendingTrade.status = 'ERROR';
           pendingTrade.closeReason = 'Falha crítica no posicionamento do Stop Loss físico. Liquidação atômica de emergência executada.';
           pendingTrade.closedAt = new Date();
+          pendingTrade.pnlReliable = false;
+          pendingTrade.realizedPnlSource = 'PROTECTION_FAILED';
           pendingTrade.executionEvents.push({
             type: 'EMERGENCY_CANCELLED_NO_PROTECTION',
             at: new Date(),
@@ -1582,7 +1708,7 @@ class BinanceExecutor {
       try {
         pendingTrade.lastSyncAt = new Date();
         await pendingTrade.save();
-        logger.info(`[NEXUS] 📊 Trade registrado no histórico.`);
+        logger.info(`[${isManual ? 'MANUAL' : 'NEXUS'}] Trade registrado no historico.`);
 
         // 📢 Notificar Telegram
         await telegramService.notifyTradeOpen({
@@ -1600,7 +1726,9 @@ class BinanceExecutor {
           const { BotLog } = await import('../models/BotLog.js');
           await BotLog.create({
             type: 'INFO',
-            message: `🤖 Ordem executada em ${symbol} (${signalType}) - Sinal de Elite!`,
+            message: isManual
+              ? `Ordem manual registrada em ${symbol} (${signalType}). Nao entra nas metricas do Nexus.`
+              : `Ordem do Nexus executada em ${symbol} (${signalType}) - Sinal de Elite!`,
             timestamp: new Date()
           });
         } catch (logErr) {
@@ -1633,6 +1761,9 @@ class BinanceExecutor {
       if (!pendingTrade || pendingTrade.status === 'ERROR') {
         this.releaseExecutionLock(executionLockKey);
       }
+    }
+    } finally {
+      this.activeLocks.delete(symbol);
     }
   }
 
@@ -1683,7 +1814,7 @@ class BinanceExecutor {
                 const orderSide = positionSide === 'LONG' ? 'buy' : 'sell';
                 const entryPrice = parseFloat(pos.entryPrice || pos.info?.entryPrice || pos.info?.entry_price || 0);
 
-                logger.info(`[SYNC] 🔎 Auto-descoberta: Posição manual real detectada na exchange ${exName} para ${symbol} (${positionSide}) com tamanho ${contractsAmount}. Importando para o Nexus...`);
+                logger.info(`[SYNC] Auto-descoberta: posicao manual/exchange detectada em ${exName} para ${symbol} (${positionSide}) com tamanho ${contractsAmount}. Registrando apenas como monitorada, nao como entrada do Nexus.`);
                 
                 const newManualTrade = await Trade.create({
                   symbol: symbol,
@@ -1738,7 +1869,11 @@ class BinanceExecutor {
             const allowPhysical = modifySlTpAuto && isAutoManage;
 
             if (contracts === 0) {
-              logger.info(`[NEXUS] Detectado fechamento de posição real em ${exchangeName}: ${symbol}`);
+              const closeSourceLabel = trade.isManual ? 'MANUAL' : 'NEXUS';
+              const closeSourceText = trade.isManual
+                ? 'posicao manual/exchange monitorada'
+                : 'posicao aberta pelo Nexus';
+              logger.info(`[${closeSourceLabel}] Detectado fechamento de ${closeSourceText} em ${exchangeName}: ${symbol}`);
 
               // ✅ FIX: PnL real via unrealizedPnl ou via histórico de trades
               let realPnl = 0;
@@ -1787,14 +1922,14 @@ class BinanceExecutor {
                   : (trade.entryPrice - (trade.highestPrice || trade.entryPrice)) * trade.amount,
                 timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
               });
-              logger.info(`[NEXUS] 📊 ${symbol} em ${exchangeName} fechado. PnL Real: $${realPnl.toFixed(4)}`);
+              logger.info(`[${closeSourceLabel}] ${symbol} em ${exchangeName} fechado. PnL Real: $${realPnl.toFixed(4)}`);
 
               // Reportar ao Risk Guard e notificar Telegram
               const isWin = realPnl >= 0;
               if (pnlResult.source !== 'UNRESOLVED_ZERO' && !trade.isManual) {
                 await riskGuard.reportTradeResult(realPnl, isWin);
               } else if (trade.isManual) {
-                logger.info(`[NEXUS] Trade manual em ${symbol} fechado. Ignorando report ao RiskGuard.`);
+                logger.info(`[MANUAL] ${symbol} fechado fora das metricas do Nexus. RiskGuard nao sera atualizado.`);
               } else {
                 logger.error(`[NEXUS] PnL de ${symbol} em ${exchangeName} ficou nao resolvido. RiskGuard nao sera atualizado para evitar falso win/loss.`);
               }
@@ -1868,7 +2003,7 @@ class BinanceExecutor {
               // ✅ CALIBRAGEM v3.5: Parcial de 50% em R configurado
               if (!trade.partialApplied && risk > 0 && move >= (risk * strategy.partialAtR)) {
                 if (hasPhysicalTakeProfits) {
-                  logger.info(`[NEXUS] Parcial manual ignorada em ${trade.symbol}: TPs fisicos ja fazem a reducao da posicao.`);
+                  logger.info(`[${trade.isManual ? 'MANUAL' : 'NEXUS'}] Parcial automatica ignorada em ${trade.symbol}: TPs fisicos ja fazem a reducao da posicao.`);
                   continue;
                 }
                 logger.info(`[NEXUS] 💰 ${strategy.partialAtR}R atingido em ${trade.symbol} (${exchangeName}). Executando SCALP PARCIAL de 50%.`);

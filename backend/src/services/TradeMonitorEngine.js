@@ -898,8 +898,18 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
   const reversalBlocker = getActionBlocker(trade, assessment, config, 'reversal', options);
   const continuationBlocker = getActionBlocker(trade, assessment, config, 'continuation', options);
   const strongWinner = assessment.rMultiple >= 1.2;
+  const continuationContext = isTrendContinuationContext(assessment.tradeContext || trade?.tradeContext);
+  const hardReversalThreat = hasHardReversalThreat(assessment);
 
   if (assessment.state === 'Reversao provavel' || assessment.reversalProbability >= config.reversalCloseProbability) {
+    if (continuationContext && !hardReversalThreat) {
+      if (!reversalBlocker && strongWinner) {
+        const stopPrice = getProtectiveStop(trade, assessment, config.weakStopAtrMultiplier);
+        if (stopPrice) actions.push({ type: 'MOVE_STOP', stopPrice, reason: assessment.summary });
+      }
+      return actions;
+    }
+
     if (
       !reversalBlocker &&
       assessment.reversalConfirmations >= config.minCloseConfirmations &&
@@ -938,6 +948,10 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
   }
 
   if (assessment.state === 'Alto risco' || assessment.reversalProbability >= 70) {
+    if (continuationContext && !hardReversalThreat) {
+      return actions;
+    }
+
     if (!reversalBlocker) {
       const stopPrice = getProtectiveStop(trade, assessment, config.highRiskStopAtrMultiplier);
       if (stopPrice) actions.push({ type: 'MOVE_STOP', stopPrice, reason: assessment.summary });

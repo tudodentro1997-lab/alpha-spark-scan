@@ -17,6 +17,12 @@ const radarPayload = {
       signal: "LONG",
       reason: "Aguardando confluencia matematica",
       score100: 79,
+      genericScore: 31,
+      routeScore: 79,
+      firstDetectedAt: new Date("2026-05-24T14:10:00.000Z").toISOString(),
+      firstDetectedPrice: 2.418,
+      firstDetectedScore: 56,
+      firstDetectedRoute: "TREND",
       alphaScore: 7.9,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       createdAt: new Date(Date.now() - 60_000).toISOString(),
@@ -72,5 +78,16 @@ describe("RadarPanel", () => {
       );
     });
     expect(onAnalyzeAsset).not.toHaveBeenCalled();
+  });
+
+  it("shows where the opportunity was first detected and separates route score", async () => {
+    render(<RadarPanel />);
+
+    await screen.findByText("XRP");
+
+    expect(screen.getByText("Descoberta em")).toBeInTheDocument();
+    expect(screen.getByText("2.4180")).toBeInTheDocument();
+    expect(screen.getByText("Rota 79% | score geral 31%")).toBeInTheDocument();
+    expect(screen.getByText("Score inicial 56%")).toBeInTheDocument();
   });
 });

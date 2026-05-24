@@ -33,6 +33,7 @@ const REASON_LABELS: Record<string, string> = {
   EARLY_CONTINUATION_SCOUT_ONLY: "Movimento nascendo a favor da tendencia. Primeiro entra pequeno.",
   REVERSAL_WAIT_CONFIRMATION: "Reversao ainda precisa confirmar. Nao afrouxar entrada contra tendencia.",
   early_continuation_scout_timing: "Timing cedo de continuacao. Pode liberar entrada pequena.",
+  ROUTE_SCORE_PRESERVED_FOR_RADAR: "A leitura especifica desta oportunidade segue valida. O score geral nao vai apagar o acompanhamento.",
   entry_slightly_late_reduced_size: "Timing um pouco atrasado. Usar tamanho menor.",
   ENTRY_AWAY_FROM_OPERATIONAL_ZONE: "Preco longe da zona operacional.",
   EXTENDED_FROM_OPERATIONAL_ZONE: "Preco esticado em relacao a zona operacional.",

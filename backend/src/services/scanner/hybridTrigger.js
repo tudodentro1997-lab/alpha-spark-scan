@@ -91,11 +91,11 @@ function resolveScoutTriggerScoreMin(regime = REGIME.UNKNOWN, base = DEFAULT_SCO
   const value = Number(base || DEFAULT_SCOUT_TRIGGER_SCORE_MIN);
   switch (regime) {
     case REGIME.TREND:
-      return Math.min(value, 48);
+      return Math.min(value, 45);
     case REGIME.BREAKOUT:
-      return Math.min(value, 52);
+      return Math.min(value, 48);
     case REGIME.SQUEEZE:
-      return Math.min(value, 52);
+      return Math.min(value, 50);
     case REGIME.REVERSAL:
       return Math.max(value, 62);
     case REGIME.RANGE:
@@ -414,7 +414,11 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (!hasExecutionIntent) return result.noTradeReason || 'EXECUTION_ENGINE_NOT_READY';
     if (score < alphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${alphaEntryScore}`;
     if (blockers.length > 0) return blockers[0];
-    if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
+    const scoutMtfOpposingLimit = [REGIME.TREND, REGIME.BREAKOUT, REGIME.SQUEEZE].includes(regimeContext.dominantRegime) &&
+      (routeChecks.scoutContext || routeChecks.earlyMoveMatches)
+      ? Math.max(strictMtfOpposingLimit, 55)
+      : strictMtfOpposingLimit;
+    if (mtfAgreement === 'conflicted' && mtfOpposingPct > scoutMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
     const regimeReason = fullRegimeHardReason();
     if (regimeReason) return regimeReason;
     if (triggerScore < fullTriggerScoreMin) return `HYBRID_TRIGGER_SCORE_BELOW_${regimeContext.dominantRegime}_${fullTriggerScoreMin}`;

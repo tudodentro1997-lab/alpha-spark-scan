@@ -25,6 +25,14 @@ interface RadarAsset {
   regimeAction?: string;
   suggestedRouter?: string;
   routeLabel?: string;
+  genericScore?: number;
+  routeScore?: number;
+  firstDetectedAt?: string | null;
+  firstDetectedPrice?: number | null;
+  firstDetectedScore?: number;
+  firstDetectedRoute?: string;
+  firstDetectedSetupType?: string;
+  lastObservedPrice?: number | null;
   scoutCandidate?: {
     ready?: boolean;
     reasons?: string[];
@@ -72,6 +80,10 @@ interface RadarAsset {
       weakChecks?: number;
       routeLabel?: string;
       routeWatchFor?: string;
+      genericScore?: number;
+      routeModuleScore?: number;
+      routeOpportunityScore?: number;
+      routePreservedOpportunity?: boolean;
     };
     pattern?: {
       name?: string;
@@ -303,6 +315,8 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
             const candidateReady = asset.scoutCandidate?.ready === true || plan?.candidateReady === true || plan?.scoutCandidate?.ready === true;
             const routeLabel = asset.routeLabel || plan?.route?.label || checks.routeLabel || humanizeDecisionReason(asset.dominantRegime || '');
             const routeWatchFor = plan?.route?.watchFor || checks.routeWatchFor || '';
+            const currentGenericScore = Number(checks.genericScore ?? asset.genericScore ?? asset.score100);
+            const currentRouteScore = Number(checks.routeOpportunityScore ?? asset.routeScore ?? asset.score100);
             const plainReasons = (plan?.displayReasons || plan?.reasons || asset.reasons || [])
               .map((item: any) => typeof item === 'string' ? toUserText(item) : toUserText(item?.label || item?.code || item?.reason || ''))
               .filter(Boolean)
@@ -393,7 +407,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
               <div className="space-y-4 mb-6">
                 <div className="space-y-1.5">
                    <div className="flex justify-between text-[9px] font-black uppercase tracking-widest text-white/40">
-                      <span>Confiança Atual</span>
+                      <span>Forca da oportunidade</span>
                       <span className="text-white">{asset.score100}%</span>
                    </div>
                    <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
@@ -402,6 +416,11 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                         style={{ width: `${asset.score100}%` }}
                       />
                    </div>
+                   {currentGenericScore > 0 && currentGenericScore !== Number(asset.score100) && (
+                     <p className="text-[9px] font-semibold text-cyan-300/80">
+                       Rota {currentRouteScore}% | score geral {currentGenericScore}%
+                     </p>
+                   )}
                 </div>
 
                 <div className="bg-white/5 rounded-xl p-4 border border-white/5">
@@ -425,6 +444,16 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[0.04] p-3">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-cyan-300/60">Descoberta em</p>
+                    <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(asset.firstDetectedPrice)}</p>
+                    <p className="mt-1 text-[8px] font-bold text-white/35">{formatRadarDetectionTime(asset.firstDetectedAt)}</p>
+                  </div>
+                  <div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[0.04] p-3">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-cyan-300/60">Tese inicial</p>
+                    <p className="mt-1 text-xs font-black text-white">{humanizeDecisionReason(asset.firstDetectedRoute || asset.firstDetectedSetupType || routeLabel || '--')}</p>
+                    <p className="mt-1 text-[8px] font-bold text-white/35">Score inicial {asset.firstDetectedScore || asset.score100}%</p>
+                  </div>
                   <div className="rounded-xl border border-white/5 bg-black/20 p-3">
                     <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Nivel-chave</p>
                     <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(keyLevel)}</p>
@@ -507,4 +536,9 @@ function formatRemainingUntil(value?: string) {
 function formatDiagnosticTime(value?: number) {
   if (!value) return 'sem horario';
   return new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatRadarDetectionTime(value?: string | null) {
+  if (!value) return 'sem horario';
+  return new Date(value).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }

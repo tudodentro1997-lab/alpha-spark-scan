@@ -308,6 +308,130 @@ test('execution watcher allows early continuation timing as micro scout without 
   assert.ok(plan.scout.reasons.includes('early_continuation_scout_timing'));
 });
 
+test('execution watcher allows small-profit continuation micro scout with reduced RR', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 50,
+    score100: 50,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    setupType: 'CONTINUATION',
+    analysisPrice: 101.2,
+    executionQuality: { timingScore: 44 },
+    scoreComponents: { flowConfirmation: 42 },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      riskReward: '0.46',
+      hasStructuralTarget: false,
+      plannedEntry: 101,
+    },
+  }, null, {
+    alphaEntryScore: 85,
+    scoutMinScore: 62,
+    microScoutMinScore: 55,
+    microScoutSizeMultiplier: 0.15,
+  });
+
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, true);
+  assert.strictEqual(plan.executionMode, 'SCOUT');
+  assert.strictEqual(plan.scout.tier, 'MICRO');
+  assert.ok(plan.scout.reasons.includes('small_profit_micro_scout_context'));
+});
+
+test('execution watcher preserves a valid continuation route in radar without authorizing trade alone', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 15,
+    score100: 15,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    setupType: 'LONG_CONTINUATION',
+    tradeContext: { tradeType: 'LONG_CONTINUATION' },
+    executionQuality: { timingScore: 56 },
+    entryTiming: {
+      phase: 'EARLY_CONTINUATION_SCOUT',
+      action: 'SCOUT_ALLOWED',
+      blocked: false,
+      sizeMultiplierCap: 0.15
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          status: 'VALID',
+          direction: 'LONG',
+          score: 8.6,
+          filters: [{ name: 'healthy_pullback_or_impulse', passed: true }]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      riskReward: '1.20',
+      hasStructuralTarget: true
+    }
+  }, null, { alphaEntryScore: 85, scoutMinScore: 62, microScoutMinScore: 55 });
+
+  assert.strictEqual(plan.routeEvidence.genericScore, 15);
+  assert.strictEqual(plan.routeEvidence.moduleScore, 86);
+  assert.strictEqual(plan.routeEvidence.opportunityScore, 64);
+  assert.strictEqual(plan.routeEvidence.preservedByRoute, true);
+  assert.strictEqual(plan.executionScore, 15);
+  assert.strictEqual(plan.readyToExecute, false);
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+  assert.ok(plan.reasons.includes('ROUTE_SCORE_PRESERVED_FOR_RADAR'));
+});
+
+test('execution watcher does not rescue weak reversal only from its module score', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    confidenceScore: 15,
+    score100: 15,
+    signalStage: 'WATCHING',
+    isExecutable: false,
+    setupType: 'LONG_REVERSAL',
+    tradeContext: { tradeType: 'LONG_REVERSAL' },
+    marketRegime: {
+      dominantRegime: 'REVERSAL',
+      action: 'LONG_REVERSAL',
+      executionPolicy: { suggestedRouter: 'reversal_sweep_reclaim_trigger' },
+      modules: {
+        reversal: {
+          status: 'VALID',
+          direction: 'LONG',
+          score: 9.3,
+          filters: [{ name: 'liquidity_sweep', passed: false }]
+        }
+      }
+    }
+  }, null, { alphaEntryScore: 85, scoutMinScore: 62, microScoutMinScore: 55 });
+
+  assert.strictEqual(plan.routeEvidence.moduleScore, 93);
+  assert.strictEqual(plan.routeEvidence.dedicatedOpportunityScore, 0);
+  assert.strictEqual(plan.score, 15);
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+});
+
 test('execution watcher blocks chasing when entry timing says wait for pullback', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,

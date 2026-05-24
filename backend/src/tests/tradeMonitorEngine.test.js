@@ -138,6 +138,77 @@ test('TradeMonitorEngine does not over-close protected winners without stronger 
   assert.ok(actions.every(action => action.type !== 'CLOSE_TRADE'));
 });
 
+test('TradeMonitorEngine keeps continuation runner alive without hard reversal threat', () => {
+  const actions = planTradeManagementActions(
+    oldTrade({
+      type: 'SHORT',
+      side: 'sell',
+      entryPrice: 100,
+      stopLoss: 110,
+      partialApplied: true,
+      tradeContext: {
+        tradeType: 'PULLBACK_SHORT',
+        managementProfile: 'trend_continuation'
+      }
+    }),
+    baseAssessment({
+      state: 'Reversao provavel',
+      currentPrice: 94,
+      rMultiple: 1.4,
+      reversalProbability: 88,
+      reversalConfirmations: 5,
+      structuralConfirmations: 2,
+      reversalSignals: [
+        { key: 'micro_momentum_loss', label: '1m contra', weight: 6 },
+        { key: 'ema_loss', label: 'EMA curta contra', weight: 8 }
+      ],
+      tradeContext: {
+        tradeType: 'PULLBACK_SHORT',
+        managementProfile: 'trend_continuation'
+      },
+      indicatorSnapshot: { atr: 2 }
+    })
+  );
+
+  assert.ok(actions.every(action => action.type !== 'CLOSE_TRADE'));
+  assert.ok(actions.every(action => action.type !== 'REDUCE_POSITION'));
+});
+
+test('TradeMonitorEngine closes continuation only on hard structural reversal threat', () => {
+  const actions = planTradeManagementActions(
+    oldTrade({
+      type: 'SHORT',
+      side: 'sell',
+      entryPrice: 100,
+      stopLoss: 110,
+      tradeContext: {
+        tradeType: 'PULLBACK_SHORT',
+        managementProfile: 'trend_continuation'
+      }
+    }),
+    baseAssessment({
+      state: 'Reversao provavel',
+      currentPrice: 104,
+      rMultiple: -0.4,
+      reversalProbability: 92,
+      reversalConfirmations: 5,
+      structuralConfirmations: 2,
+      reversalSignals: [
+        { key: 'choch', label: 'CHOCH 5m contra', weight: 22, structural: true },
+        { key: 'adverse_bos', label: 'BOS contra', weight: 24, structural: true }
+      ],
+      tradeContext: {
+        tradeType: 'PULLBACK_SHORT',
+        managementProfile: 'trend_continuation'
+      },
+      indicatorSnapshot: { atr: 2 }
+    })
+  );
+
+  assert.strictEqual(actions.length, 1);
+  assert.strictEqual(actions[0].type, 'CLOSE_TRADE');
+});
+
 test('TradeMonitorEngine expands dynamic targets when continuation strengthens', () => {
   const actions = planTradeManagementActions(
     oldTrade({ stopLoss: 98, takeProfit: 112 }),

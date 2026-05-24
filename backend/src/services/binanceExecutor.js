@@ -816,6 +816,25 @@ class BinanceExecutor {
     return Number(activeProfile.minScore || PROFILES.MODERATE.minScore);
   }
 
+  resolveSignalScore(signal = {}, executionMode = 'FULL') {
+    const mode = String(executionMode || 'FULL').toUpperCase();
+    const candidates = [
+      signal.score100,
+      signal.confidenceScore,
+      signal.score,
+      signal.executionPlan?.score,
+      signal.hybridTrigger?.score,
+      signal.scoreObj?.score100,
+      signal.scoreObj?.score,
+    ]
+      .map(Number)
+      .filter(value => Number.isFinite(value) && value > 0);
+
+    if (candidates.length === 0) return 100;
+    if (mode === 'SCOUT') return Math.max(...candidates);
+    return candidates[0];
+  }
+
   buildScoutTradeStrategy(strategy = {}, { entryPrice, stopPrice, side }) {
     const entry = Number(entryPrice);
     const stop = Number(stopPrice);
@@ -995,7 +1014,7 @@ class BinanceExecutor {
     }
 
     // Entrada SCOUT tem limite proprio; o perfil cheio nao deve matar uma entrada pequena.
-    const signalScore = signal.confidenceScore || signal.score || 100;
+    const signalScore = this.resolveSignalScore(signal, executionMode);
     const profileMinScore = this.resolveProfileMinScore({
       executionMode,
       scoutPlan: scoutPlan || signal.executionPlan?.scout || null,

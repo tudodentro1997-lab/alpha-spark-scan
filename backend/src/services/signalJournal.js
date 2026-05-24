@@ -141,6 +141,7 @@ function getMissedReason(record = {}) {
   return firstUsefulReason([
     record.missedReason,
     record.opportunityAudit?.missedReason,
+    record.opportunityAudit?.lastBlockedBy,
     classifyMissedReason(record)
   ]) || 'MOTIVO_NAO_MAPEADO';
 }
@@ -188,7 +189,7 @@ function isTerminalExecution(record = {}) {
   return ['EXECUTED', 'TP', 'WIN', 'PROFIT', 'SL', 'LOSS'].includes(outcome);
 }
 
-function updateOpportunityAuditForRecord(record = {}, currentPrice, now) {
+function updateOpportunityAuditForRecord(record = {}, currentPrice, now, analysis = {}, meta = {}) {
   const entry = Number(record.entry || 0);
   const direction = normalizeDirection(record.direction);
   if (!entry || !currentPrice || direction === 'NO_TRADE') return record;
@@ -218,6 +219,13 @@ function updateOpportunityAuditForRecord(record = {}, currentPrice, now) {
   const convertedToExecution = previous.convertedToExecution === true || executed;
   const missedOpportunity = !convertedToExecution && movedEnoughToMiss;
   const correctlyAvoided = !convertedToExecution && !missedOpportunity && movedEnoughAgainst;
+  const latestBlocker = firstUsefulReason([
+    meta.reasonBlocked,
+    analysis?.executionPlan?.scout?.blockers?.[0],
+    analysis?.executionPlan?.reasons?.[0],
+    analysis?.executionBlockers?.[0],
+    analysis?.noTradeReason
+  ]);
 
   return {
     ...record,
@@ -243,6 +251,11 @@ function updateOpportunityAuditForRecord(record = {}, currentPrice, now) {
       missedReason: missedOpportunity ? classifyMissedReason(record) : previous.missedReason || null,
       correctlyAvoided,
       convertedToExecution,
+      lastOpportunityStage: meta.opportunityStage || analysis?.executionPlan?.state || previous.lastOpportunityStage || null,
+      lastBlockedBy: latestBlocker || previous.lastBlockedBy || null,
+      lastGenericScore: Number(analysis?.genericScore ?? analysis?.confidenceScore ?? analysis?.score100 ?? 0) || null,
+      lastRouteScore: Number(analysis?.executionPlan?.routeEvidence?.opportunityScore ?? analysis?.routeScore ?? 0) || null,
+      lastRouteKey: analysis?.executionPlan?.route?.key || previous.lastRouteKey || null,
     }
   };
 }
@@ -275,7 +288,7 @@ function updatePendingOpportunityAudits(records = [], analysis = {}, meta = {}) 
         }
       };
     }
-    return updateOpportunityAuditForRecord(record, currentPrice, now);
+    return updateOpportunityAuditForRecord(record, currentPrice, now, analysis, meta);
   });
 }
 
@@ -284,6 +297,9 @@ export function buildSignalRecord(analysis, meta = {}) {
   const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN');
   const direction = analysis?.rawSignal || analysis?.signal || 'NO_TRADE';
   const score = Number(analysis?.score100 ?? analysis?.confidenceScore ?? 0);
+  const genericScore = Number(analysis?.genericScore ?? analysis?.confidenceScore ?? analysis?.score100 ?? 0);
+  const routeScore = Number(analysis?.executionPlan?.routeEvidence?.opportunityScore ?? analysis?.routeScore ?? 0);
+  const detectionPrice = getAnalysisAuditPrice(analysis);
   const id = `${timestamp}-${symbol.replace('/', '')}-${direction}-${score}`;
   const entry = Number(analysis?.entryPrice || analysis?.price || analysis?.analysisPrice || 0);
   const stopLoss = Number(analysis?.tradeStrategy?.stopLoss || 0);
@@ -308,6 +324,10 @@ export function buildSignalRecord(analysis, meta = {}) {
     signalStage: analysis?.signalStage || 'NEUTRAL',
     isExecutable: analysis?.isExecutable === true,
     score,
+    genericScore,
+    routeScore: Number.isFinite(routeScore) ? routeScore : null,
+    routeKey: analysis?.executionPlan?.route?.key || null,
+    routeLabel: analysis?.executionPlan?.route?.label || null,
     scoreBucket: getScoreBucket(score),
     setupQuality: analysis?.setupQuality || null,
     decisionStatus: meta.decisionStatus || (analysis?.isExecutable === true ? 'EXECUTABLE' : 'PUBLISHED'),
@@ -345,6 +365,7 @@ export function buildSignalRecord(analysis, meta = {}) {
       version: 'opportunity-audit-v1',
       tracked: normalizeDirection(direction) !== 'NO_TRADE' && entry > 0,
       firstSeenAt: timestamp,
+      firstSeenPrice: detectionPrice,
       lastAuditAt: null,
       lastAuditPrice: null,
       entry,
@@ -460,6 +481,17 @@ export function recordSignal(analysis, meta = {}) {
   } catch (error) {
     logger.warn(`[SIGNAL JOURNAL] Falha ao registrar sinal: ${error.message}`);
     return null;
+  }
+}
+
+export function auditOpportunityProgress(analysis, meta = {}) {
+  try {
+    const records = updatePendingOpportunityAudits(readJournal(), analysis, meta);
+    writeJournal(records);
+    return true;
+  } catch (error) {
+    logger.warn(`[SIGNAL JOURNAL] Falha ao atualizar oportunidade monitorada: ${error.message}`);
+    return false;
   }
 }
 
@@ -856,6 +888,10 @@ function summarizeJournalRecord(record) {
     decisionStatus: record.decisionStatus,
     isExecutable: record.isExecutable === true,
     score: record.score,
+    genericScore: record.genericScore ?? record.score,
+    routeScore: record.routeScore ?? null,
+    routeKey: record.routeKey || null,
+    routeLabel: record.routeLabel || null,
     dominantRegime: record.dominantRegime || record.features?.marketRegime?.dominantRegime || null,
     regimeAction: record.regimeAction || record.features?.marketRegime?.action || null,
     regimeLabel: translateRegime(record.dominantRegime || record.features?.marketRegime?.dominantRegime || null),
@@ -875,13 +911,19 @@ function summarizeJournalRecord(record) {
     missedReason: getMissedReason(record),
     missedReasonLabel: translateDecisionReason(getMissedReason(record)),
     opportunityAudit: record.opportunityAudit ? {
+      firstSeenAt: record.opportunityAudit.firstSeenAt || record.timestamp || null,
+      firstSeenPrice: record.opportunityAudit.firstSeenPrice ?? record.entry ?? null,
       mfeR: record.opportunityAudit.mfeR ?? null,
       maeR: record.opportunityAudit.maeR ?? null,
       mfePct: record.opportunityAudit.mfePct ?? null,
       maePct: record.opportunityAudit.maePct ?? null,
       correctlyAvoided: record.opportunityAudit.correctlyAvoided === true,
       convertedToExecution: record.opportunityAudit.convertedToExecution === true,
-      lastAuditAt: record.opportunityAudit.lastAuditAt || null
+      lastAuditAt: record.opportunityAudit.lastAuditAt || null,
+      lastOpportunityStage: record.opportunityAudit.lastOpportunityStage || null,
+      lastBlockedBy: record.opportunityAudit.lastBlockedBy || null,
+      lastRouteScore: record.opportunityAudit.lastRouteScore ?? null,
+      lastGenericScore: record.opportunityAudit.lastGenericScore ?? null
     } : null,
     executionBlockers: record.executionBlockers || [],
     executionBlockersLabel: translateReasonList(record.executionBlockers || []),

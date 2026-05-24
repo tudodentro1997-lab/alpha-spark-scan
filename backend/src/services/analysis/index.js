@@ -338,7 +338,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
   try {
     if (!symbol || typeof symbol !== 'string') throw new Error('Symbol inválido ou ausente');
     
-    await decisionAutoLearner.init();
+    if (!options.skipAutoLearner) {
+      await decisionAutoLearner.init();
+    }
     const adaptiveWeights = decisionAutoLearner.getAdaptiveWeights();
 
     const { ticker, klines5m, klines15m, klines1h, klines4h, klines1d, klines1w, derivatives } = data;

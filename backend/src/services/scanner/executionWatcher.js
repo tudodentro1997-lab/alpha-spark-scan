@@ -104,23 +104,23 @@ function resolveRegimeScoutThresholds(routeKey = 'UNKNOWN', {
 
   if (route === 'TREND') {
     return {
-      scoutMinScore: Math.min(base.scoutMinScore, 58),
-      microScoutMinScore: Math.min(base.microScoutMinScore, 52),
-      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 45)
+      scoutMinScore: Math.min(base.scoutMinScore, 56),
+      microScoutMinScore: Math.min(base.microScoutMinScore, 48),
+      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 42)
     };
   }
   if (route === 'BREAKOUT') {
     return {
-      scoutMinScore: Math.min(base.scoutMinScore, 60),
-      microScoutMinScore: Math.min(base.microScoutMinScore, 54),
-      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 48)
+      scoutMinScore: Math.min(base.scoutMinScore, 58),
+      microScoutMinScore: Math.min(base.microScoutMinScore, 50),
+      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 45)
     };
   }
   if (route === 'SQUEEZE') {
     return {
-      scoutMinScore: Math.min(base.scoutMinScore, 60),
-      microScoutMinScore: Math.min(base.microScoutMinScore, 56),
-      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 42)
+      scoutMinScore: Math.min(base.scoutMinScore, 56),
+      microScoutMinScore: Math.min(base.microScoutMinScore, 50),
+      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 40)
     };
   }
   if (route === 'REVERSAL') {
@@ -335,6 +335,44 @@ function resolveWatcherScore(analysis = {}, previousPlan = null) {
   const baseScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
   const promotion = getEarlyMovePromotion(analysis, previousPlan);
   return promotion?.score ? Math.max(baseScore, promotion.score) : baseScore;
+}
+
+function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_TRADE') {
+  const route = getRegimeRouteProfile(analysis, previousPlan);
+  const genericScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
+  const promotion = getEarlyMovePromotion(analysis, previousPlan);
+  const promotionScore = num(promotion?.score, 0) || 0;
+  const moduleKey = {
+    TREND: 'trend',
+    BREAKOUT: 'breakout',
+    SQUEEZE: 'squeeze',
+    REVERSAL: 'reversal',
+    RANGE: 'range'
+  }[route.key] || null;
+  const module = moduleKey ? analysis?.marketRegime?.modules?.[moduleKey] : null;
+  const moduleDirection = normalizeSignal(module?.direction);
+  const moduleScore = module ? Math.round((num(module.score, 0) || 0) * 10) : 0;
+  const canPreserveOpportunity = ['TREND', 'BREAKOUT', 'SQUEEZE'].includes(route.key) &&
+    String(module?.status || '').toUpperCase() === 'VALID' &&
+    direction !== 'NO_TRADE' &&
+    moduleDirection === direction;
+  // Um modulo forte pode salvar o acompanhamento no Radar; nunca cria ordem sozinho.
+  const dedicatedOpportunityScore = canPreserveOpportunity ? Math.min(moduleScore, 64) : 0;
+  const opportunityScore = Math.max(genericScore, promotionScore, dedicatedOpportunityScore);
+
+  return {
+    route: route.key,
+    genericScore,
+    earlyMoveScore: num(analysis?.earlyMove?.score, null),
+    promotionScore,
+    moduleKey,
+    moduleStatus: module?.status || null,
+    moduleDirection,
+    moduleScore,
+    dedicatedOpportunityScore,
+    opportunityScore,
+    preservedByRoute: dedicatedOpportunityScore > Math.max(genericScore, promotionScore)
+  };
 }
 
 function regimeFilterPassed(analysis = {}, moduleKey, names = []) {
@@ -553,6 +591,19 @@ function buildScoutDecision({
   const earlyMoveScoutContext = analysis?.earlyMove?.scoutBias === true &&
     /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
     timingScore >= 45;
+  const smallProfitScoutContext = microEligibleRoute &&
+    !hasHighManipulationRisk(analysis) &&
+    !waitPullbackTiming &&
+    (
+      earlyMoveScoutContext ||
+      earlyContinuationTiming ||
+      brokeLevel ||
+      acceptedWithoutPattern ||
+      directAcceptance ||
+      retestConfirmed ||
+      (route.key === 'TREND' && hasTrendScoutQuality(analysis) && timingScore >= 42) ||
+      (route.key === 'BREAKOUT' && brokeLevel && timingScore >= 42)
+    );
   const microContext = microEligibleRoute &&
     (
       earlyContinuationTiming ||
@@ -562,10 +613,11 @@ function buildScoutDecision({
       directAcceptance ||
       timingScore >= 50 ||
       earlyMoveScoutContext ||
+      smallProfitScoutContext ||
       (timingScore >= 45 && volume.flowScore >= 45)
     );
   const useMicroScout = score >= microScoutMinScore &&
-    (score < scoutMinScore || (earlyContinuationTiming && score <= scoutMinScore) || softBlockers.length > 0) &&
+    (score < scoutMinScore || (earlyContinuationTiming && score <= scoutMinScore + 4) || softBlockers.length > 0) &&
     microContext &&
     !hardScoutBlocked;
   const sizeMultiplier = useMicroScout
@@ -609,6 +661,7 @@ function buildScoutDecision({
     retestConfirmed ||
     directAcceptance ||
     earlyContinuationTiming ||
+    smallProfitScoutContext ||
     timingScore >= 55 ||
     earlyMoveScoutContext ||
     (useMicroScout && microContext);
@@ -617,7 +670,11 @@ function buildScoutDecision({
   const isHunter = options.operationalMode === 'HUNTER_STANDARD';
   const hunterRrOk = isHunter && (volume?.flowScore >= 50 || volume?.dirFlowScore >= 4) && !/CHOP|RANGE/.test(regime) && rr >= 0.8;
   const rrGoodEnoughForScout = rr >= 1.0 || structuralTarget === true || hunterRrOk;
-  const rrGoodEnoughForMicro = useMicroScout && microEligibleRoute && (rr >= 0.5 || structuralTarget === true || hunterRrOk);
+  const rrGoodEnoughForMicro = useMicroScout && microEligibleRoute && (
+    rr >= (smallProfitScoutContext ? 0.45 : 0.5) ||
+    structuralTarget === true ||
+    hunterRrOk
+  );
   if (!rrGoodEnoughForScout && !rrGoodEnoughForMicro) denied.push('SCOUT_RR_TOO_LOW');
 
   if (volume.confirmed) reasons.push('volume_or_flow_supports_scout');
@@ -627,6 +684,7 @@ function buildScoutDecision({
   if (retestConfirmed || directAcceptance) reasons.push('acceptance_or_retest_present');
   if (earlyMoveScoutContext) reasons.push('early_move_scout_context');
   if (earlyContinuationTiming) reasons.push('early_continuation_scout_timing');
+  if (smallProfitScoutContext) reasons.push('small_profit_micro_scout_context');
   if (slightlyLateTiming) reasons.push('entry_slightly_late_reduced_size');
   if (/TREND|BREAKOUT|REVERSAL/.test(regime)) reasons.push(`regime_${regime.toLowerCase()}_allows_scout`);
   if (/RANGE/.test(regime) && hasRangeScoutLocation(analysis, pattern)) reasons.push('range_extreme_or_sweep_context');
@@ -746,7 +804,9 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   
   const direction = resolveWatcherDirection(analysis, previousPlan);
   const price = currentPriceOf(analysis);
-  const score = resolveWatcherScore(analysis, previousPlan);
+  const routeEvidence = buildRouteEvidence(analysis, previousPlan, direction);
+  const score = routeEvidence.opportunityScore || resolveWatcherScore(analysis, previousPlan);
+  const scoutExecutionScore = Math.max(routeEvidence.genericScore, routeEvidence.promotionScore);
   const alphaEntryScore = num(options.alphaEntryScore, alphaScoreDefault) || alphaScoreDefault;
   options.scoutMinScore = num(options.scoutMinScore, scoutDefault) || scoutDefault;
   options.microScoutMinScore = num(options.microScoutMinScore, microDefault) || microDefault;
@@ -799,6 +859,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   let scout = null;
   let scoutCandidate = null;
 
+  if (routeEvidence.preservedByRoute) reasons.push('ROUTE_SCORE_PRESERVED_FOR_RADAR');
+
   if (direction === 'NO_TRADE') {
     state = STATES.WATCHING;
     reasons.push('NO_DIRECTIONAL_THESIS');
@@ -809,7 +871,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     scout = buildScoutDecision({
       analysis,
       direction,
-      score,
+      score: scoutExecutionScore,
       alphaEntryScore,
       pattern,
       blockers,
@@ -846,7 +908,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     scout = buildScoutDecision({
       analysis,
       direction,
-      score,
+      score: scoutExecutionScore,
       alphaEntryScore,
       pattern,
       blockers,
@@ -871,7 +933,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     scout = buildScoutDecision({
       analysis,
       direction,
-      score,
+      score: scoutExecutionScore,
       alphaEntryScore,
       pattern,
       blockers,
@@ -892,14 +954,14 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       state = STATES.WAIT_RR;
       reasons.push(!structuralTarget ? 'STRUCTURAL_TARGET_REQUIRED' : 'RISK_REWARD_TOO_LOW');
     }
-  } else if (analysis.isExecutable === true && score >= alphaEntryScore) {
+  } else if (analysis.isExecutable === true && scoutExecutionScore >= alphaEntryScore) {
     state = STATES.READY_TO_EXECUTE;
     reasons.push('EXECUTION_PLAN_READY');
   } else {
     scout = buildScoutDecision({
       analysis,
       direction,
-      score,
+      score: scoutExecutionScore,
       alphaEntryScore,
       pattern,
       blockers,
@@ -927,7 +989,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     scout = buildScoutDecision({
       analysis,
       direction,
-      score,
+      score: scoutExecutionScore,
       alphaEntryScore,
       pattern,
       blockers,
@@ -991,6 +1053,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     } : null,
     direction,
     score,
+    executionScore: scoutExecutionScore,
+    routeEvidence,
     alphaEntryScore,
     createdAt: previousPlan?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -1041,6 +1105,11 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       routeTriggerConfirmed: routeTrigger.confirmed,
       routeTriggerReason: routeTrigger.reason,
       structuralBreak: routeTrigger.structuralBreak,
+      genericScore: routeEvidence.genericScore,
+      scoutExecutionScore,
+      routeModuleScore: routeEvidence.moduleScore,
+      routeOpportunityScore: routeEvidence.opportunityScore,
+      routePreservedOpportunity: routeEvidence.preservedByRoute,
     },
     reasons,
     displayReasons: translateReasonList(reasons),

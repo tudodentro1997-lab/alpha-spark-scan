@@ -674,7 +674,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       finalConfidence: null
     };
 
-    if (totalBonus !== 0) {
+    if (totalBonus !== 0 && !backtestMode) {
       logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | CVD_Abs(${cvdBonus}) | BookLeve(${orderBookSoftAdjustment.toFixed(2)}) | Final: ${adjustedScore.toFixed(2)}`);
     }
 
@@ -707,30 +707,30 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         // Bloquear LONG em Altcoin quando BTC está totalmente bearish, a menos que haja desacoplamento bullish
         if (aiResult.signal === 'LONG' && btcBias.trend4h === 'bearish' && btcBias.trend1h === 'bearish') {
           if (isBullishDecoupled) {
-            logger.info(`[BTC GUARD] 🔓 LONG PERMITIDO por desacoplamento em ${symbol} (Alt 24h=${altChange24h.toFixed(2)}% vs BTC 24h=${btcChange24h.toFixed(2)}%)`);
+            if (!backtestMode) logger.info(`[BTC GUARD] 🔓 LONG PERMITIDO por desacoplamento em ${symbol} (Alt 24h=${altChange24h.toFixed(2)}% vs BTC 24h=${btcChange24h.toFixed(2)}%)`);
           } else {
             btcBlock = {
               blocked: true,
               reason: `BTC Risk-Off: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Longs em Altcoins bloqueados.`,
             };
-            logger.warn(`[BTC GUARD] 🚨 LONG BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+            if (!backtestMode) logger.warn(`[BTC GUARD] 🚨 LONG BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
           }
         }
 
         // Bloquear SHORT em Altcoin quando BTC está totalmente bullish (não apostar contra a maré), a menos que haja desacoplamento bearish
         if (aiResult.signal === 'SHORT' && btcBias.trend4h === 'bullish' && btcBias.trend1h === 'bullish') {
           if (isBearishDecoupled) {
-            logger.info(`[BTC GUARD] 🔓 SHORT PERMITIDO por desacoplamento em ${symbol} (Alt 24h=${altChange24h.toFixed(2)}% vs BTC 24h=${btcChange24h.toFixed(2)}%)`);
+            if (!backtestMode) logger.info(`[BTC GUARD] 🔓 SHORT PERMITIDO por desacoplamento em ${symbol} (Alt 24h=${altChange24h.toFixed(2)}% vs BTC 24h=${btcChange24h.toFixed(2)}%)`);
           } else {
             btcBlock = {
               blocked: true,
               reason: `BTC Risk-On: Estrutura BTC 4H=${btcBias.trend4h} | 1H=${btcBias.trend1h}. Shorts em Altcoins bloqueados — não vende contra a maré do BTC.`,
             };
-            logger.warn(`[BTC GUARD] 🚨 SHORT BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
+            if (!backtestMode) logger.warn(`[BTC GUARD] 🚨 SHORT BLOQUEADO em ${symbol} — ${btcBlock.reason}`);
           }
         }
       } catch (e) {
-        logger.warn(`[BTC GUARD] Falha ao verificar bias do BTC: ${e.message}`);
+        if (!backtestMode) logger.warn(`[BTC GUARD] Falha ao verificar bias do BTC: ${e.message}`);
       }
     }
 

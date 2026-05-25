@@ -263,6 +263,85 @@ function bestCandlestick(f, direction, type, options = {}) {
   return [...candidates].sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0))[0];
 }
 
+function bestReversalPatternHypothesis(f, direction) {
+  if (!direction || direction === 'NEUTRAL') return null;
+  return (f.patterns || [])
+    .filter(pattern =>
+      pattern?.type === 'reversal' &&
+      pattern?.direction === direction &&
+      Number(pattern?.confidence || 0) >= 4.8
+    )
+    .sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0))[0] || null;
+}
+
+function evaluateTurningPointFormation(f) {
+  const trend = String(f.stage1?.trend || '').toLowerCase();
+  const direction = trend === 'bullish' ? 'SHORT' : trend === 'bearish' ? 'LONG' : 'NEUTRAL';
+  const expectedDivergence = direction === 'LONG' ? 'bullish' : direction === 'SHORT' ? 'bearish' : 'none';
+  const divergence = direction !== 'NEUTRAL' && f.stage6?.divergenceType === expectedDivergence;
+  const exhaustion = Number(f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0) >= 0.45 ||
+    f.stage6?.isWeakening === true;
+  const rejection = direction === 'LONG' ? f.lowerWickRatio >= 0.42 : direction === 'SHORT' ? f.upperWickRatio >= 0.42 : false;
+  const firstResponse = direction === 'LONG'
+    ? f.bullishCandle && f.bodyRatio >= 0.32
+    : direction === 'SHORT'
+      ? f.bearishCandle && f.bodyRatio >= 0.32
+      : false;
+  const stage6DirectionMatches = f.stage6?.turningPointDirection === direction;
+  const fastResponse = stage6DirectionMatches &&
+    Math.max(
+      Number(f.stage6?.timeframeEvidence?.response5m || 0),
+      Number(f.stage6?.timeframeEvidence?.response15m || 0)
+    ) >= 0.55;
+  const momentumLosing = direction === 'LONG'
+    ? isFiniteNumber(f.macdHist) && isFiniteNumber(f.macdPrevHist) && f.macdHist > f.macdPrevHist
+    : direction === 'SHORT'
+      ? isFiniteNumber(f.macdHist) && isFiniteNumber(f.macdPrevHist) && f.macdHist < f.macdPrevHist
+      : false;
+  const flowDeterioration = stage6DirectionMatches && f.stage6?.timeframeEvidence?.obvDeterioration === true;
+  const adxLosing = f.hasAdx && f.adxPrevValue > 0 && f.adxValue < f.adxPrevValue - 1;
+  const reversalPattern = bestReversalPatternHypothesis(f, direction);
+  const patternHypothesis = !!reversalPattern;
+  const patternConfirmed = reversalPattern?.confirmed === true;
+  const distanceFromEmaAtr = f.atr > 0 && Number.isFinite(f.ema21)
+    ? Math.abs(f.currentPrice - f.ema21) / f.atr
+    : 0;
+  const extended = direction === 'LONG'
+    ? f.currentPrice < f.ema21 && distanceFromEmaAtr >= 1.2
+    : direction === 'SHORT'
+      ? f.currentPrice > f.ema21 && distanceFromEmaAtr >= 1.2
+      : false;
+  const evidenceCount = [divergence, exhaustion, rejection, firstResponse, fastResponse, momentumLosing, flowDeterioration, adxLosing, extended, patternHypothesis]
+    .filter(Boolean).length;
+  const forming = direction !== 'NEUTRAL' && evidenceCount >= 3 && (
+    (divergence && (rejection || momentumLosing || firstResponse || fastResponse)) ||
+    (exhaustion && (momentumLosing || flowDeterioration) && (rejection || firstResponse || fastResponse || adxLosing)) ||
+    (extended && rejection && (firstResponse || fastResponse)) ||
+    (patternHypothesis && exhaustion && (momentumLosing || rejection || firstResponse || fastResponse || divergence))
+  );
+
+  return {
+    direction,
+    priorTrend: trend || 'unknown',
+    forming,
+    evidenceCount,
+    divergence,
+    exhaustion,
+    rejection,
+    firstResponse,
+    fastResponse,
+    momentumLosing,
+    flowDeterioration,
+    adxLosing,
+    patternHypothesis,
+    patternConfirmed,
+    patternName: reversalPattern?.name || null,
+    patternState: reversalPattern?.lifecycle?.state || (patternConfirmed ? 'BREAK_CONFIRMED' : 'FORMING'),
+    extended,
+    distanceFromEmaAtr: round1(distanceFromEmaAtr)
+  };
+}
+
 function evaluateTrendContinuation(f) {
   const bullish = f.stage1.trend === 'bullish';
   const bearish = f.stage1.trend === 'bearish';
@@ -316,41 +395,64 @@ function evaluateReversal(f) {
     !!bearishCandlestick &&
     (bearishCandlestick.confirmed === true || Number(bearishCandlestick.confidence || 0) >= 7) &&
     (f.nearRangeHigh || f.upperWickRatio >= 0.35 || f.hasBearishSweep || chochDirection === 'bearish' || (hasRsi && rsiValue >= 55));
-  const direction = f.hasBullishSweep || chochDirection === 'bullish' || (rsiLong && !rsiShort) || (bullishCandlestickContext && !bearishCandlestickContext)
+  const turningPoint = evaluateTurningPointFormation(f);
+  const direction = f.hasBullishSweep || chochDirection === 'bullish'
     ? 'LONG'
-    : f.hasBearishSweep || chochDirection === 'bearish' || (rsiShort && !rsiLong) || (bearishCandlestickContext && !bullishCandlestickContext)
+    : f.hasBearishSweep || chochDirection === 'bearish'
       ? 'SHORT'
-      : 'NEUTRAL';
+      : turningPoint.forming
+        ? turningPoint.direction
+        : (rsiLong && !rsiShort) || (bullishCandlestickContext && !bearishCandlestickContext)
+          ? 'LONG'
+          : (rsiShort && !rsiLong) || (bearishCandlestickContext && !bullishCandlestickContext)
+            ? 'SHORT'
+            : 'NEUTRAL';
   const relevantSweep = direction === 'LONG' ? f.hasBullishSweep : direction === 'SHORT' ? f.hasBearishSweep : false;
+  const relevantChoch = f.stage1.choch === true &&
+    (!chochDirection || chochDirection === String(direction || '').toLowerCase());
   const rejection = direction === 'LONG' ? f.lowerWickRatio >= 0.45 : direction === 'SHORT' ? f.upperWickRatio >= 0.45 : false;
   const relevantFvg = f.fvgs.some(fvg => direction === 'LONG' ? fvg.type === 'bullish' : direction === 'SHORT' ? fvg.type === 'bearish' : false);
   const relevantOb = f.orderBlocks.some(ob => direction === 'LONG' ? ob.type === 'bullish' : direction === 'SHORT' ? ob.type === 'bearish' : false);
   const relevantCandlestick = direction === 'LONG' ? bullishCandlestickContext : direction === 'SHORT' ? bearishCandlestickContext : false;
   const relevantCandlestickName = direction === 'LONG' ? bullishCandlestick?.name : direction === 'SHORT' ? bearishCandlestick?.name : null;
   const exhaustion = Number(f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0) >= 0.45 || f.stage6?.isWeakening === true;
-  const divergence = f.stage6?.divergenceType && f.stage6.divergenceType !== 'none';
+  const expectedDivergence = direction === 'LONG' ? 'bullish' : direction === 'SHORT' ? 'bearish' : 'none';
+  const divergence = direction !== 'NEUTRAL' && f.stage6?.divergenceType === expectedDivergence;
+  const turningPointForDirection = turningPoint.forming && turningPoint.direction === direction;
 
   return scoreModule({
     key: 'reversal',
     name: 'Reversal',
     direction,
-    action: direction === 'LONG' ? 'LONG_REVERSAL' : direction === 'SHORT' ? 'SHORT_REVERSAL' : 'INVALID',
+    action: turningPointForDirection && !(relevantSweep && relevantChoch)
+      ? 'WATCH_REVERSAL_FORMING'
+      : direction === 'LONG'
+        ? 'LONG_REVERSAL'
+        : direction === 'SHORT'
+          ? 'SHORT_REVERSAL'
+          : 'INVALID',
     filters: [
       { name: 'rsi_extreme', passed: hasRsi && (rsiValue <= 32 || rsiValue >= 68), weight: 1.2, value: hasRsi ? round1(rsiValue) : null, reason: 'rsi_extreme' },
       { name: 'divergence', passed: !!divergence, weight: 1.2, value: f.stage6?.divergenceType || 'none', reason: 'momentum_divergence' },
       { name: 'liquidity_sweep', passed: relevantSweep, weight: 1.7, value: direction, reason: 'liquidity_sweep_in_reversal_direction' },
-      { name: 'choch', passed: f.stage1.choch === true, weight: 1.3, value: f.stage1.chochDirection || true, reason: 'choch_detected' },
+      { name: 'choch', passed: relevantChoch, weight: 1.3, value: f.stage1.chochDirection || true, reason: 'choch_detected' },
       { name: 'volume_exhaustion', passed: exhaustion, weight: 1.0, value: f.stage6?.exhaustionLevel || f.stage6?.exhaustionScore || 0, reason: 'volume_or_momentum_exhaustion' },
       { name: 'wick_rejection', passed: rejection, weight: 1.0, value: round1((direction === 'LONG' ? f.lowerWickRatio : f.upperWickRatio) * 100), reason: 'rejection_wick' },
       { name: 'candlestick_reversal', passed: relevantCandlestick, weight: 0.9, value: relevantCandlestickName, reason: 'candlestick_reversal_with_context' },
       { name: 'fvg', passed: relevantFvg, weight: 0.8, value: direction, reason: 'relevant_fvg' },
       { name: 'failed_continuation', passed: f.stage1.phase === 'reversal_warning', weight: 1.0, value: f.stage1.phase, reason: 'failed_continuation_warning' },
-      { name: 'order_block', passed: relevantOb, weight: 0.8, value: direction, reason: 'relevant_order_block' }
+      { name: 'order_block', passed: relevantOb, weight: 0.8, value: direction, reason: 'relevant_order_block' },
+      { name: 'turning_point_forming', passed: turningPointForDirection, weight: 1.1, value: turningPoint.evidenceCount, reason: 'possible_turning_point_forming' },
+      { name: 'momentum_losing_force', passed: turningPointForDirection && turningPoint.momentumLosing, weight: 0.9, value: direction, reason: 'trend_losing_force' },
+      { name: 'first_counter_response', passed: turningPointForDirection && turningPoint.firstResponse, weight: 0.7, value: direction, reason: 'first_counter_reaction' },
+      { name: 'adx_losing_force', passed: turningPointForDirection && turningPoint.adxLosing, weight: 0.5, value: round1(f.adxValue), reason: 'trend_strength_fading' },
+      { name: 'reversal_pattern_hypothesis', passed: turningPointForDirection && turningPoint.patternHypothesis, weight: turningPoint.patternConfirmed ? 1.0 : 0.6, value: turningPoint.patternName, reason: 'reversal_pattern_forming_with_context' }
     ],
     invalidations: [
-      ...(f.adxValue >= 35 && f.stage1.choch !== true ? ['STRONG_TREND_WITHOUT_CHOCH'] : []),
+      ...(f.adxValue >= 35 && !relevantChoch && !turningPointForDirection ? ['STRONG_TREND_WITHOUT_CHOCH'] : []),
       ...(direction === 'NEUTRAL' ? ['NO_REVERSAL_DIRECTION'] : [])
-    ]
+    ],
+    metadata: { turningPoint }
   });
 }
 
@@ -517,6 +619,7 @@ function buildDetailedScoreVector(modules = {}, features = {}) {
   const breakout = modules.breakout || {};
   const range = modules.range || {};
   const earlyMove = features.earlyMove || {};
+  const turningPoint = reversal.metadata?.turningPoint || {};
   const breakoutHasWeakFakeoutWick = breakout.direction !== 'NEUTRAL' &&
     !filterPassed(breakout, 'low_fakeout_wick');
   const breakoutWithoutRetest = breakout.direction !== 'NEUTRAL' &&
@@ -552,6 +655,8 @@ function buildDetailedScoreVector(modules = {}, features = {}) {
     reversalScore: reversal.score || 0,
     reversalLongScore: scoreWhenDirection(reversal, 'LONG'),
     reversalShortScore: scoreWhenDirection(reversal, 'SHORT'),
+    turningPointLongScore: turningPoint.forming === true && reversal.direction === 'LONG' ? reversal.score || 0 : 0,
+    turningPointShortScore: turningPoint.forming === true && reversal.direction === 'SHORT' ? reversal.score || 0 : 0,
     squeezeScore: squeeze.score || 0,
     squeezeLongScore: scoreWhenDirection(squeeze, 'LONG'),
     squeezeShortScore: scoreWhenDirection(squeeze, 'SHORT'),
@@ -629,13 +734,20 @@ function buildRegimePolicy(modules, resolved, features) {
       executionScore = capExecutionScore(executionScore, 72, 'BREAKOUT_VOLUME_CONFIRMATION_WEAK', policy, 'soft');
     }
   } else if (dominant.key === 'reversal') {
+    const turningPointForming = dominant.metadata?.turningPoint?.forming === true;
     if (!filterPassed(dominant, 'liquidity_sweep')) {
       executionScore = capExecutionScore(executionScore, 62, 'REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION', policy, 'hard');
     }
     if (!filterPassed(dominant, 'choch')) {
       executionScore = capExecutionScore(executionScore, 68, 'REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION', policy, 'hard');
     }
-    requiredTrigger = '1m/5m sweep and reclaim with CHOCH follow-through.';
+    if (turningPointForming && (!filterPassed(dominant, 'liquidity_sweep') || !filterPassed(dominant, 'choch'))) {
+      policy.blockers.push('REVERSAL_FORMING_WAIT_FIRST_REACTION');
+      policy.hardBlockers.push('REVERSAL_FORMING_WAIT_FIRST_REACTION');
+      requiredTrigger = 'Possivel virada se formando. Aguardar varredura e retomada do nivel, com primeira quebra de estrutura no 1m/5m.';
+    } else {
+      requiredTrigger = 'Aguardar varredura e retomada do nivel com continuidade da mudanca de estrutura no 1m/5m.';
+    }
   } else if (dominant.key === 'trend') {
     if (!filterPassed(dominant, 'healthy_pullback_or_impulse')) {
       executionScore = capExecutionScore(executionScore, 70, 'TREND_PULLBACK_OR_IMPULSE_CONTEXT_REQUIRED', policy, 'soft');
@@ -684,6 +796,9 @@ function resolveDominantRegime(modules, features) {
   const squeeze = modules.squeeze;
   const breakout = modules.breakout;
   const range = modules.range;
+  const turningPointForming = reversal.metadata?.turningPoint?.forming === true &&
+    reversal.direction !== 'NEUTRAL' &&
+    reversal.score >= 5.5;
 
   if (eligible.length) dominant = eligible[0];
   const squeezeWithEdge =
@@ -698,7 +813,16 @@ function resolveDominantRegime(modules, features) {
   else if (squeeze.status !== 'INVALID' && squeeze.score >= 7 && breakout.status !== 'VALID' && range.score < 8) dominant = squeeze;
 
   const reversalHasHardConfirmation = filterPassed(reversal, 'liquidity_sweep') && filterPassed(reversal, 'choch');
-  if (
+  if (reversal.status === 'VALID' && reversalHasHardConfirmation && trend.direction !== reversal.direction) {
+    dominant = reversal;
+  } else if (
+    turningPointForming &&
+    trend.direction !== 'NEUTRAL' &&
+    trend.direction !== reversal.direction
+  ) {
+    // Exaustao forte deve manter a hipotese de virada visivel, mas a policy ainda bloqueia entrada sem gatilho.
+    dominant = reversal;
+  } else if (
     trend.status === 'VALID' &&
     reversal.status !== 'INVALID' &&
     trend.direction !== 'NEUTRAL' &&
@@ -708,8 +832,6 @@ function resolveDominantRegime(modules, features) {
     !reversalHasHardConfirmation
   ) {
     dominant = trend;
-  } else if (reversal.status === 'VALID' && reversalHasHardConfirmation && trend.direction !== reversal.direction) {
-    dominant = reversal;
   }
 
   if (trend.score >= 6.5 && reversal.score >= 6 && trend.direction !== 'NEUTRAL' && reversal.direction !== 'NEUTRAL' && trend.direction !== reversal.direction) {
@@ -751,8 +873,12 @@ function resolveDominantRegime(modules, features) {
       ? 'Healthy pullback holding support/OB with continuation candle and volume expansion.'
       : 'Healthy pullback below resistance/OB with bearish continuation candle and volume expansion.';
   } else if (dominant.key === 'reversal') {
-    action = dominant.action;
-    nextTrigger = 'Require 1m sweep/reclaim, CHOCH follow-through, and clean timing before execution.';
+    action = dominant.metadata?.turningPoint?.forming === true && !reversalHasHardConfirmation
+      ? 'WATCH_REVERSAL_FORMING'
+      : dominant.action;
+    nextTrigger = action === 'WATCH_REVERSAL_FORMING'
+      ? 'Tendencia perdendo forca. Aguardar varredura/retomada do nivel e primeira mudanca estrutural no 1m/5m.'
+      : 'Aguardar varredura e retomada do nivel com confirmacao da mudanca estrutural no 1m/5m.';
   } else if (dominant.key === 'squeeze') {
     action = dominant.score >= 7.5 ? 'PRE_EXPLOSION' : 'WATCHLIST_PRE_BREAKOUT';
     nextTrigger = 'Breakout above/below compression edge with close outside range and relative volume expansion.';
@@ -858,7 +984,8 @@ export function analyzeMarketRegime(input = {}) {
       usesClosedCandles: true,
       highVolumeIsGlobalRequirement: false,
       modulesRunIndependently: true,
-      candlestickPatternsAreContextual: true
+      candlestickPatternsAreContextual: true,
+      tracksFormingTurningPoints: true
     }
   };
 }

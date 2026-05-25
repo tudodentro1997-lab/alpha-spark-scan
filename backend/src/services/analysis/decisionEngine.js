@@ -261,7 +261,10 @@ function addMomentumScores(state, stages, mtf = null, klines = [], caps = FAMILY
   if (divergenceType === 'bullish') familyLong += 6;
   if (divergenceType === 'bearish') familyShort += 6;
 
-  if (mtf?.score >= 60) {
+  if (Number.isFinite(Number(mtf?.longScore)) || Number.isFinite(Number(mtf?.shortScore))) {
+    if (Number(mtf?.longScore || 0) >= 60) familyLong += 5;
+    if (Number(mtf?.shortScore || 0) >= 60) familyShort += 5;
+  } else if (mtf?.score >= 60) {
     if (stage1.trend === 'bullish') familyLong += 5;
     if (stage1.trend === 'bearish') familyShort += 5;
   }

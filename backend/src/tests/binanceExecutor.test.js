@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { exchange } from '../services/exchange.js';
 import { binanceExecutor } from '../services/binanceExecutor.js';
+import { Trade } from '../models/Trade.js';
 
 function withMockFuturesClient(client, fn) {
   const previous = exchange.binanceFutures;
@@ -59,17 +60,23 @@ test('BinanceExecutor marks price-estimated PnL as not reliable', async () => {
 
 test('BinanceExecutor realigns take-profit orders without canceling stop loss', async () => {
   const cancelled = [];
+  const cancelParams = [];
+  const openOrderParams = [];
   const created = [];
 
   await withMockFuturesClient({
     fetchTicker: async () => ({ last: 1.1 }),
-    fetchOpenOrders: async () => [
+    fetchOpenOrders: async (_symbol, _since, _limit, params) => {
+      openOrderParams.push(params);
+      return [
       { id: 'tp-sell', type: 'TAKE_PROFIT_MARKET', side: 'sell' },
       { id: 'sl-sell', type: 'STOP_MARKET', side: 'sell' },
       { id: 'tp-buy', type: 'TAKE_PROFIT_MARKET', side: 'buy' }
-    ],
-    cancelOrder: async id => {
+      ];
+    },
+    cancelOrder: async (id, _symbol, params) => {
       cancelled.push(id);
+      cancelParams.push(params);
     },
     amountToPrecision: (_symbol, amount) => String(Number(amount).toFixed(3)),
     priceToPrecision: (_symbol, price) => String(Number(price).toFixed(2)),
@@ -85,9 +92,80 @@ test('BinanceExecutor realigns take-profit orders without canceling stop loss', 
     ]);
 
     assert.deepStrictEqual(cancelled, ['tp-sell']);
+    assert.deepStrictEqual(openOrderParams, [{ trigger: true }]);
+    assert.deepStrictEqual(cancelParams, [{ trigger: true }]);
     assert.deepStrictEqual(ids, ['new-1', 'new-2']);
     assert.strictEqual(created[0].side, 'sell');
     assert.strictEqual(created[0].params.reduceOnly, true);
+  });
+});
+
+test('BinanceExecutor does not create replacement TPs when an old conditional TP cannot be canceled', async () => {
+  const created = [];
+
+  await withMockFuturesClient({
+    fetchTicker: async () => ({ last: 1.1 }),
+    fetchOpenOrders: async () => [
+      { id: 'old-tp', type: 'TAKE_PROFIT_MARKET', side: 'sell' }
+    ],
+    cancelOrder: async () => {
+      throw new Error('cancelamento indisponivel');
+    },
+    amountToPrecision: (_symbol, amount) => String(Number(amount).toFixed(3)),
+    createOrder: async (...args) => {
+      created.push(args);
+      return { id: 'new-tp' };
+    }
+  }, async () => {
+    const ids = await binanceExecutor.replaceTakeProfitOrders('XRP/USDT:USDT', 'buy', 10, [
+      { price: 1.2, pct: 1, label: 'TP1' }
+    ]);
+
+    assert.strictEqual(ids, null);
+    assert.strictEqual(created.length, 0);
+  });
+});
+
+test('BinanceExecutor does not recreate recorded TPs when the exchange returns no active conditional TP', async () => {
+  const created = [];
+
+  await withMockFuturesClient({
+    fetchTicker: async () => ({ last: 1.1 }),
+    fetchOpenOrders: async () => [],
+    amountToPrecision: (_symbol, amount) => String(Number(amount).toFixed(3)),
+    createOrder: async (...args) => {
+      created.push(args);
+      return { id: 'duplicated-tp' };
+    }
+  }, async () => {
+    const ids = await binanceExecutor.replaceTakeProfitOrders('XRP/USDT:USDT', 'buy', 10, [
+      { price: 1.2, pct: 1, label: 'TP1' }
+    ], 'binance', ['tp-ja-registrado']);
+
+    assert.strictEqual(ids, null);
+    assert.strictEqual(created.length, 0);
+  });
+});
+
+test('BinanceExecutor checks conditional stop orders before creating another stop', async () => {
+  const openOrderParams = [];
+  const created = [];
+
+  await withMockFuturesClient({
+    fetchOpenOrders: async (_symbol, _since, _limit, params) => {
+      openOrderParams.push(params);
+      return [{ id: 'existing-sl', type: 'STOP_MARKET', side: 'sell', triggerPrice: 0.9 }];
+    },
+    createOrder: async (...args) => {
+      created.push(args);
+      return { id: 'new-sl' };
+    }
+  }, async () => {
+    const protectedTrade = await binanceExecutor.ensureStopLoss('XRP/USDT:USDT', 'buy', 0.9, 10);
+
+    assert.strictEqual(protectedTrade, true);
+    assert.deepStrictEqual(openOrderParams, [{ trigger: true }]);
+    assert.strictEqual(created.length, 0);
   });
 });
 
@@ -216,4 +294,34 @@ test('BinanceExecutor delays breakeven for full continuation trades', () => {
   assert.strictEqual(strategy.tp3_weight, 0.20);
   assert.strictEqual(strategy.partialAtR, 1.1);
   assert.strictEqual(strategy.breakevenAtR, 1.25);
+});
+
+test('BinanceExecutor counts stopped scouts for daily limits and loss pause', async () => {
+  const originalFind = Trade.find;
+  const queries = [];
+  try {
+    Trade.find = (query) => {
+      queries.push(query);
+      return {
+        sort: () => query.status === 'CLOSED'
+          ? {
+              limit: async () => [
+                { symbol: 'A/USDT:USDT', pnl: -1, closeReason: 'Stop Loss atingido', closedAt: new Date() },
+                { symbol: 'B/USDT:USDT', pnl: -1, closeReason: 'Stop Loss atingido', closedAt: new Date() }
+              ]
+            }
+          : Promise.resolve([
+              { symbol: 'A/USDT:USDT', closeReason: 'Stop Loss atingido' },
+              { symbol: 'B/USDT:USDT', closeReason: 'Stop Loss atingido' }
+            ])
+      };
+    };
+
+    const status = await binanceExecutor.getScoutDailyStatus({ mode: 'REAL' });
+    assert.strictEqual(status.todayCount, 2);
+    assert.strictEqual(status.twoRecentScoutLosses, true);
+    assert.strictEqual(queries.some(query => Object.prototype.hasOwnProperty.call(query, 'closeReason')), false);
+  } finally {
+    Trade.find = originalFind;
+  }
 });

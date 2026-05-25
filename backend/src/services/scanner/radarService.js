@@ -8,6 +8,7 @@ import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildHybridTriggerDecision, detectMicroReversalTrigger } from './hybridTrigger.js';
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
+import { promoteReversalFormationForRadar } from './radarPromotions.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 
 const DEFAULT_MAX_RADAR_SLOTS = 15;
@@ -47,7 +48,7 @@ export class RadarService {
    * Adiciona ou atualiza um ativo no Radar.
    */
   async addToRadar(analysis) {
-    const radarAnalysis = promoteEarlyMoveForRadar(analysis);
+    const radarAnalysis = promoteEarlyMoveForRadar(promoteReversalFormationForRadar(analysis));
     const symbol = radarAnalysis.symbol || radarAnalysis.asset?.symbol;
     const base = radarAnalysis.asset?.base || symbol?.split('/')[0];
     const signal = normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal);
@@ -1136,7 +1137,12 @@ function getAdaptiveRadarMinScore(analysis = {}, alphaEntryScore, existingEntry 
   if (route === 'SQUEEZE') return Math.min(base, 42);
   if (route === 'TREND') return Math.min(base, candidateContext ? 45 : 48);
   if (route === 'BREAKOUT') return Math.min(base, candidateContext ? 46 : 48);
-  if (route === 'REVERSAL') return Math.max(base, 55);
+  if (route === 'REVERSAL') {
+    const isFormingReversal = analysis.marketRegime?.action === 'WATCH_REVERSAL_FORMING' ||
+      analysis.prefilterReversalCandidate === true ||
+      /REVERSAL_FORMING/.test(String(analysis.radarPromotion?.type || ''));
+    return isFormingReversal ? Math.min(base, 55) : Math.max(base, 55);
+  }
   return base;
 }
 

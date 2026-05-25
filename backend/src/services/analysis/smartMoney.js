@@ -631,7 +631,14 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   // MACD removido como fator independente (já contabilizado via institutional flow — anti-colinearidade)
 
   // 4. CONFLUÊNCIA MULTI-TIMEFRAME (MTF)
-  if (mtf && mtf.score >= 60) {
+  const trendDirection = trend === 'bullish' ? 'LONG' : trend === 'bearish' ? 'SHORT' : 'NEUTRAL';
+  const mtfOpposesCurrentTrend = mtf?.direction &&
+    mtf.direction !== 'NEUTRAL' &&
+    trendDirection !== 'NEUTRAL' &&
+    mtf.direction !== trendDirection;
+  if (mtfOpposesCurrentTrend && mtf.score >= 35) {
+    addScore(-0.75, 'opposing_reversal_multi_timeframe_context');
+  } else if (mtf && mtf.score >= 60) {
     addScore(1.5, 'strong_multi_timeframe_confluence');
   } else if (mtf && mtf.score >= 35) {
     addScore(0.75, 'moderate_multi_timeframe_confluence');

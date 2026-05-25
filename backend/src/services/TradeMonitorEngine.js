@@ -1008,7 +1008,30 @@ class TradeMonitorEngine {
       }
 
       for (const trade of openTrades) {
+        if (trade.isManual === true) {
+          if (trade.autoManage !== false) {
+            trade.autoManage = false;
+            await trade.save();
+            logger.info(`[RECONCILER] ${trade.symbol} identificado como operacao manual. Gestao fisica automatica desativada para nao criar ou cancelar ordens do usuario.`);
+          }
+          continue;
+        }
         if (trade.autoManage === false) continue;
+        if (!validateStoredProtection(trade)) {
+          const warnedAt = new Date(trade.monitor?.invalidProtectionWarnedAt || 0).getTime();
+          if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
+            logger.error(`[RECONCILER] ${trade.symbol} possui SL/TP invalido no banco. Nenhuma ordem automatica sera criada ate a protecao ser revisada.`);
+            trade.monitor = {
+              ...(trade.monitor || {}),
+              invalidProtection: true,
+              invalidProtectionWarnedAt: new Date(),
+              invalidProtectionReason: 'SL/TP invalido; protecao automatica bloqueada para evitar ordens repetidas.'
+            };
+            trade.markModified('monitor');
+            await trade.save();
+          }
+          continue;
+        }
 
         try {
           const exchangeName = trade.exchange || 'binance';
@@ -1025,12 +1048,12 @@ class TradeMonitorEngine {
 
           if (!positions) continue;
 
-          const openOrders = await client.fetchOpenOrders(symbol).catch(err => {
-            logger.warn(`[RECONCILER] Falha ao buscar ordens abertas para ${symbol} em ${exchangeName}: ${err.message}`);
-            return null;
-          });
-
-          if (!openOrders) continue;
+          const protectionSnapshot = await binanceExecutor.fetchProtectionOrders(symbol, exchangeName, client);
+          if (!protectionSnapshot.reliable) {
+            logger.error(`[RECONCILER] Sincronizacao de TP/SL suspensa em ${symbol}: nao foi possivel confirmar as ordens condicionais abertas.`);
+            continue;
+          }
+          const openOrders = protectionSnapshot.orders;
 
           // 2. Identify the active position amount
           const compact = symbol.replace('/', '').replace(':USDT', '');
@@ -1049,20 +1072,32 @@ class TradeMonitorEngine {
 
           // 3. Stop Loss Reconciliation
           const stopSide = trade.side === 'buy' ? 'sell' : 'buy';
-          const activeStopOrders = openOrders.filter(o =>
-            (o.type?.includes('STOP') || o.type === 'stop_market' || o.type === 'stop') &&
-            o.side === stopSide &&
-            !o.type?.includes('TAKE_PROFIT')
-          );
+          const activeStopOrders = openOrders.filter(o => {
+            const type = String(o.type || o.info?.orderType || o.info?.type || '').toUpperCase();
+            return type.includes('STOP') &&
+              o.side === stopSide &&
+              !type.includes('TAKE_PROFIT');
+          });
 
           let slNeedsSync = false;
           if (activeStopOrders.length === 0) {
-            logger.warn(`[RECONCILER] Nenhum Stop Loss físico encontrado para ${symbol} na Binance! Re-sincronizando.`);
-            slNeedsSync = true;
+            const warnedAt = new Date(trade.monitor?.physicalProtectionWarnedAt || 0).getTime();
+            if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
+              logger.error(`[RECONCILER] Nenhum Stop Loss confirmado para ${symbol}. Recriacao automatica bloqueada: a ordem pode existir na exchange sem aparecer na consulta. Revise a protecao da posicao.`);
+              trade.monitor = {
+                ...(trade.monitor || {}),
+                physicalProtectionReviewRequired: true,
+                physicalProtectionWarnedAt: new Date(),
+                physicalProtectionReason: 'Stop nao confirmado pela consulta; recriacao bloqueada para nao duplicar ordens.'
+              };
+              trade.markModified('monitor');
+              await trade.save();
+            }
+            continue;
           } else {
             const firstStop = activeStopOrders[0];
-            const stopPriceOnExchange = parseFloat(firstStop.stopPrice || firstStop.info?.stopPrice || 0);
-            const amountOnExchange = parseFloat(firstStop.amount || firstStop.info?.origQty || 0);
+            const stopPriceOnExchange = parseFloat(firstStop.triggerPrice || firstStop.stopPrice || firstStop.info?.triggerPrice || firstStop.info?.stopPrice || 0);
+            const amountOnExchange = parseFloat(firstStop.amount || firstStop.info?.quantity || firstStop.info?.origQty || 0);
 
             const priceDivergence = Math.abs(stopPriceOnExchange - trade.stopLoss) / trade.stopLoss > 0.001; // 0.1% tolerância
             const amountDivergence = Math.abs(amountOnExchange - contracts) / contracts > 0.01; // 1% tolerância
@@ -1074,15 +1109,28 @@ class TradeMonitorEngine {
           }
 
           if (slNeedsSync) {
-            // Cancelar stops antigos
-            for (const o of activeStopOrders) {
-              await client.cancelOrder(o.id, symbol).catch(err => {
-                logger.warn(`[RECONCILER] Não foi possível cancelar stop loss antigo ${o.id} em ${symbol}: ${err.message}`);
-              });
-            }
-            // Criar novo stop loss com o valor correto
-            const slOk = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, trade.stopLoss, contracts, null, exchangeName);
+            const oldStopPrice = activeStopOrders.length > 0
+              ? parseFloat(activeStopOrders[0].triggerPrice || activeStopOrders[0].stopPrice || activeStopOrders[0].info?.triggerPrice || activeStopOrders[0].info?.stopPrice || 0)
+              : null;
+            // Confirmar o novo stop antes de remover qualquer protecao antiga.
+            const slOk = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, trade.stopLoss, contracts, oldStopPrice || null, exchangeName);
             if (slOk) {
+              const refreshed = await binanceExecutor.fetchProtectionOrders(symbol, exchangeName, client);
+              if (refreshed.reliable) {
+                const refreshedStops = refreshed.orders.filter(o => {
+                  const type = String(o.type || o.info?.orderType || o.info?.type || '').toUpperCase();
+                  return type.includes('STOP') && o.side === stopSide && !type.includes('TAKE_PROFIT');
+                });
+                const desired = refreshedStops.find(o => {
+                  const price = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
+                  return price > 0 && Math.abs(price - trade.stopLoss) / trade.stopLoss < 0.001;
+                });
+                if (desired) {
+                  for (const extraStop of refreshedStops.filter(o => o.id !== desired.id)) {
+                    await binanceExecutor.cancelProtectionOrder(extraStop.id, symbol, exchangeName, client);
+                  }
+                }
+              }
               logger.info(`[RECONCILER] Stop Loss sincronizado com sucesso para ${symbol} @ ${trade.stopLoss} com lote ${contracts}.`);
             }
           }
@@ -1091,11 +1139,8 @@ class TradeMonitorEngine {
           const tpSide = trade.side === 'buy' ? 'sell' : 'buy';
           const isTakeProfitOrder = order => {
             if (order.side !== tpSide) return false;
-            const type = String(order.type || order.info?.type || '').toUpperCase();
-            const isTpType = type.includes('TAKE_PROFIT');
-            if (isTpType) return true;
-            const isSl = type.includes('STOP') && (order.id?.toLowerCase().includes('sl') || order.info?.closePosition === true || order.info?.closePosition === 'true');
-            return type.includes('STOP') && !isSl;
+            const type = String(order.type || order.info?.orderType || order.info?.type || '').toUpperCase();
+            return type.includes('TAKE_PROFIT');
           };
 
           const activeTpOrders = openOrders.filter(isTakeProfitOrder);
@@ -1110,6 +1155,7 @@ class TradeMonitorEngine {
           const currentPrice = ticker ? ticker.last : null;
 
           let tpNeedsSync = false;
+          let expectedPlacedTargets = [];
           if (currentPrice) {
             const expectedTargets = targets.filter(target => {
               if (trade.type === 'LONG') {
@@ -1121,7 +1167,7 @@ class TradeMonitorEngine {
 
             const totalPct = expectedTargets.reduce((sum, t) => sum + t.pct, 0);
 
-            const expectedPlacedTargets = expectedTargets.map(target => {
+            expectedPlacedTargets = expectedTargets.map(target => {
               const pct = totalPct > 0 ? (target.pct / totalPct) : target.pct;
               const rawAmt = contracts * pct;
               const precisionAmt = parseFloat(client.amountToPrecision(symbol, rawAmt));
@@ -1137,8 +1183,8 @@ class TradeMonitorEngine {
             } else {
               for (const expected of expectedPlacedTargets) {
                 const matchedOrder = activeTpOrders.find(o => {
-                  const orderPrice = parseFloat(o.price || o.stopPrice || o.info?.price || o.info?.stopPrice || 0);
-                  const orderAmount = parseFloat(o.amount || o.info?.origQty || 0);
+                  const orderPrice = parseFloat(o.triggerPrice || o.price || o.stopPrice || o.info?.triggerPrice || o.info?.price || o.info?.stopPrice || 0);
+                  const orderAmount = parseFloat(o.amount || o.info?.quantity || o.info?.origQty || 0);
                   
                   const priceMatch = Math.abs(orderPrice - expected.price) / expected.price < 0.001; // 0.1% tolerância
                   const amountMatch = Math.abs(orderAmount - expected.amount) / expected.amount < 0.01; // 1% tolerância
@@ -1154,21 +1200,17 @@ class TradeMonitorEngine {
           }
 
           if (tpNeedsSync) {
-            logger.info(`[RECONCILER] Divergência de Take Profits detectada para ${symbol}. Re-sincronizando.`);
-            const newTpOrderIds = await binanceExecutor.replaceTakeProfitOrders(
-              trade.symbol,
-              trade.side,
-              contracts,
-              targets,
-              exchangeName
-            );
-            if (newTpOrderIds && newTpOrderIds.length > 0) {
-              trade.tpOrderIds = newTpOrderIds;
-              trade.remainingAmount = contracts;
-              trade.amount = contracts;
-              trade.markModified('tpOrderIds');
+            const warnedAt = new Date(trade.monitor?.tpReconciliationWarnedAt || 0).getTime();
+            if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
+              logger.error(`[RECONCILER] Divergencia de Take Profits em ${symbol}. Ativos encontrados: ${activeTpOrders.length}; esperados: ${expectedPlacedTargets.length}. Reposicao automatica bloqueada: TP ausente pode significar alvo executado, nao ordem perdida.`);
+              trade.monitor = {
+                ...(trade.monitor || {}),
+                physicalProtectionReviewRequired: true,
+                tpReconciliationWarnedAt: new Date(),
+                physicalProtectionReason: 'TP divergente; reposicao automatica bloqueada para nao repetir alvo ja executado.'
+              };
+              trade.markModified('monitor');
               await trade.save();
-              logger.info(`[RECONCILER] Take Profits sincronizados para ${symbol}. IDs: ${newTpOrderIds.join(', ')}`);
             }
           }
 
@@ -1454,11 +1496,16 @@ class TradeMonitorEngine {
 
       // Usar pesos da estratégia stateless do trade
       const strategy = trade.monitor?.strategy || { tp1_weight: 0.50, tp2_weight: 0.30, tp3_weight: 0.20 };
-      trade.tpOrderIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
+      const replacementIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
         { price: trade.takeProfit, pct: strategy.tp1_weight, label: 'TP1 realinhado apos parcial defensiva' },
         { price: trade.takeProfit2, pct: strategy.tp2_weight, label: 'TP2 realinhado apos parcial defensiva' },
         { price: trade.takeProfit3, pct: strategy.tp3_weight, label: 'TP3 realinhado apos parcial defensiva' }
-      ], exchangeName);
+      ], exchangeName, trade.tpOrderIds);
+      if (Array.isArray(replacementIds)) {
+        trade.tpOrderIds = replacementIds;
+      } else {
+        logger.error(`[TRADE-MONITOR] Parcial executada em ${trade.symbol}, mas realinhamento de TPs foi bloqueado por seguranca. Revisar protecoes abertas.`);
+      }
     } else {
       const amount = openAmount * reducePct;
       trade.amount = Math.max(0, openAmount - amount);
@@ -1494,7 +1541,7 @@ class TradeMonitorEngine {
       if (!amount || amount <= 0) return false;
       const side = trade.type === 'LONG' ? 'sell' : 'buy';
       await client.createMarketOrder(trade.symbol, side, amount, { reduceOnly: true });
-      await this.cancelRemainingOrders(client, trade.symbol);
+      await this.cancelRemainingOrders(client, trade.symbol, exchangeName);
       pnlResult = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, {
         currentPrice,
         amount: closeAmount
@@ -1568,6 +1615,8 @@ class TradeMonitorEngine {
   async expandTargets(trade, targets, reason, skipPhysical = false) {
     if (!targets?.takeProfit2 || !targets?.takeProfit3) return false;
 
+    const previousTakeProfit2 = trade.takeProfit2;
+    const previousTakeProfit3 = trade.takeProfit3;
     trade.takeProfit2 = targets.takeProfit2;
     trade.takeProfit3 = targets.takeProfit3;
     const exchangeName = trade.exchange || 'binance';
@@ -1578,11 +1627,18 @@ class TradeMonitorEngine {
       const position = await this.fetchPosition(client, trade.symbol);
       const openAmount = numberOr(position.amount, numberOr(trade.amount));
       if (openAmount <= 0) return false;
-      trade.tpOrderIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, openAmount, [
+      const replacementIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, openAmount, [
         { price: trade.takeProfit, pct: 0.20, label: 'TP1 mantido apos expansao' },
         { price: trade.takeProfit2, pct: 0.15, label: 'TP2 expandido' },
         { price: trade.takeProfit3, pct: 0.15, label: 'TP3 expandido' }
-      ], exchangeName);
+      ], exchangeName, trade.tpOrderIds);
+      if (!Array.isArray(replacementIds)) {
+        trade.takeProfit2 = previousTakeProfit2;
+        trade.takeProfit3 = previousTakeProfit3;
+        logger.error(`[TRADE-MONITOR] Expansao de alvos bloqueada em ${trade.symbol}: nao foi possivel substituir TPs com seguranca.`);
+        return false;
+      }
+      trade.tpOrderIds = replacementIds;
       trade.remainingAmount = openAmount;
       trade.amount = openAmount;
     }
@@ -1609,14 +1665,18 @@ class TradeMonitorEngine {
     return { position, amount };
   }
 
-  async cancelRemainingOrders(client, symbol) {
+  async cancelRemainingOrders(client, symbol, exchangeName = 'binance') {
     try {
       if (client.has?.cancelAllOrders) {
         await client.cancelAllOrders(symbol);
-        return;
+      } else {
+        const orders = await client.fetchOpenOrders(symbol);
+        await Promise.all((orders || []).map(order => client.cancelOrder(order.id, symbol).catch(() => null)));
       }
-      const orders = await client.fetchOpenOrders(symbol);
-      await Promise.all((orders || []).map(order => client.cancelOrder(order.id, symbol).catch(() => null)));
+      const protectionsCancelled = await binanceExecutor.cancelAllProtectionOrders(symbol, exchangeName, client);
+      if (!protectionsCancelled) {
+        logger.warn(`[TRADE-MONITOR] Nem todas as ordens condicionais de ${symbol} tiveram cancelamento confirmado.`);
+      }
     } catch (error) {
       logger.warn(`[TRADE-MONITOR] Nao foi possivel cancelar ordens restantes em ${symbol}: ${error.message}`);
     }

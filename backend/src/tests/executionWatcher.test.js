@@ -432,6 +432,53 @@ test('execution watcher does not rescue weak reversal only from its module score
   assert.strictEqual(plan.executionMode, 'WATCH');
 });
 
+test('execution watcher keeps a forming reversal in radar without authorizing entry', () => {
+  const plan = buildExecutionWatcherDecision({
+    ...baseAnalysis,
+    rawSignal: 'NO_TRADE',
+    signal: 'Aguardar',
+    confidenceScore: 15,
+    score100: 15,
+    signalStage: 'NEUTRAL',
+    isExecutable: false,
+    setupType: 'REVERSAL',
+    executionQuality: { timingScore: 38 },
+    scoreComponents: { flowConfirmation: 20 },
+    marketRegime: {
+      dominantRegime: 'REVERSAL',
+      action: 'WATCH_REVERSAL_FORMING',
+      executionPolicy: {
+        suggestedRouter: 'reversal_sweep_reclaim_trigger',
+        hardBlockers: ['REVERSAL_FORMING_WAIT_FIRST_REACTION']
+      },
+      modules: {
+        reversal: {
+          status: 'WATCH',
+          direction: 'SHORT',
+          score: 6.1,
+          metadata: { turningPoint: { forming: true } },
+          filters: [{ name: 'turning_point_forming', passed: true }]
+        }
+      }
+    },
+    tradeStrategy: {
+      ...baseAnalysis.tradeStrategy,
+      plannedEntry: null,
+      riskReward: '0',
+      hasStructuralTarget: false
+    }
+  }, null, { alphaEntryScore: 85, radarMinScore: 50, scoutMinScore: 62 });
+
+  assert.strictEqual(plan.direction, 'SHORT');
+  assert.strictEqual(plan.score, 61);
+  assert.strictEqual(plan.route.key, 'REVERSAL');
+  assert.strictEqual(plan.candidateReady, true);
+  assert.strictEqual(plan.scoutReady, false);
+  assert.strictEqual(plan.executionMode, 'WATCH');
+  assert.strictEqual(plan.state, 'SCOUT_CANDIDATE');
+  assert.ok(plan.scoutCandidate.reasons.includes('REVERSAL_FORMING_WATCH'));
+});
+
 test('execution watcher blocks chasing when entry timing says wait for pullback', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,

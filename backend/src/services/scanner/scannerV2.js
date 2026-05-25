@@ -343,6 +343,8 @@ export async function runRotatingScanner(options = {}) {
           prefilterScoutReason: fastMomentumCandidate
             ? 'Movimento nascendo no 15m. Radar vai monitorar para entrada pequena, sem perseguir topo.'
             : screen.scoutCandidateReason || null,
+          prefilterReversalCandidate: screen.turningPointCandidate === true,
+          prefilterTurningPoint: screen.turningPoint || null,
           prefilterMomentumCandidate: screen.momentumCandidate === true || fastMomentumCandidate,
           prefilterMomentum: fastMomentumCandidate ? fastScreen.momentum : screen.momentum || null
         });
@@ -373,6 +375,8 @@ export async function runRotatingScanner(options = {}) {
             fastMomentum: null,
             prefilterScoutCandidate: false,
             prefilterScoutReason: null,
+            prefilterReversalCandidate: false,
+            prefilterTurningPoint: null,
             prefilterMomentumCandidate: false,
             prefilterMomentum: null
           }));
@@ -480,6 +484,8 @@ export async function runRotatingScanner(options = {}) {
             analysis.prefilterScoutReason = finalist.prefilterScoutReason;
             analysis.prefilterMomentumCandidate = finalist.prefilterMomentumCandidate === true;
             analysis.prefilterMomentum = finalist.prefilterMomentum || null;
+            analysis.prefilterReversalCandidate = finalist.prefilterReversalCandidate === true;
+            analysis.prefilterTurningPoint = finalist.prefilterTurningPoint || null;
             analysis.fastMomentumLane = finalist.fastMomentumCandidate === true;
             analysis.executionWarnings = [
               ...(analysis.executionWarnings || []),
@@ -1054,4 +1060,3 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     return null;
   }
 }
-

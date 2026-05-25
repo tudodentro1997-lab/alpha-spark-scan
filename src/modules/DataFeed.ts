@@ -1,17 +1,27 @@
 import { Kline } from '../engines/utils';
 import { getApiBaseUrl } from '../lib/exchange-hub-api';
 
+export type FeedMarket = 'spot' | 'futures';
+export type FeedConnectionStatus = 'connecting' | 'connected' | 'offline';
+
 export class DataFeed {
   private ws: WebSocket | null = null;
-  
-  public async fetchHistoricalKlines(symbol: string, interval: string, limit: number = 200): Promise<Kline[]> {
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private intentionalClose = false;
+
+  public async fetchHistoricalKlines(
+    symbol: string,
+    interval: string,
+    limit: number = 200,
+    market: FeedMarket = 'futures'
+  ): Promise<Kline[]> {
     try {
       const formatted = symbol.replace('/', '-').toUpperCase();
-      const url = `${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${interval}&limit=${limit}`;
+      const url = `${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${interval}&limit=${limit}&market=${market}`;
       const response = await fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } });
       const json = await response.json();
       const raw = json.data || [];
-      
+
       return raw.map((d: any) => ({
         time: d.openTime,
         open: d.open,
@@ -22,18 +32,17 @@ export class DataFeed {
         isFinal: true
       }));
     } catch (err) {
-      console.error("DataFeed fetch error:", err);
+      console.error('DataFeed fetch error:', err);
       return [];
     }
   }
 
-  public async fetchOpenInterest(symbol: string): Promise<number | null> {
+  public async fetchOpenInterest(symbol: string, market: FeedMarket = 'futures'): Promise<number | null> {
+    if (market !== 'futures') return null;
     try {
-      // Usaremos o endpoint /analyze que já traz OI, ou simplificamos por enquanto
-      // Para não criar outra rota específica agora, tentamos buscar via analyze
       const formatted = symbol.replace('/', '-').toUpperCase();
       const response = await fetch(`${getApiBaseUrl()}/market/analyze?symbol=${formatted}&market=futures`, {
-         headers: { 'Bypass-Tunnel-Reminder': 'true' }
+        headers: { 'Bypass-Tunnel-Reminder': 'true' }
       });
       const json = await response.json();
       return json.data?.derivatives?.openInterest || null;
@@ -42,44 +51,68 @@ export class DataFeed {
     }
   }
 
-  public subscribeKline(symbol: string, interval: string, onUpdate: (kline: Kline) => void) {
+  public subscribeKline(
+    symbol: string,
+    interval: string,
+    market: FeedMarket,
+    onUpdate: (kline: Kline) => void,
+    onStatus?: (status: FeedConnectionStatus) => void
+  ) {
+    this.intentionalClose = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.ws) {
-      // Evita reconexão explícita no onclose se estivéssemos apenas fechando de propósito
-      this.ws.onclose = null; 
+      this.ws.onclose = null;
       this.ws.close();
     }
-    
-    const wsUrl = `wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${interval}`;
+
+    onStatus?.('connecting');
+    const normalizedSymbol = symbol.split(':')[0].replace('/', '').toLowerCase();
+    const socketBase = market === 'futures'
+      ? 'wss://fstream.binance.com/ws'
+      : 'wss://stream.binance.com:9443/ws';
+    const wsUrl = `${socketBase}/${normalizedSymbol}@kline_${interval}`;
     this.ws = new WebSocket(wsUrl);
 
+    this.ws.onopen = () => onStatus?.('connected');
     this.ws.onmessage = (event) => {
       const message = JSON.parse(event.data);
-      if (message.e === 'kline') {
-        const k = message.k;
-        const kline: Kline = {
-          time: k.t,
-          open: parseFloat(k.o),
-          high: parseFloat(k.h),
-          low: parseFloat(k.l),
-          close: parseFloat(k.c),
-          volume: parseFloat(k.v),
-          isFinal: k.x
-        };
-        onUpdate(kline);
-      }
+      if (message.e !== 'kline') return;
+      const k = message.k;
+      onUpdate({
+        time: k.t,
+        open: parseFloat(k.o),
+        high: parseFloat(k.h),
+        low: parseFloat(k.l),
+        close: parseFloat(k.c),
+        volume: parseFloat(k.v),
+        isFinal: k.x
+      });
     };
 
     this.ws.onerror = (err) => {
       console.error('WebSocket Error:', err);
+      onStatus?.('offline');
     };
 
     this.ws.onclose = () => {
-      console.log('WebSocket Closed, reconnecting...');
-      setTimeout(() => this.subscribeKline(symbol, interval, onUpdate), 3000);
+      onStatus?.('offline');
+      if (this.intentionalClose) return;
+      this.reconnectTimer = setTimeout(
+        () => this.subscribeKline(symbol, interval, market, onUpdate, onStatus),
+        3000
+      );
     };
   }
 
   public unsubscribe() {
+    this.intentionalClose = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.close();

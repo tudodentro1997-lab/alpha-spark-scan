@@ -1,32 +1,100 @@
 // @ts-nocheck
-import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState, useCallback } from 'react';
-import { createChart, IChartApi, ISeriesApi, Time, CandlestickData, LineData, SeriesMarker, HistogramData } from 'lightweight-charts';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import {
+  createChart,
+  CandlestickData,
+  HistogramData,
+  IChartApi,
+  ISeriesApi,
+  LineData,
+  LineStyle,
+  SeriesMarker,
+  Time,
+} from 'lightweight-charts';
+import {
+  ArrowUpRight,
+  Baseline,
+  Box,
+  Brain,
+  Eye,
+  EyeOff,
+  GitCommit,
+  Layers,
+  Lock,
+  Maximize2,
+  Minimize2,
+  MousePointer2,
+  MoveHorizontal,
+  Pencil,
+  Sparkles,
+  Target,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Unlock,
+} from 'lucide-react';
 import { TradeSignal } from '../engines/SignalEngine';
 import { Kline } from '../engines/utils';
-import { Brain, Sparkles, Eye, EyeOff, Trash2, MousePointer2, Type, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '../lib/utils';
+
+type Market = 'spot' | 'futures';
+type DrawingTool =
+  | 'cursor'
+  | 'trendline'
+  | 'hline'
+  | 'vline'
+  | 'channel'
+  | 'rectangle'
+  | 'support'
+  | 'resistance'
+  | 'fibonacci'
+  | 'arrow'
+  | 'long'
+  | 'short'
+  | 'brush'
+  | 'text';
+
+interface ChartPoint {
+  time: number;
+  price: number;
+}
+
+interface Drawing {
+  id: string;
+  type: DrawingTool;
+  points: ChartPoint[];
+  color: string;
+  width: number;
+  dashed: boolean;
+  opacity: number;
+  text?: string;
+  locked?: boolean;
+}
 
 interface ChartRendererProps {
   historicalData: Kline[];
   emaData: { ema9: LineData[]; ema21: LineData[]; ema50: LineData[]; ema200: LineData[] };
-  indicatorsData: { 
-    rsi: number[]; 
+  indicatorsData: {
+    rsi: number[];
     macd: { macdLine: number[]; signalLine: number[]; histogram: number[] };
     volumes: HistogramData[];
   } | null;
   showRsi: boolean;
   showMacd: boolean;
   trend: 'bullish' | 'bearish' | 'neutral';
-}
-
-type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text";
-
-interface Drawing {
-  id: string;
-  type: DrawingTool;
-  points: { time: number; price: number }[];
-  color: string;
-  text?: string;
+  symbol: string;
+  timeframe: string;
+  market: Market;
+  officialAnalysis?: any;
 }
 
 export interface ChartRendererRef {
@@ -35,571 +103,748 @@ export interface ChartRendererRef {
   setData: (historicalData: Kline[], emaData: any, indData: any) => void;
 }
 
-export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRendererProps>(({ 
-  historicalData, 
-  emaData, 
+const TOOL_GROUPS: Array<Array<{ tool: DrawingTool; icon: any; label: string }>> = [
+  [
+    { tool: 'cursor', icon: MousePointer2, label: 'Selecionar e mover' },
+    { tool: 'trendline', icon: TrendingUp, label: 'Linha de tendencia' },
+    { tool: 'hline', icon: MoveHorizontal, label: 'Linha horizontal' },
+    { tool: 'vline', icon: Baseline, label: 'Linha vertical' },
+    { tool: 'channel', icon: Layers, label: 'Canal paralelo' },
+  ],
+  [
+    { tool: 'rectangle', icon: Box, label: 'Retangulo' },
+    { tool: 'support', icon: TrendingUp, label: 'Zona de suporte' },
+    { tool: 'resistance', icon: TrendingDown, label: 'Zona de resistencia' },
+    { tool: 'fibonacci', icon: GitCommit, label: 'Fibonacci' },
+  ],
+  [
+    { tool: 'long', icon: TrendingUp, label: 'Risco retorno LONG' },
+    { tool: 'short', icon: TrendingDown, label: 'Risco retorno SHORT' },
+    { tool: 'arrow', icon: ArrowUpRight, label: 'Seta' },
+    { tool: 'brush', icon: Pencil, label: 'Desenho livre' },
+    { tool: 'text', icon: Baseline, label: 'Texto' },
+  ],
+];
+
+const COLOR_OPTIONS = ['#00D4A1', '#38BDF8', '#FACC15', '#FB7185', '#F97316', '#F8FAFC'];
+
+function id() {
+  return `drawing_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function formatPrice(value: number) {
+  if (!Number.isFinite(value)) return '-';
+  if (Math.abs(value) >= 1000) return value.toFixed(2);
+  if (Math.abs(value) >= 1) return value.toFixed(4);
+  return value.toFixed(6);
+}
+
+function numericPrice(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  const parsed = Number(String(value || '').replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRendererProps>(({
+  historicalData,
+  emaData,
   indicatorsData,
   showRsi,
   showMacd,
-  trend
+  trend,
+  symbol,
+  timeframe,
+  market,
+  officialAnalysis,
 }, ref) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  
-  const candlestickSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
-  const ema9SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const ema21SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const ema50SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const ema200SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  
-  const rsiSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const macdSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
-  const macdLineSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const macdSignalSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-
+  const candlestickSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const ema9SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const ema21SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const ema50SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const ema200SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const rsiSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const macdSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const macdLineSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const macdSignalSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const markersRef = useRef<SeriesMarker<Time>[]>([]);
-  
-  // Drawing & AI States
-  const [activeTool, setActiveTool] = useState<DrawingTool>("none");
+  const nexusPriceLinesRef = useRef<any[]>([]);
+
+  const [activeTool, setActiveTool] = useState<DrawingTool>('cursor');
   const [drawings, setDrawings] = useState<Drawing[]>([]);
-  const [isAutoReading, setIsAutoReading] = useState(false);
-  const [isMagnetActive, setIsMagnetActive] = useState(false);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [isMagnetActive, setIsMagnetActive] = useState(true);
+  const [showDrawings, setShowDrawings] = useState(true);
+  const [showNexusOverlay, setShowNexusOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [aiInsights, setAiInsights] = useState<string[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number } | null>(null);
   const [currentIndValues, setCurrentIndValues] = useState<any>(null);
+  const [, setViewportRevision] = useState(0);
+
+  const storageKey = useMemo(
+    () => `alpha_live_pro_drawings:v2:${market}:${symbol}:${timeframe}`,
+    [market, symbol, timeframe]
+  );
+  const loadedStorageKey = useRef('');
+  const drawingRef = useRef<{ id: string } | null>(null);
+  const editingRef = useRef<{
+    id: string;
+    mode: 'move' | 'point';
+    index?: number;
+    start: ChartPoint;
+    original: ChartPoint[];
+  } | null>(null);
+
+  const selectedDrawing = drawings.find((drawing) => drawing.id === selectedDrawingId) || null;
+  const officialScore = Number(officialAnalysis?.confidenceScore ?? 0);
+  const officialSignal = String(officialAnalysis?.rawSignal || officialAnalysis?.signal || 'AGUARDAR').toUpperCase();
+  const officialPatterns = officialAnalysis?.detectedPatterns || officialAnalysis?.patterns || [];
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(storageKey);
+      setDrawings(stored ? JSON.parse(stored) : []);
+    } catch {
+      setDrawings([]);
+    }
+    setSelectedDrawingId(null);
+    loadedStorageKey.current = storageKey;
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (loadedStorageKey.current !== storageKey) return;
+    localStorage.setItem(storageKey, JSON.stringify(drawings));
+  }, [drawings, storageKey]);
 
   const getSnapPoint = useCallback((time: number, price: number) => {
     if (!isMagnetActive || !historicalData.length) return { time, price };
-    const candle = historicalData.reduce((prev, curr) => 
-      Math.abs(curr.time/1000 - time) < Math.abs(prev.time/1000 - time) ? curr : prev
-    );
-    const points = [candle.open, candle.high, candle.low, candle.close];
-    const snappedPrice = points.reduce((prev, curr) => Math.abs(curr - price) < Math.abs(prev - price) ? curr : prev);
-    return { time: candle.time/1000, price: snappedPrice };
-  }, [isMagnetActive, historicalData]);
+    const candle = historicalData.reduce((previous, current) => (
+      Math.abs(current.time / 1000 - time) < Math.abs(previous.time / 1000 - time) ? current : previous
+    ));
+    const snappedPrice = [candle.open, candle.high, candle.low, candle.close].reduce((previous, current) => (
+      Math.abs(current - price) < Math.abs(previous - price) ? current : previous
+    ));
+    return { time: candle.time / 1000, price: snappedPrice };
+  }, [historicalData, isMagnetActive]);
+
+  const pointFromMouseEvent = useCallback((event: React.MouseEvent): ChartPoint | null => {
+    if (!chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return null;
+    const bounds = chartContainerRef.current.getBoundingClientRect();
+    const time = chartRef.current.timeScale().coordinateToTime(event.clientX - bounds.left);
+    const price = candlestickSeriesRef.current.coordinateToPrice(event.clientY - bounds.top);
+    if (time === null || price === null) return null;
+    return getSnapPoint(Number(time), price);
+  }, [getSnapPoint]);
 
   useEffect(() => {
     if (!chartContainerRef.current) return;
-
     const chart = createChart(chartContainerRef.current, {
-      layout: {
-        background: { color: '#0B0F14' },
-        textColor: '#d1d4dc',
-        fontFamily: 'Inter, sans-serif',
-      },
+      layout: { background: { color: '#0B1016' }, textColor: '#94A3B8', fontFamily: 'Inter, sans-serif' },
       grid: {
-        vertLines: { color: 'rgba(31, 41, 55, 0.5)' },
-        horzLines: { color: 'rgba(31, 41, 55, 0.5)' },
+        vertLines: { color: 'rgba(51, 65, 85, 0.22)' },
+        horzLines: { color: 'rgba(51, 65, 85, 0.22)' },
       },
       crosshair: {
         mode: 0,
-        vertLine: { color: '#888', labelBackgroundColor: '#111' },
-        horzLine: { color: '#888', labelBackgroundColor: '#111' },
+        vertLine: { color: '#64748B', labelBackgroundColor: '#111827' },
+        horzLine: { color: '#64748B', labelBackgroundColor: '#111827' },
       },
-      timeScale: {
-        borderColor: '#1f2937',
-        timeVisible: true,
-        secondsVisible: false,
-      },
-      rightPriceScale: {
-        borderColor: '#1f2937',
-        scaleMargins: {
-          top: 0.1,
-          bottom: 0.25,
-        },
-      },
+      timeScale: { borderColor: '#1E293B', timeVisible: true, secondsVisible: false },
+      rightPriceScale: { borderColor: '#1E293B', scaleMargins: { top: 0.08, bottom: 0.25 } },
       autoSize: true,
     });
-
     chartRef.current = chart;
-
-    // Price Series
     candlestickSeriesRef.current = chart.addCandlestickSeries({
-      upColor: '#00FF9C',
-      downColor: '#FF4D4F',
+      upColor: '#00D4A1',
+      downColor: '#F43F5E',
       borderVisible: false,
-      wickUpColor: '#00FF9C',
-      wickDownColor: '#FF4D4F',
+      wickUpColor: '#00D4A1',
+      wickDownColor: '#F43F5E',
     });
+    volumeSeriesRef.current = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '' });
+    volumeSeriesRef.current.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    ema9SeriesRef.current = chart.addLineSeries({ color: '#FACC15', lineWidth: 1, title: 'EMA 9' });
+    ema21SeriesRef.current = chart.addLineSeries({ color: '#38BDF8', lineWidth: 1, title: 'EMA 21' });
+    ema50SeriesRef.current = chart.addLineSeries({ color: '#F97316', lineWidth: 2, title: 'EMA 50' });
+    ema200SeriesRef.current = chart.addLineSeries({ color: '#A78BFA', lineWidth: 2, title: 'EMA 200' });
+    rsiSeriesRef.current = chart.addLineSeries({ color: '#C084FC', lineWidth: 2, priceScaleId: 'rsi-pane', title: 'RSI' });
+    chart.priceScale('rsi-pane').applyOptions({ scaleMargins: { top: 0.7, bottom: 0.1 }, borderVisible: false });
+    macdSeriesRef.current = chart.addHistogramSeries({ priceScaleId: 'macd-pane', title: 'MACD' });
+    macdLineSeriesRef.current = chart.addLineSeries({ color: '#38BDF8', lineWidth: 1, priceScaleId: 'macd-pane' });
+    macdSignalSeriesRef.current = chart.addLineSeries({ color: '#FB7185', lineWidth: 1, priceScaleId: 'macd-pane' });
+    chart.priceScale('macd-pane').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, borderVisible: false });
 
-    // Volume Series
-    volumeSeriesRef.current = chart.addHistogramSeries({
-      color: '#26a69a',
-      priceFormat: { type: 'volume' },
-      priceScaleId: '', // Overlay on the same pane
-    });
-    volumeSeriesRef.current.priceScale().applyOptions({
-      scaleMargins: {
-        top: 0.8,
-        bottom: 0,
-      },
-    });
-
-    // EMA Series with correct colors
-    ema9SeriesRef.current = chart.addLineSeries({ color: '#F1C40F', lineWidth: 1.5, title: 'EMA 9' });
-    ema21SeriesRef.current = chart.addLineSeries({ color: '#E67E22', lineWidth: 1.5, title: 'EMA 21' });
-    ema50SeriesRef.current = chart.addLineSeries({ color: '#3498DB', lineWidth: 2, title: 'EMA 50' });
-    ema200SeriesRef.current = chart.addLineSeries({ color: '#FF4D4F', lineWidth: 2.5, title: 'EMA 200' });
-
-    // RSI Pane (Simulated by separate price scale)
-    rsiSeriesRef.current = chart.addLineSeries({
-      color: '#9B59B6',
-      lineWidth: 2,
-      priceScaleId: 'rsi-pane',
-      title: 'RSI'
-    });
-    chart.priceScale('rsi-pane').applyOptions({
-      scaleMargins: { top: 0.7, bottom: 0.1 },
-      borderVisible: false,
-    });
-
-    // MACD Pane
-    macdSeriesRef.current = chart.addHistogramSeries({
-      priceScaleId: 'macd-pane',
-      title: 'MACD Hist'
-    });
-    macdLineSeriesRef.current = chart.addLineSeries({ color: '#2980B9', lineWidth: 1, priceScaleId: 'macd-pane' });
-    macdSignalSeriesRef.current = chart.addLineSeries({ color: '#E74C3C', lineWidth: 1, priceScaleId: 'macd-pane' });
-    
-    chart.priceScale('macd-pane').applyOptions({
-      scaleMargins: { top: 0.85, bottom: 0 },
-      borderVisible: false,
-    });
-
-    chart.subscribeCrosshairMove((param) => {
-      if (param.time && candlestickSeriesRef.current) {
-        const data = param.seriesData.get(candlestickSeriesRef.current) as CandlestickData | undefined;
-        if (data) setHoverOHLC({ o: data.open, h: data.high, l: data.low, c: data.close });
-
-        // Update indicator values in legend based on crosshair
-        const indVals: any = {};
-        if (ema9SeriesRef.current) indVals.ema9 = param.seriesData.get(ema9SeriesRef.current);
-        if (ema21SeriesRef.current) indVals.ema21 = param.seriesData.get(ema21SeriesRef.current);
-        if (ema50SeriesRef.current) indVals.ema50 = param.seriesData.get(ema50SeriesRef.current);
-        if (ema200SeriesRef.current) indVals.ema200 = param.seriesData.get(ema200SeriesRef.current);
-        if (rsiSeriesRef.current) indVals.rsi = param.seriesData.get(rsiSeriesRef.current);
-        if (macdLineSeriesRef.current) indVals.macd = param.seriesData.get(macdLineSeriesRef.current);
-        setCurrentIndValues(indVals);
-      } else {
+    chart.subscribeCrosshairMove((parameter) => {
+      if (!parameter.time || !candlestickSeriesRef.current) {
         setHoverOHLC(null);
         setCurrentIndValues(null);
+        return;
       }
+      const candle = parameter.seriesData.get(candlestickSeriesRef.current) as CandlestickData | undefined;
+      if (candle) setHoverOHLC({ o: candle.open, h: candle.high, l: candle.low, c: candle.close });
+      setCurrentIndValues({
+        ema9: parameter.seriesData.get(ema9SeriesRef.current!),
+        ema21: parameter.seriesData.get(ema21SeriesRef.current!),
+        ema50: parameter.seriesData.get(ema50SeriesRef.current!),
+        ema200: parameter.seriesData.get(ema200SeriesRef.current!),
+        rsi: parameter.seriesData.get(rsiSeriesRef.current!),
+        macd: parameter.seriesData.get(macdLineSeriesRef.current!),
+      });
     });
+    chart.timeScale().subscribeVisibleTimeRangeChange(() => setViewportRevision((revision) => revision + 1));
 
-    return () => {
-      chart.remove();
-    };
-  }, []);
-
-  // Handle manual resize on fullscreen toggle or mount
-  useEffect(() => {
-    if (chartRef.current && chartContainerRef.current) {
-      const handleResize = () => {
-        const width = chartContainerRef.current?.clientWidth || 0;
-        const height = chartContainerRef.current?.clientHeight || 0;
-        chartRef.current?.applyOptions({ width, height });
-      };
-      window.addEventListener('resize', handleResize);
-      setTimeout(handleResize, 100); // Give it a moment to settle
-      return () => window.removeEventListener('resize', handleResize);
-    }
+    return () => chart.remove();
   }, [isFullscreen]);
 
-  // ── Drawing Interactions ────────────────────────────────────────────────
-  const isDrawing = useRef(false);
-  const currentDrawingId = useRef<string | null>(null);
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (activeTool === "none" || !chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return;
-    
-    const container = chartContainerRef.current;
-    const chart = chartRef.current;
-    const series = candlestickSeriesRef.current;
-    const rect = container.getBoundingClientRect();
-    
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const time = chart.timeScale().coordinateToTime(x);
-    const price = series.coordinateToPrice(y);
-    if (time === null || price === null) return;
-
-    const snapped = getSnapPoint(Number(time), price);
-    
-    if (activeTool === "text") {
-      const content = prompt("Anotação:");
-      if (content) {
-        setDrawings(prev => [...prev, {
-          id: Math.random().toString(36).substring(7),
-          type: "text", points: [snapped], color: "#fff", text: content
-        }]);
-      }
-      setActiveTool("none");
-      return;
-    }
-
-    isDrawing.current = true;
-    const id = Math.random().toString(36).substring(7);
-    currentDrawingId.current = id;
-    setDrawings(prev => [...prev, {
-      id, type: activeTool, points: [snapped, snapped],
-      color: activeTool === "fibonacci" ? "#F1C40F" : "#00FF9C"
-    }]);
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDrawing.current || !currentDrawingId.current || !chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return;
-    
-    const container = chartContainerRef.current;
-    const chart = chartRef.current;
-    const series = candlestickSeriesRef.current;
-    const rect = container.getBoundingClientRect();
-    
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const time = chart.timeScale().coordinateToTime(x);
-    const price = series.coordinateToPrice(y);
-    if (time === null || price === null) return;
-    const snapped = getSnapPoint(Number(time), price);
-
-    setDrawings(prev => prev.map(d => {
-      if (d.id !== currentDrawingId.current) return d;
-      return d.type === "brush" ? { ...d, points: [...d.points, snapped] } : { ...d, points: [d.points[0], snapped] };
-    }));
-  };
-
-  const handleMouseUp = () => {
-    if (isDrawing.current) {
-      isDrawing.current = false;
-      currentDrawingId.current = null;
-      if (activeTool !== "brush") setActiveTool("none");
-    }
-  };
-
-  // ── AI Analysis Logic ───────────────────────────────────────────────────
   useEffect(() => {
-    if (!isAutoReading) { setAiInsights([]); return; }
-    const insights: string[] = [];
-    const lastKline = historicalData[historicalData.length - 1];
-    if (!lastKline) return;
-
-    // 1. Tendência Macro
-    if (trend === 'bullish') insights.push("📈 Tendência de Alta confirmada pelo motor multitimeframe.");
-    else if (trend === 'bearish') insights.push("📉 Pressão vendedora dominante no gráfico macro.");
-    else insights.push("⚖️ Mercado em equilíbrio lateral (Neutral).");
-
-    // 2. Análise de Médias (EMA)
-    const lastPrice = lastKline.close;
-    const ema200Arr = emaData.ema200;
-    if (ema200Arr && ema200Arr.length > 0) {
-      const lastEma200 = ema200Arr[ema200Arr.length - 1].value;
-      if (lastPrice > lastEma200) insights.push("🛡️ Suporte Institucional: Preço acima da EMA 200.");
-      else insights.push("⚠️ Resistência Ativa: Preço abaixo da barreira institucional (EMA 200).");
-    }
-
-    // 3. Momento (RSI) - se disponível
-    if (indicatorsData?.rsi && indicatorsData.rsi.length > 0) {
-      const lastRsi = indicatorsData.rsi[indicatorsData.rsi.length - 1];
-      if (lastRsi > 70) insights.push("🔥 Alerta: Ativo em Sobrecompra (RSI alto). Risco de correção.");
-      else if (lastRsi < 30) insights.push("🧊 Oportunidade: Ativo em Sobrevenda (RSI baixo). Exaustão vendedora.");
-    }
-    
-    setAiInsights(insights);
-  }, [isAutoReading, historicalData, trend, emaData, indicatorsData]);
-
-  const isInitialLoad = useRef(true);
+    const resize = () => {
+      if (!chartRef.current || !chartContainerRef.current) return;
+      chartRef.current.applyOptions({
+        width: chartContainerRef.current.clientWidth,
+        height: chartContainerRef.current.clientHeight,
+      });
+    };
+    window.addEventListener('resize', resize);
+    const timer = setTimeout(resize, 80);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', resize);
+    };
+  }, [isFullscreen]);
 
   useEffect(() => {
-    if (historicalData.length > 0 && chartRef.current) {
-        handleSetData(historicalData, emaData, indicatorsData);
-        isInitialLoad.current = false;
-    }
-  }, [historicalData, chartRef.current]); // Trigger when data or chart is ready
+    rsiSeriesRef.current?.applyOptions({ visible: showRsi });
+    macdSeriesRef.current?.applyOptions({ visible: showMacd });
+    macdLineSeriesRef.current?.applyOptions({ visible: showMacd });
+    macdSignalSeriesRef.current?.applyOptions({ visible: showMacd });
+  }, [showMacd, showRsi]);
 
-  // UpdateVisibility when showRsi/showMacd change
   useEffect(() => {
-    if (rsiSeriesRef.current) rsiSeriesRef.current.applyOptions({ visible: showRsi });
-    if (macdSeriesRef.current) {
-        macdSeriesRef.current.applyOptions({ visible: showMacd });
-        macdLineSeriesRef.current?.applyOptions({ visible: showMacd });
-        macdSignalSeriesRef.current?.applyOptions({ visible: showMacd });
-    }
-  }, [showRsi, showMacd]);
+    if (!candlestickSeriesRef.current) return;
+    nexusPriceLinesRef.current.forEach((line) => candlestickSeriesRef.current?.removePriceLine(line));
+    nexusPriceLinesRef.current = [];
+    if (!showNexusOverlay || !officialAnalysis) return;
 
-  const handleSetData = (hData: Kline[], eData: any, iData: any) => {
+    const addLevel = (value: unknown, title: string, color: string, style = LineStyle.Dashed) => {
+      const price = numericPrice(value);
+      if (!price) return;
+      const line = candlestickSeriesRef.current?.createPriceLine({
+        price,
+        title,
+        color,
+        lineStyle: style,
+        lineWidth: 1,
+        axisLabelVisible: true,
+      });
+      if (line) nexusPriceLinesRef.current.push(line);
+    };
+
+    (officialAnalysis.supports || []).slice(0, 2).forEach((price: number, index: number) => addLevel(price, `Suporte ${index + 1}`, '#0EA574'));
+    (officialAnalysis.resistances || []).slice(0, 2).forEach((price: number, index: number) => addLevel(price, `Resistencia ${index + 1}`, '#E11D48'));
+    addLevel(officialAnalysis.entryPrice || officialAnalysis.tradeStrategy?.entry, 'Entrada Nexus', '#38BDF8', LineStyle.Solid);
+    addLevel(officialAnalysis.stopLoss || officialAnalysis.tradeStrategy?.stopLoss, 'Invalida', '#F43F5E', LineStyle.Solid);
+    addLevel(officialAnalysis.takeProfit1 || officialAnalysis.tradeStrategy?.takeProfit, 'Alvo 1', '#10B981', LineStyle.Solid);
+    addLevel(officialAnalysis.takeProfit2 || officialAnalysis.tradeStrategy?.takeProfit2, 'Alvo 2', '#22C55E');
+    addLevel(officialAnalysis.takeProfit3 || officialAnalysis.tradeStrategy?.takeProfit3, 'Alvo 3', '#84CC16');
+  }, [isFullscreen, officialAnalysis, showNexusOverlay]);
+
+  const handleSetData = (candles: Kline[], emas: any, indicatorSet: any) => {
     if (!candlestickSeriesRef.current || !volumeSeriesRef.current) return;
+    candlestickSeriesRef.current.setData(candles.map((candle) => ({
+      time: (candle.time / 1000) as Time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    })));
+    volumeSeriesRef.current.setData(indicatorSet?.volumes || []);
+    ema9SeriesRef.current?.setData(emas.ema9 || []);
+    ema21SeriesRef.current?.setData(emas.ema21 || []);
+    ema50SeriesRef.current?.setData(emas.ema50 || []);
+    ema200SeriesRef.current?.setData(emas.ema200 || []);
 
-    const cData: CandlestickData[] = hData.map(k => ({
-      time: (k.time / 1000) as Time,
-      open: k.open, high: k.high, low: k.low, close: k.close,
-    }));
-
-    candlestickSeriesRef.current.setData(cData);
-    volumeSeriesRef.current.setData(iData?.volumes || []);
-    
-    ema9SeriesRef.current?.setData(eData.ema9);
-    ema21SeriesRef.current?.setData(eData.ema21);
-    ema50SeriesRef.current?.setData(eData.ema50);
-    ema200SeriesRef.current?.setData(eData.ema200);
-
-    if (iData) {
-      if (rsiSeriesRef.current) {
-        const rsiLine: LineData[] = hData.map((k, i) => ({ time: (k.time / 1000) as Time, value: iData.rsi[i] }));
-        rsiSeriesRef.current.setData(rsiLine.filter(d => d.value !== undefined));
-      }
-      if (macdSeriesRef.current) {
-        const macdHist: HistogramData[] = hData.map((k, i) => ({ 
-            time: (k.time / 1000) as Time, 
-            value: iData.macd.histogram[i],
-            color: iData.macd.histogram[i] >= 0 ? 'rgba(0, 255, 156, 0.5)' : 'rgba(255, 77, 79, 0.5)'
-        }));
-        const mLine: LineData[] = hData.map((k, i) => ({ time: (k.time / 1000) as Time, value: iData.macd.macdLine[i] }));
-        const sLine: LineData[] = hData.map((k, i) => ({ time: (k.time / 1000) as Time, value: iData.macd.signalLine[i] }));
-        
-        macdSeriesRef.current.setData(macdHist);
-        macdLineSeriesRef.current?.setData(mLine);
-        macdSignalSeriesRef.current?.setData(sLine);
-      }
+    if (indicatorSet?.rsi) {
+      rsiSeriesRef.current?.setData(candles
+        .map((candle, index) => ({ time: (candle.time / 1000) as Time, value: indicatorSet.rsi[index] }))
+        .filter((point) => Number.isFinite(point.value)));
     }
-
+    if (indicatorSet?.macd) {
+      macdSeriesRef.current?.setData(candles
+        .map((candle, index) => ({
+          time: (candle.time / 1000) as Time,
+          value: indicatorSet.macd.histogram[index],
+          color: indicatorSet.macd.histogram[index] >= 0 ? 'rgba(0,212,161,0.55)' : 'rgba(244,63,94,0.55)',
+        }))
+        .filter((point) => Number.isFinite(point.value)));
+      macdLineSeriesRef.current?.setData(candles
+        .map((candle, index) => ({ time: (candle.time / 1000) as Time, value: indicatorSet.macd.macdLine[index] }))
+        .filter((point) => Number.isFinite(point.value)));
+      macdSignalSeriesRef.current?.setData(candles
+        .map((candle, index) => ({ time: (candle.time / 1000) as Time, value: indicatorSet.macd.signalLine[index] }))
+        .filter((point) => Number.isFinite(point.value)));
+    }
     markersRef.current = [];
     candlestickSeriesRef.current.setMarkers([]);
     chartRef.current?.timeScale().fitContent();
   };
 
+  useEffect(() => {
+    if (historicalData.length && chartRef.current) handleSetData(historicalData, emaData, indicatorsData);
+  }, [historicalData, isFullscreen]);
+
   useImperativeHandle(ref, () => ({
     updateTick(kline, emaUpdates, indUpdates) {
       if (!candlestickSeriesRef.current) return;
       const time = (kline.time / 1000) as Time;
-      
       candlestickSeriesRef.current.update({ time, open: kline.open, high: kline.high, low: kline.low, close: kline.close });
-      volumeSeriesRef.current?.update({ time, value: kline.volume, color: kline.close >= kline.open ? 'rgba(0, 255, 156, 0.3)' : 'rgba(255, 77, 79, 0.3)' });
-
+      volumeSeriesRef.current?.update({
+        time,
+        value: kline.volume,
+        color: kline.close >= kline.open ? 'rgba(0,212,161,0.38)' : 'rgba(244,63,94,0.38)',
+      });
       if (emaUpdates) {
         ema9SeriesRef.current?.update({ time, value: emaUpdates.ema9 });
         ema21SeriesRef.current?.update({ time, value: emaUpdates.ema21 });
         ema50SeriesRef.current?.update({ time, value: emaUpdates.ema50 });
         ema200SeriesRef.current?.update({ time, value: emaUpdates.ema200 });
       }
-
       if (indUpdates) {
-        if (showRsi) rsiSeriesRef.current?.update({ time, value: indUpdates.rsi });
-        if (showMacd) {
-            macdSeriesRef.current?.update({ 
-                time, value: indUpdates.macd.histogram,
-                color: indUpdates.macd.histogram >= 0 ? 'rgba(0, 255, 156, 0.5)' : 'rgba(255, 77, 79, 0.5)'
-            });
-            macdLineSeriesRef.current?.update({ time, value: indUpdates.macd.value });
-            macdSignalSeriesRef.current?.update({ time, value: indUpdates.macd.signal });
-        }
+        rsiSeriesRef.current?.update({ time, value: indUpdates.rsi });
+        macdSeriesRef.current?.update({
+          time,
+          value: indUpdates.macd.histogram,
+          color: indUpdates.macd.histogram >= 0 ? 'rgba(0,212,161,0.55)' : 'rgba(244,63,94,0.55)',
+        });
+        macdLineSeriesRef.current?.update({ time, value: indUpdates.macd.value });
+        macdSignalSeriesRef.current?.update({ time, value: indUpdates.macd.signal });
       }
     },
     addSignal(signal) {
-      const time = (signal.timestamp / 1000) as Time;
-      const newMarker: SeriesMarker<Time> = {
-        time,
+      const marker: SeriesMarker<Time> = {
+        time: (signal.timestamp / 1000) as Time,
         position: signal.type === 'LONG' ? 'belowBar' : 'aboveBar',
-        color: signal.type === 'LONG' ? '#00FF9C' : '#FF4D4F',
+        color: signal.type === 'LONG' ? '#00D4A1' : '#F43F5E',
         shape: signal.type === 'LONG' ? 'arrowUp' : 'arrowDown',
-        text: `ALPHA ${signal.confidence}%`,
+        text: `Previa ${signal.confidence}%`,
       };
-      markersRef.current.push(newMarker);
+      markersRef.current.push(marker);
       candlestickSeriesRef.current?.setMarkers(markersRef.current);
     },
-    setData(hData, eData, iData) { handleSetData(hData, eData, iData); }
+    setData(candles, emas, indicators) {
+      handleSetData(candles, emas, indicators);
+    },
   }));
 
-  return (
-    <div className={cn(
-      "relative w-full border border-gray-800 bg-[#0B0F14] flex flex-col transition-all duration-300",
-      isFullscreen ? "fixed inset-0 z-[9999] rounded-none border-none h-[100dvh]" : "h-full min-h-[350px] md:min-h-[500px] rounded-2xl overflow-hidden shadow-2xl"
-    )}>
-      {/* PROFESSIONAL TOP BAR */}
-      <div className="flex items-center justify-between px-4 py-2 bg-black/40 border-b border-gray-800 z-40">
-        <div className="flex items-center gap-3">
-           <button
-            onClick={() => setIsAutoReading(!isAutoReading)}
-            className={cn(
-              "flex items-center gap-2 px-3 py-1 rounded-md border transition-all",
-              isAutoReading ? "bg-primary/20 border-primary text-primary" : "bg-white/5 border-white/10 text-white/40"
-            )}
-          >
-            <Brain size={12} className={isAutoReading ? "animate-pulse" : ""} />
-            <span className="text-[9px] font-black uppercase tracking-widest">IA Alpha</span>
-          </button>
-        </div>
+  const beginDrawing = (event: React.MouseEvent) => {
+    if (activeTool === 'cursor') return;
+    const point = pointFromMouseEvent(event);
+    if (!point) return;
+    const drawing: Drawing = {
+      id: id(),
+      type: activeTool,
+      points: activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline' ? [point] : [point, point],
+      color: activeTool === 'resistance' || activeTool === 'short' ? '#FB7185' : activeTool === 'fibonacci' ? '#FACC15' : '#00D4A1',
+      width: 2,
+      dashed: activeTool === 'trendline' || activeTool === 'channel',
+      opacity: 0.16,
+      text: activeTool === 'text' ? 'Anotacao' : undefined,
+    };
+    setDrawings((current) => [...current, drawing]);
+    setSelectedDrawingId(drawing.id);
+    if (activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline') {
+      setActiveTool('cursor');
+      return;
+    }
+    drawingRef.current = { id: drawing.id };
+  };
 
-        {/* OHLC Display */}
+  const beginEditing = (event: React.MouseEvent, drawing: Drawing, pointIndex?: number) => {
+    if (activeTool !== 'cursor' || drawing.locked) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = pointFromMouseEvent(event);
+    if (!point) return;
+    setSelectedDrawingId(drawing.id);
+    editingRef.current = {
+      id: drawing.id,
+      mode: pointIndex === undefined ? 'move' : 'point',
+      index: pointIndex,
+      start: point,
+      original: drawing.points.map((originalPoint) => ({ ...originalPoint })),
+    };
+  };
+
+  const handleMouseMove = (event: React.MouseEvent) => {
+    const point = pointFromMouseEvent(event);
+    if (!point) return;
+    if (drawingRef.current) {
+      setDrawings((current) => current.map((drawing) => drawing.id === drawingRef.current?.id
+        ? { ...drawing, points: drawing.type === 'brush' ? [...drawing.points, point] : [drawing.points[0], point] }
+        : drawing));
+      return;
+    }
+    if (!editingRef.current) return;
+    const edit = editingRef.current;
+    setDrawings((current) => current.map((drawing) => {
+      if (drawing.id !== edit.id) return drawing;
+      if (edit.mode === 'point') {
+        return { ...drawing, points: drawing.points.map((original, index) => index === edit.index ? point : original) };
+      }
+      const deltaTime = point.time - edit.start.time;
+      const deltaPrice = point.price - edit.start.price;
+      return {
+        ...drawing,
+        points: edit.original.map((original) => ({ time: original.time + deltaTime, price: original.price + deltaPrice })),
+      };
+    }));
+  };
+
+  const endInteraction = () => {
+    if (drawingRef.current) {
+      drawingRef.current = null;
+      setActiveTool('cursor');
+    }
+    editingRef.current = null;
+  };
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawingId && document.activeElement?.tagName !== 'INPUT') {
+        setDrawings((current) => current.filter((drawing) => drawing.id !== selectedDrawingId));
+        setSelectedDrawingId(null);
+      }
+      if (event.key === 'Escape') {
+        drawingRef.current = null;
+        editingRef.current = null;
+        setActiveTool('cursor');
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [selectedDrawingId]);
+
+  const updateSelected = (changes: Partial<Drawing>) => {
+    if (!selectedDrawingId) return;
+    setDrawings((current) => current.map((drawing) => drawing.id === selectedDrawingId ? { ...drawing, ...changes } : drawing));
+  };
+
+  const toCoordinates = (drawing: Drawing) => {
+    if (!chartRef.current || !candlestickSeriesRef.current) return [];
+    return drawing.points.map((point) => ({
+      x: chartRef.current!.timeScale().timeToCoordinate(point.time as Time),
+      y: candlestickSeriesRef.current!.priceToCoordinate(point.price),
+    })).filter((point) => point.x !== null && point.y !== null);
+  };
+
+  const renderDrawing = (drawing: Drawing) => {
+    const coordinates = toCoordinates(drawing);
+    if (!coordinates.length) return null;
+    const selected = drawing.id === selectedDrawingId;
+    const strokeDasharray = drawing.dashed ? '6 4' : undefined;
+    const eventProps = {
+      onMouseDown: (event: React.MouseEvent) => beginEditing(event, drawing),
+      style: { pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : 'move' } as any,
+    };
+    const first = coordinates[0];
+    const second = coordinates[1] || coordinates[0];
+    const width = Math.max(1, drawing.width);
+    const x = Math.min(first.x, second.x);
+    const y = Math.min(first.y, second.y);
+    const boxWidth = Math.abs(first.x - second.x);
+    const boxHeight = Math.abs(first.y - second.y);
+    let graphic: React.ReactNode = null;
+
+    if (drawing.type === 'trendline') {
+      graphic = <line {...eventProps} x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+    } else if (drawing.type === 'hline') {
+      graphic = <line {...eventProps} x1="0" y1={first.y} x2="100%" y2={first.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+    } else if (drawing.type === 'vline') {
+      graphic = <line {...eventProps} x1={first.x} y1="0" x2={first.x} y2="100%" stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+    } else if (drawing.type === 'channel') {
+      const offset = Math.max(20, boxHeight * 0.35);
+      graphic = (
+        <g {...eventProps}>
+          <path d={`M ${first.x} ${first.y} L ${second.x} ${second.y} L ${second.x} ${second.y + offset} L ${first.x} ${first.y + offset} Z`} fill={drawing.color} opacity={drawing.opacity} />
+          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} />
+          <line x1={first.x} y1={first.y + offset} x2={second.x} y2={second.y + offset} stroke={drawing.color} strokeWidth={width} />
+        </g>
+      );
+    } else if (['rectangle', 'support', 'resistance'].includes(drawing.type)) {
+      graphic = (
+        <g {...eventProps}>
+          <rect x={x} y={y} width={boxWidth} height={boxHeight} fill={drawing.color} opacity={drawing.opacity} />
+          <rect x={x} y={y} width={boxWidth} height={boxHeight} fill="none" stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />
+          {drawing.type !== 'rectangle' && <text x={x + 6} y={y + 14} fill={drawing.color} fontSize="10" fontWeight="700">{drawing.type === 'support' ? 'SUPORTE' : 'RESISTENCIA'}</text>}
+        </g>
+      );
+    } else if (drawing.type === 'arrow') {
+      graphic = <line {...eventProps} x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} markerEnd="url(#live-pro-arrow)" />;
+    } else if (drawing.type === 'brush') {
+      graphic = <path {...eventProps} d={coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')} fill="none" stroke={drawing.color} strokeWidth={width} strokeLinecap="round" />;
+    } else if (drawing.type === 'text') {
+      graphic = <text {...eventProps} x={first.x} y={first.y} fill={drawing.color} fontSize="12" fontWeight="700">{drawing.text || 'Anotacao'}</text>;
+    } else if (drawing.type === 'fibonacci') {
+      const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+      graphic = (
+        <g {...eventProps}>
+          {levels.map((level) => {
+            const price = drawing.points[0].price + (drawing.points[1].price - drawing.points[0].price) * level;
+            const levelY = candlestickSeriesRef.current?.priceToCoordinate(price);
+            return levelY === null ? null : (
+              <g key={`${drawing.id}_${level}`}>
+                <line x1={x} y1={levelY} x2={Math.max(x + boxWidth, x + 180)} y2={levelY} stroke={drawing.color} strokeWidth={level === 0.618 ? 2 : 1} strokeDasharray={level === 0.618 ? undefined : '4 3'} />
+                <text x={x + 4} y={levelY - 3} fill={drawing.color} fontSize="9">{level.toFixed(3)} {formatPrice(price)}</text>
+              </g>
+            );
+          })}
+        </g>
+      );
+    } else if (drawing.type === 'long' || drawing.type === 'short') {
+      const entry = drawing.points[0].price;
+      const span = Math.max(Math.abs(drawing.points[1].price - entry), Math.abs(entry) * 0.002);
+      const target = drawing.type === 'long' ? entry + span : entry - span;
+      const stop = drawing.type === 'long' ? entry - span / 2 : entry + span / 2;
+      const entryY = candlestickSeriesRef.current?.priceToCoordinate(entry);
+      const targetY = candlestickSeriesRef.current?.priceToCoordinate(target);
+      const stopY = candlestickSeriesRef.current?.priceToCoordinate(stop);
+      const zoneWidth = Math.max(boxWidth, 130);
+      if (entryY !== null && targetY !== null && stopY !== null) {
+        graphic = (
+          <g {...eventProps}>
+            <rect x={x} y={Math.min(entryY, targetY)} width={zoneWidth} height={Math.abs(entryY - targetY)} fill="#10B981" opacity={0.17} />
+            <rect x={x} y={Math.min(entryY, stopY)} width={zoneWidth} height={Math.abs(entryY - stopY)} fill="#F43F5E" opacity={0.18} />
+            <line x1={x} y1={entryY} x2={x + zoneWidth} y2={entryY} stroke={drawing.color} strokeWidth={2} />
+            <text x={x + 6} y={entryY - 6} fill={drawing.color} fontSize="10" fontWeight="700">{drawing.type.toUpperCase()} R:R 2.0</text>
+          </g>
+        );
+      }
+    }
+
+    return (
+      <g key={drawing.id}>
+        {graphic}
+        {selected && !drawing.locked && drawing.points.slice(0, 2).map((point, index) => {
+          const coordinate = coordinates[index];
+          if (!coordinate) return null;
+          return (
+            <circle
+              key={`${drawing.id}_handle_${index}`}
+              cx={coordinate.x}
+              cy={coordinate.y}
+              r="5"
+              fill="#0B1016"
+              stroke={drawing.color}
+              strokeWidth="2"
+              style={{ pointerEvents: 'all', cursor: 'crosshair' }}
+              onMouseDown={(event) => beginEditing(event, drawing, index)}
+            />
+          );
+        })}
+      </g>
+    );
+  };
+
+  const chartWorkspace = (
+    <div className={cn(
+      'relative w-full border border-white/10 bg-[#0B1016] flex flex-col',
+      isFullscreen ? 'fixed inset-0 z-[9999] h-[100dvh]' : 'h-full min-h-[420px] rounded-lg overflow-hidden'
+    )}>
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-[#090D12] border-b border-white/10 z-50">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowNexusOverlay((current) => !current)}
+            className={cn(
+              'flex items-center gap-2 px-3 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors',
+              showNexusOverlay ? 'bg-primary/10 border-primary/30 text-primary' : 'border-white/10 text-white/45'
+            )}
+            title="Mostrar leitura oficial do Nexus no grafico"
+          >
+            <Brain size={13} />
+            Nexus Overlay
+          </button>
+          {officialAnalysis && (
+            <div className="hidden lg:flex items-center gap-2 px-3 py-2 rounded-md bg-white/[0.03] border border-white/10 text-[10px] uppercase font-bold">
+              <span className={officialSignal.includes('LONG') ? 'text-emerald-400' : officialSignal.includes('SHORT') ? 'text-rose-400' : 'text-amber-400'}>
+                {officialSignal.includes('LONG') ? 'LONG' : officialSignal.includes('SHORT') ? 'SHORT' : 'AGUARDAR'}
+              </span>
+              <span className="text-white/40">Score {officialScore}</span>
+              {officialPatterns[0] && <span className="text-white/55">{officialPatterns[0].name}</span>}
+            </div>
+          )}
+        </div>
         {hoverOHLC && (
-          <div className="hidden md:flex gap-3 text-[10px] font-mono font-bold">
-            <span className="text-white/40 text-[9px] font-black">O <span className="text-white">{hoverOHLC.o.toFixed(2)}</span></span>
-            <span className="text-white/40 text-[9px] font-black">H <span className="text-success">{hoverOHLC.h.toFixed(2)}</span></span>
-            <span className="text-white/40 text-[9px] font-black">L <span className="text-destructive">{hoverOHLC.l.toFixed(2)}</span></span>
-            <span className="text-white/40 text-[9px] font-black">C <span className={hoverOHLC.c >= hoverOHLC.o ? "text-success" : "text-destructive"}>{hoverOHLC.c.toFixed(2)}</span></span>
+          <div className="hidden md:flex gap-3 text-[10px] font-mono font-bold text-white/60">
+            <span>O <b className="text-white">{formatPrice(hoverOHLC.o)}</b></span>
+            <span>H <b className="text-emerald-400">{formatPrice(hoverOHLC.h)}</b></span>
+            <span>L <b className="text-rose-400">{formatPrice(hoverOHLC.l)}</b></span>
+            <span>C <b className={hoverOHLC.c >= hoverOHLC.o ? 'text-emerald-400' : 'text-rose-400'}>{formatPrice(hoverOHLC.c)}</b></span>
           </div>
         )}
-
-        <div className="flex items-center gap-2">
-          <button onClick={() => setIsMagnetActive(!isMagnetActive)} className={cn("p-1.5 transition-all", isMagnetActive ? "text-primary" : "text-white/10")}><Sparkles size={14} /></button>
-          <button onClick={() => setDrawings([])} className="p-1.5 text-white/20 hover:text-destructive transition-all"><Trash2 size={14} /></button>
+        <div className="flex items-center gap-1">
+          <button title="Imantar nos candles" onClick={() => setIsMagnetActive((current) => !current)} className={cn('p-2 rounded-md', isMagnetActive ? 'text-primary bg-primary/10' : 'text-white/40')}>
+            <Sparkles size={15} />
+          </button>
+          <button title={showDrawings ? 'Ocultar desenhos' : 'Mostrar desenhos'} onClick={() => setShowDrawings((current) => !current)} className="p-2 rounded-md text-white/55 hover:bg-white/5">
+            {showDrawings ? <Eye size={15} /> : <EyeOff size={15} />}
+          </button>
+          <button
+            title="Apagar todos os desenhos"
+            onClick={() => window.confirm('Apagar todos os desenhos deste ativo e timeframe?') && setDrawings([])}
+            className="p-2 rounded-md text-white/55 hover:text-rose-400 hover:bg-white/5"
+          >
+            <Trash2 size={15} />
+          </button>
+          <button title="Tela cheia" onClick={() => setIsFullscreen((current) => !current)} className="p-2 rounded-md text-white/55 hover:text-white hover:bg-white/5">
+            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
         </div>
       </div>
 
       <div className="flex-1 relative flex overflow-hidden">
-        {/* SIDEBAR TOOLS */}
-        <div className="w-10 border-r border-gray-800 bg-black/20 flex flex-col items-center py-4 gap-4 z-40">
-          {[
-            { tool: "trendline" as DrawingTool, icon: MousePointer2 },
-            { tool: "hline" as DrawingTool, icon: MoveHorizontal },
-            { tool: "rectangle" as DrawingTool, icon: Box },
-            { tool: "fibonacci" as DrawingTool, icon: GitCommit },
-            { tool: "brush" as DrawingTool, icon: Pencil },
-            { tool: "text" as DrawingTool, icon: Baseline },
-          ].map((t) => (
-            <button
-              key={t.tool}
-              onClick={() => setActiveTool(prev => prev === t.tool ? "none" : t.tool)}
-              className={cn(
-                "p-2 rounded-lg transition-all",
-                activeTool === t.tool ? "bg-primary text-black shadow-lg" : "text-white/20 hover:text-white"
-              )}
-            >
-              <t.icon size={16} />
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 relative">
-          {/* Floating Expand Button - Highly Visible */}
-          <button 
-            onClick={() => setIsFullscreen(!isFullscreen)}
-            className={cn(
-              "absolute top-4 right-4 z-[60] flex items-center gap-2 px-3 py-2 rounded-xl transition-all shadow-2xl",
-              "bg-primary/20 border border-primary/40 text-primary backdrop-blur-md hover:bg-primary hover:text-black",
-              isFullscreen ? "fixed top-6 right-6" : ""
-            )}
-          >
-            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-            <span className="text-[10px] font-black uppercase tracking-widest hidden md:inline">
-              {isFullscreen ? "Sair" : "Tela Cheia"}
-            </span>
-          </button>
-
-          {/* Dynamic Trend Glow */}
-          <div className={`absolute inset-0 pointer-events-none transition-opacity duration-1000 ${
-            trend === 'bullish' ? 'opacity-[0.03] bg-emerald-500' : 
-            trend === 'bearish' ? 'opacity-[0.03] bg-red-500' : 'opacity-0'
-          }`} />
-          
-          {/* AI BALLOONS */}
-          {isAutoReading && aiInsights.length > 0 && (
-            <div className="absolute top-4 left-4 z-50 flex flex-col gap-2 pointer-events-none">
-              {aiInsights.map((insight, idx) => (
-                <div key={idx} className="glass-premium px-3 py-2 border-l-4 border-l-primary flex items-center gap-2 animate-slide-in-right">
-                  <Sparkles size={12} className="text-primary" />
-                  <p className="text-[10px] font-bold text-white">{insight}</p>
-                </div>
+        <aside className="w-14 shrink-0 border-r border-white/10 bg-[#090D12] flex flex-col items-center py-3 gap-3 overflow-y-auto z-50">
+          {TOOL_GROUPS.map((tools, groupIndex) => (
+            <React.Fragment key={groupIndex}>
+              {groupIndex > 0 && <div className="w-7 border-t border-white/10" />}
+              {tools.map(({ tool, icon: Icon, label }) => (
+                <button
+                  key={tool}
+                  title={label}
+                  aria-label={label}
+                  onClick={() => setActiveTool(tool)}
+                  className={cn(
+                    'h-9 w-9 rounded-md flex items-center justify-center transition-colors',
+                    activeTool === tool ? 'bg-primary text-[#07110E]' : 'text-white/48 hover:text-white hover:bg-white/5'
+                  )}
+                >
+                  <Icon size={17} />
+                </button>
               ))}
+            </React.Fragment>
+          ))}
+        </aside>
+
+        <main
+          className="flex-1 relative"
+          onMouseMove={handleMouseMove}
+          onMouseUp={endInteraction}
+          onMouseLeave={endInteraction}
+        >
+          {showNexusOverlay && officialAnalysis && (
+            <div className="absolute top-3 right-16 z-40 max-w-[265px] rounded-md border border-primary/20 bg-[#081218]/90 p-3 backdrop-blur-md pointer-events-none">
+              <div className="flex items-center gap-2 text-[9px] uppercase font-black tracking-widest text-primary">
+                <Target size={12} /> Leitura Nexus
+              </div>
+              <p className="mt-2 text-[11px] font-bold text-white">
+                {officialAnalysis.setup?.name || officialAnalysis.signalReason || 'Monitorando estrutura'}
+              </p>
+              <p className="mt-1 text-[10px] leading-relaxed text-white/55">
+                {officialAnalysis.executionBlockers?.[0] || officialAnalysis.detailedAnalysis?.operationalPlan?.requiredConfirmation || 'Zonas oficiais exibidas no grafico.'}
+              </p>
             </div>
           )}
 
-          {/* SVG DRAWING LAYER */}
-          <svg className="absolute inset-0 z-30 pointer-events-none w-full h-full">
-            {drawings.map(d => {
-              if (!chartRef.current || !candlestickSeriesRef.current) return null;
-              const ts = chartRef.current.timeScale();
-              const ps = candlestickSeriesRef.current;
-              const coords = d.points.map(p => ({ x: ts.timeToCoordinate(p.time as any), y: ps.priceToCoordinate(p.price) })).filter(c => c.x !== null && c.y !== null);
-              if (coords.length < 1) return null;
+          {selectedDrawing && (
+            <div className="absolute top-16 left-3 z-50 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2 rounded-md border border-white/10 bg-[#090D12]/95 p-2 shadow-xl">
+              <span className="px-2 text-[9px] font-black uppercase tracking-wider text-white/50">{selectedDrawing.type}</span>
+              {COLOR_OPTIONS.map((color) => (
+                <button
+                  key={color}
+                  onClick={() => updateSelected({ color })}
+                  className={cn('h-5 w-5 rounded-full border-2', selectedDrawing.color === color ? 'border-white' : 'border-transparent')}
+                  style={{ backgroundColor: color }}
+                  title="Alterar cor"
+                />
+              ))}
+              {[1, 2, 3].map((lineWidth) => (
+                <button
+                  key={lineWidth}
+                  onClick={() => updateSelected({ width: lineWidth })}
+                  className={cn('h-7 w-7 rounded text-[10px] font-bold', selectedDrawing.width === lineWidth ? 'bg-white/15 text-white' : 'text-white/45')}
+                  title={`Espessura ${lineWidth}`}
+                >
+                  {lineWidth}
+                </button>
+              ))}
+              <button
+                onClick={() => updateSelected({ dashed: !selectedDrawing.dashed })}
+                className={cn('rounded px-2 py-1 text-[10px] font-bold', selectedDrawing.dashed ? 'bg-primary/15 text-primary' : 'text-white/45')}
+              >
+                Tracejada
+              </button>
+              {selectedDrawing.type === 'text' && (
+                <input
+                  value={selectedDrawing.text || ''}
+                  onChange={(event) => updateSelected({ text: event.target.value })}
+                  className="h-7 w-32 rounded border border-white/10 bg-white/5 px-2 text-[11px] text-white outline-none"
+                  placeholder="Texto"
+                />
+              )}
+              <button title={selectedDrawing.locked ? 'Destravar' : 'Travar'} onClick={() => updateSelected({ locked: !selectedDrawing.locked })} className="p-1.5 text-white/55">
+                {selectedDrawing.locked ? <Lock size={14} /> : <Unlock size={14} />}
+              </button>
+              <button
+                title="Excluir desenho"
+                onClick={() => {
+                  setDrawings((current) => current.filter((drawing) => drawing.id !== selectedDrawing.id));
+                  setSelectedDrawingId(null);
+                }}
+                className="p-1.5 text-rose-400"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          )}
 
-              if (d.type === "trendline" && coords.length >= 2) return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth="2" strokeDasharray="4 2" />;
-              if (d.type === "rectangle" && coords.length >= 2) {
-                const x = Math.min(coords[0].x!, coords[1].x!), y = Math.min(coords[0].y!, coords[1].y!);
-                const w = Math.abs(coords[0].x! - coords[1].x!), h = Math.abs(coords[0].y! - coords[1].y!);
-                return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + "20"} stroke={d.color} strokeWidth="1" />;
-              }
-              if (d.type === "fibonacci" && coords.length >= 2) {
-                const levels = [
-                  { l: 0, color: "#95a5a6" },
-                  { l: 0.236, color: "#e74c3c" },
-                  { l: 0.382, color: "#e67e22" },
-                  { l: 0.5, color: "#2ecc71" },
-                  { l: 0.618, color: "#f1c40f" }, // Golden
-                  { l: 0.786, color: "#3498db" },
-                  { l: 1, color: "#9b59b6" }
-                ];
-                const p1 = d.points[0].price, p2 = d.points[1].price, diff = p2 - p1;
-                return levels.map((lvl, idx) => {
-                  const price = p1 + diff * lvl.l;
-                  const y = ps.priceToCoordinate(price);
-                  if (y === null) return null;
-                  
-                  const nextLvl = levels[idx + 1];
-                  let zone = null;
-                  if (nextLvl) {
-                    const nextY = ps.priceToCoordinate(p1 + diff * nextLvl.l);
-                    if (nextY !== null) {
-                      zone = <rect x="0" y={Math.min(y, nextY)} width="100%" height={Math.abs(y - nextY)} fill={lvl.color} opacity="0.1" />;
-                    }
-                  }
+          {showDrawings && (
+            <svg className="absolute inset-0 z-30 w-full h-full pointer-events-none">
+              <defs>
+                <marker id="live-pro-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8" fill="none" stroke="#00D4A1" strokeWidth="1.5" />
+                </marker>
+              </defs>
+              {drawings.map(renderDrawing)}
+            </svg>
+          )}
 
-                  return (
-                    <g key={`${d.id}-${lvl.l}`}>
-                      {zone}
-                      <line x1="0" y1={y} x2="100%" y2={y} stroke={lvl.color} strokeWidth="1" strokeDasharray={lvl.l === 0.618 ? "" : "4 2"} opacity="0.6" />
-                      <rect x="5" y={y - 12} width="80" height="12" fill="#000" rx="2" opacity="0.5" />
-                      <text x="8" y={y - 3} fill={lvl.color} fontSize="9" className="font-bold">
-                        {lvl.l === 0.618 ? "GOLDEN " : ""}{lvl.l.toFixed(3)} ({price.toFixed(price < 1 ? 6 : 2)})
-                      </text>
-                    </g>
-                  );
-                });
-              }
-              if (d.type === "brush") return <path key={d.id} d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" />;
-              if (d.type === "text" && d.text) return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold">{d.text}</text>;
-              return null;
-            })}
-          </svg>
-
-          {/* INTERACTION OVERLAY - Fix for Capture */}
-          <div 
-            className={cn(
-              "absolute inset-0 z-40",
-              activeTool === "none" ? "pointer-events-none" : "pointer-events-auto cursor-crosshair"
-            )}
-            onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-          />
+          {activeTool !== 'cursor' && (
+            <div
+              className="absolute inset-0 z-40 cursor-crosshair"
+              onMouseDown={beginDrawing}
+              onMouseMove={handleMouseMove}
+              onMouseUp={endInteraction}
+            />
+          )}
 
           <div ref={chartContainerRef} className="w-full h-full" />
-          
-          {/* Real-time Legend Overlays */}
-          <div className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
+
+          <div className="absolute top-3 left-3 z-20 flex flex-col gap-1 pointer-events-none">
             {currentIndValues ? (
               <>
-                <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
-                  <span className="text-[9px] font-bold text-[#F1C40F]">EMA9: {Number(currentIndValues.ema9?.value || 0).toFixed(2)}</span>
-                  <span className="text-[9px] font-bold text-[#E67E22]">EMA21: {Number(currentIndValues.ema21?.value || 0).toFixed(2)}</span>
-                  <span className="text-[9px] font-bold text-[#3498DB]">EMA50: {Number(currentIndValues.ema50?.value || 0).toFixed(2)}</span>
-                  <span className="text-[9px] font-bold text-[#FF4D4F]">EMA200: {Number(currentIndValues.ema200?.value || 0).toFixed(2)}</span>
+                <div className="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
+                  <span className="text-[9px] font-bold text-[#FACC15]">EMA9 {formatPrice(Number(currentIndValues.ema9?.value || 0))}</span>
+                  <span className="text-[9px] font-bold text-[#38BDF8]">EMA21 {formatPrice(Number(currentIndValues.ema21?.value || 0))}</span>
+                  <span className="text-[9px] font-bold text-[#F97316]">EMA50 {formatPrice(Number(currentIndValues.ema50?.value || 0))}</span>
+                  <span className="text-[9px] font-bold text-[#A78BFA]">EMA200 {formatPrice(Number(currentIndValues.ema200?.value || 0))}</span>
                 </div>
-                <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
-                  <span className="text-[9px] font-bold text-[#9B59B6]">RSI: {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>
-                  <span className="text-[9px] font-bold text-[#2980B9]">MACD: {Number(currentIndValues.macd?.value || 0).toFixed(4)}</span>
+                <div className="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
+                  <span className="text-[9px] font-bold text-[#C084FC]">RSI {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>
+                  <span className="text-[9px] font-bold text-[#38BDF8]">MACD {Number(currentIndValues.macd?.value || 0).toFixed(4)}</span>
                 </div>
               </>
             ) : (
-              <div className="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
-                <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
-              </div>
+              <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
             )}
           </div>
-        </div>
+        </main>
       </div>
     </div>
   );
+
+  return isFullscreen && typeof document !== 'undefined'
+    ? createPortal(chartWorkspace, document.body)
+    : chartWorkspace;
 }));
 
 ChartRenderer.displayName = 'ChartRenderer';

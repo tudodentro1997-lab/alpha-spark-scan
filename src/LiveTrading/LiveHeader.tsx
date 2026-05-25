@@ -9,7 +9,8 @@ interface LiveHeaderProps {
   change24h: number;
   volume24h: number;
   fearAndGreed: number;
-  isLive: boolean;
+  connectionStatus: 'connecting' | 'connected' | 'offline';
+  market: 'spot' | 'futures';
 }
 
 export const LiveHeader: React.FC<LiveHeaderProps> = ({ 
@@ -18,7 +19,8 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
   change24h, 
   volume24h, 
   fearAndGreed,
-  isLive 
+  connectionStatus,
+  market
 }) => {
   const isMobile = useIsMobile();
   const formatValue = (val: number) => {
@@ -34,6 +36,12 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
   };
 
   const sentiment = getSentimentText(fearAndGreed);
+  const isLive = connectionStatus === 'connected';
+  const statusText = isLive
+    ? 'Tempo real conectado'
+    : connectionStatus === 'connecting'
+      ? 'Conectando ao mercado'
+      : 'Tempo real desconectado';
 
   return (
     <header className={cn(
@@ -55,14 +63,14 @@ export const LiveHeader: React.FC<LiveHeaderProps> = ({
               <h1 className={cn("font-black tracking-tightest text-white uppercase font-heading leading-none", isMobile ? "text-xl" : "text-3xl")}>{symbol}</h1>
               {!isMobile && (
                  <div className="px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-[9px] font-black text-primary uppercase tracking-widest">
-                   Terminal Ao Vivo
+                   {market === 'futures' ? 'Futuros' : 'Spot'} ao vivo
                  </div>
               )}
             </div>
             <div className="flex items-center gap-2 mt-1.5">
               <div className={cn("flex items-center gap-1.5 px-2 py-0.5 rounded-full", isLive ? 'bg-emerald-500/10' : 'bg-red-500/10')}>
                 <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></div>
-                <span className={cn("text-[8px] font-black uppercase tracking-[0.1em]", isLive ? 'text-emerald-500' : 'text-red-500')}>{isLive ? 'Online e sincronizado' : 'Conexao perdida'}</span>
+                <span className={cn("text-[8px] font-black uppercase tracking-[0.1em]", isLive ? 'text-emerald-500' : connectionStatus === 'connecting' ? 'text-amber-500' : 'text-red-500')}>{statusText}</span>
               </div>
             </div>
           </div>

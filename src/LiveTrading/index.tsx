@@ -1,21 +1,15 @@
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ChartRenderer, ChartRendererRef } from '../modules/ChartRenderer';
 import { InfoPanel } from '../components/InfoPanel';
-import { AlertToast, useAlertSound } from '../components/AlertToast';
-import { DataFeed } from '../modules/DataFeed';
+import { DataFeed, FeedConnectionStatus, FeedMarket } from '../modules/DataFeed';
 import { LiveHeader } from './LiveHeader';
 import { TradeMonitorPanel } from './TradeMonitorPanel';
-import { fetchMarketOverview } from '../lib/exchange-hub-api';
+import { fetchAssetAnalysis, fetchMarketOverview } from '../lib/exchange-hub-api';
 import { MultiTimeframeEngine, TrendStatus } from '../engines/MultiTimeframeEngine';
 import { IndicatorsEngine, IndicatorData } from '../engines/IndicatorsEngine';
 import { OrderFlowEngine, PressureStatus } from '../engines/OrderFlowEngine';
 import { VolatilityEngine, Regimes } from '../engines/VolatilityEngine';
 import { MarketRegimeEngine, MarketRegime } from '../engines/MarketRegimeEngine';
-import { ConfluenceEngine } from '../engines/ConfluenceEngine';
-import { StrategyEngine } from '../engines/StrategyEngine';
-import { RiskEngine } from '../engines/RiskEngine';
-import { SignalEngine, TradeSignal } from '../engines/SignalEngine';
-import { SniperEngine, SniperSignal } from '../engines/SniperEngine';
 import { Kline } from '../engines/utils';
 import { LayoutGrid, Eye, EyeOff, Info, Search } from 'lucide-react';
 import { useIsMobile } from '../hooks/use-mobile';
@@ -45,9 +39,12 @@ export const LiveTradingEngine: React.FC = () => {
   const [showMacd, setShowMacd] = useState(false);
 
   // States from Engines
-  const [currentSignal, setCurrentSignal] = useState<TradeSignal | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState("BTCUSDT");
   const [selectedInterval, setSelectedInterval] = useState("5m");
+  const [selectedMarket, setSelectedMarket] = useState<FeedMarket>('futures');
+  const [connectionStatus, setConnectionStatus] = useState<FeedConnectionStatus>('connecting');
+  const [officialAnalysis, setOfficialAnalysis] = useState<any>(null);
+  const [officialAnalysisLoading, setOfficialAnalysisLoading] = useState(false);
   const [trend1h, setTrend1h] = useState<TrendStatus>('neutral');
   const [orderFlow, setOrderFlow] = useState<PressureStatus>('neutral');
   const [volatility, setVolatility] = useState<Regimes>('normal');
@@ -57,21 +54,6 @@ export const LiveTradingEngine: React.FC = () => {
   const [openInterestStatus, setOpenInterestStatus] = useState<'rising' | 'falling' | 'stable' | null>(null);
   const [lastClose, setLastClose] = useState<number>(0);
 
-  // Alert System
-  const { playSound } = useAlertSound();
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const soundRef = useRef(soundEnabled);
-  
-  useEffect(() => {
-    soundRef.current = soundEnabled;
-  }, [soundEnabled]);
-
-  const [notifications, setNotifications] = useState<string[]>([]);
-  const addNotification = useCallback((msg: string) => {
-    setNotifications(p => [...p, msg]);
-    if (soundRef.current) playSound();
-  }, [playSound]);
-
   const engines = useRef({
     feed: new DataFeed(),
     multiTimeframe: new MultiTimeframeEngine(),
@@ -79,11 +61,6 @@ export const LiveTradingEngine: React.FC = () => {
     orderFlow: new OrderFlowEngine(),
     volatility: new VolatilityEngine(),
     regime: new MarketRegimeEngine(),
-    confluence: new ConfluenceEngine(),
-    strategy: new StrategyEngine(),
-    risk: new RiskEngine(),
-    signal: new SignalEngine(),
-    sniper: new SniperEngine(),
   });
 
   const stateRef = useRef({
@@ -91,6 +68,38 @@ export const LiveTradingEngine: React.FC = () => {
     vols20: [] as number[],
     lastOI: null as number | null
   });
+  const lastOfficialRefreshRef = useRef(0);
+
+  const loadOfficialAnalysis = useCallback(async (symbol: string, market: FeedMarket, timeframe: string) => {
+    setOfficialAnalysisLoading(true);
+    try {
+      const payload: any = await fetchAssetAnalysis(symbol, market);
+      const analysis = payload?.analyses?.[timeframe]
+        || payload?.analyses?.['15m']
+        || payload?.analyses?.['1h']
+        || payload;
+      setOfficialAnalysis(analysis || null);
+      const openInterest = Number(analysis?.derivativesSnapshot?.openInterest || 0);
+      if (market === 'futures' && openInterest > 0) {
+        const previousOpenInterest = stateRef.current.lastOI;
+        if (previousOpenInterest) {
+          if (openInterest > previousOpenInterest * 1.02) setOpenInterestStatus('rising');
+          else if (openInterest < previousOpenInterest * 0.98) setOpenInterestStatus('falling');
+          else setOpenInterestStatus('stable');
+        }
+        stateRef.current.lastOI = openInterest;
+      } else {
+        setOpenInterestStatus(null);
+        stateRef.current.lastOI = null;
+      }
+      lastOfficialRefreshRef.current = Date.now();
+    } catch (error) {
+      console.error('Falha ao obter leitura oficial do Nexus para o Live Pro:', error);
+      setOfficialAnalysis(null);
+    } finally {
+      setOfficialAnalysisLoading(false);
+    }
+  }, []);
 
   // Effect to fetch initial market stats
   useEffect(() => {
@@ -110,15 +119,22 @@ export const LiveTradingEngine: React.FC = () => {
   useEffect(() => {
     const init = async () => {
       setIsLoaded(false);
-      setCurrentSignal(null);
+      setOfficialAnalysis(null);
+      setConnectionStatus('connecting');
       const e = engines.current;
       
       e.feed.unsubscribe();
       
       const [klines1h, klinesInterval] = await Promise.all([
-        e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 240),
-        e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 240)
+        e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 240, selectedMarket),
+        e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 240, selectedMarket)
       ]);
+      void loadOfficialAnalysis(selectedSymbol, selectedMarket, selectedInterval);
+
+      if (!klines1h.length || !klinesInterval.length) {
+        setConnectionStatus('offline');
+        return;
+      }
 
       stateRef.current.klines5m = klinesInterval;
       stateRef.current.vols20 = klinesInterval.slice(-20).map(k => k.volume);
@@ -170,10 +186,7 @@ export const LiveTradingEngine: React.FC = () => {
       chartRef.current?.setData(klinesInterval, initialEmaData, indDataForChart);
       setIsLoaded(true);
 
-      const initialOI = await e.feed.fetchOpenInterest(selectedSymbol);
-      stateRef.current.lastOI = initialOI;
-
-      e.feed.subscribeKline(selectedSymbol, selectedInterval, async (tick) => {
+      e.feed.subscribeKline(selectedSymbol, selectedInterval, selectedMarket, async (tick) => {
         const klinesList = stateRef.current.klines5m;
         
         if (!tick.isFinal) {
@@ -212,71 +225,26 @@ export const LiveTradingEngine: React.FC = () => {
         const { regime: mktRegime } = e.regime.process(currIndCache.ema9, currIndCache.ema21, tick.close);
         setMarketRegime(mktRegime);
 
-        const isBlocked = volRegime === 'contracting' || mktRegime === 'ranging' || trend1h === 'neutral';
-        const { direction } = e.strategy.process(currIndCache, prevIndCache, tick);
-        
-        const { confidence } = e.confluence.process({
-          trend1h, indicators: currIndCache, prevIndicators: prevIndCache,
-          close: tick.close, orderFlow: pressure, volatility: volRegime,
-          suggestedDirection: direction
-        });
-
-        if (direction && !isBlocked) {
-          const riskLevels = e.risk.process(direction, tick.close, currIndCache.atr);
-          const finalSignal = e.signal.generate(direction, riskLevels, confidence, tick.time);
-          
-          // Sniper Check (Refinement)
-          const sniperResult = e.sniper.process(
-            tick.close, 
-            currIndCache, 
-            trend1h, 
-            direction, 
-            klinesList,
-            'safe' // Default mode
-          );
-
-          if (sniperResult) {
-            // Priority: if Sniper triggers, it overrides the signal with ELITE status
-            const sniperSignal: TradeSignal = {
-              ...finalSignal!,
-              type: 'LONG', // will be overwritten below
-              confidence: sniperResult.confidence.score,
-              timestamp: sniperResult.timestamp
-            };
-            sniperSignal.type = sniperResult.direction;
-            setCurrentSignal(sniperSignal);
-            chartRef.current?.addSignal(sniperSignal);
-            addNotification(`Visual only: Sniper ${sniperResult.direction} com ${sniperResult.confidence.score}% no painel. Execucao real somente pelo backend/Nexus.`);
-          } else if (finalSignal) {
-            setCurrentSignal(finalSignal);
-            chartRef.current?.addSignal(finalSignal);
-            addNotification(`Visual only: ${finalSignal.type} ${selectedSymbol} com confianca ${finalSignal.confidence}%. Execucao real somente pelo backend/Nexus.`);
-          }
-        }
+        // Indicadores locais atualizam a visualizacao. Direcao, score e niveis
+        // operacionais exibidos no Live Pro devem vir apenas do Nexus oficial.
 
         setLastClose(tick.close);
         setStats(prev => ({ ...prev, price: tick.close }));
-      });
+      }, setConnectionStatus);
     };
 
     init();
 
-    // Background sync for OI every 60s
-    const oiInterval = setInterval(async () => {
-      const oi = await engines.current.feed.fetchOpenInterest(selectedSymbol);
-      if (oi && stateRef.current.lastOI) {
-         if (oi > stateRef.current.lastOI * 1.02) setOpenInterestStatus('rising');
-         else if (oi < stateRef.current.lastOI * 0.98) setOpenInterestStatus('falling');
-         else setOpenInterestStatus('stable');
-      }
-      stateRef.current.lastOI = oi;
+    // Refresh the official Nexus reading and derivative snapshot together.
+    const officialInterval = setInterval(() => {
+      void loadOfficialAnalysis(selectedSymbol, selectedMarket, selectedInterval);
     }, 60000);
 
     return () => { 
       engines.current.feed.unsubscribe();
-      clearInterval(oiInterval);
+      clearInterval(officialInterval);
     };
-  }, [addNotification, selectedSymbol, selectedInterval]);
+  }, [loadOfficialAnalysis, selectedSymbol, selectedInterval, selectedMarket]);
 
   const isMobile = useIsMobile();
   const trendType = trend1h === 'bullish' ? 'bullish' : trend1h === 'bearish' ? 'bearish' : 'neutral';
@@ -290,20 +258,14 @@ export const LiveTradingEngine: React.FC = () => {
       <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none z-0" />
       <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent/5 blur-[100px] rounded-full pointer-events-none z-0" />
 
-      <AlertToast 
-        notifications={notifications}
-        soundEnabled={soundEnabled}
-        onToggleSound={() => setSoundEnabled(s => !s)}
-        onClear={(i) => setNotifications(n => n.filter((_, idx) => idx !== i))}
-      />
-
       <LiveHeader 
         symbol={selectedSymbol}
         price={stats.price}
         change24h={stats.change24h}
         volume24h={stats.volume24h}
         fearAndGreed={stats.fearAndGreed}
-        isLive={isLoaded}
+        connectionStatus={connectionStatus}
+        market={selectedMarket}
       />
 
       <div className={cn("flex flex-1 gap-6 overflow-hidden relative z-10", isMobile ? "flex-col p-4" : "flex-row")}>
@@ -334,6 +296,23 @@ export const LiveTradingEngine: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
+               <div className="flex items-center p-1 bg-black/40 rounded-xl border border-white/5">
+                  {([
+                    { value: 'futures', label: 'Futuros' },
+                    { value: 'spot', label: 'Spot' }
+                  ] as const).map(({ value, label }) => (
+                    <button
+                      key={value}
+                      onClick={() => setSelectedMarket(value)}
+                      className={cn(
+                        "px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all",
+                        selectedMarket === value ? 'bg-primary/20 text-primary border border-primary/30' : 'text-white/30 border border-transparent hover:text-white/60'
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+               </div>
                <div className="flex items-center p-1 bg-black/40 rounded-xl border border-white/5">
                   <button 
                     onClick={() => setShowRsi(!showRsi)}
@@ -373,6 +352,10 @@ export const LiveTradingEngine: React.FC = () => {
                   showRsi={showRsi}
                   showMacd={showMacd}
                   trend={trendType}
+                  symbol={selectedSymbol}
+                  timeframe={selectedInterval}
+                  market={selectedMarket}
+                  officialAnalysis={officialAnalysis}
                 />
                 
                 {isMobile && (
@@ -388,7 +371,7 @@ export const LiveTradingEngine: React.FC = () => {
                       </DrawerHeader>
                       <div className="flex-1 overflow-y-auto w-full px-4 py-6 scrollbar-hide">
                         <InfoPanel 
-                          currentSignal={currentSignal}
+                          currentSignal={null}
                           trend1h={trend1h}
                           orderFlow={orderFlow}
                           volatility={volatility}
@@ -398,6 +381,8 @@ export const LiveTradingEngine: React.FC = () => {
                           openInterestStatus={openInterestStatus}
                           currentClose={lastClose}
                           symbol={selectedSymbol}
+                          officialAnalysis={officialAnalysis}
+                          officialAnalysisLoading={officialAnalysisLoading}
                           isMobile={true}
                         />
                         <TradeMonitorPanel symbol={selectedSymbol} compact className="mt-4" />
@@ -426,7 +411,7 @@ export const LiveTradingEngine: React.FC = () => {
           <div className="w-[380px] h-full flex flex-col gap-4 overflow-y-auto pr-1 animate-in slide-in-from-right duration-700">
             <TradeMonitorPanel symbol={selectedSymbol} />
             <InfoPanel 
-                currentSignal={currentSignal}
+                currentSignal={null}
                 trend1h={trend1h}
                 orderFlow={orderFlow}
                 volatility={volatility}
@@ -436,6 +421,8 @@ export const LiveTradingEngine: React.FC = () => {
                 openInterestStatus={openInterestStatus}
                 currentClose={lastClose}
                 symbol={selectedSymbol}
+                officialAnalysis={officialAnalysis}
+                officialAnalysisLoading={officialAnalysisLoading}
                 className="h-auto min-h-[520px]"
               />
           </div>

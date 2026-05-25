@@ -1110,6 +1110,13 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         orderFlow: derivatives?.orderFlow || { available: false, reason: 'Order flow real indisponivel para este ativo.' },
         orderBook: obAnalysis
       },
+      derivativesSnapshot: {
+        available: marketType === 'futures',
+        openInterest: Number(derivatives?.openInterest || 0),
+        openInterestUsd: Number(derivatives?.openInterestUsd || 0),
+        oiChangePct: Number(derivatives?.oiChangePct || 0),
+        fundingRate: Number(derivatives?.fundingRate || 0)
+      },
 
       // Meta
       analysisMode: isMulti ? 'multi' : execTF,

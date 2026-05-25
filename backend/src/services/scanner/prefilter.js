@@ -1,4 +1,5 @@
 import * as smartMoney from '../analysis/smartMoney.js';
+import * as indicators from '../analysis/indicators.js';
 
 const avg = (values = []) => {
   const clean = values.map(Number).filter(Number.isFinite);
@@ -147,6 +148,87 @@ function detectPrefilterMomentum(klines = [], structure = {}, options = {}) {
  * Filtro de Estágio 0: Ticker (Volume e Variação)
  * Evita baixar candles para moedas sem liquidez.
  */
+export function detectPrefilterTurningPoint(klines = [], structure = {}) {
+  const candles = Array.isArray(klines) ? klines.filter(k =>
+    [k.open, k.high, k.low, k.close].every(value => Number.isFinite(Number(value)))
+  ) : [];
+  const priorTrend = String(structure?.trend || '').toLowerCase();
+  if (candles.length < 35 || !['bullish', 'bearish'].includes(priorTrend)) {
+    return { isTurningPointCandidate: false, score: 0, direction: 'NEUTRAL', evidence: [] };
+  }
+
+  const closes = candles.map(k => Number(k.close));
+  const volumes = candles.map(k => Number(k.volume || 0));
+  const direction = priorTrend === 'bullish' ? 'SHORT' : 'LONG';
+  const last = candles[candles.length - 1];
+  const prior = candles[candles.length - 2];
+  const range = Math.max(Number(last.high) - Number(last.low), Number(last.close) * 0.0001);
+  const body = Math.abs(Number(last.close) - Number(last.open));
+  const upperWick = Number(last.high) - Math.max(Number(last.open), Number(last.close));
+  const lowerWick = Math.min(Number(last.open), Number(last.close)) - Number(last.low);
+  const rejection = direction === 'SHORT' ? upperWick >= range * 0.42 : lowerWick >= range * 0.42;
+  const counterResponse = direction === 'SHORT'
+    ? Number(last.close) < Number(last.open) && body >= range * 0.2
+    : Number(last.close) > Number(last.open) && body >= range * 0.2;
+
+  const ema21Values = indicators.calcEMA(closes, 21) || [];
+  const atrValues = indicators.calcATR(candles, 14, true) || [];
+  const rsiValues = indicators.calcRSI(closes, 14, true) || [];
+  const macdValues = indicators.calcMACD(closes, true)?.histogram || [];
+  const ema21 = ema21Values[ema21Values.length - 1];
+  const atr = [...atrValues].reverse().find(Number.isFinite) || 0;
+  const rsi = [...rsiValues].reverse().find(Number.isFinite);
+  const macd = [...macdValues].reverse().find(Number.isFinite);
+  const previousMacd = [...macdValues.slice(0, -1)].reverse().find(Number.isFinite);
+  const distanceFromEmaAtr = atr > 0 && Number.isFinite(ema21)
+    ? Math.abs(Number(last.close) - ema21) / atr
+    : 0;
+  const extended = direction === 'SHORT'
+    ? Number(last.close) > ema21 && distanceFromEmaAtr >= 1.1
+    : Number(last.close) < ema21 && distanceFromEmaAtr >= 1.1;
+  const rsiTired = direction === 'SHORT'
+    ? Number.isFinite(rsi) && rsi >= 64
+    : Number.isFinite(rsi) && rsi <= 36;
+  const macdFading = direction === 'SHORT'
+    ? Number.isFinite(macd) && Number.isFinite(previousMacd) && macd < previousMacd
+    : Number.isFinite(macd) && Number.isFinite(previousMacd) && macd > previousMacd;
+  const avgVolume20 = avg(volumes.slice(-20));
+  const effortNoProgress = avgVolume20 > 0 &&
+    Number(last.volume || 0) >= avgVolume20 * 1.45 &&
+    (body <= range * 0.4 || rejection);
+  const priorClose = Number(candles[Math.max(0, candles.length - 12)]?.close || last.close);
+  const directionalStretch = atr > 0 && (
+    direction === 'SHORT'
+      ? (Number(last.close) - priorClose) / atr >= 2.4
+      : (priorClose - Number(last.close)) / atr >= 2.4
+  );
+  const firstFailure = direction === 'SHORT'
+    ? Number(last.close) < Number(prior.close) || rejection
+    : Number(last.close) > Number(prior.close) || rejection;
+  const evidence = [
+    extended && 'preco_estendido',
+    directionalStretch && 'movimento_esticado',
+    rsiTired && 'rsi_cansando',
+    macdFading && 'momentum_perdendo_forca',
+    rejection && 'pavio_de_rejeicao',
+    counterResponse && 'primeira_reacao_contraria',
+    effortNoProgress && 'muito_esforco_sem_avanco'
+  ].filter(Boolean);
+  const isTurningPointCandidate = evidence.length >= 3 &&
+    firstFailure &&
+    (extended || directionalStretch || rsiTired || macdFading) &&
+    (rejection || counterResponse || effortNoProgress);
+
+  return {
+    isTurningPointCandidate,
+    score: Math.min(100, 28 + (evidence.length * 10)),
+    direction,
+    priorTrend,
+    distanceFromEmaAtr: Number(distanceFromEmaAtr.toFixed(2)),
+    evidence
+  };
+}
+
 export function tickerPrefilter(asset, options = {}) {
   if (options.isFocused) return { pass: true };
   
@@ -194,6 +276,7 @@ export function structurePrefilter(asset, klines, options = {}) {
   const squeezeObj = smartMoney.calculateSqueeze(closedKlines);
   const compression = detectPrefilterCompression(closedKlines);
   const momentum = detectPrefilterMomentum(closedKlines, structure, { fastLane: options.fastLane === true });
+  const turningPoint = detectPrefilterTurningPoint(closedKlines, structure);
   const isSqueeze = squeezeObj?.isSqueeze || compression.isCompression || false;
   const lastCandle = closedKlines[closedKlines.length - 1];
   const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
@@ -210,30 +293,32 @@ export function structurePrefilter(asset, klines, options = {}) {
     maxExpansion <= 12;
 
   // 1. Tendência (Pular se for focado ou candidato a Squeeze)
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Mercado lateral (SMC Neutral)' };
   }
 
   // 2. Volatilidade Mínima e Chop Filter (Pular se for Squeeze em compressão preparatória)
   // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
-  if (avgRange < lastCandle.close * 0.0025 && !isSqueeze) {
+  if (avgRange < lastCandle.close * 0.0025 && !isSqueeze && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
   }
   
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
   // 3. Filtro Anti-FOMO
-  if (maxExpansion > 15.0 && !compression.isCompression && !momentum.isMomentumContinuation) {
+  if (maxExpansion > 15.0 && !compression.isCompression && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Movimento exaurido (Anti-FOMO > 15%)' };
   }
 
-  const scoutCandidate = rangeScoutCandidate || momentum.isMomentumContinuation;
+  const scoutCandidate = rangeScoutCandidate || momentum.isMomentumContinuation || turningPoint.isTurningPointCandidate;
   const scoutCandidateReason = rangeScoutCandidate
     ? 'Range em borda com volatilidade suficiente para monitorar rompimento/rejeicao.'
     : momentum.isMomentumContinuation
       ? 'MOMENTUM_CONTINUATION_WATCH'
+      : turningPoint.isTurningPointCandidate
+        ? 'PREFILTER_REVERSAL_FORMING_WATCH'
       : null;
 
   return {
@@ -242,6 +327,8 @@ export function structurePrefilter(asset, klines, options = {}) {
     isSqueezeCandidate: isSqueeze,
     momentumCandidate: momentum.isMomentumContinuation,
     momentum,
+    turningPointCandidate: turningPoint.isTurningPointCandidate,
+    turningPoint,
     scoutCandidate,
     scoutCandidateReason,
     compression,

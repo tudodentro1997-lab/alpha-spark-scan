@@ -310,8 +310,7 @@ export async function initFromDatabase() {
       status: 'CLOSED',
       timestamp: { $gte: startOfDay },
       isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-      closeReason: { $not: /Stop Loss/i }
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
     });
 
     state.dailyPnl    = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
@@ -321,8 +320,7 @@ export async function initFromDatabase() {
     const recentTrades = await Trade.find({
       status: 'CLOSED',
       isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-      closeReason: { $not: /Stop Loss/i }
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
     }).sort({ timestamp: -1 }).limit(10);
     let consecutiveLosses = 0;
     for (const t of recentTrades) {

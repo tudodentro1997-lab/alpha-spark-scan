@@ -44,6 +44,7 @@ const ABSOLUTE_LIMITS = {
     htf: { min: 12, max: 26, default: 18 }
   }
 };
+const MIN_ADAPTIVE_OUTCOMES = 30;
 
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
@@ -180,8 +181,8 @@ class DecisionAutoLearnerService {
       closedTrades = await Trade.find({
         status: 'CLOSED',
         timestamp: { $gte: new Date(thirtyDaysAgo) },
-        orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-        closeReason: { $not: /Stop Loss/i }
+        isManual: { $ne: true },
+        orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
       }).lean();
     } catch (dbErr) {
       logger.warn(`[AUTO LEARNER] Falha ao ler Trades do banco: ${dbErr.message}. Usando apenas Signal Journal.`);
@@ -235,11 +236,11 @@ class DecisionAutoLearnerService {
       }
     }
 
-    if (validOutcomes.length < 5) {
-      logger.info(`[AUTO LEARNER] Amostra insuficiente nos últimos 30 dias (${validOutcomes.length}/5). Calibragem mantida segura.`);
+    if (validOutcomes.length < MIN_ADAPTIVE_OUTCOMES) {
+      logger.info(`[AUTO LEARNER] Amostra insuficiente nos ultimos 30 dias (${validOutcomes.length}/${MIN_ADAPTIVE_OUTCOMES}). Calibragem mantida segura.`);
       return {
         success: false,
-        reason: 'Amostra insuficiente de trades finalizados nos últimos 30 dias.',
+        reason: `Amostra insuficiente de trades finalizados nos ultimos 30 dias (${validOutcomes.length}/${MIN_ADAPTIVE_OUTCOMES}).`,
         activeWeights: this.activeWeights
       };
     }

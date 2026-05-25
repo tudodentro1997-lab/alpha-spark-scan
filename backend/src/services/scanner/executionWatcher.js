@@ -323,24 +323,51 @@ function getEarlyMovePromotion(analysis = {}, previousPlan = null) {
   };
 }
 
+function getReversalFormationPromotion(analysis = {}) {
+  const module = analysis?.marketRegime?.modules?.reversal;
+  const turningPoint = module?.metadata?.turningPoint;
+  const direction = normalizeSignal(module?.direction);
+  if (
+    turningPoint?.forming !== true ||
+    (direction !== 'LONG' && direction !== 'SHORT') ||
+    String(module?.status || '').toUpperCase() === 'INVALID'
+  ) {
+    return null;
+  }
+
+  const moduleScore = Math.round((num(module?.score, 0) || 0) * 10);
+  if (moduleScore < 55) return null;
+
+  return {
+    direction,
+    score: Math.min(moduleScore, 64),
+    route: REGIME_ROUTE_PROFILES.REVERSAL,
+    reason: 'REVERSAL_FORMING_WATCH'
+  };
+}
+
+function getWatcherPromotion(analysis = {}, previousPlan = null) {
+  return getReversalFormationPromotion(analysis) || getEarlyMovePromotion(analysis, previousPlan);
+}
+
 function resolveWatcherDirection(analysis = {}, previousPlan = null) {
   const directSignal = normalizeSignal(analysis.rawSignal || analysis.signal);
   if (directSignal !== 'NO_TRADE') return directSignal;
-  const promotion = getEarlyMovePromotion(analysis, previousPlan);
+  const promotion = getWatcherPromotion(analysis, previousPlan);
   if (promotion?.direction) return promotion.direction;
   return normalizeSignal(previousPlan?.direction);
 }
 
 function resolveWatcherScore(analysis = {}, previousPlan = null) {
   const baseScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
-  const promotion = getEarlyMovePromotion(analysis, previousPlan);
+  const promotion = getWatcherPromotion(analysis, previousPlan);
   return promotion?.score ? Math.max(baseScore, promotion.score) : baseScore;
 }
 
 function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_TRADE') {
   const route = getRegimeRouteProfile(analysis, previousPlan);
   const genericScore = num(analysis.score100, num(analysis.confidenceScore, 0)) || 0;
-  const promotion = getEarlyMovePromotion(analysis, previousPlan);
+  const promotion = getWatcherPromotion(analysis, previousPlan);
   const promotionScore = num(promotion?.score, 0) || 0;
   const moduleKey = {
     TREND: 'trend',
@@ -356,8 +383,13 @@ function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_
     String(module?.status || '').toUpperCase() === 'VALID' &&
     direction !== 'NO_TRADE' &&
     moduleDirection === direction;
+  const canWatchFormingReversal = route.key === 'REVERSAL' &&
+    module?.metadata?.turningPoint?.forming === true &&
+    String(module?.status || '').toUpperCase() !== 'INVALID' &&
+    direction !== 'NO_TRADE' &&
+    moduleDirection === direction;
   // Um modulo forte pode salvar o acompanhamento no Radar; nunca cria ordem sozinho.
-  const dedicatedOpportunityScore = canPreserveOpportunity ? Math.min(moduleScore, 64) : 0;
+  const dedicatedOpportunityScore = canPreserveOpportunity || canWatchFormingReversal ? Math.min(moduleScore, 64) : 0;
   const opportunityScore = Math.max(genericScore, promotionScore, dedicatedOpportunityScore);
 
   return {
@@ -370,6 +402,7 @@ function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_
     moduleDirection,
     moduleScore,
     dedicatedOpportunityScore,
+    watchReason: promotion?.reason || null,
     opportunityScore,
     preservedByRoute: dedicatedOpportunityScore > Math.max(genericScore, promotionScore)
   };
@@ -458,6 +491,9 @@ function hasRouteTriggerContext({
 }
 
 function getInvalidation({ analysis, direction, pattern }) {
+  if (analysis?.marketRegime?.action === 'WATCH_REVERSAL_FORMING') {
+    return { level: null, source: 'turning_point_wait_confirmation' };
+  }
   const patternInvalidation = num(pattern?.details?.invalidation, null);
   if (patternInvalidation) return { level: patternInvalidation, source: `${pattern.name}_invalidation` };
   const stop = num(analysis?.tradeStrategy?.stopLoss, null);
@@ -753,6 +789,7 @@ function buildScoutCandidateDecision({
 
   if (analysis.prefilterScoutCandidate === true) reasons.push('prefilter_marked_watch_candidate');
   if (analysis?.earlyMove?.shouldWatch === true) reasons.push('early_move_watch_candidate');
+  if (analysis?.marketRegime?.action === 'WATCH_REVERSAL_FORMING') reasons.push('REVERSAL_FORMING_WATCH');
   if (pattern) reasons.push(`pattern_${String(pattern.name || 'detected').toLowerCase().replace(/\s+/g, '_')}_watch`);
   if (breakInfo?.level) reasons.push('key_level_nearby');
   if (volume.flowScore >= 35) reasons.push('partial_flow_context');

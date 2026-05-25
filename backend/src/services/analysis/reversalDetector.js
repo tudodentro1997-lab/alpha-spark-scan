@@ -5,6 +5,37 @@
  */
 import { findSwings } from './smartMoney.js';
 
+function lastFinite(values = []) {
+  return [...(Array.isArray(values) ? values : [])].reverse().find(Number.isFinite);
+}
+
+function inferPriorTrend(candles = []) {
+  if (!Array.isArray(candles) || candles.length < 12) return 'ranging';
+  const last = Number(candles[candles.length - 1]?.close || 0);
+  const prior = Number(candles[candles.length - 12]?.close || 0);
+  if (!(last > 0) || !(prior > 0)) return 'ranging';
+  const changePct = ((last - prior) / prior) * 100;
+  if (changePct >= 1.2) return 'bullish';
+  if (changePct <= -1.2) return 'bearish';
+  return 'ranging';
+}
+
+function detectFastResponse(candles = [], direction = 'NEUTRAL') {
+  if (!Array.isArray(candles) || candles.length < 3 || !['LONG', 'SHORT'].includes(direction)) return 0;
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const range = Math.max(Number(last.high) - Number(last.low), Number(last.close) * 0.0001);
+  const body = Math.abs(Number(last.close) - Number(last.open));
+  const responding = direction === 'LONG'
+    ? Number(last.close) > Number(last.open) && Number(last.close) > Number(prev.close)
+    : Number(last.close) < Number(last.open) && Number(last.close) < Number(prev.close);
+  if (!responding || body < range * 0.25) return 0;
+  const followThrough = direction === 'LONG'
+    ? Number(prev.close) > Number(prev.open)
+    : Number(prev.close) < Number(prev.open);
+  return followThrough ? 0.8 : 0.55;
+}
+
 export function detectReversal(candles5m, candles15m, candles1h, candles4h, indicators) {
   // Verificação de dados mínimos
   if (!candles1h || candles1h.length < 20 || !indicators) {
@@ -137,6 +168,34 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
   signals.absorption.rejectionWick =
     wick >= candleRange * 0.6 ? 0.85 : wick >= candleRange * 0.45 ? 0.5 : 0.0;
 
+  // 5. Perda direcional de forca e primeira resposta nos TFs rapidos.
+  const contextCandles = Array.isArray(candles4h) && candles4h.length >= 12 ? candles4h : candles1h;
+  const priorTrend = inferPriorTrend(contextCandles);
+  const turningPointDirection = priorTrend === 'bullish' ? 'SHORT' : priorTrend === 'bearish' ? 'LONG' : 'NEUTRAL';
+  const macdHistogram = indicators.macdHistogram || [];
+  const macdCurrent = lastFinite(macdHistogram);
+  const macdPrevious = lastFinite(macdHistogram.slice(0, -1));
+  const macdMomentumLoss = turningPointDirection === 'SHORT'
+    ? Number.isFinite(macdCurrent) && Number.isFinite(macdPrevious) && macdCurrent < macdPrevious
+    : turningPointDirection === 'LONG'
+      ? Number.isFinite(macdCurrent) && Number.isFinite(macdPrevious) && macdCurrent > macdPrevious
+      : false;
+  signals.exhaustion.macdMomentumLoss = macdMomentumLoss ? 0.6 : 0.0;
+
+  const obv = indicators.obv || [];
+  const obvCurrent = lastFinite(obv);
+  const obvPrevious = lastFinite(obv.slice(0, -3));
+  const obvDeterioration = turningPointDirection === 'SHORT'
+    ? Number.isFinite(obvCurrent) && Number.isFinite(obvPrevious) && obvCurrent < obvPrevious
+    : turningPointDirection === 'LONG'
+      ? Number.isFinite(obvCurrent) && Number.isFinite(obvPrevious) && obvCurrent > obvPrevious
+      : false;
+  signals.exhaustion.obvDeterioration = obvDeterioration ? 0.45 : 0.0;
+
+  const response15m = detectFastResponse(candles15m, turningPointDirection);
+  const response5m = detectFastResponse(candles5m, turningPointDirection);
+  signals.absorption.fastResponse = Math.max(response15m, response5m);
+
 
   // ── RESULTADOS (Sem Score Decisivo) ───────────────────
   const exhaustionValues = Object.values(signals.exhaustion).filter(v => v > 0);
@@ -161,7 +220,14 @@ export function detectReversal(candles5m, candles15m, candles1h, candles4h, indi
     signals,
     isWeakening: exhaustionLevel > 0.6 || absorptionLevel > 0.6,
     divergenceType,
-    exhaustionScore
+    exhaustionScore,
+    priorTrend,
+    turningPointDirection,
+    timeframeEvidence: {
+      macdMomentumLoss,
+      obvDeterioration,
+      response15m,
+      response5m
+    }
   };
 }
-

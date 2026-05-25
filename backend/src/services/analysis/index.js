@@ -651,7 +651,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // Multiplicador fracionado para os bônus não estourarem a nota para 100 tão facilmente
     // Bônus institucionais agora empurram a nota suavemente para o limite
-    const totalBonus = (sessionAdj + vwapBonus + cvdBonus) * 0.4;
+    // Passive order-book liquidity is spoofable, so it is only a capped soft adjustment.
+    const orderBookSoftAdjustment = Math.max(-0.25, Math.min(0.25, obScoreBonus * 0.1));
+    const totalBonus = ((sessionAdj + vwapBonus + cvdBonus) * 0.4) + orderBookSoftAdjustment;
     const adjustedScore = Math.max(0, Math.min(10, rawScore + totalBonus));
     let executionQuality = aiResult.executionQuality || {
       timingScore: 0,
@@ -666,13 +668,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       executionTiming: Number(executionQuality.timingScore || 0),
       riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
       flowConfirmation: null,
+      orderBookSoftAdjustment: Number((orderBookSoftAdjustment * 10).toFixed(1)),
       dataIntegrity: null,
       smcLifecycleQuality: null,
       finalConfidence: null
     };
 
     if (totalBonus !== 0) {
-      logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | CVD_Abs(${cvdBonus}) | Final: ${adjustedScore.toFixed(2)}`);
+      logger.info(`[ANALYSIS] Adjustments for ${symbol}: Session(${sessionAdj}) | VWAP(${vwapBonus}) | CVD_Abs(${cvdBonus}) | BookLeve(${orderBookSoftAdjustment.toFixed(2)}) | Final: ${adjustedScore.toFixed(2)}`);
     }
 
     // ── NEWS GUARD: Bloquear operações em janelas de alto risco macro ──
@@ -732,8 +735,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
 
     // ── Result Mapping ────────────────────────────────────────
-    const finalSignal = aiResult.signal === 'LONG' ? 'Long' : aiResult.signal === 'SHORT' ? 'Short' : 'Aguardar';
-    const isActiveSignal = finalSignal !== 'Aguardar';
+    let finalSignal = aiResult.signal === 'LONG' ? 'Long' : aiResult.signal === 'SHORT' ? 'Short' : 'Aguardar';
+    let isActiveSignal = finalSignal !== 'Aguardar';
 
     // Precisão dinâmica: moedas abaixo de $1 precisam de mais casas decimais
     const priceStr = (p) => {
@@ -817,7 +820,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const preCalibrationScore100 = directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT'
       ? Math.max(0, Math.min(100, Math.round((baseScore100 * 0.55) + (directionalDecision.selectedScore * 0.45))))
       : Math.max(0, Math.min(100, baseScore100));
-    const hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
+    let hasDirectionalIntent = aiResult.signal === 'LONG' || aiResult.signal === 'SHORT';
     const marketRegime = analyzeMarketRegime({
       symbol: baseSymbol,
       executionTimeframe: execTF,
@@ -839,6 +842,37 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       antiRepaintLedger
     });
     stages.marketRegime = marketRegime;
+    const formingReversalDirection = marketRegime?.action === 'WATCH_REVERSAL_FORMING'
+      ? marketRegime.direction
+      : null;
+    const existingSignalOpposesFormingReversal = (
+      (formingReversalDirection === 'LONG' && aiResult.signal === 'SHORT') ||
+      (formingReversalDirection === 'SHORT' && aiResult.signal === 'LONG')
+    );
+    if (existingSignalOpposesFormingReversal) {
+      aiResult.executionBlocked = true;
+      aiResult.executionBlocker = 'REVERSAL_FORMING_WAIT_FIRST_REACTION';
+      aiResult.executionWarnings = [
+        ...new Set([...(aiResult.executionWarnings || []), 'REVERSAL_FORMING_WATCH'])
+      ];
+      aiResult.signal = 'NO_TRADE';
+      aiResult.reason = 'REVERSAL_FORMING_WATCH';
+      aiResult.entry = null;
+      aiResult.plannedEntry = null;
+      aiResult.stopLoss = null;
+      aiResult.takeProfit1 = null;
+      aiResult.takeProfit2 = null;
+      aiResult.takeProfit3 = null;
+      aiResult.entryZone = null;
+      aiResult.stopZone = null;
+      aiResult.targetZones = [];
+      aiResult.hasStructuralTP = false;
+      aiResult.hasStructuralTP1 = false;
+      aiResult.hasHigherStructuralTarget = false;
+      finalSignal = 'Aguardar';
+      isActiveSignal = false;
+      hasDirectionalIntent = false;
+    }
     const tradeContext = classifyTradeContext({
       signal: aiResult.signal,
       reason: aiResult.reason,
@@ -1196,6 +1230,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           'Diamond Bottom': '/patterns/breakout.png',
           'Cup and Handle (Xicara e Alca)': '/patterns/double.png',
           'Rounded Bottom': '/patterns/double.png',
+          'Rounded Top (Topo Arredondado)': '/patterns/double.png',
         };
 
         let svgChart = null;

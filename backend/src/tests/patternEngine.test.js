@@ -319,6 +319,41 @@ test('detectPatterns detects rounded bottom without misclassifying it as cup and
   assert.ok(!patterns.some(pattern => pattern.name === 'Cup and Handle (Xicara e Alca)'));
 });
 
+test('detectPatterns identifies a rounded top as bearish reversal hypothesis before confirmation', () => {
+  const closes = [];
+  for (let i = 0; i < 72; i++) {
+    const x = (i - 36) / 36;
+    closes.push(114 - x * x * 14);
+  }
+  closes[71] = 106.2;
+
+  const patterns = detectPatterns(makeCandlesFromCloses(closes), { trend: 'bullish' }, '1h');
+  const roundedTop = patterns.find(pattern => pattern.name === 'Rounded Top (Topo Arredondado)');
+
+  assert.ok(roundedTop);
+  assert.strictEqual(roundedTop.direction, 'SHORT');
+  assert.strictEqual(roundedTop.confirmed, false);
+  assert.strictEqual(roundedTop.tradable, false);
+  assert.strictEqual(roundedTop.lifecycle.state, 'FORMING');
+});
+
+test('detectPatterns confirms rounded top only after losing its base', () => {
+  const closes = [];
+  for (let i = 0; i < 72; i++) {
+    const x = (i - 36) / 36;
+    closes.push(114 - x * x * 14);
+  }
+  closes[71] = 98.7;
+
+  const patterns = detectPatterns(makeCandlesFromCloses(closes, { volumeFn: i => i === 71 ? 1800 : 1000 }), { trend: 'bullish' }, '1h');
+  const roundedTop = patterns.find(pattern => pattern.name === 'Rounded Top (Topo Arredondado)');
+
+  assert.ok(roundedTop);
+  assert.strictEqual(roundedTop.direction, 'SHORT');
+  assert.strictEqual(roundedTop.confirmed, true);
+  assert.ok(['BREAK_CONFIRMED', 'RETEST_CONFIRMED', 'DIRECT_ACCEPTANCE'].includes(roundedTop.lifecycle.state));
+});
+
 test('detectPatterns detects confirmed diamond top breakdown', () => {
   const candles = [];
   const n = 70;

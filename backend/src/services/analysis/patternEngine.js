@@ -20,6 +20,7 @@ export function detectPatterns(candles, stage1 = {}, timeframe = '1h') {
     detectDiamond(candles, stage1, timeframe),
     detectCupAndHandle(candles, stage1, timeframe),
     detectRoundedBottom(candles, stage1, timeframe),
+    detectRoundedTop(candles, stage1, timeframe),
     detectHeadAndShoulders(candles, stage1, timeframe),
     detectInverseHeadAndShoulders(candles, stage1, timeframe),
     detectDoubleTopBottom(candles, stage1, timeframe),
@@ -172,7 +173,7 @@ function formatPrice(value) {
 
 function patternSpecificity(pattern) {
   if (/Head & Shoulders|OCO|OCOI/i.test(String(pattern?.name || ''))) return 5;
-  if (/Diamond|Diamante|Cup and Handle|Xicara|Rounded Bottom/i.test(String(pattern?.name || ''))) return 5;
+  if (/Diamond|Diamante|Cup and Handle|Xicara|Rounded Bottom|Rounded Top|Topo Arredondado/i.test(String(pattern?.name || ''))) return 5;
   if (/Double Top|Double Bottom/i.test(String(pattern?.name || ''))) return 4;
   if (/Wedge|Cunha|Rectangle|Retangulo/i.test(String(pattern?.name || ''))) return 3;
   if (/Triangle|Flag|Breakout/i.test(String(pattern?.name || ''))) return 2;
@@ -262,7 +263,7 @@ function getPatternBreakLevel(pattern) {
   if (/Cup and Handle/i.test(String(pattern?.name || ''))) {
     return Math.max(Number(details.handleHigh || 0), Number(details.rim || 0)) || null;
   }
-  if (/Head & Shoulders|OCO|OCOI|Double Top|Double Bottom|Rounded Bottom/i.test(String(pattern?.name || ''))) {
+  if (/Head & Shoulders|OCO|OCOI|Double Top|Double Bottom|Rounded Bottom|Rounded Top|Topo Arredondado/i.test(String(pattern?.name || ''))) {
     return details.neckline ?? details.rim ?? null;
   }
   if (/Flag/i.test(String(pattern?.name || ''))) {
@@ -788,7 +789,7 @@ function detectDiamond(candles, stage1, timeframe) {
 }
 
 // ----------------------
-// CUP / ROUNDED BOTTOM
+// CUP / ROUNDED REVERSALS
 // ----------------------
 
 function detectCupAndHandle(candles, stage1, timeframe) {
@@ -912,6 +913,60 @@ function detectRoundedBottom(candles, stage1, timeframe) {
     description: patternDescription('Rounded Bottom', 'LONG', confirmed, `Fundo arredondado com base em U, ${bottomCluster} candles proximos ao fundo e neckline em ${formatPrice(neckline)}.`, invalidation, target),
     details: { neckline, bottom, depth, bottomCluster, target, invalidation, annotations }
   }, 'rounded_bottom', clamp(bottomCluster / 9, 0, 1));
+}
+
+function detectRoundedTop(candles, stage1, timeframe) {
+  const lookback = LOOKBACK_BY_TF[String(timeframe).toLowerCase()] ?? 5;
+  const n = candles.length;
+  const len = Math.min(84, Math.max(62, lookback * 12));
+  if (n < len + 4) return null;
+
+  const atr = calcATR(candles);
+  const lastCandle = last(candles);
+  if (!lastCandle || atr <= 0) return null;
+
+  const start = n - len;
+  const window = candles.slice(start);
+  const topLocal = window.reduce((best, c, i) => c.high > window[best].high ? i : best, 0);
+  if (topLocal < len * 0.22 || topLocal > len * 0.78) return null;
+
+  const left = window.slice(0, topLocal);
+  const right = window.slice(topLocal + 1);
+  if (left.length < lookback * 2 || right.length < lookback * 2) return null;
+
+  const leftLow = Math.min(...left.slice(0, Math.max(lookback * 2, Math.floor(left.length * 0.35))).map(c => c.low));
+  const rightLow = Math.min(...right.slice(-Math.max(lookback * 2, Math.floor(right.length * 0.35))).map(c => c.low));
+  const neckline = Math.max(leftLow, rightLow);
+  const top = window[topLocal].high;
+  const depth = top - neckline;
+  if (depth < atr * 2.2 || depth / Math.max(top, 1e-9) > 0.35) return null;
+
+  const topCluster = window.filter(c => c.high >= top - depth * 0.18).length;
+  const leftSlopeOk = average(left.slice(0, Math.max(3, Math.floor(left.length * 0.35))).map(c => c.close)) < top - depth * 0.55;
+  const rightDeclineOk = lastCandle.close <= top - depth * 0.82;
+  if (topCluster < 3 || !leftSlopeOk || !rightDeclineOk) return null;
+
+  const confirmed = lastCandle.close < neckline - atr * 0.04;
+  const target = confirmed ? lastCandle.close - depth : null;
+  const invalidation = top + atr * 0.4;
+  let confidence = confirmed ? 7.1 : 5.1;
+  confidence += clamp((topCluster - 3) * 0.08, 0, 0.45);
+  if (stage1?.trend === 'bullish') confidence += 0.35;
+
+  const annotations = [
+    zoneAnn(start, n - 1, top, neckline, '#ef4444'),
+    hlineAnn(neckline, '#fbbf24', 'Neckline'),
+    { type: 'circle', x: start + topLocal, y: top, color: '#ef4444', r: 5 },
+  ];
+  return addClassification({
+    name: 'Rounded Top (Topo Arredondado)',
+    type: 'reversal',
+    direction: 'SHORT',
+    confidence: clamp(confidence, 4, 8.7),
+    confirmed,
+    description: patternDescription('Topo Arredondado', 'SHORT', confirmed, `Topo arredondado com distribuicao gradual, ${topCluster} candles proximos ao topo e suporte em ${formatPrice(neckline)}.`, invalidation, target),
+    details: { neckline, top, depth, topCluster, target, invalidation, annotations }
+  }, 'rounded_top', clamp(topCluster / 9, 0, 1));
 }
 
 // ----------------------

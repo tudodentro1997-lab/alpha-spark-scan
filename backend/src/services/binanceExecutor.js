@@ -82,6 +82,7 @@ class BinanceExecutor {
     this.activeMonitors = new Map();
     this.executionLocks = new Map();
     this.activeLocks = new Set(); // Semáforo de execução em memória por ativo
+    this.protectionLocks = new Set();
   }
 
   sleep(ms) {
@@ -450,19 +451,70 @@ class BinanceExecutor {
     }
   }
 
-  async replaceTakeProfitOrders(symbol, side, amount, targets = [], exchangeName = 'binance') {
+  async fetchProtectionOrders(symbol, exchangeName = 'binance', client = null) {
+    const resolvedClient = client || this.getClient(exchangeName);
+    if (!resolvedClient?.fetchOpenOrders) {
+      return { orders: [], reliable: false, reason: 'Cliente sem consulta de ordens abertas.' };
+    }
+
+    try {
+      const name = String(exchangeName || 'binance').toLowerCase().trim();
+      const params = name === 'binance' ? { trigger: true } : {};
+      const orders = await resolvedClient.fetchOpenOrders(symbol, undefined, undefined, params);
+      return {
+        orders: Array.isArray(orders) ? orders : [],
+        reliable: true,
+        source: name === 'binance' ? 'BINANCE_ALGO_OPEN_ORDERS' : 'OPEN_ORDERS'
+      };
+    } catch (error) {
+      logger.error(`[NEXUS] Consulta de ordens condicionais falhou em ${symbol}. Nenhum TP/SL sera recriado ate confirmar as ordens existentes: ${error.message}`);
+      return { orders: [], reliable: false, reason: error.message };
+    }
+  }
+
+  async cancelProtectionOrder(orderId, symbol, exchangeName = 'binance', client = null) {
+    const resolvedClient = client || this.getClient(exchangeName);
+    if (!resolvedClient?.cancelOrder || !orderId) return false;
+
+    try {
+      const name = String(exchangeName || 'binance').toLowerCase().trim();
+      const params = name === 'binance' ? { trigger: true } : {};
+      await resolvedClient.cancelOrder(orderId, symbol, params);
+      return true;
+    } catch (error) {
+      logger.error(`[NEXUS] Nao foi possivel cancelar ordem condicional ${orderId} em ${symbol}: ${error.message}`);
+      return false;
+    }
+  }
+
+  async cancelAllProtectionOrders(symbol, exchangeName = 'binance', client = null) {
+    const snapshot = await this.fetchProtectionOrders(symbol, exchangeName, client);
+    if (!snapshot.reliable) return false;
+
+    let success = true;
+    for (const order of snapshot.orders) {
+      const cancelled = await this.cancelProtectionOrder(order.id, symbol, exchangeName, client);
+      success = cancelled && success;
+    }
+    return success;
+  }
+
+  async replaceTakeProfitOrders(symbol, side, amount, targets = [], exchangeName = 'binance', knownTpOrderIds = []) {
     const adapter = this.getAdapter(exchangeName, 'FULL');
     const client = adapter.ccxt;
     if (!client || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return [];
+    const lockKey = `${String(exchangeName || 'binance').toLowerCase()}:${symbol}:TP`;
+    if (this.protectionLocks.has(lockKey)) {
+      logger.warn(`[NEXUS] Realinhamento de TPs ignorado em ${symbol}: ja existe uma atualizacao em andamento.`);
+      return null;
+    }
+    this.protectionLocks.add(lockKey);
 
     const tpSide = side === 'buy' ? 'sell' : 'buy';
     const isTakeProfitOrder = order => {
       if (order.side !== tpSide) return false;
-      const type = String(order.type || order.info?.type || '').toUpperCase();
-      const isTpType = type.includes('TAKE_PROFIT');
-      if (isTpType) return true;
-      const isSl = type.includes('STOP') && (order.id?.toLowerCase().includes('sl') || order.info?.closePosition === true || order.info?.closePosition === 'true');
-      return type.includes('STOP') && !isSl;
+      const type = String(order.type || order.info?.orderType || order.info?.type || '').toUpperCase();
+      return type.includes('TAKE_PROFIT');
     };
 
     try {
@@ -471,7 +523,7 @@ class BinanceExecutor {
       const currentPrice = ticker ? ticker.last : null;
       if (!currentPrice) {
         logger.warn(`[NEXUS] Preço atual indisponível para ${symbol}. Abortando realinhamento de TPs para evitar Market Order acidental.`);
-        return [];
+        return null;
       }
 
       // Pre-filtrar alvos válidos (que ainda não foram ultrapassados pelo preço)
@@ -494,11 +546,11 @@ class BinanceExecutor {
 
       if (validTargets.length === 0) {
         logger.info(`[NEXUS] Nenhum alvo de TP válido restante para ${symbol}. Cancelando TPs antigos.`);
-        const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
-        for (const order of openOrders.filter(isTakeProfitOrder)) {
-          await client.cancelOrder(order.id, symbol).catch(error => {
-            logger.warn(`[NEXUS] Nao foi possivel cancelar TP antigo ${order.id} em ${symbol}: ${error.message}`);
-          });
+        const snapshot = await this.fetchProtectionOrders(symbol, exchangeName, client);
+        if (!snapshot.reliable) return null;
+        for (const order of snapshot.orders.filter(isTakeProfitOrder)) {
+          const cancelled = await this.cancelProtectionOrder(order.id, symbol, exchangeName, client);
+          if (!cancelled) return null;
         }
         return [];
       }
@@ -506,12 +558,19 @@ class BinanceExecutor {
       // Normalizar pesos dos TPs restantes para que somem 100% da quantidade total
       const totalPct = validTargets.reduce((sum, t) => sum + Number(t.pct), 0);
 
-      const openOrders = await client.fetchOpenOrders(symbol).catch(() => []);
-      for (const order of openOrders.filter(isTakeProfitOrder)) {
-        await client.cancelOrder(order.id, symbol).catch(error => {
-          logger.warn(`[NEXUS] Nao foi possivel cancelar TP antigo ${order.id} em ${symbol} na exchange ${exchangeName}: ${error.message}`);
+      const snapshot = await this.fetchProtectionOrders(symbol, exchangeName, client);
+      if (!snapshot.reliable) return null;
+      const existingTpOrders = snapshot.orders.filter(isTakeProfitOrder);
+      if (Array.isArray(knownTpOrderIds) && knownTpOrderIds.length > 0 && existingTpOrders.length === 0) {
+        logger.error(`[NEXUS] Alteracao de TP bloqueada em ${symbol}: havia TPs registrados, mas a exchange nao confirmou quais continuam abertos. Revise as ordens para evitar duplicacao.`);
+        return null;
+      }
+      for (const order of existingTpOrders) {
+        const cancelled = await this.cancelProtectionOrder(order.id, symbol, exchangeName, client);
+        if (!cancelled) {
+          logger.error(`[NEXUS] Novo TP bloqueado em ${symbol}: existe TP antigo que nao foi cancelado com confirmacao.`);
           return null;
-        });
+        }
       }
 
       const created = [];
@@ -535,7 +594,9 @@ class BinanceExecutor {
       return created;
     } catch (error) {
       logger.error(`[NEXUS] Falha ao realinhar TPs de ${symbol} na exchange ${exchangeName}: ${error.message}`);
-      return [];
+      return null;
+    } finally {
+      this.protectionLocks.delete(lockKey);
     }
   }
 
@@ -694,20 +755,43 @@ class BinanceExecutor {
     const client = adapter.ccxt;
     let attempts = 0;
     const stopSide = side === 'buy' ? 'sell' : 'buy';
-    const isStopOrder = (o) =>
-      (o.type?.includes('STOP') || o.type === 'stop_market' || o.type === 'stop') &&
-      o.side === stopSide &&
-      !o.type?.includes('TAKE_PROFIT');
+    const isStopOrder = (o) => {
+      const type = String(o.type || o.info?.orderType || o.info?.type || '').toUpperCase();
+      return type.includes('STOP') &&
+        o.side === stopSide &&
+        !type.includes('TAKE_PROFIT');
+    };
 
     while (attempts < 5) {
       try {
-        const openOrders = await client.fetchOpenOrders(symbol);
+        const protectionSnapshot = await this.fetchProtectionOrders(symbol, exchangeName, client);
+        if (!protectionSnapshot.reliable) return false;
+        const openOrders = protectionSnapshot.orders;
 
         // ✅ FIX: Verifica existência de STOP específico (não TPs)
         const hasStop = openOrders.some(isStopOrder);
+        const desiredStop = openOrders.find(o => {
+          if (!isStopOrder(o)) return false;
+        const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
+          return orderStop > 0 && Math.abs(orderStop - stopPrice) / stopPrice < 0.001;
+        });
 
         if (hasStop && !oldStopPrice) {
           logger.info(`[NEXUS] ✅ Verificação: Stop Loss já posicionado para ${symbol}`);
+          return true;
+        }
+
+        if (oldStopPrice && desiredStop) {
+          const obsoleteStops = openOrders.filter(o => {
+            if (!isStopOrder(o) || o.id === desiredStop.id) return false;
+            const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
+            return orderStop > 0 && Math.abs(orderStop - oldStopPrice) / oldStopPrice < 0.001;
+          });
+          for (const obsoleteStop of obsoleteStops) {
+            const cancelled = await this.cancelProtectionOrder(obsoleteStop.id, symbol, exchangeName, client);
+            if (!cancelled) return false;
+          }
+          logger.info(`[NEXUS] Stop Loss desejado ja estava ativo para ${symbol}; nenhuma nova ordem foi criada.`);
           return true;
         }
 
@@ -734,22 +818,37 @@ class BinanceExecutor {
         const newStopOrder = res.raw;
 
         if (oldStopPrice) {
-          const updatedOpenOrders = await client.fetchOpenOrders(symbol).catch(() => openOrders);
+          const updatedSnapshot = await this.fetchProtectionOrders(symbol, exchangeName, client);
+          const updatedOpenOrders = updatedSnapshot.reliable ? updatedSnapshot.orders : openOrders;
           const oldStopOrder = updatedOpenOrders.find(o => {
             if (!isStopOrder(o)) return false;
             if (newStopOrder?.id && o.id === newStopOrder.id) return false;
-            const orderStop = parseFloat(o.stopPrice || o.info?.stopPrice || 0);
+            const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
             return orderStop > 0 && Math.abs(orderStop - oldStopPrice) / oldStopPrice < 0.001;
           });
           if (oldStopOrder) {
-            await client.cancelOrder(oldStopOrder.id, symbol);
-            logger.info(`[NEXUS] 🗑️ Stop Loss antigo cancelado somente apos novo SL confirmado (ID: ${oldStopOrder.id})`);
+            const cancelled = await this.cancelProtectionOrder(oldStopOrder.id, symbol, exchangeName, client);
+            if (!cancelled) {
+              logger.error(`[NEXUS] Stop antigo nao foi cancelado em ${symbol}; nenhuma nova movimentacao de protecao sera feita ate reconciliar.`);
+              return false;
+            }
+            logger.info(`[NEXUS] Stop Loss antigo cancelado somente apos novo SL confirmado (ID: ${oldStopOrder.id})`);
           }
         }
         return true;
       } catch (e) {
         attempts++;
         logger.error(`[NEXUS] Erro na blindagem de SL (${symbol}): ${e.message}`);
+        const message = String(e.message || '').toLowerCase();
+        if (
+          message.includes('-4130') ||
+          message.includes('-4045') ||
+          message.includes('existing') ||
+          message.includes('max stop order limit')
+        ) {
+          logger.error(`[NEXUS] Novas tentativas de Stop Loss bloqueadas em ${symbol}: a exchange informou ordem existente ou limite atingido. Revise as protecoes abertas.`);
+          return false;
+        }
         await this.sleep(250); // backoff rápido de 250ms
       }
     }
@@ -910,8 +1009,7 @@ class BinanceExecutor {
       executionMode: 'SCOUT',
       timestamp: { $gte: startOfDay },
       isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-      closeReason: { $not: /Stop Loss/i }
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
     }).sort({ timestamp: -1 });
     const recentClosedScouts = await Trade.find({
       mode,
@@ -919,8 +1017,7 @@ class BinanceExecutor {
       status: 'CLOSED',
       pnl: { $ne: null },
       isManual: { $ne: true },
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-      closeReason: { $not: /Stop Loss/i }
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
     }).sort({ closedAt: -1, timestamp: -1 }).limit(2);
     const twoRecentScoutLosses = recentClosedScouts.length >= 2 &&
       recentClosedScouts.every(trade => Number(trade.pnl || 0) < 0);
@@ -1346,8 +1443,7 @@ class BinanceExecutor {
         status: 'CLOSED',
         mode,
         isManual: { $ne: true },
-        orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-        closeReason: { $not: /Stop Loss/i }
+        orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
       }).sort({ closedAt: -1 }).limit(3);
       if (recentTrades.length >= 2) {
         // Quantos dos recentes foram LOSS na MESMA direção do sinal atual?
@@ -1850,7 +1946,7 @@ class BinanceExecutor {
                   status: 'OPEN',
                   orderState: 'ENTRY_FILLED',
                   isManual: true,
-                  autoManage: true,
+                  autoManage: false,
                   exchange: exName,
                   clientOrderId: `MANUAL_${Date.now().toString(36).toUpperCase()}`,
                   timestamp: new Date()
@@ -1877,6 +1973,11 @@ class BinanceExecutor {
           const client = this.getClient(exchangeName);
 
           if (trade.mode === 'REAL' && client) {
+            if (trade.isManual === true && trade.autoManage !== false) {
+              trade.autoManage = false;
+              await trade.save();
+              logger.info(`[SYNC] ${trade.symbol} e uma posicao manual monitorada. Gestao fisica automatica foi desativada.`);
+            }
             const symbol = trade.symbol;
             const positions = await client.fetchPositions([symbol]);
             const pos = positions.find(p => this.matchPositionSymbol(p, symbol));
@@ -2080,11 +2181,16 @@ class BinanceExecutor {
 
                   if (trade.takeProfit || trade.takeProfit2 || trade.takeProfit3) {
                     if (allowPhysical) {
-                      trade.tpOrderIds = await this.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
+                      const replacementIds = await this.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, [
                         { price: trade.takeProfit, pct: strategy.tp1_weight, label: 'TP1 realinhado' },
                         { price: trade.takeProfit2, pct: strategy.tp2_weight, label: 'TP2 realinhado' },
                         { price: trade.takeProfit3, pct: strategy.tp3_weight, label: 'TP3 realinhado' }
-                      ], exchangeName);
+                      ], exchangeName, trade.tpOrderIds);
+                      if (Array.isArray(replacementIds)) {
+                        trade.tpOrderIds = replacementIds;
+                      } else {
+                        logger.error(`[NEXUS] Parcial em ${trade.symbol} concluida, mas os TPs nao foram substituidos por falta de confirmacao segura.`);
+                      }
                     } else {
                       logger.info(`[NEXUS] [VIRTUAL TPs] TPs do trade ${trade.symbol} atualizados virtualmente.`);
                     }

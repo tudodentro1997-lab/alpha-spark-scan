@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { analyzeMarketRegime } from '../services/analysis/marketRegimeEngine.js';
-import { structurePrefilter, tickerPrefilter } from '../services/scanner/prefilter.js';
+import { detectPrefilterTurningPoint, structurePrefilter, tickerPrefilter } from '../services/scanner/prefilter.js';
 import { detectEarlyMove } from '../services/analysis/earlyMoveEngine.js';
+import { detectReversal } from '../services/analysis/reversalDetector.js';
+import { getMultiTFReversalConfluence } from '../services/analysis/multiTFConfluence.js';
+import { promoteReversalFormationForRadar } from '../services/scanner/radarPromotions.js';
 
 const makeCompressionKlines = () => {
   const candles = [];
@@ -75,6 +78,49 @@ const makeStrongMomentumKlines = () => {
     const volume = 1200 + ((i % 8) * 35) + (i > 70 ? 250 : 0);
     candles.push({ open, high, low, close, volume, time: i * 3600000 });
   }
+  return candles;
+};
+
+const makeStrongDownMomentumKlines = () => {
+  const candles = [];
+  for (let i = 0; i < 90; i += 1) {
+    const trend = 205 - (i * 1.15);
+    const wave = Math.sin(i / 2.3) * 1.9;
+    const close = trend + wave;
+    const open = close + (i % 5 === 0 ? -0.8 : 0.7);
+    const high = Math.max(open, close) + 1.1;
+    const low = Math.min(open, close) - 1.1;
+    const volume = 1200 + ((i % 8) * 35) + (i > 70 ? 250 : 0);
+    candles.push({ open, high, low, close, volume, time: i * 3600000 });
+  }
+  return candles;
+};
+
+const makeTiredBullishTopKlines = () => {
+  const candles = makeStrongMomentumKlines().map(candle => ({ ...candle }));
+  const previous = candles.at(-2);
+  candles[candles.length - 1] = {
+    open: previous.close + 3,
+    high: previous.close + 9,
+    low: previous.close - 0.4,
+    close: previous.close + 0.5,
+    volume: 3200,
+    time: 89 * 3600000
+  };
+  return candles;
+};
+
+const makeTiredBearishBottomKlines = () => {
+  const candles = makeStrongDownMomentumKlines().map(candle => ({ ...candle }));
+  const previous = candles.at(-2);
+  candles[candles.length - 1] = {
+    open: previous.close - 3,
+    high: previous.close + 0.4,
+    low: previous.close - 9,
+    close: previous.close - 0.5,
+    volume: 3200,
+    time: 89 * 3600000
+  };
   return candles;
 };
 
@@ -228,14 +274,107 @@ test('analyzeMarketRegime uses main RSI input in reversal module', () => {
     stage3: { orderBlocks: [], fairValueGaps: [] },
     stage4: { volumeSpike: false, oiConfirmation: 'OI_PRESENT' },
     stage5: { patterns: [] },
-    stage6: { divergenceType: 'none' },
+    stage6: { divergenceType: 'bearish' },
     multiTimeframeComposite: { direction: 'NEUTRAL', agreement: 'mixed', opposingPct: 0 }
   });
 
   const rsiFilter = regime.modules.reversal.filters.find(filter => filter.name === 'rsi_extreme');
+  const divergenceFilter = regime.modules.reversal.filters.find(filter => filter.name === 'divergence');
   assert.strictEqual(regime.modules.reversal.direction, 'LONG');
   assert.strictEqual(rsiFilter.passed, true);
   assert.strictEqual(rsiFilter.value, 25);
+  assert.strictEqual(divergenceFilter.passed, false);
+});
+
+test('analyzeMarketRegime watches a tired bullish trend as a forming short reversal without executing', () => {
+  const candles = makeTiredBullishTopKlines();
+  const regime = analyzeMarketRegime({
+    symbol: 'TOPUSDT',
+    klines: candles,
+    currentPrice: candles.at(-1).close,
+    rsi: 75,
+    adxData: { value: 28, prevValue: 34 },
+    stage1: { trend: 'bullish', phase: 'impulse', bos: true, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: true, volumeStrength: 'STRONG', oiConfirmation: 'OI_PRESENT' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'bearish', exhaustionLevel: 0.8, isWeakening: true },
+    multiTimeframeComposite: { direction: 'LONG', agreement: 'mixed', opposingPct: 24 }
+  });
+
+  const reversal = regime.modules.reversal;
+  assert.strictEqual(reversal.direction, 'SHORT');
+  assert.strictEqual(reversal.metadata.turningPoint.forming, true);
+  assert.strictEqual(reversal.filters.find(filter => filter.name === 'divergence').passed, true);
+  assert.strictEqual(regime.dominantRegime, 'REVERSAL');
+  assert.strictEqual(regime.action, 'WATCH_REVERSAL_FORMING');
+  assert.ok(regime.executionPolicy.hardBlockers.includes('REVERSAL_FORMING_WAIT_FIRST_REACTION'));
+  assert.ok(regime.scoreVector.turningPointShortScore > 0);
+});
+
+test('analyzeMarketRegime watches a tired bearish trend as a forming long reversal without executing', () => {
+  const candles = makeTiredBearishBottomKlines();
+  const regime = analyzeMarketRegime({
+    symbol: 'BOTTOMUSDT',
+    klines: candles,
+    currentPrice: candles.at(-1).close,
+    rsi: 25,
+    adxData: { value: 27, prevValue: 33 },
+    stage1: { trend: 'bearish', phase: 'impulse', bos: true, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: true, volumeStrength: 'STRONG', oiConfirmation: 'OI_PRESENT' },
+    stage5: { patterns: [] },
+    stage6: { divergenceType: 'bullish', exhaustionLevel: 0.8, isWeakening: true },
+    multiTimeframeComposite: { direction: 'SHORT', agreement: 'mixed', opposingPct: 24 }
+  });
+
+  const reversal = regime.modules.reversal;
+  assert.strictEqual(reversal.direction, 'LONG');
+  assert.strictEqual(reversal.metadata.turningPoint.forming, true);
+  assert.strictEqual(regime.dominantRegime, 'REVERSAL');
+  assert.strictEqual(regime.action, 'WATCH_REVERSAL_FORMING');
+  assert.ok(regime.executionPolicy.hardBlockers.includes('REVERSAL_FORMING_WAIT_FIRST_REACTION'));
+  assert.ok(regime.scoreVector.turningPointLongScore > 0);
+});
+
+test('analyzeMarketRegime uses a forming reversal pattern as contextual evidence, never as entry alone', () => {
+  const candles = makeTiredBullishTopKlines();
+  candles[candles.length - 1] = {
+    ...candles.at(-1),
+    close: candles.at(-2).close - 0.5
+  };
+  const regime = analyzeMarketRegime({
+    symbol: 'ROUNDUSDT',
+    klines: candles,
+    currentPrice: candles.at(-1).close,
+    rsi: 70,
+    stage1: { trend: 'bullish', phase: 'impulse', bos: true, choch: false },
+    stage2: { sweeps: [] },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    stage4: { volumeSpike: false, oiConfirmation: 'OI_PRESENT' },
+    stage5: {
+      patterns: [{
+        name: 'Rounded Top (Topo Arredondado)',
+        type: 'reversal',
+        direction: 'SHORT',
+        confidence: 5.7,
+        confirmed: false,
+        tradable: false,
+        lifecycle: { state: 'FORMING' }
+      }]
+    },
+    stage6: { divergenceType: 'none', exhaustionLevel: 0.8, isWeakening: true },
+    multiTimeframeComposite: { direction: 'LONG', agreement: 'mixed', opposingPct: 20 }
+  });
+
+  const reversal = regime.modules.reversal;
+  assert.strictEqual(reversal.metadata.turningPoint.patternName, 'Rounded Top (Topo Arredondado)');
+  assert.strictEqual(reversal.metadata.turningPoint.patternHypothesis, true);
+  assert.strictEqual(reversal.filters.find(filter => filter.name === 'reversal_pattern_hypothesis').passed, true);
+  assert.strictEqual(regime.action, 'WATCH_REVERSAL_FORMING');
+  assert.ok(regime.executionPolicy.hardBlockers.includes('REVERSAL_FORMING_WAIT_FIRST_REACTION'));
 });
 
 test('analyzeMarketRegime marks strong sideways context as no-trade regime', () => {
@@ -305,4 +444,77 @@ test('scanner prefilter keeps strong live momentum instead of killing it as anti
   assert.strictEqual(structural.scoutCandidate, true);
   assert.ok(structural.maxExpansion > 15);
   assert.match(structural.scoutCandidateReason, /MOMENTUM_CONTINUATION_WATCH/);
+});
+
+test('scanner prefilter preserves an extended bullish trend losing force as reversal watch', () => {
+  const turningPoint = detectPrefilterTurningPoint(makeTiredBullishTopKlines(), { trend: 'bullish' });
+
+  assert.strictEqual(turningPoint.isTurningPointCandidate, true);
+  assert.strictEqual(turningPoint.direction, 'SHORT');
+  assert.ok(turningPoint.evidence.includes('pavio_de_rejeicao'));
+});
+
+test('radar promotes reversal formation for watching without authorizing an entry', () => {
+  const promoted = promoteReversalFormationForRadar({
+    symbol: 'BAN/USDT:USDT',
+    rawSignal: 'NO_TRADE',
+    signal: 'Aguardar',
+    score100: 12,
+    prefilterReversalCandidate: true,
+    prefilterTurningPoint: {
+      isTurningPointCandidate: true,
+      direction: 'SHORT',
+      score: 58,
+      evidence: ['preco_estendido', 'pavio_de_rejeicao', 'momentum_perdendo_forca']
+    }
+  });
+
+  assert.strictEqual(promoted.rawSignal, 'SHORT');
+  assert.strictEqual(promoted.isExecutable, false);
+  assert.strictEqual(promoted.signalStage, 'WATCHING');
+  assert.ok(promoted.score100 >= 55);
+});
+
+test('reversal detector uses fast response and momentum deterioration directionally', () => {
+  const falling = Array.from({ length: 24 }, (_, index) => ({
+    open: 120 - index,
+    high: 120.4 - index,
+    low: 118.8 - index,
+    close: 119 - index,
+    volume: 1000
+  }));
+  const fast = [
+    { open: 98, high: 98.3, low: 97.5, close: 97.7, volume: 1000 },
+    { open: 97.7, high: 98.5, low: 97.6, close: 98.3, volume: 1100 },
+    { open: 98.3, high: 99.2, low: 98.1, close: 99.0, volume: 1200 }
+  ];
+  const result = detectReversal(fast, fast, falling, falling, {
+    rsi: Array(24).fill(34),
+    atr: Array(24).fill(1),
+    macdHistogram: [...Array(22).fill(-1.2), -1, -0.7],
+    obv: [...Array(22).fill(100), 120, 150]
+  });
+
+  assert.strictEqual(result.turningPointDirection, 'LONG');
+  assert.ok(result.timeframeEvidence.response5m > 0);
+  assert.strictEqual(result.timeframeEvidence.macdMomentumLoss, true);
+});
+
+test('multi timeframe reversal confluence does not score a bearish rejection as long', () => {
+  const flat = Array.from({ length: 16 }, (_, index) => ({
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 1000,
+    time: index
+  }));
+  const topRejection = [
+    ...flat.slice(0, -1),
+    { open: 100.6, high: 104, low: 100.3, close: 100.5, volume: 1600, time: 16 }
+  ];
+  const result = getMultiTFReversalConfluence([], [], topRejection, [], []);
+
+  assert.ok(result.shortScore > result.longScore);
+  assert.strictEqual(result.direction, 'SHORT');
 });

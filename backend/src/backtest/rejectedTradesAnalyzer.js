@@ -45,7 +45,9 @@ export function evaluateRejectedTrades(rejected = [], marketBySymbol = {}, optio
       record.notes = 'Sem direcao operacional.';
       continue;
     }
-    const candles = marketBySymbol[record.symbol]?.['5m'] || [];
+    const candles = marketBySymbol[record.symbol]?.byTimeframe?.['5m']
+      || marketBySymbol[record.symbol]?.['5m']
+      || [];
     const startIndex = candles.findIndex(candle => num(candle.openTime ?? candle.time ?? candle.timestamp) >= record.timestampMs);
     if (startIndex < 0) {
       record.notes = 'Sem candles futuros suficientes para auditoria posterior.';

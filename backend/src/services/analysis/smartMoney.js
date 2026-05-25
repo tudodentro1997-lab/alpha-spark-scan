@@ -1111,7 +1111,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     } else {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
-    logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
+    if (!backtestMode) logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
     }
   } else if (signal === 'LONG' && htfTrend === 'bearish' && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
     if (htfAgainstScoutAllowed) {
@@ -1120,7 +1120,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     } else {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
-    logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
+    if (!backtestMode) logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
     }
   } else if (reversalAgainstHtfAllowed) {
     executionWarnings.push('HTF_REVERSAL_EXCEPTION_REQUIRES_FAST_CONFIRMATION');

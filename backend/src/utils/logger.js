@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 const logsDir = path.resolve(__dirname, '../../logs');
 
 const logger = winston.createLogger({
-  level: 'info',
+  level: process.env.LOG_LEVEL || 'info',
   format: winston.format.combine(
     winston.format.timestamp(),
     winston.format.json()

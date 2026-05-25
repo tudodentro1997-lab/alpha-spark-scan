@@ -77,6 +77,12 @@ export function buildMarkdownReport(result = {}) {
   lines.push('');
   lines.push(`Janela testada: ${result.window?.startIso} ate ${result.window?.endIso}`);
   lines.push(`Regra anti-lookahead: ${result.lookaheadFailures === 0 ? 'PASS' : 'FAIL'} (${result.lookaheadFailures || 0} falhas)`);
+  if (result.analysisHistoryPolicy?.closedCandlesVisibleToEngine) {
+    const visible = Object.entries(result.analysisHistoryPolicy.closedCandlesVisibleToEngine)
+      .map(([timeframe, limit]) => `${timeframe}=${limit}`)
+      .join(', ');
+    lines.push(`Historico visivel por decisao: mesma janela da varredura real (${visible} candles fechados).`);
+  }
   lines.push('');
   lines.push(`## Comparacao de modos`);
   lines.push('');
@@ -116,7 +122,9 @@ export function buildMarkdownReport(result = {}) {
     lines.push('');
     const missed = (mode.rejected || []).filter(item => item.wasCorrectBlock === false).length;
     const correct = (mode.rejected || []).filter(item => item.wasCorrectBlock === true).length;
-    lines.push(`Rejeicoes auditadas: ${(mode.rejected || []).length}. Bloqueios corretos: ${correct}. Possiveis oportunidades perdidas: ${missed}.`);
+    const unresolved = (mode.rejected || []).filter(item => item.wasCorrectBlock == null).length;
+    const missedEpisodes = countBlockedOpportunityEpisodes(mode.rejected || []);
+    lines.push(`Rejeicoes registradas: ${(mode.rejected || []).length}. Bloqueios corretos: ${correct}. Sinais bloqueados que depois tocaram +1R: ${missed} (contagem por candle). Episodios perdidos aproximados: ${missedEpisodes} (mesmo ativo/direcao agrupado em ate 1h). Sem candles suficientes para avaliar: ${unresolved}.`);
     lines.push('');
   }
   lines.push(`## Veredito`);
@@ -124,6 +132,24 @@ export function buildMarkdownReport(result = {}) {
   lines.push(result.verdict || 'Veredito indisponivel.');
   lines.push('');
   return lines.join('\n');
+}
+
+function countBlockedOpportunityEpisodes(rejected = []) {
+  const profitableBlocks = rejected
+    .filter(item => item.wasCorrectBlock === false)
+    .sort((a, b) => num(a.timestampMs) - num(b.timestampMs));
+  const latestByRoute = new Map();
+  let episodes = 0;
+  for (const item of profitableBlocks) {
+    const key = `${item.symbol || ''}|${item.sideCandidate || ''}`;
+    const timestamp = num(item.timestampMs);
+    const lastTimestamp = latestByRoute.get(key);
+    if (!Number.isFinite(lastTimestamp) || timestamp - lastTimestamp > 60 * 60 * 1000) {
+      episodes += 1;
+    }
+    latestByRoute.set(key, timestamp);
+  }
+  return episodes;
 }
 
 function addSummary(lines, summary, costs = {}) {

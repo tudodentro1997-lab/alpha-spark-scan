@@ -12,6 +12,7 @@ function parseArgs(argv) {
     days: 30,
     warmupDays: 30,
     decisionTimeframe: '5m',
+    endTime: null,
     refresh: false,
     modes: null
   };
@@ -20,6 +21,7 @@ function parseArgs(argv) {
     else if (arg.startsWith('--days=')) args.days = Number(arg.split('=')[1]);
     else if (arg.startsWith('--warmup-days=')) args.warmupDays = Number(arg.split('=')[1]);
     else if (arg.startsWith('--decision-timeframe=')) args.decisionTimeframe = arg.split('=')[1];
+    else if (arg.startsWith('--end-time=')) args.endTime = Number(arg.split('=')[1]);
     else if (arg.startsWith('--modes=')) args.modes = arg.split('=')[1].split(',').map(item => item.trim()).filter(Boolean);
   }
   return args;
@@ -28,7 +30,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 
 console.log('[LIVE REPLAY] Iniciando teste Binance Futures 30d.');
-console.log(`[LIVE REPLAY] Dias=${args.days}, warmup=${args.warmupDays}, decisao=${args.decisionTimeframe}, modos=${args.modes?.join(',') || 'todos'}`);
+console.log(`[LIVE REPLAY] Dias=${args.days}, warmup=${args.warmupDays}, decisao=${args.decisionTimeframe}, modos=${args.modes?.join(',') || 'todos'}, fim=${args.endTime || 'agora'}`);
 
 try {
   const { result, jsonPath, mdPath } = await runLiveReplayBinance30d({
@@ -36,6 +38,7 @@ try {
     days: args.days,
     warmupDays: args.warmupDays,
     decisionTimeframe: args.decisionTimeframe,
+    endTime: args.endTime,
     refresh: args.refresh,
     modes: args.modes
   });

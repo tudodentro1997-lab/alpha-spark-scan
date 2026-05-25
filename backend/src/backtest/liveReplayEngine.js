@@ -20,6 +20,13 @@ const DEFAULT_SYMBOLS = [
 const TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d'];
 const BINANCE_FAPI = 'https://fapi.binance.com/fapi/v1/klines';
 const LIMIT = 1500;
+const PRODUCTION_ANALYSIS_LIMITS = Object.freeze({
+  '5m': 50,
+  '15m': 50,
+  '1h': 150,
+  '4h': 150,
+  '1d': 200
+});
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -116,7 +123,8 @@ async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, r
       return {
         display: symbolConfig.display,
         exchangeSymbol,
-        byTimeframe
+        byTimeframe,
+        byClose5m: new Map(byTimeframe['5m'].map(candle => [candleCloseTime(candle, '5m'), candle]))
       };
     } catch (error) {
       lastError = error;
@@ -125,8 +133,20 @@ async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, r
   throw new Error(`Falha ao baixar ${symbolConfig.display}: ${lastError?.message || 'sem detalhe'}`);
 }
 
-function closedCandlesUntil(candles = [], timeframe, decisionTime) {
-  return candles.filter(candle => candleCloseTime(candle, timeframe) <= decisionTime);
+function closedCandlesUntil(candles = [], timeframe, decisionTime, maxCandles = null) {
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (candleCloseTime(candles[mid], timeframe) <= decisionTime) low = mid + 1;
+    else high = mid;
+  }
+  const end = low;
+  const limit = Number(maxCandles);
+  const start = Number.isFinite(limit) && limit > 0
+    ? Math.max(0, end - Math.floor(limit))
+    : 0;
+  return candles.slice(start, end);
 }
 
 function withOpenStub(closed = [], timeframe, decisionTime) {
@@ -147,11 +167,14 @@ function withOpenStub(closed = [], timeframe, decisionTime) {
   return [...closed, stub];
 }
 
-function buildReplayInput(market, decisionTime) {
+function buildReplayInput(market, decisionTime, analysisLimits = PRODUCTION_ANALYSIS_LIMITS) {
   const closedByTimeframe = {};
   const rawByTimeframe = {};
   for (const timeframe of TIMEFRAMES) {
-    const closed = closedCandlesUntil(market.byTimeframe[timeframe], timeframe, decisionTime);
+    // Live analysis fetches N candles and drops the open candle before deciding.
+    const rawLimit = Number(analysisLimits[timeframe]);
+    const closedLimit = Number.isFinite(rawLimit) && rawLimit > 1 ? rawLimit - 1 : null;
+    const closed = closedCandlesUntil(market.byTimeframe[timeframe], timeframe, decisionTime, closedLimit);
     closedByTimeframe[timeframe] = closed;
     rawByTimeframe[timeframe] = withOpenStub(closed, timeframe, decisionTime);
   }
@@ -218,7 +241,7 @@ function buildDerivativeProxy(closed5m = []) {
 
 function btcExtremeUnstable(btcMarket, decisionTime) {
   if (!btcMarket) return false;
-  const closed = closedCandlesUntil(btcMarket.byTimeframe['5m'], '5m', decisionTime).slice(-12);
+  const closed = closedCandlesUntil(btcMarket.byTimeframe['5m'], '5m', decisionTime, 12);
   if (closed.length < 12) return false;
   const first = closed[0].open;
   const last = closed[closed.length - 1].close;
@@ -231,8 +254,8 @@ function btcExtremeUnstable(btcMarket, decisionTime) {
 
 function buildReplayBtcBias(btcMarket, decisionTime) {
   if (!btcMarket) return { trend1h: 'neutral', trend4h: 'neutral', change24h: 0, timestamp: decisionTime };
-  const closed1h = closedCandlesUntil(btcMarket.byTimeframe['1h'], '1h', decisionTime);
-  const closed4h = closedCandlesUntil(btcMarket.byTimeframe['4h'], '4h', decisionTime);
+  const closed1h = closedCandlesUntil(btcMarket.byTimeframe['1h'], '1h', decisionTime, 25);
+  const closed4h = closedCandlesUntil(btcMarket.byTimeframe['4h'], '4h', decisionTime, 20);
   const trend1h = trendFromCandles(closed1h);
   const trend4h = trendFromCandles(closed4h);
   const last = closed1h[closed1h.length - 1];
@@ -364,7 +387,8 @@ function modeDefinitions() {
 }
 
 export async function runLiveReplayBinance30d(options = {}) {
-  const now = Date.now();
+  const requestedEndTime = Number(options.endTime);
+  const now = Number.isFinite(requestedEndTime) && requestedEndTime > 0 ? requestedEndTime : Date.now();
   const decisionStepMs = TF_MS[options.decisionTimeframe || '5m'] || TF_MS['5m'];
   const endDecisionTime = Math.floor(now / decisionStepMs) * decisionStepMs;
   const days = num(options.days, 30);
@@ -406,9 +430,15 @@ export async function runLiveReplayBinance30d(options = {}) {
     const decisions = [];
     const btcMarket = markets['BTC/USDT'];
 
-    for (const decisionTime of decisionsTimeline) {
+    const progressStep = Math.max(1, Math.floor(decisionsTimeline.length / 20));
+    for (let decisionIndex = 0; decisionIndex < decisionsTimeline.length; decisionIndex += 1) {
+      const decisionTime = decisionsTimeline[decisionIndex];
+      if (options.progress !== false && (decisionIndex === 0 || decisionIndex % progressStep === 0)) {
+        const completedPct = Math.floor((decisionIndex / decisionsTimeline.length) * 100);
+        console.log(`[LIVE REPLAY] ${mode.label}: ${completedPct}% (${decisionIndex}/${decisionsTimeline.length} candles de decisao).`);
+      }
       for (const [displaySymbol, market] of Object.entries(markets)) {
-        const justClosed5m = market.byTimeframe['5m'].find(candle => candleCloseTime(candle, '5m') === decisionTime);
+        const justClosed5m = market.byClose5m.get(decisionTime);
         if (justClosed5m) simulator.onCandle(displaySymbol, justClosed5m, decisionTime);
       }
 
@@ -505,6 +535,9 @@ export async function runLiveReplayBinance30d(options = {}) {
         }
       }
     }
+    if (options.progress !== false) {
+      console.log(`[LIVE REPLAY] ${mode.label}: 100% (${decisionsTimeline.length}/${decisionsTimeline.length} candles de decisao).`);
+    }
 
     for (const [displaySymbol, market] of Object.entries(markets)) {
       for (const candle of market.byTimeframe['5m'].filter(c => candleCloseTime(c, '5m') > endDecisionTime).slice(0, 288)) {
@@ -560,6 +593,13 @@ export async function runLiveReplayBinance30d(options = {}) {
     symbols: Object.values(markets).map(market => ({ symbol: market.display, exchangeSymbol: market.exchangeSymbol })),
     timeframes: TIMEFRAMES,
     decisionTimeframe: options.decisionTimeframe || '5m',
+    analysisHistoryPolicy: {
+      source: 'same_limits_as_live_scanner',
+      fetchedCandlesPerTimeframe: PRODUCTION_ANALYSIS_LIMITS,
+      closedCandlesVisibleToEngine: Object.fromEntries(
+        Object.entries(PRODUCTION_ANALYSIS_LIMITS).map(([timeframe, limit]) => [timeframe, limit - 1])
+      )
+    },
     lookaheadFailures: totalLookaheadFailures,
     modes: modeResults,
     verdict: buildVerdict(modeResults, totalLookaheadFailures)

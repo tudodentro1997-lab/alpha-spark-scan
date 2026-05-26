@@ -770,115 +770,81 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
       )}
 
-      {/* 2️⃣ RESULTADO PRINCIPAL */}
-      <section className="overflow-hidden rounded-2xl border border-[#27324B] bg-[#080C14] shadow-[0_14px_42px_rgba(0,0,0,0.28)]">
-        <div className="flex flex-col gap-4 border-b border-white/10 bg-[#0C1220] px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-2xl font-black text-white">{asset.symbol}</h2>
-              <span className={`rounded-md border px-2 py-1 text-[10px] font-black uppercase tracking-wider ${
-                asset.marketType === "futures"
-                  ? "border-amber-400/30 bg-amber-400/10 text-amber-300"
-                  : "border-sky-400/30 bg-sky-400/10 text-sky-300"
-              }`}>
-                {asset.marketType === "futures" ? "Futuros" : "Spot"} {asset.exchangeSource || "Binance"}
-              </span>
+      {/* Resumo operacional: leitura rapida antes dos detalhes tecnicos */}
+      <section className="glass-card overflow-hidden border border-white/10 p-0">
+        <div className="flex flex-col gap-4 border-b border-white/10 px-5 py-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-bold text-foreground">{asset.symbol}</h2>
+                <span className="rounded border border-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
+                  {asset.marketType === "futures" ? "Futuros" : "Spot"} - {asset.exchangeSource || "Binance"}
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-bold number-mono text-foreground">{formatCurrency(asset.price)}</span>
+                <span className={cn("text-xs font-bold number-mono", (asset.change24h || 0) >= 0 ? "text-success" : "text-destructive")}>
+                  {(asset.change24h || 0) >= 0 ? "+" : ""}{(asset.change24h || 0).toFixed(2)}%
+                </span>
+              </div>
             </div>
-            <div className="mt-1 flex flex-wrap items-baseline gap-3">
-              <span className="text-3xl font-black number-mono tabular-nums text-white">{formatCurrency(asset.price)}</span>
-              <span className={cn("text-sm font-bold number-mono", (asset.change24h || 0) >= 0 ? "text-[#00FF9C]" : "text-[#FF6B6D]")}>
-                {(asset.change24h || 0) >= 0 ? "+" : ""}{(asset.change24h || 0).toFixed(2)}% em 24h
-              </span>
-            </div>
+            <div className="hidden h-10 w-px bg-white/10 md:block" />
+            <p className="max-w-lg text-sm text-muted-foreground">{asset.signalReason}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cn("rounded-xl border px-3 py-2 text-[11px] font-black uppercase tracking-[0.15em]", operationTone)}>
-              {operationLabel}
-            </span>
-            <span className={cn("rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-black uppercase tracking-[0.15em]", directionTone)}>
-              {directionLabel}
-            </span>
-            <span className="rounded-xl border border-[#4F6EF7]/30 bg-[#4F6EF7]/10 px-3 py-2 text-[11px] font-black uppercase tracking-[0.15em] text-[#A9C5FF]">
-              Confianca {asset.confidenceScore || 0}/100
+          <div className="flex flex-wrap gap-2">
+            <span className={cn("rounded-md border px-2.5 py-1.5 text-[10px] font-bold uppercase", operationTone)}>{operationLabel}</span>
+            <span className={cn("rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] font-bold uppercase", directionTone)}>{directionLabel}</span>
+            <span className="rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] font-bold text-muted-foreground">
+              Confianca <span className="text-foreground">{asset.confidenceScore || 0}/100</span>
             </span>
           </div>
         </div>
-
-        <div className="grid xl:grid-cols-[340px_minmax(0,1fr)]">
-          <aside className="space-y-4 border-b border-white/10 p-5 xl:border-b-0 xl:border-r">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.22em] text-[#8B98B4]">Plano operacional</p>
-              <p className="mt-2 text-sm font-semibold leading-relaxed text-white/80">{asset.signalReason}</p>
+        <div className="grid gap-px bg-white/10 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { label: "Entrada", value: plannedEntry, tone: "text-sky-300" },
+            { label: "Stop loss", value: plannedStop, tone: "text-red-300" },
+            { label: "Alvo 1", value: plannedTargets[0], tone: "text-emerald-300" },
+            { label: "Alvo 2", value: plannedTargets[1], tone: "text-emerald-300" },
+          ].map((level) => (
+            <div key={level.label} className="bg-background/70 px-5 py-3">
+              <p className={cn("text-[10px] font-bold uppercase", level.tone)}>{level.label}</p>
+              <p className="mt-1 text-base font-bold number-mono text-foreground">{level.value ? formatCurrency(level.value) : "A definir"}</p>
             </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="col-span-2 rounded-xl border border-sky-400/25 bg-sky-400/[0.08] p-3">
-                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-sky-300">Entrada planejada</p>
-                <p className="mt-1 text-xl font-black number-mono tabular-nums text-white">{plannedEntry ? formatCurrency(plannedEntry) : "A definir"}</p>
-              </div>
-              <div className="rounded-xl border border-red-400/25 bg-red-400/[0.08] p-3">
-                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-red-300">Stop loss</p>
-                <p className="mt-1 text-sm font-black number-mono tabular-nums text-white">{plannedStop ? formatCurrency(plannedStop) : "A definir"}</p>
-              </div>
-              <div className="rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] p-3">
-                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-emerald-300">Alvo principal</p>
-                <p className="mt-1 text-sm font-black number-mono tabular-nums text-white">{plannedTargets[0] ? formatCurrency(plannedTargets[0]) : "A definir"}</p>
-              </div>
-            </div>
-
-            {plannedTargets.length > 1 && (
-              <div className="flex gap-2">
-                {plannedTargets.slice(1).map((target, index) => (
-                  <div key={target} className="flex-1 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.05] px-3 py-2">
-                    <p className="text-[9px] font-bold uppercase text-emerald-300/70">Alvo {index + 2}</p>
-                    <p className="mt-1 text-xs font-black number-mono text-white">{formatCurrency(target)}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-[#8B98B4]">Gatilho para entrar</p>
-                <p className="mt-1 text-xs font-semibold leading-relaxed text-white/80">{requiredConfirmation}</p>
-              </div>
-              <div className="rounded-xl border border-red-400/15 bg-red-400/[0.04] p-3">
-                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-red-300/80">Invalida se</p>
-                <p className="mt-1 text-xs font-semibold leading-relaxed text-white/75">{invalidationReason}</p>
-              </div>
-            </div>
-          </aside>
-
-          <div className="min-w-0 bg-[#070A11]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3">
-              <div className="flex items-center gap-2">
-                <BarChart3 size={16} className="text-[#54B5FF]" />
-                <span className="text-xs font-black uppercase tracking-[0.16em] text-white">Grafico da operacao</span>
-              </div>
-              <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider">
-                <span className="text-sky-300">Entrada</span>
-                <span className="text-emerald-300">Alvos</span>
-                <span className="text-red-300">Stop</span>
-              </div>
-            </div>
-            <TradingChart
-              symbol={chartSymbol}
-              market={asset.marketType}
-              initialPrice={asset.price}
-              entryPrice={plannedEntry}
-              takeProfit={plannedTargets[0]}
-              takeProfit2={plannedTargets[1]}
-              takeProfit3={plannedTargets[2]}
-              stopLoss={plannedStop}
-              analysis={chartAnalysisContext}
-            />
-          </div>
+          ))}
+        </div>
+        <div className="grid gap-3 border-t border-white/10 px-5 py-3 text-xs md:grid-cols-2">
+          <p className="text-muted-foreground"><span className="mr-2 font-bold text-foreground">Para entrar:</span>{requiredConfirmation}</p>
+          <p className="text-muted-foreground"><span className="mr-2 font-bold text-destructive">Cancela a ideia:</span>{invalidationReason}</p>
         </div>
       </section>
 
-      {false && (
+      <section className="glass-card overflow-hidden border border-white/10 p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-3">
+          <div className="flex items-center gap-2">
+            <BarChart3 size={16} className="text-primary" />
+            <span className="text-xs font-semibold text-foreground">Grafico e niveis da operacao</span>
+          </div>
+          <div className="flex items-center gap-4 text-[10px] font-medium">
+            <span className="text-sky-300">Entrada</span>
+            <span className="text-emerald-300">Alvos</span>
+            <span className="text-red-300">Stop</span>
+          </div>
+        </div>
+        <TradingChart
+          symbol={chartSymbol}
+          market={asset.marketType}
+          initialPrice={asset.price}
+          entryPrice={plannedEntry}
+          takeProfit={plannedTargets[0]}
+          takeProfit2={plannedTargets[1]}
+          takeProfit3={plannedTargets[2]}
+          stopLoss={plannedStop}
+          analysis={chartAnalysisContext}
+        />
+      </section>
+
       <div className="hidden">
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+        <div className="hidden">
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
               <h2 className="text-3xl font-bold text-foreground">{asset.symbol}</h2>
@@ -958,7 +924,6 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           <p className="text-sm text-muted-foreground leading-relaxed">{asset.signalReason}</p>
         </div>
       </div>
-      )}
 
       {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
       {asset.signalJustification && (
@@ -2087,7 +2052,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
       )}
 
     </div>
-  )}
+      )}
 
       {/* 🔟 DETECÇÃO DE ARMADILHAS */}
       {asset.traps.length > 0 && (

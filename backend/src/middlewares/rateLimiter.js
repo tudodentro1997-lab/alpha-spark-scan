@@ -18,3 +18,13 @@ export const authLimiter = rateLimit({
     return sendError(res, 'Bloqueio preventivo: excesso de tentativas de autenticação.', 429);
   }
 });
+
+export const exchangeCredentialLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    return sendError(res, 'Muitas tentativas de conexao com a exchange. Aguarde alguns minutos.', 429);
+  }
+});

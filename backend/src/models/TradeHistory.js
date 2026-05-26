@@ -1,6 +1,13 @@
 import mongoose from 'mongoose';
 
 const tradeHistorySchema = new mongoose.Schema({
+  userId: { type: String, index: true, default: null },
+  exchangeAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'UserExchangeAccount', default: null },
+  executionScope: {
+    type: String,
+    enum: ['LEGACY_GLOBAL', 'PERSONAL_PAPER', 'PERSONAL_REAL'],
+    default: 'LEGACY_GLOBAL'
+  },
   tradeId: { type: String }, // Remover unique: true para não travar
   botTradeId: { type: String, unique: true, sparse: true },
   binanceTradeIds: [{ type: String }],
@@ -20,5 +27,7 @@ const tradeHistorySchema = new mongoose.Schema({
   strategy: { type: String, default: 'Default' },
   isManualTrade: { type: Boolean, default: false }
 });
+
+tradeHistorySchema.index({ userId: 1, status: 1, exitTime: -1 });
 
 export const TradeHistory = mongoose.model('TradeHistory', tradeHistorySchema);

@@ -7,6 +7,11 @@ const router = express.Router();
 
 router.use(requireAuth);
 
+function scopedPerformanceFilter(req, filter = {}) {
+  if (req.user?.isAdmin) return filter;
+  return { ...filter, userId: String(req.user.uid) };
+}
+
 router.get('/metrics', async (req, res) => {
   try {
     const { strategy, type } = req.query;
@@ -26,7 +31,7 @@ router.get('/metrics', async (req, res) => {
     // Contar apenas posições totalmente fechadas
     filter.status = 'CLOSED';
 
-    const trades = await TradeHistory.find(filter);
+    const trades = await TradeHistory.find(scopedPerformanceFilter(req, filter));
 
     let totalTrades = trades.length;
     let wins = 0;
@@ -105,7 +110,7 @@ router.get('/history', async (req, res) => {
       if (endDate) filter.exitTime.$lte = new Date(endDate);
     }
 
-    const trades = await TradeHistory.find(filter)
+    const trades = await TradeHistory.find(scopedPerformanceFilter(req, filter))
       .sort({ exitTime: -1 })
       .limit(parseInt(limit));
 
@@ -133,7 +138,7 @@ router.get('/equity-curve', async (req, res) => {
     filter.status = 'CLOSED';
 
     // Buscar trades ordenados por data (crescente)
-    const trades = await TradeHistory.find(filter).sort({ exitTime: 1 });
+    const trades = await TradeHistory.find(scopedPerformanceFilter(req, filter)).sort({ exitTime: 1 });
 
     let cumulativePnl = 0;
     const data = trades.map(t => {

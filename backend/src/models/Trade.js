@@ -1,6 +1,13 @@
 import mongoose from 'mongoose';
 
 const tradeSchema = new mongoose.Schema({
+  userId: { type: String, index: true, default: null },
+  exchangeAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'UserExchangeAccount', default: null },
+  executionScope: {
+    type: String,
+    enum: ['LEGACY_GLOBAL', 'PERSONAL_PAPER', 'PERSONAL_REAL'],
+    default: 'LEGACY_GLOBAL'
+  },
   symbol: { type: String, required: true },
   type: { type: String, enum: ['LONG', 'SHORT'], required: true },
   side: { type: String, enum: ['buy', 'sell'], required: true },
@@ -28,7 +35,11 @@ const tradeSchema = new mongoose.Schema({
   autoManage: { type: Boolean, default: true },
   orderId: { type: String },
   clientOrderId: { type: String },
-  orderState: { type: String, default: 'OPEN' },
+  orderState: {
+    type: String,
+    enum: ['SIGNAL_ACCEPTED', 'PENDING_ENTRY', 'ENTRY_FILLED', 'PROTECTION_PLACED', 'PARTIALLY_CLOSED', 'CLOSING', 'CLOSED', 'DESYNC_REQUIRES_ATTENTION', 'OPEN', 'ERROR'],
+    default: 'OPEN'
+  },
   requestedAmount: { type: Number },
   actualEntryAmount: { type: Number },
   actualEntryPrice: { type: Number },
@@ -36,6 +47,8 @@ const tradeSchema = new mongoose.Schema({
   tpOrderIds: { type: [String], default: [] },
   stopOrderId: { type: String },
   feesPaid: { type: Number, default: 0 },
+  fundingPaid: { type: Number, default: 0 },
+  slippageReal: { type: Number, default: 0 },
   realizedPnlSource: { type: String },
   pnlReliable: { type: Boolean, default: true },
   lastSyncAt: { type: Date },
@@ -57,5 +70,6 @@ const tradeSchema = new mongoose.Schema({
 tradeSchema.index({ status: 1, mode: 1, symbol: 1 });
 tradeSchema.index({ clientOrderId: 1 }, { sparse: true });
 tradeSchema.index({ executionLockKey: 1 }, { sparse: true });
+tradeSchema.index({ userId: 1, status: 1, mode: 1, symbol: 1 });
 
 export const Trade = mongoose.model('Trade', tradeSchema);

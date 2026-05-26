@@ -37,6 +37,7 @@ import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { NexusHistory } from "@/components/BebelHistory";
 import { NexusHero } from "@/components/BebelHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
+import { PersonalNexusHistory, PersonalNexusSetup } from "@/components/PersonalNexusSetup";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -82,6 +83,7 @@ const Index = () => {
   const [isBotActive, setIsBotActive] = useState(false);
 
   useEffect(() => {
+    if (!isAdmin) return;
     const checkBotStatus = async () => {
       try {
         const res = await authFetch('/api/bot/status');
@@ -92,7 +94,7 @@ const Index = () => {
       }
     };
     checkBotStatus();
-  }, []);
+  }, [isAdmin]);
   const aiBrainRef = useRef<any>(null);
   const isMobile = useIsMobile();
 
@@ -641,13 +643,13 @@ const Index = () => {
                   
                   <div className="mt-8">
                     <TabsContent value="monitor">
-                      {isAuthenticated ? <TradeMonitorPanel /> : <LoginWall feature="Controle do Trade Nexus" />}
+                      {isAuthenticated ? (isAdmin ? <TradeMonitorPanel /> : <PersonalNexusSetup />) : <LoginWall feature="Controle do Trade Nexus" />}
                     </TabsContent>
                     <TabsContent value="radar">
                       {isAuthenticated ? <RadarPanel onAnalyzeAsset={triggerManualAnalysis} /> : <LoginWall feature="Alpha Radar" />}
                     </TabsContent>
                     <TabsContent value="history">
-                      {isAuthenticated ? <NexusHistory /> : <LoginWall feature="Histórico de Trades" />}
+                      {isAuthenticated ? (isAdmin ? <NexusHistory /> : <PersonalNexusHistory />) : <LoginWall feature="Histórico de Trades" />}
                     </TabsContent>
                   </div>
                 </Tabs>

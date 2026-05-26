@@ -7,6 +7,7 @@ import authRoutes from './routes/authRoutes.js';
 import marketRoutes from './routes/marketRoutes.js';
 import botRoutes from './routes/botRoutes.js';
 import performanceRoutes from './routes/performanceRoutes.js';
+import personalNexusRoutes from './routes/personalNexusRoutes.js';
 import radarRoutes from './routes/radarRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
@@ -44,6 +45,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
 app.use('/api/bot', botRoutes);
 app.use('/api/performance', performanceRoutes);
+app.use('/api/nexus/me', personalNexusRoutes);
 app.use('/api/radar', radarRoutes);
 app.use('/api/system', systemRoutes);
 

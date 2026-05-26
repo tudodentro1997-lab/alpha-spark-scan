@@ -1200,17 +1200,21 @@ class TradeMonitorEngine {
           }
 
           if (tpNeedsSync) {
-            const warnedAt = new Date(trade.monitor?.tpReconciliationWarnedAt || 0).getTime();
-            if (!Number.isFinite(warnedAt) || Date.now() - warnedAt >= 15 * 60 * 1000) {
-              logger.error(`[RECONCILER] Divergencia de Take Profits em ${symbol}. Ativos encontrados: ${activeTpOrders.length}; esperados: ${expectedPlacedTargets.length}. Reposicao automatica bloqueada: TP ausente pode significar alvo executado, nao ordem perdida.`);
+            logger.info(`[RECONCILER] Divergencia de Take Profits em ${symbol}. Sincronizando e substituindo ordens fisicas...`);
+            const replacementIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, contracts, expectedTargets, exchangeName, trade.tpOrderIds);
+            if (Array.isArray(replacementIds)) {
+              trade.tpOrderIds = replacementIds;
               trade.monitor = {
                 ...(trade.monitor || {}),
-                physicalProtectionReviewRequired: true,
-                tpReconciliationWarnedAt: new Date(),
-                physicalProtectionReason: 'TP divergente; reposicao automatica bloqueada para nao repetir alvo ja executado.'
+                tpReconciliationWarnedAt: null,
+                physicalProtectionReviewRequired: false,
+                physicalProtectionReason: 'TPs realinhados com sucesso pelo reconciliador.'
               };
               trade.markModified('monitor');
               await trade.save();
+              logger.info(`[RECONCILER] TPs realinhados com sucesso para ${symbol}.`);
+            } else {
+              logger.error(`[RECONCILER] Falha ao substituir TPs divergentes para ${symbol}.`);
             }
           }
 
@@ -1389,19 +1393,19 @@ class TradeMonitorEngine {
       reversalProbability: nextReversalProbability,
       continuationProbability: nextContinuationProbability,
       trendStrength: hasFreshAssessment ? assessment.trendStrength : (monitor.trendStrength ?? 0),
-      protectionReason: assessment.protectionReason,
-      summary: assessment.summary,
-      tradeContext: assessment.tradeContext || null,
-      categoryScores: assessment.categoryScores,
-      reversalSignals: assessment.reversalSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })),
-      continuationSignals: assessment.continuationSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })),
-      recommendedActions: assessment.recommendedActions,
-      timeframes: assessment.timeframes,
+      protectionReason: hasFreshAssessment ? assessment.protectionReason : monitor.protectionReason,
+      summary: hasFreshAssessment ? assessment.summary : monitor.summary,
+      tradeContext: hasFreshAssessment ? (assessment.tradeContext || null) : monitor.tradeContext,
+      categoryScores: hasFreshAssessment ? assessment.categoryScores : monitor.categoryScores,
+      reversalSignals: hasFreshAssessment ? assessment.reversalSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })) : monitor.reversalSignals,
+      continuationSignals: hasFreshAssessment ? assessment.continuationSignals.map(({ key, label, weight, structural, timeframe }) => ({ key, label, weight, structural, timeframe })) : monitor.continuationSignals,
+      recommendedActions: hasFreshAssessment ? assessment.recommendedActions : monitor.recommendedActions,
+      timeframes: hasFreshAssessment ? assessment.timeframes : monitor.timeframes,
       currentPrice: assessment.currentPrice,
-      rMultiple: assessment.rMultiple,
-      closedCandleOnly: assessment.closedCandleOnly,
-      lowVolNoise: assessment.lowVolNoise,
-      indicatorSnapshot: assessment.indicatorSnapshot,
+      rMultiple: hasFreshAssessment ? assessment.rMultiple : monitor.rMultiple,
+      closedCandleOnly: hasFreshAssessment ? assessment.closedCandleOnly : monitor.closedCandleOnly,
+      lowVolNoise: hasFreshAssessment ? assessment.lowVolNoise : monitor.lowVolNoise,
+      indicatorSnapshot: hasFreshAssessment ? assessment.indicatorSnapshot : monitor.indicatorSnapshot,
       lastExecutedActions: actions.map(action => action.type),
       actionLog: [...newActionEntries, ...actionLog].slice(0, 25)
     };

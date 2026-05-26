@@ -1,25 +1,45 @@
-import React, { useEffect, useState } from 'react';
-import { Radar, X, Zap, Clock, ShieldCheck, TrendingUp, TrendingDown, Target, AlertTriangle, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  Eye,
+  Radar,
+  RefreshCw,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  Waves,
+  X,
+  Zap,
+} from 'lucide-react';
 import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
+import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
+import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
-import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
+
+type Direction = 'LONG' | 'SHORT' | 'NO_TRADE';
+type ExecutionMode = 'WATCH' | 'SCOUT' | 'FULL';
 
 interface RadarAsset {
   _id: string;
   symbol: string;
   base: string;
-  signal: 'LONG' | 'SHORT' | 'NO_TRADE';
+  signal: Direction;
   reason: string;
   score100: number;
   alphaScore: number;
+  timeframe?: string;
   phase?: 'WATCHER' | 'TRIGGER';
   watcherState?: string;
   nextAction?: string;
   keyLevel?: number | null;
   invalidation?: number | null;
-  executionMode?: 'WATCH' | 'SCOUT' | 'FULL';
+  executionMode?: ExecutionMode;
   positionSizeMultiplier?: number;
   dominantRegime?: string;
   regimeAction?: string;
@@ -33,77 +53,141 @@ interface RadarAsset {
   firstDetectedRoute?: string;
   firstDetectedSetupType?: string;
   lastObservedPrice?: number | null;
+  scoreWeakChecks?: number;
+  lastWeakReason?: string;
+  reasons?: Array<string | { code?: string; reason?: string; label?: string }>;
   scoutCandidate?: {
     ready?: boolean;
     reasons?: string[];
     blockers?: string[];
   } | null;
-  scoreWeakChecks?: number;
-  lastWeakReason?: string;
-  executionPlan?: {
-    state?: string;
-    readyToExecute?: boolean;
-    scoutReady?: boolean;
-    candidateReady?: boolean;
-    executionMode?: 'WATCH' | 'SCOUT' | 'FULL';
-    positionSizeMultiplier?: number;
-    scout?: {
-      ready?: boolean;
-      tier?: string;
-      label?: string;
-      allowMathematicalTarget?: boolean;
-      sizeMultiplier?: number;
-      reasons?: string[];
-      blockers?: string[];
-      softBlockers?: string[];
-    };
-    scoutCandidate?: RadarAsset['scoutCandidate'];
-    route?: {
-      key?: string;
-      label?: string;
-      watchFor?: string;
-      router?: string;
-    };
-    nextAction?: string;
-    summary?: string;
-    levels?: {
-      keyLevel?: number | null;
-      invalidation?: number | null;
-      currentPrice?: number | null;
-    };
-    checks?: {
-      volumeConfirmed?: boolean;
-      rrOk?: boolean;
-      rr?: number;
-      timingScore?: number;
-      flowScore?: number;
-      weakChecks?: number;
-      routeLabel?: string;
-      routeWatchFor?: string;
-      genericScore?: number;
-      routeModuleScore?: number;
-      routeOpportunityScore?: number;
-      routePreservedOpportunity?: boolean;
-    };
-    pattern?: {
-      name?: string;
-      lifecycleState?: string;
-      tradable?: boolean;
-    } | null;
-  };
-
+  executionPlan?: ExecutionPlan;
   expiresAt: string;
   createdAt: string;
   data?: {
     radarMinScore?: number;
     alphaEntryScore?: number;
-    executionPlan?: RadarAsset['executionPlan'];
+    executionPlan?: ExecutionPlan;
   };
+}
+
+interface ExecutionPlan {
+  state?: string;
+  readyToExecute?: boolean;
+  scoutReady?: boolean;
+  candidateReady?: boolean;
+  executionMode?: ExecutionMode;
+  positionSizeMultiplier?: number;
+  direction?: Direction;
+  nextAction?: string;
+  summary?: string;
+  reasons?: string[];
+  displayReasons?: string[];
+  scout?: {
+    ready?: boolean;
+    tier?: string;
+    label?: string;
+    sizeMultiplier?: number;
+    reasons?: string[];
+    blockers?: string[];
+    softBlockers?: string[];
+  };
+  scoutCandidate?: RadarAsset['scoutCandidate'];
+  route?: {
+    key?: string;
+    label?: string;
+    watchFor?: string;
+    router?: string;
+  };
+  thesis?: {
+    setupType?: string | null;
+    signalStage?: string | null;
+    dominantRegime?: string | null;
+    regimeAction?: string | null;
+  };
+  levels?: {
+    keyLevel?: number | null;
+    invalidation?: number | null;
+    currentPrice?: number | null;
+  };
+  checks?: {
+    volumeConfirmed?: boolean;
+    rrOk?: boolean;
+    rr?: number;
+    timingScore?: number;
+    flowScore?: number;
+    weakChecks?: number;
+    blockers?: string[];
+    routeLabel?: string;
+    routeWatchFor?: string;
+    genericScore?: number;
+    routeModuleScore?: number;
+    routeOpportunityScore?: number;
+    routePreservedOpportunity?: boolean;
+  };
+  pattern?: {
+    name?: string;
+    lifecycleState?: string;
+    tradable?: boolean;
+  } | null;
 }
 
 interface RadarPanelProps {
   onAnalyzeAsset?: (symbol: string) => void;
 }
+
+type RouteKey = 'TREND' | 'REVERSAL' | 'BREAKOUT' | 'SQUEEZE' | 'RANGE' | 'UNKNOWN';
+
+const ROUTE_VIEW: Record<RouteKey, {
+  title: string;
+  initialTitle: string;
+  explanation: string;
+  watchFor: string;
+  color: 'green' | 'red' | 'cyan' | 'amber' | 'slate';
+}> = {
+  TREND: {
+    title: 'Continuacao de tendencia',
+    initialTitle: 'Continuidade em formacao',
+    explanation: 'O movimento ja tem direcao. A entrada boa depende de retomada ou pullback com risco controlado.',
+    watchFor: 'pullback saudavel, retomada da direcao e volume apoiando o movimento',
+    color: 'green',
+  },
+  REVERSAL: {
+    title: 'Possivel reversao',
+    initialTitle: 'Virada em observacao',
+    explanation: 'A tendencia anterior pode estar cansando, mas reversao precisa confirmar antes de virar ordem.',
+    watchFor: 'varredura de liquidez, mudanca de estrutura e rejeicao clara',
+    color: 'amber',
+  },
+  BREAKOUT: {
+    title: 'Rompimento em preparacao',
+    initialTitle: 'Rompimento monitorado',
+    explanation: 'O preco esta testando uma barreira. O Nexus espera provar que nao e falso rompimento.',
+    watchFor: 'fechamento fora do nivel, reteste ou aceitacao com volume',
+    color: 'cyan',
+  },
+  SQUEEZE: {
+    title: 'Compressao antes da explosao',
+    initialTitle: 'Compressao detectada',
+    explanation: 'O preco esta apertado em uma faixa. Ainda nao e entrada, mas pode nascer um movimento rapido ao romper.',
+    watchFor: 'expansao, rompimento da faixa e volume entrando na direcao da saida',
+    color: 'cyan',
+  },
+  RANGE: {
+    title: 'Lateralizacao em vigilancia',
+    initialTitle: 'Range detectado',
+    explanation: 'O preco esta preso. So existe vantagem real perto das bordas ou depois de uma varredura clara.',
+    watchFor: 'rejeicao na borda, varredura de liquidez ou rompimento confirmado',
+    color: 'slate',
+  },
+  UNKNOWN: {
+    title: 'Tese em avaliacao',
+    initialTitle: 'Tese identificada',
+    explanation: 'O Radar encontrou sinais iniciais, mas ainda precisa definir o tipo de oportunidade.',
+    watchFor: 'direcao, estrutura e risco mais claros',
+    color: 'slate',
+  },
+};
 
 export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
   const [radarAssets, setRadarAssets] = useState<RadarAsset[]>([]);
@@ -116,29 +200,25 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
     try {
       setError(null);
       const res = await authFetch(`${getApiBaseUrl()}/radar`, {
-        headers: { 'Bypass-Tunnel-Reminder': 'true' }
+        headers: { 'Bypass-Tunnel-Reminder': 'true' },
       });
       const text = await res.text();
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const payload = JSON.parse(text);
-      setRadarAssets(sortRadarAssets(normalizeRadarPayload(payload)));
+      setRadarAssets(sortRadarAssets(normalizeRadarPayload(JSON.parse(text))));
       setLastUpdated(new Date());
 
       try {
         const diagRes = await authFetch(`${getApiBaseUrl()}/bot/operation-diagnostics?hours=3&sampleLimit=5000`, {
-          headers: { 'Bypass-Tunnel-Reminder': 'true' }
+          headers: { 'Bypass-Tunnel-Reminder': 'true' },
         });
         if (diagRes.ok) setDiagnostics(await diagRes.json());
       } catch {
-        // Diagnostico auxiliar; o Radar principal continua carregando normalmente.
+        // O diagnostico e auxiliar; o Radar segue utilizavel sem ele.
       }
     } catch (err) {
-      console.error("Erro ao buscar radar:", err);
-      setError(err instanceof Error ? err.message : "Erro ao buscar Alpha Radar.");
+      console.error('Erro ao buscar radar:', err);
+      setError(err instanceof Error ? err.message : 'Erro ao buscar Alpha Radar.');
     } finally {
       setIsLoading(false);
     }
@@ -146,7 +226,7 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
 
   useEffect(() => {
     fetchRadar();
-    const interval = setInterval(fetchRadar, 15000); // Atualiza a cada 15s
+    const interval = setInterval(fetchRadar, 15000);
     return () => clearInterval(interval);
   }, []);
 
@@ -154,78 +234,66 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
     try {
       const res = await authFetch(`${getApiBaseUrl()}/radar/${encodeURIComponent(symbol)}`, {
         method: 'DELETE',
-        headers: { 'Bypass-Tunnel-Reminder': 'true' }
+        headers: { 'Bypass-Tunnel-Reminder': 'true' },
       });
       if (res.ok) {
         toast.success(`Monitoramento de ${symbol} cancelado.`);
-        setRadarAssets(prev => prev.filter(a => a.symbol !== symbol));
+        setRadarAssets((previous) => previous.filter((asset) => asset.symbol !== symbol));
       }
-    } catch (err) {
-      toast.error("Erro ao cancelar monitoramento.");
+    } catch {
+      toast.error('Erro ao cancelar monitoramento.');
     }
   };
 
   const handleAnalyze = (asset: RadarAsset) => {
     const symbol = asset.base || asset.symbol.split('/')[0] || asset.symbol;
-    if (!symbol || !onAnalyzeAsset) return;
-    onAnalyzeAsset(symbol);
+    if (symbol && onAnalyzeAsset) onAnalyzeAsset(symbol);
   };
 
-  const toUserText = (value?: string | null) => {
-    const text = String(value || '').trim();
-    if (!text) return '';
-    if (text.includes('_') || /^[A-Z0-9_\s-]+$/.test(text)) return humanizeDecisionReason(text);
-    return text;
-  };
-
-  const formatLevel = (value?: number | null) => {
-    const n = Number(value || 0);
-    if (!Number.isFinite(n) || n === 0) return "--";
-    if (n >= 100) return n.toFixed(2);
-    if (n >= 1) return n.toFixed(4);
-    return n.toFixed(6);
-  };
-
-  const stateTone = (state?: string) => {
-    if (state === 'READY_TO_EXECUTE') return "bg-success/15 text-success border-success/25";
-    if (state === 'SCOUT_READY') return "bg-amber-400/15 text-amber-300 border-amber-400/25";
-    if (state === 'SCOUT_CANDIDATE') return "bg-cyan-400/15 text-cyan-300 border-cyan-400/25";
-    if (state === 'INVALIDATED' || state === 'CONTEXT_BLOCKED') return "bg-destructive/15 text-destructive border-destructive/25";
-    if (state === 'WAIT_SCORE_RECOVERY') return "bg-amber-400/15 text-amber-300 border-amber-400/25";
-    if (state === 'WAIT_VOLUME' || state === 'WAIT_RR') return "bg-warning/15 text-warning border-warning/25";
-    return "bg-primary/10 text-primary border-primary/20";
-  };
+  const spotlightAssets = useMemo(
+    () => radarAssets.filter(isSpotlightOpportunity),
+    [radarAssets]
+  );
+  const observationAssets = useMemo(
+    () => radarAssets.filter((asset) => !isSpotlightOpportunity(asset)),
+    [radarAssets]
+  );
+  const summary = useMemo(() => ({
+    preExplosion: radarAssets.filter((asset) => getRadarPresentation(asset).isCurrentSqueeze).length,
+    scouts: radarAssets.filter((asset) => ['SCOUT_READY', 'SCOUT_CANDIDATE'].includes(getRadarPresentation(asset).state)).length,
+    executable: radarAssets.filter((asset) => getRadarPresentation(asset).state === 'READY_TO_EXECUTE').length,
+  }), [radarAssets]);
 
   if (isLoading && radarAssets.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-4">
-        <Radar size={48} className="text-primary animate-pulse" />
-        <p className="text-white/40 font-black uppercase tracking-widest text-[10px]">Iniciando Motor de Monitoramento...</p>
+      <div className="flex flex-col items-center justify-center gap-4 py-20">
+        <Radar size={48} className="animate-pulse text-primary" />
+        <p className="text-[10px] font-black uppercase tracking-widest text-white/40">Iniciando monitoramento...</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
-      {/* Header Informativo */}
-      <div className="glass-premium p-6 md:p-10 flex flex-col md:flex-row items-center gap-6 md:gap-10 border-primary/20 bg-primary/5 relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-4 opacity-5">
-           <Radar size={120} />
-        </div>
-        <div className="w-16 h-16 rounded-2xl bg-primary/20 flex items-center justify-center shrink-0">
-          <ShieldCheck size={32} className="text-primary" />
-        </div>
-        <div className="space-y-2 text-center md:text-left">
-          <h2 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter">Alpha Radar Proativo</h2>
-          <p className="text-white/60 text-xs md:text-sm max-w-2xl leading-relaxed">
-            Aqui o robo monitora em <span className="text-primary font-bold">ciclos rapidos</span> os ativos com tese aberta. Ele espera rompimento, confirmacao de padrao, reteste ou aceitacao direta, depois valida volume, RR e microestrutura antes do Nexus executar.
-          </p>
-          <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
-            <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
-              {radarAssets.length} monitorados
+    <div className="space-y-7">
+      <div className="overflow-hidden rounded-lg border border-cyan-400/20 bg-[#07151b]">
+        <div className="flex flex-col gap-5 border-b border-white/10 p-5 md:flex-row md:items-center md:justify-between md:p-7">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-cyan-400/25 bg-cyan-400/10">
+              <Radar size={24} className="text-cyan-300" />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-white">Alpha Radar</h2>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/60">
+                Teses que o Nexus esta acompanhando antes da ordem. Compressao, movimento nascendo e gatilho pronto ficam em destaque para nao passar despercebidos.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            <span className="rounded-md border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-bold text-white/60">
+              {radarAssets.length} monitoradas
             </span>
             {lastUpdated && (
-              <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/50">
+              <span className="rounded-md border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-bold text-white/60">
                 Atualizado {lastUpdated.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}
@@ -233,274 +301,511 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
               onClick={fetchRadar}
               variant="ghost"
               size="sm"
-              className="h-7 px-3 rounded-full text-[9px] font-black uppercase tracking-widest text-primary hover:text-black hover:bg-primary"
+              className="h-9 rounded-md border border-cyan-400/20 px-3 text-[10px] font-bold text-cyan-300 hover:bg-cyan-400/10 hover:text-cyan-200"
             >
-              <RefreshCw size={12} className="mr-1.5" />
+              <RefreshCw size={13} className="mr-1.5" />
               Atualizar
             </Button>
           </div>
         </div>
+        <div className="grid grid-cols-3 divide-x divide-white/10">
+          <RadarSummaryMetric label="Pre-explosao" value={summary.preExplosion} helper="compressao ativa" tone="cyan" />
+          <RadarSummaryMetric label="Scout em foco" value={summary.scouts} helper="candidatos ou prontos" tone="amber" />
+          <RadarSummaryMetric label="Prontas" value={summary.executable} helper="entrada cheia" tone="green" />
+        </div>
       </div>
 
       {Array.isArray(diagnostics?.recentWindow?.regimeMetrics) && diagnostics.recentWindow.regimeMetrics.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           {diagnostics.recentWindow.regimeMetrics.slice(0, 5).map((regime: any) => (
-            <div key={regime.regime} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+            <div key={regime.regime} className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
               <p className="text-[9px] font-black uppercase tracking-widest text-white/35">{regime.label || regime.regime}</p>
               <p className="mt-1 text-lg font-black text-white">{regime.signals || 0}</p>
-              <div className="mt-2 grid grid-cols-4 gap-1 text-[9px] font-bold text-white/45">
-                <span>Pequena {regime.scouts || 0}</span>
-                <span>Cheia {regime.full || 0}</span>
-                <span>Bloq {regime.blocked || 0}</span>
-                <span>Perd {regime.missed || 0}</span>
-              </div>
+              <p className="mt-2 text-[9px] font-bold leading-relaxed text-white/45">
+                Pequena {regime.scouts || 0} | Cheia {regime.full || 0} | Bloqueada {regime.blocked || 0} | Perdida {regime.missed || 0}
+              </p>
             </div>
           ))}
         </div>
       )}
 
       {error ? (
-        <div className="glass-premium p-8 text-center space-y-3 border-destructive/20 bg-destructive/5">
-          <AlertTriangle size={24} className="text-destructive mx-auto" />
-          <p className="text-destructive font-black uppercase tracking-widest text-[10px]">Falha ao carregar Alpha Radar</p>
-          <p className="text-white/50 text-xs">{error}</p>
+        <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-8 text-center">
+          <AlertTriangle size={24} className="mx-auto text-destructive" />
+          <p className="mt-3 text-[10px] font-black uppercase tracking-widest text-destructive">Falha ao carregar Alpha Radar</p>
+          <p className="mt-2 text-xs text-white/50">{error}</p>
         </div>
       ) : radarAssets.length === 0 ? (
-        <div className="glass-premium p-20 text-center space-y-4">
-          <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-2">
-            <Target size={24} className="text-white/20" />
-          </div>
-          <p className="text-white/40 font-black uppercase tracking-widest text-[10px]">Nenhum ativo promissor detectado no radar global no momento.</p>
-          {diagnostics?.lastExecutable && (
-            <div className="mx-auto mt-6 max-w-xl rounded-2xl border border-amber-400/20 bg-amber-400/[0.04] p-4 text-left">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">Ultimo executavel detectado</p>
-                  <p className="mt-1 text-sm font-black text-white">
-                    {diagnostics.lastExecutable.symbol} <span className="text-white/35">{diagnostics.lastExecutable.direction}</span>
-                  </p>
-                  <p className="mt-1 text-[10px] text-white/45">
-                    Score {diagnostics.lastExecutable.score} | {formatDiagnosticTime(diagnostics.lastExecutable.timestamp)}
-                  </p>
-                </div>
-                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
-                  {diagnostics.lastExecutable.signalStage}
-                </span>
-              </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-white/55">
-                {diagnostics.lastExecutable.executionReason
-                  ? toUserText(diagnostics.lastExecutable.executionReasonLabel || diagnostics.lastExecutable.executionReason)
-                  : diagnostics?.verdict?.message
-                    ? toUserText(diagnostics.verdict.message)
-                    : 'O sinal ficou executavel, mas nao ha tese ativa no Radar neste momento.'}
-              </p>
-            </div>
-          )}
-        </div>
+        <EmptyRadar diagnostics={diagnostics} />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {radarAssets.map((asset) => {
-            const plan = asset.executionPlan || asset.data?.executionPlan;
-            const state = asset.watcherState || plan?.state || 'WATCHING';
-            const nextAction = toUserText(asset.nextAction || plan?.nextAction || plan?.summary || asset.reason);
-            const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
-            const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
-            const checks = plan?.checks || {};
-            const pattern = plan?.pattern;
-            const executionMode = asset.executionMode || plan?.executionMode || 'WATCH';
-            const sizeMultiplier = asset.positionSizeMultiplier ?? plan?.positionSizeMultiplier ?? plan?.scout?.sizeMultiplier ?? 0;
-            const scoutTier = String(plan?.scout?.tier || '').toUpperCase();
-            const scoutLabel = scoutTier === 'MICRO' ? 'Micro' : 'Pequena';
-            const scoutPct = Math.round(Number(sizeMultiplier || 0) * 100);
-            const candidateReady = asset.scoutCandidate?.ready === true || plan?.candidateReady === true || plan?.scoutCandidate?.ready === true;
-            const routeLabel = asset.routeLabel || plan?.route?.label || checks.routeLabel || humanizeDecisionReason(asset.dominantRegime || '');
-            const routeWatchFor = plan?.route?.watchFor || checks.routeWatchFor || '';
-            const currentGenericScore = Number(checks.genericScore ?? asset.genericScore ?? asset.score100);
-            const currentRouteScore = Number(checks.routeOpportunityScore ?? asset.routeScore ?? asset.score100);
-            const plainReasons = (plan?.displayReasons || plan?.reasons || asset.reasons || [])
-              .map((item: any) => typeof item === 'string' ? toUserText(item) : toUserText(item?.label || item?.code || item?.reason || ''))
-              .filter(Boolean)
-              .slice(0, 3);
-
-            return (
-            <div
-              key={asset._id}
-              role="button"
-              tabIndex={0}
-              aria-label={`Analisar grafico de ${asset.base || asset.symbol.split('/')[0] || asset.symbol}`}
-              onClick={() => handleAnalyze(asset)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  handleAnalyze(asset);
-                }
-              }}
-              className="glass-premium p-6 border-white/5 hover:border-primary/30 transition-all group relative cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-            >
-              {/* Radar Animation Pulse */}
-              <div className="absolute top-4 right-4 flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
-                <span className="text-[9px] font-black text-primary uppercase tracking-widest">{phaseLabel(asset.phase)}</span>
-              </div>
-
-              <div className="flex items-center gap-4 mb-6">
-                 <div className={cn(
-                   "w-12 h-12 rounded-xl flex items-center justify-center font-black text-xs shadow-lg",
-                   asset.signal === 'LONG' ? "bg-success/20 text-success border border-success/30" : "bg-destructive/20 text-destructive border border-destructive/30"
-                 )}>
-                   {asset.signal === 'LONG' ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
-                 </div>
-                 <div>
-                   <div className="flex items-center gap-2">
-                      <h4 className="text-lg font-black text-white">{asset.symbol.split('/')[0]}</h4>
-                      <span className="text-[10px] font-bold text-white/30 uppercase tracking-widest">USDT</span>
-                   </div>
-                   <div className="flex items-center gap-2 text-[10px] font-bold text-white/40">
-                      <Clock size={10} />
-                      Monitorando há {Math.floor((Date.now() - new Date(asset.createdAt).getTime()) / 60000)} min
-                   </div>
-                 </div>
-              </div>
-
-              <div className="mb-4 flex flex-wrap gap-2">
-                <span className={cn("rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-widest", stateTone(state))}>
-                  {humanizeWatcherState(state)}
-                </span>
-                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
-                  Visivel {formatRemainingUntil(asset.expiresAt)}
-                </span>
-                {executionMode === 'SCOUT' && (
-                  <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">
-                    {scoutLabel} {scoutPct || (scoutTier === 'MICRO' ? 15 : 30)}%
-                  </span>
-                )}
-                {executionMode === 'WATCH' && candidateReady && (
-                  <span className="rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-300">
-                    Candidato
-                  </span>
-                )}
-                {executionMode === 'FULL' && (
-                  <span className="rounded-full border border-success/25 bg-success/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-success">
-                    Entrada cheia
-                  </span>
-                )}
-                {routeLabel && (
-                  <span
-                    title={routeWatchFor || undefined}
-                    className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45"
-                  >
-                    {routeLabel}
-                  </span>
-                )}
-                {pattern?.name && (
-                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
-                    {pattern.name}
-                  </span>
-                )}
-                {state === 'WAIT_SCORE_RECOVERY' && (
-                  <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-amber-300">
-                    Recheck {asset.scoreWeakChecks || checks.weakChecks || 1}
-                  </span>
-                )}
-              </div>
-
-              <div className="space-y-4 mb-6">
-                <div className="space-y-1.5">
-                   <div className="flex justify-between text-[9px] font-black uppercase tracking-widest text-white/40">
-                      <span>Forca da oportunidade</span>
-                      <span className="text-white">{asset.score100}%</span>
-                   </div>
-                   <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
-                      <div 
-                        className={cn("h-full transition-all duration-1000", asset.signal === 'LONG' ? "bg-success" : "bg-destructive")}
-                        style={{ width: `${asset.score100}%` }}
-                      />
-                   </div>
-                   {currentGenericScore > 0 && currentGenericScore !== Number(asset.score100) && (
-                     <p className="text-[9px] font-semibold text-cyan-300/80">
-                       Rota {currentRouteScore}% | score geral {currentGenericScore}%
-                     </p>
-                   )}
-                </div>
-
-                <div className="bg-white/5 rounded-xl p-4 border border-white/5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <AlertTriangle size={12} className="text-amber-500" />
-                    <span className="text-[9px] font-black text-amber-500 uppercase">Proxima decisao</span>
-                  </div>
-                  <p className="text-[11px] text-white/70 italic leading-tight">
-                    {nextAction}
-                  </p>
-                  {plainReasons.length > 0 && (
-                    <div className="mt-3 space-y-1.5 border-t border-white/5 pt-3">
-                      <p className="text-[8px] font-black uppercase tracking-widest text-white/30">O que ainda esta segurando</p>
-                      {plainReasons.map((reason, index) => (
-                        <p key={`${asset._id}-reason-${index}`} className="text-[10px] font-semibold leading-snug text-white/55">
-                          {reason}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[0.04] p-3">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-cyan-300/60">Descoberta em</p>
-                    <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(asset.firstDetectedPrice)}</p>
-                    <p className="mt-1 text-[8px] font-bold text-white/35">{formatRadarDetectionTime(asset.firstDetectedAt)}</p>
-                  </div>
-                  <div className="rounded-xl border border-cyan-400/10 bg-cyan-400/[0.04] p-3">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-cyan-300/60">Tese inicial</p>
-                    <p className="mt-1 text-xs font-black text-white">{humanizeDecisionReason(asset.firstDetectedRoute || asset.firstDetectedSetupType || routeLabel || '--')}</p>
-                    <p className="mt-1 text-[8px] font-bold text-white/35">Score inicial {asset.firstDetectedScore || asset.score100}%</p>
-                  </div>
-                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Nivel-chave</p>
-                    <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(keyLevel)}</p>
-                  </div>
-                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Invalidacao</p>
-                    <p className="mt-1 text-xs font-black text-white number-mono">{formatLevel(invalidation)}</p>
-                  </div>
-                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">Volume</p>
-                    <p className={cn("mt-1 text-xs font-black", checks.volumeConfirmed ? "text-success" : "text-warning")}>
-                      {checks.volumeConfirmed ? "OK" : "Aguardar"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/5 bg-black/20 p-3">
-                    <p className="text-[8px] font-black uppercase tracking-widest text-white/30">RR</p>
-                    <p className={cn("mt-1 text-xs font-black", checks.rrOk ? "text-success" : "text-warning")}>
-                      {checks.rr ? `${Number(checks.rr).toFixed(2)}R` : "--"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <Button 
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleCancel(asset.symbol);
-                  }}
-                  variant="outline" 
-                  className="flex-1 border-white/10 text-white/40 hover:text-white hover:bg-destructive/10 hover:border-destructive/20 h-10 text-[10px] font-black uppercase tracking-widest rounded-xl"
-                >
-                  <X size={14} className="mr-2" />
-                  Cancelar
-                </Button>
-                <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-inner">
-                  <Zap size={16} />
-                </div>
-              </div>
-            </div>
-            );
-          })}
+        <div className="space-y-8">
+          {spotlightAssets.length > 0 && (
+            <RadarGroup
+              assets={spotlightAssets}
+              description="Compressao, movimento nascendo ou gatilho que pode exigir decisao em breve."
+              onAnalyze={handleAnalyze}
+              onCancel={handleCancel}
+              spotlight
+              title="Atencao agora"
+            />
+          )}
+          {observationAssets.length > 0 && (
+            <RadarGroup
+              assets={observationAssets}
+              description="Teses mantidas no campo de visao, mas ainda sem motivo forte para agir."
+              onAnalyze={handleAnalyze}
+              onCancel={handleCancel}
+              title={spotlightAssets.length > 0 ? 'Em observacao' : 'Oportunidades monitoradas'}
+            />
+          )}
         </div>
       )}
     </div>
   );
 };
+
+function RadarSummaryMetric({
+  helper,
+  label,
+  tone,
+  value,
+}: {
+  helper: string;
+  label: string;
+  tone: 'cyan' | 'amber' | 'green';
+  value: number;
+}) {
+  const valueTone = tone === 'cyan' ? 'text-cyan-300' : tone === 'amber' ? 'text-amber-300' : 'text-success';
+  return (
+    <div className="px-3 py-4 text-center md:px-6">
+      <p className="text-[9px] font-black uppercase tracking-widest text-white/40">{label}</p>
+      <p className={cn('mt-1 text-2xl font-black number-mono', valueTone)}>{value}</p>
+      <p className="mt-1 hidden text-[10px] text-white/45 sm:block">{helper}</p>
+    </div>
+  );
+}
+
+function RadarGroup({
+  assets,
+  description,
+  onAnalyze,
+  onCancel,
+  spotlight = false,
+  title,
+}: {
+  assets: RadarAsset[];
+  description: string;
+  onAnalyze: (asset: RadarAsset) => void;
+  onCancel: (symbol: string) => void;
+  spotlight?: boolean;
+  title: string;
+}) {
+  return (
+    <section className="space-y-4">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            {spotlight ? <Zap size={15} className="text-amber-300" /> : <Eye size={15} className="text-white/45" />}
+            <h3 className="text-sm font-black text-white">{title}</h3>
+            <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-bold text-white/45">
+              {assets.length}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-white/50">{description}</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {assets.map((asset) => (
+          <RadarOpportunityCard asset={asset} key={asset._id} onAnalyze={onAnalyze} onCancel={onCancel} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function RadarOpportunityCard({
+  asset,
+  onAnalyze,
+  onCancel,
+}: {
+  asset: RadarAsset;
+  onAnalyze: (asset: RadarAsset) => void;
+  onCancel: (symbol: string) => void;
+}) {
+  const presentation = getRadarPresentation(asset);
+  const {
+    checks,
+    currentRoute,
+    initialRoute,
+    isCurrentSqueeze,
+    isEarlyMove,
+    movement,
+    nextAction,
+    pattern,
+    plan,
+    routeScore,
+    state,
+  } = presentation;
+  const isLong = asset.signal === 'LONG';
+  const currentPrice = plan?.levels?.currentPrice ?? asset.lastObservedPrice;
+  const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
+  const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
+  const score = clampScore(routeScore);
+  const cardTone = getCardTone(presentation);
+  const status = getAttentionStatus(presentation);
+  const stages = buildProgressStages(state);
+  const reasons = getWaitingReasons(asset, plan);
+
+  return (
+    <article
+      aria-label={`Analisar grafico de ${asset.base || asset.symbol.split('/')[0] || asset.symbol}`}
+      className={cn(
+        'group relative cursor-pointer overflow-hidden rounded-lg border bg-[#071217] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60',
+        cardTone.border,
+        cardTone.hover
+      )}
+      onClick={() => onAnalyze(asset)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onAnalyze(asset);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+    >
+      <div className={cn('h-1 w-full', cardTone.bar)} />
+      <div className="p-4 md:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className={cn('flex h-11 w-11 items-center justify-center rounded-lg border', isLong ? 'border-success/30 bg-success/10 text-success' : 'border-destructive/30 bg-destructive/10 text-destructive')}>
+              {isLong ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-lg font-black text-white">{asset.base || asset.symbol.split('/')[0]}</h4>
+                <span className="text-[10px] font-bold text-white/35">USDT</span>
+                <span className="rounded border border-white/10 px-1.5 py-0.5 text-[9px] font-bold text-white/50">
+                  {asset.timeframe || '15m'}
+                </span>
+              </div>
+              <p className="mt-1 flex items-center gap-1.5 text-[10px] font-semibold text-white/45">
+                <Clock size={11} /> Monitorando ha {minutesSince(asset.createdAt)} min
+              </p>
+            </div>
+          </div>
+          <span className={cn('max-w-[145px] rounded-md border px-2 py-1 text-right text-[9px] font-black uppercase tracking-wider', status.tone)}>
+            {status.label}
+          </span>
+        </div>
+
+        {isCurrentSqueeze && (
+          <div className="mt-4 flex items-start gap-3 rounded-md border border-cyan-300/25 bg-cyan-300/[0.07] p-3">
+            <Waves size={16} className="mt-0.5 shrink-0 text-cyan-300" />
+            <div>
+              <p className="text-xs font-black text-cyan-200">Pre-explosao em vigilancia</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-white/65">
+                Compressao ativa: ainda nao e entrada. O ponto importante e observar a saida da faixa antes que o movimento acelere.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-white/10 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {isCurrentSqueeze ? <Waves size={14} className="text-cyan-300" /> : isEarlyMove ? <Zap size={14} className="text-amber-300" /> : <Target size={14} className={cardTone.text} />}
+              <p className={cn('text-sm font-black', cardTone.text)}>{currentRoute.title}</p>
+            </div>
+            <span className={cn('rounded-md border px-2 py-1 text-[9px] font-black', stateTone(state))}>
+              {humanizeWatcherState(state)}
+            </span>
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-white/60">{currentRoute.explanation}</p>
+          {initialRoute.title !== currentRoute.title || asset.firstDetectedAt ? (
+            <p className="mt-3 text-[10px] leading-relaxed text-white/45">
+              <span className="font-bold text-white/65">Tese inicial:</span> {initialRoute.initialTitle}
+              {asset.firstDetectedPrice ? ` a ${formatLevel(asset.firstDetectedPrice)}` : ''}
+              {asset.firstDetectedAt ? ` em ${formatRadarDetectionTime(asset.firstDetectedAt)}` : ''}
+              {asset.firstDetectedScore ? `, score ${asset.firstDetectedScore}%` : ''}.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-4 border-t border-white/10 pt-4">
+          <div>
+            <div className="mb-1.5 flex justify-between text-[9px] font-black uppercase tracking-widest text-white/40">
+              <span>Forca desta tese</span>
+              <span className="text-white">{score}%</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
+              <div className={cn('h-full rounded-full', cardTone.bar)} style={{ width: `${score}%` }} />
+            </div>
+            {presentation.genericScore !== routeScore && (
+              <p className="mt-1.5 text-[9px] font-semibold text-cyan-300/75">
+                Tese {score}% | leitura geral {clampScore(presentation.genericScore)}%
+              </p>
+            )}
+          </div>
+          {movement && (
+            <div className="text-right">
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/35">Desde deteccao</p>
+              <p className={cn('mt-1 text-base font-black number-mono', movement.favorable ? 'text-success' : 'text-amber-300')}>
+                {movement.label}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 grid grid-cols-4 gap-1 border-t border-white/10 pt-4">
+          {stages.map((stage) => (
+            <div className="text-center" key={stage.label}>
+              <div className={cn('mx-auto mb-1.5 flex h-5 w-5 items-center justify-center rounded-full border', stage.tone)}>
+                {stage.done ? <CheckCircle2 size={11} /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+              </div>
+              <p className={cn('text-[8px] font-bold uppercase', stage.active ? 'text-white/75' : 'text-white/35')}>
+                {stage.label}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-y-3 border-y border-white/10 py-3 sm:grid-cols-5">
+          <RadarDatum label="Detectado em" value={formatLevel(asset.firstDetectedPrice)} />
+          <RadarDatum label="Preco atual" value={formatLevel(currentPrice || asset.firstDetectedPrice)} />
+          <RadarDatum label="Nivel gatilho" value={formatLevel(keyLevel)} />
+          <RadarDatum label="Invalidacao" value={formatLevel(invalidation)} />
+          <RadarDatum
+            label="Volume / RR"
+            value={`${checks.volumeConfirmed ? 'OK' : 'Pendente'} / ${checks.rr ? `${Number(checks.rr).toFixed(2)}R` : '--'}`}
+            valueClassName={checks.volumeConfirmed && checks.rrOk ? 'text-success' : 'text-amber-300'}
+          />
+        </div>
+
+        <div className="mt-4 flex items-start gap-2">
+          <Crosshair size={14} className="mt-0.5 shrink-0 text-cyan-300" />
+          <div>
+            <p className="text-[9px] font-black uppercase tracking-widest text-cyan-300/80">O que o Nexus espera agora</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-white/70">{nextAction}</p>
+            <p className="mt-1 text-[10px] leading-relaxed text-white/45">
+              Gatilho ideal: {plan?.route?.watchFor || checks.routeWatchFor || currentRoute.watchFor}.
+            </p>
+          </div>
+        </div>
+
+        {pattern?.name && (
+          <p className="mt-3 flex items-center gap-2 text-[10px] text-white/55">
+            <Activity size={12} className="text-cyan-300" />
+            Padrao observado: <span className="font-bold text-white/75">{pattern.name}</span>
+          </p>
+        )}
+        {reasons.length > 0 && (
+          <div className="mt-3 border-t border-white/10 pt-3">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300/80">Por que ainda nao entrou</p>
+            <p className="mt-1 text-[10px] leading-relaxed text-white/55">{reasons.join(' ')}</p>
+          </div>
+        )}
+
+        <div className="mt-5 flex gap-2">
+          <Button
+            className="h-10 flex-1 rounded-md bg-cyan-400/10 text-[10px] font-black text-cyan-200 hover:bg-cyan-400/20"
+            onClick={(event) => {
+              event.stopPropagation();
+              onAnalyze(asset);
+            }}
+            variant="ghost"
+          >
+            <ArrowRight size={14} className="mr-2" />
+            Abrir analise
+          </Button>
+          <Button
+            aria-label={`Cancelar monitoramento de ${asset.base || asset.symbol}`}
+            className="h-10 rounded-md border-white/10 px-3 text-white/45 hover:border-destructive/30 hover:bg-destructive/10 hover:text-white"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCancel(asset.symbol);
+            }}
+            variant="outline"
+          >
+            <X size={14} />
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function RadarDatum({
+  label,
+  value,
+  valueClassName,
+}: {
+  label: string;
+  value: string;
+  valueClassName?: string;
+}) {
+  return (
+    <div className="border-r border-white/10 px-2 last:border-r-0 first:pl-0 last:pr-0">
+      <p className="text-[8px] font-black uppercase tracking-wider text-white/35">{label}</p>
+      <p className={cn('mt-1 text-[11px] font-black number-mono text-white/80', valueClassName)}>{value}</p>
+    </div>
+  );
+}
+
+function EmptyRadar({ diagnostics }: { diagnostics: any }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.025] p-12 text-center">
+      <Target size={25} className="mx-auto text-white/20" />
+      <p className="mt-4 text-[10px] font-black uppercase tracking-widest text-white/40">
+        Nenhuma tese em monitoramento no momento.
+      </p>
+      {diagnostics?.lastExecutable && (
+        <div className="mx-auto mt-6 max-w-xl border-t border-white/10 pt-4 text-left">
+          <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">Ultima entrada liberada</p>
+          <p className="mt-1 text-sm font-black text-white">
+            {diagnostics.lastExecutable.symbol} <span className="text-white/40">{diagnostics.lastExecutable.direction}</span>
+          </p>
+          <p className="mt-1 text-[10px] text-white/45">
+            Score {diagnostics.lastExecutable.score} | {formatDiagnosticTime(diagnostics.lastExecutable.timestamp)}
+          </p>
+          <p className="mt-3 text-[11px] leading-relaxed text-white/55">
+            {toUserText(diagnostics.lastExecutable.executionReasonLabel || diagnostics.lastExecutable.executionReason || diagnostics?.verdict?.message || 'A entrada deixou de estar ativa no Radar.')}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function getRadarPresentation(asset: RadarAsset) {
+  const plan = asset.executionPlan || asset.data?.executionPlan;
+  const checks = plan?.checks || {};
+  const state = asset.watcherState || plan?.state || 'WATCHING';
+  const currentRouteKey = resolveRouteKey(plan?.route?.key || asset.dominantRegime || plan?.thesis?.setupType || asset.routeLabel || asset.firstDetectedRoute || asset.firstDetectedSetupType);
+  const initialRouteKey = resolveRouteKey(asset.firstDetectedRoute || asset.firstDetectedSetupType || currentRouteKey);
+  const searchText = [
+    state,
+    asset.reason,
+    asset.nextAction,
+    plan?.summary,
+    plan?.route?.key,
+    plan?.thesis?.setupType,
+    asset.firstDetectedRoute,
+  ].filter(Boolean).join(' ').toUpperCase();
+  const routeScore = Number(checks.routeOpportunityScore ?? asset.routeScore ?? asset.score100) || 0;
+  const genericScore = Number(checks.genericScore ?? asset.genericScore ?? asset.score100) || 0;
+
+  return {
+    checks,
+    currentRoute: ROUTE_VIEW[currentRouteKey],
+    currentRouteKey,
+    genericScore,
+    initialRoute: ROUTE_VIEW[initialRouteKey],
+    initialRouteKey,
+    isCurrentSqueeze: currentRouteKey === 'SQUEEZE',
+    isEarlyMove: /EARLY|NASCENDO|PREMOVEMENT|PRE_MOVEMENT/.test(searchText),
+    movement: buildMovement(asset),
+    nextAction: toUserText(asset.nextAction || plan?.nextAction || plan?.summary || asset.reason) || 'Aguardar nova confirmacao do Nexus.',
+    pattern: plan?.pattern,
+    plan,
+    routeScore,
+    state,
+  };
+}
+
+function isSpotlightOpportunity(asset: RadarAsset) {
+  const view = getRadarPresentation(asset);
+  return ['READY_TO_EXECUTE', 'SCOUT_READY', 'SCOUT_CANDIDATE'].includes(view.state)
+    || view.isCurrentSqueeze
+    || view.isEarlyMove;
+}
+
+function getCardTone(view: ReturnType<typeof getRadarPresentation>) {
+  if (view.state === 'READY_TO_EXECUTE') {
+    return { border: 'border-success/35', hover: 'hover:border-success/55', bar: 'bg-success', text: 'text-success' };
+  }
+  if (view.state === 'SCOUT_READY' || view.isEarlyMove) {
+    return { border: 'border-amber-300/30', hover: 'hover:border-amber-300/50', bar: 'bg-amber-300', text: 'text-amber-300' };
+  }
+  if (view.isCurrentSqueeze || view.state === 'SCOUT_CANDIDATE') {
+    return { border: 'border-cyan-300/30', hover: 'hover:border-cyan-300/50', bar: 'bg-cyan-300', text: 'text-cyan-300' };
+  }
+  return { border: 'border-white/10', hover: 'hover:border-white/25', bar: 'bg-white/40', text: 'text-white/75' };
+}
+
+function getAttentionStatus(view: ReturnType<typeof getRadarPresentation>) {
+  if (view.state === 'READY_TO_EXECUTE') return { label: 'Entrada pronta', tone: 'border-success/30 bg-success/10 text-success' };
+  if (view.state === 'SCOUT_READY') return { label: 'Scout pronto', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (view.isCurrentSqueeze) return { label: 'Olhar agora', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
+  if (view.isEarlyMove) return { label: 'Movimento nascendo', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (view.state === 'SCOUT_CANDIDATE') return { label: 'Candidato a scout', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
+  return { label: 'Monitorando', tone: 'border-white/10 bg-white/[0.04] text-white/50' };
+}
+
+function stateTone(state?: string) {
+  if (state === 'READY_TO_EXECUTE') return 'border-success/25 bg-success/15 text-success';
+  if (state === 'SCOUT_READY') return 'border-amber-400/25 bg-amber-400/15 text-amber-300';
+  if (state === 'SCOUT_CANDIDATE') return 'border-cyan-400/25 bg-cyan-400/15 text-cyan-300';
+  if (state === 'INVALIDATED' || state === 'CONTEXT_BLOCKED') return 'border-destructive/25 bg-destructive/15 text-destructive';
+  if (state === 'WAIT_VOLUME' || state === 'WAIT_RR' || state === 'WAIT_SCORE_RECOVERY') return 'border-amber-400/25 bg-amber-400/15 text-amber-300';
+  return 'border-white/10 bg-white/[0.04] text-white/60';
+}
+
+function buildProgressStages(state: string) {
+  const currentStep = state === 'READY_TO_EXECUTE' || state === 'SCOUT_READY'
+    ? 3
+    : ['WAIT_BREAK', 'WAIT_PATTERN_CONFIRMATION', 'WAIT_RETEST', 'WAIT_ACCEPTANCE', 'WAIT_VOLUME', 'WAIT_RR', 'SCOUT_CANDIDATE'].includes(state)
+      ? 2
+      : 1;
+  return ['Detectada', 'Vigiando', 'Confirmar', 'Entrada'].map((label, index) => ({
+    active: index === currentStep,
+    done: index < currentStep,
+    label,
+    tone: index < currentStep
+      ? 'border-success/35 bg-success/15 text-success'
+      : index === currentStep
+        ? 'border-cyan-300/40 bg-cyan-300/10 text-cyan-300'
+        : 'border-white/10 bg-white/[0.02] text-white/25',
+  }));
+}
+
+function getWaitingReasons(asset: RadarAsset, plan?: ExecutionPlan) {
+  const checks = plan?.checks || {};
+  const source = plan?.displayReasons || plan?.reasons || checks.blockers || asset.reasons || [];
+  return source
+    .map((item) => typeof item === 'string' ? toUserText(item) : toUserText(item.label || item.code || item.reason || ''))
+    .filter(Boolean)
+    .slice(0, 2);
+}
+
+function buildMovement(asset: RadarAsset) {
+  const start = Number(asset.firstDetectedPrice || 0);
+  const current = Number(asset.lastObservedPrice || asset.executionPlan?.levels?.currentPrice || asset.data?.executionPlan?.levels?.currentPrice || 0);
+  if (!(start > 0) || !(current > 0)) return null;
+  const percent = ((current - start) / start) * 100;
+  const favorable = asset.signal === 'SHORT' ? percent <= 0 : percent >= 0;
+  return {
+    favorable,
+    label: `${percent >= 0 ? '+' : ''}${percent.toFixed(2)}%`,
+  };
+}
+
+function resolveRouteKey(value?: string | RouteKey | null): RouteKey {
+  const raw = String(value || '').toUpperCase();
+  if (/SQUEEZE|COMPRESSION|PRE_BREAKOUT/.test(raw)) return 'SQUEEZE';
+  if (/REVERSAL|REVERSAO|REVERSION/.test(raw)) return 'REVERSAL';
+  if (/BREAKOUT|BREAKDOWN|ROMPIMENTO/.test(raw)) return 'BREAKOUT';
+  if (/TREND|CONTINUATION|PULLBACK|CONTINUA/.test(raw)) return 'TREND';
+  if (/RANGE|LATERAL|SIDEWAYS/.test(raw)) return 'RANGE';
+  return 'UNKNOWN';
+}
+
+function toUserText(value?: string | null) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  if (text.includes('_') || /^[A-Z0-9_\s-]+$/.test(text)) return humanizeDecisionReason(text);
+  return text;
+}
 
 function normalizeRadarPayload(payload: unknown): RadarAsset[] {
   if (Array.isArray(payload)) return payload as RadarAsset[];
@@ -513,24 +818,39 @@ function normalizeRadarPayload(payload: unknown): RadarAsset[] {
   return [];
 }
 
-function sortRadarAssets(assets: RadarAsset[]): RadarAsset[] {
-  return [...assets].sort((a, b) => (b.score100 || 0) - (a.score100 || 0));
+function sortRadarAssets(assets: RadarAsset[]) {
+  return [...assets].sort((left, right) => {
+    const priorityDelta = opportunityPriority(right) - opportunityPriority(left);
+    return priorityDelta || (right.score100 || 0) - (left.score100 || 0);
+  });
 }
 
-function phaseLabel(phase?: string) {
-  return phase === 'TRIGGER' ? 'Gatilho' : 'Observando';
+function opportunityPriority(asset: RadarAsset) {
+  const view = getRadarPresentation(asset);
+  if (view.state === 'READY_TO_EXECUTE') return 500;
+  if (view.state === 'SCOUT_READY') return 400;
+  if (view.isCurrentSqueeze) return 350;
+  if (view.isEarlyMove) return 325;
+  if (view.state === 'SCOUT_CANDIDATE') return 300;
+  return 100;
 }
 
-function formatRemainingUntil(value?: string) {
-  if (!value) return '--';
-  const remainingMs = new Date(value).getTime() - Date.now();
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return 'expirando';
-  const totalMinutes = Math.ceil(remainingMs / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours <= 0) return `${minutes}min`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}min`;
+function clampScore(value: number) {
+  return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+}
+
+function minutesSince(value?: string) {
+  const started = new Date(value || '').getTime();
+  if (!Number.isFinite(started)) return 0;
+  return Math.max(0, Math.floor((Date.now() - started) / 60000));
+}
+
+function formatLevel(value?: number | null) {
+  const number = Number(value || 0);
+  if (!Number.isFinite(number) || number === 0) return '--';
+  if (number >= 100) return number.toFixed(2);
+  if (number >= 1) return number.toFixed(4);
+  return number.toFixed(6);
 }
 
 function formatDiagnosticTime(value?: number) {
@@ -540,5 +860,10 @@ function formatDiagnosticTime(value?: number) {
 
 function formatRadarDetectionTime(value?: string | null) {
   if (!value) return 'sem horario';
-  return new Date(value).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return new Date(value).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }

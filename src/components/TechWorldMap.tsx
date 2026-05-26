@@ -111,7 +111,7 @@ export const TechWorldMap: React.FC<TechWorldMapProps> = ({
 
       {/* The rotating world */}
       <div
-        className="absolute inset-0 flex items-center justify-center transition-transform duration-[1400ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+        className="absolute inset-0 flex items-center justify-center transition-transform [transition-duration:1400ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]"
         style={{
           transform: `translate3d(${-lonOffset * 1.2}px, 0, 0)`,
           opacity: 0.55,

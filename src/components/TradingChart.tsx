@@ -25,6 +25,8 @@ interface TradingChartProps {
   initialPrice?: number;
   entryPrice?: number;
   takeProfit?: number;
+  takeProfit2?: number;
+  takeProfit3?: number;
   stopLoss?: number;
   analysis?: any; // Passing detailedAnalysis for AI mode
 }
@@ -82,7 +84,7 @@ function formatPrice(n: number | null | undefined): string {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, stopLoss, analysis }: TradingChartProps) {
+export function TradingChart({ symbol, market, initialPrice, entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis }: TradingChartProps) {
   const isMobile = useIsMobile();
   const [interval, setInterval] = useLocalStorage<ChartInterval>("chart_interval", "1h");
   const [showEMA14, setShowEMA14] = useLocalStorage("chart_show_ema14", true);
@@ -141,6 +143,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   
   const entryLineRef = useRef<any>(null);
   const tpLineRef = useRef<any>(null);
+  const tp2LineRef = useRef<any>(null);
+  const tp3LineRef = useRef<any>(null);
   const slLineRef = useRef<any>(null);
   const cockpitBuyZoneRef = useRef<any>(null);
   const cockpitSellZoneRef = useRef<any>(null);
@@ -764,6 +768,8 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     if (entryLineRef.current) { candleSeriesRef.current.removePriceLine(entryLineRef.current); entryLineRef.current = null; }
     if (tpLineRef.current) { candleSeriesRef.current.removePriceLine(tpLineRef.current); tpLineRef.current = null; }
+    if (tp2LineRef.current) { candleSeriesRef.current.removePriceLine(tp2LineRef.current); tp2LineRef.current = null; }
+    if (tp3LineRef.current) { candleSeriesRef.current.removePriceLine(tp3LineRef.current); tp3LineRef.current = null; }
     if (slLineRef.current) { candleSeriesRef.current.removePriceLine(slLineRef.current); slLineRef.current = null; }
     if (cockpitBuyZoneRef.current) { candleSeriesRef.current.removePriceLine(cockpitBuyZoneRef.current); cockpitBuyZoneRef.current = null; }
     if (cockpitSellZoneRef.current) { candleSeriesRef.current.removePriceLine(cockpitSellZoneRef.current); cockpitSellZoneRef.current = null; }
@@ -776,7 +782,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         lineWidth: 2,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
-        title: "ENTRADA",
+        title: "ENTRADA PLANEJADA",
       });
     }
 
@@ -787,7 +793,29 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         lineWidth: 2,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
-        title: "TP",
+        title: "ALVO 1",
+      });
+    }
+
+    if (takeProfit2 && takeProfit2 > 0) {
+      tp2LineRef.current = candleSeriesRef.current.createPriceLine({
+        price: takeProfit2,
+        color: "#00c17c",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "ALVO 2",
+      });
+    }
+
+    if (takeProfit3 && takeProfit3 > 0) {
+      tp3LineRef.current = candleSeriesRef.current.createPriceLine({
+        price: takeProfit3,
+        color: "#54d39a",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: "ALVO 3",
       });
     }
 
@@ -798,7 +826,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         lineWidth: 2,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
-        title: "SL",
+        title: "STOP LOSS",
       });
     }
 
@@ -853,7 +881,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         }
       }
     }
-  }, [entryPrice, takeProfit, stopLoss, analysis]);
+  }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis]);
 
   // ── POC Visualization ──────────────────────────────────────────────────
   useEffect(() => {
@@ -1086,14 +1114,14 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
         <div className="flex items-center gap-1.5 p-1 bg-black/40 rounded-lg">
           {[
-            { tool: "trendline" as DrawingTool, icon: MousePointer2, label: "Trend" },
-            { tool: "hline" as DrawingTool, icon: MoveHorizontal, label: "H-Line" },
-            { tool: "rectangle" as DrawingTool, icon: Box, label: "Zone" },
+            { tool: "trendline" as DrawingTool, icon: MousePointer2, label: "Linha de tendencia" },
+            { tool: "hline" as DrawingTool, icon: MoveHorizontal, label: "Linha horizontal" },
+            { tool: "rectangle" as DrawingTool, icon: Box, label: "Zona de preco" },
             { tool: "fibonacci" as DrawingTool, icon: GitCommit, label: "Fibonacci" },
-            { tool: "brush" as DrawingTool, icon: Pencil, label: "Brush" },
-            { tool: "text" as DrawingTool, icon: Baseline, label: "Text" },
-            { tool: "long" as DrawingTool, icon: TrendingUp, label: "Long Position" },
-            { tool: "short" as DrawingTool, icon: TrendingDown, label: "Short Position" },
+            { tool: "brush" as DrawingTool, icon: Pencil, label: "Desenho livre" },
+            { tool: "text" as DrawingTool, icon: Baseline, label: "Texto" },
+            { tool: "long" as DrawingTool, icon: TrendingUp, label: "Risco e retorno de compra" },
+            { tool: "short" as DrawingTool, icon: TrendingDown, label: "Risco e retorno de venda" },
           ].map((t) => (
             <button
               key={t.tool}
@@ -1111,7 +1139,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           <button 
             onClick={() => setIsMagnetActive(!isMagnetActive)}
             className={cn("p-1.5 rounded transition-all", isMagnetActive ? "text-primary" : "text-white/20")}
-            title="Magnet Snap"
+            title="Imã de preço"
           >
             <Sparkles size={14} />
           </button>
@@ -1120,12 +1148,12 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
               <button 
                 onClick={() => { removeDrawing(selectedDrawingId); setSelectedDrawingId(null); }} 
                 className="p-1.5 rounded bg-destructive/20 text-destructive border border-destructive/30 animate-in fade-in zoom-in"
-                title="Excluir Selecionado"
+                title="Excluir desenho selecionado"
               >
                 <Trash2 size={14} />
               </button>
             )}
-            <button onClick={() => setDrawings([])} title="Limpar Tudo" style={{ background: "transparent", border: "none", color: "#8b949e", cursor: "pointer", padding: "4px" }}>
+            <button onClick={() => setDrawings([])} title="Limpar desenhos" style={{ background: "transparent", border: "none", color: "#8b949e", cursor: "pointer", padding: "4px" }}>
               <Eraser size={16} />
             </button>
             <button onClick={() => setIsFullscreen(!isFullscreen)} title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"} style={{ background: "#21262d", border: "1px solid #30363d", borderRadius: "6px", color: "#e6edf3", cursor: "pointer", padding: "4px 8px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 600 }}>

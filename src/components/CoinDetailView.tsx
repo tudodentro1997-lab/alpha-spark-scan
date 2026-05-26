@@ -222,6 +222,72 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const actionColor = asset?.decisionFilter?.action === "Entrar" ? "text-success" : asset?.decisionFilter?.action === "Esperar" ? "text-warning" : "text-destructive";
 
   const renderPrice = (val: number | null | undefined) => (val !== null && val !== undefined && val !== 0) ? formatCurrency(val) : "N/D";
+
+  const parsePrice = (value: unknown): number | undefined => {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+    const parsed = Number(String(value ?? "").replace(/[^0-9.-]/g, ""));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  };
+  const cockpitPlan = asset.cockpit?.tradePlan;
+  const plannedEntry = parsePrice(asset.entryPrice) || parsePrice(cockpitPlan?.idealEntry);
+  const plannedStop = parsePrice(asset.stopLoss) || parsePrice(asset.tradeStrategy?.stopLoss) || parsePrice(cockpitPlan?.sl);
+  const plannedTargets = [
+    parsePrice(asset.takeProfit1) || parsePrice(asset.tradeStrategy?.takeProfit) || parsePrice(cockpitPlan?.tp),
+    parsePrice(asset.takeProfit2),
+    parsePrice(asset.takeProfit3)
+  ].filter((value, index, list): value is number => Boolean(value) && list.indexOf(value) === index);
+  const tradeAction = String(cockpitPlan?.action || asset.decisionFilter?.action || asset.signal || "Aguardar");
+  const actionUpper = tradeAction.toUpperCase();
+  const isLongPlan = actionUpper.includes("LONG") || actionUpper.includes("COMPRA") || asset.signal === "Long";
+  const isShortPlan = actionUpper.includes("SHORT") || actionUpper.includes("VENDA") || asset.signal === "Short";
+  const canEnterNow = asset.decisionFilter?.action === "Entrar" || asset.isExecutable === true || asset.signalStage === "EXECUTABLE";
+  const operationLabel = canEnterNow
+    ? "Entrada liberada"
+    : asset.decisionFilter?.action === "Evitar"
+      ? "Nao operar agora"
+      : "Aguardar confirmacao";
+  const operationTone = canEnterNow
+    ? "border-[#00FF9C]/35 bg-[#00FF9C]/10 text-[#00FF9C]"
+    : asset.decisionFilter?.action === "Evitar"
+      ? "border-[#FF4D4F]/35 bg-[#FF4D4F]/10 text-[#FF7476]"
+      : "border-amber-400/35 bg-amber-400/10 text-amber-300";
+  const directionLabel = isLongPlan ? "Compra / LONG" : isShortPlan ? "Venda / SHORT" : "Sem direcao liberada";
+  const directionTone = isLongPlan
+    ? "text-[#00FF9C]"
+    : isShortPlan
+      ? "text-[#FF6B6D]"
+      : "text-amber-300";
+  const requiredConfirmation = cockpitPlan?.confirmation
+    || asset.detailedAnalysis?.operationalPlan?.requiredConfirmation
+    || asset.entryConditions?.whenToEnter
+    || "Aguardar um gatilho confirmado antes de executar.";
+  const invalidationReason = asset.detailedAnalysis?.operationalPlan?.invalidation
+    || asset.entryConditions?.whenNotToEnter
+    || asset.tradeStrategy?.stopLossReason
+    || "A operacao perde validade ao romper a protecao indicada.";
+  const chartAnalysisContext = {
+    ...(asset.detailedAnalysis || {}),
+    cockpit: asset.cockpit,
+    smartMoneyData: asset.smartMoneyData,
+    volumeProfile: asset.volumeProfile
+  };
+  const patternNameLabel = (name: string) => ({
+    "Double Top": "Topo Duplo",
+    "Double Bottom": "Fundo Duplo",
+    "Head & Shoulders (OCO)": "Ombro-Cabeca-Ombro",
+    "Inverse Head & Shoulders (OCOI)": "OCO Invertido",
+    "Rising Wedge (Cunha Ascendente)": "Cunha Ascendente",
+    "Falling Wedge (Cunha Descendente)": "Cunha Descendente",
+    "Bull Flag": "Bandeira de Alta",
+    "Bear Flag": "Bandeira de Baixa",
+    "Rectangle Breakout Up": "Retangulo com Rompimento de Alta",
+    "Rectangle Breakout Down": "Retangulo com Rompimento de Baixa",
+    "Rounded Bottom": "Fundo Arredondado",
+    "Rounded Top (Topo Arredondado)": "Topo Arredondado",
+    "Diamond Top": "Diamante de Topo",
+    "Diamond Bottom": "Diamante de Fundo",
+    "Cup and Handle (Xicara e Alca)": "Xicara e Alca"
+  }[name] || name);
   
   const tpSourceBadge = asset?.tradeStrategy?.tpSource === 'trend_fallback' ? (
     <span className="text-[8px] px-1 py-0.5 rounded bg-warning/20 text-warning border border-warning/30 ml-1" title="Projeção por Tendência">
@@ -345,22 +411,49 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           <RiskIndicator level={asset.riskLevel} />
         </div>
 
+        <div className="relative z-10 border-b border-white/10 bg-[#080C14] px-4 py-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className={cn("rounded-lg border px-2.5 py-1 text-[9px] font-black uppercase tracking-wider", operationTone)}>
+              {operationLabel}
+            </span>
+            <span className={cn("text-[10px] font-black uppercase tracking-wider", directionTone)}>
+              {directionLabel}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-lg border border-sky-400/20 bg-sky-400/[0.07] p-2">
+              <p className="text-[8px] font-black uppercase tracking-wider text-sky-300">Entrada</p>
+              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedEntry ? formatCurrency(plannedEntry) : "A definir"}</p>
+            </div>
+            <div className="rounded-lg border border-red-400/20 bg-red-400/[0.07] p-2">
+              <p className="text-[8px] font-black uppercase tracking-wider text-red-300">Stop</p>
+              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedStop ? formatCurrency(plannedStop) : "A definir"}</p>
+            </div>
+            <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] p-2">
+              <p className="text-[8px] font-black uppercase tracking-wider text-emerald-300">Alvo 1</p>
+              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedTargets[0] ? formatCurrency(plannedTargets[0]) : "A definir"}</p>
+            </div>
+          </div>
+        </div>
+
         {/* Central Graphic Element - Focused in Quick Trade */}
         <div className="flex-1 min-h-0 relative w-full bg-black/40">
           <TradingChart
             symbol={chartSymbol}
             market={asset.marketType}
             initialPrice={asset.price}
-            entryPrice={asset.entryPrice}
-            takeProfit={asset.tradeStrategy.takeProfit ?? undefined}
-            stopLoss={asset.tradeStrategy.stopLoss ?? undefined}
-            analysis={asset.detailedAnalysis}
+            entryPrice={plannedEntry}
+            takeProfit={plannedTargets[0]}
+            takeProfit2={plannedTargets[1]}
+            takeProfit3={plannedTargets[2]}
+            stopLoss={plannedStop}
+            analysis={chartAnalysisContext}
           />
           
           <div className="absolute top-4 left-4 right-4 flex items-start justify-between pointer-events-none">
              <div className="glass-premium px-3 py-1.5 border border-white/5 flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-success animate-pulse" />
-                <span className="text-[10px] font-black text-white/60 uppercase tracking-widest">Live Analysis</span>
+                <span className="text-[10px] font-black text-white/60 uppercase tracking-widest">Analise ao vivo</span>
              </div>
              
              {asset.sessionInfo && (
@@ -423,7 +516,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                   {/* COCKPIT MOBILE v3.0 */}
                   <div className="flex items-center gap-2 mb-2 px-2">
                     <Zap size={14} className="text-primary animate-pulse" />
-                    <h3 className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Alpha Spark Decision Cockpit</h3>
+                    <h3 className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Painel da decisao Alpha Spark</h3>
                   </div>
 
                   <Accordion type="single" collapsible className="w-full space-y-3">
@@ -447,7 +540,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                                   <p className="text-[11px] font-bold text-white">{asset.cockpit.context.ema50Status}</p>
                                </div>
                                <div className="p-3 rounded-xl bg-black/40 border border-white/5">
-                                  <p className="text-[9px] font-black text-white/30 uppercase mb-1">ATR Stretch</p>
+                                  <p className="text-[9px] font-black text-white/30 uppercase mb-1">Distancia da media</p>
                                   <p className="text-[11px] font-bold text-warning">{asset.cockpit.context.atrStretch}</p>
                                </div>
                             </div>
@@ -460,7 +553,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       <AccordionTrigger className="hover:no-underline py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-lg bg-accent/20 flex items-center justify-center text-accent font-black text-xs">02</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Zonas Sniper</span>
+                          <span className="text-sm font-black text-white uppercase tracking-wider">Zonas da operacao</span>
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
@@ -490,7 +583,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       <AccordionContent className="pb-4">
                         <div className="space-y-2 pt-2">
                           <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
-                            <span className="text-[10px] font-bold text-white/40 uppercase">Volume Momentum</span>
+                            <span className="text-[10px] font-bold text-white/40 uppercase">Forca do volume</span>
                             <span className="text-[10px] font-black text-white uppercase">{asset.cockpit.indicators.volume.status}</span>
                           </div>
                           <div className="flex justify-between p-3 rounded-xl bg-black/40 border border-white/5">
@@ -533,7 +626,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       <AccordionTrigger className="hover:no-underline py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-lg bg-success/20 flex items-center justify-center text-success font-black text-xs">06</div>
-                          <span className="text-sm font-black text-white uppercase tracking-wider">Alvos Sniper</span>
+                          <span className="text-sm font-black text-white uppercase tracking-wider">Plano da operacao</span>
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
@@ -578,11 +671,13 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       </div>
                       <h3 className="text-2xl font-black text-white uppercase italic mb-1">{asset.cockpit.tradePlan.action}</h3>
                       <p className="text-[11px] font-bold text-white/80 leading-relaxed mb-6">
-                        Análise confirmada. Execute com gestão de risco estrita. Alvos projetados e proteção validada por ATR.
+                        {canEnterNow
+                          ? "Entrada liberada. Execute apenas com o tamanho de risco definido e respeite o stop."
+                          : "Ainda nao ha entrada liberada. Aguarde o gatilho indicado antes de executar."}
                       </p>
                       <Button 
                         onClick={handleExecuteManual}
-                        disabled={isExecuting}
+                        disabled={isExecuting || !canEnterNow}
                         size="lg" 
                         className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
@@ -591,7 +686,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                         ) : (
                           <Zap size={16} fill="currentColor" />
                         )}
-                        {isExecuting ? "EXECUTANDO..." : "EXECUTAR AGORA"}
+                        {isExecuting ? "EXECUTANDO..." : canEnterNow ? "EXECUTAR AGORA" : "AGUARDAR CONFIRMACAO"}
                       </Button>
                     </div>
                   </div>
@@ -676,7 +771,113 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
       )}
 
       {/* 2️⃣ RESULTADO PRINCIPAL */}
-      <div className="glass-card p-6 glow-primary">
+      <section className="overflow-hidden rounded-2xl border border-[#27324B] bg-[#080C14] shadow-[0_14px_42px_rgba(0,0,0,0.28)]">
+        <div className="flex flex-col gap-4 border-b border-white/10 bg-[#0C1220] px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-2xl font-black text-white">{asset.symbol}</h2>
+              <span className={`rounded-md border px-2 py-1 text-[10px] font-black uppercase tracking-wider ${
+                asset.marketType === "futures"
+                  ? "border-amber-400/30 bg-amber-400/10 text-amber-300"
+                  : "border-sky-400/30 bg-sky-400/10 text-sky-300"
+              }`}>
+                {asset.marketType === "futures" ? "Futuros" : "Spot"} {asset.exchangeSource || "Binance"}
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-baseline gap-3">
+              <span className="text-3xl font-black number-mono tabular-nums text-white">{formatCurrency(asset.price)}</span>
+              <span className={cn("text-sm font-bold number-mono", (asset.change24h || 0) >= 0 ? "text-[#00FF9C]" : "text-[#FF6B6D]")}>
+                {(asset.change24h || 0) >= 0 ? "+" : ""}{(asset.change24h || 0).toFixed(2)}% em 24h
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={cn("rounded-xl border px-3 py-2 text-[11px] font-black uppercase tracking-[0.15em]", operationTone)}>
+              {operationLabel}
+            </span>
+            <span className={cn("rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-black uppercase tracking-[0.15em]", directionTone)}>
+              {directionLabel}
+            </span>
+            <span className="rounded-xl border border-[#4F6EF7]/30 bg-[#4F6EF7]/10 px-3 py-2 text-[11px] font-black uppercase tracking-[0.15em] text-[#A9C5FF]">
+              Confianca {asset.confidenceScore || 0}/100
+            </span>
+          </div>
+        </div>
+
+        <div className="grid xl:grid-cols-[340px_minmax(0,1fr)]">
+          <aside className="space-y-4 border-b border-white/10 p-5 xl:border-b-0 xl:border-r">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.22em] text-[#8B98B4]">Plano operacional</p>
+              <p className="mt-2 text-sm font-semibold leading-relaxed text-white/80">{asset.signalReason}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="col-span-2 rounded-xl border border-sky-400/25 bg-sky-400/[0.08] p-3">
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-sky-300">Entrada planejada</p>
+                <p className="mt-1 text-xl font-black number-mono tabular-nums text-white">{plannedEntry ? formatCurrency(plannedEntry) : "A definir"}</p>
+              </div>
+              <div className="rounded-xl border border-red-400/25 bg-red-400/[0.08] p-3">
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-red-300">Stop loss</p>
+                <p className="mt-1 text-sm font-black number-mono tabular-nums text-white">{plannedStop ? formatCurrency(plannedStop) : "A definir"}</p>
+              </div>
+              <div className="rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] p-3">
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-emerald-300">Alvo principal</p>
+                <p className="mt-1 text-sm font-black number-mono tabular-nums text-white">{plannedTargets[0] ? formatCurrency(plannedTargets[0]) : "A definir"}</p>
+              </div>
+            </div>
+
+            {plannedTargets.length > 1 && (
+              <div className="flex gap-2">
+                {plannedTargets.slice(1).map((target, index) => (
+                  <div key={target} className="flex-1 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.05] px-3 py-2">
+                    <p className="text-[9px] font-bold uppercase text-emerald-300/70">Alvo {index + 2}</p>
+                    <p className="mt-1 text-xs font-black number-mono text-white">{formatCurrency(target)}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-[#8B98B4]">Gatilho para entrar</p>
+                <p className="mt-1 text-xs font-semibold leading-relaxed text-white/80">{requiredConfirmation}</p>
+              </div>
+              <div className="rounded-xl border border-red-400/15 bg-red-400/[0.04] p-3">
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-red-300/80">Invalida se</p>
+                <p className="mt-1 text-xs font-semibold leading-relaxed text-white/75">{invalidationReason}</p>
+              </div>
+            </div>
+          </aside>
+
+          <div className="min-w-0 bg-[#070A11]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3">
+              <div className="flex items-center gap-2">
+                <BarChart3 size={16} className="text-[#54B5FF]" />
+                <span className="text-xs font-black uppercase tracking-[0.16em] text-white">Grafico da operacao</span>
+              </div>
+              <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider">
+                <span className="text-sky-300">Entrada</span>
+                <span className="text-emerald-300">Alvos</span>
+                <span className="text-red-300">Stop</span>
+              </div>
+            </div>
+            <TradingChart
+              symbol={chartSymbol}
+              market={asset.marketType}
+              initialPrice={asset.price}
+              entryPrice={plannedEntry}
+              takeProfit={plannedTargets[0]}
+              takeProfit2={plannedTargets[1]}
+              takeProfit3={plannedTargets[2]}
+              stopLoss={plannedStop}
+              analysis={chartAnalysisContext}
+            />
+          </div>
+        </div>
+      </section>
+
+      {false && (
+      <div className="hidden">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
@@ -757,6 +958,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           <p className="text-sm text-muted-foreground leading-relaxed">{asset.signalReason}</p>
         </div>
       </div>
+      )}
 
       {/* 🧠 JUSTIFICATIVA INTELIGENTE DO SINAL */}
       {asset.signalJustification && (
@@ -863,29 +1065,28 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
 
       {/* 🎨 REPLAY VISUAL PREMIUM DO SETUP */}
       {asset.visualReplayDataUri && (
-        <div className="glass-card p-0 overflow-hidden border border-[#00ff88]/30 bg-black/45 shadow-[0_0_25px_rgba(0,255,136,0.1)] mb-8 transition-all duration-500 hover:shadow-[0_0_35px_rgba(0,255,136,0.15)] group relative">
-          <div className="bg-gradient-to-r from-[#090d14] via-[#101726] to-[#090d14] px-5 py-3 border-b border-white/5 flex items-center justify-between">
+        <div className="mb-8 overflow-hidden rounded-2xl border border-white/10 bg-[#080C14] shadow-[0_12px_36px_rgba(0,0,0,0.22)]">
+          <div className="flex flex-col gap-3 border-b border-white/10 bg-[#0C1220] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
-              <Layers size={18} className="text-[#00ff88] animate-pulse" />
+              <Layers size={18} className="text-[#54B5FF]" />
               <div>
-                <h3 className="font-black text-sm uppercase tracking-wider text-white">Replay Visual do Setup</h3>
-                <p className="text-[9px] text-[#00ff88] font-black uppercase tracking-widest leading-none mt-0.5">Renderização de Microestrutura SMC</p>
+                <h3 className="font-black text-sm uppercase tracking-wider text-white">Grafico do Plano Operacional</h3>
+                <p className="mt-0.5 text-[9px] font-black uppercase tracking-widest leading-none text-[#00ff88]">Entrada, protecao e alvos sobre os candles analisados</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[9px] bg-white/5 border border-white/10 px-2.5 py-1 rounded-xl text-white/60 font-bold uppercase tracking-wider">
-                Auto-Gerado pelo Motor
-              </span>
+            <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-sky-300">Entrada</span>
+              <span className="text-emerald-300">Alvos</span>
+              <span className="text-red-300">Stop</span>
             </div>
           </div>
           
-          <div className="p-4 bg-black/20 flex items-center justify-center relative overflow-hidden">
+          <div className="flex items-center justify-center bg-[#05080F] p-4">
             {/* Imagem do SVG com brilho neon */}
             <img 
               src={asset.visualReplayDataUri} 
-              alt={`Setup Replay ${asset.symbol}`}
-              className="w-full max-w-[850px] h-auto rounded-xl border border-white/5 transition-transform duration-500 hover:scale-[1.015]"
-              style={{ filter: 'drop-shadow(0 4px 15px rgba(0,0,0,0.5))' }}
+              alt={`Plano operacional visual para ${asset.symbol}`}
+              className="h-auto w-full max-w-[1080px] rounded-xl border border-white/10"
             />
           </div>
         </div>
@@ -2069,24 +2270,6 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
       )}
 
-      {/* 📊 GRÁFICO PROFISSIONAL TRADINGVIEW */}
-      <div className="glass-card overflow-hidden p-0">
-        <div className="flex items-center gap-2 px-5 py-3 border-b border-border/40">
-          <BarChart3 size={18} className="text-primary" />
-          <h3 className="text-base font-semibold text-foreground">{t('professional_chart')}</h3>
-          <span className="text-xs text-muted-foreground ml-1">· powered by lightweight-charts</span>
-        </div>
-        <TradingChart
-          symbol={chartSymbol}
-          market={asset.marketType}
-          initialPrice={asset.price}
-          entryPrice={asset.entryPrice}
-          takeProfit={asset.tradeStrategy.takeProfit}
-          stopLoss={asset.tradeStrategy.stopLoss}
-          analysis={asset.detailedAnalysis}
-        />
-      </div>
-
       {/* 7️⃣ SETUP IDENTIFICADO */}
       <CollapsibleSection title={t('setup_identified')} icon={<Zap size={18} className="text-accent" />} isOpen={expandedSections.has("setup")} onToggle={() => toggle("setup")}>
         <div className="p-4 rounded-lg bg-secondary/30">
@@ -2149,19 +2332,19 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
 
       {/* Padrões Técnicos */}
       <CollapsibleSection title="Padrões Técnicos" icon={<Target size={18} className="text-accent" />} isOpen={expandedSections.has("patterns")} onToggle={() => toggle("patterns")}>
-        <div className="space-y-4">
+        <div className="grid gap-5">
           {technicalPatterns.map((p: any) => (
-            <div key={`${p.patternFamily || "chart"}-${p.name}`} className="rounded-xl bg-secondary/30 border border-white/5 overflow-hidden">
+            <article key={`${p.patternFamily || "chart"}-${p.name}`} className="overflow-hidden rounded-2xl border border-white/10 bg-[#090E17]">
               {/* Header do padrão */}
-              <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
-                <div className="flex items-center gap-3">
-                  <span className="font-black text-foreground text-sm">{p.name}</span>
+              <div className="flex flex-col gap-3 border-b border-white/10 bg-white/[0.025] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-base font-black text-white">{patternNameLabel(p.name)}</span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-bold uppercase">
                     {patternTypeLabel(p)}
                   </span>
                   {p.patternFamily === "candlestick" && p.requiresConfirmation && (
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-warning/20 text-warning font-bold uppercase">
-                      exige confirmaÃ§Ã£o
+                      exige confirmacao
                     </span>
                   )}
                   {p.timeframe && (
@@ -2194,35 +2377,52 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
               
               {/* Gráfico real com padrão desenhado */}
               {p.chartSvg && (
-                <div className="p-2 bg-black/40">
+                <figure className="bg-[#05080F] p-3">
                   <img 
                     src={p.chartSvg} 
-                    alt={`Gráfico ${p.name}`}
-                    className="w-full h-auto rounded-lg"
-                    style={{ imageRendering: 'crisp-edges' }}
+                    alt={`Grafico com o padrao ${patternNameLabel(p.name)}`}
+                    className="h-auto w-full rounded-xl border border-white/10"
                   />
-                </div>
+                  <figcaption className="mt-2 text-[10px] font-medium text-white/45">Desenho automatico do motor sobre os candles analisados.</figcaption>
+                </figure>
               )}
 
               {/* Imagem de referência (fallback se não tiver chartSvg) */}
               {!p.chartSvg && p.imageUrl && (
-                <div className="p-2 bg-black/40">
+                <figure className="bg-[#05080F] p-3">
                   <img 
                     src={p.imageUrl} 
-                    alt={`Referência ${p.name}`}
-                    className="w-full h-auto rounded-lg opacity-70"
+                    alt={`Referencia visual de ${patternNameLabel(p.name)}`}
+                    className="h-auto w-full rounded-xl border border-white/10 opacity-80"
                   />
-                </div>
+                  <figcaption className="mt-2 text-[10px] font-medium text-white/45">Referencia visual; confirme com os candles atuais.</figcaption>
+                </figure>
               )}
+
+              <div className={cn(
+                "mx-4 mt-4 rounded-xl border p-3",
+                p.tradable ? "border-emerald-400/25 bg-emerald-400/[0.08]" : "border-amber-400/20 bg-amber-400/[0.07]"
+              )}>
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-white/45">O que fazer agora</p>
+                <p className="mt-1 text-xs font-bold leading-relaxed text-white">
+                  {p.tradable
+                    ? "Padrao confirmado e operavel dentro do plano de risco."
+                    : p.lifecycle?.requiresBreak
+                      ? "Padrao formando. Aguarde rompimento confirmado antes de entrar."
+                      : p.lifecycle?.requiresRetestOrAcceptance
+                        ? "Rompimento visto. Aguarde reteste ou aceitacao do preco."
+                        : "Use como contexto; este sinal sozinho nao autoriza entrada."}
+                </p>
+              </div>
 
               {/* Descrição */}
               {p.description && (
-                <div className="px-4 py-2">
+                <div className="px-4 pb-4 pt-3">
                   <p className="text-xs text-muted-foreground">{p.description}</p>
                   {p.patternFamily === "candlestick" && (p.trigger || p.invalidation) && (
                     <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold text-muted-foreground">
-                      {p.trigger && <span>Trigger: {formatCurrency(p.trigger)}</span>}
-                      {p.invalidation && <span>Invalidação: {formatCurrency(p.invalidation)}</span>}
+                      {p.trigger && <span>Gatilho: {formatCurrency(p.trigger)}</span>}
+                      {p.invalidation && <span>Invalida abaixo/acima de: {formatCurrency(p.invalidation)}</span>}
                     </div>
                   )}
                   {p.patternFamily !== "candlestick" && p.lifecycle && (
@@ -2235,7 +2435,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                   )}
                 </div>
               )}
-            </div>
+            </article>
           ))}
           {technicalPatterns.length === 0 && (
             <div className="p-4 text-center">

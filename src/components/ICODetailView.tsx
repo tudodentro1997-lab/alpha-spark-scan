@@ -187,13 +187,19 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                     <h4 className="text-xs uppercase font-bold text-muted-foreground mb-3 flex items-center gap-1.5">
                       <PieChart size={14}/> Tokenomics (Alocação)
                     </h4>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between"><span className="text-muted-foreground">Team & Advisors:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.team}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Investors / VC:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.investors}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Community & Ecosystem:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.community}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Treasury:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.treasury}%</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Liquidity:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.liquidity}%</span></div>
-                    </div>
+                    {ico.institutionalData.tokenomicsChart ? (
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between"><span className="text-muted-foreground">Team & Advisors:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.team}%</span></div>
+                        <div className="flex justify-between"><span className="text-muted-foreground">Investors / VC:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.investors}%</span></div>
+                        <div className="flex justify-between"><span className="text-muted-foreground">Community & Ecosystem:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.community}%</span></div>
+                        <div className="flex justify-between"><span className="text-muted-foreground">Treasury:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.treasury}%</span></div>
+                        <div className="flex justify-between"><span className="text-muted-foreground">Liquidity:</span> <span className="font-medium">{ico.institutionalData.tokenomicsChart.liquidity}%</span></div>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-destructive bg-destructive/10 p-3 rounded font-medium text-center">
+                        Os responsáveis não divulgaram a alocação do contrato na blockchain. Risco crítico de despejo invisível.
+                      </div>
+                    )}
                   </div>
 
                   {/* Social Heatmap */}
@@ -227,20 +233,26 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                      <h4 className="text-xs uppercase font-bold text-muted-foreground mb-3 flex items-center gap-1.5">
                       <Clock size={14}/> Unlock Timeline Estimada
                     </h4>
-                    <div className="flex flex-col space-y-3 relative before:absolute before:inset-0 before:ml-[5px] before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-border before:to-transparent">
-                      {ico.institutionalData.unlockTimeline.map((ev, i) => (
-                        <div key={i} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                           <div className="flex items-center justify-center w-3 h-3 rounded-full border-2 border-primary bg-background shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 shadow" />
-                           <div className="w-[calc(100%-1.5rem)] md:w-[calc(50%-1.5rem)] p-3 rounded border border-border bg-card/50 shadow-sm">
-                             <div className="flex items-center justify-between mb-1">
-                               <div className="font-bold text-sm text-foreground">{ev.event}</div>
-                               <time className="font-mono text-xs text-muted-foreground">{ev.date}</time>
+                    {ico.institutionalData.unlockTimeline && ico.institutionalData.unlockTimeline.length > 0 ? (
+                      <div className="flex flex-col space-y-3 relative before:absolute before:inset-0 before:ml-[5px] before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-border before:to-transparent">
+                        {ico.institutionalData.unlockTimeline.map((ev, i) => (
+                          <div key={i} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
+                             <div className="flex items-center justify-center w-3 h-3 rounded-full border-2 border-primary bg-background shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 shadow" />
+                             <div className="w-[calc(100%-1.5rem)] md:w-[calc(50%-1.5rem)] p-3 rounded border border-border bg-card/50 shadow-sm">
+                               <div className="flex items-center justify-between mb-1">
+                                 <div className="font-bold text-sm text-foreground">{ev.event}</div>
+                                 <time className="font-mono text-xs text-muted-foreground">{ev.date}</time>
+                               </div>
+                               <div className="text-xs text-primary font-medium">Unlock: {ev.percent}%</div>
                              </div>
-                             <div className="text-xs text-primary font-medium">Unlock: {ev.percent}%</div>
-                           </div>
-                        </div>
-                      ))}
-                    </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-destructive bg-destructive/10 p-3 rounded font-medium text-center">
+                        Sem cronograma de Unlock verificável no contrato inteligente. Equipe pode despejar tokens a qualquer momento.
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -335,12 +347,70 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
               
               {ico.security.contractRisks && ico.security.contractRisks.length > 0 && (
                 <div>
-                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Contract Risks (GoPlus/TokenSniffer)</span>
+                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Contract Risks (General)</span>
                   <ul className="text-xs text-destructive bg-destructive/10 p-3 rounded space-y-1 border border-destructive/20 font-medium">
                     {ico.security.contractRisks.map((risk, idx) => (
                       <li key={idx} className="flex items-center gap-1.5"><XCircle size={12}/> {risk}</li>
                     ))}
                   </ul>
+                </div>
+              )}
+
+              {/* DADOS DA GOPLUS ON-CHAIN */}
+              {/* @ts-ignore */}
+              {ico.security.goPlusData && (
+                <div>
+                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1 mt-4">Auditoria On-Chain (GoPlus)</span>
+                  <div className="text-xs bg-card/40 p-3 rounded space-y-2 border border-border/50 font-medium">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Status do Contrato:</span>
+                      {/* @ts-ignore */}
+                      <span className={ico.security.goPlusData.isScam ? "text-destructive font-bold" : "text-success font-bold"}>
+                        {/* @ts-ignore */}
+                        {ico.security.goPlusData.isScam ? "CÓDIGO MALICIOSO" : "SEGURO"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Honeypot:</span>
+                      {/* @ts-ignore */}
+                      <span className={ico.security.goPlusData.isHoneypot ? "text-destructive font-bold" : "text-success"}>
+                        {/* @ts-ignore */}
+                        {ico.security.goPlusData.isHoneypot ? "SIM (NÃO PODE VENDER)" : "NÃO"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Taxa de Compra:</span>
+                      {/* @ts-ignore */}
+                      <span className={ico.security.goPlusData.buyTax >= 0.1 ? "text-destructive font-bold" : "text-success"}>
+                        {/* @ts-ignore */}
+                        {(ico.security.goPlusData.buyTax * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Taxa de Venda:</span>
+                      {/* @ts-ignore */}
+                      <span className={ico.security.goPlusData.sellTax >= 0.1 ? "text-destructive font-bold" : "text-success"}>
+                        {/* @ts-ignore */}
+                        {(ico.security.goPlusData.sellTax * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Mintável (Criar mais tokens):</span>
+                      {/* @ts-ignore */}
+                      <span className={ico.security.goPlusData.hasMint ? "text-warning font-bold" : "text-success"}>
+                        {/* @ts-ignore */}
+                        {ico.security.goPlusData.hasMint ? "SIM" : "NÃO"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Propriedade Renunciada:</span>
+                      {/* @ts-ignore */}
+                      <span className={ico.security.goPlusData.ownershipRenounced ? "text-success" : "text-warning font-bold"}>
+                        {/* @ts-ignore */}
+                        {ico.security.goPlusData.ownershipRenounced ? "SIM" : "NÃO"}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

@@ -58,11 +58,8 @@ class ICOService {
     if (scored.length > 0) {
       this.cache = { data: scored, timestamp: Date.now() };
     } else {
-      logger.warn('[ico] Todas as fontes falharam ou retornaram vazio. Usando dados premium simulados (Internal Radar).');
-      const mockData = this.generateMockData();
-      const scoredMock = this.scoreAndSort(mockData);
-      this.cache = { data: scoredMock, timestamp: Date.now() };
-      return scoredMock;
+      logger.warn('[ico] Todas as fontes falharam ou retornaram vazio. Retornando array vazio (sem dados falsos).');
+      return [];
     }
 
     logger.info(`[ico] ${scored.length} projetos únicos prontos para envio`);
@@ -70,91 +67,51 @@ class ICOService {
   }
 
   // =========================================================
-  // FALLBACK ROBUSTO: INTERNAL RADAR (Simulação Institucional)
+  // SECURTY CHECK — GoPlusSecurity
   // =========================================================
-  generateMockData() {
-    return [
-      {
-        id: "mock-1", name: "Nexus Protocol", symbol: "NXP", category: "DeFi / L2", blockchain: "Ethereum", status: "PRÉ-ICO",
-        description: "Protocolo inovador de liquidez cross-chain focada em escalabilidade L2 com foco institucional real.",
-        source: "AlphaSpark Radar",
-        links: { website: "https://nexusprotocol.io", twitter: "https://x.com/nexus_proto", telegram: "https://t.me/nexus", whitepaper: "https://docs.nexusprotocol.io", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["Certik", "Hacken"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 9, tokenomics: 8, team: 8, engagement: 7, securityAndAudit: 9 }
-      },
-      {
-        id: "mock-2", name: "MoonDoge Inu", symbol: "MDI", category: "Meme", blockchain: "BSC", status: "ICO ATIVO",
-        description: "Meme coin hiper-deflacionária. Promete 1000x.",
-        source: "CoinGecko Trending",
-        links: { website: "http://moondoge.net", twitter: null, telegram: "https://t.me/moondoge", whitepaper: null, cryptototem: null },
-        security: { audited: false, auditorList: [], contractAvailable: true, anomaliesFound: ["Mint partially blocked"] },
-        metrics: { fundamentals: 1, tokenomics: 2, team: 1, engagement: 9, securityAndAudit: 1 }
-      },
-      {
-        id: "mock-3", name: "Aegis AI", symbol: "AGI", category: "AI / Web3", blockchain: "Solana", status: "PRÉ-ICO",
-        description: "Ferramentas de IA para automatizar auditoria de contratos inteligentes.",
-        source: "CryptoRank",
-        links: { website: "https://aegisai.network", twitter: "https://x.com/aegis", telegram: "https://t.me/aegis", whitepaper: "https://docs.aegisai.network", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["SolidProof"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 7, tokenomics: 6, team: 5, engagement: 6, securityAndAudit: 7 }
-      },
-      {
-        id: "mock-4", name: "Synthetix Layer", symbol: "SYL", category: "Infra", blockchain: "Polkadot", status: "ICO ATIVO",
-        description: "Infraestrutura de camada de interoperabilidade para sintéticos globais.",
-        source: "Foundico",
-        links: { website: "https://syl.network", twitter: "https://x.com/syl", telegram: "https://t.me/syl", whitepaper: "https://docs.syl.network", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["Halborn"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 8, tokenomics: 7, team: 9, engagement: 5, securityAndAudit: 8 }
-      },
-      {
-        id: "mock-5", name: "GameFi Forge", symbol: "GFF", category: "Gaming", blockchain: "Polygon", status: "FINALIZADO",
-        description: "SDK para integração facilitada de games tradicionais na Web3.",
-        source: "ICODrops",
-        links: { website: "https://gff.gg", twitter: "https://x.com/gff", telegram: "https://t.me/gff", whitepaper: "https://docs.gff.gg", cryptototem: "https://cryptototem.com" },
-        security: { audited: false, auditorList: [], contractAvailable: true, anomaliesFound: ["Taxa de fee variável"] },
-        metrics: { fundamentals: 6, tokenomics: 5, team: 6, engagement: 8, securityAndAudit: 4 }
-      },
-      {
-        id: "mock-6", name: "Zenith Storage", symbol: "ZST", category: "DePIN", blockchain: "Filecoin", status: "PRÉ-ICO",
-        description: "Rede descentralizada de armazenamento escalável de ultra-alta velocidade.",
-        source: "AlphaSpark Radar",
-        links: { website: "https://zenith.storage", twitter: "https://x.com/zenith", telegram: "https://t.me/zenith", whitepaper: "https://docs.zenith.storage", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["Trail of Bits"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 9, tokenomics: 9, team: 8, engagement: 4, securityAndAudit: 9 }
-      },
-      {
-        id: "mock-7", name: "Pepe Inu AI", symbol: "PEPEAI", category: "Meme", blockchain: "Ethereum", status: "ICO ATIVO",
-        description: "Pepe finds artificial intelligence.",
-        source: "CoinGecko Trending",
-        links: { website: "https://pepeai.xyz", twitter: "https://x.com/pepeai", telegram: "https://t.me/pepeai", whitepaper: null, cryptototem: null },
-        security: { audited: false, auditorList: [], contractAvailable: false, anomaliesFound: [] },
-        metrics: { fundamentals: 2, tokenomics: 2, team: 1, engagement: 10, securityAndAudit: 1 }
-      },
-      {
-        id: "mock-8", name: "RWA Finance", symbol: "RWAF", category: "RWA", blockchain: "Avalanche", status: "PRÉ-ICO",
-        description: "Tokenização de ativos do mundo real, focada em mercado imobiliário europeu.",
-        source: "CryptoRank",
-        links: { website: "https://rwaf.finance", twitter: "https://x.com/rwaf", telegram: "https://t.me/rwaf", whitepaper: "https://docs.rwaf.finance", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["Hacken"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 8, tokenomics: 7, team: 7, engagement: 6, securityAndAudit: 8 }
-      },
-      {
-        id: "mock-9", name: "OmniChain DEX", symbol: "OMNI", category: "DeFi", blockchain: "Cosmos", status: "ICO ATIVO",
-        description: "DEX cross-chain sem bridges baseada em threshold cryptography.",
-        source: "Foundico",
-        links: { website: "https://omni.exchange", twitter: "https://x.com/omni", telegram: "https://t.me/omni", whitepaper: "https://docs.omni.exchange", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["Certik", "SlowMist"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 9, tokenomics: 8, team: 9, engagement: 8, securityAndAudit: 9 }
-      },
-      {
-        id: "mock-10", name: "Ghost Network", symbol: "GHST", category: "Privacy", blockchain: "Ethereum", status: "PRÉ-ICO",
-        description: "Solução ZK-Rollup para transações privadas corporativas.",
-        source: "AlphaSpark Radar",
-        links: { website: "https://ghost.network", twitter: "https://x.com/ghost", telegram: "https://t.me/ghost", whitepaper: "https://docs.ghost.network", cryptototem: "https://cryptototem.com" },
-        security: { audited: true, auditorList: ["PeckShield"], contractAvailable: true, anomaliesFound: [] },
-        metrics: { fundamentals: 8, tokenomics: 8, team: 8, engagement: 7, securityAndAudit: 9 }
-      }
-    ];
+  async checkGoPlusSecurity(chainName, tokenAddress) {
+    const CHAIN_MAP = {
+      'ethereum': 1,
+      'bsc': 56,
+      'arbitrum': 42161,
+      'polygon': 137,
+      'optimism': 10,
+      'avalanche': 43114,
+      'fantom': 250,
+      'base': 8453
+    };
+    
+    const chainId = CHAIN_MAP[chainName?.toLowerCase()];
+    if (!chainId) return null; // Chain não suportada pela API básica de EVM
+
+    try {
+      const res = await axios.get(`https://api.gopluslabs.io/api/v1/token_security/${chainId}?contract_addresses=${tokenAddress}`, { timeout: 8000 });
+      const data = res.data?.result?.[tokenAddress.toLowerCase()];
+      if (!data) return null;
+
+      const isHoneypot = data.is_honeypot === '1';
+      const buyTax = parseFloat(data.buy_tax || '0');
+      const sellTax = parseFloat(data.sell_tax || '0');
+      const cannotSellAll = data.cannot_sell_all === '1';
+      const isOpenSource = data.is_open_source === '1';
+      const ownerAddress = data.owner_address || '';
+      const ownershipRenounced = ownerAddress === '' || ownerAddress === '0x0000000000000000000000000000000000000000';
+      const hasMint = data.is_mintable === '1';
+
+      return {
+        isHoneypot,
+        buyTax,
+        sellTax,
+        cannotSellAll,
+        isOpenSource,
+        ownershipRenounced,
+        hasMint,
+        isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll
+      };
+    } catch (e) {
+      logger.warn(`[ico] Falha ao consultar GoPlus para ${tokenAddress}: ${e.message}`);
+      return null;
+    }
   }
 
   // =========================================================
@@ -357,6 +314,19 @@ class ICOService {
         // Achar o profile que tem a descrição e os links
         const profile = latestTokens.find(t => t.tokenAddress === pair.baseToken.address) || {};
 
+        // Verificar segurança On-Chain
+        const securityCheck = await this.checkGoPlusSecurity(pair.chainId, pair.baseToken.address);
+        const isVerified = securityCheck?.isOpenSource ?? false;
+        
+        let rugRisk = 'ALTO';
+        if (securityCheck) {
+          if (securityCheck.isScam) rugRisk = 'CRÍTICO (SCAM)';
+          else if (securityCheck.ownershipRenounced && !securityCheck.hasMint) rugRisk = 'BAIXO';
+          else rugRisk = 'MÉDIO';
+        } else if (pair.liquidity?.usd > 50000) {
+          rugRisk = 'MÉDIO';
+        }
+
         results.push({
           id: `dex-${pair.baseToken.address}`,
           name: pair.baseToken.name || 'Unknown',
@@ -374,21 +344,24 @@ class ICOService {
             cryptototem: pair.url,
           },
           security: {
-            audited: false, // Tokens de DEX recém-lançados não possuem auditoria formal documentada na API
-            auditorList: [],
+            audited: isVerified,
+            auditorList: isVerified ? ['Etherscan/On-Chain Verified'] : [],
             auditLinks: {},
             contractAvailable: true,
-            rugPullRisk: (pair.liquidity?.usd > 50000) ? 'MÉDIO' : 'ALTO', // Liquidez muito baixa é alerta vermelho
-            anomaliesFound: [],
+            rugPullRisk: rugRisk,
+            anomaliesFound: securityCheck?.isScam ? ['Código Malicioso / Altas Taxas Detetadas via GoPlus'] : [],
+            goPlusData: securityCheck
           },
           metrics: {
             fundamentals: 3,
             tokenomics: 4,
             team: 2,
             engagement: pair.txns?.h24?.buys > 500 ? 8 : 4,
-            securityAndAudit: 1,
+            securityAndAudit: securityCheck?.isScam ? 0 : (isVerified ? 5 : 1),
           },
-          risks: ['Token listado muito recentemente em DEX. Extrema volatilidade e risco potencial de Rug Pull.'],
+          risks: securityCheck?.isScam 
+            ? ['ALERTA CRÍTICO: Risco de Rug Pull ou Honeypot altíssimo. Contrato possui travas de venda ou taxas abusivas.'] 
+            : ['Token listado muito recentemente em DEX. Extrema volatilidade e risco potencial de Rug Pull.'],
         });
       }
       
@@ -494,7 +467,9 @@ class ICOService {
 
         // 4. Veredito Oficial
         let verdict = 'CAUTELA';
-        if (missingLinks.length >= 3) {
+        if (item.security?.goPlusData?.isScam) {
+          verdict = 'SCAM / HONEYPOT';
+        } else if (missingLinks.length >= 3) {
           verdict = 'DESCARTADO AUTOMATICAMENTE';
         } else if (isScamSuspicion || score < 4) {
           verdict = 'EVITAR';
@@ -505,25 +480,6 @@ class ICOService {
         } else if (score >= 5.0) {
           verdict = 'OPORTUNIDADE';
         }
-
-        // 5. Mock Dados Institucionais (Tokenomics, Heatmap)
-        // Geramos randomicamente dados consistentes baseados no id para manter estável
-        const hash = String(item.id).split('').reduce((a, b) => a + b.charCodeAt(0), 0);
-        
-        const mockTokenomics = {
-          team: 10 + (hash % 10), // 10-19%
-          investors: 15 + (hash % 15), // 15-29%
-          community: 30 + (hash % 20), // 30-49%
-          treasury: 10 + (hash % 15), // 10-24%
-          liquidity: 10 + (hash % 5), // 10-14%
-        };
-        
-        const mockTimeline = [
-          { date: "TGE", event: "Initial Unlock", percent: 15 + (hash % 5) },
-          { date: "TGE + 3M", event: "Cliff Ends", percent: 0 },
-          { date: "TGE + 6M", event: "Linear Vesting", percent: 25 },
-          { date: "TGE + 12M", event: "Team Unlock", percent: 20 },
-        ];
 
         return {
           ...item,
@@ -541,15 +497,14 @@ class ICOService {
           security: {
             ...item.security,
             rugPullRisk,
-            // Mock GoPlus/TokenSniffer insights
-            contractRisks: isAudited ? [] : (hasContract ? ['Código não verificado', 'Possível fee oculto'] : ['Contrato indisponível para análise on-chain']),
+            contractRisks: item.security?.audited ? [] : (item.security?.contractAvailable ? ['Código não verificado'] : ['Contrato indisponível para análise']),
           },
           institutionalData: {
-            isSimulated: true, // Aviso legal
-            tokenomicsChart: mockTokenomics,
-            unlockTimeline: mockTimeline,
+            isSimulated: false,
+            tokenomicsChart: null,
+            unlockTimeline: [],
             socialHeatmap: {
-              twitterVolume: hypeScore * 1000 + (hash % 500),
+              twitterVolume: hypeScore * 100,
               sentiment: hypeScore >= 7 ? 'Bullish' : (hypeScore <= 4 ? 'Bearish' : 'Neutral'),
               botActivity: hypeScore >= 8 && missingLinks.length > 0 ? 'High (Suspicious)' : 'Normal'
             }

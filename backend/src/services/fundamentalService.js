@@ -99,14 +99,58 @@ class FundamentalService {
     ]);
 
     const assetHistory = await this.fetchPriceHistory(coinRef.id, 7);
-
-    // Reutilizar a lógica de análise que estava no frontend
-    // (Vou portar os cálculos principais aqui para o backend entregar o objeto pronto)
     
-    const result = this.processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory);
+    // Extrair contrato para check On-Chain
+    const platforms = detail?.platforms ?? {};
+    let goplusData = null;
+    let contractAddress = null;
+    let chainId = null;
+
+    const CHAIN_MAP = {
+      'ethereum': 1, 'binance-smart-chain': 56, 'arbitrum-one': 42161, 
+      'polygon-pos': 137, 'optimistic-ethereum': 10, 'avalanche': 43114, 
+      'fantom': 250, 'base': 8453
+    };
+
+    for (const [plat, addr] of Object.entries(platforms)) {
+      if (CHAIN_MAP[plat] && addr) {
+        chainId = CHAIN_MAP[plat];
+        contractAddress = addr;
+        break; // Pega o primeiro contrato suportado
+      }
+    }
+
+    if (chainId && contractAddress) {
+      goplusData = await this.checkGoPlusSecurity(chainId, contractAddress);
+    }
+
+    const result = this.processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory, goplusData);
     
     this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
     return result;
+  }
+
+  async checkGoPlusSecurity(chainId, tokenAddress) {
+    try {
+      const res = await axios.get(`https://api.gopluslabs.io/api/v1/token_security/${chainId}?contract_addresses=${tokenAddress}`, { timeout: 8000 });
+      const data = res.data?.result?.[tokenAddress.toLowerCase()];
+      if (!data) return null;
+
+      return {
+        isHoneypot: data.is_honeypot === '1',
+        buyTax: parseFloat(data.buy_tax || '0'),
+        sellTax: parseFloat(data.sell_tax || '0'),
+        cannotSellAll: data.cannot_sell_all === '1',
+        isOpenSource: data.is_open_source === '1',
+        hasMint: data.is_mintable === '1',
+        ownerAddress: data.owner_address || '',
+        ownershipRenounced: (data.owner_address || '') === '' || data.owner_address === '0x0000000000000000000000000000000000000000',
+        isScam: data.is_honeypot === '1' || parseFloat(data.buy_tax || '0') >= 0.1 || parseFloat(data.sell_tax || '0') >= 0.1 || data.cannot_sell_all === '1'
+      };
+    } catch (e) {
+      logger.warn(`[Fundamental] Falha GoPlus para ${tokenAddress}: ${e.message}`);
+      return null;
+    }
   }
 
   deriveOpenInterest(oi, oiChange, priceChange) {
@@ -171,7 +215,7 @@ class FundamentalService {
     };
   }
 
-  processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory) {
+  processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory, goplusData) {
     const md = detail?.market_data;
     const comm = detail?.community_data;
     const links = detail?.links;
@@ -187,7 +231,7 @@ class FundamentalService {
       circulatingSupply: circ, totalSupply: total, maxSupply: max,
       marketCap: mcap, fdv,
       percentCirculating: circ && total ? (circ / total) * 100 : null,
-      distribuicao: { equipe: "desconhecido", investidores: "desconhecido", comunidade: "desconhecido", liquidez: "desconhecido" },
+      distribuicao: null, // Removido dados fictícios
     };
 
     const totalDexLiq = dexPairs.reduce((s, p) => s + (p.liquidityUsd ?? 0), 0);
@@ -238,7 +282,7 @@ class FundamentalService {
       marketSentiment,
       relativePerformance,
       projectAge,
-      // Removido 'tickers' e 'devData' que são muito pesados e raramente usados no dashboard
+      securityAudit: goplusData, // Repasse da auditoria on-chain real
       timestamp: Date.now()
     };
   }

@@ -268,6 +268,9 @@ export function FundamentalAnalysis() {
                 </div>
               </div>
             )}
+            {!result.tokenomics.distribuicao && (
+              <InsightBox text="A distribuição de equipe e investidores não pôde ser verificada de forma confiável na blockchain. Cuidado com possíveis despejos." color="#f7c948" icon={<AlertTriangle size={12} />} />
+            )}
           </Section>
 
           {/* Comunidade */}
@@ -446,6 +449,45 @@ export function FundamentalAnalysis() {
                 </a>
               )}
             </div>
+
+            {/* @ts-ignore */}
+            {result.securityAudit && (
+              <div style={{ marginTop: "12px", borderTop: `1px solid ${BORDER}`, paddingTop: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
+                  <Shield size={12} color="#26a69a" />
+                  <span style={{ fontSize: "10px", fontWeight: 700, color: MUTED, textTransform: "uppercase" }}>Auditoria GoPlus (On-Chain)</span>
+                </div>
+                {/* @ts-ignore */}
+                {result.securityAudit.isScam ? (
+                  <div style={{ padding: "8px", background: "#ef535020", border: "1px solid #ef535050", borderRadius: "6px", marginBottom: "8px" }}>
+                    <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#ef5350", display: "flex", alignItems: "center", gap: "4px" }}><XCircle size={12}/> ALERTA DE SCAM</p>
+                    <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#ef5350" }}>
+                      {/* @ts-ignore */}
+                      {result.securityAudit.isHoneypot && "⚠️ Contrato bloqueia vendas (Honeypot). "}
+                      {/* @ts-ignore */}
+                      {(result.securityAudit.buyTax >= 0.1 || result.securityAudit.sellTax >= 0.1) && "⚠️ Taxas abusivas detetadas. "}
+                      {/* @ts-ignore */}
+                      {result.securityAudit.cannotSellAll && "⚠️ Não é possível vender todo o saldo. "}
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ padding: "8px", background: "#26a69a10", border: "1px solid #26a69a30", borderRadius: "6px", marginBottom: "8px" }}>
+                     <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#26a69a", display: "flex", alignItems: "center", gap: "4px" }}><CheckCircle2 size={12}/> CONTRATO SEGURO</p>
+                  </div>
+                )}
+                
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", fontSize: "10px" }}>
+                  {/* @ts-ignore */}
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Buy Tax:</span><span style={{ color: result.securityAudit.buyTax > 0.05 ? "#f7c948" : "#26a69a", fontWeight: 600 }}>{(result.securityAudit.buyTax * 100).toFixed(1)}%</span></div>
+                  {/* @ts-ignore */}
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Sell Tax:</span><span style={{ color: result.securityAudit.sellTax > 0.05 ? "#f7c948" : "#26a69a", fontWeight: 600 }}>{(result.securityAudit.sellTax * 100).toFixed(1)}%</span></div>
+                  {/* @ts-ignore */}
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Mint Ativo:</span><span style={{ color: result.securityAudit.hasMint ? "#ef5350" : "#26a69a", fontWeight: 600 }}>{result.securityAudit.hasMint ? "SIM" : "NÃO"}</span></div>
+                  {/* @ts-ignore */}
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Owner Renounced:</span><span style={{ color: result.securityAudit.ownershipRenounced ? "#26a69a" : "#f7c948", fontWeight: 600 }}>{result.securityAudit.ownershipRenounced ? "SIM" : "NÃO"}</span></div>
+                </div>
+              </div>
+            )}
           </Section>
         </div>
       </div>

@@ -1,17 +1,14 @@
 // @ts-nocheck
 import { useState } from "react";
 import {
-  analyzeFundamentals, formatUSD, formatNumber,
-  type FundamentalResult,
-} from "@/lib/fundamental-api";
-import {
   Search, TrendingUp, TrendingDown, Shield, Users, Coins,
   BarChart3, Globe, FileText, Lock, Activity, ExternalLink,
   RefreshCw, Zap, AlertTriangle, CheckCircle2, XCircle,
   ArrowUpRight, ArrowDownRight, Minus, Code2, GitCommit,
-  Building2, Clock, Target, DollarSign, Flame,
+  Building2, Clock, Target, DollarSign, Flame, HelpCircle
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const BG    = "#0d1117";
@@ -58,11 +55,23 @@ function ScoreBar({ label, value, max, color }: { label: string; value: number; 
   );
 }
 
-function InfoRow({ label, value, highlight, t }: { label: string; value: string | null; highlight?: string; t: any }) {
+function InfoRow({ label, value, highlight, t, tooltip }: { label: string; value: string | null; highlight?: string; t: any; tooltip?: string }) {
   const display = value ?? t("unavailable");
   return (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: `1px solid ${BORDER}` }}>
-      <span style={{ fontSize: "11px", color: MUTED, flexShrink: 0, marginRight: "8px" }}>{label}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0, marginRight: "8px" }}>
+        <span style={{ fontSize: "11px", color: MUTED }}>{label}</span>
+        {tooltip && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <HelpCircle size={12} style={{ color: MUTED, cursor: "help" }} />
+            </TooltipTrigger>
+            <TooltipContent side="right" className="max-w-[200px] bg-card border-border/50 text-xs">
+              <p>{tooltip}</p>
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
       <span style={{ fontSize: "11px", color: highlight ?? (display === t("unavailable") ? "#444c56" : TEXT), fontWeight: highlight ? 700 : 400, textAlign: "right", maxWidth: "65%", wordBreak: "break-all" }}>
         {display}
       </span>
@@ -156,56 +165,60 @@ export function FundamentalAnalysis() {
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
 
       {/* ── Token Header ────────────────────────────────────────────────────── */}
-      <div style={{ background: CARD, borderRadius: "12px", border: `1px solid ${BORDER}`, padding: "20px", marginBottom: "16px", display: "flex", gap: "16px", alignItems: "flex-start", flexWrap: "wrap" }}>
-        {result.logoUrl && <img src={result.logoUrl} alt={result.token} style={{ width: "52px", height: "52px", borderRadius: "50%", border: `2px solid ${BORDER}`, flexShrink: 0 }} />}
-        <div style={{ flex: 1, minWidth: "200px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "6px" }}>
-            <h3 style={{ margin: 0, fontSize: "20px", fontWeight: 800, color: "#e6edf3" }}>{result.token}</h3>
-            <span style={{ fontSize: "12px", color: MUTED, background: BORDER, padding: "2px 8px", borderRadius: "4px" }}>{result.simbolo}</span>
+      <div className="bg-card/40 backdrop-blur-md rounded-xl border border-border/50 p-6 mb-6 flex gap-6 items-start flex-wrap shadow-lg">
+        {result.logoUrl && <img src={result.logoUrl} alt={result.token} className="w-16 h-16 rounded-full border-2 border-border shadow-sm shrink-0" />}
+        <div className="flex-1 min-w-[200px]">
+          <div className="flex items-center gap-3 flex-wrap mb-2">
+            <h3 className="m-0 text-2xl font-black text-foreground drop-shadow-sm">{result.token}</h3>
+            <span className="text-xs text-muted-foreground bg-secondary/80 px-2 py-1 rounded-md font-bold uppercase">{result.simbolo}</span>
             {result.setor.slice(0, 3).map((s) => <Badge key={s} text={s} color={BLUE} />)}
             <Badge text={getTipoAtivoLabel(result.conclusion.tipoAtivo)} color={result.conclusion.tipoAtivo === "Projeto sólido" ? "#26a69a" : result.conclusion.tipoAtivo === "Possível scam" ? "#ef5350" : "#f7c948"} />
           </div>
           {result.preco !== null && (
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "8px" }}>
-              <span style={{ fontSize: "22px", fontWeight: 700, color: "#e6edf3" }}>{formatUSD(result.preco, result.preco < 1 ? 6 : 2)}</span>
+            <div className="flex items-center gap-3 mb-3">
+              <span className="text-3xl font-black text-foreground tracking-tight">{formatUSD(result.preco, result.preco < 1 ? 6 : 2)}</span>
               {result.change24h !== null && (
-                <span style={{ fontSize: "13px", fontWeight: 600, color: result.change24h >= 0 ? "#26a69a" : "#ef5350", display: "flex", alignItems: "center", gap: "2px" }}>
-                  {result.change24h >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                <span className={`text-sm font-bold flex items-center gap-1 ${result.change24h >= 0 ? "text-success" : "text-destructive"}`}>
+                  {result.change24h >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
                   {result.change24h >= 0 ? "+" : ""}{result.change24h.toFixed(2)}%
                 </span>
               )}
               <Badge text={result.marketSentiment.label} color={sentCol} />
             </div>
           )}
-          <p style={{ margin: 0, fontSize: "12px", color: MUTED, lineHeight: 1.6, maxWidth: "600px" }}>
+          <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl m-0">
             {result.descricao.slice(0, 240)}{result.descricao.length > 240 ? "..." : ""}
           </p>
         </div>
 
-        {/* Score card */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <div style={{ textAlign: "center", background: `${nivelCol}10`, border: `2px solid ${nivelCol}40`, borderRadius: "10px", padding: "14px 16px", minWidth: "100px" }}>
-            <p style={{ margin: "0 0 2px", fontSize: "9px", color: MUTED, textTransform: "uppercase" }}>{t("risk_level").split(' ')[0]}</p>
-            <p style={{ margin: "0 0 4px", fontSize: "28px", fontWeight: 800, color: nivelCol }}>{result.score.total}</p>
-            <p style={{ margin: 0, fontSize: "9px", color: MUTED }}>{t("of_10").replace('10.0', '100')}</p>
-            <div style={{ marginTop: "6px" }}><Badge text={result.score.nivel} color={nivelCol} /></div>
+        {/* Score card (Painel Principal) */}
+        <div className="flex flex-col gap-2 shrink-0">
+          <div className="text-center rounded-xl p-4 min-w-[140px] shadow-sm relative overflow-hidden" style={{ background: `${nivelCol}10`, border: `2px solid ${nivelCol}40` }}>
+            <div className="absolute top-0 left-0 w-full h-1" style={{ background: nivelCol }} />
+            <p className="m-0 mb-1 text-[10px] text-muted-foreground uppercase font-bold tracking-wider">{t("risk_level").split(' ')[0]}</p>
+            <p className="m-0 mb-1 text-4xl font-black drop-shadow-sm" style={{ color: nivelCol }}>{result.score.total}</p>
+            <p className="m-0 text-[10px] text-muted-foreground">{t("of_10").replace('10.0', '100')}</p>
+            <div className="mt-2"><Badge text={result.score.nivel} color={nivelCol} /></div>
           </div>
-          <div style={{ textAlign: "center", background: "#7c3aed10", border: "1px solid #7c3aed30", borderRadius: "8px", padding: "8px 10px" }}>
-            <p style={{ margin: "0 0 2px", fontSize: "9px", color: MUTED, textTransform: "uppercase" }}>{t("trade_strategy").split(' ')[0]}</p>
-            <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#a78bfa" }}>{result.conclusion.estrategia}</p>
-          </div>
-          <div style={{ textAlign: "center", background: sentCol + "10", border: `1px solid ${sentCol}30`, borderRadius: "8px", padding: "8px 10px" }}>
-            <p style={{ margin: "0 0 2px", fontSize: "9px", color: MUTED, textTransform: "uppercase" }}>{t("market_sentiment").split(' ')[1]}</p>
-            <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: sentCol }}>{result.marketSentiment.label}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="text-center rounded-lg p-2.5 bg-purple-500/10 border border-purple-500/30">
+              <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">{t("trade_strategy").split(' ')[0]}</p>
+              <p className="m-0 text-[11px] font-black text-purple-400">{result.conclusion.estrategia}</p>
+            </div>
+            <div className="text-center rounded-lg p-2.5" style={{ background: sentCol + "10", border: `1px solid ${sentCol}30` }}>
+              <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">{t("market_sentiment").split(' ')[1]}</p>
+              <p className="m-0 text-[11px] font-black" style={{ color: sentCol }}>{result.marketSentiment.label}</p>
+            </div>
           </div>
         </div>
       </div>
 
       {/* ── Grid Layout ─────────────────────────────────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: "12px" }}>
+      <TooltipProvider>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "16px" }}>
 
-        {/* Left Column */}
-        <div>
+        {/* Left Column - Risco & Tokenomics */}
+        <div className="space-y-4">
           {/* Score Breakdown */}
           <Section title={t("risk_engine_desc")} icon={<Shield size={13} color={nivelCol} />} accent={nivelCol}>
             <ScoreBar label={t("liquidity")} value={result.score.liquidez} max={25} color="#4a90e2" />
@@ -216,42 +229,10 @@ export function FundamentalAnalysis() {
             <ScoreBar label={t("community") || "Community"} value={result.score.comunidade} max={10} color="#ab47bc" />
           </Section>
 
-          {/* Open Interest */}
-          <Section title={`${t("open_interest")} (Derivativos)`} icon={<Activity size={13} color="#4a90e2" />}>
-            {result.openInterest.value !== null ? (
-              <>
-                <InfoRow label={t("oi_current")} value={formatUSD(result.openInterest.value)} t={t} />
-                <InfoRow label={t("volume_24h").split(' ')[1] + " 24h"} value={result.openInterest.change24h !== null ? `${result.openInterest.change24h > 0 ? "+" : ""}${result.openInterest.change24h.toFixed(2)}%` : null} highlight={result.openInterest.change24h !== null ? (result.openInterest.change24h > 0 ? "#26a69a" : "#ef5350") : undefined} t={t} />
-                <InfoRow label={t("signal_label")} value={result.openInterest.signal === "Long dominante" ? t("long_dominant") : result.openInterest.signal === "Short dominante" ? t("short_dominant") : result.openInterest.signal} highlight={result.openInterest.signal === "Long dominante" ? "#26a69a" : result.openInterest.signal === "Short dominante" ? "#ef5350" : undefined} t={t} />
-              </>
-            ) : null}
-            <InsightBox text={result.openInterest.insight} color="#4a90e2" icon={<Activity size={12} />} />
-          </Section>
-
-          {/* Funding Rate */}
-          <Section title={t("funding_rate")} icon={<DollarSign size={13} color="#f7c948" />}>
-            {result.fundingRate.rate !== null ? (
-              <>
-                <InfoRow label={t("funding_current")} value={`${(result.fundingRate.rate * 100).toFixed(4)}%`} t={t} />
-                <InfoRow label={t("status")} value={result.fundingRate.status} highlight={["Muito positivo", "Positivo", "Very positive", "Positive"].includes(result.fundingRate.status) ? "#f7c948" : result.fundingRate.status.toLowerCase().includes("negativo") || result.fundingRate.status.toLowerCase().includes("negative") ? "#26a69a" : undefined} t={t} />
-              </>
-            ) : null}
-            <InsightBox text={result.fundingRate.insight} color="#f7c948" icon={<DollarSign size={12} />} />
-          </Section>
-
-          {/* Exchange Flow */}
-          <Section title={`${t("exchange_flow") || "Exchange Flow"} (Smart Money)`} icon={<ArrowUpRight size={13} color="#ab47bc" />}>
-            <div style={{ marginBottom: "8px" }}>
-              <Badge text={result.exchangeFlow.estimatedFlow === "Inflow alto" ? t("inflow_high") : result.exchangeFlow.estimatedFlow === "Outflow alto" ? t("outflow_high") : result.exchangeFlow.estimatedFlow} color={result.exchangeFlow.estimatedFlow === "Inflow alto" ? "#ef5350" : result.exchangeFlow.estimatedFlow === "Outflow alto" ? "#26a69a" : MUTED} />
-            </div>
-            <InsightBox text={result.exchangeFlow.insight} color="#ab47bc" icon={<ArrowUpRight size={12} />} />
-          </Section>
-
           {/* Tokenomics */}
           <Section title={t("tokenomics")} icon={<Coins size={13} color="#26a69a" />}>
-            <InfoRow label={t("price_label")} value={formatUSD(result.preco, result.preco && result.preco < 1 ? 6 : 2)} t={t} />
-            <InfoRow label={t("market_cap")} value={formatUSD(result.tokenomics.marketCap)} t={t} />
-            <InfoRow label="FDV" value={formatUSD(result.tokenomics.fdv)} t={t} />
+            <InfoRow label={t("market_cap")} value={formatUSD(result.tokenomics.marketCap)} t={t} tooltip="Valor total das moedas atualmente em circulação." />
+            <InfoRow label="FDV (Diluição)" value={formatUSD(result.tokenomics.fdv)} t={t} tooltip="Valor totalmente diluído. O que o Market Cap seria se todas as moedas existissem hoje. Um FDV muito maior que o Market Cap indica risco severo de inflação." />
             <InfoRow label={t("circulating_supply")} value={formatNumber(result.tokenomics.circulatingSupply)} t={t} />
             <InfoRow label={t("total_supply") || "Total Supply"} value={formatNumber(result.tokenomics.totalSupply)} t={t} />
             <InfoRow label={t("max_supply")} value={formatNumber(result.tokenomics.maxSupply)} t={t} />
@@ -273,27 +254,88 @@ export function FundamentalAnalysis() {
             )}
           </Section>
 
-          {/* Comunidade */}
-          <Section title={t("community") || "Community"} icon={<Users size={13} color="#ab47bc" />}>
-            <InfoRow label="Twitter/X" value={formatNumber(result.community.twitterFollowers)} t={t} />
-            <InfoRow label="Telegram" value={formatNumber(result.community.telegramMembers)} t={t} />
-            <InfoRow label="Reddit" value={formatNumber(result.community.redditSubscribers)} t={t} />
-            <div style={{ marginTop: "8px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                <span style={{ fontSize: "11px", color: MUTED }}>{t("engagement_score")}</span>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: result.community.scoreEngajamento >= 7 ? "#26a69a" : "#f7c948" }}>
-                  {result.community.scoreEngajamento}/10
-                </span>
+          {/* Info técnica & Security */}
+          <Section title={t("project_profile").split('&')[1].trim()} icon={<Globe size={13} color={MUTED} />}>
+            <InfoRow label={t("blockchain")} value={result.blockchain} t={t} />
+            <InfoRow label={t("audit_contract").split('&')[1].trim()} value={result.contrato !== "desconhecido" && result.contrato !== "unknown" ? result.contrato.slice(0, 22) + "..." : null} t={t} />
+            
+            {/* @ts-ignore */}
+            {result.securityAudit && (
+              <div className="mt-4 border-t border-border/50 pt-4">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <Shield size={12} className="text-primary" />
+                  <span className="text-[10px] font-bold text-muted-foreground uppercase">Auditoria GoPlus (On-Chain)</span>
+                </div>
+                {/* @ts-ignore */}
+                {result.securityAudit.isScam ? (
+                  <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg mb-3">
+                    <p className="m-0 text-[11px] font-bold text-destructive flex items-center gap-1.5"><XCircle size={14}/> ALERTA DE SCAM</p>
+                    <p className="m-0 mt-1.5 text-[10px] text-destructive leading-relaxed">
+                      {/* @ts-ignore */}
+                      {result.securityAudit.isHoneypot && "⚠️ Contrato bloqueia vendas (Honeypot). "}
+                      {/* @ts-ignore */}
+                      {(result.securityAudit.buyTax >= 0.1 || result.securityAudit.sellTax >= 0.1) && "⚠️ Taxas abusivas detetadas. "}
+                      {/* @ts-ignore */}
+                      {result.securityAudit.cannotSellAll && "⚠️ Não é possível vender todo o saldo. "}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3 bg-success/10 border border-success/30 rounded-lg mb-3">
+                     <p className="m-0 text-[11px] font-bold text-success flex items-center gap-1.5"><CheckCircle2 size={14}/> CONTRATO SEGURO</p>
+                  </div>
+                )}
+                
+                <div className="grid grid-cols-2 gap-2 text-[10px]">
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Buy Tax:</span><span className={`font-bold ${result.securityAudit.buyTax > 0.05 ? "text-warning" : "text-success"}`}>{(result.securityAudit.buyTax * 100).toFixed(1)}%</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Sell Tax:</span><span className={`font-bold ${result.securityAudit.sellTax > 0.05 ? "text-warning" : "text-success"}`}>{(result.securityAudit.sellTax * 100).toFixed(1)}%</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Mint Ativo:</span><span className={`font-bold ${result.securityAudit.hasMint ? "text-destructive" : "text-success"}`}>{result.securityAudit.hasMint ? "SIM" : "NÃO"}</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Renunciado:</span><span className={`font-bold ${result.securityAudit.ownershipRenounced ? "text-success" : "text-warning"}`}>{result.securityAudit.ownershipRenounced ? "SIM" : "NÃO"}</span></div>
+                </div>
               </div>
-              <div style={{ height: "5px", borderRadius: "3px", background: BORDER }}>
-                <div style={{ height: "100%", width: `${result.community.scoreEngajamento * 10}%`, background: result.community.scoreEngajamento >= 7 ? "#26a69a" : "#f7c948", borderRadius: "3px" }} />
-              </div>
-            </div>
+            )}
           </Section>
         </div>
 
-        {/* Right Column */}
-        <div>
+        {/* Middle Column - Mercado & Smart Money */}
+        <div className="space-y-4">
+          {/* Liquidez + DEX Pairs */}
+          <Section title={`${t("market")} & ${t("liquidity")}`} icon={<BarChart3 size={13} color={BLUE} />}>
+            <InfoRow label={`Total ${t("liquidity")} (DEX)`} value={formatUSD(result.liquidity.liquidezTotal)} t={t} />
+            <InfoRow label={t("volume_24h")} value={formatUSD(result.liquidity.volume24h)} t={t} />
+            {result.liquidity.pares.length > 0 && (
+              <div className="mt-3">
+                <p className="m-0 mb-1.5 text-[10px] font-bold text-muted-foreground uppercase">DEX Pairs</p>
+                {result.liquidity.pares.slice(0, 3).map((pair, i) => (
+                  <div key={i} className="p-2.5 bg-background/50 rounded-lg mb-1.5 text-[11px] border border-border/50">
+                    <div className="flex justify-between mb-1">
+                      <span className="text-primary font-bold">{pair.dex.toUpperCase()} · {pair.chainId}</span>
+                      {pair.priceUsd && <span className="text-success">${pair.priceUsd.toFixed(pair.priceUsd < 1 ? 6 : 4)}</span>}
+                    </div>
+                    <div className="flex gap-3 text-muted-foreground text-[10px]">
+                      {pair.liquidityUsd && <span>Liq: {formatUSD(pair.liquidityUsd)}</span>}
+                      {pair.volume24h && <span>Vol: {formatUSD(pair.volume24h)}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
+
+          {/* Open Interest */}
+          <Section title={`${t("open_interest")} (Derivativos)`} icon={<Activity size={13} color="#4a90e2" />}>
+            {result.openInterest.value !== null ? (
+              <>
+                <InfoRow label={t("oi_current")} value={formatUSD(result.openInterest.value)} t={t} tooltip="Total de contratos futuros abertos. Alta significa entrada de novo dinheiro." />
+                <InfoRow label={t("volume_24h").split(' ')[1] + " 24h"} value={result.openInterest.change24h !== null ? `${result.openInterest.change24h > 0 ? "+" : ""}${result.openInterest.change24h.toFixed(2)}%` : null} highlight={result.openInterest.change24h !== null ? (result.openInterest.change24h > 0 ? "#26a69a" : "#ef5350") : undefined} t={t} />
+                <InfoRow label={t("signal_label")} value={result.openInterest.signal === "Long dominante" ? t("long_dominant") : result.openInterest.signal === "Short dominante" ? t("short_dominant") : result.openInterest.signal} highlight={result.openInterest.signal === "Long dominante" ? "#26a69a" : result.openInterest.signal === "Short dominante" ? "#ef5350" : undefined} t={t} />
+              </>
+            ) : null}
+            <InsightBox text={result.openInterest.insight} color="#4a90e2" icon={<Activity size={12} />} />
+          </Section>
           {/* Sentimento de Mercado */}
           <Section title={t("market_sentiment")} icon={<Flame size={13} color={sentCol} />} accent={sentCol}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px" }}>
@@ -350,147 +392,72 @@ export function FundamentalAnalysis() {
             <InsightBox text={result.exchangeListings.insight} color="#26a69a" icon={<Building2 size={12} />} />
           </Section>
 
-          {/* Idade do Projeto */}
-          <Section title={t("age")} icon={<Clock size={13} color="#4a90e2" />}>
-            <InfoRow label={t("creation_date")} value={result.projectAge.genesisDate} t={t} />
-            <InfoRow label={t("age")} value={result.projectAge.ageMonths !== null ? `${result.projectAge.ageMonths} ${t("months")}` : null} t={t} />
-            <div style={{ marginTop: "6px" }}><Badge text={result.projectAge.categoria === "Novo (<6m)" ? t("new_project") : result.projectAge.categoria === "Maduro (18m+)" ? t("mature_project") : result.projectAge.categoria} color={result.projectAge.categoria === "Novo (<6m)" ? "#ef5350" : result.projectAge.categoria === "Maduro (18m+)" ? "#26a69a" : "#f7c948"} /></div>
-            <InsightBox text={result.projectAge.insight} color="#4a90e2" />
+          {/* Funding Rate */}
+          <Section title={t("funding_rate")} icon={<DollarSign size={13} color="#f7c948" />}>
+            {result.fundingRate.rate !== null ? (
+              <>
+                <InfoRow label={t("funding_current")} value={`${(result.fundingRate.rate * 100).toFixed(4)}%`} t={t} tooltip="Taxa paga entre compradores/vendedores de futuros. Muito alta = mercado superalavancado." />
+                <InfoRow label={t("status")} value={result.fundingRate.status} highlight={["Muito positivo", "Positivo", "Very positive", "Positive"].includes(result.fundingRate.status) ? "#f7c948" : result.fundingRate.status.toLowerCase().includes("negativo") || result.fundingRate.status.toLowerCase().includes("negative") ? "#26a69a" : undefined} t={t} />
+              </>
+            ) : null}
+            <InsightBox text={result.fundingRate.insight} color="#f7c948" icon={<DollarSign size={12} />} />
+          </Section>
+
+          {/* Whale Activity */}
+          <Section title={t("whale_activity") || "Whale Activity"} icon={<AlertTriangle size={13} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />} accentClass={result.whaleActivity.alert ? "destructive" : undefined}>
+            {result.whaleActivity.estimatedLargeVolPct !== null && (
+              <InfoRow label="Vol/MCap ratio" value={`${result.whaleActivity.estimatedLargeVolPct}%`} highlightClass={result.whaleActivity.alert ? "text-destructive" : undefined} t={t} tooltip="Se o volume 24h for muito alto em relação ao valor de mercado, baleias podem estar manipulando." />
+            )}
+            {result.whaleActivity.alert && (
+              <div className="flex items-center gap-2 p-2.5 bg-destructive/10 rounded-lg mt-2 mb-2">
+                <AlertTriangle size={13} className="text-destructive shrink-0" />
+                <span className="text-[11px] font-bold text-destructive">{t("whale_movement_detected")}</span>
+              </div>
+            )}
+            <InsightBox text={result.whaleActivity.insight} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />
+          </Section>
+        </div>
+
+        {/* Right Column - Desenvolvimento, Comunidade, Social */}
+        <div className="space-y-4">
+          {/* Comunidade */}
+          <Section title={t("community") || "Community"} icon={<Users size={13} color="#ab47bc" />}>
+            <InfoRow label="Twitter/X" value={formatNumber(result.community.twitterFollowers)} t={t} />
+            <InfoRow label="Telegram" value={formatNumber(result.community.telegramMembers)} t={t} />
+            <div className="mt-3">
+              <div className="flex justify-between items-center mb-1">
+                <span className="text-[11px] text-muted-foreground">{t("engagement_score")}</span>
+                <span className={`text-[11px] font-bold ${result.community.scoreEngajamento >= 7 ? "text-success" : "text-warning"}`}>
+                  {result.community.scoreEngajamento}/10
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-border">
+                <div className={`h-full rounded-full ${result.community.scoreEngajamento >= 7 ? "bg-success" : "bg-warning"}`} style={{ width: `${result.community.scoreEngajamento * 10}%` }} />
+              </div>
+            </div>
           </Section>
 
           {/* Dev Activity */}
           <Section title={t("dev_activity") || "Dev Activity"} icon={<Code2 size={13} color="#7c3aed" />}>
             <InfoRow label={t("commits_4w")} value={result.devActivity.commits4w !== null ? result.devActivity.commits4w.toString() : null} t={t} />
             <InfoRow label={t("contributors")} value={formatNumber(result.devActivity.contributors)} t={t} />
-            <InfoRow label={t("github_stars")} value={formatNumber(result.devActivity.stars)} t={t} />
-            <div style={{ marginTop: "6px" }}>
-              <Badge text={result.devActivity.status} color={["Muito ativo","Ativo", "Very active", "Active"].includes(result.devActivity.status) ? "#26a69a" : result.devActivity.status === "Parado" || result.devActivity.status === "Stopped" ? "#ef5350" : "#f7c948"} />
+            <div className="mt-2.5">
+              <Badge text={result.devActivity.status} colorClass={["Muito ativo","Ativo", "Very active", "Active"].includes(result.devActivity.status) ? "text-success border-success/50" : result.devActivity.status === "Parado" || result.devActivity.status === "Stopped" ? "text-destructive border-destructive/50" : "text-warning border-warning/50"} />
             </div>
             <InsightBox text={result.devActivity.insight} color="#7c3aed" icon={<GitCommit size={12} />} />
           </Section>
 
-          {/* Whale Activity */}
-          <Section title={t("whale_activity") || "Whale Activity"} icon={<AlertTriangle size={13} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />} accent={result.whaleActivity.alert ? "#ef5350" : undefined}>
-            {result.whaleActivity.estimatedLargeVolPct !== null && (
-              <InfoRow label="Vol/MCap ratio" value={`${result.whaleActivity.estimatedLargeVolPct}%`} highlight={result.whaleActivity.alert ? "#ef5350" : undefined} t={t} />
-            )}
-            {result.whaleActivity.alert && (
-              <div style={{ display: "flex", gap: "6px", alignItems: "center", padding: "8px 10px", background: "#ef535015", borderRadius: "6px", marginBottom: "8px" }}>
-                <AlertTriangle size={13} color="#ef5350" />
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#ef5350" }}>{t("whale_movement_detected")}</span>
-              </div>
-            )}
-            <InsightBox text={result.whaleActivity.insight} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />
-          </Section>
-
-          {/* Liquidez + DEX Pairs */}
-          <Section title={`${t("market")} & ${t("liquidity")}`} icon={<BarChart3 size={13} color={BLUE} />}>
-            <InfoRow label={`Total ${t("liquidity")} (DEX)`} value={formatUSD(result.liquidity.liquidezTotal)} t={t} />
-            <InfoRow label={t("volume_24h")} value={formatUSD(result.liquidity.volume24h)} t={t} />
-            {result.liquidity.pares.length > 0 && (
-              <div style={{ marginTop: "10px" }}>
-                <p style={{ margin: "0 0 6px", fontSize: "10px", fontWeight: 700, color: MUTED, textTransform: "uppercase" }}>DEX Pairs</p>
-                {result.liquidity.pares.slice(0, 3).map((pair, i) => (
-                  <div key={i} style={{ padding: "7px 10px", background: BG, borderRadius: "6px", marginBottom: "5px", fontSize: "11px" }}>
-                    <div style={{ display: "flex", justifyBetween: "space-between" }}>
-                      <span style={{ color: BLUE, fontWeight: 600 }}>{pair.dex.toUpperCase()} · {pair.chainId}</span>
-                      {pair.priceUsd && <span style={{ color: "#26a69a" }}>${pair.priceUsd.toFixed(pair.priceUsd < 1 ? 6 : 4)}</span>}
-                    </div>
-                    <div style={{ display: "flex", gap: "12px", marginTop: "3px", color: MUTED }}>
-                      {pair.liquidityUsd && <span>Liq: {formatUSD(pair.liquidityUsd)}</span>}
-                      {pair.volume24h && <span>Vol: {formatUSD(pair.volume24h)}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Section>
-
-          {/* Risk / Reward */}
-          <Section title={t("risk_reward")} icon={<Zap size={13} color="#f7c948" />}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "8px" }}>
-              {[
-                { label: t("potential"), value: result.riskReward.potencialCrescimento, color: result.riskReward.potencialCrescimento === "Alto" || result.riskReward.potencialCrescimento === "High" ? "#26a69a" : result.riskReward.potencialCrescimento === "Médio" || result.riskReward.potencialCrescimento === "Medium" ? "#f7c948" : MUTED },
-                { label: t("risk_level").split(' ')[0], value: result.riskReward.riscoAtual, color: result.riskReward.riscoAtual === "Alto" || result.riskReward.riscoAtual === "High" ? "#ef5350" : result.riskReward.riscoAtual === "Médio" || result.riskReward.riscoAtual === "Medium" ? "#f7c948" : "#26a69a" },
-              ].map((item) => (
-                <div key={item.label} style={{ padding: "8px", background: BG, borderRadius: "6px", textAlign: "center" }}>
-                  <p style={{ margin: 0, fontSize: "9px", color: MUTED, textTransform: "uppercase" }}>{item.label}</p>
-                  <p style={{ margin: 0, fontSize: "13px", fontWeight: 700, color: item.color }}>{item.value}</p>
-                </div>
-              ))}
+          {/* Idade do Projeto */}
+          <Section title={t("age")} icon={<Clock size={13} color="#4a90e2" />}>
+            <InfoRow label={t("creation_date")} value={result.projectAge.genesisDate} t={t} />
+            <InfoRow label={t("age")} value={result.projectAge.ageMonths !== null ? `${result.projectAge.ageMonths} ${t("months")}` : null} t={t} />
+            <div className="mt-2.5">
+              <Badge text={result.projectAge.categoria === "Novo (<6m)" ? t("new_project") : result.projectAge.categoria === "Maduro (18m+)" ? t("mature_project") : result.projectAge.categoria} colorClass={result.projectAge.categoria === "Novo (<6m)" ? "text-destructive border-destructive/50" : result.projectAge.categoria === "Maduro (18m+)" ? "text-success border-success/50" : "text-warning border-warning/50"} />
             </div>
-            <div style={{ textAlign: "center", marginBottom: "8px" }}>
-              <Badge text={result.riskReward.classificacao} color="#f7c948" />
-            </div>
-            <InsightBox text={result.riskReward.insight} color="#f7c948" icon={<Zap size={12} />} />
-          </Section>
-
-          {/* Vesting / Unlock */}
-          <Section title={t("vesting_unlock") || "Vesting / Unlock"} icon={<Lock size={13} color="#f7c948" />}>
-            <div style={{ marginBottom: "8px" }}><Badge text={`${t("risk_level").split(' ')[0]}: ${result.vesting.risco}`} color={result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a" : result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ef5350" : "#f7c948"} /></div>
-            <p style={{ margin: 0, fontSize: "12px", color: MUTED, lineHeight: 1.6 }}>{result.vesting.descricao}</p>
-          </Section>
-
-          {/* Info técnica */}
-          <Section title={t("project_profile").split('&')[1].trim()} icon={<Globe size={13} color={MUTED} />}>
-            <InfoRow label={t("blockchain")} value={result.blockchain} t={t} />
-            <InfoRow label={t("audit_contract").split('&')[1].trim()} value={result.contrato !== "desconhecido" && result.contrato !== "unknown" ? result.contrato.slice(0, 22) + "..." : null} t={t} />
-            <InfoRow label="Utility Note" value={`${result.notaUtilidade}/10`} t={t} />
-            <InfoRow label={t("confidence_label")} value={result.conclusion.confiancaAnalise} highlight={result.conclusion.confiancaAnalise === "Alta" || result.conclusion.confiancaAnalise === "High" ? "#26a69a" : result.conclusion.confiancaAnalise === "Baixa" || result.conclusion.confiancaAnalise === "Low" ? "#ef5350" : "#f7c948"} t={t} />
-            <div style={{ display: "flex", gap: "8px", marginTop: "10px", flexWrap: "wrap" }}>
-              {result.website !== "desconhecido" && result.website !== "unknown" && (
-                <a href={result.website} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", color: BLUE, textDecoration: "none" }}>
-                  <Globe size={11} /> Site <ExternalLink size={10} />
-                </a>
-              )}
-              {result.whitepaper !== "desconhecido" && result.whitepaper !== "unknown" && (
-                <a href={result.whitepaper} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", color: BLUE, textDecoration: "none" }}>
-                  <FileText size={11} /> Whitepaper <ExternalLink size={10} />
-                </a>
-              )}
-            </div>
-
-            {/* @ts-ignore */}
-            {result.securityAudit && (
-              <div style={{ marginTop: "12px", borderTop: `1px solid ${BORDER}`, paddingTop: "12px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
-                  <Shield size={12} color="#26a69a" />
-                  <span style={{ fontSize: "10px", fontWeight: 700, color: MUTED, textTransform: "uppercase" }}>Auditoria GoPlus (On-Chain)</span>
-                </div>
-                {/* @ts-ignore */}
-                {result.securityAudit.isScam ? (
-                  <div style={{ padding: "8px", background: "#ef535020", border: "1px solid #ef535050", borderRadius: "6px", marginBottom: "8px" }}>
-                    <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#ef5350", display: "flex", alignItems: "center", gap: "4px" }}><XCircle size={12}/> ALERTA DE SCAM</p>
-                    <p style={{ margin: "4px 0 0", fontSize: "10px", color: "#ef5350" }}>
-                      {/* @ts-ignore */}
-                      {result.securityAudit.isHoneypot && "⚠️ Contrato bloqueia vendas (Honeypot). "}
-                      {/* @ts-ignore */}
-                      {(result.securityAudit.buyTax >= 0.1 || result.securityAudit.sellTax >= 0.1) && "⚠️ Taxas abusivas detetadas. "}
-                      {/* @ts-ignore */}
-                      {result.securityAudit.cannotSellAll && "⚠️ Não é possível vender todo o saldo. "}
-                    </p>
-                  </div>
-                ) : (
-                  <div style={{ padding: "8px", background: "#26a69a10", border: "1px solid #26a69a30", borderRadius: "6px", marginBottom: "8px" }}>
-                     <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#26a69a", display: "flex", alignItems: "center", gap: "4px" }}><CheckCircle2 size={12}/> CONTRATO SEGURO</p>
-                  </div>
-                )}
-                
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", fontSize: "10px" }}>
-                  {/* @ts-ignore */}
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Buy Tax:</span><span style={{ color: result.securityAudit.buyTax > 0.05 ? "#f7c948" : "#26a69a", fontWeight: 600 }}>{(result.securityAudit.buyTax * 100).toFixed(1)}%</span></div>
-                  {/* @ts-ignore */}
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Sell Tax:</span><span style={{ color: result.securityAudit.sellTax > 0.05 ? "#f7c948" : "#26a69a", fontWeight: 600 }}>{(result.securityAudit.sellTax * 100).toFixed(1)}%</span></div>
-                  {/* @ts-ignore */}
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Mint Ativo:</span><span style={{ color: result.securityAudit.hasMint ? "#ef5350" : "#26a69a", fontWeight: 600 }}>{result.securityAudit.hasMint ? "SIM" : "NÃO"}</span></div>
-                  {/* @ts-ignore */}
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: MUTED }}>Owner Renounced:</span><span style={{ color: result.securityAudit.ownershipRenounced ? "#26a69a" : "#f7c948", fontWeight: 600 }}>{result.securityAudit.ownershipRenounced ? "SIM" : "NÃO"}</span></div>
-                </div>
-              </div>
-            )}
           </Section>
         </div>
       </div>
+      </TooltipProvider>
 
       {/* ── Conclusão Avançada ────────────────────────────────────────────────── */}
       <div style={{ background: `${nivelCol}08`, border: `2px solid ${nivelCol}30`, borderRadius: "12px", padding: "20px", marginTop: "8px" }}>

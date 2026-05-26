@@ -120,6 +120,58 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             <p className="text-muted-foreground text-sm leading-relaxed mb-6">
               {ico.description}
             </p>
+
+            {/* DADOS DA GOPLUS ON-CHAIN NO TOPO */}
+            {/* @ts-ignore */}
+            {ico.security.goPlusData && (
+              <div className="mb-6 p-4 rounded-xl border border-border/50 bg-card/60 backdrop-blur shadow-sm">
+                <div className="flex items-center justify-between mb-4">
+                  <span className="text-sm font-bold flex items-center gap-2">
+                    <ShieldCheck size={16} className="text-primary" /> Auditoria On-Chain (GoPlus)
+                  </span>
+                  {/* @ts-ignore */}
+                  <span className={`text-xs font-black px-2 py-1 rounded ${ico.security.goPlusData.isScam ? "bg-destructive/20 text-destructive border border-destructive/30" : "bg-success/20 text-success border border-success/30"}`}>
+                    {/* @ts-ignore */}
+                    {ico.security.goPlusData.isScam ? "⚠️ CÓDIGO MALICIOSO" : "✅ SEGURO"}
+                  </span>
+                </div>
+                
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-medium">
+                  <div className="p-2.5 bg-background/50 rounded-lg border border-border/50 flex flex-col gap-1">
+                    <span className="text-muted-foreground uppercase text-[9px] font-bold">Honeypot</span>
+                    {/* @ts-ignore */}
+                    <span className={ico.security.goPlusData.isHoneypot ? "text-destructive font-black" : "text-success"}>
+                      {/* @ts-ignore */}
+                      {ico.security.goPlusData.isHoneypot ? "SIM (TRAVADO)" : "NÃO"}
+                    </span>
+                  </div>
+                  <div className="p-2.5 bg-background/50 rounded-lg border border-border/50 flex flex-col gap-1">
+                    <span className="text-muted-foreground uppercase text-[9px] font-bold">Taxa Compra/Venda</span>
+                    {/* @ts-ignore */}
+                    <span className={(ico.security.goPlusData.buyTax >= 0.1 || ico.security.goPlusData.sellTax >= 0.1) ? "text-destructive font-black" : "text-success"}>
+                      {/* @ts-ignore */}
+                      {(ico.security.goPlusData.buyTax * 100).toFixed(1)}% / {(ico.security.goPlusData.sellTax * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="p-2.5 bg-background/50 rounded-lg border border-border/50 flex flex-col gap-1">
+                    <span className="text-muted-foreground uppercase text-[9px] font-bold">Mint Ativo</span>
+                    {/* @ts-ignore */}
+                    <span className={ico.security.goPlusData.hasMint ? "text-warning font-black" : "text-success"}>
+                      {/* @ts-ignore */}
+                      {ico.security.goPlusData.hasMint ? "SIM" : "NÃO"}
+                    </span>
+                  </div>
+                  <div className="p-2.5 bg-background/50 rounded-lg border border-border/50 flex flex-col gap-1">
+                    <span className="text-muted-foreground uppercase text-[9px] font-bold">Dono Renunciou</span>
+                    {/* @ts-ignore */}
+                    <span className={ico.security.goPlusData.ownershipRenounced ? "text-success" : "text-warning font-black"}>
+                      {/* @ts-ignore */}
+                      {ico.security.goPlusData.ownershipRenounced ? "SIM" : "NÃO"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
             
             <div className="space-y-4">
               <h4 className="text-sm font-bold uppercase tracking-wider text-foreground/50 border-b border-border/50 pb-2 mb-4">Core Scores</h4>
@@ -345,6 +397,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                 </div>
               )}
               
+              {/* DADOS DA GOPLUS MOVIDOS PARA O TOPO */}
               {ico.security.contractRisks && ico.security.contractRisks.length > 0 && (
                 <div>
                   <span className="text-xs text-muted-foreground uppercase font-bold block mb-1">Contract Risks (General)</span>
@@ -353,64 +406,6 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                       <li key={idx} className="flex items-center gap-1.5"><XCircle size={12}/> {risk}</li>
                     ))}
                   </ul>
-                </div>
-              )}
-
-              {/* DADOS DA GOPLUS ON-CHAIN */}
-              {/* @ts-ignore */}
-              {ico.security.goPlusData && (
-                <div>
-                  <span className="text-xs text-muted-foreground uppercase font-bold block mb-1 mt-4">Auditoria On-Chain (GoPlus)</span>
-                  <div className="text-xs bg-card/40 p-3 rounded space-y-2 border border-border/50 font-medium">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Status do Contrato:</span>
-                      {/* @ts-ignore */}
-                      <span className={ico.security.goPlusData.isScam ? "text-destructive font-bold" : "text-success font-bold"}>
-                        {/* @ts-ignore */}
-                        {ico.security.goPlusData.isScam ? "CÓDIGO MALICIOSO" : "SEGURO"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Honeypot:</span>
-                      {/* @ts-ignore */}
-                      <span className={ico.security.goPlusData.isHoneypot ? "text-destructive font-bold" : "text-success"}>
-                        {/* @ts-ignore */}
-                        {ico.security.goPlusData.isHoneypot ? "SIM (NÃO PODE VENDER)" : "NÃO"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Taxa de Compra:</span>
-                      {/* @ts-ignore */}
-                      <span className={ico.security.goPlusData.buyTax >= 0.1 ? "text-destructive font-bold" : "text-success"}>
-                        {/* @ts-ignore */}
-                        {(ico.security.goPlusData.buyTax * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Taxa de Venda:</span>
-                      {/* @ts-ignore */}
-                      <span className={ico.security.goPlusData.sellTax >= 0.1 ? "text-destructive font-bold" : "text-success"}>
-                        {/* @ts-ignore */}
-                        {(ico.security.goPlusData.sellTax * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Mintável (Criar mais tokens):</span>
-                      {/* @ts-ignore */}
-                      <span className={ico.security.goPlusData.hasMint ? "text-warning font-bold" : "text-success"}>
-                        {/* @ts-ignore */}
-                        {ico.security.goPlusData.hasMint ? "SIM" : "NÃO"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Propriedade Renunciada:</span>
-                      {/* @ts-ignore */}
-                      <span className={ico.security.goPlusData.ownershipRenounced ? "text-success" : "text-warning font-bold"}>
-                        {/* @ts-ignore */}
-                        {ico.security.goPlusData.ownershipRenounced ? "SIM" : "NÃO"}
-                      </span>
-                    </div>
-                  </div>
                 </div>
               )}
             </div>

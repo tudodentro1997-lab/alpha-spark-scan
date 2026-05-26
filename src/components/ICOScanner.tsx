@@ -109,33 +109,34 @@ export function ICOScanner() {
                 </div>
 
                 <div className="space-y-2 mb-4">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground text-xs">{t("adjusted_score")}:</span>
-                    <span className="font-bold text-foreground">{ico.score.toFixed(1)}/10</span>
+                  <div className="flex justify-between items-center bg-background/50 p-2 rounded-lg border border-border/50">
+                    <span className="text-muted-foreground text-[11px] uppercase font-bold tracking-wider">{t("adjusted_score")}</span>
+                    <span className="font-black text-foreground text-sm">{ico.score.toFixed(1)}<span className="text-[10px] text-muted-foreground font-normal">/10</span></span>
                   </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground text-xs">Security / Hype:</span>
-                    <span className="font-medium text-xs">
-                      <span className={ico.scores?.security >= 7 ? "text-success" : ico.scores?.security >= 4 ? "text-warning" : "text-destructive"}>{ico.scores?.security}/10</span>
-                      {" "}•{" "}
-                      <span className="text-primary">{ico.scores?.hype}/10</span>
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-sm pt-1 border-t border-border/30">
-                    <span className="text-muted-foreground text-xs">Risco do Contrato:</span>
-                    {ico.security.rugPullRisk === "BAIXO" ? (
-                      <span className="text-success text-xs font-bold flex items-center gap-1">
-                        <ShieldCheck size={12} /> {ico.security.rugPullRisk}
+                  
+                  <div className="grid grid-cols-2 gap-2 text-[10px]">
+                    <div className="bg-background/30 p-2 rounded-lg border border-border/30 flex flex-col justify-between">
+                      <span className="text-muted-foreground uppercase font-bold mb-1">Sec / Hype</span>
+                      <span className="font-bold text-xs">
+                        <span className={ico.scores?.security >= 7 ? "text-success" : ico.scores?.security >= 4 ? "text-warning" : "text-destructive"}>{ico.scores?.security}</span>
+                        <span className="text-muted-foreground font-normal mx-1">/</span>
+                        <span className="text-primary">{ico.scores?.hype}</span>
                       </span>
-                    ) : ico.security.rugPullRisk === "MÉDIO" ? (
-                      <span className="text-warning text-xs font-bold flex items-center gap-1">
-                        <AlertTriangle size={12} /> {ico.security.rugPullRisk}
+                    </div>
+                    
+                    <div className={`p-2 rounded-lg border flex flex-col justify-between ${
+                      ico.security.rugPullRisk === "BAIXO" ? "bg-success/10 border-success/30 text-success" :
+                      ico.security.rugPullRisk === "MÉDIO" ? "bg-warning/10 border-warning/30 text-warning" :
+                      "bg-destructive/10 border-destructive/30 text-destructive"
+                    }`}>
+                      <span className="uppercase font-bold mb-1 opacity-80">Risco Contrato</span>
+                      <span className="font-bold flex items-center gap-1 text-[11px]">
+                        {ico.security.rugPullRisk === "BAIXO" && <ShieldCheck size={12} />}
+                        {ico.security.rugPullRisk === "MÉDIO" && <AlertTriangle size={12} />}
+                        {ico.security.rugPullRisk === "ALTO" && <ShieldAlert size={12} />}
+                        {ico.security.rugPullRisk}
                       </span>
-                    ) : (
-                      <span className="text-destructive text-xs font-bold flex items-center gap-1">
-                        <ShieldAlert size={12} /> {ico.security.rugPullRisk}
-                      </span>
-                    )}
+                    </div>
                   </div>
                 </div>
 

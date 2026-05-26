@@ -185,14 +185,31 @@ class BinanceExecutor {
         },
         
         async fetchClosedTradePnl(symbol, trade, since, fallbackPrice) {
-          // Mantém a lógica exata de P&L de fechamento do BinanceExecutor legado para passar nos testes unitários
           try {
-            // 1. Tentar pegar por fetchIncome
+            const compact = String(symbol).replace('/', '').replace(':USDT', '');
             let incomeEvents = [];
             if (client.has?.fetchIncome) {
-              incomeEvents = await client.fetchIncome(undefined, since, 100);
+              incomeEvents = await client.fetchIncome(undefined, since, 1000, {
+                incomeType: 'REALIZED_PNL',
+                symbol: compact
+              });
+            } else if (client.fapiPrivateGetIncome) {
+               const raw = await client.fapiPrivateGetIncome({
+                 symbol: compact,
+                 incomeType: 'REALIZED_PNL',
+                 startTime: since,
+                 limit: 1000
+               });
+               incomeEvents = (raw || []).map(event => ({
+                 symbol: compact,
+                 amount: Number(event.income),
+                 timestamp: Number(event.time)
+               }));
             }
-            const relevantIncome = incomeEvents.filter(e => e.symbol === symbol && e.timestamp >= since - 30000);
+            const relevantIncome = incomeEvents.filter(e => {
+                const s = String(e.symbol || e.info?.symbol || '').replace('/', '').replace(':USDT', '');
+                return s === compact && e.timestamp >= since - 30000;
+            });
             if (relevantIncome.length > 0) {
               const pnl = relevantIncome.reduce((sum, e) => sum + e.amount, 0);
               return { pnl, fees: 0, source: 'BINANCE_INCOME_REALIZED_PNL', reliable: true };

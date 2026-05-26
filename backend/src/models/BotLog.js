@@ -1,6 +1,13 @@
 import mongoose from 'mongoose';
 
 const botLogSchema = new mongoose.Schema({
+  userId: { type: String, index: true, default: null },
+  exchangeAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'UserExchangeAccount', default: null },
+  executionScope: {
+    type: String,
+    enum: ['LEGACY_GLOBAL', 'PERSONAL_PAPER', 'PERSONAL_REAL'],
+    default: 'LEGACY_GLOBAL'
+  },
   type: { 
     type: String, 
     enum: ['INFO', 'SCAN', 'WARNING', 'ERROR', 'STATUS'], 

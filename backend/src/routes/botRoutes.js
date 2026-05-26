@@ -76,7 +76,7 @@ const validBotOutcomeFilter = {
   closeReason: { $not: /Stop Loss/i }
 };
 
-router.get('/logs', async (req, res) => {
+router.get('/logs', requireAdmin, async (req, res) => {
   try {
     const isTestMode = await binanceExecutor.getIsTestMode();
     const isRealMode = !isTestMode;
@@ -234,7 +234,7 @@ router.get('/logs', async (req, res) => {
   }
 });
 
-router.get('/equity', async (req, res) => {
+router.get('/equity', requireAdmin, async (req, res) => {
   try {
     const { mode = 'TEST' } = req.query;
     const trades = await Trade.find({ 
@@ -274,7 +274,7 @@ router.get('/equity', async (req, res) => {
 });
 
 // 📊 Rota para obter o histórico de trades do MongoDB
-router.get('/history', async (req, res) => {
+router.get('/history', requireAdmin, async (req, res) => {
   try {
     const trades = await Trade.find().sort({ timestamp: -1 }).limit(50);
     
@@ -447,7 +447,7 @@ router.post('/settings', requireAdmin, async (req, res) => {
 });
 
 // Adicionar endpoint de status do scheduler
-router.get('/scheduler', async (req, res) => {
+router.get('/scheduler', requireAdmin, async (req, res) => {
   try {
     const { schedulerService } = await import('../services/schedulerService.js');
     res.json({ success: true, ...schedulerService.getStatus() });
@@ -457,7 +457,7 @@ router.get('/scheduler', async (req, res) => {
 });
 
 // 🛡️ Rota para obter status do Risk Guard (Circuit Breaker)
-router.get('/risk', async (req, res) => {
+router.get('/risk', requireAdmin, async (req, res) => {
   try {
     res.json({ success: true, ...riskGuard.getRiskStatus() });
   } catch (error) {
@@ -465,7 +465,7 @@ router.get('/risk', async (req, res) => {
   }
 });
 
-router.get('/operation-diagnostics', async (req, res) => {
+router.get('/operation-diagnostics', requireAdmin, async (req, res) => {
   try {
     const hours = Number(req.query.hours || 3);
     const sampleLimit = Number(req.query.sampleLimit || 5000);
@@ -491,7 +491,7 @@ router.get('/btc-macro-compass', async (req, res) => {
   }
 });
 
-router.get('/trade-monitor', async (req, res) => {
+router.get('/trade-monitor', requireAdmin, async (req, res) => {
   try {
     const { tradeMonitorEngine } = await import('../services/TradeMonitorEngine.js');
     const status = await tradeMonitorEngine.getStatus();

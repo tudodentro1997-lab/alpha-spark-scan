@@ -200,9 +200,11 @@ export const mockICOs: ICOAnalysisResult[] = [
   }
 ];
 
+import { getApiBaseUrl } from "./exchange-hub-api";
+
 export async function scanICOs(): Promise<ICOAnalysisResult[]> {
   try {
-    const API_BASE = import.meta.env?.VITE_API_URL || "http://localhost:3000/api";
+    const API_BASE = getApiBaseUrl();
     const res = await fetch(`${API_BASE}/market/scan-icos`);
 
     if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");

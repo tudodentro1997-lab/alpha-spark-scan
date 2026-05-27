@@ -1515,6 +1515,24 @@ class BinanceExecutor {
       const ticker = await this.getClient(exchangeName).fetchTicker(symbol);
       const entryPrice = ticker.last;
 
+      // --- 🛡️ SPREAD CHECK: Proteção contra slippage em ativos ilíquidos ---
+      if (!isManual) {
+        const bidPrice = Number(ticker.bid || 0);
+        const askPrice = Number(ticker.ask || 0);
+        if (bidPrice > 0 && askPrice > 0 && entryPrice > 0) {
+          const spreadPct = ((askPrice - bidPrice) / entryPrice) * 100;
+          if (spreadPct > 0.30) {
+            logger.warn(`[NEXUS] 🚫 Spread Check BLOQUEOU ${symbol}: Spread ${spreadPct.toFixed(3)}% > 0.30% — risco de slippage inaceitável.`);
+            return { success: false, error: 'SPREAD_TOO_WIDE', reason: `Spread bid-ask de ${spreadPct.toFixed(3)}% excede o limite seguro de 0.30%.` };
+          }
+          if (spreadPct > 0.15 && executionMode === 'FULL') {
+            logger.warn(`[NEXUS] ⚠️ Spread Check rebaixou ${symbol} de FULL para SCOUT: Spread ${spreadPct.toFixed(3)}% > 0.15%.`);
+            executionMode = 'SCOUT';
+            positionSizeMultiplier = Math.min(positionSizeMultiplier, 0.3);
+          }
+        }
+      }
+
       // --- 🛡️ LATE ENTRY BLOCKER REAL ---
       if (!isManual) {
         const expectedEntry = Number(signal.entryPrice || signal.tradeStrategy?.entry || signal.entry || 0);

@@ -1,0 +1,650 @@
+[
+  {
+    "tradeId": "6a06acfb3ac086bf8934168e",
+    "symbol": "CRV/USDT",
+    "source": "Nexus",
+    "pnl": -0.4127,
+    "exitType": "SL",
+    "timestamp": "2026-05-15T05:31:33.983Z"
+  },
+  {
+    "tradeId": "6a0e33ca89506bbe3512c2dd",
+    "symbol": "ARB/USDT",
+    "source": "Nexus",
+    "pnl": -2.632,
+    "exitType": "SL",
+    "timestamp": "2026-05-21T08:09:35.912Z"
+  },
+  {
+    "tradeId": "6a1196105101b7222a518565",
+    "symbol": "BILL/USDT",
+    "source": "Nexus",
+    "pnl": -3.2314,
+    "exitType": "TP",
+    "timestamp": "2026-05-23T12:12:25.477Z"
+  },
+  {
+    "tradeId": "6a11a3225101b7222a51b85c",
+    "symbol": "BILL/USDT",
+    "source": "Nexus",
+    "pnl": 0.3408,
+    "exitType": "TP",
+    "timestamp": "2026-05-23T13:26:32.617Z"
+  },
+  {
+    "tradeId": "6a117e595101b7222a5129f4",
+    "symbol": "1000CHEEMS/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:33:24.807Z"
+  },
+  {
+    "tradeId": "6a108f3597e2e52f950d4cab",
+    "symbol": "DOGE/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:33:35.139Z"
+  },
+  {
+    "tradeId": "6a11ecf2457609037449855b",
+    "symbol": "BAN/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:33:36.617Z"
+  },
+  {
+    "tradeId": "6a122732161ab1e6a5096e5d",
+    "symbol": "BAN/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:33:40.026Z"
+  },
+  {
+    "tradeId": "6a0603035169eb2133da1c62",
+    "symbol": "SEI/USDT",
+    "source": "Nexus",
+    "pnl": 0.0488,
+    "exitType": "TP",
+    "timestamp": "2026-05-14T18:30:19.747Z"
+  },
+  {
+    "tradeId": "6a12bcf82c16dcd5e9a2dff3",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 25.795,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T16:14:56.147Z"
+  },
+  {
+    "tradeId": "6a137b07edcfe9137b9c29a2",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": -0.0659,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T02:01:27.847Z"
+  },
+  {
+    "tradeId": "6a131cfe35cfb105932eac89",
+    "symbol": "BAN/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T19:44:23.662Z"
+  },
+  {
+    "tradeId": "6a1406fd84533ab45066e19d",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": -24.295,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T13:48:45.399Z"
+  },
+  {
+    "tradeId": "6a14548984533ab45068f43f",
+    "symbol": "ALT/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T14:10:03.275Z"
+  },
+  {
+    "tradeId": "6a145b0b49ea4f426b1b5ba8",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T17:52:17.628Z"
+  },
+  {
+    "tradeId": "6a1302aa35cfb105932d8295",
+    "symbol": "VVV/USDT",
+    "source": "manual",
+    "pnl": -9.0703,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T21:33:10.051Z"
+  },
+  {
+    "tradeId": "6a146e8149ea4f426b1b6a60",
+    "symbol": "VVV/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T20:44:12.722Z"
+  },
+  {
+    "tradeId": "6a148c36e0fd8e99c44dd723",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T20:24:30.470Z"
+  },
+  {
+    "tradeId": "6a14af9ddebd04cdfdb235a0",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T07:19:31.601Z"
+  },
+  {
+    "tradeId": "6a15493b10951a5de93c9a51",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T11:06:18.370Z"
+  },
+  {
+    "tradeId": "6a1610dd27d8243df934ec38",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": -16.8253,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T01:29:10.018Z"
+  },
+  {
+    "tradeId": "6a15493b10951a5de93c9a51",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:17:24.876Z"
+  },
+  {
+    "tradeId": "6a15fdab521fdf583ff11762",
+    "symbol": "KSM/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T06:32:31.533Z"
+  },
+  {
+    "tradeId": "6a169b06739bc2dc03397bb7",
+    "symbol": "BIRB/USDT",
+    "source": "Nexus",
+    "pnl": -0.6349,
+    "exitType": "SL",
+    "timestamp": "2026-05-27T07:38:31.480Z"
+  },
+  {
+    "tradeId": "6a15a8ae10951a5de93f1259",
+    "symbol": "COMP/USDT",
+    "source": "manual",
+    "pnl": -1.4882,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T17:23:53.421Z"
+  },
+  {
+    "tradeId": "6a15d70632e5241b65959089",
+    "symbol": "COAI/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T19:48:24.723Z"
+  },
+  {
+    "tradeId": "6a15f4a4521fdf583ff09de2",
+    "symbol": "FLNC/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T20:50:28.138Z"
+  },
+  {
+    "tradeId": "6a15640e10951a5de93d5e82",
+    "symbol": "4/USDT",
+    "source": "manual",
+    "pnl": 3.9046,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T12:56:58.262Z"
+  },
+  {
+    "tradeId": "6a1610dd27d8243df934ec38",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": -16.8253,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:17:29.980Z"
+  },
+  {
+    "tradeId": "6a148c36e0fd8e99c44dd723",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": -16.8253,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:18:33.914Z"
+  },
+  {
+    "tradeId": "6a15640e10951a5de93d5e82",
+    "symbol": "4/USDT",
+    "source": "manual",
+    "pnl": 3.9046,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:18:20.566Z"
+  },
+  {
+    "tradeId": "6a15d7bfe067c72ae849bceb",
+    "symbol": "4/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T14:26:17.130Z"
+  },
+  {
+    "tradeId": "6a060a682e4072941adb236b",
+    "symbol": "ALGO/USDT",
+    "source": "Nexus",
+    "pnl": 0.3132,
+    "exitType": "TP",
+    "timestamp": "2026-05-14T18:30:18.763Z"
+  },
+  {
+    "tradeId": "6a13057b35cfb105932da197",
+    "symbol": "SEI/USDT",
+    "source": "Nexus",
+    "pnl": 1.2147,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T21:38:22.479Z"
+  },
+  {
+    "tradeId": "6a061b5fbe033109cba8a378",
+    "symbol": "币安人生/USDT",
+    "source": "Nexus",
+    "pnl": 0.1876,
+    "exitType": "SL",
+    "timestamp": "2026-05-14T19:52:31.948Z"
+  },
+  {
+    "tradeId": "6a063b97ec969e9d719d912d",
+    "symbol": "FIL/USDT",
+    "source": "Nexus",
+    "pnl": 0.108,
+    "exitType": "SL",
+    "timestamp": "2026-05-14T21:40:05.149Z"
+  },
+  {
+    "tradeId": "6a0673863ac086bf893376ff",
+    "symbol": "GUN/USDT",
+    "source": "Nexus",
+    "pnl": -0.3882,
+    "exitType": "SL",
+    "timestamp": "2026-05-15T02:20:27.037Z"
+  },
+  {
+    "tradeId": "6a06c5a1a9dc988f78f50b64",
+    "symbol": "CRV/USDT",
+    "source": "Nexus",
+    "pnl": 0.0965,
+    "exitType": "SL",
+    "timestamp": "2026-05-15T07:23:11.673Z"
+  },
+  {
+    "tradeId": "6a07b43b8024230ed558fb84",
+    "symbol": "QNT/USDT",
+    "source": "Nexus",
+    "pnl": -0.138,
+    "exitType": "SL",
+    "timestamp": "2026-05-16T00:12:10.643Z"
+  },
+  {
+    "tradeId": "6a07fb4a8024230ed559a2e0",
+    "symbol": "AIXBT/USDT",
+    "source": "Nexus",
+    "pnl": 0.1178,
+    "exitType": "SL",
+    "timestamp": "2026-05-16T05:11:12.024Z"
+  },
+  {
+    "tradeId": "6a084f5c78e7e59c46a0006b",
+    "symbol": "ARPA/USDT",
+    "source": "Nexus",
+    "pnl": 0.0754,
+    "exitType": "SL",
+    "timestamp": "2026-05-16T11:38:13.780Z"
+  },
+  {
+    "tradeId": "6a0859ec78e7e59c46a01a82",
+    "symbol": "HOME/USDT",
+    "source": "Nexus",
+    "pnl": 0.044,
+    "exitType": "SL",
+    "timestamp": "2026-05-16T12:26:14.043Z"
+  },
+  {
+    "tradeId": "6a099b4a5ea308ebb4a8c1e5",
+    "symbol": "RUNE/USDT",
+    "source": "Nexus",
+    "pnl": -12.921,
+    "exitType": "SL",
+    "timestamp": "2026-05-17T14:02:14.648Z"
+  },
+  {
+    "tradeId": "6a0ed6a796cb8d2e39e1c5bc",
+    "symbol": "ARB/USDT",
+    "source": "Nexus",
+    "pnl": -0.1123,
+    "exitType": "SL",
+    "timestamp": "2026-05-21T12:20:45.036Z"
+  },
+  {
+    "tradeId": "6a0ebf5c96cb8d2e39e187fd",
+    "symbol": "WLD/USDT",
+    "source": "Nexus",
+    "pnl": 0.3125,
+    "exitType": "TP",
+    "timestamp": "2026-05-21T09:03:39.728Z"
+  },
+  {
+    "tradeId": "6a0ed56796cb8d2e39e1c253",
+    "symbol": "EGLD/USDT",
+    "source": "Nexus",
+    "pnl": -0.255,
+    "exitType": "SL",
+    "timestamp": "2026-05-21T10:10:45.100Z"
+  },
+  {
+    "tradeId": "6a0f7fa53e8ce24cd2e4b396",
+    "symbol": "OPN/USDT",
+    "source": "Nexus",
+    "pnl": -0.1481,
+    "exitType": "TP",
+    "timestamp": "2026-05-22T16:25:26.588Z"
+  },
+  {
+    "tradeId": "6a105ee2acd440cf07598cc1",
+    "symbol": "AR/USDT",
+    "source": "Nexus",
+    "pnl": -5.9042,
+    "exitType": "TP",
+    "timestamp": "2026-05-22T16:25:31.350Z"
+  },
+  {
+    "tradeId": "6a1089dd7cdf1e181f0ce203",
+    "symbol": "COPPER/USDT",
+    "source": "Nexus",
+    "pnl": 0.154,
+    "exitType": "TP",
+    "timestamp": "2026-05-22T18:27:07.259Z"
+  },
+  {
+    "tradeId": "6a10a283a0475e08c9850707",
+    "symbol": "SYRUP/USDT",
+    "source": "Nexus",
+    "pnl": 0.3466,
+    "exitType": "TP",
+    "timestamp": "2026-05-22T18:47:04.952Z"
+  },
+  {
+    "tradeId": "6a10d55f7c35d1e018f69c6a",
+    "symbol": "HOLO/USDT",
+    "source": "Nexus",
+    "pnl": -0.8324,
+    "exitType": "TP",
+    "timestamp": "2026-05-23T07:43:17.430Z"
+  },
+  {
+    "tradeId": "6a11b36e5101b7222a51f747",
+    "symbol": "BILL/USDT",
+    "source": "Nexus",
+    "pnl": 16.2953,
+    "exitType": "TP",
+    "timestamp": "2026-05-23T18:54:59.350Z"
+  },
+  {
+    "tradeId": "6a11f91124c2b12c8093a007",
+    "symbol": "TAC/USDT",
+    "source": "Nexus",
+    "pnl": -1.5682,
+    "exitType": "TP",
+    "timestamp": "2026-05-23T23:51:01.088Z"
+  },
+  {
+    "tradeId": "6a138657edcfe9137b9c94eb",
+    "symbol": "EPIC/USDT",
+    "source": "Nexus",
+    "pnl": -0.1972,
+    "exitType": "SL",
+    "timestamp": "2026-05-25T00:07:31.940Z"
+  },
+  {
+    "tradeId": "6a13857aedcfe9137b9c8e56",
+    "symbol": "BCH/USDT",
+    "source": "Nexus",
+    "pnl": 1.0746,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T02:03:16.648Z"
+  },
+  {
+    "tradeId": "6a13ee3a91aebb9122436a07",
+    "symbol": "TAG/USDT",
+    "source": "Nexus",
+    "pnl": -0.8012,
+    "exitType": "SL",
+    "timestamp": "2026-05-25T06:43:32.964Z"
+  },
+  {
+    "tradeId": "6a140b2d84533ab45066f9ba",
+    "symbol": "RED/USDT",
+    "source": "Nexus",
+    "pnl": -0.1392,
+    "exitType": "SL",
+    "timestamp": "2026-05-25T08:52:36.481Z"
+  },
+  {
+    "tradeId": "6a14461884533ab450689369",
+    "symbol": "ALT/USDT",
+    "source": "Nexus",
+    "pnl": 0.5148,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T13:50:16.219Z"
+  },
+  {
+    "tradeId": "6a151e1af45aee386c727aff",
+    "symbol": "HUMA/USDT",
+    "source": "Nexus",
+    "pnl": 0.5664,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T04:27:07.002Z"
+  },
+  {
+    "tradeId": "6a151fa7f45aee386c72877f",
+    "symbol": "MMT/USDT",
+    "source": "Nexus",
+    "pnl": -0.4806,
+    "exitType": "SL",
+    "timestamp": "2026-05-26T05:26:27.325Z"
+  },
+  {
+    "tradeId": "6a153bc3f45aee386c734ac7",
+    "symbol": "IO/USDT",
+    "source": "Nexus",
+    "pnl": 3.4415,
+    "exitType": "TP",
+    "timestamp": "2026-05-26T06:26:28.452Z"
+  },
+  {
+    "tradeId": "6a168e57739bc2dc0339088f",
+    "symbol": "SANTOS/USDT",
+    "source": "Nexus",
+    "pnl": -8.1516,
+    "exitType": "SL",
+    "timestamp": "2026-05-27T06:34:23.153Z"
+  },
+  {
+    "tradeId": "6a169b06739bc2dc03397bb7",
+    "symbol": "BIRB/USDT",
+    "source": "Nexus",
+    "pnl": -0.6349,
+    "exitType": "SL",
+    "timestamp": "2026-05-27T09:17:42.114Z"
+  },
+  {
+    "tradeId": "6a16dc2d739bc2dc033bf373",
+    "symbol": "XAU/USDT",
+    "source": "Nexus",
+    "pnl": -0.5082,
+    "exitType": "SL",
+    "timestamp": "2026-05-27T12:20:42.230Z"
+  },
+  {
+    "tradeId": "6a12c9c3b2612f6dfbda23f1",
+    "symbol": "TRUST/USDT",
+    "source": "manual",
+    "pnl": -15.7933,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:24:07.904Z"
+  },
+  {
+    "tradeId": "unknown-AR/USDT",
+    "symbol": "AR/USDT",
+    "source": "manual",
+    "pnl": -7.4995,
+    "exitType": "TP_PARTIAL",
+    "timestamp": "2026-05-24T10:33:13.890Z"
+  },
+  {
+    "tradeId": "6a119c6a5101b7222a519de2",
+    "symbol": "1000CHEEMS/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:33:29.657Z"
+  },
+  {
+    "tradeId": "6a1189c15101b7222a5155de",
+    "symbol": "DOGE/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-24T10:33:35.253Z"
+  },
+  {
+    "tradeId": "6a13eb51917018027e1f611e",
+    "symbol": "BAN/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T17:20:14.730Z"
+  },
+  {
+    "tradeId": "6a16bbdf6d6b1b1203f3e605",
+    "symbol": "BILL/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T11:08:58.259Z"
+  },
+  {
+    "tradeId": "6a14b491debd04cdfdb24a8a",
+    "symbol": "VVV/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T22:58:02.930Z"
+  },
+  {
+    "tradeId": "6a1479a0e1c79896c0adb78b",
+    "symbol": "ALT/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T19:21:17.775Z"
+  },
+  {
+    "tradeId": "6a147e29942510842f5a3385",
+    "symbol": "EVAA/USDT",
+    "source": "manual",
+    "pnl": 0.374,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T17:20:42.441Z"
+  },
+  {
+    "tradeId": "6a14aad9ac4efe1e4055bda6",
+    "symbol": "FLUX/USDT",
+    "source": "manual",
+    "pnl": 9.7706,
+    "exitType": "TP",
+    "timestamp": "2026-05-25T22:01:04.558Z"
+  },
+  {
+    "tradeId": "6a16ff11739bc2dc033d33f4",
+    "symbol": "4/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T14:44:35.087Z"
+  },
+  {
+    "tradeId": "6a15a8ae10951a5de93f1259",
+    "symbol": "COMP/USDT",
+    "source": "manual",
+    "pnl": -1.4882,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:17:55.977Z"
+  },
+  {
+    "tradeId": "6a15d70632e5241b65959089",
+    "symbol": "COAI/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:18:08.581Z"
+  },
+  {
+    "tradeId": "6a15f4a4521fdf583ff09de2",
+    "symbol": "FLNC/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:18:16.778Z"
+  },
+  {
+    "tradeId": "6a15fdab521fdf583ff11762",
+    "symbol": "KSM/USDT",
+    "source": "manual",
+    "pnl": 0,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:17:32.321Z"
+  },
+  {
+    "tradeId": "6a15796010951a5de93dddcd",
+    "symbol": "TON/USDT",
+    "source": "manual",
+    "pnl": -10.0424,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T09:17:53.607Z"
+  },
+  {
+    "tradeId": "6a16bc64739bc2dc033ac128",
+    "symbol": "EWY/USDT",
+    "source": "manual",
+    "pnl": 1.7388,
+    "exitType": "TP",
+    "timestamp": "2026-05-27T11:09:17.946Z"
+  }
+]

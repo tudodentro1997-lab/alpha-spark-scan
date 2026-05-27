@@ -1221,11 +1221,20 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const baseSlShort = stage1.protectedHigh || lastSwingHigh;
 
   const stopZone = zoneMap ? selectStopZone(zoneMap, signal, currentPrice, entryZone) : null;
-  const stopBuffer = Math.max(atr * 0.35, currentPrice * 0.002);
+  const stopBuffer = Math.max(atr * 0.20, currentPrice * 0.002); // Buffer reduzido de 0.35 para 0.20
   let slAnchor = 'protected_structure';
+  
+  // FIX: Limitando o buffer do ATR em altcoins muito voláteis
+  const distToBaseSlLong = Math.abs(currentPrice - baseSlLong) / currentPrice;
+  const distToBaseSlShort = Math.abs(currentPrice - baseSlShort) / currentPrice;
+  
+  // Se a estrutura já está 2%+ longe, não inflamos o risco com ATR
+  const dynamicBufferLong = distToBaseSlLong > 0.02 ? 0 : Math.max(atr * 0.2, currentPrice * 0.002);
+  const dynamicBufferShort = distToBaseSlShort > 0.02 ? 0 : Math.max(atr * 0.2, currentPrice * 0.002);
+
   let stopLoss = signal === 'LONG'
-    ? Math.min(baseSlLong - (atr * 0.5), currentPrice - (currentPrice * 0.006))
-    : Math.max(baseSlShort + (atr * 0.5), currentPrice + (currentPrice * 0.006));
+    ? Math.min(baseSlLong - dynamicBufferLong, currentPrice - (currentPrice * 0.006))
+    : Math.max(baseSlShort + dynamicBufferShort, currentPrice + (currentPrice * 0.006));
 
   if (stopZone) {
     stopLoss = signal === 'LONG'
@@ -1326,9 +1335,18 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   const minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * minZoneRR : -riskAmount * minZoneRR);
   if (tpSource === 'Operational Zone' && (signal === 'LONG' ? tp1 < minTargetZone : tp1 > minTargetZone)) {
-    executionBlocked = true;
-    executionBlocker = 'TARGET_ZONE_RR_TOO_LOW';
-    reason = 'TARGET_ZONE_RR_TOO_LOW';
+    // FIX: Se o TP1 não paga a conta, verifica se o TP2 salva o trade
+    const tp2Ok = tp2 && (signal === 'LONG' ? tp2 >= minTargetZone : tp2 <= minTargetZone);
+    if (tp2Ok) {
+      executionWarnings.push('TP1_RR_LOW_USING_TP2_SCOUT');
+      tp1 = tp2; // Promove o TP2 a TP1
+      tp2 = tp3 || (signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5));
+      tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
+    } else {
+      executionBlocked = true;
+      executionBlocker = 'TARGET_ZONE_RR_TOO_LOW';
+      reason = 'TARGET_ZONE_RR_TOO_LOW';
+    }
   } else if (!tp1 || (tpSource !== 'Operational Zone' && (signal === 'LONG' ? tp1 < minTargetFlexible : tp1 > minTargetFlexible))) {
     tp1 = minTargetStrict;
     tpSource = 'Mathematical RR 3:1';

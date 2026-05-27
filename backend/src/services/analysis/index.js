@@ -516,7 +516,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       closed4h,
       closed1d,
     });
-    const useMtfConfluence = isMulti || options.source === 'manual' || options.useMtfConfluence === true;
+    // AUDIT FIX: MTF Confluence sempre ativo para garantir coerência entre modo manual e automático.
+    // Antes, análises manuais em TFs específicos (ex: '1h') podiam ignorar confluência HTF.
+    const useMtfConfluence = true;
 
     // ── Stage: Institutional Confluence (FLOW) ────────────────
     const stageInst = institutionalConfluence({
@@ -639,10 +641,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // ✅ FIX V3.0: Imunidade de Score Base. Só aplica bônus se o Setup Técnico for forte (>= 8.0)
     // --- 📈 RAMP-UP SUAVE DE PONTUAÇÃO (P0 PRIORIDADE) ---
     let rampFactor = 1.0;
-    if (rawScore < 7.0) {
+    if (rawScore < 7.5) {
       rampFactor = 0.0;
     } else if (rawScore < 8.0) {
-      rampFactor = (rawScore - 7.0) / 1.0;
+      rampFactor = (rawScore - 7.5) / 0.5;
     }
     sessionAdj *= rampFactor;
     obScoreBonus *= rampFactor;
@@ -797,6 +799,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     if (momentumExtendedScout) {
       setScoutReduction('MOMENTUM_EXTENDED_REDUCED_SCOUT_ONLY', 0.25);
     }
+    
+    const tp1LowRrScout = (aiResult.executionWarnings || []).includes('TP1_RR_LOW_USING_TP2_SCOUT');
+    if (tp1LowRrScout) {
+      setScoutReduction('TP1_RR_LOW_USING_TP2_SCOUT', 0.25);
+    }
+
     if (options.fastMomentumLane === true) {
       setScoutReduction('FAST_MOMENTUM_LANE_SCOUT_ONLY', 0.25);
       aiResult.executionWarnings = [

@@ -14,7 +14,7 @@ const round = (value, digits = 1) => Number(Number(value || 0).toFixed(digits));
 const FAMILY_CAPS = {
   structure: 30,    // structure_bullish + choch + bos + pullback
   location: 16,     // discount/premium + OB + FVG + VWAP
-  flow: 14,         // institutional flow + volume spike + order flow
+  flow: 18,         // institutional flow + volume spike + order flow
   momentum: 18,     // ADX + pattern + divergence + MTF
   htf: 18,          // 4h + 1d alignment
 };
@@ -97,8 +97,8 @@ function hasLiveDirectionalMomentum(klines = [], candidate = null) {
   const change12 = ((current - close12) / close12) * 100;
   const change6 = ((current - close6) / close6) * 100;
   const directionOk = candidate === 'LONG'
-    ? change24 >= 6 && change12 >= 2.5 && change6 >= -1.2
-    : change24 <= -6 && change12 <= -2.5 && change6 <= 1.2;
+    ? change24 >= 8 && change12 >= 2.5 && change6 >= -1.2
+    : change24 <= -8 && change12 <= -2.5 && change6 <= 1.2;
   if (!directionOk) return false;
 
   const recent20 = candles.slice(-20);

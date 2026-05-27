@@ -257,10 +257,11 @@ class DecisionAutoLearnerService {
         const familyScore = Number(outcome.scoreFamilies[key] || 0);
         // Só aplicamos reforço se a família contribuiu ativamente para a tomada de decisão (confluência técnica positiva)
         if (familyScore > 0) {
+          const pnlWeight = Math.max(1, Math.log1p(Math.abs(outcome.pnl || 0))); // Reforço ponderado pela magnitude
           if (outcome.pnl > 0) {
-            adjustment += 0.01; // Reforço positivo
+            adjustment += 0.01 * pnlWeight; // Reforço positivo
           } else if (outcome.pnl < 0) {
-            adjustment -= 0.015; // Ajuste corretivo por perda
+            adjustment -= 0.015 * pnlWeight; // Ajuste corretivo por perda
           }
         }
       }

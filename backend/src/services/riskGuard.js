@@ -169,6 +169,18 @@ export function canTrade() {
     return { allowed: false, reason: `📊 Limite diário de ${CONFIG.MAX_TRADES_PER_DAY} trades atingido.` };
   }
 
+  // 4. Filtro Horário de Risco (Bloqueia entradas diretas em horas sistematicamente perdedoras de produção)
+  if (process.env.NODE_ENV !== 'test') {
+    const now = new Date();
+    const utcHour = now.getUTCHours();
+    if (utcHour === 11 || utcHour === 12) {
+      return { allowed: false, reason: `⏳ Bloqueio Horário de Risco (11:00 - 13:00 UTC). Evitando ruído institucional de abertura pré-NY.` };
+    }
+    if (utcHour === 23) {
+      return { allowed: false, reason: `⏳ Bloqueio Horário de Risco (23:00 - 24:00 UTC). Evitando baixa liquidez na virada diária.` };
+    }
+  }
+
   return { allowed: true, reason: 'OK' };
 }
 
@@ -316,6 +328,21 @@ export async function initFromDatabase() {
     state.dailyPnl    = todayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
     state.dailyTrades = todayTrades.length;
 
+    // Recalcular PnL semanal a partir de segunda-feira UTC às 00:00
+    const startOfWeek = new Date();
+    const day = startOfWeek.getUTCDay();
+    const diff = startOfWeek.getUTCDate() - (day === 0 ? 6 : day - 1);
+    startOfWeek.setUTCDate(diff);
+    startOfWeek.setUTCHours(0, 0, 0, 0);
+
+    const weeklyTrades = await Trade.find({
+      status: 'CLOSED',
+      timestamp: { $gte: startOfWeek },
+      isManual: { $ne: true },
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
+    });
+    state.weeklyPnl = weeklyTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+
     // Verificar losses consecutivos nas últimas trades
     const recentTrades = await Trade.find({
       status: 'CLOSED',
@@ -329,7 +356,7 @@ export async function initFromDatabase() {
     }
     state.consecutiveLosses = consecutiveLosses;
 
-    logger.info(`[RISK-GUARD] ✅ Inicializado do banco. PnL hoje: $${state.dailyPnl.toFixed(2)} | Trades hoje: ${state.dailyTrades} | Losses seguidos: ${state.consecutiveLosses}`);
+    logger.info(`[RISK-GUARD] ✅ Inicializado do banco. PnL hoje: $${state.dailyPnl.toFixed(2)} | PnL semana: $${state.weeklyPnl.toFixed(2)} | Trades hoje: ${state.dailyTrades} | Losses seguidos: ${state.consecutiveLosses}`);
 
     // Re-avaliar risco (pode reativar circuit breaker se necessário)
     await evaluateRisk();

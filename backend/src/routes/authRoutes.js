@@ -11,5 +11,6 @@ router.post('/verify-code', authLimiter, authController.verifyOTP);
 router.post('/forgot-password', authLimiter, authController.forgotPassword);
 router.post('/reset-password', authLimiter, authController.resetPassword);
 router.post('/google', authLimiter, authController.googleLogin);
+router.post('/logout', authController.logout);
 
 export default router;

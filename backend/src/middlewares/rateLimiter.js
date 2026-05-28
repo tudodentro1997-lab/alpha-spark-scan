@@ -12,8 +12,8 @@ export const apiLimiter = rateLimit({
 });
 
 export const authLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hora
-  max: 10, // Limite de 10 tentativas de login/registro
+  windowMs: 15 * 60 * 1000, // 15 minutos
+  max: 30, // Limite de 30 tentativas
   handler: (req, res) => {
     return sendError(res, 'Bloqueio preventivo: excesso de tentativas de autenticação.', 429);
   }

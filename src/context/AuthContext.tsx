@@ -76,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
             setUser({
                 ...res.user,
-                plano: isAdmin ? "premium" : (res.user.plano || "free")
+                plano: isAdmin ? "ultra" : (res.user.plano || "free")
             });
           } else {
             console.warn("Falha na sincronização do backend, usando dados do Firebase.");
@@ -86,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               nome: fbUser.displayName || "Usuário",
               email: fbUser.email || "",
               dataCriacao: new Date().toISOString(),
-              plano: isAdmin ? "premium" : "free",
+              plano: isAdmin ? "ultra" : "free",
               analisesHoje: 0,
               ultimaAnalise: null,
             });
@@ -121,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const isAdmin = email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
       setUser({
           ...res.user,
-          plano: isAdmin ? "premium" : (res.user.plano || "free")
+          plano: isAdmin ? "ultra" : (res.user.plano || "free")
       });
     }
     return res;
@@ -139,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const isAdmin = email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
       setUser({
           ...res.user,
-          plano: isAdmin ? "premium" : (res.user.plano || "free")
+          plano: isAdmin ? "ultra" : (res.user.plano || "free")
       });
     } else {
       throw new Error(res.error || "Código inválido");

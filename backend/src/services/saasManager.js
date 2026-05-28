@@ -8,6 +8,42 @@ import { PLAN_LIMITS, FEATURE_COSTS } from '../config/saasRules.js';
 import logger from '../utils/logger.js';
 
 class SaasManager {
+
+  /**
+   * Verifica se virou o dia e adiciona créditos diários ao saldo do usuário.
+   * Os créditos diários ACUMULAM no saldo, não resetam.
+   */
+  async refreshDailyCredits(wallet, userId) {
+    if (!wallet) return wallet;
+
+    const now = new Date();
+    const lastReset = wallet.lastDailyReset ? new Date(wallet.lastDailyReset) : new Date(0);
+
+    // Checa se já virou o dia (comparando a data, não a hora)
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const lastResetDay = new Date(lastReset.getFullYear(), lastReset.getMonth(), lastReset.getDate());
+
+    if (today > lastResetDay) {
+      // Quantos dias passaram (para caso o usuário ficou offline vários dias)
+      const daysPassed = Math.floor((today - lastResetDay) / (1000 * 60 * 60 * 24));
+
+      // Busca o plano do usuário para saber quantos créditos diários ganha
+      const user = await User.findById(userId);
+      const userPlan = (user?.plano || 'free').toUpperCase();
+      const planLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS['FREE'];
+      const dailyGrant = planLimits.dailyCredits || 5;
+
+      const totalGrant = dailyGrant * daysPassed;
+      wallet.monthlyCredits += totalGrant;
+      wallet.lastDailyReset = now;
+      await wallet.save();
+
+      logger.info(`[SAAS] +${totalGrant} créditos diários concedidos a ${userId} (${daysPassed} dia(s) x ${dailyGrant}/dia). Saldo: ${wallet.monthlyCredits + wallet.purchasedCredits}`);
+    }
+
+    return wallet;
+  }
+
   /**
    * Tenta consumir créditos do usuário para uma determinada feature.
    * Lança erro caso não haja saldo.
@@ -30,9 +66,14 @@ class SaasManager {
       wallet = await UserCredit.create({
         userId,
         monthlyCredits: planLimits.monthlyCredits,
-        purchasedCredits: 0
+        dailyCredits: planLimits.dailyCredits || 5,
+        purchasedCredits: 0,
+        lastDailyReset: new Date()
       });
     }
+
+    // Concede créditos diários se virou o dia
+    wallet = await this.refreshDailyCredits(wallet, userId);
 
     const totalBalance = wallet.monthlyCredits + wallet.purchasedCredits;
     if (totalBalance < cost) {
@@ -64,11 +105,15 @@ class SaasManager {
   }
 
   /**
-   * Retorna o saldo atual
+   * Retorna o saldo atual (já concedendo créditos diários se virou o dia)
    */
   async getBalance(userId) {
-    const wallet = await UserCredit.findOne({ userId });
+    let wallet = await UserCredit.findOne({ userId });
     if (!wallet) return { monthlyCredits: 0, purchasedCredits: 0, total: 0 };
+
+    // Concede créditos diários se virou o dia
+    wallet = await this.refreshDailyCredits(wallet, userId);
+
     return {
       monthlyCredits: wallet.monthlyCredits,
       purchasedCredits: wallet.purchasedCredits,

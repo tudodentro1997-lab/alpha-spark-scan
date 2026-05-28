@@ -4,7 +4,7 @@ import logger from '../../utils/logger.js';
 /**
  * NEWS GUARD - Economic calendar execution guard.
  *
- * It must block Bebel execution, not hide scanner/manual technical direction.
+ * It must block Nexus execution, not hide scanner/manual technical direction.
  * Protection window: 15 minutes before the event until 15 minutes after it.
  */
 

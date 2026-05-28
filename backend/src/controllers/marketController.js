@@ -706,7 +706,7 @@ export const getScan = async (req, res) => {
     const market = req.query.market === 'spot' ? 'spot' : 'futures';
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
     const scanResult = await runRotatingScanner({
-      market, mode, executeBebel: false, source: 'rest_scan', scanScope: 'full', respectFocus: false, refreshUniverse: true, forceRestart: true
+      market, mode, executeNexus: false, source: 'rest_scan', scanScope: 'full', respectFocus: false, refreshUniverse: true, forceRestart: true
     });
     sendSuccess(res, scanResult?.results || []);
   } catch (error) {

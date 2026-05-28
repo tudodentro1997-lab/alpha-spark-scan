@@ -151,13 +151,13 @@ class SchedulerService {
     if (!this.tradeMonitorTimer) {
       this.tradeMonitorTimer = setInterval(async () => {
         try {
-          const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
-          await tradeMonitorEngine.runCycle({ source: 'scheduler' });
+          const { nexusTradeQueue } = await import('./queue/tradeQueue.js');
+          await nexusTradeQueue.add('fanOutTrades', {}, { removeOnComplete: true });
         } catch (e) {
-          logger.error(`[SCHEDULER] Erro no TradeMonitorEngine: ${e.message}`);
+          logger.error(`[SCHEDULER] Erro ao enviar para Fila Nexus (BullMQ): ${e.message}`);
         }
       }, 60000);
-      logger.info('[SCHEDULER] TradeMonitorEngine iniciado (1m).');
+      logger.info('[SCHEDULER] TradeMonitorEngine via Fila Redis (BullMQ) iniciado (1m).');
     }
 
     if (!this.positionReconcilerTimer) {
@@ -174,7 +174,7 @@ class SchedulerService {
 
     if (!this.heartbeatTimer) {
       this.heartbeatTimer = setInterval(() => {
-        logger.debug('💓 Heartbeat: Bebel operando em segundo plano.');
+        logger.debug('💓 Heartbeat: Nexus operando em segundo plano.');
       }, 600000);
     }
 
@@ -193,12 +193,17 @@ class SchedulerService {
       logger.info('📊 [SCHEDULER] Broadcast de Overview iniciado (1m).');
     }
 
-    // 📢 Heartbeat diário via Telegram (09:00 UTC)
+    // 📢 Heartbeat diário via Telegram (09:00 UTC) e Bônus de Créditos
     if (!this.dailyHeartbeatTimer) {
       this.dailyHeartbeatTimer = setInterval(async () => {
         const now = new Date();
         if (now.getUTCHours() === 9 && now.getUTCMinutes() < 15) {
           try {
+            // 💸 DISTRIBUIÇÃO DIÁRIA DE CRÉDITOS (RENOVAÇÃO)
+            const { UserCredit } = await import('../models/UserCredit.js');
+            const result = await UserCredit.updateMany({}, { $inc: { monthlyCredits: 5 } });
+            logger.info(`[SAAS] Bônus Diário: ${result.modifiedCount} usuários receberam +5 Spark Credits.`);
+
             const status = riskGuard.getRiskStatus();
             const openTrades = await Trade.countDocuments({ status: 'OPEN' });
             const nextScan = new Date(this.nextRunTime).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });

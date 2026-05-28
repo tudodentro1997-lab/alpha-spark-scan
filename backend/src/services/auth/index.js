@@ -79,13 +79,27 @@ class AuthService {
     user.refreshToken = tokens.refreshToken;
     await user.save();
 
+    const { UserCredit } = await import('../../models/UserCredit.js');
+    let wallet = await UserCredit.findOne({ userId: user._id });
+    if (!wallet) {
+      const { PLAN_LIMITS } = await import('../../config/saasRules.js');
+      const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
+      wallet = await UserCredit.create({
+        userId: user._id,
+        monthlyCredits: planLimits.monthlyCredits,
+        purchasedCredits: 0
+      });
+    }
+    const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+
     return { 
       token: tokens.accessToken, 
       user: { 
         email: user.email, 
         name: user.name,
         plano: user.plano,
-        photo: user.photo
+        photo: user.photo,
+        creditBalance
       } 
     };
   }
@@ -116,7 +130,20 @@ class AuthService {
     user.refreshToken = tokens.refreshToken;
     await user.save();
 
-    return { tokens, user: { email: user.email, name: user.name } };
+    const { UserCredit } = await import('../../models/UserCredit.js');
+    let wallet = await UserCredit.findOne({ userId: user._id });
+    if (!wallet) {
+      const { PLAN_LIMITS } = await import('../../config/saasRules.js');
+      const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
+      wallet = await UserCredit.create({
+        userId: user._id,
+        monthlyCredits: planLimits.monthlyCredits,
+        purchasedCredits: 0
+      });
+    }
+    const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+
+    return { tokens, user: { email: user.email, name: user.name, plano: user.plano, creditBalance } };
   }
 
   async forgotPassword(email) {

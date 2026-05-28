@@ -1,0 +1,134 @@
+import { UserCredit } from '../models/UserCredit.js';
+import { CreditTransaction } from '../models/CreditTransaction.js';
+import { User } from '../models/User.js';
+import { Settings } from '../models/Settings.js';
+// Importação fictícia do modelo de conta de exchange, ajuste conforme o seu modelo real
+// import { ExchangeAccount } from '../models/ExchangeAccount.js';
+import { PLAN_LIMITS, FEATURE_COSTS } from '../config/saasRules.js';
+import logger from '../utils/logger.js';
+
+class SaasManager {
+  /**
+   * Tenta consumir créditos do usuário para uma determinada feature.
+   * Lança erro caso não haja saldo.
+   */
+  async consumeCredits(userId, featureName, referenceId = null) {
+    const cost = FEATURE_COSTS[featureName];
+    if (cost === undefined) {
+      throw new Error(`Feature desconhecida no sistema de custos: ${featureName}`);
+    }
+
+    // Se custo zero, apenas permite
+    if (cost === 0) return true;
+
+    // Carrega a carteira, cria se não existir (para retrocompatibilidade)
+    let wallet = await UserCredit.findOne({ userId });
+    if (!wallet) {
+      const user = await User.findById(userId);
+      const userPlan = (user?.plano || 'free').toUpperCase();
+      const planLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS['FREE'];
+      wallet = await UserCredit.create({
+        userId,
+        monthlyCredits: planLimits.monthlyCredits,
+        purchasedCredits: 0
+      });
+    }
+
+    const totalBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+    if (totalBalance < cost) {
+      const error = new Error('Saldo de Spark Credits insuficiente.');
+      error.code = 'INSUFFICIENT_CREDITS';
+      error.required = cost;
+      error.balance = totalBalance;
+      throw error;
+    }
+
+    // Desconta primeiro do mensal, se faltar tira do avulso
+    let deductMonthly = Math.min(wallet.monthlyCredits, cost);
+    let deductPurchased = cost - deductMonthly;
+
+    wallet.monthlyCredits -= deductMonthly;
+    wallet.purchasedCredits -= deductPurchased;
+    await wallet.save();
+
+    await CreditTransaction.create({
+      userId,
+      type: 'usage',
+      amount: -cost,
+      featureUsed: featureName,
+      referenceId
+    });
+
+    logger.info(`[SAAS] Usuário ${userId} consumiu ${cost} créditos em ${featureName}. Saldo restante: ${wallet.monthlyCredits + wallet.purchasedCredits}`);
+    return true;
+  }
+
+  /**
+   * Retorna o saldo atual
+   */
+  async getBalance(userId) {
+    const wallet = await UserCredit.findOne({ userId });
+    if (!wallet) return { monthlyCredits: 0, purchasedCredits: 0, total: 0 };
+    return {
+      monthlyCredits: wallet.monthlyCredits,
+      purchasedCredits: wallet.purchasedCredits,
+      total: wallet.monthlyCredits + wallet.purchasedCredits
+    };
+  }
+
+  /**
+   * Adiciona créditos avulsos (compra)
+   */
+  async addPurchasedCredits(userId, amount, referenceId = null) {
+    let wallet = await UserCredit.findOne({ userId });
+    if (!wallet) {
+       // Se o usuário não tem carteira, cria
+       wallet = await UserCredit.create({ userId, monthlyCredits: 0, purchasedCredits: amount });
+    } else {
+       wallet.purchasedCredits += amount;
+       await wallet.save();
+    }
+
+    await CreditTransaction.create({
+      userId,
+      type: 'purchase',
+      amount,
+      referenceId
+    });
+
+    return wallet;
+  }
+
+  /**
+   * Valida se o usuário pode ativar a execução automática da Nexus (Checklist ULTRA)
+   */
+  async canEnableAutoExecution(userId) {
+    const user = await User.findById(userId);
+    if (!user) throw new Error("Usuário não encontrado.");
+    
+    if (user.plano !== 'ultra' && user.plano !== 'premium') {
+      const error = new Error("Execução automática exige o plano ULTRA.");
+      error.code = 'UPGRADE_REQUIRED';
+      error.targetPlan = 'ULTRA';
+      throw error;
+    }
+    
+    // Checklist: Exchange configurada? (Ajuste a query de acordo com o modelo de Exchange/API do projeto)
+    // const exchangeConfig = await ExchangeAccount.findOne({ userId });
+    // if (!exchangeConfig || !exchangeConfig.hasCredentials) {
+    //  throw new Error("API da Binance não configurada.");
+    // }
+    
+    // Checklist: Risco Assinado?
+    const risk = await Settings.findOne({ key: 'risk_guard' }); // Ajuste se risk guard for por usuário
+    if (risk && risk.value) {
+       // Lógica dependendo de como o Settings do usuário está formatado
+       // if (!risk.value.acceptedTermsOfRisk) throw new Error("Termos de Risco não assinados.");
+       // if (!risk.value.stopLossMandatory) throw new Error("Stop Loss Automático deve estar ativado.");
+    }
+    
+    return true;
+  }
+}
+
+export const saasManager = new SaasManager();

@@ -42,7 +42,7 @@ export class BacktestEngineReal {
     const startTime = new Date(startStr).getTime();
     const endTime = new Date(endStr).getTime();
 
-    logger.info(`🔥 [AUDIT-BEBEL] Iniciando auditoria real para ${symbol}`);
+    logger.info(`🔥 [AUDIT-NEXUS] Iniciando auditoria real para ${symbol}`);
     this.writeProgress(`[${new Date().toISOString()}] START ${symbol} ${startStr} -> ${endStr}`);
     await backtestDataService.init();
     
@@ -118,7 +118,7 @@ export class BacktestEngineReal {
           btcBias = this.calculateRealBtcBias(h1Btc, h4Btc);
       }
 
-      // 3. Chamar Motor REAL da Bebel
+      // 3. Chamar Motor REAL da Nexus
       const analysis = await analyzeAsset(symbol, simulationData, 'binance', 'futures', 'multi', { 
           skipAI: true,
           btcBias: btcBias,
@@ -181,7 +181,7 @@ export class BacktestEngineReal {
         ptr1m++;
       }
 
-      // 6. Execução Trade-by-Trade: espelha o gate real da Bebel
+      // 6. Execução Trade-by-Trade: espelha o gate real da Nexus
       const isAlpha = executionGate.allowed;
 
       if (isAlpha && this.positions.length < this.maxConcurrentTrades && m1Slice.length > 0) {

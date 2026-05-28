@@ -45,6 +45,12 @@ export async function loadConfig() {
       CONFIG.MAX_CONSECUTIVE_LOSSES = parseInt(process.env.MAX_CONSECUTIVE_LOSSES || '3');
       CONFIG.MAX_TRADES_PER_DAY = parseInt(process.env.MAX_TRADES_PER_DAY || '5');
     }
+
+    // --- HARD LIMITS (Segurança de Produção) ---
+    // NUNCA permitir que o sistema perca mais que 10% no dia ou 20% na semana
+    CONFIG.DAILY_LOSS_LIMIT_PCT = Math.min(CONFIG.DAILY_LOSS_LIMIT_PCT || 3, 10);
+    CONFIG.WEEKLY_LOSS_LIMIT_PCT = Math.min(CONFIG.WEEKLY_LOSS_LIMIT_PCT || 8, 20);
+
     operationalState.configLoaded = true;
     operationalState.lastConfigLoadAt = Date.now();
     operationalState.lastError = null;

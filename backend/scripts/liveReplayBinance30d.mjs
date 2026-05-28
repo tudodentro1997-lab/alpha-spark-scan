@@ -14,15 +14,19 @@ function parseArgs(argv) {
     decisionTimeframe: '5m',
     endTime: null,
     refresh: false,
-    modes: null
+    modes: null,
+    auditCompare: false,
+    auditSampleInterval: 12
   };
   for (const arg of argv) {
     if (arg === '--refresh') args.refresh = true;
+    else if (arg === '--audit-compare') args.auditCompare = true;
     else if (arg.startsWith('--days=')) args.days = Number(arg.split('=')[1]);
     else if (arg.startsWith('--warmup-days=')) args.warmupDays = Number(arg.split('=')[1]);
     else if (arg.startsWith('--decision-timeframe=')) args.decisionTimeframe = arg.split('=')[1];
     else if (arg.startsWith('--end-time=')) args.endTime = Number(arg.split('=')[1]);
     else if (arg.startsWith('--modes=')) args.modes = arg.split('=')[1].split(',').map(item => item.trim()).filter(Boolean);
+    else if (arg.startsWith('--audit-sample=')) args.auditSampleInterval = Number(arg.split('=')[1]);
   }
   return args;
 }
@@ -31,29 +35,42 @@ const args = parseArgs(process.argv.slice(2));
 
 console.log('[LIVE REPLAY] Iniciando teste Binance Futures 30d.');
 console.log(`[LIVE REPLAY] Dias=${args.days}, warmup=${args.warmupDays}, decisao=${args.decisionTimeframe}, modos=${args.modes?.join(',') || 'todos'}, fim=${args.endTime || 'agora'}`);
+if (args.auditCompare) {
+  console.log(`[LIVE REPLAY] MODO AUDITORIA ATIVO: Comparação Nexus vs Manual a cada ${args.auditSampleInterval} candles de decisão.`);
+}
 
 try {
-  const { result, jsonPath, mdPath } = await runLiveReplayBinance30d({
+  const { result, jsonPath, mdPath, auditMdPath } = await runLiveReplayBinance30d({
     root: ROOT,
     days: args.days,
     warmupDays: args.warmupDays,
     decisionTimeframe: args.decisionTimeframe,
     endTime: args.endTime,
     refresh: args.refresh,
-    modes: args.modes
+    modes: args.modes,
+    auditCompare: args.auditCompare,
+    auditSampleInterval: args.auditSampleInterval
   });
 
   console.log('[LIVE REPLAY] Concluido.');
   console.log(`[LIVE REPLAY] JSON: ${jsonPath}`);
   console.log(`[LIVE REPLAY] Relatorio: ${mdPath}`);
+  if (auditMdPath) {
+    console.log(`[LIVE REPLAY] Auditoria Nexus vs Manual: ${auditMdPath}`);
+  }
   console.log(`[LIVE REPLAY] Lookahead: ${result.lookaheadFailures === 0 ? 'PASS' : 'FAIL'} (${result.lookaheadFailures})`);
   for (const mode of result.modes) {
     const summary = mode.summary;
     const pf = Number.isFinite(summary.profitFactor) ? summary.profitFactor.toFixed(2) : 'INF';
     console.log(`[LIVE REPLAY] ${mode.label}: trades=${summary.trades} win=${summary.winRate.toFixed(2)}% PF=${pf} capital=${summary.finalCapital.toFixed(2)} DD=${summary.maxDrawdownPct.toFixed(2)}%`);
   }
+  if (result.auditData?.aggregate) {
+    const ag = result.auditData.aggregate;
+    console.log(`[AUDIT] Comparações: ${ag.total}, Concordância: ${ag.agreementPct}%, Nexus acurácia: ${ag.nexusAccuracy}%, Manual acurácia: ${ag.manualAccuracy}%, Vencedor: ${ag.winner}`);
+  }
   process.exit(0);
 } catch (error) {
   console.error(`[LIVE REPLAY] Falhou: ${error.stack || error.message}`);
   process.exit(1);
 }
+

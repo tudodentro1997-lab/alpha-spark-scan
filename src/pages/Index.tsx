@@ -12,6 +12,7 @@ import { SignalBadge } from "@/components/SignalBadge";
 import { AIBrain } from "@/components/AIBrain";
 import { AuthModal, LoginWall, UpgradeWall, PlanBadge, UpgradeModal } from "@/components/AuthModal";
 import { LanguageSelector } from "@/components/LanguageSelector";
+import { PricingModal } from "@/components/PricingModal";
 import { RadarPanel } from "@/components/RadarPanel";
 import { 
   Zap, Brain, Shield, Star, Crown, Settings, 
@@ -34,8 +35,8 @@ import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
-import { NexusHistory } from "@/components/BebelHistory";
-import { NexusHero } from "@/components/BebelHero";
+import { NexusHistory } from "@/components/NexusHistory";
+import { NexusHero } from "@/components/NexusHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
 import { PersonalNexusHistory, PersonalNexusSetup } from "@/components/PersonalNexusSetup";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
@@ -80,6 +81,7 @@ const Index = () => {
   }, [pendingManualResult]);
 
   const [showUpgrade, setShowUpgrade] = useState(false);
+  const [isPricingOpen, setIsPricingOpen] = useState(false);
   const [isBotActive, setIsBotActive] = useState(false);
 
   useEffect(() => {
@@ -95,6 +97,37 @@ const Index = () => {
     };
     checkBotStatus();
   }, [isAdmin]);
+
+  // Verificar pagamento Stripe no retorno
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session_id');
+    const payment = params.get('payment');
+
+    if (payment === 'success' && sessionId) {
+      toast.loading("Verificando pagamento...", { id: 'stripe-verify' });
+      
+      authFetch(`${getApiBaseUrl()}/stripe/verify-session?session_id=${sessionId}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.data?.status === 'paid') {
+            toast.success("Pagamento confirmado! Benefícios liberados.", { id: 'stripe-verify', duration: 5000 });
+            // Atualizar o usuário para refletir o novo plano
+            setTimeout(() => {
+              window.location.href = window.location.pathname; // limpa a URL e recarrega
+            }, 2000);
+          } else {
+            toast.error("O pagamento ainda não foi processado ou falhou.", { id: 'stripe-verify' });
+          }
+        })
+        .catch(err => {
+          toast.error("Erro ao verificar pagamento.", { id: 'stripe-verify' });
+        });
+    } else if (payment === 'canceled') {
+      toast.error("Pagamento cancelado.");
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
   const aiBrainRef = useRef<any>(null);
   const isMobile = useIsMobile();
 
@@ -125,6 +158,12 @@ const Index = () => {
     emblaApi.on('select', onSelect);
     return () => emblaApi.off('select', onSelect);
   }, [emblaApi, scanResults]);
+
+  useEffect(() => {
+    const handleOpenPricing = () => setIsPricingOpen(true);
+    window.addEventListener('open-pricing-modal', handleOpenPricing);
+    return () => window.removeEventListener('open-pricing-modal', handleOpenPricing);
+  }, []);
 
   const { isLive, send: sendWS } = useWebSocket({
     url: getWsUrl(),
@@ -386,7 +425,7 @@ const Index = () => {
       <MarketTicker />
       {/* 🌐 Futuristic World Map background — rotates per active tab */}
       <TechWorldMap
-        rotationIndex={['overview','signals','bebel','live','analysis','ico','news'].indexOf(activeTab)}
+        rotationIndex={['overview','signals','nexus','live','analysis','ico','news'].indexOf(activeTab)}
         total={7}
       />
       {/* Ambient indigo glows */}
@@ -428,6 +467,18 @@ const Index = () => {
           {/* Action Right Section */}
           <div className="flex items-center gap-2 md:gap-5">
                <div className="flex items-center gap-1.5 md:gap-2 pr-2 md:pr-5 md:border-r md:border-[#4F46E5]/15">
+                  {isAuthenticated && (
+                    <>
+                      <button title="Upgrade" onClick={() => setIsPricingOpen(true)} className="flex items-center gap-1 md:gap-2 mr-1 md:mr-2 px-2 md:px-3 py-1 md:py-1.5 rounded-full bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/30 hover:border-amber-400 transition-colors group">
+                        <Crown size={14} className="text-amber-400 group-hover:scale-110 transition-transform" />
+                        <span className="text-[10px] md:text-[11px] font-black text-amber-400">UPGRADE</span>
+                      </button>
+                      <button onClick={() => setIsPricingOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#00D1FF]/10 to-[#4F46E5]/10 border border-[#00D1FF]/30 hover:border-[#00D1FF] transition-colors group">
+                         <Zap size={14} className="text-[#00D1FF] group-hover:scale-110 transition-transform" />
+                         <span className="text-[11px] font-black text-white">{user?.creditBalance ?? 0} <span className="text-[#9CA3D4]">SPARK CREDITS</span></span>
+                      </button>
+                    </>
+                  )}
                   {!isMobile && (
                     <LanguageSelector />
                   )}
@@ -526,7 +577,10 @@ const Index = () => {
                           </div>
                           <div>
                             <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Autoscan Global</h3>
-                            <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold mt-0.5">Varredura institucional em tempo real</p>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Varredura institucional em tempo real</p>
+                              <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">20 Créditos</span>
+                            </div>
                           </div>
                         </div>
                         <div className={cn("text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md border", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/30' : 'bg-primary/10 text-primary border-primary/30')}>
@@ -554,7 +608,10 @@ const Index = () => {
                         </div>
                         <div>
                           <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Busca Manual</h3>
-                          <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold mt-0.5">Análise pontual de qualquer ativo</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Análise pontual de qualquer ativo</p>
+                            <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">5 Créditos</span>
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 p-1 bg-[#0a0a1a]/60 border border-[#4F46E5]/15 rounded-xl mb-3 md:mb-4">
@@ -616,45 +673,76 @@ const Index = () => {
 
 
           <div className={cn(activeTab === 'nexus' ? "block" : "hidden")}>
-            <div className="space-y-8">
-              {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
-              {isAdmin && (
-                <div className="flex justify-center">
-                  <NexusHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
-                </div>
-              )}
-
-              <div className="flex justify-center">
-                <Tabs defaultValue="monitor" className="w-full max-w-4xl">
-                  <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
-                    <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
-                    <TabsList className="grid w-full grid-cols-3 bg-transparent p-0 h-12 gap-1">
-                      <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                        <ShieldCheck size={14} /> Controle
-                      </TabsTrigger>
-                      <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                        <Radar size={14} /> Alpha Radar
-                      </TabsTrigger>
-                      <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                        <History size={14} /> Histórico
-                      </TabsTrigger>
-                    </TabsList>
-                  </div>
-                  
-                  <div className="mt-8">
-                    <TabsContent value="monitor">
-                      {isAuthenticated ? (isAdmin ? <TradeMonitorPanel /> : <PersonalNexusSetup />) : <LoginWall feature="Controle do Trade Nexus" />}
-                    </TabsContent>
-                    <TabsContent value="radar">
-                      {isAuthenticated ? <RadarPanel onAnalyzeAsset={triggerManualAnalysis} /> : <LoginWall feature="Alpha Radar" />}
-                    </TabsContent>
-                    <TabsContent value="history">
-                      {isAuthenticated ? (isAdmin ? <NexusHistory /> : <PersonalNexusHistory />) : <LoginWall feature="Histórico de Trades" />}
-                    </TabsContent>
-                  </div>
-                </Tabs>
+            {(!isAuthenticated) ? (
+              <LoginWall feature="Motor Institucional Nexus" />
+            ) : (!isAdmin && (!user?.plano || user?.plano === 'free' || user?.plano === 'plus')) ? (
+              <div className="py-20 text-center">
+                <Crown size={50} className="mx-auto text-amber-500 mb-4" />
+                <h2 className="text-2xl font-black text-white mb-2">NEXUS REQUER UPGRADE</h2>
+                <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes PRO e ULTRA.</p>
+                <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-12 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)]">
+                  FAZER UPGRADE AGORA
+                </Button>
               </div>
-            </div>
+            ) : (
+              <div className="space-y-8">
+                {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
+                {isAdmin && (
+                  <div className="flex justify-center">
+                    <NexusHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
+                  </div>
+                )}
+
+                <div className="flex justify-center">
+                  <Tabs defaultValue="monitor" className="w-full max-w-4xl">
+                    <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
+                      <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
+                      <TabsList className="grid w-full grid-cols-3 bg-transparent p-0 h-12 gap-1">
+                        <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <ShieldCheck size={14} /> Controle
+                        </TabsTrigger>
+                        <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <Radar size={14} /> Alpha Radar
+                        </TabsTrigger>
+                        <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <History size={14} /> Histórico
+                        </TabsTrigger>
+                      </TabsList>
+                    </div>
+                    
+                    <div className="mt-8">
+                      <TabsContent value="monitor">
+                        {isAdmin ? <TradeMonitorPanel /> : (user?.plano === 'pro' ? (
+                          <div className="py-20 text-center rounded-2xl border border-white/5 bg-white/[0.02]">
+                            <ShieldCheck size={50} className="mx-auto text-amber-500 mb-4 opacity-80" />
+                            <h2 className="text-xl font-black text-white mb-2">CONTROLE DE EXECUÇÃO</h2>
+                            <p className="text-xs text-gray-400 mb-6 max-w-sm mx-auto leading-relaxed">A execução automática de ordens na Binance é uma funcionalidade avançada exclusiva do plano ULTRA.</p>
+                            <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-10 rounded-lg shadow-[0_0_20px_rgba(245,158,11,0.2)]">
+                              UPGRADE PARA ULTRA
+                            </Button>
+                          </div>
+                        ) : <PersonalNexusSetup />)}
+                      </TabsContent>
+                      <TabsContent value="radar">
+                        <RadarPanel onAnalyzeAsset={triggerManualAnalysis} maxCoins={!isAdmin && user?.plano === 'pro' ? 5 : undefined} />
+                      </TabsContent>
+                      <TabsContent value="history">
+                        {isAdmin ? <NexusHistory /> : (user?.plano === 'pro' ? (
+                          <div className="py-20 text-center rounded-2xl border border-white/5 bg-white/[0.02]">
+                            <History size={50} className="mx-auto text-amber-500 mb-4 opacity-80" />
+                            <h2 className="text-xl font-black text-white mb-2">HISTÓRICO DE TRADES</h2>
+                            <p className="text-xs text-gray-400 mb-6 max-w-sm mx-auto leading-relaxed">O acompanhamento de execuções automatizadas requer o plano ULTRA, pois a execução direta não está habilitada no PRO.</p>
+                            <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-10 rounded-lg shadow-[0_0_20px_rgba(245,158,11,0.2)]">
+                              UPGRADE PARA ULTRA
+                            </Button>
+                          </div>
+                        ) : <PersonalNexusHistory />)}
+                      </TabsContent>
+                    </div>
+                  </Tabs>
+                </div>
+              </div>
+            )}
           </div>
 
           {activeTab === 'live' && (
@@ -688,6 +776,7 @@ const Index = () => {
 
       <AIBrain asset={scanResults?.[0] ?? undefined} />
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
+      {isPricingOpen && <PricingModal onClose={() => setIsPricingOpen(false)} currentPlan={(user as any)?.plano?.toUpperCase() || 'FREE'} />}
       
       <ScanProgressModal 
         isOpen={isScanModalOpen}

@@ -45,5 +45,17 @@ export const config = {
     foundicoPublicKey: process.env.FOUNDICO_PUBLIC_KEY || null,
     foundicoPrivateKey:process.env.FOUNDICO_PRIVATE_KEY|| null,
     apifyToken:        process.env.APIFY_TOKEN         || null,
+  },
+  corsOrigin: process.env.VITE_APP_URL || 'http://localhost:5173',
+  stripeSecretKey: process.env.STRIPE_SECRET_KEY,
+  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+  stripePrices: {
+    plus: process.env.STRIPE_PRICE_PLUS,
+    pro: process.env.STRIPE_PRICE_PRO,
+    ultra: process.env.STRIPE_PRICE_ULTRA,
+    credits100: process.env.STRIPE_PRICE_CREDITS_100,
+    credits300: process.env.STRIPE_PRICE_CREDITS_300,
+    credits500: process.env.STRIPE_PRICE_CREDITS_500,
+    credits1500: process.env.STRIPE_PRICE_CREDITS_1500
   }
 };

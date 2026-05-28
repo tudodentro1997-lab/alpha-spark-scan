@@ -1,0 +1,69 @@
+import { stripeService } from '../services/stripeService.js';
+import { sendSuccess, sendError } from '../utils/response.js';
+import { config } from '../config/env.js';
+
+export const createCheckoutSession = async (req, res) => {
+  try {
+    const { planType } = req.body; // 'plus', 'pro', 'ultra', 'credits50'
+    const user = req.user;
+
+    if (!user) {
+      return sendError(res, new Error('Não autorizado'), 401);
+    }
+
+    let priceId;
+    let mode = 'subscription';
+
+    switch (planType) {
+      case 'plus': priceId = config.stripePrices.plus; break;
+      case 'pro': priceId = config.stripePrices.pro; break;
+      case 'ultra': priceId = config.stripePrices.ultra; break;
+      case 'credits100': 
+        priceId = config.stripePrices.credits100; mode = 'payment'; break;
+      case 'credits300': 
+        priceId = config.stripePrices.credits300; mode = 'payment'; break;
+      case 'credits500': 
+        priceId = config.stripePrices.credits500; mode = 'payment'; break;
+      case 'credits1500': 
+        priceId = config.stripePrices.credits1500; mode = 'payment'; break;
+      default:
+        return sendError(res, new Error('Plano inválido'), 400);
+    }
+
+    if (!priceId) {
+      return sendError(res, new Error('Produto não configurado no Stripe. Rode o setupStripe.js'), 500);
+    }
+
+    const url = await stripeService.createCheckoutSession(user.uid, user.email, priceId, mode);
+    sendSuccess(res, { url });
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};
+
+export const webhook = async (req, res) => {
+  const signature = req.headers['stripe-signature'];
+  
+  try {
+    // req.body tem que ser raw buffer para o webhook do Stripe funcionar!
+    // O express já lidará com isso se configurarmos corretamente no server.js
+    await stripeService.handleWebhook(req.body, signature);
+    res.json({ received: true });
+  } catch (err) {
+    res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+};
+
+export const verifySession = async (req, res) => {
+  try {
+    const { session_id } = req.query;
+    if (!session_id) {
+      return sendError(res, new Error('session_id is required'), 400);
+    }
+    
+    const result = await stripeService.verifySessionAndFulfill(session_id);
+    sendSuccess(res, result);
+  } catch (err) {
+    sendError(res, err, 400);
+  }
+};

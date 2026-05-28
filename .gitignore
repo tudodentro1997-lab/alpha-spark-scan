@@ -33,3 +33,5 @@ dist-ssr
 **/.env
 **/.env.local
 **/users.db
+
+audit_results/

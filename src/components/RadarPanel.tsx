@@ -134,6 +134,7 @@ interface ExecutionPlan {
 
 interface RadarPanelProps {
   onAnalyzeAsset?: (symbol: string) => void;
+  maxCoins?: number;
 }
 
 type RouteKey = 'TREND' | 'REVERSAL' | 'BREAKOUT' | 'SQUEEZE' | 'RANGE' | 'UNKNOWN';
@@ -189,7 +190,7 @@ const ROUTE_VIEW: Record<RouteKey, {
   },
 };
 
-export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
+export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
   const [radarAssets, setRadarAssets] = useState<RadarAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -205,7 +206,11 @@ export const RadarPanel = ({ onAnalyzeAsset }: RadarPanelProps) => {
       const text = await res.text();
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      setRadarAssets(sortRadarAssets(normalizeRadarPayload(JSON.parse(text))));
+      let parsedAssets = sortRadarAssets(normalizeRadarPayload(JSON.parse(text)));
+      if (maxCoins && maxCoins > 0) {
+        parsedAssets = parsedAssets.slice(0, maxCoins);
+      }
+      setRadarAssets(parsedAssets);
       setLastUpdated(new Date());
 
       try {

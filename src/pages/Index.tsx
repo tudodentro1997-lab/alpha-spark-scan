@@ -53,7 +53,7 @@ import { MarketTicker } from "@/components/MarketTicker";
 import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
 
 const Index = () => {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, setUser } = useAuth();
   const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
   const { t } = useI18n();
 
@@ -111,11 +111,18 @@ const Index = () => {
         .then(res => res.json())
         .then(data => {
           if (data.success && data.data?.status === 'paid') {
+            // Atualizar o plano e créditos do usuário no contexto
+            if (data.data?.user) {
+              const updatedUser = data.data.user;
+              setUser((prev: any) => ({
+                ...prev,
+                plano: updatedUser.plano || prev?.plano,
+                creditBalance: updatedUser.creditBalance ?? prev?.creditBalance
+              }));
+            }
             toast.success("Pagamento confirmado! Benefícios liberados.", { id: 'stripe-verify', duration: 5000 });
-            // Atualizar o usuário para refletir o novo plano
-            setTimeout(() => {
-              window.location.href = window.location.pathname; // limpa a URL e recarrega
-            }, 2000);
+            // Limpa a URL sem recarregar a página
+            window.history.replaceState({}, '', window.location.pathname);
           } else {
             toast.error("O pagamento ainda não foi processado ou falhou.", { id: 'stripe-verify' });
           }
@@ -469,6 +476,30 @@ const Index = () => {
                <div className="flex items-center gap-1.5 md:gap-2 pr-2 md:pr-5 md:border-r md:border-[#4F46E5]/15">
                   {isAuthenticated && (
                     <>
+                      {/* Badge do plano atual */}
+                      {(() => {
+                        const plano = (user as any)?.plano?.toUpperCase() || 'FREE';
+                        const planStyles: Record<string, string> = {
+                          'FREE': 'bg-gray-500/10 border-gray-500/30 text-gray-400',
+                          'PLUS': 'bg-[#00D1FF]/10 border-[#00D1FF]/30 text-[#00D1FF]',
+                          'PRO': 'bg-[#4F46E5]/10 border-[#4F46E5]/30 text-[#4F46E5]',
+                          'ULTRA': 'bg-gradient-to-r from-[#00D1FF]/10 to-[#7C3AED]/10 border-[#7C3AED]/30 text-[#7C3AED]',
+                          'PREMIUM': 'bg-gradient-to-r from-amber-500/10 to-orange-500/10 border-amber-500/30 text-amber-400',
+                        };
+                        const planIcons: Record<string, any> = {
+                          'FREE': null,
+                          'PLUS': <Zap size={12} />,
+                          'PRO': <Star size={12} className="fill-current" />,
+                          'ULTRA': <Crown size={12} />,
+                          'PREMIUM': <ShieldCheck size={12} />,
+                        };
+                        return (
+                          <div className={`flex items-center gap-1 px-2 md:px-2.5 py-0.5 md:py-1 rounded-full border ${planStyles[plano] || planStyles['FREE']}`}>
+                            {planIcons[plano]}
+                            <span className="text-[9px] md:text-[10px] font-black uppercase tracking-widest">{plano}</span>
+                          </div>
+                        );
+                      })()}
                       <button title="Upgrade" onClick={() => setIsPricingOpen(true)} className="flex items-center gap-1 md:gap-2 mr-1 md:mr-2 px-2 md:px-3 py-1 md:py-1.5 rounded-full bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/30 hover:border-amber-400 transition-colors group">
                         <Crown size={14} className="text-amber-400 group-hover:scale-110 transition-transform" />
                         <span className="text-[10px] md:text-[11px] font-black text-amber-400">UPGRADE</span>

@@ -68,8 +68,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-sm text-[#9CA3D4]/50 line-through"><X size={16} className="text-destructive/50" /> Nexus Assistido</li>
                 <li className="flex items-center gap-3 text-sm text-[#9CA3D4]/50 line-through"><X size={16} className="text-destructive/50" /> Nexus Automática</li>
               </ul>
-              <Button disabled className="w-full bg-[#141432] text-[#9CA3D4] font-black uppercase tracking-wider">
-                Plano Atual
+              <Button disabled={currentPlan === 'FREE'} onClick={() => currentPlan !== 'FREE' && handleCheckout('free')} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'FREE' ? 'bg-[#141432] text-[#9CA3D4]' : 'bg-gray-500/10 text-gray-400 border border-gray-500/30 hover:bg-gray-500/20'}`}>
+                {currentPlan === 'FREE' ? 'Plano Atual' : 'Downgrade'}
               </Button>
             </div>
 
@@ -84,9 +84,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-[#00D1FF]" /> Histórico Expandido</li>
                 <li className="flex items-center gap-3 text-sm text-[#9CA3D4]/50 line-through"><X size={16} className="text-destructive/50" /> Nexus Assistido</li>
               </ul>
-              <Button onClick={() => handleCheckout('plus')} disabled={loadingPlan !== null} className="w-full bg-[#00D1FF]/10 text-[#00D1FF] border border-[#00D1FF]/30 hover:bg-[#00D1FF]/20 font-black uppercase tracking-wider">
+              <Button onClick={() => handleCheckout('plus')} disabled={loadingPlan !== null || currentPlan === 'PLUS'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PLUS' ? 'bg-[#141432] text-[#00D1FF]' : 'bg-[#00D1FF]/10 text-[#00D1FF] border border-[#00D1FF]/30 hover:bg-[#00D1FF]/20'}`}>
                 {loadingPlan === 'plus' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Assinar Plus
+                {currentPlan === 'PLUS' ? 'Plano Atual' : 'Assinar Plus'}
               </Button>
             </div>
 
@@ -108,9 +108,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-[#4F46E5]" /> Nexus Assistido Liberado</li>
                 <li className="flex items-center gap-3 text-sm text-[#9CA3D4]/50 line-through"><X size={16} className="text-destructive/50" /> Nexus Automática</li>
               </ul>
-              <Button onClick={() => handleCheckout('pro')} disabled={loadingPlan !== null} className="w-full bg-[#4F46E5] text-white hover:bg-[#4338ca] shadow-[0_4px_20px_rgba(79,70,229,0.4)] font-black uppercase tracking-wider">
+              <Button onClick={() => handleCheckout('pro')} disabled={loadingPlan !== null || currentPlan === 'PRO'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PRO' ? 'bg-[#141432] text-[#4F46E5]' : 'bg-[#4F46E5] text-white hover:bg-[#4338ca] shadow-[0_4px_20px_rgba(79,70,229,0.4)]'}`}>
                 {loadingPlan === 'pro' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Assinar Pro
+                {currentPlan === 'PRO' ? 'Plano Atual' : 'Assinar Pro'}
               </Button>
             </div>
 
@@ -129,9 +129,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                   <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-primary" /> Nexus Assistido</li>
                   <li className="flex items-center gap-3 text-sm text-white font-black"><ShieldCheck size={16} className="text-[#00D1FF]" /> Nexus Automática (API)</li>
                 </ul>
-                <Button onClick={() => handleCheckout('ultra')} disabled={loadingPlan !== null} className="w-full bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-[0_4px_20px_rgba(0,209,255,0.4)] hover:scale-105 transition-transform font-black uppercase tracking-wider">
+                <Button onClick={() => handleCheckout('ultra')} disabled={loadingPlan !== null || currentPlan === 'ULTRA'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'ULTRA' ? 'bg-[#141432] text-[#7C3AED]' : 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-[0_4px_20px_rgba(0,209,255,0.4)] hover:scale-105 transition-transform'}`}>
                   {loadingPlan === 'ultra' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  Assinar Ultra
+                  {currentPlan === 'ULTRA' ? 'Plano Atual' : 'Assinar Ultra'}
                 </Button>
               </div>
             </div>

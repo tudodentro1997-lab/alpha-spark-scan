@@ -62,16 +62,25 @@ class StripeService {
     if (!session) throw new Error('Sessão não encontrada no Stripe.');
 
     if (session.payment_status === 'paid') {
-      // Verifica se a sessão já foi processada (evita duplicação)
-      // Como os créditos avulsos somariam de novo, podemos checar se o usuário tem o Stripe Session salvo, 
-      // ou se quisermos simplicidade por agora, apenas chamamos fulfillOrder. 
-      // O ideal é adicionar um metadata ou log, mas fulfillOrder já atualiza o DB.
-      // Para testes locais e como fallback, chamamos o fulfillOrder.
-      
-      // Vamos assumir que fulfillOrder seja idempotente para planos e pode dar duplo crédito para avulsos se a pessoa der F5,
-      // mas como o Stripe tem o metadata e status, seria bom guardar se processou. 
-      // Por ora, vamos processar diretamente:
       await this.fulfillOrder(session);
+      
+      // Retorna os dados atualizados do usuário para o frontend poder refletir
+      const userId = session.client_reference_id;
+      const user = await User.findOne({ uid: userId });
+      if (user) {
+        const wallet = await UserCredit.findOne({ userId: user._id });
+        const creditBalance = wallet ? (wallet.monthlyCredits + wallet.purchasedCredits) : 0;
+        return { 
+          success: true, 
+          status: 'paid',
+          user: {
+            email: user.email,
+            name: user.name,
+            plano: user.plano,
+            creditBalance
+          }
+        };
+      }
       return { success: true, status: 'paid' };
     }
 

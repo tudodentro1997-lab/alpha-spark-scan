@@ -478,20 +478,20 @@ const Index = () => {
                     <>
                       {/* Badge do plano atual */}
                       {(() => {
-                        const plano = (user as any)?.plano?.toUpperCase() || 'FREE';
+                        const rawPlano = (user as any)?.plano?.toUpperCase() || 'FREE';
+                        // Admin usa "premium" internamente, mas exibe como ULTRA
+                        const plano = rawPlano === 'PREMIUM' ? 'ULTRA' : rawPlano;
                         const planStyles: Record<string, string> = {
                           'FREE': 'bg-gray-500/10 border-gray-500/30 text-gray-400',
                           'PLUS': 'bg-[#00D1FF]/10 border-[#00D1FF]/30 text-[#00D1FF]',
                           'PRO': 'bg-[#4F46E5]/10 border-[#4F46E5]/30 text-[#4F46E5]',
                           'ULTRA': 'bg-gradient-to-r from-[#00D1FF]/10 to-[#7C3AED]/10 border-[#7C3AED]/30 text-[#7C3AED]',
-                          'PREMIUM': 'bg-gradient-to-r from-amber-500/10 to-orange-500/10 border-amber-500/30 text-amber-400',
                         };
                         const planIcons: Record<string, any> = {
                           'FREE': null,
                           'PLUS': <Zap size={12} />,
                           'PRO': <Star size={12} className="fill-current" />,
                           'ULTRA': <Crown size={12} />,
-                          'PREMIUM': <ShieldCheck size={12} />,
                         };
                         return (
                           <div className={`flex items-center gap-1 px-2 md:px-2.5 py-0.5 md:py-1 rounded-full border ${planStyles[plano] || planStyles['FREE']}`}>

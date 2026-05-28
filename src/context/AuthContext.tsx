@@ -32,12 +32,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 // ─── Mapping ──────────────────────────────────────────────────────────────────
 
-const mapFirebaseToProfile = (fbUser: FirebaseUser) => ({
-  uid: fbUser.uid,
-  email: fbUser.email || "",
-  name: fbUser.displayName || "Usuário",
-  photo: fbUser.photoURL || undefined
-});
+const mapFirebaseToProfile = async (fbUser: FirebaseUser) => {
+  const idToken = await fbUser.getIdToken(true);
+  return {
+    uid: fbUser.uid,
+    email: fbUser.email || "",
+    name: fbUser.displayName || "Usuário",
+    photo: fbUser.photoURL || undefined,
+    idToken
+  };
+};
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
@@ -66,7 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (fbUser) {
         // Tenta sincronizar com o backend para obter o perfil completo e token
         try {
-          const res = await authApi.googleLogin(mapFirebaseToProfile(fbUser));
+          const profile = await mapFirebaseToProfile(fbUser);
+          const res = await authApi.googleLogin(profile);
           if (res.success) {
             const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
             setUser({
@@ -167,9 +172,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (auth) {
         await signOut(auth);
       }
-      authApi.logout(); 
+      const currentUser = user;
       setUser(null);
       localStorage.removeItem("alpha_spark_user_profile");
+      authApi.logout(currentUser?.email); 
     } catch (error) {
       console.error("Erro no logout:", error);
     } finally {

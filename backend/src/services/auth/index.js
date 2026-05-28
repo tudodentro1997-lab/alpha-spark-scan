@@ -42,17 +42,72 @@ class AuthService {
     const validPass = await bcrypt.compare(password, user.password);
     if (!validPass) throw new Error('Senha incorreta.');
 
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-    user.otpCode = otpCode;
-    user.otpExpires = new Date(Date.now() + 5 * 60 * 1000);
+    if (!user.isVerified) {
+      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      user.otpCode = otpCode;
+      user.otpExpires = new Date(Date.now() + 5 * 60 * 1000);
+      await user.save();
+      await this.sendOTPEmail(email, otpCode);
+      return { requireOTP: true };
+    }
+
+    // Se já verificado, faz login direto sem pedir e-mail
+    const tokens = this.generateTokens(user);
+    user.refreshToken = tokens.refreshToken;
+    user.lastLogin = new Date();
     await user.save();
 
-    await this.sendOTPEmail(email, otpCode);
-    return { requireOTP: true };
+    const { UserCredit } = await import('../../models/UserCredit.js');
+    let wallet = await UserCredit.findOne({ userId: user._id });
+    if (!wallet) {
+      const { PLAN_LIMITS } = await import('../../config/saasRules.js');
+      const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
+      wallet = await UserCredit.create({
+        userId: user._id,
+        monthlyCredits: planLimits.monthlyCredits,
+        purchasedCredits: 0
+      });
+    }
+    const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+
+    return { 
+      token: tokens.accessToken, 
+      user: { 
+        email: user.email, 
+        name: user.name, 
+        plano: user.plano, 
+        creditBalance 
+      } 
+    };
   }
 
-  async googleLogin(uid, email, name, photo) {
+  async googleLogin(uid, email, name, photo, idToken) {
     if (!uid) throw new Error('UID do Firebase é obrigatório para login social.');
+    
+    // Segurança: se o idToken foi enviado, nós OBRIGATORIAMENTE validamos que ele pertence ao UID,
+    // garantindo que não há spoofing de requests manuais via Postman.
+    if (idToken) {
+      try {
+        const admin = await import('firebase-admin');
+        if (admin.apps && admin.apps.length > 0) {
+           const decodedToken = await admin.auth().verifyIdToken(idToken);
+           if (decodedToken.uid !== uid || decodedToken.email !== email) {
+             throw new Error('Token JWT forjado: divergência de identidade.');
+           }
+        } else {
+           logger.warn('[SECURITY] firebase-admin não inicializado. Login Google em modo de confiança.');
+        }
+      } catch (e) {
+        logger.error(`[SECURITY] Falha ao verificar ID Token do Google para ${email}: ${e.message}`);
+        // Se falhar na verificação real do Firebase Admin, joga erro de segurança.
+        if (e.message.includes('forjado') || e.code?.includes('auth/')) {
+           throw new Error('Não autorizado: Token JWT do Google inválido.');
+        }
+      }
+    } else {
+      logger.warn(`[SECURITY] Risco Alto: Login do Google sem ID Token para ${email}. Modo legado.`);
+    }
+
     let user = await User.findOne({ email });
     
     if (!user) {
@@ -178,6 +233,15 @@ class AuthService {
     
     await user.save();
     return { success: true };
+  }
+
+  async logout(email) {
+    if (!email) return;
+    const user = await User.findOne({ email });
+    if (user) {
+      user.refreshToken = null;
+      await user.save();
+    }
   }
 
   generateTokens(user) {

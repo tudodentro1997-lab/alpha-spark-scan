@@ -71,7 +71,7 @@ export const authApi = {
         return { success: true, ...data };
     },
 
-    async googleLogin(profile: { uid: string; email: string; name: string; photo?: string }) {
+    async googleLogin(profile: { uid: string; email: string; name: string; photo?: string; idToken?: string }) {
         const response = await fetch(`${API_BASE_URL}/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -79,7 +79,8 @@ export const authApi = {
                 uid: profile.uid,
                 email: profile.email,
                 name: profile.name,
-                photo: profile.photo
+                photo: profile.photo,
+                idToken: profile.idToken
             })
         });
         const data = await handleAuthResponse(response);
@@ -108,7 +109,18 @@ export const authApi = {
         return handleAuthResponse(response);
     },
 
-    logout() {
+    async logout(email?: string) {
+        if (email) {
+            try {
+                await fetch(`${API_BASE_URL}/logout`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+            } catch(e) {
+                console.error('Erro ao deslogar no backend:', e);
+            }
+        }
         localStorage.removeItem('auth_token');
         window.location.reload();
     },

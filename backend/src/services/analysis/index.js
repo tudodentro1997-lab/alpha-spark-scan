@@ -999,7 +999,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const noTradeReason = aiResult.signal === 'NO_TRADE'
       ? (aiResult.reason || directionalDecision.primaryReason || 'NO_TRADE')
       : null;
-    // ✅ Score mínimo configurável pelo usuário no painel da Bebel (RiskGuard)
+    // ✅ Score mínimo configurável pelo usuário no painel da Nexus (RiskGuard)
     const userMinScore = (() => {
       if (options.operationalMode === 'HUNTER_STANDARD') return 75;
       try { return parseInt(riskGuard.getConfig().MIN_SCORE_ENTRY) || 85; }

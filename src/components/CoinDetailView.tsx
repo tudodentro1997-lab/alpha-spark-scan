@@ -34,7 +34,34 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const [isQuickTrade, setIsQuickTrade] = useState(false);
   const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
   const { user } = useAuth();
-  const isFree = user?.plano === 'free';
+  const isFree = !user || user?.plano?.toLowerCase() === 'free' || user?.plan?.toLowerCase() === 'free';
+
+  const PremiumGate = ({ children, title }: { children: React.ReactNode, title: string }) => {
+    if (!isFree) return <>{children}</>;
+    return (
+      <div className="relative overflow-hidden rounded-xl">
+        <div className="blur-xl opacity-20 pointer-events-none select-none grayscale">
+          {children}
+        </div>
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0a0a1a]/80 p-6 text-center backdrop-blur-sm">
+          <div className="w-14 h-14 rounded-full bg-[#00D1FF]/10 flex items-center justify-center mb-4 border border-[#00D1FF]/20 shadow-[0_0_30px_rgba(0,209,255,0.2)]">
+             <Lock className="text-[#00D1FF]" size={28} />
+          </div>
+          <h3 className="text-white font-black text-sm uppercase tracking-widest mb-2">{title} Bloqueado</h3>
+          <p className="text-[11px] text-[#9CA3D4] mb-6 max-w-[280px] leading-relaxed">Assine os planos Plus, Pro ou Ultra para desbloquear acesso a graficos, paineis institucionais e inteligencia de precos.</p>
+          <button 
+             onClick={() => {
+                const btn = document.querySelector('button[title="Upgrade"]');
+                if (btn) (btn as any).click();
+                else window.dispatchEvent(new CustomEvent('open-pricing-modal'));
+             }} 
+             className="px-6 py-3 bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white rounded-xl font-black text-xs uppercase tracking-widest hover:scale-105 transition-transform shadow-[0_4px_20px_rgba(0,209,255,0.3)]">
+            Fazer Upgrade Agora
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const [activeTF, setActiveTF] = useState<string>("1h");
 
@@ -438,17 +465,19 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
 
         {/* Central Graphic Element - Focused in Quick Trade */}
         <div className="flex-1 min-h-0 relative w-full bg-black/40">
-          <TradingChart
-            symbol={chartSymbol}
-            market={asset.marketType}
-            initialPrice={asset.price}
-            entryPrice={plannedEntry}
-            takeProfit={plannedTargets[0]}
-            takeProfit2={plannedTargets[1]}
-            takeProfit3={plannedTargets[2]}
-            stopLoss={plannedStop}
-            analysis={chartAnalysisContext}
-          />
+          <PremiumGate title="Grafico Interativo">
+            <TradingChart
+              symbol={chartSymbol}
+              market={asset.marketType}
+              initialPrice={asset.price}
+              entryPrice={plannedEntry}
+              takeProfit={plannedTargets[0]}
+              takeProfit2={plannedTargets[1]}
+              takeProfit3={plannedTargets[2]}
+              stopLoss={plannedStop}
+              analysis={chartAnalysisContext}
+            />
+          </PremiumGate>
           
           <div className="absolute top-4 left-4 right-4 flex items-start justify-between pointer-events-none">
              <div className="glass-premium px-3 py-1.5 border border-white/5 flex items-center gap-2">
@@ -830,17 +859,19 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             <span className="text-red-300">Stop</span>
           </div>
         </div>
-        <TradingChart
-          symbol={chartSymbol}
-          market={asset.marketType}
-          initialPrice={asset.price}
-          entryPrice={plannedEntry}
-          takeProfit={plannedTargets[0]}
-          takeProfit2={plannedTargets[1]}
-          takeProfit3={plannedTargets[2]}
-          stopLoss={plannedStop}
-          analysis={chartAnalysisContext}
-        />
+        <PremiumGate title="Grafico de Operacao">
+          <TradingChart
+            symbol={chartSymbol}
+            market={asset.marketType}
+            initialPrice={asset.price}
+            entryPrice={plannedEntry}
+            takeProfit={plannedTargets[0]}
+            takeProfit2={plannedTargets[1]}
+            takeProfit3={plannedTargets[2]}
+            stopLoss={plannedStop}
+            analysis={chartAnalysisContext}
+          />
+        </PremiumGate>
       </section>
 
       <div className="hidden">
@@ -1046,14 +1077,16 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             </div>
           </div>
           
-          <div className="flex items-center justify-center bg-[#05080F] p-4">
-            {/* Imagem do SVG com brilho neon */}
-            <img 
-              src={asset.visualReplayDataUri} 
-              alt={`Plano operacional visual para ${asset.symbol}`}
-              className="h-auto w-full max-w-[1080px] rounded-xl border border-white/10"
-            />
-          </div>
+          <PremiumGate title="Grafico do Plano Operacional">
+            <div className="flex items-center justify-center bg-[#05080F] p-4">
+              {/* Imagem do SVG com brilho neon */}
+              <img 
+                src={asset.visualReplayDataUri} 
+                alt={`Plano operacional visual para ${asset.symbol}`}
+                className="h-auto w-full max-w-[1080px] rounded-xl border border-white/10"
+              />
+            </div>
+          </PremiumGate>
         </div>
       )}
 
@@ -2297,10 +2330,11 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
 
       {/* Padrões Técnicos */}
       <CollapsibleSection title="Padrões Técnicos" icon={<Target size={18} className="text-accent" />} isOpen={expandedSections.has("patterns")} onToggle={() => toggle("patterns")}>
-        <div className="grid gap-5">
-          {technicalPatterns.map((p: any) => (
-            <article key={`${p.patternFamily || "chart"}-${p.name}`} className="overflow-hidden rounded-2xl border border-white/10 bg-[#090E17]">
-              {/* Header do padrão */}
+        <PremiumGate title="Padroes Graficos">
+          <div className="grid gap-5">
+            {technicalPatterns.map((p: any) => (
+              <article key={`${p.patternFamily || "chart"}-${p.name}`} className="overflow-hidden rounded-2xl border border-white/10 bg-[#090E17]">
+                {/* Header do padrão */}
               <div className="flex flex-col gap-3 border-b border-white/10 bg-white/[0.025] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="mr-1 text-base font-black text-white">{patternNameLabel(p.name)}</span>
@@ -2408,6 +2442,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             </div>
           )}
         </div>
+        </PremiumGate>
       </CollapsibleSection>
 
       {/* 6️⃣ SUPORTES & RESISTÊNCIAS */}

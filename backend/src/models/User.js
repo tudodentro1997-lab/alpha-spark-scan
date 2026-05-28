@@ -5,7 +5,10 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, index: true },
   name: { type: String },
   photo: { type: String },
-  plano: { type: String, enum: ['free', 'premium'], default: 'free' },
+  plano: { type: String, enum: ['free', 'plus', 'pro', 'ultra', 'premium'], default: 'free' },
+  planStatus: { type: String, enum: ['active', 'past_due', 'canceled', 'trialing'], default: 'active' },
+  subscriptionId: { type: String }, // ID do Stripe/Gateway
+  subscriptionRenewsAt: { type: Date },
   refreshToken: { type: String },
   isVerified: { type: Boolean, default: true }, // Verificação controlada pelo Firebase
   createdAt: { type: Date, default: Date.now },

@@ -17,7 +17,7 @@ export function rankAssets(results) {
 }
 
 /**
- * Filtro de Elite para o Bot Bebel
+ * Filtro de Elite para o Bot Nexus
  */
 export function getEliteSignals(rankedResults, minScore = 85) {
   return rankedResults.filter(signal => {
@@ -29,7 +29,7 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const hasNoExecutionBlockers = !signal.executionBlockers || signal.executionBlockers.length === 0;
     
     // Filtro básico de liquidez (pelo menos 1 Milhão de Dólares em 24h)
-    // Evita que a Bebel entre em moedas mortas ou manipuláveis
+    // Evita que a Nexus entre em moedas mortas ou manipuláveis
     const hasVolume = (signal.volume24h || 0) >= 1000000;
     
     // O motor principal já consolida VWAP, Volume, SMC e MTF no confidenceScore.

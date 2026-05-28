@@ -135,7 +135,7 @@ export async function runRotatingScanner(options = {}) {
   const mode = options.mode || 'safe';
   const shouldExecuteNexus = options.executeNexus === false
     ? false
-    : (options.executeNexus === true || options.executeBebel === true);
+    : (options.executeNexus === true || options.executeNexus === true);
   const journalSource = options.source || 'rotating_scanner';
   const scanScope = options.scanScope || 'rotation';
   const fullScan = scanScope === 'full';

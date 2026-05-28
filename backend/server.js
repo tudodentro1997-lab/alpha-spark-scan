@@ -38,7 +38,7 @@ const startServer = async () => {
     webSocketService.setOnScanRequested((payload = {}) => {
       runRotatingScanner({
         ...normalizeScanPayload(payload),
-        executeBebel: true,
+        executeNexus: true,
         executeNexus: false,
         source: 'ws_scan',
         scanScope: 'full',
@@ -65,9 +65,12 @@ const startServer = async () => {
       process.exit(1);
     });
 
-    // 5. Iniciar Agendador Dinâmico (Substitui o setInterval fixo)
+    // 5. Iniciar Agendador Dinâmico e Workers
     const { schedulerService } = await import('./src/services/schedulerService.js');
     await schedulerService.init();
+
+    await import('./src/services/queue/tradeWorker.js');
+    logger.info(`👷 [WORKER] Nexus BullMQ Worker iniciado.`);
 
     if (global.gc) {
       logger.info('🧹 [SYSTEM] Executando limpeza de memória pós-boot...');

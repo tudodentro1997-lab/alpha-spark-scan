@@ -161,7 +161,7 @@ router.get('/logs', requireAdmin, async (req, res) => {
          ...recentTrades.map(formatTradeActivityMessage),
          ...recentEvents.map(e => ({
            type: e.type,
-           message: `[BEBEL] ${e.message}`,
+           message: `[NEXUS] ${e.message}`,
            date: e.timestamp
          }))
        ].sort((a, b) => b.date - a.date).slice(0, 30);
@@ -351,12 +351,12 @@ router.post('/status', requireAdmin, async (req, res) => {
       { upsert: true }
     );
     
-    logger.info(`⚙️ [BEBEL] Status alterado para: ${active ? 'LIGADO' : 'DESLIGADO'}`);
+    logger.info(`⚙️ [NEXUS] Status alterado para: ${active ? 'LIGADO' : 'DESLIGADO'}`);
     
     // Se ligar, dispara uma varredura imediata para não precisar esperar os 15 min
     if (active) {
-      runRotatingScanner({ mode: 'safe', market: 'futures', executeBebel: true, executeNexus: true, source: 'bot_activation_scan', scanScope: 'rotation', respectFocus: true }).catch(err => {
-        logger.error(`[BEBEL] Erro ao disparar scan inicial: ${err.message}`);
+      runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, executeNexus: true, source: 'bot_activation_scan', scanScope: 'rotation', respectFocus: true }).catch(err => {
+        logger.error(`[NEXUS] Erro ao disparar scan inicial: ${err.message}`);
       });
     }
 

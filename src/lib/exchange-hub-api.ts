@@ -187,7 +187,7 @@ export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures'
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 300_000);
 
-    const response = await fetch(`${getApiBaseUrl()}/market/scan?market=${marketType}&mode=${mode}`, {
+    const response = await authFetch(`${getApiBaseUrl()}/market/scan?market=${marketType}&mode=${mode}`, {
       signal: controller.signal,
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
@@ -216,7 +216,7 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     // O backend agora sempre analisa todos os timeframes em paralelo para busca manual, ignoramos timeframe
     const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}`;
     
-    const response = await fetch(url, {
+    const response = await authFetch(url, {
       headers: { 
         'Bypass-Tunnel-Reminder': 'true'
       }

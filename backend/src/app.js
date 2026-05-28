@@ -10,7 +10,9 @@ import performanceRoutes from './routes/performanceRoutes.js';
 import personalNexusRoutes from './routes/personalNexusRoutes.js';
 import radarRoutes from './routes/radarRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
+import stripeRoutes from './routes/stripeRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
+import { apiLimiter } from './middlewares/rateLimiter.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -32,8 +34,15 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false,
 }));
-app.use(cors({ origin: '*' })); // Mobile APK compatibility
+
+// Configuração segura de CORS (Baseada no ENV ou fallback para localhost em dev)
+const corsOrigin = config.allowedOrigin === '*' 
+  ? '*' 
+  : config.allowedOrigin.split(',').map(o => o.trim());
+
+app.use(cors({ origin: corsOrigin }));
 app.use(compression());
+app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '8mb' }));
 app.use(express.urlencoded({ extended: true, limit: '8mb' }));
 
@@ -41,6 +50,7 @@ app.use(express.urlencoded({ extended: true, limit: '8mb' }));
 app.set('trust proxy', 1);
 
 // --- ROUTES ---
+app.use('/api/', apiLimiter); // Rate limit global para todas as rotas da API
 app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
 app.use('/api/bot', botRoutes);
@@ -48,6 +58,7 @@ app.use('/api/performance', performanceRoutes);
 app.use('/api/nexus/me', personalNexusRoutes);
 app.use('/api/radar', radarRoutes);
 app.use('/api/system', systemRoutes);
+app.use('/api/stripe', stripeRoutes);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---
 const distPath = path.join(__dirname, '../../dist');

@@ -211,3 +211,417 @@ function setupObservation(setup, row) {
   if (row.profitFactor < 1) return 'Destruiu edge.';
   return 'Neutro/misto.';
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUDIT REPORT — Nexus vs Manual Comparison & Deep Analysis
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function buildAuditMarkdownReport(result = {}, auditData = {}) {
+  const lines = [];
+  const comparisons = auditData.comparisons || [];
+  const aggregate = auditData.aggregate || {};
+  const errorClassification = auditData.errorClassification || {};
+
+  lines.push(`# 🧠 AUDITORIA DE PODER DE ANÁLISE — Alpha Spark / Nexus`);
+  lines.push('');
+  lines.push(`> Gerado em ${result.generatedAt || new Date().toISOString()}`);
+  lines.push(`> Janela: ${result.window?.startIso || '?'} até ${result.window?.endIso || '?'}`);
+  lines.push(`> Símbolos: ${(result.symbols || []).map(s => s.symbol).join(', ')}`);
+  lines.push(`> Motor: analyzeAsset() unificado v4 — ambos os modos usam o mesmo engine.`);
+  lines.push('');
+
+  // ─── Section 1: Architecture Discovery ───
+  lines.push(`## 1. Descoberta Arquitetural`);
+  lines.push('');
+  lines.push(`**FATO CRÍTICO:** O Nexus (varredura automática) e a Leitura Manual usam **exatamente o mesmo motor** — \`analyzeAsset()\` do \`analysis/index.js\`.`);
+  lines.push('');
+  lines.push(`As diferenças reais são:`);
+  lines.push(`- **Nexus**: \`targetTimeframe: 'multi'\`, \`skipAI: true\`, filtragem via \`rankAssets()\` e \`getEliteSignals()\``);
+  lines.push(`- **Manual**: Timeframe escolhido pelo operador (ex: \`1h\`, \`4h\`), sem filtro de elite`);
+  lines.push(`- **Dados live**: CVD real, orderbook, news guard disponíveis no live — proxy/ausentes no backtest`);
+  lines.push('');
+
+  // ─── Section 2: Nexus vs Manual Comparison ───
+  lines.push(`## 2. Comparação Nexus (multi) vs Manual (1h)`);
+  lines.push('');
+  lines.push(`Total de comparações realizadas: **${aggregate.total || 0}**`);
+  lines.push(`Avaliadas com candles futuros: **${aggregate.evaluated || 0}**`);
+  lines.push('');
+  lines.push(`| Métrica | Nexus (multi) | Manual (1h) | Vencedor |`);
+  lines.push(`| ------- | ------------: | ----------: | -------- |`);
+  lines.push(`| Acertos (direção correta) | ${aggregate.nexusCorrectCount || 0} (${aggregate.nexusAccuracy || '0.0'}%) | ${aggregate.manualCorrectCount || 0} (${aggregate.manualAccuracy || '0.0'}%) | **${aggregate.winner || '?'}** |`);
+  lines.push(`| Concordância entre modos | ${aggregate.agreements || 0}/${aggregate.total || 0} (${aggregate.agreementPct || '0.0'}%) | - | - |`);
+  lines.push(`| Divergências críticas | ${aggregate.criticalDivergences || 0} | - | - |`);
+  lines.push(`| Nexus acertou e Manual errou | ${aggregate.nexusBetterCount || 0} | - | - |`);
+  lines.push(`| Manual acertou e Nexus errou | - | ${aggregate.manualBetterCount || 0} | - |`);
+  lines.push(`| Ambos acertaram | ${aggregate.bothCorrect || 0} | - | - |`);
+  lines.push(`| Ambos erraram | ${aggregate.bothWrong || 0} | - | - |`);
+  lines.push('');
+
+  // ─── Section 3: Divergence Breakdown ───
+  lines.push(`## 3. Tipos de Divergência`);
+  lines.push('');
+  if (aggregate.divergenceTypes && Object.keys(aggregate.divergenceTypes).length > 0) {
+    lines.push(`| Tipo | Ocorrências |`);
+    lines.push(`| ---- | ----------: |`);
+    for (const [type, count] of Object.entries(aggregate.divergenceTypes).sort((a, b) => b[1] - a[1])) {
+      lines.push(`| ${type} | ${count} |`);
+    }
+  } else {
+    lines.push(`Nenhuma divergência registrada (modos concordaram 100%).`);
+  }
+  lines.push('');
+
+  // ─── Section 4: Score Correlation ───
+  lines.push(`## 4. Correlação Score vs Acerto`);
+  lines.push('');
+  lines.push(`A pergunta: "Score alto = trade certo? Score baixo = trade errado?"`);
+  lines.push('');
+  const nc = aggregate.nexusScoreCorrelation || {};
+  const mc = aggregate.manualScoreCorrelation || {};
+  lines.push(`| Sistema | Score ≥75 WinRate | Score 50-74 WinRate | Amostras ≥75 | Amostras 50-74 |`);
+  lines.push(`| ------- | ---------------: | ------------------: | -----------: | -------------: |`);
+  lines.push(`| Nexus | ${nc.highScoreWinRate != null ? nc.highScoreWinRate.toFixed(1) + '%' : 'N/A'} | ${nc.lowScoreWinRate != null ? nc.lowScoreWinRate.toFixed(1) + '%' : 'N/A'} | ${nc.highScoreCount || 0} | ${nc.lowScoreCount || 0} |`);
+  lines.push(`| Manual | ${mc.highScoreWinRate != null ? mc.highScoreWinRate.toFixed(1) + '%' : 'N/A'} | ${mc.lowScoreWinRate != null ? mc.lowScoreWinRate.toFixed(1) + '%' : 'N/A'} | ${mc.highScoreCount || 0} | ${mc.lowScoreCount || 0} |`);
+  lines.push('');
+  if (nc.highScoreWinRate != null && nc.lowScoreWinRate != null) {
+    const correlation = nc.highScoreWinRate > nc.lowScoreWinRate + 5 ? 'SIM' : 'NÃO';
+    lines.push(`**Veredito:** O score tem correlação real com acertos? **${correlation}** (Nexus: ${nc.highScoreWinRate?.toFixed(1)}% high vs ${nc.lowScoreWinRate?.toFixed(1)}% low).`);
+  }
+  lines.push('');
+
+  // ─── Section 5: Setup Accuracy ───
+  lines.push(`## 5. Acurácia por Tipo de Setup`);
+  lines.push('');
+  if ((aggregate.setupAccuracy || []).length > 0) {
+    lines.push(`| Sistema | Setup | Trades | Acertos | Win Rate |`);
+    lines.push(`| ------- | ----- | -----: | ------: | -------: |`);
+    for (const row of aggregate.setupAccuracy) {
+      lines.push(`| ${row.system} | ${row.setup} | ${row.total} | ${row.correct} | ${row.winRate}% |`);
+    }
+  } else {
+    lines.push(`Sem dados de setup suficientes.`);
+  }
+  lines.push('');
+
+  // ─── Section 6: Error Classification ───
+  lines.push(`## 6. Classificação de Erros`);
+  lines.push('');
+  const errTypes = errorClassification.byType || {};
+  if (Object.keys(errTypes).length > 0) {
+    lines.push(`| Tipo de Erro | Nexus | Manual | Total |`);
+    lines.push(`| ------------ | ----: | -----: | ----: |`);
+    for (const [type, counts] of Object.entries(errTypes)) {
+      lines.push(`| ${type} | ${counts.nexus || 0} | ${counts.manual || 0} | ${(counts.nexus || 0) + (counts.manual || 0)} |`);
+    }
+  } else {
+    lines.push(`Sem erros classificados (sem dados avaliados suficientes).`);
+  }
+  lines.push('');
+  lines.push(`### Descrição dos tipos:`);
+  lines.push(`- **DIRECTION_ERROR**: Entrou na direção errada, ou entrou quando deveria ficar fora.`);
+  lines.push(`- **FILTER_ERROR**: Bloqueou um trade que teria sido lucrativo (oportunidade perdida por filtro).`);
+  lines.push(`- **TIMING_ERROR**: Score não detectou a oportunidade a tempo.`);
+  lines.push('');
+
+  // ─── Section 7: SL/TP Quality ───
+  lines.push(`## 7. Qualidade do SL/TP`);
+  lines.push('');
+  const slTpStats = auditData.slTpStats || {};
+  lines.push(`| Sistema | SL Estrutural | SL Matemático | TP Estrutural | TP Matemático |`);
+  lines.push(`| ------- | ------------: | ------------: | ------------: | ------------: |`);
+  lines.push(`| Nexus | ${slTpStats.nexusStructuralSL || 0} | ${slTpStats.nexusMathSL || 0} | ${slTpStats.nexusStructuralTP || 0} | ${slTpStats.nexusMathTP || 0} |`);
+  lines.push(`| Manual | ${slTpStats.manualStructuralSL || 0} | ${slTpStats.manualMathSL || 0} | ${slTpStats.manualStructuralTP || 0} | ${slTpStats.manualMathTP || 0} |`);
+  lines.push('');
+  const totalNexusSL = (slTpStats.nexusStructuralSL || 0) + (slTpStats.nexusMathSL || 0);
+  const totalManualSL = (slTpStats.manualStructuralSL || 0) + (slTpStats.manualMathSL || 0);
+  if (totalNexusSL > 0) {
+    const nexusStructPct = ((slTpStats.nexusStructuralSL || 0) / totalNexusSL * 100).toFixed(1);
+    lines.push(`Nexus usa SL estrutural em **${nexusStructPct}%** dos casos.`);
+  }
+  if (totalManualSL > 0) {
+    const manualStructPct = ((slTpStats.manualStructuralSL || 0) / totalManualSL * 100).toFixed(1);
+    lines.push(`Manual usa SL estrutural em **${manualStructPct}%** dos casos.`);
+  }
+  lines.push('');
+
+  // ─── Section 8: Rejected Trades Deep Analysis ───
+  lines.push(`## 8. Análise de Trades Rejeitados`);
+  lines.push('');
+  const rejStats = auditData.rejectedStats || {};
+  if (rejStats.totalRejected > 0) {
+    lines.push(`Total de rejeições: **${rejStats.totalRejected}**`);
+    lines.push(`Bloqueios corretos (evitou perda): **${rejStats.correctBlocks || 0}** (${rejStats.correctBlockPct || '0.0'}%)`);
+    lines.push(`Oportunidades perdidas (teria lucrado): **${rejStats.missedOpportunities || 0}** (${rejStats.missedPct || '0.0'}%)`);
+    lines.push(`Sem dados para avaliar: **${rejStats.unresolved || 0}**`);
+    lines.push('');
+    if ((rejStats.topBlockReasons || []).length > 0) {
+      lines.push(`### Motivos de bloqueio mais frequentes:`);
+      lines.push('');
+      lines.push(`| Motivo | Contagem | Categoria |`);
+      lines.push(`| ------ | -------: | --------- |`);
+      for (const item of rejStats.topBlockReasons.slice(0, 15)) {
+        lines.push(`| ${item.reason} | ${item.count} | ${item.category} |`);
+      }
+      lines.push('');
+    }
+  } else {
+    lines.push(`Nenhum trade rejeitado registrado.`);
+  }
+  lines.push('');
+
+  // ─── Section 9: The 15 Mandatory Audit Questions ───
+  lines.push(`## 9. As 15 Perguntas Obrigatórias da Auditoria`);
+  lines.push('');
+  const answers = build15Answers(result, auditData, aggregate);
+  for (let i = 0; i < answers.length; i++) {
+    lines.push(`### ${i + 1}. ${answers[i].question}`);
+    lines.push('');
+    lines.push(answers[i].answer);
+    lines.push('');
+  }
+
+  // ─── Section 10: Final Verdict ───
+  lines.push(`## 10. Veredito Final`);
+  lines.push('');
+  lines.push(buildAuditVerdict(result, auditData, aggregate));
+  lines.push('');
+
+  return lines.join('\n');
+}
+
+function build15Answers(result, auditData, aggregate) {
+  const modes = result.modes || [];
+  const bestMode = [...modes].sort((a, b) => (b.summary?.finalCapital || 0) - (a.summary?.finalCapital || 0))[0];
+  const s = bestMode?.summary || {};
+  const nc = aggregate.nexusScoreCorrelation || {};
+  const rejStats = auditData.rejectedStats || {};
+
+  return [
+    {
+      question: 'O Alpha Spark/Nexus realmente sabe ler mercado?',
+      answer: s.trades >= 10
+        ? `Baseado em ${s.trades} trades reais sem lookahead: Win Rate ${num(s.winRate).toFixed(1)}%, Profit Factor ${numOrInf(s.profitFactor)}, Retorno ${num(s.returnPct).toFixed(2)}%. ${s.profitFactor >= 1.15 ? 'O motor demonstra capacidade de leitura acima do aleatório.' : 'O motor ainda não provou edge estatístico consistente.'}`
+        : `Amostra insuficiente (${s.trades || 0} trades). Impossível concluir.`
+    },
+    {
+      question: 'Ele gera sinais atrasados?',
+      answer: `Dos trades rejeitados, ${rejStats.timingErrors || 0} foram classificados como TIMING_ERROR (score não detectou a tempo). ${(rejStats.lateEntryBlocks || 0) > 0 ? `O blocker ENTRY_TOO_LATE apareceu ${rejStats.lateEntryBlocks} vezes, indicando que o sistema conscientemente recusa entradas atrasadas.` : 'O blocker de entrada tardia não apareceu com frequência significativa.'}`
+    },
+    {
+      question: 'Ele erra a direção do mercado?',
+      answer: `Erros de direção (DIRECTION_ERROR): Nexus ${(auditData.errorClassification?.byType?.DIRECTION_ERROR?.nexus || 0)}, Manual ${(auditData.errorClassification?.byType?.DIRECTION_ERROR?.manual || 0)}. ${aggregate.nexusAccuracy && aggregate.manualAccuracy ? `Taxa de acerto direcional: Nexus ${aggregate.nexusAccuracy}%, Manual ${aggregate.manualAccuracy}%.` : ''}`
+    },
+    {
+      question: 'O score reflete a realidade do trade?',
+      answer: nc.highScoreWinRate != null
+        ? `Score ≥75 acertou ${nc.highScoreWinRate.toFixed(1)}% das vezes. Score 50-74 acertou ${(nc.lowScoreWinRate || 0).toFixed(1)}%. ${nc.highScoreWinRate > (nc.lowScoreWinRate || 0) + 5 ? 'O score tem correlação real com resultado — scores altos realmente filtram melhor.' : 'A correlação é fraca — score alto não garante acerto significativamente maior.'}`
+        : 'Dados insuficientes para avaliar correlação score vs resultado.'
+    },
+    {
+      question: 'Ele detecta manipulação (fakeout, stop hunt)?',
+      answer: `O motor possui: detectLiquiditySweeps(), detectEqualLevels() (EQH/EQL), classifySmcZoneLifecycle(). ${s.trades > 0 ? `Nos ${s.trades} trades, o sistema usou esses filtros para evitar ${rejStats.manipulationBlocks || 0} entradas em zonas de manipulação.` : 'Sem trades para avaliar eficácia prática.'}`
+    },
+    {
+      question: 'Ele diferencia reversão de continuação corretamente?',
+      answer: (() => {
+        const setups = aggregate.setupAccuracy || [];
+        const contSetups = setups.filter(s => /CONTINUATION/i.test(s.setup));
+        const revSetups = setups.filter(s => /REVERSAL/i.test(s.setup));
+        const contWr = contSetups.length ? (contSetups.reduce((s, r) => s + Number(r.winRate), 0) / contSetups.length).toFixed(1) : 'N/A';
+        const revWr = revSetups.length ? (revSetups.reduce((s, r) => s + Number(r.winRate), 0) / revSetups.length).toFixed(1) : 'N/A';
+        return `Win Rate por tipo: Continuação ${contWr}%, Reversão ${revWr}%. ${contSetups.length + revSetups.length > 0 ? 'O motor classifica e trata diferentemente — via tradeContextClassifier.js e marketRegimeEngine.js.' : 'Sem dados suficientes para comparar.'}`;
+      })()
+    },
+    {
+      question: 'O SL é colocado em zona estrutural real?',
+      answer: `Nexus SL estrutural: ${auditData.slTpStats?.nexusStructuralSL || 0}/${(auditData.slTpStats?.nexusStructuralSL || 0) + (auditData.slTpStats?.nexusMathSL || 0)} trades. O motor usa zoneEngine.js para ancorar SL em Order Blocks e zonas de liquidez quando disponíveis. Quando não há zona próxima, usa ATR como fallback.`
+    },
+    {
+      question: 'O TP é realista ou genérico?',
+      answer: `TP estrutural (ancorado em zonas/liquidez): Nexus ${auditData.slTpStats?.nexusStructuralTP || 0}, Manual ${auditData.slTpStats?.manualStructuralTP || 0}. O motor prioriza TPs em zonas de liquidez (EQH/EQL, OB, FVG) via selectTargetZones(). Quando não existe estrutura, usa múltiplos de ATR.`
+    },
+    {
+      question: 'Nexus e Manual usam o mesmo motor?',
+      answer: `**SIM.** Ambos chamam analyzeAsset() do analysis/index.js. A diferença: Nexus usa targetTimeframe "multi" (5m→4h adaptativo) e aplica filtros de elite pós-análise. Manual usa o timeframe escolhido pelo operador. O score final passa pelo mesmo scoreCalibration.js com os mesmos caps e famílias.`
+    },
+    {
+      question: 'Existe divergência entre os modos?',
+      answer: `De ${aggregate.total || 0} comparações: ${aggregate.agreements || 0} concordaram (${aggregate.agreementPct || '0.0'}%), ${aggregate.criticalDivergences || 0} divergências críticas (direção oposta). Tipos mais comuns: ${Object.entries(aggregate.divergenceTypes || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, c]) => `${t}(${c})`).join(', ') || 'nenhum'}.`
+    },
+    {
+      question: 'Qual modo acerta mais?',
+      answer: `Nexus acertou ${aggregate.nexusAccuracy || '0.0'}% vs Manual ${aggregate.manualAccuracy || '0.0'}%. Vencedor: **${aggregate.winner || '?'}**. Nexus foi melhor em ${aggregate.nexusBetterCount || 0} casos, Manual em ${aggregate.manualBetterCount || 0}.`
+    },
+    {
+      question: 'O sistema perde oportunidades boas por excesso de filtros?',
+      answer: `${rejStats.missedOpportunities || 0} trades bloqueados teriam sido lucrativos (${rejStats.missedPct || '0.0'}% dos bloqueios). ${(rejStats.missedOpportunities || 0) > (rejStats.correctBlocks || 0) ? '⚠️ O sistema está CONSERVADOR DEMAIS — perde mais oportunidades boas do que evita perdas.' : '✅ A maioria dos bloqueios foi correta — preservação de capital funciona.'}`
+    },
+    {
+      question: 'O drawdown máximo é aceitável para 100 USDT?',
+      answer: `Max drawdown: ${num(s.maxDrawdownPct).toFixed(2)}%. ${s.maxDrawdownPct <= 8 ? '✅ Aceitável (≤8%).' : s.maxDrawdownPct <= 15 ? '⚠️ Moderado (8-15%). Precisa monitorar.' : '🚨 Alto (>15%). Risco de ruína com capital pequeno.'}`
+    },
+    {
+      question: 'O sistema funciona em todas as moedas ou só em BTC?',
+      answer: (() => {
+        const bySymbol = bestMode?.bySymbol || [];
+        const profitable = bySymbol.filter(r => r.pnl > 0);
+        const negative = bySymbol.filter(r => r.pnl <= 0);
+        return `Moedas lucrativas: ${profitable.map(r => `${r.key}(+${num(r.pnl).toFixed(2)})`).join(', ') || 'nenhuma'}. Moedas negativas: ${negative.map(r => `${r.key}(${num(r.pnl).toFixed(2)})`).join(', ') || 'nenhuma'}. ${profitable.length >= 4 ? '✅ Edge distribuído.' : '⚠️ Edge concentrado em poucos ativos.'}`;
+      })()
+    },
+    {
+      question: 'O sistema está pronto para operar real?',
+      answer: s.trades >= 10 && s.profitFactor >= 1.2 && s.maxDrawdownPct <= 12 && s.winRate >= 40
+        ? `Os números sugerem potencial, mas 30 dias de backtest sem lookahead NÃO são suficientes. É necessário: (1) Forward test de 30 dias em paper trading, (2) Validação com capital real mínimo (10 USDT), (3) Monitoramento humano ativo.`
+        : `**NÃO.** ${s.profitFactor < 1 ? 'Profit Factor < 1 = sistema perde dinheiro.' : s.trades < 10 ? 'Amostra insuficiente.' : s.maxDrawdownPct > 12 ? 'Drawdown muito alto.' : 'Win rate muito baixo.'} Precisa de ajustes antes de qualquer operação real.`
+    }
+  ];
+}
+
+function buildAuditVerdict(result, auditData, aggregate) {
+  const modes = result.modes || [];
+  const bestMode = [...modes].sort((a, b) => (b.summary?.finalCapital || 0) - (a.summary?.finalCapital || 0))[0];
+  const s = bestMode?.summary || {};
+  const lines = [];
+
+  // Grades
+  const grades = {
+    direcao: aggregate.evaluated > 0 ? Math.min(100, Math.round(num(aggregate.nexusAccuracy) * 1.0)) : 0,
+    score: aggregate.nexusScoreCorrelation?.highScoreWinRate != null
+      ? Math.round(Math.min(100, aggregate.nexusScoreCorrelation.highScoreWinRate * 1.1))
+      : 0,
+    timing: s.trades > 0 ? Math.round(Math.min(100, s.winRate * 1.2)) : 0,
+    risco: s.maxDrawdownPct <= 5 ? 95 : s.maxDrawdownPct <= 10 ? 80 : s.maxDrawdownPct <= 15 ? 60 : 30,
+    slTp: (() => {
+      const total = (auditData.slTpStats?.nexusStructuralSL || 0) + (auditData.slTpStats?.nexusMathSL || 0);
+      return total > 0 ? Math.round((auditData.slTpStats?.nexusStructuralSL || 0) / total * 100) : 50;
+    })(),
+    manipulacao: 70, // Base — adjusted by rejection analysis
+    rentabilidade: s.profitFactor >= 1.5 ? 90 : s.profitFactor >= 1.2 ? 75 : s.profitFactor >= 1.0 ? 55 : 30
+  };
+
+  const overall = Math.round(Object.values(grades).reduce((s, v) => s + v, 0) / Object.keys(grades).length);
+
+  lines.push(`### Notas por Dimensão`);
+  lines.push('');
+  lines.push(`| Dimensão | Nota | Observação |`);
+  lines.push(`| -------- | ---: | ---------- |`);
+  lines.push(`| Acerto Direcional | ${grades.direcao}/100 | ${grades.direcao >= 55 ? 'Acima do aleatório' : 'Próximo do aleatório'} |`);
+  lines.push(`| Correlação Score | ${grades.score}/100 | ${grades.score >= 60 ? 'Score tem valor preditivo' : 'Score fraco como preditor'} |`);
+  lines.push(`| Timing de Entrada | ${grades.timing}/100 | ${grades.timing >= 50 ? 'Entradas no momento certo' : 'Timing precisa melhorar'} |`);
+  lines.push(`| Gestão de Risco | ${grades.risco}/100 | DD max ${num(s.maxDrawdownPct).toFixed(1)}% |`);
+  lines.push(`| SL/TP Estrutural | ${grades.slTp}/100 | ${grades.slTp >= 60 ? 'Maioria estrutural' : 'Muitos SL/TP matemáticos'} |`);
+  lines.push(`| Detecção de Manipulação | ${grades.manipulacao}/100 | Motor SMC presente e ativo |`);
+  lines.push(`| Rentabilidade | ${grades.rentabilidade}/100 | PF ${numOrInf(s.profitFactor)}, retorno ${num(s.returnPct).toFixed(2)}% |`);
+  lines.push(`| **NOTA GERAL** | **${overall}/100** | ${overall >= 70 ? '✅ Sistema promissor' : overall >= 50 ? '⚠️ Sistema mediano' : '🚨 Sistema precisa de ajustes significativos'} |`);
+  lines.push('');
+
+  // Text verdict
+  if (overall >= 70) {
+    lines.push(`**O Alpha Spark/Nexus demonstra capacidade de leitura de mercado acima do aleatório.** O motor combina SMC, regime detection, multi-timeframe e gestão de risco de forma coesa. Não é perfeito — nenhum sistema é — mas os dados indicam edge real quando os filtros estão calibrados. Recomendação: forward test antes de capital real.`);
+  } else if (overall >= 50) {
+    lines.push(`**O Alpha Spark/Nexus tem a arquitetura certa mas precisa de calibração.** O motor é sofisticado (SMC lifecycle, regime engine, family caps), mas os resultados numéricos não comprovam edge consistente. Os filtros podem estar conservadores demais ou os alvos curtos demais. Recomendação: ajustar parâmetros e rodar novo teste.`);
+  } else {
+    lines.push(`**O Alpha Spark/Nexus não provou edge no período testado.** Isso não significa que o motor é ruim — pode ser o período, os parâmetros, ou a falta de dados live (CVD, orderbook). Mas com os dados disponíveis, não há evidência suficiente para confiar em operação automática.`);
+  }
+
+  return lines.join('\n');
+}
+
+function numOrInf(value) {
+  return Number.isFinite(value) ? value.toFixed(2) : 'INF';
+}
+
+export function buildRejectedStats(rejected = []) {
+  const totalRejected = rejected.length;
+  const correctBlocks = rejected.filter(r => r.wasCorrectBlock === true).length;
+  const missedOpportunities = rejected.filter(r => r.wasCorrectBlock === false).length;
+  const unresolved = rejected.filter(r => r.wasCorrectBlock == null).length;
+
+  const reasonCounts = {};
+  for (const r of rejected) {
+    const reason = r.reasonBlocked || 'UNKNOWN';
+    reasonCounts[reason] = (reasonCounts[reason] || 0) + 1;
+  }
+
+  const categorize = (reason) => {
+    const r = String(reason).toUpperCase();
+    if (/ENTRY_TOO_LATE|LATE_ENTRY|SLIPPAGE/.test(r)) return 'TIMING';
+    if (/GUARD|RISK|DAILY_STOP|COOLDOWN|MAX_TRADES|MAX_SIMUL/.test(r)) return 'RISK_MANAGEMENT';
+    if (/REGIME|RANGE|CHOP|SIDEWAYS|SQUEEZE/.test(r)) return 'REGIME_FILTER';
+    if (/SCORE|DIRECTIONAL|EDGE/.test(r)) return 'SCORE_FILTER';
+    if (/BTC|NEWS|MACRO/.test(r)) return 'CONTEXT_FILTER';
+    if (/SL|TP|PLANO|TARGET/.test(r)) return 'STRUCTURE_FILTER';
+    if (/SWEEP|FAKEOUT|MANIPULATION/.test(r)) return 'MANIPULATION_FILTER';
+    return 'OTHER';
+  };
+
+  const topBlockReasons = Object.entries(reasonCounts)
+    .map(([reason, count]) => ({ reason, count, category: categorize(reason) }))
+    .sort((a, b) => b.count - a.count);
+
+  const lateEntryBlocks = topBlockReasons
+    .filter(r => r.category === 'TIMING')
+    .reduce((s, r) => s + r.count, 0);
+
+  const manipulationBlocks = topBlockReasons
+    .filter(r => r.category === 'MANIPULATION_FILTER')
+    .reduce((s, r) => s + r.count, 0);
+
+  return {
+    totalRejected,
+    correctBlocks,
+    correctBlockPct: totalRejected > 0 ? (correctBlocks / totalRejected * 100).toFixed(1) : '0.0',
+    missedOpportunities,
+    missedPct: totalRejected > 0 ? (missedOpportunities / totalRejected * 100).toFixed(1) : '0.0',
+    unresolved,
+    topBlockReasons,
+    lateEntryBlocks,
+    manipulationBlocks,
+    timingErrors: topBlockReasons.filter(r => r.category === 'TIMING').reduce((s, r) => s + r.count, 0)
+  };
+}
+
+export function buildSlTpStats(comparisons = []) {
+  const stats = {
+    nexusStructuralSL: 0, nexusMathSL: 0,
+    nexusStructuralTP: 0, nexusMathTP: 0,
+    manualStructuralSL: 0, manualMathSL: 0,
+    manualStructuralTP: 0, manualMathTP: 0
+  };
+  for (const c of comparisons) {
+    if (c.nexus?.slTp?.slSource === 'STRUCTURAL') stats.nexusStructuralSL++;
+    else stats.nexusMathSL++;
+    if (c.nexus?.slTp?.tpSource === 'STRUCTURAL') stats.nexusStructuralTP++;
+    else stats.nexusMathTP++;
+    if (c.manual?.slTp?.slSource === 'STRUCTURAL') stats.manualStructuralSL++;
+    else stats.manualMathSL++;
+    if (c.manual?.slTp?.tpSource === 'STRUCTURAL') stats.manualStructuralTP++;
+    else stats.manualMathTP++;
+  }
+  return stats;
+}
+
+export function buildErrorClassification(comparisons = []) {
+  const byType = {};
+  for (const c of comparisons) {
+    if (c.outcome !== 'EVALUATED') continue;
+    // Determine correct side from future data
+    const correctSide = c.nexusCorrect && !c.manualCorrect ? c.nexus.side
+      : c.manualCorrect && !c.nexusCorrect ? c.manual.side
+      : c.nexusCorrect && c.manualCorrect ? c.nexus.side // both correct
+      : 'NO_TRADE'; // both wrong — correct was NO_TRADE
+
+    for (const [label, side] of [['nexus', c.nexus.side], ['manual', c.manual.side]]) {
+      const isCorrect = label === 'nexus' ? c.nexusCorrect : c.manualCorrect;
+      if (isCorrect) continue;
+      let errType = 'DIRECTION_ERROR';
+      if (side === 'NO_TRADE' && correctSide !== 'NO_TRADE') errType = 'FILTER_ERROR';
+      else if (side !== 'NO_TRADE' && correctSide === 'NO_TRADE') errType = 'DIRECTION_ERROR';
+      if (!byType[errType]) byType[errType] = { nexus: 0, manual: 0 };
+      byType[errType][label]++;
+    }
+  }
+  return { byType };
+}

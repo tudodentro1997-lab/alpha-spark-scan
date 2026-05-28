@@ -6,7 +6,8 @@ import { buildExecutionWatcherDecision } from '../services/scanner/executionWatc
 import { TradeSimulator } from './tradeSimulator.js';
 import { buildRejectedRecord, evaluateRejectedTrades } from './rejectedTradesAnalyzer.js';
 import { TF_MS, candleOpenTime, candleCloseTime, maxClosedCandleCloseTime, validateReplayInput, lookaheadStatus } from './noLookaheadValidator.js';
-import { buildMarkdownReport, summarizeByKey, summarizeTrades } from './performanceReport.js';
+import { buildMarkdownReport, summarizeByKey, summarizeTrades, buildAuditMarkdownReport, buildRejectedStats, buildSlTpStats, buildErrorClassification } from './performanceReport.js';
+import { compareAnalyses, evaluateComparisonOutcome, aggregateComparisons } from './nexusVsManualAuditor.js';
 
 const DEFAULT_SYMBOLS = [
   { display: 'BTC/USDT', alternatives: ['BTCUSDT'] },
@@ -423,11 +424,15 @@ export async function runLiveReplayBinance30d(options = {}) {
   const modeResults = [];
   let totalLookaheadFailures = 0;
 
+  const auditCompare = options.auditCompare === true;
+  const auditSampleInterval = Math.max(1, Math.round(num(options.auditSampleInterval, 12)));
+
   for (const mode of modeDefinitions()) {
     if (Array.isArray(options.modes) && !options.modes.includes(mode.key)) continue;
     const simulator = new TradeSimulator({ initialCapital: 100 });
     const rejected = [];
     const decisions = [];
+    const auditComparisons = [];
     const btcMarket = markets['BTC/USDT'];
 
     const progressStep = Math.max(1, Math.floor(decisionsTimeline.length / 20));
@@ -469,6 +474,26 @@ export async function runLiveReplayBinance30d(options = {}) {
             dataUsedUntil: replay.analysisCandlesMaxTimestamp
           }));
           continue;
+        }
+
+        // ── AUDIT COMPARE: Run manual mode (1h) analysis for comparison ──
+        if (auditCompare && auditSampleInterval > 0 && decisionIndex % auditSampleInterval === 0) {
+          try {
+            const manualAnalysis = await analyzeAsset(displaySymbol, replay.input, 'binance', 'futures', '1h', {
+              ...mode.analysisOptions,
+              btcBias
+            });
+            const comparison = compareAnalyses(analysis, manualAnalysis, {
+              symbol: displaySymbol,
+              timestamp: decisionTime
+            });
+            // Get future candles for outcome evaluation
+            const future5m = closedCandlesUntil(market.byTimeframe['5m'], '5m', decisionTime + 48 * TF_MS['5m'], null)
+              .filter(c => c.openTime > decisionTime)
+              .slice(0, 48);
+            const evaluated = evaluateComparisonOutcome(comparison, future5m);
+            auditComparisons.push(evaluated);
+          } catch { /* skip audit comparison on error */ }
         }
 
         const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);
@@ -576,12 +601,25 @@ export async function runLiveReplayBinance30d(options = {}) {
       openTrades: simulator.openTrades,
       rejected: auditedRejected,
       decisions,
-      equityCurve: simulator.equityCurve
+      equityCurve: simulator.equityCurve,
+      auditComparisons
     });
   }
 
+  // ── Build audit data from all mode comparisons ──
+  const allComparisons = modeResults.flatMap(m => m.auditComparisons || []);
+  const allRejected = modeResults.flatMap(m => m.rejected || []);
+  const auditAggregate = aggregateComparisons(allComparisons);
+  const auditData = {
+    comparisons: allComparisons,
+    aggregate: auditAggregate,
+    rejectedStats: buildRejectedStats(allRejected),
+    slTpStats: buildSlTpStats(allComparisons),
+    errorClassification: buildErrorClassification(allComparisons)
+  };
+
   const result = {
-    version: 'live-replay-binance-30d-v1',
+    version: 'live-replay-binance-30d-v2',
     generatedAt: iso(Date.now()),
     window: {
       start: testStart,
@@ -602,6 +640,7 @@ export async function runLiveReplayBinance30d(options = {}) {
     },
     lookaheadFailures: totalLookaheadFailures,
     modes: modeResults,
+    auditData: auditCompare ? auditData : null,
     verdict: buildVerdict(modeResults, totalLookaheadFailures)
   };
 
@@ -610,6 +649,14 @@ export async function runLiveReplayBinance30d(options = {}) {
   const mdPath = path.join(outputDir, `live_replay_binance_30d_${stamp}.md`);
   fs.writeFileSync(jsonPath, JSON.stringify(result, null, 2));
   fs.writeFileSync(mdPath, buildMarkdownReport(result));
+
+  // ── Generate audit report if comparison mode was enabled ──
+  if (auditCompare && allComparisons.length > 0) {
+    const auditMdPath = path.join(outputDir, `audit_nexus_vs_manual_${stamp}.md`);
+    fs.writeFileSync(auditMdPath, buildAuditMarkdownReport(result, auditData));
+    return { result, jsonPath, mdPath, auditMdPath };
+  }
+
   return { result, jsonPath, mdPath };
 }
 

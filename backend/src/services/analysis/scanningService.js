@@ -162,47 +162,47 @@ export async function runStreamingScan(options = {}) {
 
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
           const shouldPublishSetup = ['SETUP', 'ENTRY', 'EXECUTABLE'].includes(analysis.signalStage) && analysis.rawSignal !== 'NO_TRADE';
-          const shouldQueueForBebel = analysis.isExecutable === true && isDirectionalSignal;
+          const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
           if (shouldPublishSetup) {
             const cooldown = canPublishSignal(analysis);
             if (!cooldown.allowed) {
-              if (!shouldQueueForBebel) {
+              if (!shouldQueueForNexus) {
                 logger.info(`[SCAN] Sinal repetido suprimido: ${cooldown.reason}`);
                 return;
               }
-              logger.info(`[SCAN] Sinal repetido suprimido na UI, mas mantido na fila da Bebel: ${analysis.symbol} (${cooldown.reason})`);
+              logger.info(`[SCAN] Sinal repetido suprimido na UI, mas mantido na fila da Nexus: ${analysis.symbol} (${cooldown.reason})`);
             }
             if (cooldown.allowed) {
               markSignalPublished(analysis);
               recordSignal(analysis, { source: 'streaming_scanner' });
-              logger.info(`🎯 [SCAN] ${shouldQueueForBebel ? 'EXECUTABLE' : analysis.signalStage}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
+              logger.info(`🎯 [SCAN] ${shouldQueueForNexus ? 'EXECUTABLE' : analysis.signalStage}: ${analysis.symbol} (${analysis.signalStage || analysis.signal}) Score: ${analysis.confidenceScore}`);
               // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
               analysis.fundamentals = null;
               lastScanResults.push(analysis);
               if (lastScanResults.length > 20) lastScanResults.shift();
               webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
             }
-            if (shouldQueueForBebel) signalsFoundCount++;
+            if (shouldQueueForNexus) signalsFoundCount++;
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva (Apenas Score 85+)
-            const eliteByUnifiedRule = shouldQueueForBebel && getEliteSignals([analysis], 85).length > 0;
+            const eliteByUnifiedRule = shouldQueueForNexus && getEliteSignals([analysis], 85).length > 0;
             if (eliteByUnifiedRule) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');
                 const execution = await binanceExecutor.executeTrade(analysis);
                 if (execution?.success) {
-                  logger.info(`[BEBEL] Execucao aceita para ${analysis.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
+                  logger.info(`[NEXUS] Execucao aceita para ${analysis.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
                 } else {
-                  logger.warn(`[BEBEL] Execucao nao abriu ordem para ${analysis.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
+                  logger.warn(`[NEXUS] Execucao nao abriu ordem para ${analysis.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
                 }
               } else {
-                logger.info(`🤖 [BEBEL] Sinal de elite para ${analysis.symbol} ignorado (Bot DESLIGADO).`);
+                logger.info(`🤖 [NEXUS] Sinal de elite para ${analysis.symbol} ignorado (Bot DESLIGADO).`);
               }
             } else if (analysis.confidenceScore >= 70) {
-              // Já logado como oportunidade normal no UI, mas para o bot bebel precisamos ser seletivos
-              // logger.debug(`[BEBEL] Sinal em ${analysis.symbol} (Score ${analysis.confidenceScore}) ignorado por não ser Elite.`);
+              // Já logado como oportunidade normal no UI, mas para o bot nexus precisamos ser seletivos
+              // logger.debug(`[NEXUS] Sinal em ${analysis.symbol} (Score ${analysis.confidenceScore}) ignorado por não ser Elite.`);
             }
           }
         

@@ -1268,6 +1268,11 @@ class TradeMonitorEngine {
     }
   }
 
+  // Novo método para processamento individualizado via fila (BullMQ)
+  async processSingleTrade(trade) {
+    return this.monitorTrade(trade, { source: 'queue_worker' });
+  }
+
   async monitorTrade(trade, { source = 'manual' } = {}) {
     const exchangeName = trade.exchange || 'binance';
     const marketData = await this.fetchMarketData(trade.symbol, exchangeName);

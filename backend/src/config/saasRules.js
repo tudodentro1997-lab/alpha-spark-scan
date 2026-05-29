@@ -10,7 +10,7 @@ export const PLAN_LIMITS = {
   },
   PLUS: {
     monthlyCredits: 100,
-    dailyCredits: 10,
+    dailyCredits: 20,
     maxCoins: 10,
     historyLimit: 20,
     autoExecution: false,
@@ -19,7 +19,7 @@ export const PLAN_LIMITS = {
   },
   PRO: {
     monthlyCredits: 300,
-    dailyCredits: 25,
+    dailyCredits: 30,
     maxCoins: 30,
     historyLimit: 100,
     autoExecution: false,
@@ -28,7 +28,7 @@ export const PLAN_LIMITS = {
   },
   ULTRA: {
     monthlyCredits: 1500,
-    dailyCredits: 100,
+    dailyCredits: 50,
     maxCoins: 999, // Ilimitado na prática, ou 100+
     historyLimit: 9999,
     autoExecution: true,

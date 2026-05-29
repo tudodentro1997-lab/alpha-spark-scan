@@ -7,6 +7,7 @@ import {
   encryptCredential,
   isCredentialVaultConfigured
 } from '../utils/credentialVault.js';
+import logger from '../utils/logger.js';
 
 const SAFE_STATUS_NOTE = 'Execucao real bloqueada ate o executor e o Risk Guard serem isolados por usuario.';
 
@@ -21,7 +22,7 @@ function boundedNumber(value, fallback, min, max) {
   return Number.isFinite(numeric) ? Math.min(max, Math.max(min, numeric)) : fallback;
 }
 
-function safeAccount(account) {
+function safeAccount(account, balance = null) {
   if (!account) return null;
   return {
     id: account._id,
@@ -35,7 +36,8 @@ function safeAccount(account) {
     verificationMessage: account.verificationMessage,
     verifiedAt: account.verifiedAt,
     lastError: account.lastError,
-    updatedAt: account.updatedAt
+    updatedAt: account.updatedAt,
+    balance
   };
 }
 
@@ -78,13 +80,34 @@ export async function getPersonalNexusDashboard(userId) {
     Trade.countDocuments({ userId: id, status: 'CLOSED' })
   ]);
 
+  let balance = null;
+  if (account && account.hasCredentials && account.connectionStatus === 'CONNECTED') {
+    try {
+      const accountWithKeys = await UserExchangeAccount.findOne({ userId: id, exchangeId: 'binance' }).select('+encryptedApiKey +encryptedSecret');
+      if (accountWithKeys && accountWithKeys.encryptedApiKey && accountWithKeys.encryptedSecret) {
+        const adapter = new BinanceAdapter(
+          decryptCredential(accountWithKeys.encryptedApiKey),
+          decryptCredential(accountWithKeys.encryptedSecret)
+        );
+        await adapter.initialize();
+        const bal = await adapter.ccxt.fetchBalance();
+        balance = {
+          total: bal.total?.USDT || 0,
+          free: bal.free?.USDT || 0
+        };
+      }
+    } catch (err) {
+      logger.warn(`[PERSONAL-NEXUS] Erro ao buscar saldo da Binance para o usuario ${id}: ${err.message}`);
+    }
+  }
+
   return {
     phase: 'PAPER_FOUNDATION',
     credentialStorageReady: isCredentialVaultConfigured(),
     realExecutionAvailable: false,
     statusNote: SAFE_STATUS_NOTE,
     settings: safeSettings(settings),
-    account: safeAccount(account),
+    account: safeAccount(account, balance),
     activity: { openTrades, closedTrades }
   };
 }
@@ -189,7 +212,7 @@ export async function testPersonalBinanceConnection(userId) {
       decryptCredential(account.encryptedSecret)
     );
     await adapter.initialize();
-    await adapter.ccxt.fetchBalance();
+    const bal = await adapter.ccxt.fetchBalance();
 
     account.connectionStatus = 'CONNECTED';
     account.permissionsVerified = true;
@@ -197,7 +220,12 @@ export async function testPersonalBinanceConnection(userId) {
     account.verificationMessage = 'Acesso de leitura em Futures validado.';
     account.lastError = '';
     await account.save();
-    return safeAccount(account);
+
+    const balance = {
+      total: bal.total?.USDT || 0,
+      free: bal.free?.USDT || 0
+    };
+    return safeAccount(account, balance);
   } catch (error) {
     account.connectionStatus = 'ERROR';
     account.permissionsVerified = false;

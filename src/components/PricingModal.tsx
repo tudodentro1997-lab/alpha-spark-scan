@@ -11,6 +11,7 @@ interface PricingModalProps {
 
 export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan = 'FREE' }) => {
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
 
   const handleCheckout = async (planType: string) => {
     try {
@@ -33,6 +34,37 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
       setLoadingPlan(null);
     }
   };
+
+  const getPlanPrice = (plan: 'plus' | 'pro' | 'ultra') => {
+    if (plan === 'plus') {
+      if (billingCycle === 'monthly') return { price: '49,90', detail: 'Pagamento mensal standard' };
+      if (billingCycle === 'quarterly') return { price: '39,90', detail: 'R$ 119,70 cobrados a cada 3 meses (-20% OFF)' };
+      return { price: '33,30', detail: 'R$ 399,60 cobrados anualmente (-33% OFF)' };
+    }
+    if (plan === 'pro') {
+      if (billingCycle === 'monthly') return { price: '109,90', detail: 'Pagamento mensal standard' };
+      if (billingCycle === 'quarterly') return { price: '89,90', detail: 'R$ 269,70 cobrados a cada 3 meses (-18% OFF)' };
+      return { price: '74,90', detail: 'R$ 898,80 cobrados anualmente (-31% OFF)' };
+    }
+    // ultra
+    if (billingCycle === 'monthly') return { price: '297,90', detail: 'Pagamento mensal standard' };
+    if (billingCycle === 'quarterly') return { price: '243,30', detail: 'R$ 729,90 cobrados a cada 3 meses (-18% OFF)' };
+    return { price: '208,30', detail: 'R$ 2.499,60 cobrados anualmente (-30% OFF)' };
+  };
+
+  const getCheckoutPlanType = (plan: 'plus' | 'pro' | 'ultra') => {
+    if (billingCycle === 'monthly') return plan;
+    return `${plan}_${billingCycle === 'quarterly' ? 'quarterly' : 'annual'}`;
+  };
+
+  const plusPrice = getPlanPrice('plus');
+  const proPrice = getPlanPrice('pro');
+  const ultraPrice = getPlanPrice('ultra');
+
+  const isPlusLoading = loadingPlan?.startsWith('plus');
+  const isProLoading = loadingPlan?.startsWith('pro');
+  const isUltraLoading = loadingPlan?.startsWith('ultra');
+
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       <div className="bg-[#0a0a1a] border border-[#4F46E5]/30 rounded-2xl md:rounded-[32px] w-full max-w-6xl max-h-[90vh] overflow-y-auto relative shadow-[0_0_100px_rgba(79,70,229,0.15)] flex flex-col">
@@ -56,6 +88,49 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
         </div>
 
         <div className="p-6 md:p-10 space-y-12">
+          
+          {/* Seletor de Ciclo de Faturamento Premium */}
+          <div className="flex justify-center">
+            <div className="relative flex p-1 bg-[#141432]/60 backdrop-blur-md rounded-2xl border border-[#4F46E5]/20 max-w-md w-full">
+              <button
+                onClick={() => setBillingCycle('monthly')}
+                className={`flex-1 py-3 px-4 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all duration-300 ${
+                  billingCycle === 'monthly'
+                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]'
+                    : 'text-[#9CA3D4] hover:text-white'
+                }`}
+              >
+                Mensal
+              </button>
+              <button
+                onClick={() => setBillingCycle('quarterly')}
+                className={`flex-1 py-3 px-4 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all duration-300 relative ${
+                  billingCycle === 'quarterly'
+                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]'
+                    : 'text-[#9CA3D4] hover:text-white'
+                }`}
+              >
+                Trimestral
+                <span className="absolute -top-2.5 right-1 bg-[#00D1FF] text-black text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border border-[#0a0a1a]">
+                  -20%
+                </span>
+              </button>
+              <button
+                onClick={() => setBillingCycle('annual')}
+                className={`flex-1 py-3 px-4 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all duration-300 relative ${
+                  billingCycle === 'annual'
+                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]'
+                    : 'text-[#9CA3D4] hover:text-white'
+                }`}
+              >
+                Anual
+                <span className="absolute -top-2.5 right-1 bg-[#E0A96D] text-black text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border border-[#0a0a1a]">
+                  -33%
+                </span>
+              </button>
+            </div>
+          </div>
+
           {/* Planos de Assinatura */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {/* FREE */}
@@ -76,7 +151,11 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
             {/* PLUS */}
             <div className="glass-panel p-6 md:p-8 rounded-[24px] border border-white/10 flex flex-col relative">
               <div className="text-[#00D1FF] font-black tracking-widest text-sm uppercase mb-2">PLUS</div>
-              <div className="text-4xl font-black text-white mb-2">R$ 49,90<span className="text-lg text-[#9CA3D4] font-bold">/mês</span></div>
+              <div className="text-4xl font-black text-white mb-2">
+                R$ {plusPrice.price}
+                <span className="text-lg text-[#9CA3D4] font-bold">/mês</span>
+              </div>
+              <div className="text-[10px] text-[#00D1FF] font-black uppercase tracking-wider mb-2">{plusPrice.detail}</div>
               <div className="text-xs text-[#9CA3D4] mb-6">Para analistas manuais</div>
               <ul className="space-y-4 mb-8 flex-1">
                 <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-[#00D1FF]" /> 100 Créditos/mês</li>
@@ -84,8 +163,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-[#00D1FF]" /> Histórico Expandido</li>
                 <li className="flex items-center gap-3 text-sm text-[#9CA3D4]/50 line-through"><X size={16} className="text-destructive/50" /> Nexus Assistido</li>
               </ul>
-              <Button onClick={() => handleCheckout('plus')} disabled={loadingPlan !== null || currentPlan === 'PLUS'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PLUS' ? 'bg-[#141432] text-[#00D1FF]' : 'bg-[#00D1FF]/10 text-[#00D1FF] border border-[#00D1FF]/30 hover:bg-[#00D1FF]/20'}`}>
-                {loadingPlan === 'plus' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              <Button onClick={() => handleCheckout(getCheckoutPlanType('plus'))} disabled={loadingPlan !== null || currentPlan === 'PLUS'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PLUS' ? 'bg-[#141432] text-[#00D1FF]' : 'bg-[#00D1FF]/10 text-[#00D1FF] border border-[#00D1FF]/30 hover:bg-[#00D1FF]/20'}`}>
+                {isPlusLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {currentPlan === 'PLUS' ? 'Plano Atual' : 'Assinar Plus'}
               </Button>
             </div>
@@ -100,7 +179,11 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[#4F46E5] font-black tracking-widest text-sm uppercase mb-2 flex items-center gap-2">
                 PRO <Star size={14} className="fill-[#4F46E5]" />
               </div>
-              <div className="text-4xl font-black text-white mb-2">R$ 109,90<span className="text-lg text-[#9CA3D4] font-bold">/mês</span></div>
+              <div className="text-4xl font-black text-white mb-2">
+                R$ {proPrice.price}
+                <span className="text-lg text-[#9CA3D4] font-bold">/mês</span>
+              </div>
+              <div className="text-[10px] text-[#4F46E5] font-black uppercase tracking-wider mb-2">{proPrice.detail}</div>
               <div className="text-xs text-[#9CA3D4] mb-6">Para traders ativos</div>
               <ul className="space-y-4 mb-8 flex-1">
                 <li className="flex items-center gap-3 text-sm text-white font-bold"><Check size={16} className="text-[#4F46E5]" /> 300 Créditos/mês</li>
@@ -108,8 +191,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-[#4F46E5]" /> Nexus Assistido Liberado</li>
                 <li className="flex items-center gap-3 text-sm text-[#9CA3D4]/50 line-through"><X size={16} className="text-destructive/50" /> Nexus Automática</li>
               </ul>
-              <Button onClick={() => handleCheckout('pro')} disabled={loadingPlan !== null || currentPlan === 'PRO'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PRO' ? 'bg-[#141432] text-[#4F46E5]' : 'bg-[#4F46E5] text-white hover:bg-[#4338ca] shadow-[0_4px_20px_rgba(79,70,229,0.4)]'}`}>
-                {loadingPlan === 'pro' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              <Button onClick={() => handleCheckout(getCheckoutPlanType('pro'))} disabled={loadingPlan !== null || currentPlan === 'PRO'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PRO' ? 'bg-[#141432] text-[#4F46E5]' : 'bg-[#4F46E5] text-white hover:bg-[#4338ca] shadow-[0_4px_20px_rgba(79,70,229,0.4)]'}`}>
+                {isProLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {currentPlan === 'PRO' ? 'Plano Atual' : 'Assinar Pro'}
               </Button>
             </div>
@@ -121,7 +204,11 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <div className="text-transparent bg-clip-text bg-gradient-to-r from-[#00D1FF] to-[#7C3AED] font-black tracking-widest text-sm uppercase mb-2 flex items-center gap-2">
                   ULTRA <Crown size={14} className="text-[#00D1FF]" />
                 </div>
-                <div className="text-4xl font-black text-white mb-2">R$ 297,90<span className="text-lg text-[#9CA3D4] font-bold">/mês</span></div>
+                <div className="text-4xl font-black text-white mb-2">
+                  R$ {ultraPrice.price}
+                  <span className="text-lg text-[#9CA3D4] font-bold">/mês</span>
+                </div>
+                <div className="text-[10px] text-[#7C3AED] font-black uppercase tracking-wider mb-2">{ultraPrice.detail}</div>
                 <div className="text-xs text-[#9CA3D4] mb-6">Execução Institucional Automática</div>
                 <ul className="space-y-4 mb-8 flex-1">
                   <li className="flex items-center gap-3 text-sm text-white font-black"><Check size={16} className="text-primary" /> 1.500 Créditos/mês</li>
@@ -129,8 +216,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                   <li className="flex items-center gap-3 text-sm text-white"><Check size={16} className="text-primary" /> Nexus Assistido</li>
                   <li className="flex items-center gap-3 text-sm text-white font-black"><ShieldCheck size={16} className="text-[#00D1FF]" /> Nexus Automática (API)</li>
                 </ul>
-                <Button onClick={() => handleCheckout('ultra')} disabled={loadingPlan !== null || currentPlan === 'ULTRA'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'ULTRA' ? 'bg-[#141432] text-[#7C3AED]' : 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-[0_4px_20px_rgba(0,209,255,0.4)] hover:scale-105 transition-transform'}`}>
-                  {loadingPlan === 'ultra' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                <Button onClick={() => handleCheckout(getCheckoutPlanType('ultra'))} disabled={loadingPlan !== null || currentPlan === 'ULTRA'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'ULTRA' ? 'bg-[#141432] text-[#7C3AED]' : 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-[0_4px_20px_rgba(0,209,255,0.4)] hover:scale-105 transition-transform'}`}>
+                  {isUltraLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                   {currentPlan === 'ULTRA' ? 'Plano Atual' : 'Assinar Ultra'}
                 </Button>
               </div>

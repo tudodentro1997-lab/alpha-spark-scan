@@ -192,14 +192,28 @@ export function PersonalNexusSetup() {
             <StatusBadge status={account?.connectionStatus} />
           </div>
 
-          <div className="mb-5 flex items-center justify-between rounded-md border border-white/8 bg-white/[0.025] px-3 py-3">
-            <div>
-              <p className="text-sm font-medium">Binance Futures</p>
-              <p className="mt-1 text-xs text-white/50">
-                {account?.verificationMessage || "Conecte apenas uma chave sem saque habilitado."}
-              </p>
+          <div className="mb-5 rounded-md border border-white/8 bg-white/[0.025] p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Binance Futures</p>
+                <p className="mt-1 text-xs text-white/50">
+                  {account?.verificationMessage || "Conecte apenas uma chave sem saque habilitado."}
+                </p>
+              </div>
+              <ShieldCheck size={18} className={account?.permissionsVerified ? "text-emerald-300" : "text-white/25"} />
             </div>
-            <ShieldCheck size={18} className={account?.permissionsVerified ? "text-emerald-300" : "text-white/25"} />
+            {account?.balance && (
+              <div className="mt-3 flex items-center gap-6 border-t border-white/5 pt-2.5">
+                <div>
+                  <span className="text-[9px] font-bold text-white/45 uppercase tracking-wider block">Saldo Total</span>
+                  <span className="text-xs font-black text-[#00D1FF]">${Number(account.balance.total).toFixed(2)} USDT</span>
+                </div>
+                <div>
+                  <span className="text-[9px] font-bold text-white/45 uppercase tracking-wider block">Saldo Disponível</span>
+                  <span className="text-xs font-black text-emerald-400">${Number(account.balance.free).toFixed(2)} USDT</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {!readyForKeys && (

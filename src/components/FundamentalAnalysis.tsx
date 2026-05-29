@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { useState } from "react";
+import { analyzeFundamentals, formatUSD, formatNumber, FundamentalResult } from "@/lib/fundamental-api";
 import {
   Search, TrendingUp, TrendingDown, Shield, Users, Coins,
   BarChart3, Globe, FileText, Lock, Activity, ExternalLink,
@@ -404,9 +405,9 @@ export function FundamentalAnalysis() {
           </Section>
 
           {/* Whale Activity */}
-          <Section title={t("whale_activity") || "Whale Activity"} icon={<AlertTriangle size={13} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />} accentClass={result.whaleActivity.alert ? "destructive" : undefined}>
+          <Section title={t("whale_activity") || "Whale Activity"} icon={<AlertTriangle size={13} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />} accent={result.whaleActivity.alert ? "#ef5350" : undefined}>
             {result.whaleActivity.estimatedLargeVolPct !== null && (
-              <InfoRow label="Vol/MCap ratio" value={`${result.whaleActivity.estimatedLargeVolPct}%`} highlightClass={result.whaleActivity.alert ? "text-destructive" : undefined} t={t} tooltip="Se o volume 24h for muito alto em relação ao valor de mercado, baleias podem estar manipulando." />
+              <InfoRow label="Vol/MCap ratio" value={`${result.whaleActivity.estimatedLargeVolPct}%`} highlight={result.whaleActivity.alert ? "#ef5350" : undefined} t={t} tooltip="Se o volume 24h for muito alto em relação ao valor de mercado, baleias podem estar manipulando." />
             )}
             {result.whaleActivity.alert && (
               <div className="flex items-center gap-2 p-2.5 bg-destructive/10 rounded-lg mt-2 mb-2">
@@ -442,7 +443,7 @@ export function FundamentalAnalysis() {
             <InfoRow label={t("commits_4w")} value={result.devActivity.commits4w !== null ? result.devActivity.commits4w.toString() : null} t={t} />
             <InfoRow label={t("contributors")} value={formatNumber(result.devActivity.contributors)} t={t} />
             <div className="mt-2.5">
-              <Badge text={result.devActivity.status} colorClass={["Muito ativo","Ativo", "Very active", "Active"].includes(result.devActivity.status) ? "text-success border-success/50" : result.devActivity.status === "Parado" || result.devActivity.status === "Stopped" ? "text-destructive border-destructive/50" : "text-warning border-warning/50"} />
+              <Badge text={result.devActivity.status} color={["Muito ativo","Ativo", "Very active", "Active"].includes(result.devActivity.status) ? "#26a69a" : result.devActivity.status === "Parado" || result.devActivity.status === "Stopped" ? "#ef5350" : "#f7c948"} />
             </div>
             <InsightBox text={result.devActivity.insight} color="#7c3aed" icon={<GitCommit size={12} />} />
           </Section>
@@ -452,8 +453,62 @@ export function FundamentalAnalysis() {
             <InfoRow label={t("creation_date")} value={result.projectAge.genesisDate} t={t} />
             <InfoRow label={t("age")} value={result.projectAge.ageMonths !== null ? `${result.projectAge.ageMonths} ${t("months")}` : null} t={t} />
             <div className="mt-2.5">
-              <Badge text={result.projectAge.categoria === "Novo (<6m)" ? t("new_project") : result.projectAge.categoria === "Maduro (18m+)" ? t("mature_project") : result.projectAge.categoria} colorClass={result.projectAge.categoria === "Novo (<6m)" ? "text-destructive border-destructive/50" : result.projectAge.categoria === "Maduro (18m+)" ? "text-success border-success/50" : "text-warning border-warning/50"} />
+              <Badge text={result.projectAge.categoria === "Novo (<6m)" ? t("new_project") : result.projectAge.categoria === "Maduro (18m+)" ? t("mature_project") : result.projectAge.categoria} color={result.projectAge.categoria === "Novo (<6m)" ? "#ef5350" : result.projectAge.categoria === "Maduro (18m+)" ? "#26a69a" : "#f7c948"} />
             </div>
+          </Section>
+
+          {/* Equipe & Transparência */}
+          <Section title={t("team_transparency") || "Equipe & Transparência"} icon={<Users size={13} color="#7c3aed" />}>
+            <div className="flex gap-2 mb-3">
+              <Badge 
+                text={result.team.status === "publica" ? "Equipe Pública" : result.team.status === "anonima" ? "Equipe Anônima" : "Status Desconhecido"} 
+                color={result.team.status === "publica" ? "#26a69a" : result.team.status === "anonima" ? "#ef5350" : "#f7c948"} 
+              />
+              <Badge 
+                text={`Transparência: ${result.team.transparencia}`} 
+                color={result.team.transparencia === "Alta" ? "#26a69a" : result.team.transparencia === "Média" ? "#f7c948" : "#ef5350"} 
+              />
+            </div>
+            
+            {result.team.members && result.team.members.length > 0 ? (
+              <div className="space-y-1.5 mt-2">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Membros / Fundadores</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {result.team.members.map((member, i) => (
+                    <span key={i} className="text-[11px] bg-background/60 border border-border/60 rounded-md px-2.5 py-1 text-foreground flex items-center gap-1.5 font-medium">
+                      <Users size={10} className="text-primary/70 shrink-0" />
+                      {member}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <InsightBox text="Membros fundadores públicos não identificados ou anônimos. Equipes anônimas elevam drasticamente o risco de rugpull e falta de responsabilidade jurídica." color="#ef5350" icon={<AlertTriangle size={12} />} />
+            )}
+          </Section>
+
+          {/* Vesting & Desbloqueio */}
+          <Section title={t("vesting_schedule") || "Vesting & Desbloqueios"} icon={<Lock size={13} color="#f7c948" />}>
+            <div className="flex justify-between items-center mb-3">
+              <span className="text-[11px] text-muted-foreground">Risco de Diluição / Vesting:</span>
+              <Badge 
+                text={result.vesting.risco} 
+                color={result.vesting.risco === "Baixo" ? "#26a69a" : result.vesting.risco === "Médio" ? "#f7c948" : "#ef5350"} 
+              />
+            </div>
+            
+            {result.vesting.percentUnlock60dias !== null && result.vesting.percentUnlock60dias > 0 && (
+              <div className="p-3 bg-warning/5 rounded-lg border border-warning/20 mb-3 text-center">
+                <span className="text-[10px] text-muted-foreground uppercase font-bold block mb-1">Destrancamento previsto em 60 Dias</span>
+                <span className="text-xl font-extrabold text-warning">{result.vesting.percentUnlock60dias.toFixed(2)}% do Supply</span>
+              </div>
+            )}
+            
+            <InsightBox 
+              text={result.vesting.descricao || "Informações específicas sobre o cronograma detalhado de vesting não disponíveis na API."} 
+              color={result.vesting.risco === "Baixo" ? "#26a69a" : result.vesting.risco === "Médio" ? "#f7c948" : "#ef5350"} 
+              icon={<Lock size={12} />} 
+            />
           </Section>
         </div>
       </div>

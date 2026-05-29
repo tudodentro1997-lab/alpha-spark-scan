@@ -13,7 +13,12 @@ export const requireSaasFeature = (featureMapKey) => {
       }
 
       // Buscamos o usuário no DB caso req.user não tenha o plano cacheado
-      const user = await User.findOne({ uid: req.user.uid });
+      const user = await User.findOne({
+        $or: [
+          { uid: req.user.uid },
+          ...(req.user.uid && /^[0-9a-fA-F]{24}$/.test(req.user.uid) ? [{ _id: req.user.uid }] : [])
+        ]
+      });
       if (!user) {
         return res.status(401).json({ error: 'Usuário não encontrado no banco.' });
       }

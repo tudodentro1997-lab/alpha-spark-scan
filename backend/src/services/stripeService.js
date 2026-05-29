@@ -66,7 +66,12 @@ class StripeService {
       
       // Retorna os dados atualizados do usuário para o frontend poder refletir
       const userId = session.client_reference_id;
-      const user = await User.findOne({ uid: userId });
+      const user = await User.findOne({
+        $or: [
+          { uid: userId },
+          ...(userId && /^[0-9a-fA-F]{24}$/.test(userId) ? [{ _id: userId }] : [])
+        ]
+      });
       if (user) {
         const wallet = await UserCredit.findOne({ userId: user._id });
         const creditBalance = wallet ? (wallet.monthlyCredits + wallet.purchasedCredits) : 0;
@@ -94,7 +99,12 @@ class StripeService {
       return;
     }
 
-    const user = await User.findOne({ uid: userId });
+    const user = await User.findOne({
+      $or: [
+        { uid: userId },
+        ...(userId && /^[0-9a-fA-F]{24}$/.test(userId) ? [{ _id: userId }] : [])
+      ]
+    });
     if (!user) {
       logger.error(`Usuário não encontrado para o ID: ${userId}`);
       return;

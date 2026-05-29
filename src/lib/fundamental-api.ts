@@ -221,37 +221,131 @@ function deriveDevActivity(devData: any): DevActivityData {
   return { commits4w: commits, contributors: devData.pull_request_contributors, stars: devData.stars, status: commits > 20 ? "Ativo" : "Pouco ativo", insight: "Atividade de desenvolvimento" };
 }
 
-function deriveWhaleActivity(vol24h: number | null, mcap: number | null, change24h: number | null): WhaleActivityData {
-  if (!vol24h || !mcap) return { estimatedLargeVolPct: null, alert: false, insight: "Dados insuficientes" };
-  const ratio = vol24h / mcap;
-  return { estimatedLargeVolPct: Math.round(ratio * 100), alert: ratio > 0.4, insight: "Volume/MCap ratio" };
-}
-
-function calcNotaUtilidade(cats: string[], desc: string, mcap: number | null): number {
-  let nota = 5;
-  const catLower = (cats || []).join(" ").toLowerCase();
-  if (catLower.includes("layer-1") || catLower.includes("defi")) nota += 2;
-  if (mcap && mcap > 1e9) nota += 1;
-  return Math.min(10, nota);
-}
-
-function calcScore(detail: any, dexPairs: any[]): FundamentalScore {
-  return { liquidez: 10, tokenomics: 10, unlock: 10, seguranca: 10, equipe: 10, comunidade: 10, total: 60, nivel: "MÉDIO" };
-}
-
-function deriveRiskReward(score: FundamentalScore, mcap: number | null, change24h: number | null, notaUtilidade: number, listings: ExchangeListingData): RiskRewardData {
-  return { potencialCrescimento: "Médio", riscoAtual: "Médio", classificacao: "Risco médio", insight: "Equilibrado" };
-}
-
-function buildAdvancedConclusion(r: any): AdvancedConclusion {
-  return { 
-    tipoAtivo: "Especulativo", estrategia: "Swing Trade", confiancaAnalise: "Média", 
-    resumo: "Análise processada pelo Hub.", 
-    riscos: ["Volatilidade de mercado"], oportunidades: ["Momentum positivo"] 
+function deriveWhaleActivity(volume24h: number | null, marketCap: number | null, change24h: number | null): WhaleActivityData {
+  if (volume24h === null || marketCap === null) {
+    return { estimatedLargeVolPct: null, alert: false, insight: "Sem dados suficientes." };
+  }
+  const ratio = (volume24h / marketCap) * 100;
+  const alert = ratio > 15 && Math.abs(change24h || 0) > 10;
+  return {
+    estimatedLargeVolPct: parseFloat(ratio.toFixed(2)),
+    alert,
+    insight: alert ? "Volume anormal detectado em relação ao market cap! Baleias ativas." : "Movimentação de baleias sob controle."
   };
 }
 
-// ─── Main: analyzeFundamentals (Backend Proxied) ──────────────────────────────
+function calcNotaUtilidade(setores: string[], description: string, marketCap: number | null): number {
+  let score = 5;
+  const sectorsLower = (setores || []).map(s => s.toLowerCase());
+  if (sectorsLower.some(s => s.includes("layer 1") || s.includes("smart contract") || s.includes("infrastructure"))) score += 3;
+  if (sectorsLower.some(s => s.includes("defi") || s.includes("oracle") || s.includes("governance"))) score += 1.5;
+  if (sectorsLower.some(s => s.includes("meme") || s.includes("dog"))) score -= 3;
+  
+  const descLower = (description || "").toLowerCase();
+  if (descLower.includes("utility") || descLower.includes("governance token")) score += 1;
+  if (descLower.includes("meme token") || descLower.includes("joke")) score -= 1.5;
+  
+  return Math.max(1, Math.min(10, score));
+}
+
+function calcScore(detail: any, pairs: any[]): FundamentalScore {
+  const tokenomics = detail.tokenomics || {};
+  const community = detail.community || {};
+  const secAudit = detail.securityAudit;
+  
+  const circPct = tokenomics.percentCirculating ?? 50;
+  const followers = community.twitterFollowers ?? 0;
+  
+  const totalDexLiq = pairs.reduce((s, p) => s + (p.liquidityUsd ?? 0), 0);
+  const liqScore = totalDexLiq > 1_000_000 ? 15 : totalDexLiq > 100_000 ? 10 : 5;
+  
+  const tokScore = circPct > 80 ? 15 : circPct > 50 ? 12 : circPct > 30 ? 8 : 4;
+  
+  const unlockScore = circPct > 85 ? 15 : circPct > 60 ? 12 : circPct > 40 ? 8 : 4;
+  
+  let segScore = 15;
+  if (secAudit) {
+    if (secAudit.isScam || secAudit.isHoneypot) segScore = 2;
+    else if (secAudit.buyTax > 0.05 || secAudit.sellTax > 0.05) segScore = 8;
+    else if (!secAudit.isOpenSource) segScore = 10;
+  } else {
+    segScore = 10;
+  }
+  
+  let eqScore = 10;
+  const team = detail.team;
+  if (team) {
+    if (team.status === "publica") eqScore = 15;
+    else if (team.status === "anonima") eqScore = 8;
+  }
+  
+  const comScore = followers > 200_000 ? 25 : followers > 50_000 ? 20 : followers > 10_000 ? 15 : 8;
+  
+  const total = liqScore + tokScore + unlockScore + segScore + eqScore + comScore;
+  
+  let nivel: "BAIXO" | "MÉDIO" | "ALTO" | "EXTREMO" = "MÉDIO";
+  if (total >= 85) nivel = "EXTREMO";
+  else if (total >= 70) nivel = "ALTO";
+  else if (total < 45) nivel = "BAIXO";
+  
+  return {
+    liquidez: liqScore,
+    tokenomics: tokScore,
+    unlock: unlockScore,
+    seguranca: segScore,
+    equipe: eqScore,
+    comunidade: comScore,
+    total,
+    nivel
+  };
+}
+
+function deriveRiskReward(score: FundamentalScore, marketCap: number | null, change24h: number | null, notaUtilidade: number, listings: ExchangeListingData): RiskRewardData {
+  let potencialCrescimento: "Alto" | "Médio" | "Baixo" = "Médio";
+  let riscoAtual: "Alto" | "Médio" | "Baixo" = "Médio";
+  
+  if (marketCap && marketCap < 50_000_000) {
+    potencialCrescimento = "Alto";
+  } else if (marketCap && marketCap > 1_000_000_000) {
+    potencialCrescimento = "Baixo";
+  }
+  
+  if (score.total < 45) {
+    riscoAtual = "Alto";
+  } else if (score.total > 75) {
+    riscoAtual = "Baixo";
+  }
+  
+  let classificacao = "Neutro";
+  if (riscoAtual === "Baixo" && potencialCrescimento !== "Baixo") {
+    classificacao = "Assimetria Positiva";
+  } else if (riscoAtual === "Alto") {
+    classificacao = "Especulação de Alto Risco";
+  } else if (riscoAtual === "Baixo" && potencialCrescimento === "Baixo") {
+    classificacao = "Consolidado Conservador";
+  }
+  
+  return {
+    potencialCrescimento,
+    riscoAtual,
+    classificacao,
+    insight: `Potencial: ${potencialCrescimento} | Risco: ${riscoAtual}`
+  };
+}
+
+function buildAdvancedConclusion(partial: any): AdvancedConclusion {
+  const isMeme = partial.setor?.some((s: string) => s.toLowerCase().includes("meme"));
+  const mcap = partial.tokenomics?.marketCap ?? 0;
+  
+  return {
+    tipoAtivo: isMeme ? "Especulativo" : mcap > 1_000_000_000 ? "Projeto sólido" : "Utilitário DeFi",
+    estrategia: isMeme ? "Especulação rápida" : mcap > 1_000_000_000 ? "Hold longo prazo" : "Swing Trade",
+    confiancaAnalise: "Média",
+    resumo: `Projeto no setor de ${partial.setor?.join(", ") || "Criptoativos"}. Fundamentos ativos sob análise técnica e on-chain.`,
+    riscos: ["Correlação de mercado com BTC/ETH", "Diluição ou desbloqueio de tokens futuros"],
+    oportunidades: ["Expansão do ecossistema e parcerias", "Adoção orgânica em finanças descentralizadas"]
+  };
+}
 
 export async function analyzeFundamentals(query: string): Promise<FundamentalResult> {
   const url = `${getApiBaseUrl()}/market/fundamental?symbol=${encodeURIComponent(query)}`;
@@ -271,8 +365,16 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
   const relativePerformance: RelativePerformanceData = detail.relativePerformance;
   const projectAge: ProjectAgeData = detail.projectAge;
   
-  const team: TeamInfo = { status: "desconhecido", members: [], transparencia: "Desconhecida" };
-  const security: SecurityData = { contratoVerificado: null, auditoria: [], honeypot: null, mintInfinito: null, risco: "Desconhecido" };
+  const team: TeamInfo = detail.team || { status: "desconhecido", members: [], transparencia: "Desconhecida" };
+  
+  const secAudit = detail.securityAudit;
+  const security: SecurityData = {
+    contratoVerificado: secAudit ? secAudit.isOpenSource : null,
+    auditoria: secAudit ? (secAudit.isScam ? ["Contrato de alto risco / Taxas suspeitas"] : ["Nenhum risco severo detectado pela auditoria automatizada"]) : [],
+    honeypot: secAudit ? secAudit.isHoneypot : null,
+    mintInfinito: secAudit ? secAudit.hasMint : null,
+    risco: secAudit ? (secAudit.isScam ? "Alto" : (secAudit.buyTax > 0.05 || secAudit.sellTax > 0.05) ? "Médio" : "Baixo") : "Desconhecido"
+  };
   
   const exchangeListings = deriveExchangeListings(detail.tickers);
   const devActivity = deriveDevActivity(detail.devData);
@@ -280,7 +382,7 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
   const notaUtilidade = calcNotaUtilidade(detail.setor, detail.descricao, tokenomics.marketCap);
 
   const percCirc = tokenomics.percentCirculating;
-  const vesting: VestingData = {
+  const vesting: VestingData = detail.vesting || {
     percentUnlock60dias: null,
     risco: percCirc === null ? "Desconhecido" : percCirc > 70 ? "Baixo" : percCirc > 40 ? "Médio" : "Alto",
     descricao: detail.vestingDescr || "Dados via Hub",
@@ -306,13 +408,14 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     openInterest, fundingRate, marketSentiment,
     relativePerformance, exchangeListings, projectAge, devActivity,
     whaleActivity, score,
-    exchangeFlow: { estimatedFlow: "Neutro", insight: "Consulte o Hub" },
+    exchangeFlow: { estimatedFlow: "Neutro" as const, insight: "Consulte o Hub" },
     riskReward: deriveRiskReward(score, tokenomics.marketCap, detail.change24h, notaUtilidade, exchangeListings),
   };
 
-  const conclusion = buildAdvancedConclusion(partial);
+  const conclusion = detail.conclusion || buildAdvancedConclusion(partial);
   return { ...partial, conclusion, timestamp: Date.now() } as FundamentalResult;
 }
+
 
 // ─── Formatadores ─────────────────────────────────────────────────────────────
 

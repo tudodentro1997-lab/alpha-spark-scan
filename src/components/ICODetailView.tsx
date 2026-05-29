@@ -2,7 +2,7 @@ import {
   ArrowLeft, ShieldAlert, ShieldCheck, CheckCircle2, 
   XCircle, AlertTriangle, ExternalLink, Activity, Lock, 
   Files, PieChart, Flame, Clock, 
-  Info, AlertCircle, FileText
+  Info, AlertCircle, FileText, TrendingUp
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ICOAnalysisResult } from "@/lib/ico-analyzer";

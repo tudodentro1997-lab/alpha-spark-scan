@@ -7,9 +7,10 @@ import { requireCredits } from '../middlewares/saasCreditMiddleware.js';
 const router = express.Router();
 
 router.get('/health', marketController.getHealth);
-// Busca Manual (Custo: 5 créditos)
+// Busca Manual (Custo: 10 créditos)
 router.get('/analyze', requireAuth, requireCredits('analise_simples'), apiLimiter, marketController.getAnalyze);
-router.post('/chart-screenshot', requireAuth, requireCredits('analise_simples'), apiLimiter, marketController.postChartScreenshotAnalysis);
+// Sinal por Print (Custo: 15 créditos)
+router.post('/chart-screenshot', requireAuth, requireCredits('sinal_print'), apiLimiter, marketController.postChartScreenshotAnalysis);
 router.get('/overview', apiLimiter, marketController.getOverview);
 router.get('/score', apiLimiter, marketController.getScore);
 router.get('/signal-metrics', apiLimiter, marketController.getSignalMetricsController);

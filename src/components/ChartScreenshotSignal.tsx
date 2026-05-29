@@ -140,9 +140,12 @@ export const ChartScreenshotSignal = () => {
               <ImageIcon size={17} className="text-[#00D1FF]" />
             </div>
             <div>
-              <h3 className="text-[11px] font-black uppercase tracking-[0.18em] text-white md:text-[12px]">
-                Sinal por Print
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-[11px] font-black uppercase tracking-[0.18em] text-white md:text-[12px]">
+                  Sinal por Print
+                </h3>
+                <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">15 Créditos</span>
+              </div>
               <p className="mt-0.5 text-[9px] font-bold text-[#9CA3D4]/70 md:text-[10px]">
                 Envie uma captura do grafico para receber uma leitura operacional
               </p>

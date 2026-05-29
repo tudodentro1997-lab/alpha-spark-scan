@@ -641,7 +641,7 @@ const Index = () => {
                           <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Busca Manual</h3>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Análise pontual de qualquer ativo</p>
-                            <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">5 Créditos</span>
+                            <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">10 Créditos</span>
                           </div>
                         </div>
                       </div>

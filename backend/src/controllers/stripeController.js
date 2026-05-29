@@ -16,8 +16,14 @@ export const createCheckoutSession = async (req, res) => {
 
     switch (planType) {
       case 'plus': priceId = config.stripePrices.plus; break;
+      case 'plus_quarterly': priceId = config.stripePrices.plus_quarterly; break;
+      case 'plus_annual': priceId = config.stripePrices.plus_annual; break;
       case 'pro': priceId = config.stripePrices.pro; break;
+      case 'pro_quarterly': priceId = config.stripePrices.pro_quarterly; break;
+      case 'pro_annual': priceId = config.stripePrices.pro_annual; break;
       case 'ultra': priceId = config.stripePrices.ultra; break;
+      case 'ultra_quarterly': priceId = config.stripePrices.ultra_quarterly; break;
+      case 'ultra_annual': priceId = config.stripePrices.ultra_annual; break;
       case 'credits100': 
         priceId = config.stripePrices.credits100; mode = 'payment'; break;
       case 'credits300': 

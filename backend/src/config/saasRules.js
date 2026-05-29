@@ -38,7 +38,8 @@ export const PLAN_LIMITS = {
 };
 
 export const FEATURE_COSTS = {
-  'analise_simples': 5,
+  'analise_simples': 10,
+  'sinal_print': 15,
   'analise_completa': 15,
   'scan_simples': 20,
   'scan_completo': 50,

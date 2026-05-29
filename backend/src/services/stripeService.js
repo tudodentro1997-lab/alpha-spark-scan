@@ -111,13 +111,31 @@ class StripeService {
 
     logger.info(`Compra finalizada para ${user.email}. PriceID: ${priceId}`);
 
-    if (priceId === config.stripePrices.plus) {
+    const isPlus = [
+      config.stripePrices.plus,
+      config.stripePrices.plus_quarterly,
+      config.stripePrices.plus_annual
+    ].includes(priceId);
+
+    const isPro = [
+      config.stripePrices.pro,
+      config.stripePrices.pro_quarterly,
+      config.stripePrices.pro_annual
+    ].includes(priceId);
+
+    const isUltra = [
+      config.stripePrices.ultra,
+      config.stripePrices.ultra_quarterly,
+      config.stripePrices.ultra_annual
+    ].includes(priceId);
+
+    if (isPlus) {
       user.plano = 'plus';
       await this.updatePlanCredits(user._id, 'PLUS');
-    } else if (priceId === config.stripePrices.pro) {
+    } else if (isPro) {
       user.plano = 'pro';
       await this.updatePlanCredits(user._id, 'PRO');
-    } else if (priceId === config.stripePrices.ultra) {
+    } else if (isUltra) {
       user.plano = 'ultra';
       await this.updatePlanCredits(user._id, 'ULTRA');
     } else if (priceId === config.stripePrices.credits100) {

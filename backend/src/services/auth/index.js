@@ -58,6 +58,7 @@ class AuthService {
     await user.save();
 
     const { UserCredit } = await import('../../models/UserCredit.js');
+    const { saasManager } = await import('../saasManager.js');
     let wallet = await UserCredit.findOne({ userId: user._id });
     if (!wallet) {
       const { PLAN_LIMITS } = await import('../../config/saasRules.js');
@@ -65,8 +66,11 @@ class AuthService {
       wallet = await UserCredit.create({
         userId: user._id,
         monthlyCredits: planLimits.monthlyCredits,
-        purchasedCredits: 0
+        purchasedCredits: 0,
+        lastDailyReset: new Date()
       });
+    } else {
+      wallet = await saasManager.refreshDailyCredits(wallet, user._id);
     }
     const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
 
@@ -135,6 +139,7 @@ class AuthService {
     await user.save();
 
     const { UserCredit } = await import('../../models/UserCredit.js');
+    const { saasManager } = await import('../saasManager.js');
     let wallet = await UserCredit.findOne({ userId: user._id });
     if (!wallet) {
       const { PLAN_LIMITS } = await import('../../config/saasRules.js');
@@ -142,8 +147,11 @@ class AuthService {
       wallet = await UserCredit.create({
         userId: user._id,
         monthlyCredits: planLimits.monthlyCredits,
-        purchasedCredits: 0
+        purchasedCredits: 0,
+        lastDailyReset: new Date()
       });
+    } else {
+      wallet = await saasManager.refreshDailyCredits(wallet, user._id);
     }
     const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
 
@@ -186,6 +194,7 @@ class AuthService {
     await user.save();
 
     const { UserCredit } = await import('../../models/UserCredit.js');
+    const { saasManager } = await import('../saasManager.js');
     let wallet = await UserCredit.findOne({ userId: user._id });
     if (!wallet) {
       const { PLAN_LIMITS } = await import('../../config/saasRules.js');
@@ -193,8 +202,11 @@ class AuthService {
       wallet = await UserCredit.create({
         userId: user._id,
         monthlyCredits: planLimits.monthlyCredits,
-        purchasedCredits: 0
+        purchasedCredits: 0,
+        lastDailyReset: new Date()
       });
+    } else {
+      wallet = await saasManager.refreshDailyCredits(wallet, user._id);
     }
     const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
 

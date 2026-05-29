@@ -17,7 +17,7 @@ class SaasManager {
     if (!wallet) return wallet;
 
     const now = new Date();
-    const lastReset = wallet.lastDailyReset ? new Date(wallet.lastDailyReset) : new Date(0);
+    const lastReset = wallet.lastDailyReset ? new Date(wallet.lastDailyReset) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     // Checa se já virou o dia (comparando a data, não a hora)
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());

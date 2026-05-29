@@ -50,6 +50,40 @@ class StripeService {
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object;
       await this.fulfillOrder(session);
+    } else if (event.type === 'invoice.payment_succeeded') {
+      const invoice = event.data.object;
+      if (invoice.subscription) {
+        const user = await User.findOne({ subscriptionId: invoice.subscription });
+        if (user) {
+          user.planStatus = 'active';
+          await user.save();
+          if (user.plano && user.plano !== 'free') {
+            await this.updatePlanCredits(user._id, user.plano.toUpperCase());
+            logger.info(`[STRIPE] Faturamento recorrente pago. Créditos mensais renovados para ${user.email}.`);
+          }
+        }
+      }
+    } else if (event.type === 'customer.subscription.deleted') {
+      const subscription = event.data.object;
+      const user = await User.findOne({ subscriptionId: subscription.id });
+      if (user) {
+        user.plano = 'free';
+        user.planStatus = 'canceled';
+        user.subscriptionId = null;
+        user.subscriptionRenewsAt = null;
+        await user.save();
+        await this.updatePlanCredits(user._id, 'FREE');
+        logger.info(`[STRIPE] Assinatura cancelada/expirada. Usuário ${user.email} rebaixado para plano FREE.`);
+      }
+    } else if (event.type === 'customer.subscription.updated') {
+      const subscription = event.data.object;
+      const user = await User.findOne({ subscriptionId: subscription.id });
+      if (user) {
+        user.planStatus = subscription.status;
+        user.subscriptionRenewsAt = new Date(subscription.current_period_end * 1000);
+        await user.save();
+        logger.info(`[STRIPE] Assinatura de ${user.email} atualizada. Novo status: ${subscription.status}`);
+      }
     }
 
     return { received: true };
@@ -139,15 +173,30 @@ class StripeService {
       config.stripePrices.ultra_annual
     ].includes(priceId);
 
+    let bonus = 0;
+    if (priceId === config.stripePrices.plus_quarterly) {
+      bonus = 100;
+    } else if (priceId === config.stripePrices.plus_annual) {
+      bonus = 140;
+    } else if (priceId === config.stripePrices.pro_quarterly) {
+      bonus = 150;
+    } else if (priceId === config.stripePrices.pro_annual) {
+      bonus = 210;
+    } else if (priceId === config.stripePrices.ultra_quarterly) {
+      bonus = 200;
+    } else if (priceId === config.stripePrices.ultra_annual) {
+      bonus = 280;
+    }
+
     if (isPlus) {
       user.plano = 'plus';
-      await this.updatePlanCredits(user._id, 'PLUS');
+      await this.updatePlanCredits(user._id, 'PLUS', bonus);
     } else if (isPro) {
       user.plano = 'pro';
-      await this.updatePlanCredits(user._id, 'PRO');
+      await this.updatePlanCredits(user._id, 'PRO', bonus);
     } else if (isUltra) {
       user.plano = 'ultra';
-      await this.updatePlanCredits(user._id, 'ULTRA');
+      await this.updatePlanCredits(user._id, 'ULTRA', bonus);
     } else if (priceId === config.stripePrices.credits100) {
       await this.addCredits(user._id, 100);
     } else if (priceId === config.stripePrices.credits300) {
@@ -161,23 +210,39 @@ class StripeService {
       return;
     }
 
+    if (session.subscription) {
+      user.subscriptionId = session.subscription;
+      user.planStatus = 'active';
+      try {
+        const sub = await stripe.subscriptions.retrieve(session.subscription);
+        user.subscriptionRenewsAt = new Date(sub.current_period_end * 1000);
+      } catch (err) {
+        logger.warn(`[STRIPE] Falha ao buscar data de renovação da assinatura ${session.subscription}: ${err.message}`);
+      }
+    }
+
     await user.save();
     logger.info(`Benefícios aplicados com sucesso para ${user.email}.`);
   }
 
-  async updatePlanCredits(userId, planName) {
+  async updatePlanCredits(userId, planName, bonusCredits = 0) {
     const limits = PLAN_LIMITS[planName];
     if (!limits) return;
 
     let wallet = await UserCredit.findOne({ userId });
+
     if (!wallet) {
       await UserCredit.create({
         userId,
         monthlyCredits: limits.monthlyCredits,
-        purchasedCredits: 0
+        purchasedCredits: bonusCredits,
+        lastDailyReset: new Date()
       });
     } else {
       wallet.monthlyCredits = limits.monthlyCredits;
+      if (bonusCredits > 0) {
+        wallet.purchasedCredits += bonusCredits;
+      }
       await wallet.save();
     }
   }

@@ -805,14 +805,14 @@ export function buildTradeMonitorAssessment(input = {}) {
     stages: {
       stage1: s15,
       stage1_4h: s1h,
-      stage2: liquidity
+      stage2: liquidity5m
     },
     smartMoneyData: {
       trend: s15.trend,
       phase: s15.phase,
       bosDetected: !!s15.bos || !!s1h.bos,
       chochDetected: !!s15.choch || !!s1h.choch,
-      liquiditySweeps: liquidity?.sweeps || []
+      liquiditySweeps: liquidity5m?.sweeps || []
     }
   });
   assessment.summary = buildSummary(assessment);

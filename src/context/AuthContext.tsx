@@ -100,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             nome: fbUser.displayName || "Usuário",
             email: fbUser.email || "",
             dataCriacao: new Date().toISOString(),
-            plano: isAdmin ? "premium" : "free",
+            plano: isAdmin ? "ultra" : "free",
             analisesHoje: 0,
             ultimaAnalise: null,
           });

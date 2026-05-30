@@ -18,6 +18,7 @@ import { translateDecisionReason } from './reasonTranslator.js';
 let isScanning = false;
 let isStopRequested = false;
 let rotationEngine = null;
+const rotationEnginesByMarket = new Map();
 let lastScanResults = [];
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -75,7 +76,13 @@ export function getScannerStatus() {
       market: rotationEngine._market || null,
       createdAt: rotationEngine._createdAt || null,
       universe: Array.isArray(rotationEngine.masterList) ? rotationEngine.masterList.length : 0
-    } : null
+    } : null,
+    markets: [...rotationEnginesByMarket.entries()].map(([market, engine]) => ({
+      market,
+      mode: engine?._mode || null,
+      createdAt: engine?._createdAt || null,
+      universe: Array.isArray(engine?.masterList) ? engine.masterList.length : 0
+    }))
   };
 }
 
@@ -140,6 +147,7 @@ export async function runRotatingScanner(options = {}) {
   const scanScope = options.scanScope || 'rotation';
   const fullScan = scanScope === 'full';
   const respectFocus = options.respectFocus !== false;
+  rotationEngine = rotationEnginesByMarket.get(marketType) || null;
 
   try {
     logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
@@ -193,6 +201,7 @@ export async function runRotatingScanner(options = {}) {
         rotationEngine._mode = 'FOCUS';
         rotationEngine._createdAt = Date.now();
         rotationEngine._market = marketType;
+        rotationEnginesByMarket.set(marketType, rotationEngine);
       }
     } 
     // ✅ MODO GLOBAL: Rotação normal do mercado
@@ -230,6 +239,7 @@ export async function runRotatingScanner(options = {}) {
       rotationEngine._mode = 'GLOBAL';
       rotationEngine._createdAt = Date.now();
       rotationEngine._market = marketType;
+      rotationEnginesByMarket.set(marketType, rotationEngine);
       logger.info(`🌐 [SCAN-V2] Motor de Rotação GLOBAL inicializado com ${masterList.length} ativos.`);
     }
 
@@ -479,6 +489,8 @@ export async function runRotatingScanner(options = {}) {
             useMtfConfluence: true,
             fastMomentumLane: finalist.fastMomentumCandidate === true
           });
+          analysis.marketType = marketType === 'spot' ? 'spot' : 'futures';
+          analysis.asset = { ...(analysis.asset || {}), marketType: analysis.marketType };
           if (finalist.prefilterScoutCandidate || finalist.fastMomentumCandidate) {
             analysis.prefilterScoutCandidate = true;
             analysis.prefilterScoutReason = finalist.prefilterScoutReason;
@@ -665,7 +677,21 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
-    if (shouldExecuteNexus && elite.length > 0) {
+    if (shouldExecuteNexus && marketType === 'spot' && elite.length > 0) {
+      logger.warn(`[NEXUS] ${elite.length} sinais Spot de elite detectados, mas execucao real Spot publica permanece bloqueada.`);
+      for (const signal of elite) {
+        executionDecisions.push(buildExecutionDecisionEvent('SPOT_EXECUTION_NOT_ENABLED', signal, {
+          reason: 'Execucao real Spot publica ainda nao esta habilitada.'
+        }));
+        recordSignal(signal, {
+          source: `${journalSource}_execution_blocked`,
+          decisionStatus: 'EXECUTION_BLOCKED',
+          rejectionReason: 'PUBLIC_SPOT_EXECUTION_NOT_ENABLED',
+          executionOutcome: 'SPOT_READY_NOT_EXECUTED',
+          executionReason: 'Execucao real Spot publica ainda nao esta habilitada.'
+        });
+      }
+    } else if (shouldExecuteNexus && elite.length > 0) {
       if (isBotActive) {
         const { binanceExecutor } = await import('../binanceExecutor.js');
         

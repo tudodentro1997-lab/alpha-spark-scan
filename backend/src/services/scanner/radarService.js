@@ -39,6 +39,22 @@ const PROTECTED_RADAR_STATES = new Set([
 let isRadarScanning = false;
 let activeRadarPhase = null;
 
+function normalizeMarketType(value = 'futures') {
+  return String(value || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
+}
+
+function normalizeMarketFilter(value) {
+  if (!value) return null;
+  const normalized = String(value).toLowerCase();
+  if (normalized === 'spot') return 'spot';
+  if (normalized === 'futures' || normalized === 'future') return 'futures';
+  return null;
+}
+
+function marketLabel(marketType = 'futures') {
+  return normalizeMarketType(marketType) === 'spot' ? 'Spot' : 'Futures';
+}
+
 /**
  * RadarService: monitora ativos quentes que ainda nao atingiram score de execucao.
  * Varre em ciclos rapidos para nao perder o timing do rompimento.
@@ -64,9 +80,10 @@ export class RadarService {
     ) return;
 
     try {
-      const fullSymbol = exchange.normalizeSymbol(symbol, 'futures');
-      if (!exchange.hasMarket(fullSymbol, 'binance', 'futures')) {
-        logger.info(`[RADAR] ${fullSymbol} ignorado: nao existe na Binance Futures.`);
+      const marketType = normalizeMarketType(radarAnalysis.marketType || radarAnalysis.asset?.marketType || 'futures');
+      const fullSymbol = exchange.normalizeSymbol(symbol, marketType);
+      if (!exchange.hasMarket(fullSymbol, 'binance', marketType)) {
+        logger.info(`[RADAR] ${fullSymbol} ignorado: nao existe na Binance ${marketLabel(marketType)}.`);
         return;
       }
 
@@ -88,6 +105,7 @@ export class RadarService {
       const observedPrice = getRadarObservedPrice(radarAnalysis);
       const trackedAnalysis = {
         ...radarAnalysis,
+        marketType,
         genericScore: score100,
         score100: radarScore,
         executionPlan
@@ -102,6 +120,7 @@ export class RadarService {
           genericScore: score100,
           routeScore: Number(executionPlan.routeEvidence?.opportunityScore || radarScore),
           alphaScore: scoreObj.rawScore,
+          marketType,
           signal,
           phase: nextPhase,
           scoreWeakChecks: 0,
@@ -127,7 +146,7 @@ export class RadarService {
           lastCheckedAt: new Date(),
           expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: { ...(existing.data || {}), scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt },
+          data: { ...(existing.data || {}), marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt },
         });
         if (needsFirstJournalRecord) {
           recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
@@ -137,11 +156,11 @@ export class RadarService {
 
       // 2. Se nao existe, verificar limite de slots do Radar
       const maxRadarSlots = getMaxRadarSlots();
-      const count = await Radar.countDocuments({ status: 'MONITORING' });
+      const count = await Radar.countDocuments({ status: 'MONITORING', marketType });
       const expiresAt = getRadarExpiresAt();
 
       if (count >= maxRadarSlots) {
-        const weakest = await findRecyclableRadarSlot(maxRadarSlots);
+        const weakest = await findRecyclableRadarSlot(maxRadarSlots, marketType);
         if (weakest && radarScore > weakest.score100) {
           await Radar.deleteOne({ _id: weakest._id });
           logger.info(`[RADAR] Slot reciclado: ${fullSymbol} (${radarScore}) substituiu ${weakest.symbol} (${weakest.score100}).`);
@@ -154,6 +173,7 @@ export class RadarService {
       await Radar.create({
         symbol: fullSymbol,
         base,
+        marketType,
         signal,
         reason: executionPlan.summary || aiResult.reason || 'Aguardando confluencia matematica',
         score100: radarScore,
@@ -183,7 +203,7 @@ export class RadarService {
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: { scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: detectedAt },
+        data: { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: detectedAt },
       });
 
       recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
@@ -203,6 +223,7 @@ export class RadarService {
    */
   async scanRadar(options = {}) {
     const phase = options.phase === TRIGGER_PHASE ? TRIGGER_PHASE : WATCHER_PHASE;
+    const marketFilter = normalizeMarketFilter(options.marketType || options.market);
     if (isRadarScanning) {
       logger.info(`[RADAR] Ciclo ${phase} ignorado: ${activeRadarPhase || 'outro ciclo'} ainda em execucao.`);
       return { skipped: true, reason: 'RADAR_BUSY', phase };
@@ -212,27 +233,31 @@ export class RadarService {
     activeRadarPhase = phase;
 
     try {
-      const query = Radar.find({ status: 'MONITORING' }).sort({ score100: -1, createdAt: -1 });
+      const queryFilter = marketFilter
+        ? { status: 'MONITORING', marketType: marketFilter }
+        : { status: 'MONITORING' };
+      const query = Radar.find(queryFilter).sort({ score100: -1, createdAt: -1 });
       const maxTriggerAssets = getMaxTriggerAssets();
       const activeRadar = phase === TRIGGER_PHASE
         ? await query.limit(maxTriggerAssets)
         : await query;
       if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0 };
 
-      logger.info(`[RADAR] Iniciando ${phase === TRIGGER_PHASE ? 'Trigger Engine' : 'Setup Watcher'} de ${activeRadar.length} ativos...`);
+      logger.info(`[RADAR] Iniciando ${phase === TRIGGER_PHASE ? 'Trigger Engine' : 'Setup Watcher'} de ${activeRadar.length} ativos${marketFilter ? ` (${marketFilter.toUpperCase()})` : ''}...`);
 
     for (const entry of activeRadar) {
       try {
-        const symbol = exchange.normalizeSymbol(entry.symbol, 'futures');
-        if (!exchange.hasMarket(symbol, 'binance', 'futures')) {
+        const marketType = normalizeMarketType(entry.marketType || entry.data?.marketType || 'futures');
+        const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
+        if (!exchange.hasMarket(symbol, 'binance', marketType)) {
           await Radar.updateOne({ symbol: entry.symbol }, {
             status: 'CANCELLED',
-            reason: 'Ativo indisponivel na Binance Futures',
+            reason: `Ativo indisponivel na Binance ${marketLabel(marketType)}`,
             watcherState: 'INVALIDATED',
-            nextAction: 'Removido do Radar: ativo nao existe na Binance Futures',
+            nextAction: `Removido do Radar: ativo nao existe na Binance ${marketLabel(marketType)}`,
             lastCheckedAt: new Date(),
           });
-          logger.info(`[RADAR] ${symbol} removido: ativo nao existe na Binance Futures.`);
+          logger.info(`[RADAR] ${symbol} removido: ativo nao existe na Binance ${marketLabel(marketType)}.`);
           continue;
         }
 
@@ -248,15 +273,15 @@ export class RadarService {
           klines1w,
           derivatives
         ] = await Promise.all([
-          exchange.fetchTicker(symbol, 'binance', 'futures'),
-          phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', 'futures').catch(() => []) : Promise.resolve([]),
-          exchange.fetchOHLCV(symbol, '5m', 50, 'binance', 'futures'),
-          exchange.fetchOHLCV(symbol, '15m', 50, 'binance', 'futures'),
-          exchange.fetchOHLCV(symbol, '1h', 150, 'binance', 'futures'),
-          exchange.fetchOHLCV(symbol, '4h', 150, 'binance', 'futures').catch(() => []),
-          exchange.fetchOHLCV(symbol, '1d', 200, 'binance', 'futures').catch(() => []),
-          exchange.fetchOHLCV(symbol, '1w', 52, 'binance', 'futures').catch(() => []),
-          exchange.fetchDerivatives(symbol, 'binance', 'futures').catch(() => (
+          exchange.fetchTicker(symbol, 'binance', marketType),
+          phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', marketType).catch(() => []) : Promise.resolve([]),
+          exchange.fetchOHLCV(symbol, '5m', 50, 'binance', marketType),
+          exchange.fetchOHLCV(symbol, '15m', 50, 'binance', marketType),
+          exchange.fetchOHLCV(symbol, '1h', 150, 'binance', marketType),
+          exchange.fetchOHLCV(symbol, '4h', 150, 'binance', marketType).catch(() => []),
+          exchange.fetchOHLCV(symbol, '1d', 200, 'binance', marketType).catch(() => []),
+          exchange.fetchOHLCV(symbol, '1w', 52, 'binance', marketType).catch(() => []),
+          exchange.fetchDerivatives(symbol, 'binance', marketType).catch(() => (
             { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
           ))
         ]);
@@ -264,7 +289,7 @@ export class RadarService {
         if (!klines15m || klines15m.length < 20 || !klines1h || klines1h.length < 50) continue;
 
         try {
-          derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', 'futures');
+          derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', marketType);
         } catch (flowErr) {
           derivatives.orderFlow = { available: false, reason: flowErr.message };
         }
@@ -286,11 +311,12 @@ export class RadarService {
         };
 
         const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
-        let result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', targetTimeframe, {
+        let result = await analyzeAsset(symbol, analysisData, 'binance', marketType, targetTimeframe, {
           skipAI: true,
           source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
           useMtfConfluence: true
         });
+        result.marketType = marketType;
         result = promoteEarlyMoveForRadar(result, entry);
         const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
           phase,
@@ -312,6 +338,7 @@ export class RadarService {
             : result.rawSignal,
           genericScore: Number(result.score100 ?? result.confidenceScore ?? 0),
           score100: radarScore,
+          marketType,
           executionPlan
         };
         auditOpportunityProgress(trackedResult, {
@@ -359,6 +386,40 @@ export class RadarService {
           result.positionSizeMultiplier = hybridDecision.positionSizeMultiplier;
           result.scoutPlan = executionPlan.scout || null;
           logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
+
+          if (marketType === 'spot') {
+            recordSignal(result, {
+              source: 'radar_spot_trigger_ready',
+              decisionStatus: 'EXECUTION_BLOCKED',
+              rejectionReason: 'PUBLIC_SPOT_EXECUTION_NOT_ENABLED',
+              executionOutcome: 'SPOT_READY_NOT_EXECUTED',
+              executionReason: 'Gatilho confirmado no Spot. Execucao publica real ainda precisa do executor spot por usuario.'
+            });
+            await Radar.updateOne({ symbol: entry.symbol }, {
+              score100: radarScore,
+              alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+              marketType,
+              signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
+              phase: 'TRIGGER',
+              triggerScore: hybridDecision.triggerScore,
+              triggerReason: 'SPOT_READY_NOT_EXECUTED',
+              executionMode: hybridDecision.executionMode,
+              positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+              scoutCandidate: executionPlan.scoutCandidate,
+              ...handoff,
+              watcherState: executionPlan.state,
+              nextAction: 'Gatilho Spot confirmado. Execucao real publica aguardando executor spot por usuario.',
+              keyLevel: executionPlan.levels?.keyLevel ?? null,
+              invalidation: executionPlan.levels?.invalidation ?? null,
+              executionPlan,
+              lastCheckedAt: new Date(),
+              lastTriggeredAt: new Date(),
+              expiresAt: getRadarExpiresAt(),
+              reason: 'Gatilho confirmado no Spot. Ainda nao abriu ordem real porque a execucao publica precisa do Risk Guard isolado por usuario.',
+              data: { ...(entry.data || {}), marketType, executionPlan, regimeHandoff: handoff }
+            });
+            continue;
+          }
 
           const botStatus = await Settings.findOne({ key: 'bot_active' });
           const isBotActive = botStatus?.value === true;
@@ -601,16 +662,17 @@ export class RadarService {
    */
   async processRadarEntry(entry, phase) {
     try {
-      const symbol = exchange.normalizeSymbol(entry.symbol, 'futures');
-      if (!exchange.hasMarket(symbol, 'binance', 'futures')) {
+      const marketType = normalizeMarketType(entry.marketType || entry.data?.marketType || 'futures');
+      const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
+      if (!exchange.hasMarket(symbol, 'binance', marketType)) {
         await Radar.updateOne({ symbol: entry.symbol }, {
           status: 'CANCELLED',
-          reason: 'Ativo indisponivel na Binance Futures',
+          reason: `Ativo indisponivel na Binance ${marketLabel(marketType)}`,
           watcherState: 'INVALIDATED',
-          nextAction: 'Removido do Radar: ativo nao existe na Binance Futures',
+          nextAction: `Removido do Radar: ativo nao existe na Binance ${marketLabel(marketType)}`,
           lastCheckedAt: new Date(),
         });
-        logger.info(`[RADAR] ${symbol} removido: ativo nao existe na Binance Futures.`);
+        logger.info(`[RADAR] ${symbol} removido: ativo nao existe na Binance ${marketLabel(marketType)}.`);
         return;
       }
 
@@ -626,15 +688,15 @@ export class RadarService {
         klines1w,
         derivatives
       ] = await Promise.all([
-        exchange.fetchTicker(symbol, 'binance', 'futures'),
-        phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', 'futures').catch(() => []) : Promise.resolve([]),
-        exchange.fetchOHLCV(symbol, '5m', 50, 'binance', 'futures'),
-        exchange.fetchOHLCV(symbol, '15m', 50, 'binance', 'futures'),
-        exchange.fetchOHLCV(symbol, '1h', 150, 'binance', 'futures'),
-        exchange.fetchOHLCV(symbol, '4h', 150, 'binance', 'futures').catch(() => []),
-        exchange.fetchOHLCV(symbol, '1d', 200, 'binance', 'futures').catch(() => []),
-        exchange.fetchOHLCV(symbol, '1w', 52, 'binance', 'futures').catch(() => []),
-        exchange.fetchDerivatives(symbol, 'binance', 'futures').catch(() => (
+        exchange.fetchTicker(symbol, 'binance', marketType),
+        phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', marketType).catch(() => []) : Promise.resolve([]),
+        exchange.fetchOHLCV(symbol, '5m', 50, 'binance', marketType),
+        exchange.fetchOHLCV(symbol, '15m', 50, 'binance', marketType),
+        exchange.fetchOHLCV(symbol, '1h', 150, 'binance', marketType),
+        exchange.fetchOHLCV(symbol, '4h', 150, 'binance', marketType).catch(() => []),
+        exchange.fetchOHLCV(symbol, '1d', 200, 'binance', marketType).catch(() => []),
+        exchange.fetchOHLCV(symbol, '1w', 52, 'binance', marketType).catch(() => []),
+        exchange.fetchDerivatives(symbol, 'binance', marketType).catch(() => (
           { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
         ))
       ]);
@@ -642,7 +704,7 @@ export class RadarService {
       if (!klines15m || klines15m.length < 20 || !klines1h || klines1h.length < 50) return;
 
       try {
-        derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', 'futures');
+        derivatives.orderFlow = await exchange.fetchAggressorFlow(symbol, 'binance', marketType);
       } catch (flowErr) {
         derivatives.orderFlow = { available: false, reason: flowErr.message };
       }
@@ -664,11 +726,12 @@ export class RadarService {
       };
 
       const targetTimeframe = phase === TRIGGER_PHASE ? '5m' : 'multi';
-      let result = await analyzeAsset(symbol, analysisData, 'binance', 'futures', targetTimeframe, {
+      let result = await analyzeAsset(symbol, analysisData, 'binance', marketType, targetTimeframe, {
         skipAI: true,
         source: phase === TRIGGER_PHASE ? 'radar_trigger' : 'radar_watcher',
         useMtfConfluence: true
       });
+      result.marketType = marketType;
       result = promoteEarlyMoveForRadar(result, entry);
       const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
         phase,
@@ -690,6 +753,7 @@ export class RadarService {
           : result.rawSignal,
         genericScore: Number(result.score100 ?? result.confidenceScore ?? 0),
         score100: radarScore,
+        marketType,
         executionPlan
       };
       auditOpportunityProgress(trackedResult, {
@@ -737,6 +801,40 @@ export class RadarService {
         result.positionSizeMultiplier = hybridDecision.positionSizeMultiplier;
         result.scoutPlan = executionPlan.scout || null;
         logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
+
+        if (marketType === 'spot') {
+          recordSignal(result, {
+            source: 'radar_spot_trigger_ready',
+            decisionStatus: 'EXECUTION_BLOCKED',
+            rejectionReason: 'PUBLIC_SPOT_EXECUTION_NOT_ENABLED',
+            executionOutcome: 'SPOT_READY_NOT_EXECUTED',
+            executionReason: 'Gatilho confirmado no Spot. Execucao publica real ainda precisa do executor spot por usuario.'
+          });
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            score100: radarScore,
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+            marketType,
+            signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
+            phase: 'TRIGGER',
+            triggerScore: hybridDecision.triggerScore,
+            triggerReason: 'SPOT_READY_NOT_EXECUTED',
+            executionMode: hybridDecision.executionMode,
+            positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+            scoutCandidate: executionPlan.scoutCandidate,
+            ...handoff,
+            watcherState: executionPlan.state,
+            nextAction: 'Gatilho Spot confirmado. Execucao real publica aguardando executor spot por usuario.',
+            keyLevel: executionPlan.levels?.keyLevel ?? null,
+            invalidation: executionPlan.levels?.invalidation ?? null,
+            executionPlan,
+            lastCheckedAt: new Date(),
+            lastTriggeredAt: new Date(),
+            expiresAt: getRadarExpiresAt(),
+            reason: 'Gatilho confirmado no Spot. Ainda nao abriu ordem real porque a execucao publica precisa do Risk Guard isolado por usuario.',
+            data: { ...(entry.data || {}), marketType, executionPlan, regimeHandoff: handoff }
+          });
+          return;
+        }
 
         const botStatus = await Settings.findOne({ key: 'bot_active' });
         const isBotActive = botStatus?.value === true;
@@ -1289,8 +1387,11 @@ function getAdaptiveScoreDropGrace(executionPlan = {}, analysis = {}, entry = {}
   return { checks: baseChecks, ms: baseMs };
 }
 
-async function findRecyclableRadarSlot(maxRadarSlots) {
-  const active = await Radar.find({ status: 'MONITORING' })
+async function findRecyclableRadarSlot(maxRadarSlots, marketType = null) {
+  const filter = marketType
+    ? { status: 'MONITORING', marketType: normalizeMarketType(marketType) }
+    : { status: 'MONITORING' };
+  const active = await Radar.find(filter)
     .sort({ score100: 1, createdAt: 1 })
     .limit(Math.max(maxRadarSlots, 20));
   return active.find(entry => !isProtectedRadarEntry(entry)) || null;

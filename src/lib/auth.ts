@@ -23,7 +23,7 @@ export interface User {
   senhaHash: string;
   salt: string;
   dataCriacao: string;
-  plano: "free" | "premium";       // Future: monetização
+  plano: "free" | "plus" | "pro" | "ultra" | "premium";       // Future: monetização
   analisesHoje: number;             // Future: rate limiting
   ultimaAnalise: string | null;     // Future: rate limiting
 }
@@ -245,9 +245,9 @@ export function hasValidSession(): boolean {
 // ─── Future: Check plan / rate limit ─────────────────────────────────────────
 
 export function checkPlanLimit(user: PublicUser): { allowed: boolean; reason?: string } {
-  if (user.plano === "premium") return { allowed: true };
+  if (["plus", "pro", "ultra", "premium"].includes(user.plano)) return { allowed: true };
   if (user.analisesHoje >= 10) {
-    return { allowed: false, reason: "Limite de 10 análises/dia no plano Free. Faça upgrade para Premium." };
+    return { allowed: false, reason: "Limite de 10 análises/dia no plano Free. Faça upgrade para continuar." };
   }
   return { allowed: true };
 }

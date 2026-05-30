@@ -2,11 +2,12 @@ import { BaseExchangeAdapter } from './BaseExchangeAdapter.js';
 import logger from '../../utils/logger.js';
 
 export class BinanceAdapter extends BaseExchangeAdapter {
-  constructor(apiKey, secret) {
-    // A Binance usa a chave "future" com linear linear em CCXT
+  constructor(apiKey, secret, options = {}) {
+    const marketType = options.marketType === 'spot' ? 'spot' : 'futures';
     super('binance', apiKey, secret, null, {
-      defaultType: 'future',
-      additionalOptions: { fetchMarkets: { types: ['linear'] } }
+      marketType,
+      defaultType: marketType === 'spot' ? 'spot' : 'future',
+      additionalOptions: { fetchMarkets: { types: [marketType === 'spot' ? 'spot' : 'linear'] } }
     });
   }
 
@@ -28,6 +29,13 @@ export class BinanceAdapter extends BaseExchangeAdapter {
 
   async createConditionalStopOrder(symbol, side, stopPrice, amount, clientOrderId, isClosePosition) {
     const normalized = this.normalizeSymbol(symbol);
+    if (this.marketType === 'spot') {
+      return {
+        success: true,
+        orderId: `virtual_spot_stop_${Date.now()}`,
+        raw: { type: 'VIRTUAL_SPOT_STOP', symbol: normalized, side, stopPrice, amount }
+      };
+    }
     try {
       const precisionStop = this.ccxt.priceToPrecision(normalized, stopPrice);
       const precisionAmount = amount ? this.ccxt.amountToPrecision(normalized, amount) : null;
@@ -64,6 +72,13 @@ export class BinanceAdapter extends BaseExchangeAdapter {
 
   async createConditionalLimitOrder(symbol, side, price, amount, clientOrderId) {
     const normalized = this.normalizeSymbol(symbol);
+    if (this.marketType === 'spot') {
+      return {
+        success: true,
+        orderId: `virtual_spot_tp_${Date.now()}`,
+        raw: { type: 'VIRTUAL_SPOT_TP', symbol: normalized, side, price, amount }
+      };
+    }
     try {
       const precisionPrice = this.ccxt.priceToPrecision(normalized, price);
       const precisionAmount = this.ccxt.amountToPrecision(normalized, amount);

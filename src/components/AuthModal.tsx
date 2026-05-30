@@ -560,15 +560,20 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
 
 // ─── Plan Badge ───────────────────────────────────────────────────────────────
 
-export function PlanBadge({ plano }: { plano: "free" | "premium" | "admin" }) {
+export function PlanBadge({ plano }: { plano: "free" | "plus" | "pro" | "ultra" | "premium" | "admin" }) {
   if (plano === "admin") return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "20px", background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.3)" }}>
       <Shield size={10} /> ADMIN
     </span>
   );
-  if (plano === "premium") return (
+  if (plano === "ultra" || plano === "premium") return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "20px", background: "rgba(245,158,11,0.15)", color: GOLD, border: "1px solid rgba(245,158,11,0.3)" }}>
-      <Crown size={10} /> PREMIUM
+      <Crown size={10} /> ULTRA
+    </span>
+  );
+  if (plano === "pro" || plano === "plus") return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "20px", background: "rgba(59,130,246,0.15)", color: BLUE, border: "1px solid rgba(59,130,246,0.3)" }}>
+      {plano.toUpperCase()}
     </span>
   );
   return (
@@ -593,9 +598,9 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
     // o retorno de sucesso para que você possa testar o aplicativo completo.
     setTimeout(() => {
       const users = JSON.parse(localStorage.getItem("alpha_spark_users") ?? "[]");
-      const updated = users.map((u: { id: string }) => u.id === user?.id ? { ...u, plano: "premium" } : u);
+      const updated = users.map((u: { id: string }) => u.id === user?.id ? { ...u, plano: "ultra" } : u);
       localStorage.setItem("alpha_spark_users", JSON.stringify(updated));
-      if (user) setUser({ ...user, plano: "premium" });
+      if (user) setUser({ ...user, plano: "ultra" });
       setSimulating(false);
       setDone(true);
     }, 2000);
@@ -609,20 +614,20 @@ export function UpgradeModal({ onClose }: { onClose: () => void }) {
           <div style={{ textAlign: "center", padding: "20px 0" }}>
             <Crown size={52} color={GOLD} style={{ marginBottom: "14px" }} />
             <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Compra Aprovada!</h3>
-            <p style={{ margin: "0 0 20px", color: MUTED }}>Sua assinatura via Play Store foi confirmada. Bem-vindo ao Premium!</p>
+            <p style={{ margin: "0 0 20px", color: MUTED }}>Sua assinatura via Play Store foi confirmada. Bem-vindo ao ULTRA!</p>
             <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700 }}>{t("continue")}</button>
           </div>
         ) : (
           <>
             <div style={{ textAlign: "center", marginBottom: "24px" }}>
               <Crown size={40} color={GOLD} style={{ marginBottom: "12px" }} />
-              <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade")} Premium</h3>
+              <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade")} ULTRA</h3>
               <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Acesse via Google Play</p>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
               {[
                 { plan: "Free", color: MUTED, features: [t("limit_10_daily"), t("active_market"), t("news")] },
-                { plan: "Premium", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), "Live Pro (Tempo Real)"] },
+                { plan: "ULTRA", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), "Live Pro (Tempo Real)"] },
               ].map((p) => (
                 <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "10px" }}>
                   <p style={{ margin: "0 0 8px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
@@ -688,12 +693,12 @@ export function UpgradeWall({ feature }: { feature: string }) {
         <div style={{ width: "52px", height: "52px", borderRadius: "14px", background: "linear-gradient(135deg, #f59e0b, #f97316)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px", boxShadow: "0 8px 24px rgba(245,158,11,0.3)" }}>
           <Crown size={22} color="white" />
         </div>
-        <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>Acesso Premium</h3>
+        <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>Acesso de assinante</h3>
         <p style={{ margin: "0 0 24px", fontSize: "13px", color: MUTED, lineHeight: 1.6 }}>
-          <strong style={{ color: GOLD }}>{feature}</strong> é uma funcionalidade exclusiva do plano Premium.
+          <strong style={{ color: GOLD }}>{feature}</strong> é uma funcionalidade exclusiva dos planos pagos.
         </p>
         <button onClick={() => setShowUpgrade(true)} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-          <Crown size={16} /> Assinar Premium
+          <Crown size={16} /> Ver planos
         </button>
       </div>
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}

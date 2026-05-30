@@ -58,7 +58,7 @@ const Index = () => {
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState("overview");
-  const [marketType, setMarketType] = useState<'spot' | 'futures'>('futures');
+  const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [scanMode, setScanMode] = useState<'safe' | 'aggressive'>('safe');
   const [searchQuery, setSearchQuery] = useState("");
   const [isScanning, setIsScanning] = useState(false);
@@ -83,6 +83,10 @@ const Index = () => {
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [isPricingOpen, setIsPricingOpen] = useState(false);
   const [isBotActive, setIsBotActive] = useState(false);
+
+  useEffect(() => {
+    setMarketType(isAdmin ? 'futures' : 'spot');
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -647,7 +651,9 @@ const Index = () => {
                       </div>
                       <div className="flex items-center gap-1 p-1 bg-[#0a0a1a]/60 border border-[#4F46E5]/15 rounded-xl mb-3 md:mb-4">
                         <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'spot' ? 'bg-gradient-to-r from-[#4F46E5] to-[#6366F1] text-white shadow-md' : 'text-[#9CA3D4] hover:text-white'}`}>💧 SPOT</button>
-                        <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-md' : 'text-[#9CA3D4] hover:text-white'}`}>⚡ FUTUROS</button>
+                        {isAdmin && (
+                          <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-md' : 'text-[#9CA3D4] hover:text-white'}`}>⚡ FUTUROS</button>
+                        )}
                       </div>
                       <form 
                         onSubmit={(e) => {

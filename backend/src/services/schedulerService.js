@@ -13,12 +13,16 @@ class SchedulerService {
     this.tradeLoggerTimer = null;
     this.radarTimer = null;
     this.radarTriggerTimer = null;
+    this.publicSpotScanTimer = null;
+    this.publicSpotRadarTimer = null;
+    this.publicSpotRadarTriggerTimer = null;
     this.tradeMonitorTimer = null;
     this.positionReconcilerTimer = null;
     this.overviewTimer = null;
     this.adaptiveBrainTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
+    this.publicSpotScanIntervalMinutes = 15;
     this.minMacroIntervalMinutes = 15;
     this.setupWatcherIntervalMs = 3 * 60 * 1000;
     this.triggerEngineIntervalMs = 60 * 1000;
@@ -57,6 +61,9 @@ class SchedulerService {
     if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
     if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
     if (this.radarTriggerTimer) { clearInterval(this.radarTriggerTimer); this.radarTriggerTimer = null; }
+    if (this.publicSpotScanTimer) { clearInterval(this.publicSpotScanTimer); this.publicSpotScanTimer = null; }
+    if (this.publicSpotRadarTimer) { clearInterval(this.publicSpotRadarTimer); this.publicSpotRadarTimer = null; }
+    if (this.publicSpotRadarTriggerTimer) { clearInterval(this.publicSpotRadarTriggerTimer); this.publicSpotRadarTriggerTimer = null; }
     if (this.tradeMonitorTimer) { clearInterval(this.tradeMonitorTimer); this.tradeMonitorTimer = null; }
     if (this.positionReconcilerTimer) { clearInterval(this.positionReconcilerTimer); this.positionReconcilerTimer = null; }
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
@@ -72,11 +79,28 @@ class SchedulerService {
       logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'spot', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
+        await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
       }
     }, 10000);
+
+    setTimeout(async () => {
+      logger.info('[PUBLIC-SPOT] Servidor online. Iniciando primeira varredura Spot publica.');
+      try {
+        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+        await runRotatingScanner({
+          mode: 'safe',
+          market: 'spot',
+          executeNexus: false,
+          source: 'public_spot_boot',
+          scanScope: 'rotation',
+          respectFocus: false
+        });
+      } catch (err) {
+        logger.error(`[PUBLIC-SPOT] Erro na varredura Spot inicial: ${err.message}`);
+      }
+    }, 70000);
   }
 
   scheduleNext() {
@@ -90,7 +114,7 @@ class SchedulerService {
       this.status = 'SCANNING';
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'spot', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
+        await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       } finally {
@@ -128,24 +152,67 @@ class SchedulerService {
       this.radarTimer = setInterval(async () => {
         try {
           const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'watcher' });
+          await radarService.scanRadar({ phase: 'watcher', market: 'futures' });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no Setup Watcher: ${e.message}`);
         }
       }, this.setupWatcherIntervalMs);
-      logger.info('[SCHEDULER] Setup Watcher iniciado (3m).');
+      logger.info('[SCHEDULER] Setup Watcher Futures iniciado (3m).');
     }
 
     if (!this.radarTriggerTimer) {
       this.radarTriggerTimer = setInterval(async () => {
         try {
           const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'trigger' });
+          await radarService.scanRadar({ phase: 'trigger', market: 'futures' });
         } catch (e) {
           logger.error(`[SCHEDULER] Erro no Trigger Engine: ${e.message}`);
         }
       }, this.triggerEngineIntervalMs);
-      logger.info('[SCHEDULER] Trigger Engine iniciado (60s).');
+      logger.info('[SCHEDULER] Trigger Engine Futures iniciado (60s).');
+    }
+
+    if (!this.publicSpotScanTimer) {
+      this.publicSpotScanTimer = setInterval(async () => {
+        try {
+          const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+          await runRotatingScanner({
+            mode: 'safe',
+            market: 'spot',
+            executeNexus: false,
+            source: 'public_spot_scheduler',
+            scanScope: 'rotation',
+            respectFocus: false
+          });
+        } catch (e) {
+          logger.error(`[PUBLIC-SPOT] Erro na varredura Spot publica: ${e.message}`);
+        }
+      }, Math.max(this.publicSpotScanIntervalMinutes, this.minMacroIntervalMinutes) * 60 * 1000);
+      logger.info('[SCHEDULER] Varredura Spot publica iniciada (15m, sem execucao real).');
+    }
+
+    if (!this.publicSpotRadarTimer) {
+      this.publicSpotRadarTimer = setInterval(async () => {
+        try {
+          const { radarService } = await import('./scanner/radarService.js');
+          await radarService.scanRadar({ phase: 'watcher', market: 'spot' });
+        } catch (e) {
+          logger.error(`[PUBLIC-SPOT] Erro no Setup Watcher Spot: ${e.message}`);
+        }
+      }, this.setupWatcherIntervalMs + 30000);
+      logger.info('[SCHEDULER] Setup Watcher Spot publico iniciado.');
+    }
+
+    if (!this.publicSpotRadarTriggerTimer) {
+      this.publicSpotRadarTriggerTimer = setInterval(async () => {
+        try {
+          const { radarService } = await import('./scanner/radarService.js');
+          await radarService.scanRadar({ phase: 'trigger', market: 'spot' });
+        } catch (e) {
+          logger.error(`[PUBLIC-SPOT] Erro no Trigger Engine Spot: ${e.message}`);
+        }
+      }, this.triggerEngineIntervalMs + 15000);
+      logger.info('[SCHEDULER] Trigger Engine Spot publico iniciado (sem execucao real).');
     }
 
     if (!this.tradeMonitorTimer) {
@@ -275,6 +342,9 @@ class SchedulerService {
         tradeLogger: Boolean(this.tradeLoggerTimer),
         radar: Boolean(this.radarTimer),
         radarTrigger: Boolean(this.radarTriggerTimer),
+        publicSpotScan: Boolean(this.publicSpotScanTimer),
+        publicSpotRadar: Boolean(this.publicSpotRadarTimer),
+        publicSpotRadarTrigger: Boolean(this.publicSpotRadarTriggerTimer),
         tradeMonitor: Boolean(this.tradeMonitorTimer),
         positionReconciler: Boolean(this.positionReconcilerTimer),
         overview: Boolean(this.overviewTimer),
@@ -282,6 +352,7 @@ class SchedulerService {
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,
+        publicSpotIntervalMinutes: this.publicSpotScanIntervalMinutes,
         minMacroIntervalMinutes: this.minMacroIntervalMinutes,
         setupWatcherIntervalMs: this.setupWatcherIntervalMs,
         triggerEngineIntervalMs: this.triggerEngineIntervalMs

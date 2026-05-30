@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 const userExchangeAccountSchema = new mongoose.Schema({
   userId: { type: String, required: true, index: true },
   exchangeId: { type: String, enum: ['binance'], default: 'binance', required: true },
-  label: { type: String, default: 'Binance Futures' },
-  marketType: { type: String, enum: ['futures'], default: 'futures' },
+  label: { type: String, default: 'Binance Spot' },
+  marketType: { type: String, enum: ['spot', 'futures'], default: 'spot' },
   encryptedApiKey: { type: String, select: false },
   encryptedSecret: { type: String, select: false },
   hasCredentials: { type: Boolean, default: false },

@@ -406,6 +406,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const fullHardReason = (() => {
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
+    if (signal === 'SHORT') return 'SPOT_MODE_LONG_ONLY'; // Bloqueio Spot
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
     if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if (executionPlan && planAllowsExecution !== true) {
@@ -429,6 +430,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (!scoutReady) return 'SCOUT_PLAN_NOT_READY';
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
+    if (signal === 'SHORT') return 'SPOT_MODE_LONG_ONLY'; // Bloqueio Spot
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
     if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if ((executionPlan?.scout?.blockers || []).length > 0) return executionPlan.scout.blockers[0];

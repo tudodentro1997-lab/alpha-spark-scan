@@ -72,7 +72,7 @@ class SchedulerService {
       logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
+        await runRotatingScanner({ mode: 'safe', market: 'spot', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
       }
@@ -90,7 +90,7 @@ class SchedulerService {
       this.status = 'SCANNING';
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
+        await runRotatingScanner({ mode: 'safe', market: 'spot', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       } finally {
@@ -151,13 +151,25 @@ class SchedulerService {
     if (!this.tradeMonitorTimer) {
       this.tradeMonitorTimer = setInterval(async () => {
         try {
-          const { nexusTradeQueue } = await import('./queue/tradeQueue.js');
-          await nexusTradeQueue.add('fanOutTrades', {}, { removeOnComplete: true });
+          const { tradeMonitorEngine } = await import('./TradeMonitorEngine.js');
+          const { Trade } = await import('../models/Trade.js');
+          const openTrades = await Trade.find({ status: 'OPEN' });
+          
+          if (openTrades.length > 0) {
+            logger.info(`[SCHEDULER] Monitorando ${openTrades.length} trades abertas (Modo Direto)...`);
+            for (const trade of openTrades) {
+              try {
+                await tradeMonitorEngine.processSingleTrade(trade);
+              } catch (err) {
+                logger.error(`[SCHEDULER] Erro ao processar trade ${trade._id}: ${err.message}`);
+              }
+            }
+          }
         } catch (e) {
-          logger.error(`[SCHEDULER] Erro ao enviar para Fila Nexus (BullMQ): ${e.message}`);
+          logger.error(`[SCHEDULER] Erro no TradeMonitorEngine local: ${e.message}`);
         }
       }, 60000);
-      logger.info('[SCHEDULER] TradeMonitorEngine via Fila Redis (BullMQ) iniciado (1m).');
+      logger.info('[SCHEDULER] TradeMonitorEngine LOCAL iniciado (1m). Sem Redis/BullMQ.');
     }
 
     if (!this.positionReconcilerTimer) {

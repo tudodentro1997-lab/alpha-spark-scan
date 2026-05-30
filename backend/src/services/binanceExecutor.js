@@ -92,7 +92,7 @@ class BinanceExecutor {
     try {
       return this.getAdapter('binance', 'FULL').ccxt;
     } catch (e) {
-      return exchange.binanceFutures;
+      return exchange.binance; // Retorna cliente Spot
     }
   }
 
@@ -104,7 +104,7 @@ class BinanceExecutor {
       if (name === 'binance') {
         return this.client;
       }
-      return exchange.getClient(name, 'futures');
+      return exchange.getClient(name, 'spot');
     }
   }
 
@@ -143,22 +143,9 @@ class BinanceExecutor {
         
         async createConditionalStopOrder(symbol, side, stopPrice, amount, clientOrderId, isClosePosition) {
           try {
-            const stopParams = {
-              stopPrice,
-              triggerPrice: stopPrice,
-              closePosition: isClosePosition === true,
-              workingType: 'MARK_PRICE'
-            };
-            if (!isClosePosition) {
-              stopParams.reduceOnly = true;
-              stopParams.closePosition = false;
-            }
-            if (clientOrderId) {
-              if (name === 'bybit' || name === 'okx') stopParams.clientOrderId = clientOrderId;
-              else stopParams.newClientOrderId = clientOrderId;
-            }
-            const order = await client.createOrder(symbol, 'STOP_MARKET', side, amount, null, stopParams);
-            return { success: true, orderId: order.id, raw: order };
+            // Em Spot não usamos STOP_MARKET com reduceOnly nativamente se quisermos TPs simultâneos
+            // Retornamos sucesso virtual e deixamos o TradeMonitorEngine atuar a mercado se atingir o Stop
+            return { success: true, orderId: `virtual_stop_${Date.now()}`, raw: { type: 'VIRTUAL_STOP' } };
           } catch (err) {
             return { success: false, error: err.message, reason: err.message };
           }
@@ -166,19 +153,8 @@ class BinanceExecutor {
         
         async createConditionalLimitOrder(symbol, side, price, amount, clientOrderId) {
           try {
-            const params = {
-              stopPrice: price,
-              triggerPrice: price,
-              reduceOnly: true,
-              closePosition: false,
-              workingType: 'MARK_PRICE'
-            };
-            if (clientOrderId) {
-              if (name === 'bybit' || name === 'okx') params.clientOrderId = clientOrderId;
-              else params.newClientOrderId = clientOrderId;
-            }
-            const order = await client.createOrder(symbol, 'TAKE_PROFIT_MARKET', side, amount, null, params);
-            return { success: true, orderId: order.id, raw: order };
+            // No modo Spot, ordem LIMIT congela saldo. Vamos usar TPs virtuais gerenciados pelo TradeMonitorEngine
+            return { success: true, orderId: `virtual_tp_${Date.now()}`, raw: { type: 'VIRTUAL_TP' } };
           } catch (err) {
             return { success: false, error: err.message, reason: err.message };
           }
@@ -338,9 +314,16 @@ class BinanceExecutor {
 
   async getOpenPositionAmount(symbol, exchangeName = 'binance') {
     const client = this.getClient(exchangeName);
-    const positions = await client.fetchPositions([symbol]).catch(() => []);
-    const position = (positions || []).find(p => this.matchPositionSymbol(p, symbol));
-    return this.getPositionAmount(position);
+    try {
+      const balance = await client.fetchBalance();
+      const baseCurrency = symbol.split('/')[0].replace(':USDT', '');
+      const free = Number(balance[baseCurrency]?.free || 0);
+      const used = Number(balance[baseCurrency]?.used || 0);
+      return free + used;
+    } catch (e) {
+      logger.error(`[NEXUS] Erro ao consultar saldo Spot de ${symbol}: ${e.message}`);
+      return 0;
+    }
   }
 
   async fetchRealizedIncome(symbol, since, exchangeName = 'binance') {
@@ -686,7 +669,11 @@ class BinanceExecutor {
     const riskUSD = usdtBalance * (riskPercentage / 100);
     const riskPerUnit = Math.abs(entry - stop);
     if (riskPerUnit === 0) return 0;
-    return riskUSD / riskPerUnit;
+    const calculatedSize = riskUSD / riskPerUnit;
+    // Em modo Spot, nao podemos usar alavancagem, entao a posicao maxima
+    // e ditada pelo saldo total disponivel: usdtBalance / entry
+    const maxSpotSize = entry > 0 ? (usdtBalance / entry) : calculatedSize;
+    return Math.min(calculatedSize, maxSpotSize);
   }
 
   getStableRiskDistance(trade = {}) {

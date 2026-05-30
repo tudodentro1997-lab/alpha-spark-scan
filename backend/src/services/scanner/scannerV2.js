@@ -131,7 +131,7 @@ export async function runRotatingScanner(options = {}) {
   isScanning = true;
   isStopRequested = false;
   lastScanResults = [];
-  const marketType = options.market || 'futures';
+  const marketType = options.market || 'spot'; // Alterado para Spot
   const mode = options.mode || 'safe';
   const shouldExecuteNexus = options.executeNexus === false
     ? false

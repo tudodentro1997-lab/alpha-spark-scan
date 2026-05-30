@@ -10,6 +10,27 @@ import {
 import logger from '../utils/logger.js';
 
 const SAFE_STATUS_NOTE = 'Execucao real bloqueada ate o executor e o Risk Guard serem isolados por usuario.';
+const PUBLIC_MARKET_TYPE = 'spot';
+const PUBLIC_EXCHANGE_LABEL = 'Binance Spot';
+
+function spotExecutionReadiness(account = null) {
+  return {
+    marketType: PUBLIC_MARKET_TYPE,
+    ready: false,
+    canAnalyze: true,
+    canConnectExchange: true,
+    canExecuteRealOrders: false,
+    reason: SAFE_STATUS_NOTE,
+    missing: [
+      'Executor Spot isolado por usuario',
+      'Stop/TP Spot com OCO ou monitor virtual persistente',
+      'Risk Guard diario/semanal por usuario',
+      'Auditoria de ordens por usuario',
+      'Reconciliacao de saldo/posicao Spot por usuario'
+    ],
+    accountConnected: account?.connectionStatus === 'CONNECTED'
+  };
+}
 
 function tenantId(userId) {
   const normalized = String(userId || '').trim();
@@ -27,8 +48,8 @@ function safeAccount(account, balance = null) {
   return {
     id: account._id,
     exchangeId: account.exchangeId,
-    label: account.label,
-    marketType: account.marketType,
+    label: account.label === 'Binance Futures' ? PUBLIC_EXCHANGE_LABEL : (account.label || PUBLIC_EXCHANGE_LABEL),
+    marketType: PUBLIC_MARKET_TYPE,
     hasCredentials: account.hasCredentials,
     isActive: account.isActive,
     connectionStatus: account.connectionStatus,
@@ -87,7 +108,8 @@ export async function getPersonalNexusDashboard(userId) {
       if (accountWithKeys && accountWithKeys.encryptedApiKey && accountWithKeys.encryptedSecret) {
         const adapter = new BinanceAdapter(
           decryptCredential(accountWithKeys.encryptedApiKey),
-          decryptCredential(accountWithKeys.encryptedSecret)
+          decryptCredential(accountWithKeys.encryptedSecret),
+          { marketType: PUBLIC_MARKET_TYPE }
         );
         await adapter.initialize();
         const bal = await adapter.ccxt.fetchBalance();
@@ -106,6 +128,7 @@ export async function getPersonalNexusDashboard(userId) {
     credentialStorageReady: isCredentialVaultConfigured(),
     realExecutionAvailable: false,
     statusNote: SAFE_STATUS_NOTE,
+    executionReadiness: spotExecutionReadiness(account),
     settings: safeSettings(settings),
     account: safeAccount(account, balance),
     activity: { openTrades, closedTrades }
@@ -155,7 +178,7 @@ export async function savePersonalBinanceCredentials(userId, input = {}) {
   const apiKey = String(input.apiKey || '').trim();
   const apiSecret = String(input.apiSecret || '').trim();
   if (apiKey.length < 10 || apiSecret.length < 10) {
-    const error = new Error('Informe API Key e Secret validos da Binance Futures.');
+    const error = new Error('Informe API Key e Secret validos da Binance Spot.');
     error.code = 'INVALID_CREDENTIALS';
     throw error;
   }
@@ -164,8 +187,8 @@ export async function savePersonalBinanceCredentials(userId, input = {}) {
     { userId: tenantId(userId), exchangeId: 'binance' },
     {
       $set: {
-        label: 'Binance Futures',
-        marketType: 'futures',
+        label: PUBLIC_EXCHANGE_LABEL,
+        marketType: PUBLIC_MARKET_TYPE,
         encryptedApiKey: encryptCredential(apiKey),
         encryptedSecret: encryptCredential(apiSecret),
         hasCredentials: true,
@@ -186,12 +209,12 @@ export async function savePersonalBinanceCredentials(userId, input = {}) {
 function readableConnectionError(error) {
   const message = String(error?.message || '');
   if (/api key|signature|permission|authenticate|invalid key/i.test(message)) {
-    return 'Chave invalida ou sem permissao para consultar Futures.';
+    return 'Chave invalida ou sem permissao para consultar Spot.';
   }
   if (/timeout|network|connect|fetch/i.test(message)) {
     return 'Nao foi possivel consultar a Binance agora. Tente novamente.';
   }
-  return 'Falha ao validar acesso na Binance Futures.';
+  return 'Falha ao validar acesso na Binance Spot.';
 }
 
 export async function testPersonalBinanceConnection(userId) {
@@ -209,7 +232,8 @@ export async function testPersonalBinanceConnection(userId) {
   try {
     const adapter = new BinanceAdapter(
       decryptCredential(account.encryptedApiKey),
-      decryptCredential(account.encryptedSecret)
+      decryptCredential(account.encryptedSecret),
+      { marketType: PUBLIC_MARKET_TYPE }
     );
     await adapter.initialize();
     const bal = await adapter.ccxt.fetchBalance();
@@ -217,7 +241,9 @@ export async function testPersonalBinanceConnection(userId) {
     account.connectionStatus = 'CONNECTED';
     account.permissionsVerified = true;
     account.verifiedAt = new Date();
-    account.verificationMessage = 'Acesso de leitura em Futures validado.';
+    account.label = PUBLIC_EXCHANGE_LABEL;
+    account.marketType = PUBLIC_MARKET_TYPE;
+    account.verificationMessage = 'Acesso de leitura em Spot validado.';
     account.lastError = '';
     await account.save();
 

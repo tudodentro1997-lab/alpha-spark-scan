@@ -13,6 +13,8 @@ export class BaseExchangeAdapter {
     this.apiKey = apiKey;
     this.secret = secret;
     this.password = password;
+    const requestedMarket = String(options.marketType || options.defaultType || 'swap').toLowerCase();
+    this.marketType = requestedMarket === 'spot' ? 'spot' : 'futures';
 
     const commonConfig = {
       apiKey,
@@ -21,7 +23,7 @@ export class BaseExchangeAdapter {
       enableRateLimit: true,
       timeout: 15000,
       options: {
-        defaultType: options.defaultType || 'swap', // Futuros perpétuos/swap
+        defaultType: options.defaultType || (this.marketType === 'spot' ? 'spot' : 'swap'),
         ...options.additionalOptions
       }
     };
@@ -60,9 +62,10 @@ export class BaseExchangeAdapter {
   }
 
   /**
-   * Normalização robusta de símbolos para o padrão unificado da CCXT (ex: BTCUSDT -> BTC/USDT:USDT)
+   * Normalização robusta de símbolos para o padrão unificado da CCXT.
+   * Spot usa BTC/USDT; futuros perpétuos usam BTC/USDT:USDT.
    */
-  normalizeSymbol(symbol) {
+  normalizeSymbol(symbol, marketType = this.marketType) {
     if (!symbol) return null;
     let normalized = symbol.toUpperCase().trim().replace(/\s+/g, '').replace(/[-_]/g, '/');
     normalized = normalized.split(':')[0]; // Remove resíduos de pares antigos
@@ -83,16 +86,17 @@ export class BaseExchangeAdapter {
       }
     }
 
-    // Suporte para Swap Perpetuo Linear (BTC/USDT:USDT)
-    if (!normalized.includes(':')) {
-      const [base, quote] = normalized.split('/');
-      return `${base}/${quote || 'USDT'}:${quote || 'USDT'}`;
+    const [base, quote = 'USDT'] = normalized.split('/');
+    const isFutures = marketType === 'futures' || marketType === 'future' || marketType === 'swap';
+
+    if (isFutures && !normalized.includes(':')) {
+      return `${base}/${quote}:${quote}`;
     }
 
-    return normalized;
+    return `${base}/${quote}`;
   }
 
-  formatResponse(symbol, price, type = 'futures') {
+  formatResponse(symbol, price, type = this.marketType) {
     return {
       source: this.exchangeId,
       symbol: this.normalizeSymbol(symbol),
@@ -140,6 +144,10 @@ export class BaseExchangeAdapter {
    */
   async setMarginAndLeverage(symbol, marginMode, leverage) {
     const normalized = this.normalizeSymbol(symbol);
+    if (this.marketType === 'spot') {
+      logger.info(`[${this.exchangeId.toUpperCase()}] Spot não usa margem/alavancagem para ${normalized}. Ignorando ajuste.`);
+      return true;
+    }
     try {
       try {
         await this.ccxt.setMarginMode(marginMode.toLowerCase() === 'crossed' ? 'cross' : 'isolated', normalized);

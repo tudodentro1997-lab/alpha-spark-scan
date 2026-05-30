@@ -9,4 +9,9 @@ const creditTransactionSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+creditTransactionSchema.index(
+  { type: 1, referenceId: 1 },
+  { unique: true, partialFilterExpression: { type: 'purchase', referenceId: { $exists: true, $type: 'string' } } }
+);
+
 export const CreditTransaction = mongoose.model('CreditTransaction', creditTransactionSchema);

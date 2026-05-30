@@ -23,7 +23,8 @@ export const requireSaasFeature = (featureMapKey) => {
         return res.status(401).json({ error: 'Usuário não encontrado no banco.' });
       }
 
-      const plan = user.plan || 'FREE';
+      const rawPlan = String(user.plano || user.plan || 'free').toUpperCase();
+      const plan = rawPlan === 'PREMIUM' ? 'ULTRA' : rawPlan;
       const limits = PLAN_LIMITS[plan];
 
       if (!limits) {

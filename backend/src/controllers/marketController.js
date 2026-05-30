@@ -14,6 +14,7 @@ import { geminiService } from '../services/analysis/geminiService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { analysisCache } from '../utils/cache.js';
 import { limitConcurrency } from '../utils/concurrency.js';
+import { isAdminUser } from '../middlewares/auth.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
 
@@ -41,9 +42,15 @@ const normalizeAnalysisTimeframe = (value = '1h') => {
   return validTFs.includes(normalized) ? normalized : '1h';
 };
 
-const normalizeScreenshotMarket = (value = 'futures') => {
-  const market = String(value || 'futures').trim().toLowerCase();
+const normalizeScreenshotMarket = (value = 'spot') => {
+  const market = String(value || 'spot').trim().toLowerCase();
   return market === 'spot' ? 'spot' : 'futures';
+};
+
+const normalizeMarketForUser = (req, value = 'spot') => {
+  const requested = normalizeScreenshotMarket(value);
+  if (requested === 'futures' && !isAdminUser(req.user)) return 'spot';
+  return requested;
 };
 
 const directionFromVisual = (result = {}) => {
@@ -158,7 +165,7 @@ const buildApiValidationVerdict = (visualDirection, apiDirection, analysis) => {
   };
 };
 
-async function resolveTickerForAnalysis(rawSymbol, marketType = 'futures') {
+async function resolveTickerForAnalysis(rawSymbol, marketType = 'spot') {
   await exchange.initExchange();
   const normalizedInput = exchange.normalizeSymbol(String(rawSymbol || '').replace('-', '/'), marketType);
   const baseSymbol = normalizedInput || String(rawSymbol || '').trim().toUpperCase();
@@ -286,14 +293,14 @@ export const getHealth = (req, res) => {
 
 export const postChartScreenshotAnalysis = async (req, res) => {
   try {
-    const { image, symbol = '', timeframe = '1h', notes = '', market = 'futures' } = req.body || {};
+    const { image, symbol = '', timeframe = '1h', notes = '', market = 'spot' } = req.body || {};
 
     if (!image || typeof image !== 'string') {
       return sendError(res, 'Envie uma captura do grafico para analisar.', 400);
     }
 
     const normalizedTimeframe = normalizeAnalysisTimeframe(timeframe);
-    const marketType = normalizeScreenshotMarket(market);
+    const marketType = normalizeMarketForUser(req, market);
     const requestedSymbol = String(symbol || '').trim().slice(0, 32);
     const result = await geminiService.analyzeChartScreenshot({
       image,
@@ -438,6 +445,7 @@ export const getCandles = async (req, res) => {
 export const getAnalyze = async (req, res) => {
   try {
     let { symbol, market: marketType = 'spot', timeframe = '1h' } = req.query;
+    marketType = normalizeMarketForUser(req, marketType);
 
     if (!symbol) {
       return res.status(400).json({ success: false, error: "Symbol é obrigatório" });
@@ -704,7 +712,7 @@ export const getScore = async (req, res) => {
 
 export const getScan = async (req, res) => {
   try {
-    const market = req.query.market === 'spot' ? 'spot' : 'futures';
+    const market = normalizeMarketForUser(req, req.query.market || 'spot');
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
     const scanResult = await runRotatingScanner({
       market, mode, executeNexus: false, source: 'rest_scan', scanScope: 'full', respectFocus: false, refreshUniverse: true, forceRestart: true

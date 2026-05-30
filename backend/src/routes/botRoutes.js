@@ -355,7 +355,7 @@ router.post('/status', requireAdmin, async (req, res) => {
     
     // Se ligar, dispara uma varredura imediata para não precisar esperar os 15 min
     if (active) {
-      runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, executeNexus: true, source: 'bot_activation_scan', scanScope: 'rotation', respectFocus: true }).catch(err => {
+      runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'bot_activation_scan', scanScope: 'rotation', respectFocus: true }).catch(err => {
         logger.error(`[NEXUS] Erro ao disparar scan inicial: ${err.message}`);
       });
     }

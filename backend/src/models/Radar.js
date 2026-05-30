@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const radarSchema = new mongoose.Schema({
   symbol: { type: String, required: true, unique: true },
   base: { type: String, required: true },
+  marketType: { type: String, enum: ['spot', 'futures'], default: 'futures' },
   signal: { type: String, enum: ['LONG', 'SHORT', 'NO_TRADE'], default: 'NO_TRADE' },
   reason: { type: String, required: true },
   score100: { type: Number, default: 0 },
@@ -45,5 +46,6 @@ const radarSchema = new mongoose.Schema({
 
 // Limpeza automatica por TTL. O prazo ativo e renovado pelo RadarService.
 radarSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+radarSchema.index({ status: 1, marketType: 1, score100: -1, createdAt: -1 });
 
 export const Radar = mongoose.model('Radar', radarSchema);

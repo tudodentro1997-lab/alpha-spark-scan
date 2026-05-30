@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { config } from '../config/env.js';
 import { User } from '../models/User.js';
 import { UserCredit } from '../models/UserCredit.js';
+import { CreditTransaction } from '../models/CreditTransaction.js';
 import logger from '../utils/logger.js';
 import { PLAN_LIMITS } from '../config/saasRules.js';
 
@@ -133,6 +134,18 @@ class StripeService {
       return;
     }
 
+    const stripeSessionId = String(session.id || '').trim();
+    if (stripeSessionId) {
+      const alreadyProcessed = await CreditTransaction.exists({
+        type: 'purchase',
+        referenceId: stripeSessionId
+      });
+      if (alreadyProcessed) {
+        logger.info(`[STRIPE] Sessao ${stripeSessionId} ja processada. Ignorando repeticao.`);
+        return;
+      }
+    }
+
     const user = await User.findOne({
       $or: [
         { uid: userId },
@@ -188,23 +201,40 @@ class StripeService {
       bonus = 280;
     }
 
+    let grantedAmount = 0;
+    let featureUsed = 'stripe_checkout';
+
     if (isPlus) {
       user.plano = 'plus';
       await this.updatePlanCredits(user._id, 'PLUS', bonus);
+      grantedAmount = bonus;
+      featureUsed = 'plano_plus';
     } else if (isPro) {
       user.plano = 'pro';
       await this.updatePlanCredits(user._id, 'PRO', bonus);
+      grantedAmount = bonus;
+      featureUsed = 'plano_pro';
     } else if (isUltra) {
       user.plano = 'ultra';
       await this.updatePlanCredits(user._id, 'ULTRA', bonus);
+      grantedAmount = bonus;
+      featureUsed = 'plano_ultra';
     } else if (priceId === config.stripePrices.credits100) {
       await this.addCredits(user._id, 100);
+      grantedAmount = 100;
+      featureUsed = 'creditos_100';
     } else if (priceId === config.stripePrices.credits300) {
       await this.addCredits(user._id, 300);
+      grantedAmount = 300;
+      featureUsed = 'creditos_300';
     } else if (priceId === config.stripePrices.credits500) {
       await this.addCredits(user._id, 500);
+      grantedAmount = 500;
+      featureUsed = 'creditos_500';
     } else if (priceId === config.stripePrices.credits1500) {
       await this.addCredits(user._id, 1500);
+      grantedAmount = 1500;
+      featureUsed = 'creditos_1500';
     } else {
       logger.error(`Price ID desconhecido: ${priceId}`);
       return;
@@ -222,6 +252,20 @@ class StripeService {
     }
 
     await user.save();
+    if (stripeSessionId) {
+      try {
+        await CreditTransaction.create({
+          userId: user._id,
+          type: 'purchase',
+          amount: grantedAmount,
+          featureUsed,
+          referenceId: stripeSessionId
+        });
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+        logger.info(`[STRIPE] Marcador da sessao ${stripeSessionId} ja existia.`);
+      }
+    }
     logger.info(`Benefícios aplicados com sucesso para ${user.email}.`);
   }
 

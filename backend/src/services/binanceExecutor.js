@@ -143,9 +143,26 @@ class BinanceExecutor {
         
         async createConditionalStopOrder(symbol, side, stopPrice, amount, clientOrderId, isClosePosition) {
           try {
-            // Em Spot não usamos STOP_MARKET com reduceOnly nativamente se quisermos TPs simultâneos
-            // Retornamos sucesso virtual e deixamos o TradeMonitorEngine atuar a mercado se atingir o Stop
-            return { success: true, orderId: `virtual_stop_${Date.now()}`, raw: { type: 'VIRTUAL_STOP' } };
+            // Fallback usado pelo caminho admin/futures e pelos testes legados.
+            const precisionStop = client.priceToPrecision ? client.priceToPrecision(symbol, stopPrice) : stopPrice;
+            const precisionAmount = amount && client.amountToPrecision ? client.amountToPrecision(symbol, amount) : amount;
+            const params = {
+              stopPrice: precisionStop,
+              triggerPrice: precisionStop,
+              reduceOnly: true,
+              closePosition: isClosePosition === true,
+              workingType: 'MARK_PRICE'
+            };
+            if (clientOrderId) params.newClientOrderId = clientOrderId;
+            const order = await client.createOrder(
+              symbol,
+              'STOP_MARKET',
+              side,
+              isClosePosition ? null : precisionAmount,
+              null,
+              params
+            );
+            return { success: true, orderId: order.id, raw: order };
           } catch (err) {
             return { success: false, error: err.message, reason: err.message };
           }
@@ -153,8 +170,19 @@ class BinanceExecutor {
         
         async createConditionalLimitOrder(symbol, side, price, amount, clientOrderId) {
           try {
-            // No modo Spot, ordem LIMIT congela saldo. Vamos usar TPs virtuais gerenciados pelo TradeMonitorEngine
-            return { success: true, orderId: `virtual_tp_${Date.now()}`, raw: { type: 'VIRTUAL_TP' } };
+            // Fallback usado pelo caminho admin/futures e pelos testes legados.
+            const precisionPrice = client.priceToPrecision ? client.priceToPrecision(symbol, price) : price;
+            const precisionAmount = client.amountToPrecision ? client.amountToPrecision(symbol, amount) : amount;
+            const params = {
+              stopPrice: precisionPrice,
+              triggerPrice: precisionPrice,
+              reduceOnly: true,
+              closePosition: false,
+              workingType: 'MARK_PRICE'
+            };
+            if (clientOrderId) params.newClientOrderId = clientOrderId;
+            const order = await client.createOrder(symbol, 'TAKE_PROFIT_MARKET', side, precisionAmount, null, params);
+            return { success: true, orderId: order.id, raw: order };
           } catch (err) {
             return { success: false, error: err.message, reason: err.message };
           }

@@ -1,7 +1,7 @@
 import express from 'express';
 import { radarService } from '../services/scanner/radarService.js';
 import logger from '../utils/logger.js';
-import { requireAdmin, requireAuth } from '../middlewares/auth.js';
+import { isAdminUser, requireAdmin, requireAuth } from '../middlewares/auth.js';
 
 const router = express.Router();
 
@@ -11,7 +11,10 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   try {
     const assets = await radarService.getActive();
-    res.json(assets);
+    const visibleAssets = isAdminUser(req.user)
+      ? assets
+      : assets.filter(asset => asset.marketType === 'spot' || asset.data?.marketType === 'spot');
+    res.json(visibleAssets);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

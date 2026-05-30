@@ -103,7 +103,7 @@ export function PersonalNexusSetup() {
     setBusy("test");
     try {
       await testPersonalBinanceConnection();
-      toast.success("Acesso de leitura na Binance validado.");
+      toast.success("Acesso de leitura Spot na Binance validado.");
       await load();
     } catch (error) {
       toast.error(error.message);
@@ -169,8 +169,8 @@ export function PersonalNexusSetup() {
           </div>
           <div>
             <h2 className="text-base font-semibold">Meu Nexus</h2>
-            <p className="mt-1 max-w-xl text-xs leading-5 text-white/55">
-              Sua conexao e seus limites ficam separados dos demais usuarios. Compras e vendas reais ainda estao bloqueadas nesta etapa segura.
+              <p className="mt-1 max-w-xl text-xs leading-5 text-white/55">
+              Sua conexao Spot e seus limites ficam separados dos demais usuarios. Compras e vendas reais ainda estao bloqueadas nesta etapa segura.
             </p>
           </div>
         </div>
@@ -195,7 +195,7 @@ export function PersonalNexusSetup() {
           <div className="mb-5 rounded-md border border-white/8 bg-white/[0.025] p-3">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium">Binance Futures</p>
+                <p className="text-sm font-medium">Binance Spot</p>
                 <p className="mt-1 text-xs text-white/50">
                   {account?.verificationMessage || "Conecte apenas uma chave sem saque habilitado."}
                 </p>

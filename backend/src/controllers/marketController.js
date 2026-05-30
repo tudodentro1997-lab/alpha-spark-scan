@@ -13,6 +13,7 @@ import { icoService } from '../services/analysis/icoService.js';
 import { geminiService } from '../services/analysis/geminiService.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { analysisCache } from '../utils/cache.js';
+import { limitConcurrency } from '../utils/concurrency.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
 
@@ -537,7 +538,7 @@ export const getAnalyze = async (req, res) => {
     const summary = {};
 
     try {
-      await Promise.all(targetTimeframes.map(async (tf) => {
+      await limitConcurrency(2, targetTimeframes, async (tf) => {
         try {
           const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, tf, {
             requestedTimeframe: tf,
@@ -642,7 +643,7 @@ export const getAnalyze = async (req, res) => {
         } catch (err) {
           logger.error(`❌ [ENGINE] Erro ao analisar timeframe ${tf} para ${finalSymbol}: ${err.message}`);
         }
-      }));
+      });
 
       const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
       const responsePayload = {

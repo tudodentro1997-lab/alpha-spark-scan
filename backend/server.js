@@ -69,8 +69,8 @@ const startServer = async () => {
     const { schedulerService } = await import('./src/services/schedulerService.js');
     await schedulerService.init();
 
-    await import('./src/services/queue/tradeWorker.js');
-    logger.info(`👷 [WORKER] Nexus BullMQ Worker iniciado.`);
+    // await import('./src/services/queue/tradeWorker.js');
+    // logger.info(`👷 [WORKER] Nexus BullMQ Worker iniciado.`);
 
     if (global.gc) {
       logger.info('🧹 [SYSTEM] Executando limpeza de memória pós-boot...');

@@ -1328,8 +1328,8 @@ class TradeMonitorEngine {
   }
 
   async fetchMarketData(symbol, exchangeName = 'binance') {
-    const normalized = exchange.normalizeSymbol(symbol, 'futures');
-    const btcSymbol = exchange.normalizeSymbol('BTC/USDT', 'futures');
+    const normalized = exchange.normalizeSymbol(symbol, 'spot');
+    const btcSymbol = exchange.normalizeSymbol('BTC/USDT', 'spot');
     const safe = promise => promise.catch(error => {
       logger.warn(`[TRADE-MONITOR] Falha ao buscar dado de mercado (${symbol}) na exchange ${exchangeName}: ${error.message}`);
       return null;
@@ -1346,15 +1346,15 @@ class TradeMonitorEngine {
       derivatives,
       aggressorFlow
     ] = await Promise.all([
-      safe(exchange.fetchTicker(normalized, exchangeName, 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '1m', 140, exchangeName, 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '5m', 180, exchangeName, 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '15m', 180, exchangeName, 'futures')),
-      safe(exchange.fetchOHLCV(normalized, '1h', 180, exchangeName, 'futures')),
-      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, exchangeName, 'futures')),
-      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, exchangeName, 'futures')),
-      safe(exchange.fetchDerivatives(normalized, exchangeName, 'futures')),
-      safe(exchange.fetchAggressorFlow(normalized, exchangeName, 'futures', 500))
+      safe(exchange.fetchTicker(normalized, exchangeName, 'spot')),
+      safe(exchange.fetchOHLCV(normalized, '1m', 140, exchangeName, 'spot')),
+      safe(exchange.fetchOHLCV(normalized, '5m', 180, exchangeName, 'spot')),
+      safe(exchange.fetchOHLCV(normalized, '15m', 180, exchangeName, 'spot')),
+      safe(exchange.fetchOHLCV(normalized, '1h', 180, exchangeName, 'spot')),
+      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, exchangeName, 'spot')),
+      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, exchangeName, 'spot')),
+      safe(exchange.fetchDerivatives(normalized, exchangeName, 'spot')),
+      safe(exchange.fetchAggressorFlow(normalized, exchangeName, 'spot', 500))
     ]);
 
     return {

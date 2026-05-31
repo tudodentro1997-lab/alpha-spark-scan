@@ -114,6 +114,13 @@ test('TradeMonitorEngine closes and blocks reentry only on high-confidence rever
       reversalProbability: 88,
       reversalConfirmations: 5,
       structuralConfirmations: 2,
+      reversalSignals: [
+        { key: 'choch', label: 'CHOCH 15m contra', weight: 18, structural: true },
+        { key: 'adverse_bos', label: 'BOS contra', weight: 14, structural: true },
+        { key: 'vwap_loss', label: 'VWAP perdida', weight: 8, structural: true },
+        { key: 'volume_climax', label: 'volume climax', weight: 10 },
+        { key: 'micro_momentum_loss', label: '1m contra', weight: 4 }
+      ],
       currentPrice: 96,
       rMultiple: -0.4
     })
@@ -122,6 +129,51 @@ test('TradeMonitorEngine closes and blocks reentry only on high-confidence rever
   assert.strictEqual(actions.length, 1);
   assert.strictEqual(actions[0].type, 'CLOSE_TRADE');
   assert.strictEqual(actions[0].blockReentry, true);
+});
+
+test('TradeMonitorEngine does not close a small loss on soft adverse noise', () => {
+  const actions = planTradeManagementActions(
+    oldTrade(),
+    baseAssessment({
+      state: 'Reversao provavel',
+      reversalProbability: 90,
+      reversalConfirmations: 5,
+      structuralConfirmations: 2,
+      currentPrice: 98,
+      rMultiple: -0.2,
+      reversalSignals: [
+        { key: 'vwap_loss', label: 'VWAP perdida', weight: 8, structural: true },
+        { key: 'ema_loss', label: 'EMA curta contra', weight: 10, structural: true },
+        { key: 'btc_context', label: 'BTC contra', weight: 6, structural: true },
+        { key: 'micro_momentum_loss', label: '1m contra', weight: 4 },
+        { key: 'adx_weakening', label: 'ADX enfraquecendo', weight: 6 }
+      ]
+    })
+  );
+
+  assert.deepStrictEqual(actions, []);
+});
+
+test('TradeMonitorEngine does not tighten stop on a small losing pullback without structural invalidation', () => {
+  const actions = planTradeManagementActions(
+    oldTrade(),
+    baseAssessment({
+      state: 'Enfraquecendo',
+      reversalProbability: 62,
+      reversalConfirmations: 3,
+      structuralConfirmations: 1,
+      currentPrice: 99,
+      rMultiple: -0.1,
+      reversalSignals: [
+        { key: 'ema_loss', label: 'EMA curta contra', weight: 10, structural: true },
+        { key: 'micro_momentum_loss', label: '1m contra', weight: 4 },
+        { key: 'adx_weakening', label: 'ADX enfraquecendo', weight: 6 }
+      ],
+      indicatorSnapshot: { atr: 2 }
+    })
+  );
+
+  assert.deepStrictEqual(actions, []);
 });
 
 test('TradeMonitorEngine does not over-close protected winners without stronger proof', () => {

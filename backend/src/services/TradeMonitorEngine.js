@@ -42,6 +42,9 @@ const DEFAULT_CONFIG = {
   highRiskStopAtrMultiplier: 0.95,
   reversalCloseProbability: 85,
   protectedWinnerCloseProbability: 92,
+  minRForDefensiveManagement: 0.25,
+  maxNormalAdverseMoveR: -0.75,
+  emergencyLossCloseProbability: 92,
   addOn: {
     enabled: true,
     maxLayers: 2,
@@ -393,6 +396,32 @@ function hasHardReversalThreat(assessment = {}) {
   return hasMajorSignal &&
     Number(assessment.structuralConfirmations || 0) >= 1 &&
     Number(assessment.reversalConfirmations || 0) >= 2;
+}
+
+function hasTradeInvalidationThreat(assessment = {}) {
+  const invalidationKeys = new Set([
+    'choch',
+    'adverse_bos',
+    'liquidity_sweep'
+  ]);
+  const signals = Array.isArray(assessment.reversalSignals) ? assessment.reversalSignals : [];
+  const hasInvalidation = signals.some(signal => invalidationKeys.has(signal?.key));
+  return hasInvalidation &&
+    Number(assessment.structuralConfirmations || 0) >= 1 &&
+    Number(assessment.reversalConfirmations || 0) >= 2;
+}
+
+function shouldHoldNormalAdverseMove(trade, assessment = {}, config = DEFAULT_CONFIG) {
+  const rMultiple = numberOr(assessment.rMultiple);
+  if (rMultiple >= numberOr(config.minRForDefensiveManagement, 0.25)) return false;
+  if (hasTradeInvalidationThreat(assessment)) return false;
+  if (
+    rMultiple <= numberOr(config.maxNormalAdverseMoveR, -0.75) &&
+    Number(assessment.reversalProbability || 0) >= numberOr(config.emergencyLossCloseProbability, 92)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function shouldGiveContinuationRoom(trade, assessment = {}) {
@@ -922,6 +951,7 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
   const strongWinner = assessment.rMultiple >= 1.2;
   const continuationContext = isTrendContinuationContext(assessment.tradeContext || trade?.tradeContext);
   const hardReversalThreat = hasHardReversalThreat(assessment);
+  const normalAdverseMove = shouldHoldNormalAdverseMove(trade, assessment, config);
 
   if (assessment.state === 'Reversao provavel' || assessment.reversalProbability >= config.reversalCloseProbability) {
     if (continuationContext && !hardReversalThreat) {
@@ -933,6 +963,7 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
     }
 
     if (
+      !normalAdverseMove &&
       !reversalBlocker &&
       assessment.reversalConfirmations >= config.minCloseConfirmations &&
       assessment.structuralConfirmations >= config.minStructuralConfirmations &&
@@ -946,6 +977,10 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
         reason: assessment.summary,
         blockReentry: true
       });
+      return actions;
+    }
+
+    if (normalAdverseMove) {
       return actions;
     }
 
@@ -974,6 +1009,10 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
       return actions;
     }
 
+    if (normalAdverseMove) {
+      return actions;
+    }
+
     if (!reversalBlocker) {
       const stopPrice = getProtectiveStop(trade, assessment, config.highRiskStopAtrMultiplier);
       if (stopPrice) actions.push({ type: 'MOVE_STOP', stopPrice, reason: assessment.summary });
@@ -986,6 +1025,9 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
 
   if (assessment.state === 'Enfraquecendo') {
     if (shouldGiveContinuationRoom(trade, assessment)) {
+      return actions;
+    }
+    if (normalAdverseMove) {
       return actions;
     }
     if (!reversalBlocker) {

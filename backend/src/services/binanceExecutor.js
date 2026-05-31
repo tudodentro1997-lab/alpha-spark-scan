@@ -284,6 +284,123 @@ class BinanceExecutor {
     if (key) this.executionLocks.delete(key);
   }
 
+  validatePhysicalProtectionRequirement({
+    mode,
+    marketType = 'futures',
+    modifySlTpAuto = true,
+    autoManage = true,
+    allowUnprotectedRealTrade = false
+  } = {}) {
+    const isRealFutures = String(mode || '').toUpperCase() === 'REAL' &&
+      String(marketType || 'futures').toLowerCase() === 'futures';
+
+    if (!isRealFutures || allowUnprotectedRealTrade === true) {
+      return { valid: true };
+    }
+
+    if (autoManage !== true) {
+      return {
+        valid: false,
+        error: 'PHYSICAL_PROTECTION_REQUIRED',
+        reason: 'Execucao REAL futures bloqueada: autoManage=false deixaria a posicao sem SL/TP fisico.'
+      };
+    }
+
+    if (modifySlTpAuto !== true) {
+      return {
+        valid: false,
+        error: 'PHYSICAL_PROTECTION_REQUIRED',
+        reason: 'Execucao REAL futures bloqueada: modify_sl_tp_auto esta desativado e nao permite SL/TP fisico.'
+      };
+    }
+
+    return { valid: true };
+  }
+
+  async verifyFuturesPositionClosed(symbol, exchangeName = 'binance', options = {}) {
+    const attempts = Math.max(1, Number(options.attempts || 3));
+    const delayMs = Math.max(0, Number(options.delayMs ?? 350));
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        const client = this.getClient(exchangeName);
+        if (!client?.fetchPositions) {
+          return {
+            verified: false,
+            closed: false,
+            reason: 'POSITION_VERIFICATION_UNAVAILABLE'
+          };
+        }
+
+        const positions = await client.fetchPositions([symbol]);
+        const pos = (positions || []).find(p => this.matchPositionSymbol(p, symbol));
+        const remainingAmount = this.getPositionAmount(pos);
+        if (!(remainingAmount > 0)) {
+          return { verified: true, closed: true, remainingAmount: 0 };
+        }
+
+        if (attempt < attempts && delayMs > 0) {
+          await this.sleep(delayMs);
+        }
+      } catch (error) {
+        lastError = error;
+        if (attempt < attempts && delayMs > 0) {
+          await this.sleep(delayMs);
+        }
+      }
+    }
+
+    return {
+      verified: Boolean(!lastError),
+      closed: false,
+      reason: lastError ? lastError.message : 'POSITION_STILL_OPEN_AFTER_EMERGENCY_CLOSE'
+    };
+  }
+
+  async emergencyCloseUnprotectedPosition({
+    adapter,
+    symbol,
+    side,
+    amount,
+    clientOrderId,
+    exchangeName = 'binance'
+  } = {}) {
+    const closeSide = side === 'buy' ? 'sell' : 'buy';
+    const closeOrderId = `${clientOrderId || this.buildClientOrderId(symbol, side === 'buy' ? 'LONG' : 'SHORT')}_EMG`.slice(0, 36);
+
+    try {
+      const closeOrder = await adapter.createMarketOrder(symbol, closeSide, amount, closeOrderId);
+      if (!closeOrder?.success) {
+        return {
+          success: false,
+          closed: false,
+          error: closeOrder?.error || 'EMERGENCY_CLOSE_FAILED',
+          reason: closeOrder?.reason || 'Falha ao enviar ordem de zeragem emergencial.'
+        };
+      }
+
+      const verification = await this.verifyFuturesPositionClosed(symbol, exchangeName);
+      return {
+        success: verification.closed === true,
+        closed: verification.closed === true,
+        orderId: closeOrder.orderId || closeOrder.id,
+        verification,
+        error: verification.closed === true ? null : 'EMERGENCY_CLOSE_NOT_CONFIRMED',
+        reason: verification.closed === true
+          ? 'Posicao zerada e confirmada apos falha de protecao.'
+          : (verification.reason || 'Zeragem enviada, mas posicao nao foi confirmada como fechada.')
+      };
+    } catch (error) {
+      return {
+        success: false,
+        closed: false,
+        error: 'EMERGENCY_CLOSE_EXCEPTION',
+        reason: error.message
+      };
+    }
+  }
+
   buildClientOrderId(symbol, signalType, signal = {}) {
     const compact = String(symbol || '')
       .replace(/[^A-Z0-9]/gi, '')
@@ -1226,7 +1343,15 @@ class BinanceExecutor {
     logger.info(`[${sourceLabel}] Novo sinal recebido: ${signal.symbol} | ${signal.signal || signal.direction} | Score: ${signalScore}`);
 
     // ── RISK GUARD: verificar se pode operar ──────────────
-    const riskCheck = riskGuard.canTrade();
+    const riskScope = {
+      userId: signal.userId || options.userId || null,
+      exchangeAccountId: signal.exchangeAccountId || options.exchangeAccountId || null,
+      executionScope: signal.executionScope || options.executionScope || 'LEGACY_GLOBAL',
+      marketType,
+      mode: undefined,
+      exchange: exchangeName
+    };
+    const riskCheck = riskGuard.canTrade(riskScope);
     if (!riskCheck.allowed && !isManual) {
       logger.warn(`[NEXUS] 🚫 Trade bloqueado pelo Risk Guard: ${riskCheck.reason}`);
       return { success: false, error: 'RISK_GUARD_BLOCKED', reason: riskCheck.reason };
@@ -1345,6 +1470,9 @@ class BinanceExecutor {
         const clientOrderId = this.buildClientOrderId(symbol, signalType, signal);
         
         await Trade.create({
+          userId: signal.userId || options.userId || null,
+          exchangeAccountId: signal.exchangeAccountId || options.exchangeAccountId || null,
+          executionScope: signal.executionScope || options.executionScope || 'LEGACY_GLOBAL',
           marketType,
           symbol,
           type: signalType,
@@ -1430,6 +1558,7 @@ class BinanceExecutor {
 
       const side = signalType === 'LONG' ? 'buy' : 'sell';
       const mode = isTestMode ? 'TEST' : 'REAL';
+      riskScope.mode = mode;
       if (executionMode === 'SCOUT') {
         const scoutLimit = await this.checkScoutDailyLimit({ mode });
         if (!scoutLimit.allowed) {
@@ -1559,7 +1688,7 @@ class BinanceExecutor {
       const availableBalance = balance.free.USDT || 0;
 
       // Atualizar saldo no Risk Guard
-      riskGuard.updateAccountBalance(usdtBalance);
+      riskGuard.updateAccountBalance(usdtBalance, riskScope);
 
       const ticker = await this.getClient(exchangeName).fetchTicker(symbol);
       const entryPrice = ticker.last;
@@ -1754,13 +1883,28 @@ class BinanceExecutor {
         }
       }
 
-      logger.info(`[EXECUTOR] 🚀 Enviando ${side.toUpperCase()} ${symbol} para ${exchangeName} | Qtd: ${amount} | Risco Dinâmico: ${dynamicRisk.toFixed(2)}%`);
+      logger.info(`[EXECUTOR] Preparando envio ${side.toUpperCase()} ${symbol} para ${exchangeName} | Qtd: ${amount} | Risco Dinamico: ${dynamicRisk.toFixed(2)}%`);
 
       const clientOrderId = this.buildClientOrderId(symbol, signalType, signal);
       
       // Carregar travas de blindagem física de SL/TP
       const modifySetting = await Settings.findOne({ key: 'modify_sl_tp_auto' });
       const modifySlTpAuto = modifySetting ? modifySetting.value !== false : true;
+      const physicalProtectionCheck = this.validatePhysicalProtectionRequirement({
+        mode,
+        marketType,
+        modifySlTpAuto,
+        autoManage: options.autoManage !== false,
+        allowUnprotectedRealTrade: options.allowUnprotectedRealTrade === true
+      });
+      if (!physicalProtectionCheck.valid) {
+        logger.error(`[EXECUTOR] ${physicalProtectionCheck.reason} Simbolo: ${symbol}`);
+        return {
+          success: false,
+          error: physicalProtectionCheck.error,
+          reason: physicalProtectionCheck.reason
+        };
+      }
 
       const adapter = this.getAdapter(exchangeName, executionMode);
       if (mode === 'REAL' && adapter.isPaper === true) {
@@ -1784,6 +1928,9 @@ class BinanceExecutor {
 
       // Criar trade no Mongo
       pendingTrade = await Trade.create({
+        userId: signal.userId || options.userId || null,
+        exchangeAccountId: signal.exchangeAccountId || options.exchangeAccountId || null,
+        executionScope: signal.executionScope || options.executionScope || 'LEGACY_GLOBAL',
         marketType,
         symbol,
         type: signalType,
@@ -1828,26 +1975,51 @@ class BinanceExecutor {
         // ✅ FIX: await obrigatório para garantir SL antes dos TPs
         const slOk = await this.ensureStopLoss(symbol, side, stopPriceSignal, actualAmount, null, exchangeName);
         if (!slOk) {
-          pendingTrade.orderState = 'EMERGENCY_CANCELLED_NO_PROTECTION';
-          pendingTrade.status = 'ERROR';
-          pendingTrade.closeReason = 'Falha crítica no posicionamento do Stop Loss físico. Liquidação atômica de emergência executada.';
+          logger.error(`[NEXUS] Stop Loss fisico falhou em ${symbol}. Tentando zeragem emergencial e confirmacao na exchange.`);
+
+          const emergencyClose = await this.emergencyCloseUnprotectedPosition({
+            adapter,
+            symbol,
+            side,
+            amount: actualAmount,
+            clientOrderId,
+            exchangeName
+          });
+
+          pendingTrade.executionEvents.push({
+            type: 'EMERGENCY_CLOSE_ATTEMPTED',
+            at: new Date(),
+            success: emergencyClose.success,
+            closed: emergencyClose.closed,
+            reason: emergencyClose.reason,
+            orderId: emergencyClose.orderId || null,
+            verification: emergencyClose.verification || null
+          });
+
+          if (emergencyClose.closed === true) {
+            pendingTrade.status = 'CLOSED';
+            pendingTrade.orderState = 'EMERGENCY_CANCELLED_NO_PROTECTION';
+            pendingTrade.closeReason = 'Falha no Stop Loss fisico. Posicao zerada e confirmada por seguranca.';
+          } else {
+            pendingTrade.status = 'ERROR';
+            pendingTrade.orderState = 'DESYNC_REQUIRES_ATTENTION';
+            pendingTrade.closeReason = `Falha no Stop Loss fisico e zeragem emergencial nao confirmada: ${emergencyClose.reason}`;
+          }
           pendingTrade.closedAt = new Date();
           pendingTrade.pnlReliable = false;
-          pendingTrade.realizedPnlSource = 'PROTECTION_FAILED';
-          pendingTrade.executionEvents.push({
-            type: 'EMERGENCY_CANCELLED_NO_PROTECTION',
-            at: new Date(),
-            message: 'Falha no Stop Loss físico. Liquidação atômica disparada.'
-          });
+          pendingTrade.realizedPnlSource = emergencyClose.closed === true
+            ? 'EMERGENCY_CLOSE_CONFIRMED'
+            : 'EMERGENCY_CLOSE_NOT_CONFIRMED';
           await pendingTrade.save();
 
-          logger.error(`[NEXUS] 🚨 Stop Loss não foi posicionado para ${symbol}! Executando liquidação imediata de segurança.`);
-          
-          // Liquidação a mercado imediata
-          const closeSide = side === 'buy' ? 'sell' : 'buy';
-          await adapter.createMarketOrder(symbol, closeSide, actualAmount, clientOrderId + '_EMG');
-
-          return { success: false, error: 'PROTECTION_FAILED', reason: 'Stop Loss não foi posicionado para o trade físico.' };
+          return {
+            success: false,
+            error: emergencyClose.closed === true ? 'PROTECTION_FAILED_CLOSED' : 'PROTECTION_FAILED_DESYNC',
+            reason: emergencyClose.closed === true
+              ? 'Stop Loss nao foi posicionado; posicao zerada e confirmada por seguranca.'
+              : 'Stop Loss nao foi posicionado e a zeragem emergencial nao foi confirmada. Verifique a exchange imediatamente.',
+            emergencyClose
+          };
         } else {
           pendingTrade.orderState = 'PROTECTED';
         }
@@ -2133,7 +2305,14 @@ class BinanceExecutor {
               // Reportar ao Risk Guard e notificar Telegram
               const isWin = realPnl >= 0;
               if (pnlResult.source !== 'UNRESOLVED_ZERO' && !trade.isManual) {
-                await riskGuard.reportTradeResult(realPnl, isWin);
+                await riskGuard.reportTradeResult(realPnl, isWin, {
+                  userId: trade.userId || null,
+                  exchangeAccountId: trade.exchangeAccountId || null,
+                  executionScope: trade.executionScope || 'LEGACY_GLOBAL',
+                  marketType: trade.marketType || 'futures',
+                  mode: trade.mode || 'REAL',
+                  exchange: trade.exchange || exchangeName
+                });
               } else if (trade.isManual) {
                 logger.info(`[MANUAL] ${symbol} fechado fora das metricas do Nexus. RiskGuard nao sera atualizado.`);
               } else {

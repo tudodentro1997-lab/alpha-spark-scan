@@ -69,7 +69,8 @@ function getISOWeek(date = new Date()) {
   return `${d.getUTCFullYear()}-W${Math.ceil((((d - yearStart) / 86400000) + 1) / 7)}`;
 }
 
-let state = {
+function createRiskState() {
+  return {
   dailyPnl:         0,
   dailyTrades:      0,
   weeklyPnl:        0,
@@ -80,7 +81,40 @@ let state = {
   lastResetDate:    new Date().toISOString().split('T')[0], // 'YYYY-MM-DD'
   lastResetWeek:    getISOWeek(),
   accountBalance:   0, // atualizado pelo executor
-};
+  };
+}
+
+let state = createRiskState();
+const scopedStates = new Map();
+
+export function getRiskScopeKey(context = {}) {
+  const executionScope = String(context.executionScope || 'LEGACY_GLOBAL').toUpperCase();
+  const userId = context.userId ? String(context.userId) : null;
+  const exchangeAccountId = context.exchangeAccountId ? String(context.exchangeAccountId) : null;
+  const marketType = String(context.marketType || 'futures').toLowerCase();
+  const mode = String(context.mode || 'REAL').toUpperCase();
+  const exchange = String(context.exchange || 'binance').toLowerCase();
+
+  if (executionScope === 'LEGACY_GLOBAL' && !userId && !exchangeAccountId) {
+    return 'LEGACY_GLOBAL';
+  }
+
+  return [
+    executionScope,
+    userId || 'anonymous',
+    exchangeAccountId || 'default',
+    exchange,
+    marketType,
+    mode
+  ].join(':');
+}
+
+function getRiskState(context = {}) {
+  const scopeKey = getRiskScopeKey(context);
+  if (scopeKey === 'LEGACY_GLOBAL') return state;
+  if (!scopedStates.has(scopeKey)) scopedStates.set(scopeKey, createRiskState());
+  return scopedStates.get(scopeKey);
+}
 
 let operationalState = {
   configLoaded: false,
@@ -91,24 +125,24 @@ let operationalState = {
 };
 
 // ── Reset diário automático ────────────────────────────
-function checkDailyReset() {
+function checkDailyReset(targetState = state) {
   const today = new Date().toISOString().split('T')[0];
-  if (today !== state.lastResetDate) {
+  if (today !== targetState.lastResetDate) {
     logger.info(`[RISK-GUARD] 🔄 Novo dia detectado. Resetando contadores diários...`);
-    state.dailyPnl         = 0;
-    state.dailyTrades      = 0;
-    state.consecutiveLosses = 0;
-    state.circuitBroken    = false;
-    state.pauseUntil       = null;
-    state.lastResetDate    = today;
+    targetState.dailyPnl         = 0;
+    targetState.dailyTrades      = 0;
+    targetState.consecutiveLosses = 0;
+    targetState.circuitBroken    = false;
+    targetState.pauseUntil       = null;
+    targetState.lastResetDate    = today;
   }
   // Reset semanal
   const currentWeek = getISOWeek();
-  if (currentWeek !== state.lastResetWeek) {
+  if (currentWeek !== targetState.lastResetWeek) {
     logger.info(`[RISK-GUARD] 🔄 Nova semana detectada (${currentWeek}). Resetando PnL semanal...`);
-    state.weeklyPnl = 0;
-    state.weeklyCircuitBroken = false;
-    state.lastResetWeek = currentWeek;
+    targetState.weeklyPnl = 0;
+    targetState.weeklyCircuitBroken = false;
+    targetState.lastResetWeek = currentWeek;
   }
 }
 
@@ -117,8 +151,9 @@ function checkDailyReset() {
 /**
  * Atualiza o saldo da conta (chamado pelo executor após sync)
  */
-export function updateAccountBalance(balance) {
-  state.accountBalance = balance;
+export function updateAccountBalance(balance, context = {}) {
+  const targetState = getRiskState(context);
+  targetState.accountBalance = balance;
 }
 
 /**
@@ -126,52 +161,54 @@ export function updateAccountBalance(balance) {
  * @param {number} pnl - PnL real em USDT
  * @param {boolean} isWin
  */
-export async function reportTradeResult(pnl, isWin) {
-  checkDailyReset();
+export async function reportTradeResult(pnl, isWin, context = {}) {
+  const targetState = getRiskState(context);
+  checkDailyReset(targetState);
 
-  state.dailyPnl += pnl;
-  state.weeklyPnl += pnl;
-  state.dailyTrades++;
+  targetState.dailyPnl += pnl;
+  targetState.weeklyPnl += pnl;
+  targetState.dailyTrades++;
 
   if (isWin) {
-    state.consecutiveLosses = 0; // Resetar contador de perdas seguidas
+    targetState.consecutiveLosses = 0; // Resetar contador de perdas seguidas
   } else {
-    state.consecutiveLosses++;
+    targetState.consecutiveLosses++;
   }
 
-  logger.info(`[RISK-GUARD] PnL do dia: $${state.dailyPnl.toFixed(2)} | PnL semanal: $${state.weeklyPnl.toFixed(2)} | Trades: ${state.dailyTrades} | Losses seguidos: ${state.consecutiveLosses}`);
+  logger.info(`[RISK-GUARD] PnL do dia: $${targetState.dailyPnl.toFixed(2)} | PnL semanal: $${targetState.weeklyPnl.toFixed(2)} | Trades: ${targetState.dailyTrades} | Losses seguidos: ${targetState.consecutiveLosses}`);
 
-  await evaluateRisk();
+  await evaluateRisk(targetState);
 }
 
 /**
  * Verifica se o bot pode abrir um novo trade
  * @returns {{ allowed: boolean, reason: string }}
  */
-export function canTrade() {
-  checkDailyReset();
+export function canTrade(context = {}) {
+  const targetState = getRiskState(context);
+  checkDailyReset(targetState);
 
   // 1. Circuit breaker diário ativado
-  if (state.circuitBroken) {
-    return { allowed: false, reason: `🚨 Circuit breaker DIÁRIO ativo. PnL do dia: $${state.dailyPnl.toFixed(2)}` };
+  if (targetState.circuitBroken) {
+    return { allowed: false, reason: `Circuit breaker DIARIO ativo. PnL do dia: $${targetState.dailyPnl.toFixed(2)}` };
   }
 
   // 1b. Circuit breaker semanal ativado
-  if (state.weeklyCircuitBroken) {
-    return { allowed: false, reason: `🚨 Circuit breaker SEMANAL ativo. PnL da semana: $${state.weeklyPnl.toFixed(2)}` };
+  if (targetState.weeklyCircuitBroken) {
+    return { allowed: false, reason: `Circuit breaker SEMANAL ativo. PnL da semana: $${targetState.weeklyPnl.toFixed(2)}` };
   }
 
   // 2. Em pausa por losses consecutivos
-  if (state.pauseUntil && Date.now() < state.pauseUntil) {
-    const resumeTime = new Date(state.pauseUntil).toLocaleTimeString('pt-BR');
+  if (targetState.pauseUntil && Date.now() < targetState.pauseUntil) {
+    const resumeTime = new Date(targetState.pauseUntil).toLocaleTimeString('pt-BR');
     return { allowed: false, reason: `⏸️ Pausa ativa até ${resumeTime} (${CONFIG.MAX_CONSECUTIVE_LOSSES} losses seguidos)` };
-  } else if (state.pauseUntil && Date.now() >= state.pauseUntil) {
-    state.pauseUntil = null; // Pausa expirou
+  } else if (targetState.pauseUntil && Date.now() >= targetState.pauseUntil) {
+    targetState.pauseUntil = null; // Pausa expirou
     logger.info('[RISK-GUARD] ✅ Pausa encerrada. Bot retomando operações.');
   }
 
   // 3. Limite diário de trades
-  if (state.dailyTrades >= CONFIG.MAX_TRADES_PER_DAY) {
+  if (targetState.dailyTrades >= CONFIG.MAX_TRADES_PER_DAY) {
     return { allowed: false, reason: `📊 Limite diário de ${CONFIG.MAX_TRADES_PER_DAY} trades atingido.` };
   }
 
@@ -193,18 +230,18 @@ export function canTrade() {
 /**
  * Avalia o risco e ativa circuit breakers conforme necessário
  */
-async function evaluateRisk() {
-  const lossLimitUSD = state.accountBalance > 0
-    ? (state.accountBalance * CONFIG.DAILY_LOSS_LIMIT_PCT / 100)
+async function evaluateRisk(targetState = state) {
+  const lossLimitUSD = targetState.accountBalance > 0
+    ? (targetState.accountBalance * CONFIG.DAILY_LOSS_LIMIT_PCT / 100)
     : 50; // Fallback conservador: $50 se sem saldo
 
   // ── 1. Daily Loss Limit ──
-  if (state.dailyPnl < 0 && Math.abs(state.dailyPnl) >= lossLimitUSD) {
-    if (!state.circuitBroken) {
-      state.circuitBroken = true;
-      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER DIÁRIO ATIVADO! Perda do dia: $${Math.abs(state.dailyPnl).toFixed(2)} | Limite: $${lossLimitUSD.toFixed(2)}`);
+  if (targetState.dailyPnl < 0 && Math.abs(targetState.dailyPnl) >= lossLimitUSD) {
+    if (!targetState.circuitBroken) {
+      targetState.circuitBroken = true;
+      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER DIÁRIO ATIVADO! Perda do dia: $${Math.abs(targetState.dailyPnl).toFixed(2)} | Limite: $${lossLimitUSD.toFixed(2)}`);
       await telegramService.notifyCircuitBreaker({
-        dailyLoss: state.dailyPnl,
+        dailyLoss: targetState.dailyPnl,
         limitPct: CONFIG.DAILY_LOSS_LIMIT_PCT,
       });
     }
@@ -212,16 +249,16 @@ async function evaluateRisk() {
   }
 
   // ── 1b. Weekly Loss Limit ──
-  const weeklyLimitUSD = state.accountBalance > 0
-    ? (state.accountBalance * CONFIG.WEEKLY_LOSS_LIMIT_PCT / 100)
+  const weeklyLimitUSD = targetState.accountBalance > 0
+    ? (targetState.accountBalance * CONFIG.WEEKLY_LOSS_LIMIT_PCT / 100)
     : 100; // Fallback conservador
-  if (state.weeklyPnl < 0 && Math.abs(state.weeklyPnl) >= weeklyLimitUSD) {
-    if (!state.weeklyCircuitBroken) {
-      state.weeklyCircuitBroken = true;
-      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER SEMANAL ATIVADO! Perda da semana: $${Math.abs(state.weeklyPnl).toFixed(2)} | Limite: $${weeklyLimitUSD.toFixed(2)}`);
+  if (targetState.weeklyPnl < 0 && Math.abs(targetState.weeklyPnl) >= weeklyLimitUSD) {
+    if (!targetState.weeklyCircuitBroken) {
+      targetState.weeklyCircuitBroken = true;
+      logger.error(`[RISK-GUARD] 🚨 CIRCUIT BREAKER SEMANAL ATIVADO! Perda da semana: $${Math.abs(targetState.weeklyPnl).toFixed(2)} | Limite: $${weeklyLimitUSD.toFixed(2)}`);
       await telegramService.sendMessage(
         `🚨 <b>Circuit Breaker SEMANAL — NEXUS</b>\n\n` +
-        `Perda semanal de $${Math.abs(state.weeklyPnl).toFixed(2)} atingiu o limite de ${CONFIG.WEEKLY_LOSS_LIMIT_PCT}%.\n` +
+        `Perda semanal de $${Math.abs(targetState.weeklyPnl).toFixed(2)} atingiu o limite de ${CONFIG.WEEKLY_LOSS_LIMIT_PCT}%.\n` +
         `Bot pausado até a próxima semana ou reset manual.`
       );
     }
@@ -229,9 +266,9 @@ async function evaluateRisk() {
   }
 
   // ── 2. Consecutive Losses Pause ──
-  if (state.consecutiveLosses >= CONFIG.MAX_CONSECUTIVE_LOSSES && !state.pauseUntil) {
-    state.pauseUntil = Date.now() + (CONFIG.PAUSE_DURATION_HOURS * 60 * 60 * 1000);
-    const resumeTime = new Date(state.pauseUntil).toLocaleTimeString('pt-BR');
+  if (targetState.consecutiveLosses >= CONFIG.MAX_CONSECUTIVE_LOSSES && !targetState.pauseUntil) {
+    targetState.pauseUntil = Date.now() + (CONFIG.PAUSE_DURATION_HOURS * 60 * 60 * 1000);
+    const resumeTime = new Date(targetState.pauseUntil).toLocaleTimeString('pt-BR');
     logger.warn(`[RISK-GUARD] ⏸️ ${CONFIG.MAX_CONSECUTIVE_LOSSES} losses seguidos. Pausando por ${CONFIG.PAUSE_DURATION_HOURS}h. Retoma às ${resumeTime}`);
     await telegramService.sendMessage(
       `⏸️ <b>Pausa Automática — NEXUS</b>\n\n` +
@@ -384,5 +421,6 @@ export const riskGuard = {
   resetCircuitBreaker,
   initFromDatabase,
   loadConfig,
+  getRiskScopeKey,
   getConfig: () => CONFIG
 };

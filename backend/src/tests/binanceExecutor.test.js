@@ -292,6 +292,60 @@ test('BinanceExecutor rejects real execution plans without valid SL and TP direc
   }).valid, true);
 });
 
+test('BinanceExecutor blocks real futures execution when physical protection is disabled', () => {
+  assert.deepStrictEqual(binanceExecutor.validatePhysicalProtectionRequirement({
+    mode: 'REAL',
+    marketType: 'futures',
+    modifySlTpAuto: false,
+    autoManage: true
+  }), {
+    valid: false,
+    error: 'PHYSICAL_PROTECTION_REQUIRED',
+    reason: 'Execucao REAL futures bloqueada: modify_sl_tp_auto esta desativado e nao permite SL/TP fisico.'
+  });
+
+  assert.strictEqual(binanceExecutor.validatePhysicalProtectionRequirement({
+    mode: 'TEST',
+    marketType: 'futures',
+    modifySlTpAuto: false,
+    autoManage: true
+  }).valid, true);
+});
+
+test('BinanceExecutor emergency close only succeeds after exchange position is confirmed closed', async () => {
+  const originalGetClient = binanceExecutor.getClient;
+  const originalSleep = binanceExecutor.sleep;
+  const closeOrders = [];
+
+  try {
+    binanceExecutor.sleep = async () => {};
+    binanceExecutor.getClient = () => ({
+      fetchPositions: async () => []
+    });
+
+    const result = await binanceExecutor.emergencyCloseUnprotectedPosition({
+      adapter: {
+        createMarketOrder: async (...args) => {
+          closeOrders.push(args);
+          return { success: true, orderId: 'emergency-close' };
+        }
+      },
+      symbol: 'XRP/USDT:USDT',
+      side: 'buy',
+      amount: 10,
+      clientOrderId: 'NXTEST',
+      exchangeName: 'binance'
+    });
+
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.closed, true);
+    assert.strictEqual(closeOrders[0][1], 'sell');
+  } finally {
+    binanceExecutor.getClient = originalGetClient;
+    binanceExecutor.sleep = originalSleep;
+  }
+});
+
 test('BinanceExecutor delays breakeven for full continuation trades', () => {
   const strategy = binanceExecutor.resolveManagementStrategy(
     {},

@@ -218,6 +218,19 @@
     padding: 8px;
     scrollbar-width: none;
   }
+
+  .live-pro-tool-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    overscroll-behavior: contain;
+    mask-image: linear-gradient(to bottom, transparent 0, black 16px, black calc(100% - 16px), transparent 100%);
+  }
+
+  .live-pro-tool-scroll::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
   
   .tabs-container::-webkit-scrollbar {
     display: none;

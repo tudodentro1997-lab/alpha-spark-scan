@@ -6,12 +6,12 @@ import { exchange } from '../exchange.js';
 import { binanceExecutor } from '../binanceExecutor.js';
 import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
-import { buildHybridTriggerDecision, detectMicroReversalTrigger } from './hybridTrigger.js';
+import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from './hybridTrigger.js';
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
 import { promoteReversalFormationForRadar } from './radarPromotions.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 
-const DEFAULT_MAX_RADAR_SLOTS = 15;
+const DEFAULT_MAX_RADAR_SLOTS = 25;
 const DEFAULT_MAX_TRIGGER_ASSETS = 10;
 const DEFAULT_ALPHA_ENTRY_SCORE = 85;
 const DEFAULT_RADAR_MIN_SCORE = 50;
@@ -236,11 +236,10 @@ export class RadarService {
       const queryFilter = marketFilter
         ? { status: 'MONITORING', marketType: marketFilter }
         : { status: 'MONITORING' };
-      const query = Radar.find(queryFilter).sort({ score100: -1, createdAt: -1 });
       const maxTriggerAssets = getMaxTriggerAssets();
       const activeRadar = phase === TRIGGER_PHASE
-        ? await query.limit(maxTriggerAssets)
-        : await query;
+        ? await getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets)
+        : await Radar.find(queryFilter).sort({ score100: -1, createdAt: -1 });
       if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0 };
 
       logger.info(`[RADAR] Iniciando ${phase === TRIGGER_PHASE ? 'Trigger Engine' : 'Setup Watcher'} de ${activeRadar.length} ativos${marketFilter ? ` (${marketFilter.toUpperCase()})` : ''}...`);
@@ -371,10 +370,14 @@ export class RadarService {
           continue;
         }
 
-        const microTrigger = detectMicroReversalTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal));
+        const microTrigger = detectRegimeMicroTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal), {
+          result,
+          executionPlan
+        });
         const hybridDecision = buildHybridTriggerDecision(result, entry, {
           phase,
           microTrigger,
+          marketType,
           alphaEntryScore: getAlphaEntryScore(),
           executionPlan
         });
@@ -786,10 +789,14 @@ export class RadarService {
         return;
       }
 
-      const microTrigger = detectMicroReversalTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal));
+      const microTrigger = detectRegimeMicroTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal), {
+        result,
+        executionPlan
+      });
       const hybridDecision = buildHybridTriggerDecision(result, entry, {
         phase,
         microTrigger,
+        marketType,
         alphaEntryScore: getAlphaEntryScore(),
         executionPlan
       });
@@ -1323,6 +1330,99 @@ function getMaxRadarSlots() {
   const configured = Number(config.RADAR_MAX_SLOTS ?? config.MAX_RADAR_SLOTS);
   if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_MAX_RADAR_SLOTS;
   return Math.max(1, Math.min(50, Math.round(configured)));
+}
+
+async function getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets) {
+  const maxRadarSlots = getMaxRadarSlots();
+  const candidates = await Radar.find(queryFilter)
+    .sort({ score100: -1, createdAt: -1 })
+    .limit(Math.max(maxRadarSlots, maxTriggerAssets));
+
+  const priority = candidates
+    .filter(isPriorityTriggerEntry)
+    .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
+  const regular = candidates
+    .filter(entry => !isPriorityTriggerEntry(entry))
+    .sort((a, b) => Number(b.score100 || 0) - Number(a.score100 || 0));
+
+  const selected = [];
+  const seen = new Set();
+  const add = entry => {
+    const id = String(entry._id || entry.symbol);
+    if (seen.has(id)) return;
+    seen.add(id);
+    selected.push(entry);
+  };
+
+  for (const entry of priority) add(entry);
+  for (const entry of regular) {
+    if (selected.length >= Math.max(maxTriggerAssets, priority.length)) break;
+    add(entry);
+  }
+
+  return selected;
+}
+
+function isPriorityTriggerEntry(entry = {}) {
+  const data = entry.data || {};
+  const plan = entry.executionPlan || data.executionPlan || {};
+  const aiResult = data.aiResult || {};
+  const entryTimingPhase = String(
+    plan.entryTiming?.phase ||
+    aiResult.entryTiming?.phase ||
+    ''
+  ).toUpperCase();
+  const planState = String(plan.state || '').toUpperCase();
+  const watcherState = String(entry.watcherState || '').toUpperCase();
+  const executionMode = String(entry.executionMode || plan.executionMode || '').toUpperCase();
+  const reasonsText = [
+    entry.triggerReason,
+    entry.nextAction,
+    entry.reason,
+    ...(Array.isArray(plan.reasons) ? plan.reasons : []),
+    ...(Array.isArray(aiResult.executionWarnings) ? aiResult.executionWarnings : []),
+    aiResult.earlyMove?.phase,
+    aiResult.discoveryLane,
+    aiResult.source
+  ].filter(Boolean).join(' ').toUpperCase();
+
+  return watcherState === 'SCOUT_READY' ||
+    watcherState === 'READY_TO_EXECUTE' ||
+    planState === 'SCOUT_READY' ||
+    planState === 'READY_TO_EXECUTE' ||
+    executionMode === 'SCOUT' ||
+    executionMode === 'FULL' ||
+    plan.scoutReady === true ||
+    plan.readyToExecute === true ||
+    plan.scoutCandidate?.ready === true ||
+    entry.scoutCandidate?.ready === true ||
+    entryTimingPhase === 'EARLY_CONTINUATION_SCOUT' ||
+    /SQUEEZE_EXPANSION_STARTED|SQUEEZE_EXPANSION|EXPANSAO|FAST_DISCOVERY|SCANNER_FAST_DISCOVERY/.test(reasonsText);
+}
+
+function getTriggerPriorityScore(entry = {}) {
+  const data = entry.data || {};
+  const plan = entry.executionPlan || data.executionPlan || {};
+  const aiResult = data.aiResult || {};
+  const entryTimingPhase = String(plan.entryTiming?.phase || aiResult.entryTiming?.phase || '').toUpperCase();
+  const text = [
+    entry.watcherState,
+    entry.executionMode,
+    plan.state,
+    plan.executionMode,
+    aiResult.discoveryLane,
+    aiResult.source,
+    aiResult.earlyMove?.phase,
+    ...(Array.isArray(plan.reasons) ? plan.reasons : [])
+  ].filter(Boolean).join(' ').toUpperCase();
+  let priority = Number(entry.score100 || 0);
+  if (plan.readyToExecute === true || /READY_TO_EXECUTE|FULL/.test(text)) priority += 1000;
+  if (plan.scoutReady === true || /SCOUT_READY|SCOUT/.test(text)) priority += 900;
+  if (entryTimingPhase === 'EARLY_CONTINUATION_SCOUT') priority += 780;
+  if (/SQUEEZE_EXPANSION_STARTED|SQUEEZE_EXPANSION|EXPANSAO/.test(text)) priority += 760;
+  if (/FAST_DISCOVERY|SCANNER_FAST_DISCOVERY/.test(text)) priority += 650;
+  if (plan.scoutCandidate?.ready === true || entry.scoutCandidate?.ready === true) priority += 500;
+  return priority;
 }
 
 function getMaxTriggerAssets() {

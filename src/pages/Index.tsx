@@ -527,17 +527,21 @@ const Index = () => {
                   </button>
                </div>
                
-               <button onClick={() => logout()} className="flex items-center gap-2 md:gap-3 group transition-all">
+               <button onClick={() => logout()} className="flex items-center gap-2 md:gap-3 group transition-all" title="Sair da conta">
                   {!isMobile && (
                     <div className="flex flex-col items-end">
-                       <span className="text-[12px] font-black text-white leading-none">{t("admin_spark")}</span>
-                       <span className="text-[10px] font-bold text-[#00D1FF] opacity-70 mt-0.5">{t("pro_trader")}</span>
+                       <span className="text-[12px] font-black text-white leading-none">
+                         {isAdmin ? t("admin_spark") : (user?.displayName || (user as any)?.name || user?.email?.split('@')[0] || "Trader")}
+                       </span>
+                       <span className="text-[10px] font-bold text-[#00D1FF] opacity-70 mt-0.5">
+                         {isAdmin ? t("pro_trader") : `${(user as any)?.plano?.toUpperCase() || 'FREE'} MEMBER`}
+                       </span>
                     </div>
                   )}
                   <div className="relative">
                     <div className="absolute inset-0 bg-gradient-to-br from-[#4F46E5] to-[#00D1FF] blur-md opacity-50 rounded-full" />
                     <div className="relative w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-br from-[#4F46E5]/20 to-[#00D1FF]/20 border-2 border-[#4F46E5]/40 flex items-center justify-center text-[11px] md:text-[13px] font-black text-white group-hover:scale-105 transition-all">
-                      AS
+                      {isAdmin ? 'AS' : (user?.displayName || (user as any)?.name || user?.email || 'U').substring(0, 2).toUpperCase()}
                     </div>
                   </div>
                </button>

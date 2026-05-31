@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   buildHybridTriggerDecision,
-  detectMicroReversalTrigger
+  detectMicroReversalTrigger,
+  detectRegimeMicroTrigger
 } from '../services/scanner/hybridTrigger.js';
 
 const makeOneMinuteCandles = () => ([
@@ -20,6 +21,32 @@ const makeOneMinuteCandles = () => ([
   { open: 100.31, high: 100.34, low: 100.2, close: 100.25, volume: 120 },
 ]);
 
+const makeTrendContinuationCandles = () => {
+  const candles = [];
+  let price = 100;
+  for (let i = 0; i < 14; i += 1) {
+    const open = price;
+    const close = price * 1.0006;
+    candles.push({ open, high: close * 1.001, low: open * 0.9995, close, volume: 100 + i });
+    price = close;
+  }
+  candles.push({
+    open: price,
+    high: price * 1.007,
+    low: price * 0.999,
+    close: price * 1.006,
+    volume: 175
+  });
+  candles.push({
+    open: price * 1.006,
+    high: price * 1.007,
+    low: price * 1.005,
+    close: price * 1.0065,
+    volume: 80
+  });
+  return candles;
+};
+
 test('detectMicroReversalTrigger confirms a 1m bullish sweep/reclaim', () => {
   const trigger = detectMicroReversalTrigger(makeOneMinuteCandles(), 'LONG');
 
@@ -35,6 +62,45 @@ test('detectMicroReversalTrigger rejects a simple reclaim without prior sweep', 
 
   const trigger = detectMicroReversalTrigger(candles, 'LONG');
 
+  assert.strictEqual(trigger.available, true);
+  assert.strictEqual(trigger.confirmed, false);
+});
+
+test('detectRegimeMicroTrigger confirms trend continuation only with closed-candle displacement and value hold', () => {
+  const trigger = detectRegimeMicroTrigger(makeTrendContinuationCandles(), 'LONG', {
+    result: {
+      marketRegime: {
+        dominantRegime: 'TREND',
+        executionPolicy: { suggestedRouter: 'continuation_trigger' }
+      }
+    }
+  });
+
+  assert.strictEqual(trigger.regime, 'TREND');
+  assert.strictEqual(trigger.available, true);
+  assert.strictEqual(trigger.confirmed, true);
+  assert.match(trigger.reasons.join(','), /micro_continuation_confirmed|vwap_ema_hold|micro_bos/);
+});
+
+test('detectRegimeMicroTrigger rejects noisy 1m continuation without displacement or flow', () => {
+  const candles = makeTrendContinuationCandles();
+  candles[candles.length - 2] = {
+    ...candles[candles.length - 2],
+    high: candles[candles.length - 3].high * 1.0002,
+    close: candles[candles.length - 3].close * 1.0001,
+    volume: 90
+  };
+
+  const trigger = detectRegimeMicroTrigger(candles, 'LONG', {
+    result: {
+      marketRegime: {
+        dominantRegime: 'TREND',
+        executionPolicy: { suggestedRouter: 'continuation_trigger' }
+      }
+    }
+  });
+
+  assert.strictEqual(trigger.regime, 'TREND');
   assert.strictEqual(trigger.available, true);
   assert.strictEqual(trigger.confirmed, false);
 });
@@ -126,6 +192,94 @@ test('buildHybridTriggerDecision allows trend continuation without forcing 1m sw
   assert.strictEqual(decision.executionMode, 'FULL');
   assert.strictEqual(decision.checks.dominantRegime, 'TREND');
   assert.strictEqual(decision.checks.microConfirmed, false);
+});
+
+test('buildHybridTriggerDecision allows SHORT in admin futures flow', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'SHORT',
+    marketType: 'futures',
+    isExecutable: true,
+    confidenceScore: 91,
+    executionQuality: { timingScore: 72 },
+    scoreComponents: { flowConfirmation: 58 },
+    executionBlockers: [],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [
+        { timeframe: '5m', direction: 'SHORT', structure: { bos: true } },
+        { timeframe: '15m', direction: 'SHORT', structure: {} }
+      ]
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    }
+  }, { signal: 'SHORT', marketType: 'futures' }, {
+    phase: 'trigger',
+    marketType: 'futures',
+    alphaEntryScore: 85,
+    microTrigger: { available: false, confirmed: false, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' }
+  });
+
+  assert.strictEqual(decision.marketType, 'futures');
+  assert.strictEqual(decision.allowed, true);
+  assert.strictEqual(decision.executionMode, 'FULL');
+  assert.notStrictEqual(decision.reason, 'SPOT_MODE_LONG_ONLY');
+});
+
+test('buildHybridTriggerDecision blocks SHORT only in public spot flow', () => {
+  const decision = buildHybridTriggerDecision({
+    rawSignal: 'SHORT',
+    marketType: 'spot',
+    isExecutable: true,
+    confidenceScore: 91,
+    executionQuality: { timingScore: 72 },
+    scoreComponents: { flowConfirmation: 58 },
+    executionBlockers: [],
+    multiTimeframeComposite: {
+      agreement: 'aligned',
+      opposingPct: 0,
+      timeframes: [
+        { timeframe: '5m', direction: 'SHORT', structure: { bos: true } },
+        { timeframe: '15m', direction: 'SHORT', structure: {} }
+      ]
+    },
+    smartMoneyData: { bosDetected: true },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: {
+          filters: [
+            { name: 'healthy_pullback_or_impulse', passed: true },
+            { name: 'bos_confirmed', passed: true },
+            { name: 'ema_stack', passed: true }
+          ]
+        }
+      }
+    }
+  }, { signal: 'SHORT', marketType: 'spot' }, {
+    phase: 'trigger',
+    marketType: 'spot',
+    alphaEntryScore: 85,
+    microTrigger: { available: false, confirmed: false, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' }
+  });
+
+  assert.strictEqual(decision.marketType, 'spot');
+  assert.strictEqual(decision.allowed, false);
+  assert.strictEqual(decision.reason, 'SPOT_MODE_LONG_ONLY');
+  assert.strictEqual(decision.checks.spotLongOnly, true);
 });
 
 test('buildHybridTriggerDecision keeps reversal strict without sweep/reclaim', () => {

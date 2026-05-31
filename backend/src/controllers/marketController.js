@@ -2,7 +2,7 @@ import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
 import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { tickerPrefilter, structurePrefilter } from '../services/scanner/prefilter.js';
-import { buildHybridTriggerDecision, detectMicroReversalTrigger } from '../services/scanner/hybridTrigger.js';
+import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from '../services/scanner/hybridTrigger.js';
 import { getBacktestStats } from '../services/analysis/backtestService.js';
 import { getSignalMetrics, recordSignal } from '../services/signalJournal.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
@@ -554,14 +554,18 @@ export const getAnalyze = async (req, res) => {
             source: 'manual'
           });
 
-          const manualMicroTrigger = detectMicroReversalTrigger(k1m || [], analysis.rawSignal || analysis.signal);
+          const manualMicroTrigger = detectRegimeMicroTrigger(k1m || [], analysis.rawSignal || analysis.signal, {
+            result: analysis,
+            executionPlan: analysis.executionPlan
+          });
           analysis.hybridTrigger = buildHybridTriggerDecision(analysis, {
             symbol: finalSymbol,
             signal: analysis.rawSignal,
             score100: analysis.confidenceScore
           }, {
             phase: 'trigger',
-            microTrigger: manualMicroTrigger
+            microTrigger: manualMicroTrigger,
+            marketType
           });
 
           const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');

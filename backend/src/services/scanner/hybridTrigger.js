@@ -23,6 +23,15 @@ function normalizeSignal(signal) {
   return 'NO_TRADE';
 }
 
+function normalizeMarketType(value = 'futures') {
+  return String(value || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
+}
+
+function num(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function resolveTriggerSignal(result = {}, radarEntry = {}, executionPlan = null) {
   const direct = normalizeSignal(result.rawSignal || result.signal);
   if (direct !== 'NO_TRADE') return direct;
@@ -268,10 +277,234 @@ export function detectMicroReversalTrigger(klines1m = [], signal = 'NO_TRADE') {
   };
 }
 
+function microSnapshot(klines1m = []) {
+  const candles = Array.isArray(klines1m) && klines1m.length > 1
+    ? klines1m.slice(0, -1).map(candle => ({
+        open: num(candle.open),
+        high: num(candle.high),
+        low: num(candle.low),
+        close: num(candle.close),
+        volume: num(candle.volume)
+      })).filter(candle => candle.open > 0 && candle.high > 0 && candle.low > 0 && candle.close > 0)
+    : [];
+
+  if (candles.length < 14) {
+    return { available: false, candles };
+  }
+
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const lookback = candles.slice(-12, -2);
+  const prior = candles.slice(-24, -12);
+  const avg = (items, picker) => items.reduce((sum, item) => sum + picker(item), 0) / Math.max(1, items.length);
+  const highRef = Math.max(...lookback.map(k => k.high));
+  const lowRef = Math.min(...lookback.map(k => k.low));
+  const avgVolume = avg(lookback, k => k.volume);
+  const avgRangePct = avg(lookback, k => k.close > 0 ? (k.high - k.low) / k.close : 0);
+  const priorRangePct = prior.length
+    ? avg(prior, k => k.close > 0 ? (k.high - k.low) / k.close : 0)
+    : avgRangePct;
+  const body = Math.abs(last.close - last.open);
+  const range = Math.max(last.high - last.low, last.close * 0.0001);
+  const bodyPct = last.open > 0 ? body / last.open : 0;
+  const bodyRatio = body / range;
+  const volumeExpansion = avgVolume > 0 && last.volume >= avgVolume * 1.2;
+  const displacement = bodyRatio >= 0.55 && bodyPct >= Math.max(avgRangePct * 0.45, 0.0007);
+  const closeNearHigh = (last.high - last.close) / range <= 0.28;
+  const closeNearLow = (last.close - last.low) / range <= 0.28;
+  const typicalVolume = candles.slice(-20).reduce((sum, k) => sum + ((k.high + k.low + k.close) / 3) * k.volume, 0);
+  const totalVolume = candles.slice(-20).reduce((sum, k) => sum + k.volume, 0);
+  const vwap = totalVolume > 0 ? typicalVolume / totalVolume : last.close;
+  const ema = candles.slice(-9).reduce((value, candle, index) => {
+    if (index === 0) return candle.close;
+    const k = 2 / (9 + 1);
+    return candle.close * k + value * (1 - k);
+  }, candles[Math.max(0, candles.length - 9)]?.close || last.close);
+  const recentRangePct = lookback.length
+    ? (Math.max(...lookback.map(k => k.high)) - Math.min(...lookback.map(k => k.low))) / last.close
+    : 0;
+  const compressed = priorRangePct > 0 && recentRangePct <= priorRangePct * 0.82;
+
+  return {
+    available: true,
+    candles,
+    last,
+    prev,
+    lookback,
+    highRef,
+    lowRef,
+    avgVolume,
+    avgRangePct,
+    priorRangePct,
+    bodyPct,
+    bodyRatio,
+    volumeExpansion,
+    displacement,
+    closeNearHigh,
+    closeNearLow,
+    vwap,
+    ema,
+    compressed
+  };
+}
+
+function buildMicroResult({ version, direction, confirmed, score, reason, reasons = [], references = {} }) {
+  return {
+    version,
+    available: true,
+    confirmed,
+    direction,
+    score: Math.min(100, Math.max(0, Math.round(score))),
+    reason: reasons[0] || reason,
+    reasons: reasons.length ? reasons : [reason],
+    references
+  };
+}
+
+function detectMicroContinuationTrigger(klines1m = [], signal = 'NO_TRADE') {
+  const direction = normalizeSignal(signal);
+  const snap = microSnapshot(klines1m);
+  if (!snap.available || (direction !== 'LONG' && direction !== 'SHORT')) {
+    return { version: 'micro-continuation-v1', available: false, confirmed: false, direction, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' };
+  }
+
+  const long = direction === 'LONG';
+  const directionalCandle = long ? snap.last.close > snap.last.open : snap.last.close < snap.last.open;
+  const microBreak = long ? snap.last.close > snap.prev.high : snap.last.close < snap.prev.low;
+  const holdsValue = long
+    ? snap.last.close > snap.vwap && snap.last.close > snap.ema && snap.last.low >= Math.min(snap.vwap, snap.ema) * 0.996
+    : snap.last.close < snap.vwap && snap.last.close < snap.ema && snap.last.high <= Math.max(snap.vwap, snap.ema) * 1.004;
+  const strongClose = long ? snap.closeNearHigh : snap.closeNearLow;
+  const confirmed = directionalCandle && holdsValue && strongClose && (snap.displacement || snap.volumeExpansion) && microBreak;
+  const reasons = [];
+  if (confirmed) reasons.push('micro_continuation_confirmed');
+  if (snap.displacement) reasons.push('one_minute_displacement');
+  if (snap.volumeExpansion) reasons.push('one_minute_volume_expansion');
+  if (holdsValue) reasons.push(long ? 'one_minute_vwap_ema_hold_long' : 'one_minute_vwap_ema_hold_short');
+  if (microBreak) reasons.push(long ? 'one_minute_micro_bos_long' : 'one_minute_micro_bos_short');
+
+  return buildMicroResult({
+    version: 'micro-continuation-v1',
+    direction,
+    confirmed,
+    score: (confirmed ? 45 : 0) + (snap.volumeExpansion ? 20 : 0) + (snap.displacement ? 18 : 0) + (holdsValue ? 12 : 0) + (microBreak ? 10 : 0),
+    reason: 'MICRO_CONTINUATION_NOT_CONFIRMED',
+    reasons,
+    references: {
+      lastClose: snap.last.close,
+      vwap: snap.vwap,
+      ema9: snap.ema,
+      avgVolume: snap.avgVolume,
+      lastVolume: snap.last.volume,
+      displacement: snap.displacement,
+      volumeExpansion: snap.volumeExpansion,
+      holdsValue,
+      microBreak
+    }
+  });
+}
+
+function detectMicroBreakoutTrigger(klines1m = [], signal = 'NO_TRADE') {
+  const direction = normalizeSignal(signal);
+  const snap = microSnapshot(klines1m);
+  if (!snap.available || (direction !== 'LONG' && direction !== 'SHORT')) {
+    return { version: 'micro-breakout-v1', available: false, confirmed: false, direction, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' };
+  }
+
+  const long = direction === 'LONG';
+  const brokeEdge = long ? snap.last.close > snap.highRef : snap.last.close < snap.lowRef;
+  const bodyAccepted = snap.displacement && (long ? snap.closeNearHigh : snap.closeNearLow);
+  const confirmed = brokeEdge && bodyAccepted && snap.volumeExpansion;
+  const reasons = [];
+  if (confirmed) reasons.push('micro_breakout_acceptance_confirmed');
+  if (brokeEdge) reasons.push(long ? 'one_minute_close_above_range' : 'one_minute_close_below_range');
+  if (bodyAccepted) reasons.push('one_minute_body_acceptance');
+  if (snap.volumeExpansion) reasons.push('one_minute_volume_expansion');
+
+  return buildMicroResult({
+    version: 'micro-breakout-v1',
+    direction,
+    confirmed,
+    score: (confirmed ? 45 : 0) + (brokeEdge ? 20 : 0) + (bodyAccepted ? 20 : 0) + (snap.volumeExpansion ? 20 : 0),
+    reason: 'MICRO_BREAKOUT_NOT_CONFIRMED',
+    reasons,
+    references: {
+      lastClose: snap.last.close,
+      highRef: snap.highRef,
+      lowRef: snap.lowRef,
+      bodyAccepted,
+      volumeExpansion: snap.volumeExpansion,
+      brokeEdge
+    }
+  });
+}
+
+function detectMicroSqueezeTrigger(klines1m = [], signal = 'NO_TRADE') {
+  const direction = normalizeSignal(signal);
+  const snap = microSnapshot(klines1m);
+  if (!snap.available || (direction !== 'LONG' && direction !== 'SHORT')) {
+    return { version: 'micro-squeeze-v1', available: false, confirmed: false, direction, score: 0, reason: 'MICRO_DATA_UNAVAILABLE' };
+  }
+
+  const long = direction === 'LONG';
+  const brokeEdge = long ? snap.last.close > snap.highRef : snap.last.close < snap.lowRef;
+  const expansion = snap.displacement && snap.volumeExpansion;
+  const confirmed = snap.compressed && brokeEdge && expansion;
+  const reasons = [];
+  if (confirmed) reasons.push('micro_squeeze_expansion_confirmed');
+  if (snap.compressed) reasons.push('one_minute_range_compressed');
+  if (brokeEdge) reasons.push(long ? 'one_minute_squeeze_break_up' : 'one_minute_squeeze_break_down');
+  if (expansion) reasons.push('one_minute_expansion_after_compression');
+
+  return buildMicroResult({
+    version: 'micro-squeeze-v1',
+    direction,
+    confirmed,
+    score: (confirmed ? 45 : 0) + (snap.compressed ? 20 : 0) + (brokeEdge ? 20 : 0) + (expansion ? 20 : 0),
+    reason: 'MICRO_SQUEEZE_NOT_CONFIRMED',
+    reasons,
+    references: {
+      lastClose: snap.last.close,
+      highRef: snap.highRef,
+      lowRef: snap.lowRef,
+      compressed: snap.compressed,
+      expansion,
+      brokeEdge
+    }
+  });
+}
+
+export function detectRegimeMicroTrigger(klines1m = [], signal = 'NO_TRADE', context = {}) {
+  const result = context.result || context.analysis || {};
+  const executionPlan = context.executionPlan || result.executionPlan || null;
+  const regime = context.regime || getRegimeContext(result, executionPlan).dominantRegime;
+
+  if (regime === REGIME.TREND) {
+    return { ...detectMicroContinuationTrigger(klines1m, signal), regime };
+  }
+  if (regime === REGIME.BREAKOUT) {
+    return { ...detectMicroBreakoutTrigger(klines1m, signal), regime };
+  }
+  if (regime === REGIME.SQUEEZE) {
+    return { ...detectMicroSqueezeTrigger(klines1m, signal), regime };
+  }
+
+  return { ...detectMicroReversalTrigger(klines1m, signal), regime: regime || REGIME.REVERSAL };
+}
+
 export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options = {}) {
   const phase = options.phase || WATCHER_PHASE;
   const executionPlan = options.executionPlan || result.executionPlan || null;
   const signal = resolveTriggerSignal(result, radarEntry, executionPlan);
+  const marketType = normalizeMarketType(
+    options.marketType ||
+    result.marketType ||
+    result.asset?.marketType ||
+    radarEntry.marketType ||
+    radarEntry.data?.marketType ||
+    'futures'
+  );
+  const spotLongOnly = marketType === 'spot';
   const score = Number(result.score100 ?? result.confidenceScore ?? 0);
   const alphaEntryScore = Number(options.alphaEntryScore || DEFAULT_ALPHA_ENTRY_SCORE);
   const strictTimingMinScore = Number(options.strictTimingMinScore || DEFAULT_STRICT_TIMING_MIN_SCORE);
@@ -406,7 +639,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const fullHardReason = (() => {
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
-    if (signal === 'SHORT') return 'SPOT_MODE_LONG_ONLY'; // Bloqueio Spot
+    if (spotLongOnly && signal === 'SHORT') return 'SPOT_MODE_LONG_ONLY';
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
     if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if (executionPlan && planAllowsExecution !== true) {
@@ -430,7 +663,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (!scoutReady) return 'SCOUT_PLAN_NOT_READY';
     if (phase !== TRIGGER_PHASE) return 'SETUP_WATCHER_ONLY_WAITING_TRIGGER_ENGINE';
     if (!hasDirectionalSignal) return 'NO_DIRECTIONAL_SIGNAL';
-    if (signal === 'SHORT') return 'SPOT_MODE_LONG_ONLY'; // Bloqueio Spot
+    if (spotLongOnly && signal === 'SHORT') return 'SPOT_MODE_LONG_ONLY';
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
     if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if ((executionPlan?.scout?.blockers || []).length > 0) return executionPlan.scout.blockers[0];
@@ -462,6 +695,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     positionSizeMultiplier,
     scoutReady,
     signal,
+    marketType,
     score,
     alphaEntryScore,
     triggerScore: Math.min(100, Math.round(triggerScore)),
@@ -473,6 +707,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     displayBlockers: translateReasonList(blockers),
     checks: {
       isExecutable: result.isExecutable === true,
+      spotLongOnly,
       microConfirmed,
       microTrigger,
       microStructureConfirmed,

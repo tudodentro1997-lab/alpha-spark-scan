@@ -78,18 +78,23 @@ export class DataFeed {
 
     this.ws.onopen = () => onStatus?.('connected');
     this.ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.e !== 'kline') return;
-      const k = message.k;
-      onUpdate({
-        time: k.t,
-        open: parseFloat(k.o),
-        high: parseFloat(k.h),
-        low: parseFloat(k.l),
-        close: parseFloat(k.c),
-        volume: parseFloat(k.v),
-        isFinal: k.x
-      });
+      try {
+        const message = JSON.parse(event.data);
+        if (message.e !== 'kline') return;
+        const k = message.k;
+        if (!k) return;
+        onUpdate({
+          time: k.t,
+          open: parseFloat(k.o),
+          high: parseFloat(k.h),
+          low: parseFloat(k.l),
+          close: parseFloat(k.c),
+          volume: parseFloat(k.v),
+          isFinal: k.x
+        });
+      } catch (error) {
+        console.warn('DataFeed WS: mensagem ignorada por formato invalido:', error);
+      }
     };
 
     this.ws.onerror = (err) => {

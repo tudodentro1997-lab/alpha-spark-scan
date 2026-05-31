@@ -333,3 +333,84 @@ export async function executeManualTrade(signal: any) {
 
   return await handleResponse(response);
 }
+
+/**
+ * Gráfico: Busca o layout salvo do usuário para um ativo específico
+ */
+export async function fetchChartLayout(symbol: string) {
+  try {
+    const formatted = symbol.replace('/', '-').toUpperCase();
+    const response = await authFetch(`${getApiBaseUrl()}/chart/layout/${formatted}`);
+    return await handleResponse(response);
+  } catch (error) {
+    console.error(`⚠️ Erro ao buscar layout do gráfico para ${symbol}:`, error);
+    return null;
+  }
+}
+
+/**
+ * Gráfico: Salva o layout (desenhos, indicadores, timeframe) do usuário
+ */
+export async function saveChartLayout(symbol: string, layoutData: { timeframe?: string; indicators?: any; drawings?: any[] }) {
+  try {
+    const formatted = symbol.replace('/', '-').toUpperCase();
+    const response = await authFetch(`${getApiBaseUrl()}/chart/layout/${formatted}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(layoutData)
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error(`⚠️ Erro ao salvar layout do gráfico para ${symbol}:`, error);
+    throw error;
+  }
+}
+
+/**
+ * Gráfico: Busca todos os alertas ativos do usuário
+ */
+export async function fetchChartAlerts() {
+  try {
+    const response = await authFetch(`${getApiBaseUrl()}/chart/alerts`);
+    return await handleResponse(response);
+  } catch (error) {
+    console.error("⚠️ Erro ao buscar alertas do gráfico:", error);
+    return [];
+  }
+}
+
+/**
+ * Gráfico: Cria um novo alerta
+ */
+export async function createChartAlert(payload: { symbol: string; priceTarget: number; condition: 'above' | 'below'; note?: string }) {
+  try {
+    const response = await authFetch(`${getApiBaseUrl()}/chart/alerts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload)
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error("⚠️ Erro ao criar alerta:", error);
+    throw error;
+  }
+}
+
+/**
+ * Gráfico: Cancela um alerta
+ */
+export async function cancelChartAlert(alertId: string) {
+  try {
+    const response = await authFetch(`${getApiBaseUrl()}/chart/alerts/${alertId}`, {
+      method: "DELETE",
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error("⚠️ Erro ao cancelar alerta:", error);
+    throw error;
+  }
+}

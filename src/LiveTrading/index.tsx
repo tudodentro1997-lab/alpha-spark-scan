@@ -389,7 +389,7 @@ export const LiveTradingEngine: React.FC = () => {
         <div className="flex-1 flex flex-col gap-6 overflow-hidden">
 
           {/* TOOLBAR */}
-          <div className="relative flex items-center justify-between bg-white/5 border border-white/10 p-2 rounded-2xl backdrop-blur-xl">
+          <div className="relative z-50 flex items-center justify-between bg-white/5 border border-white/10 p-2 rounded-2xl backdrop-blur-xl">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-white/5 group focus-within:border-primary/40 transition-all">
                 <Search size={14} className="ml-2 text-white/20 group-focus-within:text-primary transition-colors" />

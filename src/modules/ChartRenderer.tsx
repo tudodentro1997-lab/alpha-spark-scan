@@ -651,6 +651,60 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     })).filter((point) => point.x !== null && point.y !== null);
   };
 
+  const renderNexusRiskOverlay = () => {
+    if (!showNexusOverlay || !officialAnalysis || !chartContainerRef.current || !candlestickSeriesRef.current) return null;
+    const entry = numericPrice(officialAnalysis.entryPrice || officialAnalysis.tradeStrategy?.entry);
+    const stop = numericPrice(officialAnalysis.stopLoss || officialAnalysis.tradeStrategy?.stopLoss);
+    const target = numericPrice(officialAnalysis.takeProfit1 || officialAnalysis.tradeStrategy?.takeProfit);
+    if (!entry || !stop || !target) return null;
+    const entryY = candlestickSeriesRef.current.priceToCoordinate(entry);
+    const stopY = candlestickSeriesRef.current.priceToCoordinate(stop);
+    const targetY = candlestickSeriesRef.current.priceToCoordinate(target);
+    if (entryY === null || stopY === null || targetY === null) return null;
+
+    const chartWidth = Math.max(chartContainerRef.current.clientWidth || 0, 1);
+    const startX = Math.max(90, chartWidth * 0.58);
+    const width = Math.max(170, chartWidth - startX - 18);
+    const isLong = target > entry;
+    const rewardColor = isLong ? '#10B981' : '#F43F5E';
+    const riskColor = isLong ? '#F43F5E' : '#10B981';
+    const rr = Math.abs(target - entry) / Math.max(Math.abs(entry - stop), entry * 0.0001);
+    const labelX = startX + 10;
+
+    return (
+      <g pointerEvents="none">
+        <rect
+          x={startX}
+          y={Math.min(entryY, targetY)}
+          width={width}
+          height={Math.max(2, Math.abs(entryY - targetY))}
+          fill={rewardColor}
+          opacity="0.13"
+          rx="4"
+        />
+        <rect
+          x={startX}
+          y={Math.min(entryY, stopY)}
+          width={width}
+          height={Math.max(2, Math.abs(entryY - stopY))}
+          fill={riskColor}
+          opacity="0.12"
+          rx="4"
+        />
+        <line x1={startX} y1={entryY} x2={startX + width} y2={entryY} stroke="#38BDF8" strokeWidth="2" />
+        <line x1={startX} y1={targetY} x2={startX + width} y2={targetY} stroke={rewardColor} strokeWidth="1.5" strokeDasharray="6 4" />
+        <line x1={startX} y1={stopY} x2={startX + width} y2={stopY} stroke={riskColor} strokeWidth="1.5" strokeDasharray="6 4" />
+        <rect x={startX} y={Math.min(targetY, stopY) - 32} width={width} height="26" rx="6" fill="#071018" stroke="rgba(56,189,248,0.35)" opacity="0.96" />
+        <text x={labelX} y={Math.min(targetY, stopY) - 14} fill="#E2E8F0" fontSize="10" fontWeight="800">
+          Nexus mapa: entrada {formatPrice(entry)} | R:R {rr.toFixed(2)}
+        </text>
+        <text x={labelX} y={entryY - 6} fill="#38BDF8" fontSize="10" fontWeight="800">ENTRADA</text>
+        <text x={labelX} y={targetY - 6} fill={rewardColor} fontSize="10" fontWeight="800">ALVO</text>
+        <text x={labelX} y={stopY - 6} fill={riskColor} fontSize="10" fontWeight="800">INVALIDA</text>
+      </g>
+    );
+  };
+
   const renderFVGOverlay = () => {
     if (!indicatorVisibility?.fvg || !chartRef.current || !candlestickSeriesRef.current) return null;
     const timeScale = chartRef.current.timeScale();

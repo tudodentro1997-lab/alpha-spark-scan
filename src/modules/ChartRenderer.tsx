@@ -43,7 +43,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { TradeSignal } from '../engines/SignalEngine';
-import { Kline } from '../engines/utils';
+import { Kline, calculateVWAPArray, calculateBollingerBandsArrays, detectFVGs, FVG, calculateVolumeProfile, VolumeProfileResult } from '../engines/utils';
 import { cn } from '../lib/utils';
 import { fetchChartLayout, saveChartLayout } from '../lib/exchange-hub-api';
 
@@ -81,6 +81,18 @@ interface Drawing {
   locked?: boolean;
 }
 
+interface IndicatorVisibility {
+  volume?: boolean;
+  ema9?: boolean;
+  ema21?: boolean;
+  ema50?: boolean;
+  ema200?: boolean;
+  vwap?: boolean;
+  bb?: boolean;
+  fvg?: boolean;
+  vp?: boolean;
+}
+
 interface ChartRendererProps {
   historicalData: Kline[];
   emaData: { ema9: LineData[]; ema21: LineData[]; ema50: LineData[]; ema200: LineData[] };
@@ -96,6 +108,13 @@ interface ChartRendererProps {
   timeframe: string;
   market: Market;
   officialAnalysis?: any;
+  indicatorVisibility?: IndicatorVisibility;
+  indicatorSettings?: Record<string, any>;
+  chartAlerts?: Array<{
+    id: string;
+    price: number;
+    color: string;
+  }>;
 }
 
 export interface ChartRendererRef {
@@ -157,6 +176,9 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   timeframe,
   market,
   officialAnalysis,
+  indicatorVisibility,
+  indicatorSettings,
+  chartAlerts
 }, ref) => {
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -170,6 +192,10 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const macdSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const macdLineSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const macdSignalSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const vwapSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbUpperSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbLowerSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbBasisSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const markersRef = useRef<SeriesMarker<Time>[]>([]);
   const nexusPriceLinesRef = useRef<any[]>([]);
 
@@ -182,9 +208,24 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number } | null>(null);
   const [currentIndValues, setCurrentIndValues] = useState<any>(null);
+  const [fvgs, setFvgs] = useState<FVG[]>([]);
   const [, setViewportRevision] = useState(0);
 
   const loadedSymbol = useRef('');
+  
+  const vpData = useMemo(() => {
+    if (!indicatorVisibility?.vp || historicalData.length === 0) return null;
+    let targetCandles = historicalData;
+    if (indicatorSettings?.vp?.type === 'session') {
+      let lastDay = new Date(historicalData[historicalData.length - 1].time).getUTCDate();
+      let sessionStartIndex = historicalData.findIndex(k => new Date(k.time).getUTCDate() === lastDay);
+      if (sessionStartIndex !== -1) targetCandles = historicalData.slice(sessionStartIndex);
+    }
+    return calculateVolumeProfile(targetCandles, 80, indicatorSettings?.vp?.valueArea || 70);
+  }, [indicatorVisibility?.vp, indicatorSettings?.vp, historicalData]);
+
+
+
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const storageKey = useMemo(
@@ -215,7 +256,6 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           setDrawings(layout?.drawings || []);
           loadedSymbol.current = symbol;
           setSelectedDrawingId(null);
-          historyRef.current = { past: [], future: [] };
         }
       } catch (error) {
         console.error("Failed to load drawings from server", error);
@@ -237,7 +277,15 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       clearTimeout(saveTimeoutRef.current);
     }
     saveTimeoutRef.current = setTimeout(() => {
-      saveChartLayout(symbol, { timeframe, indicators: indicatorVisibility, drawings })
+      saveChartLayout(symbol, { 
+        timeframe, 
+        indicators: indicatorVisibility, 
+        drawings,
+        officialAnalysis,
+        indicatorVisibility,
+        indicatorSettings,
+        chartAlerts
+      })
         .catch(console.error);
     }, 1500);
 
@@ -304,6 +352,11 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     macdSignalSeriesRef.current = chart.addLineSeries({ color: '#FB7185', lineWidth: 1, priceScaleId: 'macd-pane' });
     chart.priceScale('macd-pane').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, borderVisible: false });
 
+    vwapSeriesRef.current = chart.addLineSeries({ color: '#EAB308', lineWidth: 2, title: 'VWAP' });
+    bbUpperSeriesRef.current = chart.addLineSeries({ color: 'rgba(56, 189, 248, 0.6)', lineWidth: 1, title: 'BB Upper' });
+    bbLowerSeriesRef.current = chart.addLineSeries({ color: 'rgba(56, 189, 248, 0.6)', lineWidth: 1, title: 'BB Lower' });
+    bbBasisSeriesRef.current = chart.addLineSeries({ color: 'rgba(56, 189, 248, 0.3)', lineWidth: 1, title: 'BB Basis' });
+
     chart.subscribeCrosshairMove((parameter) => {
       if (!parameter.time || !candlestickSeriesRef.current) {
         setHoverOHLC(null);
@@ -347,7 +400,12 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     macdSeriesRef.current?.applyOptions({ visible: showMacd });
     macdLineSeriesRef.current?.applyOptions({ visible: showMacd });
     macdSignalSeriesRef.current?.applyOptions({ visible: showMacd });
-  }, [showMacd, showRsi]);
+    
+    vwapSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.vwap !== false });
+    bbUpperSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.bb === true });
+    bbLowerSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.bb === true });
+    bbBasisSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.bb === true });
+  }, [indicatorVisibility, showMacd, showRsi]);
 
   useEffect(() => {
     if (!candlestickSeriesRef.current) return;
@@ -413,6 +471,17 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         .map((candle, index) => ({ time: (candle.time / 1000) as Time, value: indicatorSet.macd.signalLine[index] }))
         .filter((point) => Number.isFinite(point.value)));
     }
+
+    const vwapData = calculateVWAPArray(candles);
+    vwapSeriesRef.current?.setData(vwapData.map((v, i) => ({ time: (candles[i].time / 1000) as Time, value: v })));
+    
+    const bb = calculateBollingerBandsArrays(candles.map(c => c.close), 20, 2);
+    bbUpperSeriesRef.current?.setData(bb.upper.map((v, i) => Number.isFinite(v) ? { time: (candles[i].time / 1000) as Time, value: v } : null).filter(Boolean) as any);
+    bbLowerSeriesRef.current?.setData(bb.lower.map((v, i) => Number.isFinite(v) ? { time: (candles[i].time / 1000) as Time, value: v } : null).filter(Boolean) as any);
+    bbBasisSeriesRef.current?.setData(bb.basis.map((v, i) => Number.isFinite(v) ? { time: (candles[i].time / 1000) as Time, value: v } : null).filter(Boolean) as any);
+
+    setFvgs(detectFVGs(candles));
+
     markersRef.current = [];
     candlestickSeriesRef.current.setMarkers([]);
     chartRef.current?.timeScale().fitContent();
@@ -580,6 +649,102 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       x: chartRef.current!.timeScale().timeToCoordinate(point.time as Time),
       y: candlestickSeriesRef.current!.priceToCoordinate(point.price),
     })).filter((point) => point.x !== null && point.y !== null);
+  };
+
+  const renderFVGOverlay = () => {
+    if (!indicatorVisibility?.fvg || !chartRef.current || !candlestickSeriesRef.current) return null;
+    const timeScale = chartRef.current.timeScale();
+    const chartWidth = Math.max(chartContainerRef.current?.clientWidth || 0, 1);
+
+    return (
+      <g pointerEvents="none">
+        {fvgs.map(fvg => {
+          const x1 = timeScale.timeToCoordinate((fvg.time / 1000) as Time);
+          const yTop = candlestickSeriesRef.current?.priceToCoordinate(fvg.top);
+          const yBottom = candlestickSeriesRef.current?.priceToCoordinate(fvg.bottom);
+          let x2 = fvg.endTime ? timeScale.timeToCoordinate((fvg.endTime / 1000) as Time) : chartWidth;
+          
+          if (x1 === null || yTop === null || yBottom === null) return null;
+          if (x2 === null) x2 = chartWidth;
+          
+          const width = Math.max(2, x2 - x1);
+          const height = Math.abs(yBottom - yTop);
+          const y = Math.min(yTop, yBottom);
+          
+          const color = fvg.type === 'bullish' ? '#10B981' : '#F43F5E';
+          const opacity = fvg.mitigated ? "0.05" : "0.15";
+
+          return (
+            <g key={fvg.id}>
+              <rect
+                x={x1}
+                y={y}
+                width={width}
+                height={Math.max(1, height)}
+                fill={color}
+                opacity={opacity}
+              />
+              {!fvg.mitigated && (
+                <rect
+                  x={x1}
+                  y={y}
+                  width={width}
+                  height={Math.max(1, height)}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="1"
+                  strokeDasharray="4 4"
+                  opacity="0.3"
+                />
+              )}
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
+
+  const renderVolumeProfileOverlay = () => {
+    if (!vpData || !chartContainerRef.current || !candlestickSeriesRef.current) return null;
+    const chartWidth = Math.max(chartContainerRef.current.clientWidth || 0, 1);
+    const maxVolume = Math.max(...vpData.bins.map(b => b.totalVolume));
+    
+    // Align to right edge
+    const startX = chartWidth;
+    const maxWidth = Math.min(250, chartWidth * 0.3); // max 250px or 30% of chart
+
+    return (
+      <g pointerEvents="none">
+        {vpData.bins.map((bin, i) => {
+          const yTop = candlestickSeriesRef.current?.priceToCoordinate(bin.priceEnd);
+          const yBottom = candlestickSeriesRef.current?.priceToCoordinate(bin.priceStart);
+          if (yTop === null || yBottom === null) return null;
+
+          const height = Math.abs(yBottom - yTop);
+          const y = Math.min(yTop, yBottom);
+          if (bin.totalVolume === 0) return null;
+          const barWidth = (bin.totalVolume / maxVolume) * maxWidth;
+          
+          const upWidth = (bin.upVolume / bin.totalVolume) * barWidth;
+          const downWidth = (bin.downVolume / bin.totalVolume) * barWidth;
+
+          const inValueArea = bin.priceStart >= vpData.val && bin.priceEnd <= vpData.vah;
+          const opacity = inValueArea ? "0.6" : "0.2";
+
+          return (
+            <g key={`vp_${i}`}>
+              <rect x={startX - barWidth} y={y} width={downWidth} height={Math.max(1, height - 1)} fill="#EAB308" opacity={opacity} />
+              <rect x={startX - barWidth + downWidth} y={y} width={upWidth} height={Math.max(1, height - 1)} fill="#38BDF8" opacity={opacity} />
+            </g>
+          );
+        })}
+        {(() => {
+          const pocY = candlestickSeriesRef.current?.priceToCoordinate(vpData.poc);
+          if (pocY === null) return null;
+          return <line x1={startX - maxWidth} y1={pocY} x2={startX} y2={pocY} stroke="#F43F5E" strokeWidth="2" strokeDasharray="4 4" />;
+        })()}
+      </g>
+    );
   };
 
   const renderDrawing = (drawing: Drawing) => {
@@ -842,13 +1007,16 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           )}
 
           {showDrawings && (
-            <svg className="absolute inset-0 z-30 w-full h-full pointer-events-none">
+            <svg className="absolute inset-0 pointer-events-none w-full h-full" style={{ zIndex: 30 }}>
               <defs>
                 <marker id="live-pro-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                   <path d="M0,0 L8,4 L0,8" fill="none" stroke="#00D4A1" strokeWidth="1.5" />
                 </marker>
               </defs>
-              {drawings.map(renderDrawing)}
+              {renderNexusRiskOverlay()}
+              {renderFVGOverlay()}
+              {renderVolumeProfileOverlay()}
+              {showDrawings && drawings.map((drawing) => <React.Fragment key={drawing.id}>{renderDrawing(drawing)}</React.Fragment>)}
             </svg>
           )}
 

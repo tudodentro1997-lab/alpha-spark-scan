@@ -26,6 +26,7 @@ import {
   classifyTradeContext,
   isTrendContinuationContext
 } from './analysis/tradeContextClassifier.js';
+import { planPositionAddOn, positionAddOnEngine } from './positionAddOnEngine.js';
 
 const DEFAULT_CONFIG = {
   minActionIntervalMs: 10 * 60 * 1000,
@@ -40,7 +41,14 @@ const DEFAULT_CONFIG = {
   weakStopAtrMultiplier: 1.35,
   highRiskStopAtrMultiplier: 0.95,
   reversalCloseProbability: 85,
-  protectedWinnerCloseProbability: 92
+  protectedWinnerCloseProbability: 92,
+  addOn: {
+    enabled: true,
+    maxLayers: 2,
+    firstLayerMultiplier: 0.30,
+    secondLayerMultiplier: 0.45,
+    maxTotalMultiplier: 1.0
+  }
 };
 
 function isFiniteNumber(value) {
@@ -989,11 +997,20 @@ export function planTradeManagementActions(trade, assessment, config = DEFAULT_C
 
   if (assessment.state === 'Forte' && assessment.continuationProbability >= 70) {
     if (!continuationBlocker) {
-      actions.push({
-        type: 'EXPAND_TARGETS',
-        targets: buildExpandedTargets(trade, assessment),
-        reason: assessment.summary
-      });
+      const addOnPlan = planPositionAddOn(trade, assessment, config);
+      if (addOnPlan.ready) {
+        actions.push({
+          type: 'ADD_TO_POSITION',
+          plan: addOnPlan,
+          reason: addOnPlan.reason
+        });
+      } else {
+        actions.push({
+          type: 'EXPAND_TARGETS',
+          targets: buildExpandedTargets(trade, assessment),
+          reason: assessment.summary
+        });
+      }
     }
   }
 
@@ -1464,6 +1481,7 @@ class TradeMonitorEngine {
         if (action.type === 'REDUCE_POSITION') result = await this.reducePosition(trade, action.pct, action.reason, skipPhysical);
         if (action.type === 'CLOSE_TRADE') result = await this.closeTrade(trade, assessment, action.reason, action.blockReentry, skipPhysical);
         if (action.type === 'EXPAND_TARGETS') result = await this.expandTargets(trade, action.targets, action.reason, skipPhysical);
+        if (action.type === 'ADD_TO_POSITION') result = await positionAddOnEngine.executeAddOn(trade, assessment, action.plan, { skipPhysical });
 
         if (result) {
           trade.monitorActionCount = numberOr(trade.monitorActionCount) + 1;
@@ -1734,6 +1752,8 @@ class TradeMonitorEngine {
         side: trade.side,
         mode: trade.mode,
         amount: trade.amount,
+        requestedAmount: trade.requestedAmount || trade.amount,
+        partialApplied: trade.partialApplied || false,
         entryPrice: trade.entryPrice,
         stopLoss: trade.stopLoss,
         takeProfit: trade.takeProfit,

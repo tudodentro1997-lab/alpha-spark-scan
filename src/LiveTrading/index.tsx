@@ -454,7 +454,7 @@ export const LiveTradingEngine: React.FC = () => {
                         <X size={14} />
                       </button>
                     </div>
-                    <div className="mt-3 grid grid-cols-1 gap-2">
+                    <div className="mt-3 max-h-[65vh] grid grid-cols-1 gap-2 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {indicatorOptions.map((option) => {
                         const enabled = Boolean(indicatorVisibility[option.key]);
                         const hasSettings = Boolean(indicatorSettings[option.key]);

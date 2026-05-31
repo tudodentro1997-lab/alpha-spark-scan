@@ -523,7 +523,7 @@ export const LiveTradingEngine: React.FC = () => {
                 )}
                 
                 {activeSettingsModal && (
-                  <div className="absolute right-[320px] top-11 z-[90] w-[280px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
+                  <div className="absolute right-[320px] top-11 z-[90] w-[280px] rounded-2xl border border-white/10 bg-[#080D12] p-3 shadow-2xl">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Configurar</p>
                       <button onClick={() => setActiveSettingsModal(null)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
@@ -547,7 +547,7 @@ export const LiveTradingEngine: React.FC = () => {
                                   }));
                                 }
                               }}
-                              className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-mono text-white outline-none"
+                              className="rounded-xl border border-white/10 bg-black px-3 py-2 text-[11px] font-mono text-white outline-none"
                             />
                           ) : typeof value === 'string' ? (
                             <select 
@@ -558,7 +558,7 @@ export const LiveTradingEngine: React.FC = () => {
                                   [activeSettingsModal]: { ...curr[activeSettingsModal], [key]: e.target.value }
                                 }));
                               }}
-                              className="rounded-xl border border-white/10 bg-black/50 px-2 py-2 text-[10px] font-bold uppercase text-white outline-none"
+                              className="rounded-xl border border-white/10 bg-black px-2 py-2 text-[10px] font-bold uppercase text-white outline-none"
                             >
                               <option value="session" className="bg-[#080D12]">Sessao (Diario)</option>
                               <option value="visible" className="bg-[#080D12]">Visivel</option>
@@ -720,7 +720,7 @@ export const LiveTradingEngine: React.FC = () => {
 
         {/* RIGHT COLUMN: ANALYTICAL COCKPIT (Hidden on Mobile) */}
         {!isMobile && (
-          <div className="w-[380px] h-full flex flex-col gap-4 overflow-y-auto pr-1 animate-in slide-in-from-right duration-700">
+          <div className="w-[380px] h-full flex flex-col gap-4 overflow-y-auto pr-1 animate-in slide-in-from-right duration-700 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <TradeMonitorPanel symbol={selectedSymbol} />
             <InfoPanel
               currentSignal={null}

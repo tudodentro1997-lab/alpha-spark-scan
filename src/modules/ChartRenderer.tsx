@@ -25,6 +25,7 @@ import {
   Baseline,
   Box,
   Brain,
+  Copy,
   Eye,
   EyeOff,
   GitCommit,
@@ -35,6 +36,7 @@ import {
   MousePointer2,
   MoveHorizontal,
   Pencil,
+  Ruler,
   Sparkles,
   Target,
   Trash2,
@@ -51,6 +53,8 @@ type Market = 'spot' | 'futures';
 type DrawingTool =
   | 'cursor'
   | 'trendline'
+  | 'ray'
+  | 'extendedline'
   | 'hline'
   | 'vline'
   | 'channel'
@@ -58,6 +62,8 @@ type DrawingTool =
   | 'support'
   | 'resistance'
   | 'fibonacci'
+  | 'fibextension'
+  | 'measure'
   | 'arrow'
   | 'long'
   | 'short'
@@ -123,30 +129,66 @@ export interface ChartRendererRef {
   setData: (historicalData: Kline[], emaData: any, indData: any) => void;
 }
 
-const TOOL_GROUPS: Array<Array<{ tool: DrawingTool; icon: any; label: string }>> = [
-  [
+const TOOL_SECTIONS: Array<{ title: string; accent: string; tools: Array<{ tool: DrawingTool; icon: any; label: string }> }> = [
+  {
+    title: 'Linhas',
+    accent: '#38BDF8',
+    tools: [
     { tool: 'cursor', icon: MousePointer2, label: 'Selecionar e mover' },
     { tool: 'trendline', icon: TrendingUp, label: 'Linha de tendencia' },
+    { tool: 'ray', icon: ArrowUpRight, label: 'Raio de tendencia' },
+    { tool: 'extendedline', icon: MoveHorizontal, label: 'Linha infinita' },
     { tool: 'hline', icon: MoveHorizontal, label: 'Linha horizontal' },
     { tool: 'vline', icon: Baseline, label: 'Linha vertical' },
     { tool: 'channel', icon: Layers, label: 'Canal paralelo' },
   ],
-  [
+  },
+  {
+    title: 'Zonas',
+    accent: '#00D4A1',
+    tools: [
     { tool: 'rectangle', icon: Box, label: 'Retangulo' },
     { tool: 'support', icon: TrendingUp, label: 'Zona de suporte' },
     { tool: 'resistance', icon: TrendingDown, label: 'Zona de resistencia' },
     { tool: 'fibonacci', icon: GitCommit, label: 'Fibonacci' },
+    { tool: 'fibextension', icon: Target, label: 'Fibonacci extensao' },
   ],
-  [
+  },
+  {
+    title: 'Trade',
+    accent: '#FACC15',
+    tools: [
     { tool: 'long', icon: TrendingUp, label: 'Risco retorno LONG' },
     { tool: 'short', icon: TrendingDown, label: 'Risco retorno SHORT' },
+    { tool: 'measure', icon: Ruler, label: 'Regua de preco' },
     { tool: 'arrow', icon: ArrowUpRight, label: 'Seta' },
     { tool: 'brush', icon: Pencil, label: 'Desenho livre' },
     { tool: 'text', icon: Baseline, label: 'Texto' },
   ],
+  },
 ];
 
 const COLOR_OPTIONS = ['#00D4A1', '#38BDF8', '#FACC15', '#FB7185', '#F97316', '#F8FAFC'];
+const TOOL_HINTS: Record<DrawingTool, string> = {
+  cursor: 'Selecione, mova e ajuste desenhos.',
+  trendline: 'Arraste entre dois pontos da tendencia.',
+  ray: 'Linha que continua para frente a partir do ponto inicial.',
+  extendedline: 'Linha infinita atravessando todo o grafico.',
+  hline: 'Marque suporte, resistencia, alvo ou alerta de preco.',
+  vline: 'Marque candle, horario, noticia ou evento.',
+  channel: 'Desenhe a inclinacao do canal e a faixa paralela.',
+  rectangle: 'Marque range, acumulacao ou zona de interesse.',
+  support: 'Marque zona onde compradores defenderam preco.',
+  resistance: 'Marque zona onde vendedores defenderam preco.',
+  fibonacci: 'Meça retrações do movimento.',
+  fibextension: 'Projete alvos de extensao do movimento.',
+  measure: 'Meça preco, percentual e tempo entre dois pontos.',
+  long: 'Visualize risco e retorno para compra.',
+  short: 'Visualize risco e retorno para venda.',
+  arrow: 'Aponte rejeicao, rompimento ou reteste.',
+  brush: 'Desenho livre.',
+  text: 'Anotacao no grafico.',
+};
 
 function id() {
   return `drawing_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -157,6 +199,11 @@ function formatPrice(value: number) {
   if (Math.abs(value) >= 1000) return value.toFixed(2);
   if (Math.abs(value) >= 1) return value.toFixed(4);
   return value.toFixed(6);
+}
+
+function formatDeltaPercent(start: number, end: number) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start === 0) return '-';
+  return `${(((end - start) / start) * 100).toFixed(2)}%`;
 }
 
 function numericPrice(value: unknown): number | null {
@@ -202,7 +249,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [activeTool, setActiveTool] = useState<DrawingTool>('cursor');
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
-  const [isMagnetActive, setIsMagnetActive] = useState(true);
+  const [isMagnetActive, setIsMagnetActive] = useState(false);
   const [showDrawings, setShowDrawings] = useState(true);
   const [showNexusOverlay, setShowNexusOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -246,6 +293,8 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const officialScore = Number(officialAnalysis?.confidenceScore ?? 0);
   const officialSignal = String(officialAnalysis?.rawSignal || officialAnalysis?.signal || 'AGUARDAR').toUpperCase();
   const officialPatterns = officialAnalysis?.detectedPatterns || officialAnalysis?.patterns || [];
+  const activeToolLabel = TOOL_SECTIONS.flatMap((section) => section.tools).find((item) => item.tool === activeTool)?.label || 'Selecionar';
+  const activeToolHint = TOOL_HINTS[activeTool] || TOOL_HINTS.cursor;
 
   useEffect(() => {
     let active = true;
@@ -542,9 +591,9 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       id: id(),
       type: activeTool,
       points: activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline' ? [point] : [point, point],
-      color: activeTool === 'resistance' || activeTool === 'short' ? '#FB7185' : activeTool === 'fibonacci' ? '#FACC15' : '#00D4A1',
+      color: activeTool === 'resistance' || activeTool === 'short' ? '#FB7185' : activeTool === 'fibonacci' || activeTool === 'fibextension' || activeTool === 'measure' ? '#FACC15' : '#00D4A1',
       width: 2,
-      dashed: activeTool === 'trendline' || activeTool === 'channel',
+      dashed: activeTool === 'trendline' || activeTool === 'ray' || activeTool === 'extendedline' || activeTool === 'channel' || activeTool === 'measure',
       opacity: 0.16,
       text: activeTool === 'text' ? 'Anotacao' : undefined,
     };
@@ -627,6 +676,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           case 'v': event.preventDefault(); setActiveTool('vline'); break;
           case 'f': event.preventDefault(); setActiveTool('fibonacci'); break;
           case 'r': event.preventDefault(); setActiveTool('rectangle'); break;
+          case 'm': event.preventDefault(); setActiveTool('measure'); break;
         }
       }
 
@@ -641,6 +691,20 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const updateSelected = (changes: Partial<Drawing>) => {
     if (!selectedDrawingId) return;
     setDrawings((current) => current.map((drawing) => drawing.id === selectedDrawingId ? { ...drawing, ...changes } : drawing));
+  };
+
+  const duplicateSelected = () => {
+    if (!selectedDrawing) return;
+    const timeOffset = Math.max(60, Math.abs((selectedDrawing.points[1]?.time || selectedDrawing.points[0].time) - selectedDrawing.points[0].time) * 0.08);
+    const priceOffset = Math.max(Math.abs(selectedDrawing.points[0].price) * 0.002, Math.abs((selectedDrawing.points[1]?.price || selectedDrawing.points[0].price) - selectedDrawing.points[0].price) * 0.08);
+    const copy: Drawing = {
+      ...selectedDrawing,
+      id: id(),
+      locked: false,
+      points: selectedDrawing.points.map((point) => ({ time: point.time + timeOffset, price: point.price + priceOffset })),
+    };
+    setDrawings((current) => [...current, copy]);
+    setSelectedDrawingId(copy.id);
   };
 
   const toCoordinates = (drawing: Drawing) => {
@@ -813,16 +877,47 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     const first = coordinates[0];
     const second = coordinates[1] || coordinates[0];
     const width = Math.max(1, drawing.width);
+    const chartWidth = Math.max(chartContainerRef.current?.clientWidth || 0, 1);
+    const chartHeight = Math.max(chartContainerRef.current?.clientHeight || 0, 1);
     const x = Math.min(first.x, second.x);
     const y = Math.min(first.y, second.y);
     const boxWidth = Math.abs(first.x - second.x);
     const boxHeight = Math.abs(first.y - second.y);
     let graphic: React.ReactNode = null;
+    const projectLine = (mode: 'ray' | 'extendedline') => {
+      const dx = second.x - first.x;
+      const dy = second.y - first.y;
+      if (Math.abs(dx) < 0.0001) {
+        return mode === 'ray'
+          ? { x1: first.x, y1: first.y, x2: first.x, y2: second.y >= first.y ? chartHeight : 0 }
+          : { x1: first.x, y1: 0, x2: first.x, y2: chartHeight };
+      }
+      const slope = dy / dx;
+      if (mode === 'ray') {
+        const endX = second.x >= first.x ? chartWidth : 0;
+        return { x1: first.x, y1: first.y, x2: endX, y2: first.y + slope * (endX - first.x) };
+      }
+      return { x1: 0, y1: first.y + slope * (0 - first.x), x2: chartWidth, y2: first.y + slope * (chartWidth - first.x) };
+    };
 
     if (drawing.type === 'trendline') {
       graphic = <line {...eventProps} x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+    } else if (drawing.type === 'ray' || drawing.type === 'extendedline') {
+      const projected = projectLine(drawing.type);
+      graphic = (
+        <g {...eventProps}>
+          <line {...projected} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />
+          <circle cx={first.x} cy={first.y} r="3" fill={drawing.color} opacity="0.82" />
+        </g>
+      );
     } else if (drawing.type === 'hline') {
-      graphic = <line {...eventProps} x1="0" y1={first.y} x2="100%" y2={first.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+      graphic = (
+        <g {...eventProps}>
+          <line x1="0" y1={first.y} x2="100%" y2={first.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />
+          <rect x={chartWidth - 106} y={first.y - 11} width="100" height="20" rx="5" fill="#090D12" stroke={drawing.color} opacity="0.94" />
+          <text x={chartWidth - 98} y={first.y + 3} fill={drawing.color} fontSize="10" fontWeight="800">{formatPrice(drawing.points[0].price)}</text>
+        </g>
+      );
     } else if (drawing.type === 'vline') {
       graphic = <line {...eventProps} x1={first.x} y1="0" x2={first.x} y2="100%" stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
     } else if (drawing.type === 'channel') {
@@ -848,8 +943,10 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       graphic = <path {...eventProps} d={coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')} fill="none" stroke={drawing.color} strokeWidth={width} strokeLinecap="round" />;
     } else if (drawing.type === 'text') {
       graphic = <text {...eventProps} x={first.x} y={first.y} fill={drawing.color} fontSize="12" fontWeight="700">{drawing.text || 'Anotacao'}</text>;
-    } else if (drawing.type === 'fibonacci') {
-      const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+    } else if (drawing.type === 'fibonacci' || drawing.type === 'fibextension') {
+      const levels = drawing.type === 'fibextension'
+        ? [0, 0.618, 1, 1.272, 1.618, 2, 2.618]
+        : [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
       graphic = (
         <g {...eventProps}>
           {levels.map((level) => {
@@ -862,6 +959,20 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               </g>
             );
           })}
+        </g>
+      );
+    } else if (drawing.type === 'measure') {
+      const delta = drawing.points[1].price - drawing.points[0].price;
+      const timeDeltaMinutes = Math.abs(drawing.points[1].time - drawing.points[0].time) / 60;
+      const label = `${delta >= 0 ? '+' : ''}${formatPrice(delta)} | ${formatDeltaPercent(drawing.points[0].price, drawing.points[1].price)} | ${timeDeltaMinutes < 60 ? `${timeDeltaMinutes.toFixed(0)}m` : `${(timeDeltaMinutes / 60).toFixed(1)}h`}`;
+      graphic = (
+        <g {...eventProps}>
+          <rect x={x} y={y} width={boxWidth || 1} height={boxHeight || 1} fill={drawing.color} opacity={0.08} />
+          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} strokeDasharray="5 4" />
+          <circle cx={first.x} cy={first.y} r="4" fill="#0B1016" stroke={drawing.color} strokeWidth="2" />
+          <circle cx={second.x} cy={second.y} r="4" fill="#0B1016" stroke={drawing.color} strokeWidth="2" />
+          <rect x={Math.min(first.x, second.x) + 6} y={Math.min(first.y, second.y) + 6} width={Math.max(150, label.length * 6.2)} height="24" rx="6" fill="#090D12" stroke={drawing.color} opacity="0.95" />
+          <text x={Math.min(first.x, second.x) + 14} y={Math.min(first.y, second.y) + 22} fill={drawing.color} fontSize="10" fontWeight="800">{label}</text>
         </g>
       );
     } else if (drawing.type === 'long' || drawing.type === 'short') {
@@ -966,26 +1077,54 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       </div>
 
       <div className="flex-1 relative flex overflow-hidden">
-        <aside className="w-14 shrink-0 border-r border-white/10 bg-[#090D12] flex flex-col items-center py-3 gap-3 overflow-y-auto z-50">
-          {TOOL_GROUPS.map((tools, groupIndex) => (
-            <React.Fragment key={groupIndex}>
-              {groupIndex > 0 && <div className="w-7 border-t border-white/10" />}
-              {tools.map(({ tool, icon: Icon, label }) => (
-                <button
-                  key={tool}
-                  title={label}
-                  aria-label={label}
-                  onClick={() => setActiveTool(tool)}
-                  className={cn(
-                    'h-9 w-9 rounded-md flex items-center justify-center transition-colors',
-                    activeTool === tool ? 'bg-primary text-[#07110E]' : 'text-white/48 hover:text-white hover:bg-white/5'
-                  )}
-                >
-                  <Icon size={17} />
-                </button>
-              ))}
-            </React.Fragment>
-          ))}
+        <aside className="w-[128px] shrink-0 border-r border-white/10 bg-[#050910] z-50 flex flex-col">
+          <div className="border-b border-white/10 p-3">
+            <div className="flex h-9 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary shadow-[0_0_24px_rgba(0,212,161,0.12)]">
+              <Sparkles size={16} />
+            </div>
+            <div className="mt-2 text-center text-[8px] font-black uppercase tracking-[0.18em] text-white/35">Ferramentas</div>
+          </div>
+
+          <div className="live-pro-tool-scroll flex-1 overflow-y-auto px-2.5 py-3">
+            {TOOL_SECTIONS.map((section) => (
+              <section key={section.title} className="mb-3 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: section.accent }} />
+                  <span className="text-[8px] font-black uppercase tracking-[0.14em] text-white/45">{section.title}</span>
+                  <span className="h-px flex-1 bg-white/10" />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {section.tools.map(({ tool, icon: Icon, label }) => {
+                    const isActive = activeTool === tool;
+                    return (
+                      <button
+                        key={tool}
+                        title={label}
+                        aria-label={label}
+                        onClick={() => setActiveTool(tool)}
+                        className={cn(
+                          'relative flex h-9 w-full items-center justify-center rounded-xl border transition-all',
+                          isActive
+                            ? 'border-primary/60 bg-primary text-[#06110D] shadow-[0_0_18px_rgba(0,212,161,0.28)]'
+                            : 'border-white/[0.06] bg-[#0B1016] text-white/48 hover:border-white/18 hover:bg-white/[0.055] hover:text-white'
+                        )}
+                      >
+                        {isActive && <span className="absolute left-1 top-1 h-1.5 w-1.5 rounded-full bg-[#06110D]/75" />}
+                        <Icon size={17} strokeWidth={isActive ? 2.8 : 2.1} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <div className="border-t border-white/10 p-2">
+            <div className="rounded-xl border border-white/10 bg-[#0B1016] px-2 py-2 text-center">
+              <div className="text-[7px] font-black uppercase tracking-[0.16em] text-primary">Ativa</div>
+              <div className="mt-1 text-[8px] font-bold leading-tight text-white/65">{activeToolLabel}</div>
+            </div>
+          </div>
         </aside>
 
         <main
@@ -1007,6 +1146,14 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               </p>
             </div>
           )}
+
+          <div className="absolute bottom-3 left-3 z-40 max-w-[340px] rounded-xl border border-white/10 bg-[#090D12]/88 px-3 py-2 shadow-2xl backdrop-blur-md pointer-events-none">
+            <div className="flex items-center gap-2">
+              <span className={cn('h-2 w-2 rounded-full', activeTool === 'cursor' ? 'bg-white/35' : 'bg-primary shadow-[0_0_14px_rgba(0,212,161,0.55)]')} />
+              <span className="text-[9px] font-black uppercase tracking-[0.18em] text-white/58">{activeToolLabel}</span>
+            </div>
+            <p className="mt-1 text-[10px] leading-relaxed text-white/45">{activeToolHint}</p>
+          </div>
 
           {selectedDrawing && (
             <div className="absolute top-16 left-3 z-50 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2 rounded-md border border-white/10 bg-[#090D12]/95 p-2 shadow-xl">
@@ -1036,6 +1183,16 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               >
                 Tracejada
               </button>
+              {[0.1, 0.18, 0.3].map((opacity) => (
+                <button
+                  key={opacity}
+                  onClick={() => updateSelected({ opacity })}
+                  className={cn('rounded px-2 py-1 text-[10px] font-bold', Math.abs(selectedDrawing.opacity - opacity) < 0.01 ? 'bg-primary/15 text-primary' : 'text-white/45')}
+                  title={`Opacidade ${Math.round(opacity * 100)}%`}
+                >
+                  {Math.round(opacity * 100)}%
+                </button>
+              ))}
               {selectedDrawing.type === 'text' && (
                 <input
                   value={selectedDrawing.text || ''}
@@ -1046,6 +1203,9 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               )}
               <button title={selectedDrawing.locked ? 'Destravar' : 'Travar'} onClick={() => updateSelected({ locked: !selectedDrawing.locked })} className="p-1.5 text-white/55">
                 {selectedDrawing.locked ? <Lock size={14} /> : <Unlock size={14} />}
+              </button>
+              <button title="Duplicar desenho" onClick={duplicateSelected} className="p-1.5 text-white/55 hover:text-white">
+                <Copy size={14} />
               </button>
               <button
                 title="Excluir desenho"

@@ -11,15 +11,15 @@ import { OrderFlowEngine, PressureStatus } from '../engines/OrderFlowEngine';
 import { VolatilityEngine, Regimes } from '../engines/VolatilityEngine';
 import { MarketRegimeEngine, MarketRegime } from '../engines/MarketRegimeEngine';
 import { Kline } from '../engines/utils';
-import { Bell, CheckCircle2, LayoutGrid, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, LayoutGrid, Plus, Search, SlidersHorizontal, Trash2, X, Settings } from 'lucide-react';
 import { useIsMobile } from '../hooks/use-mobile';
 import { cn } from '../lib/utils';
-import { 
-  Drawer, 
-  DrawerContent, 
-  DrawerHeader, 
-  DrawerTitle, 
-  DrawerTrigger 
+import {
+  Drawer,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger
 } from '../components/ui/drawer';
 
 export const LiveTradingEngine: React.FC = () => {
@@ -30,18 +30,37 @@ export const LiveTradingEngine: React.FC = () => {
   const [historicalData, setHistoricalData] = useState<Kline[]>([]);
   const [emaData, setEmaData] = useState<{ ema9: any[]; ema21: any[]; ema50: any[]; ema200: any[] }>({ ema9: [], ema21: [], ema50: [], ema200: [] });
   const [indicatorsHistory, setIndicatorsHistory] = useState<any>(null);
-  
+
   // Header Stats
   const [stats, setStats] = useState({ price: 0, change24h: 0, volume24h: 0, fearAndGreed: 50 });
-  
+
   // Live Pro chart controls
   const [indicatorVisibility, setIndicatorVisibility] = useState(() => {
     try {
-      const stored = localStorage.getItem('alpha_live_pro_indicators:v1');
-      if (stored) return { volume: true, ema9: true, ema21: true, ema50: true, ema200: true, rsi: false, macd: false, ...JSON.parse(stored) };
+      const stored = localStorage.getItem('alpha_live_pro_indicators:v3'); // bumped version
+      if (stored) return { volume: true, ema9: true, ema21: true, ema50: true, ema200: true, rsi: false, macd: false, vwap: false, bb: false, fvg: false, vp: false, ...JSON.parse(stored) };
     } catch {}
-    return { volume: true, ema9: true, ema21: true, ema50: true, ema200: true, rsi: false, macd: false };
+    return { volume: true, ema9: true, ema21: true, ema50: true, ema200: true, rsi: false, macd: false, vwap: false, bb: false, fvg: false, vp: false };
   });
+
+  const [indicatorSettings, setIndicatorSettings] = useState<Record<string, any>>(() => {
+    try {
+      const stored = localStorage.getItem('alpha_live_pro_settings:v1');
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return {
+      bb: { period: 20, multiplier: 2 },
+      vp: { type: 'session', valueArea: 70 },
+      ema9: { period: 9 },
+      ema21: { period: 21 },
+      ema50: { period: 50 },
+      ema200: { period: 200 },
+      rsi: { period: 14 },
+      macd: { fast: 12, slow: 26, signal: 9 }
+    };
+  });
+  
+  const [activeSettingsModal, setActiveSettingsModal] = useState<string | null>(null);
   const [showIndicatorPanel, setShowIndicatorPanel] = useState(false);
   const [showAlertPanel, setShowAlertPanel] = useState(false);
   const [newAlertCondition, setNewAlertCondition] = useState<'above' | 'below'>('above');
@@ -200,7 +219,7 @@ export const LiveTradingEngine: React.FC = () => {
           fearAndGreed: overview.fearGreed || 50,
           volume24h: overview.volume24h || 0
         }));
-      } catch (e) {}
+      } catch (e) { }
     };
     fetchStats();
   }, []);
@@ -211,9 +230,9 @@ export const LiveTradingEngine: React.FC = () => {
       setOfficialAnalysis(null);
       setConnectionStatus('connecting');
       const e = engines.current;
-      
+
       e.feed.unsubscribe();
-      
+
       const [klines1h, klinesInterval] = await Promise.all([
         e.feed.fetchHistoricalKlines(selectedSymbol, '1h', 240, selectedMarket),
         e.feed.fetchHistoricalKlines(selectedSymbol, selectedInterval, 240, selectedMarket)
@@ -236,7 +255,7 @@ export const LiveTradingEngine: React.FC = () => {
 
       const startInds = e.indicators.getCache();
       setIndicatorsState(startInds);
-      setPrevIndicatorsState(startInds); 
+      setPrevIndicatorsState(startInds);
       setLastClose(klinesInterval[klinesInterval.length - 1].close);
       setStats(prev => ({ ...prev, price: klinesInterval[klinesInterval.length - 1].close }));
       evaluateAlerts(klinesInterval[klinesInterval.length - 1].close);
@@ -258,27 +277,27 @@ export const LiveTradingEngine: React.FC = () => {
         ema50: calculateEMAArray(closes, 50),
         ema200: calculateEMAArray(closes, 200),
       };
-      
+
       const indDataForChart = {
         rsi: indArrays.rsi,
         macd: indArrays.macd,
         volumes: klinesInterval.map(k => ({
-            time: (k.time / 1000) as any,
-            value: k.volume,
-            color: k.close >= k.open ? 'rgba(0, 255, 156, 0.3)' : 'rgba(255, 77, 79, 0.3)'
+          time: (k.time / 1000) as any,
+          value: k.volume,
+          color: k.close >= k.open ? 'rgba(0, 255, 156, 0.3)' : 'rgba(255, 77, 79, 0.3)'
         }))
       };
 
       setEmaData(initialEmaData);
       setHistoricalData(klinesInterval);
       setIndicatorsHistory(indDataForChart);
-      
+
       chartRef.current?.setData(klinesInterval, initialEmaData, indDataForChart);
       setIsLoaded(true);
 
       e.feed.subscribeKline(selectedSymbol, selectedInterval, selectedMarket, async (tick) => {
         const klinesList = stateRef.current.klines5m;
-        
+
         if (!tick.isFinal) {
           chartRef.current?.updateTick(tick, null, null);
           const now = Date.now();
@@ -294,7 +313,7 @@ export const LiveTradingEngine: React.FC = () => {
         const previousKline = klinesList[klinesList.length - 1];
         klinesList.push(tick);
         if (klinesList.length > 300) klinesList.shift();
-        
+
         const prevIndCache = Object.assign({}, e.indicators.getCache()) as IndicatorData;
         setPrevIndicatorsState(prevIndCache);
 
@@ -308,8 +327,8 @@ export const LiveTradingEngine: React.FC = () => {
           ema50: currIndCache.ema50,
           ema200: currIndCache.ema200
         }, {
-            rsi: currIndCache.rsi,
-            macd: currIndCache.macd
+          rsi: currIndCache.rsi,
+          macd: currIndCache.macd
         });
 
         // Update technical states
@@ -337,7 +356,7 @@ export const LiveTradingEngine: React.FC = () => {
       void loadOfficialAnalysis(selectedSymbol, selectedMarket, selectedInterval);
     }, 60000);
 
-    return () => { 
+    return () => {
       engines.current.feed.unsubscribe();
       clearInterval(officialInterval);
     };
@@ -355,7 +374,7 @@ export const LiveTradingEngine: React.FC = () => {
       <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none z-0" />
       <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent/5 blur-[100px] rounded-full pointer-events-none z-0" />
 
-      <LiveHeader 
+      <LiveHeader
         symbol={selectedSymbol}
         price={stats.price}
         change24h={stats.change24h}
@@ -368,82 +387,83 @@ export const LiveTradingEngine: React.FC = () => {
       <div className={cn("flex flex-1 gap-6 overflow-hidden relative z-10", isMobile ? "flex-col p-4" : "flex-row")}>
         {/* CENTER COLUMN: CHART & TERMINAL CONTROLS */}
         <div className="flex-1 flex flex-col gap-6 overflow-hidden">
-          
+
           {/* TOOLBAR */}
           <div className="relative flex items-center justify-between bg-white/5 border border-white/10 p-2 rounded-2xl backdrop-blur-xl">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-white/5 group focus-within:border-primary/40 transition-all">
                 <Search size={14} className="ml-2 text-white/20 group-focus-within:text-primary transition-colors" />
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={selectedSymbol}
                   onChange={(e) => setSelectedSymbol(e.target.value.toUpperCase())}
                   className="bg-transparent border-none focus:outline-none px-2 w-24 font-mono text-primary font-black uppercase text-xs"
                   placeholder="SEARCH..."
                 />
                 <div className="w-[1px] h-4 bg-white/10" />
-                <select 
+                <select
                   value={selectedInterval}
                   onChange={(e) => setSelectedInterval(e.target.value)}
                   className="bg-transparent border-none focus:outline-none rounded-lg px-2 py-0.5 text-[10px] text-white/60 font-black uppercase tracking-widest cursor-pointer hover:text-white transition-colors"
                 >
-                  {['1m','3m','5m','15m','30m','1h','4h','1d'].map(tf => <option key={tf} value={tf} className="bg-[#0B0F14]">{tf}</option>)}
+                  {['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'].map(tf => <option key={tf} value={tf} className="bg-[#0B0F14]">{tf}</option>)}
                 </select>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-               <div className="flex items-center p-1 bg-black/40 rounded-xl border border-white/5">
-                  {([
-                    { value: 'futures', label: 'Futuros' },
-                    { value: 'spot', label: 'Spot' }
-                  ] as const).map(({ value, label }) => (
-                    <button
-                      key={value}
-                      onClick={() => setSelectedMarket(value)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all",
-                        selectedMarket === value ? 'bg-primary/20 text-primary border border-primary/30' : 'text-white/30 border border-transparent hover:text-white/60'
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-               </div>
-               <div className="relative">
+              <div className="flex items-center p-1 bg-black/40 rounded-xl border border-white/5">
+                {([
+                  { value: 'futures', label: 'Futuros' },
+                  { value: 'spot', label: 'Spot' }
+                ] as const).map(({ value, label }) => (
                   <button
-                    onClick={() => {
-                      setShowIndicatorPanel((current) => !current);
-                      setShowAlertPanel(false);
-                    }}
+                    key={value}
+                    onClick={() => setSelectedMarket(value)}
                     className={cn(
-                      "px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border",
-                      showIndicatorPanel ? 'bg-primary/20 text-primary border-primary/35 shadow-[0_0_18px_rgba(0,255,156,0.16)]' : 'bg-black/40 text-white/45 border-white/5 hover:text-white/75'
+                      "px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all",
+                      selectedMarket === value ? 'bg-primary/20 text-primary border border-primary/30' : 'text-white/30 border border-transparent hover:text-white/60'
                     )}
                   >
-                    <SlidersHorizontal size={13} />
-                    Indicadores
+                    {label}
                   </button>
-                  {showIndicatorPanel && (
-                    <div className="absolute right-0 top-11 z-[80] w-[310px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                        <div>
-                          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Painel de indicadores</p>
-                          <p className="mt-1 text-[9px] text-white/40">Ligue apenas o que ajuda sua leitura.</p>
-                        </div>
-                        <button onClick={() => setShowIndicatorPanel(false)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
-                          <X size={14} />
-                        </button>
+                ))}
+              </div>
+              <div className="relative">
+                <button
+                  onClick={() => {
+                    setShowIndicatorPanel((current) => !current);
+                    setShowAlertPanel(false);
+                  }}
+                  className={cn(
+                    "px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border",
+                    showIndicatorPanel ? 'bg-primary/20 text-primary border-primary/35 shadow-[0_0_18px_rgba(0,255,156,0.16)]' : 'bg-black/40 text-white/45 border-white/5 hover:text-white/75'
+                  )}
+                >
+                  <SlidersHorizontal size={13} />
+                  Indicadores
+                </button>
+                {showIndicatorPanel && (
+                  <div className="absolute right-0 top-11 z-[80] w-[310px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Painel de indicadores</p>
+                        <p className="mt-1 text-[9px] text-white/40">Ligue apenas o que ajuda sua leitura.</p>
                       </div>
-                      <div className="mt-3 grid grid-cols-1 gap-2">
-                        {indicatorOptions.map((option) => {
-                          const enabled = Boolean(indicatorVisibility[option.key]);
-                          return (
+                      <button onClick={() => setShowIndicatorPanel(false)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="mt-3 grid grid-cols-1 gap-2">
+                      {indicatorOptions.map((option) => {
+                        const enabled = Boolean(indicatorVisibility[option.key]);
+                        const hasSettings = Boolean(indicatorSettings[option.key]);
+                        return (
+                          <div key={option.key} className="flex items-center gap-1">
                             <button
-                              key={option.key}
                               onClick={() => toggleIndicator(option.key)}
                               className={cn(
-                                "flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-all",
+                                "flex flex-1 items-center justify-between rounded-xl border px-3 py-2 text-left transition-all",
                                 enabled ? 'border-primary/30 bg-primary/10' : 'border-white/8 bg-white/[0.025] hover:bg-white/[0.055]'
                               )}
                             >
@@ -455,84 +475,145 @@ export const LiveTradingEngine: React.FC = () => {
                                 <span className={cn("block h-3.5 w-3.5 rounded-full transition-transform", enabled ? 'translate-x-4 bg-primary' : 'bg-white/25')} />
                               </span>
                             </button>
-                          );
-                        })}
-                      </div>
+                            {hasSettings && (
+                              <button
+                                onClick={() => setActiveSettingsModal(option.key)}
+                                className={cn(
+                                  "p-3 rounded-xl border transition-colors",
+                                  activeSettingsModal === option.key ? 'bg-primary/20 border-primary/40 text-primary' : 'border-white/8 bg-white/[0.025] hover:bg-white/[0.055] text-white/45'
+                                )}
+                                title={`Configurar ${option.label}`}
+                              >
+                                <Settings size={14} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  )}
-               </div>
-
-               <div className="relative">
-                  <button
-                    onClick={() => {
-                      setShowAlertPanel((current) => !current);
-                      setShowIndicatorPanel(false);
-                    }}
-                    className={cn(
-                      "px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border",
-                      showAlertPanel ? 'bg-amber-400/15 text-amber-300 border-amber-300/35' : 'bg-black/40 text-white/45 border-white/5 hover:text-white/75'
-                    )}
-                  >
-                    <Bell size={13} />
-                    Alertas
-                    {chartAlerts.filter((alert) => alert.active).length > 0 && (
-                      <span className="rounded-full bg-amber-300 px-1.5 py-0.5 text-[8px] text-black">{chartAlerts.filter((alert) => alert.active).length}</span>
-                    )}
-                  </button>
-                  {showAlertPanel && (
-                    <div className="absolute right-0 top-11 z-[80] w-[330px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                        <div>
-                          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Alertas do grafico</p>
-                          <p className="mt-1 text-[9px] text-white/40">Linhas amarelas aparecem direto no candle.</p>
+                  </div>
+                )}
+                
+                {activeSettingsModal && (
+                  <div className="absolute right-[320px] top-11 z-[90] w-[280px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Configurar</p>
+                      <button onClick={() => setActiveSettingsModal(null)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="mt-3 grid gap-3">
+                      {Object.entries(indicatorSettings[activeSettingsModal] || {}).map(([key, value]) => (
+                        <div key={key} className="flex flex-col gap-1.5">
+                          <label className="text-[9px] font-black uppercase tracking-wider text-white/50">{key}</label>
+                          {typeof value === 'number' ? (
+                            <input 
+                              type="number"
+                              value={value}
+                              onChange={(e) => {
+                                const val = parseFloat(e.target.value);
+                                if (!Number.isNaN(val)) {
+                                  setIndicatorSettings(curr => ({
+                                    ...curr,
+                                    [activeSettingsModal]: { ...curr[activeSettingsModal], [key]: val }
+                                  }));
+                                }
+                              }}
+                              className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-mono text-white outline-none"
+                            />
+                          ) : typeof value === 'string' ? (
+                            <select 
+                              value={value}
+                              onChange={(e) => {
+                                setIndicatorSettings(curr => ({
+                                  ...curr,
+                                  [activeSettingsModal]: { ...curr[activeSettingsModal], [key]: e.target.value }
+                                }));
+                              }}
+                              className="rounded-xl border border-white/10 bg-black/50 px-2 py-2 text-[10px] font-bold uppercase text-white outline-none"
+                            >
+                              <option value="session" className="bg-[#080D12]">Sessao (Diario)</option>
+                              <option value="visible" className="bg-[#080D12]">Visivel</option>
+                            </select>
+                          ) : null}
                         </div>
-                        <button onClick={() => setShowAlertPanel(false)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
-                          <X size={14} />
-                        </button>
-                      </div>
-                      <div className="mt-3 grid grid-cols-[90px_1fr_38px] gap-2">
-                        <select
-                          value={newAlertCondition}
-                          onChange={(event) => setNewAlertCondition(event.target.value as 'above' | 'below')}
-                          className="rounded-xl border border-white/10 bg-black/50 px-2 py-2 text-[10px] font-bold uppercase text-white/70 outline-none"
-                        >
-                          <option value="above" className="bg-[#080D12]">Acima</option>
-                          <option value="below" className="bg-[#080D12]">Abaixo</option>
-                        </select>
-                        <input
-                          value={newAlertPrice}
-                          onChange={(event) => setNewAlertPrice(event.target.value)}
-                          placeholder={stats.price ? stats.price.toString() : 'Preco'}
-                          className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-mono text-white outline-none placeholder:text-white/25"
-                        />
-                        <button onClick={addPriceAlert} className="rounded-xl bg-amber-300 text-black transition-transform hover:scale-105">
-                          <Plus size={16} className="mx-auto" />
-                        </button>
-                      </div>
-                      <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        {chartAlerts.length === 0 && (
-                          <div className="rounded-xl border border-white/8 bg-white/[0.025] px-3 py-3 text-[10px] text-white/40">
-                            Nenhum alerta criado para este ativo/timeframe.
-                          </div>
-                        )}
-                        {chartAlerts.map((alert) => (
-                          <div key={alert.id} className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.025] px-3 py-2">
-                            <div>
-                              <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-white/65">
-                                {alert.triggeredAt ? <CheckCircle2 size={12} className="text-emerald-300" /> : <Bell size={12} className="text-amber-300" />}
-                                {alert.condition === 'above' ? 'Acima de' : 'Abaixo de'} {alert.price}
-                              </div>
-                              <p className="mt-0.5 text-[9px] text-white/35">{alert.triggeredAt ? 'Disparado' : 'Ativo'} no {alert.timeframe}</p>
-                            </div>
-                            <button onClick={() => removeAlert(alert.id)} className="rounded-lg p-1.5 text-white/35 hover:bg-white/5 hover:text-rose-300">
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
+                      ))}
                     </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="relative">
+                <button
+                  onClick={() => {
+                    setShowAlertPanel((current) => !current);
+                    setShowIndicatorPanel(false);
+                  }}
+                  className={cn(
+                    "px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border",
+                    showAlertPanel ? 'bg-amber-400/15 text-amber-300 border-amber-300/35' : 'bg-black/40 text-white/45 border-white/5 hover:text-white/75'
                   )}
-               </div>
+                >
+                  <Bell size={13} />
+                  Alertas
+                  {chartAlerts.filter((alert) => alert.active).length > 0 && (
+                    <span className="rounded-full bg-amber-300 px-1.5 py-0.5 text-[8px] text-black">{chartAlerts.filter((alert) => alert.active).length}</span>
+                  )}
+                </button>
+                {showAlertPanel && (
+                  <div className="absolute right-0 top-11 z-[80] w-[330px] rounded-2xl border border-white/10 bg-[#080D12]/96 p-3 shadow-2xl backdrop-blur-xl">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white">Alertas do grafico</p>
+                        <p className="mt-1 text-[9px] text-white/40">Linhas amarelas aparecem direto no candle.</p>
+                      </div>
+                      <button onClick={() => setShowAlertPanel(false)} className="rounded-lg p-1.5 text-white/45 hover:bg-white/5 hover:text-white">
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="mt-3 grid grid-cols-[90px_1fr_38px] gap-2">
+                      <select
+                        value={newAlertCondition}
+                        onChange={(event) => setNewAlertCondition(event.target.value as 'above' | 'below')}
+                        className="rounded-xl border border-white/10 bg-black/50 px-2 py-2 text-[10px] font-bold uppercase text-white/70 outline-none"
+                      >
+                        <option value="above" className="bg-[#080D12]">Acima</option>
+                        <option value="below" className="bg-[#080D12]">Abaixo</option>
+                      </select>
+                      <input
+                        value={newAlertPrice}
+                        onChange={(event) => setNewAlertPrice(event.target.value)}
+                        placeholder={stats.price ? stats.price.toString() : 'Preco'}
+                        className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-[11px] font-mono text-white outline-none placeholder:text-white/25"
+                      />
+                      <button onClick={addPriceAlert} className="rounded-xl bg-amber-300 text-black transition-transform hover:scale-105">
+                        <Plus size={16} className="mx-auto" />
+                      </button>
+                    </div>
+                    <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      {chartAlerts.length === 0 && (
+                        <div className="rounded-xl border border-white/8 bg-white/[0.025] px-3 py-3 text-[10px] text-white/40">
+                          Nenhum alerta criado para este ativo/timeframe.
+                        </div>
+                      )}
+                      {chartAlerts.map((alert) => (
+                        <div key={alert.id} className="flex items-center justify-between rounded-xl border border-white/8 bg-white/[0.025] px-3 py-2">
+                          <div>
+                            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-white/65">
+                              {alert.triggeredAt ? <CheckCircle2 size={12} className="text-emerald-300" /> : <Bell size={12} className="text-amber-300" />}
+                              {alert.condition === 'above' ? 'Acima de' : 'Abaixo de'} {alert.price}
+                            </div>
+                            <p className="mt-0.5 text-[9px] text-white/35">{alert.triggeredAt ? 'Disparado' : 'Ativo'} no {alert.timeframe}</p>
+                          </div>
+                          <button onClick={() => removeAlert(alert.id)} className="rounded-lg p-1.5 text-white/35 hover:bg-white/5 hover:text-rose-300">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -541,10 +622,10 @@ export const LiveTradingEngine: React.FC = () => {
             {/* Cyber Glow Overlay */}
             <div className="absolute inset-0 pointer-events-none border border-primary/5 group-hover:border-primary/10 transition-colors z-20" />
             <div className="absolute -top-24 -left-24 w-48 h-48 bg-primary/10 blur-[100px] pointer-events-none" />
-            
+
             {isLoaded ? (
               <>
-                <ChartRenderer 
+                <ChartRenderer
                   ref={chartRef}
                   historicalData={historicalData}
                   emaData={emaData}
@@ -557,9 +638,10 @@ export const LiveTradingEngine: React.FC = () => {
                   market={selectedMarket}
                   officialAnalysis={officialAnalysis}
                   indicatorVisibility={indicatorVisibility}
+                  indicatorSettings={indicatorSettings}
                   chartAlerts={chartAlerts}
                 />
-                
+
                 {isMobile && (
                   <Drawer>
                     <DrawerTrigger asChild>
@@ -572,7 +654,7 @@ export const LiveTradingEngine: React.FC = () => {
                         <DrawerTitle className="text-white font-black uppercase tracking-[0.3em] text-center text-xs">Terminal Intelligence</DrawerTitle>
                       </DrawerHeader>
                       <div className="flex-1 overflow-y-auto w-full px-4 py-6 scrollbar-hide">
-                        <InfoPanel 
+                        <InfoPanel
                           currentSignal={null}
                           trend1h={trend1h}
                           orderFlow={orderFlow}
@@ -612,21 +694,21 @@ export const LiveTradingEngine: React.FC = () => {
         {!isMobile && (
           <div className="w-[380px] h-full flex flex-col gap-4 overflow-y-auto pr-1 animate-in slide-in-from-right duration-700">
             <TradeMonitorPanel symbol={selectedSymbol} />
-            <InfoPanel 
-                currentSignal={null}
-                trend1h={trend1h}
-                orderFlow={orderFlow}
-                volatility={volatility}
-                marketRegime={marketRegime}
-                indicators={indicatorsState}
-                prevIndicators={prevIndicatorsState}
-                openInterestStatus={openInterestStatus}
-                currentClose={lastClose}
-                symbol={selectedSymbol}
-                officialAnalysis={officialAnalysis}
-                officialAnalysisLoading={officialAnalysisLoading}
-                className="h-auto min-h-[520px]"
-              />
+            <InfoPanel
+              currentSignal={null}
+              trend1h={trend1h}
+              orderFlow={orderFlow}
+              volatility={volatility}
+              marketRegime={marketRegime}
+              indicators={indicatorsState}
+              prevIndicators={prevIndicatorsState}
+              openInterestStatus={openInterestStatus}
+              currentClose={lastClose}
+              symbol={selectedSymbol}
+              officialAnalysis={officialAnalysis}
+              officialAnalysisLoading={officialAnalysisLoading}
+              className="h-auto min-h-[520px]"
+            />
           </div>
         )}
       </div>

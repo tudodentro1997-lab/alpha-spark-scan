@@ -219,3 +219,244 @@ export function calculateStochastic(klines: Kline[], period: number = 14, kSmoot
     d: smoothedD[smoothedD.length - 1]
   };
 }
+
+export function calculateVWAPArray(klines: Kline[]): number[] {
+  if (klines.length === 0) return [];
+  const vwapData: number[] = [];
+  let cumulativeTypicalVolume = 0;
+  let cumulativeVolume = 0;
+  let currentDay = -1;
+
+  for (let i = 0; i < klines.length; i++) {
+    const k = klines[i];
+    const date = new Date(k.time);
+    const day = date.getUTCDate();
+    
+    // Reset VWAP at the start of a new UTC day
+    if (day !== currentDay) {
+      cumulativeTypicalVolume = 0;
+      cumulativeVolume = 0;
+      currentDay = day;
+    }
+
+    const typicalPrice = (k.high + k.low + k.close) / 3;
+    cumulativeTypicalVolume += typicalPrice * k.volume;
+    cumulativeVolume += k.volume;
+    
+    if (cumulativeVolume === 0) {
+      vwapData.push(k.close);
+    } else {
+      vwapData.push(cumulativeTypicalVolume / cumulativeVolume);
+    }
+  }
+  return vwapData;
+}
+
+export function calculateBollingerBandsArrays(data: number[], period: number = 20, multiplier: number = 2) {
+  const upper: number[] = new Array(period - 1).fill(NaN);
+  const lower: number[] = new Array(period - 1).fill(NaN);
+  const basis: number[] = new Array(period - 1).fill(NaN);
+
+  for (let i = period - 1; i < data.length; i++) {
+    const slice = data.slice(i - period + 1, i + 1);
+    const sma = slice.reduce((a, b) => a + b, 0) / period;
+    const variance = slice.reduce((a, b) => a + Math.pow(b - sma, 2), 0) / period;
+    const stdDev = Math.sqrt(variance);
+
+    basis.push(sma);
+    upper.push(sma + (multiplier * stdDev));
+    lower.push(sma - (multiplier * stdDev));
+  }
+
+  return { upper, lower, basis };
+}
+
+export interface FVG {
+  id: string;
+  type: 'bullish' | 'bearish';
+  time: number; // time of the first candle
+  endTime?: number; // time when mitigated
+  top: number;
+  bottom: number;
+  mitigated: boolean;
+}
+
+export function detectFVGs(klines: Kline[]): FVG[] {
+  const fvgs: FVG[] = [];
+  if (klines.length < 3) return fvgs;
+
+  for (let i = 2; i < klines.length; i++) {
+    const candle1 = klines[i - 2];
+    // const candle2 = klines[i - 1]; // The displacement candle
+    const candle3 = klines[i];
+
+    // Bullish FVG: Low of candle 3 is higher than High of candle 1
+    if (candle3.low > candle1.high) {
+      fvgs.push({
+        id: `fvg_${candle1.time}`,
+        type: 'bullish',
+        time: candle1.time,
+        top: candle3.low,
+        bottom: candle1.high,
+        mitigated: false
+      });
+    }
+
+    // Bearish FVG: High of candle 3 is lower than Low of candle 1
+    if (candle3.high < candle1.low) {
+      fvgs.push({
+        id: `fvg_${candle1.time}`,
+        type: 'bearish',
+        time: candle1.time,
+        top: candle1.low,
+        bottom: candle3.high,
+        mitigated: false
+      });
+    }
+  }
+
+  // Mitigation pass: check if future price action overlaps and closes the gap
+  for (let i = 0; i < fvgs.length; i++) {
+    const fvg = fvgs[i];
+    const startIndex = klines.findIndex(k => k.time === fvg.time) + 3;
+    for (let j = startIndex; j < klines.length; j++) {
+      const k = klines[j];
+      if (fvg.type === 'bullish' && k.low <= fvg.bottom) {
+        fvg.mitigated = true;
+        fvg.endTime = k.time;
+        break;
+      }
+      if (fvg.type === 'bearish' && k.high >= fvg.top) {
+        fvg.mitigated = true;
+        fvg.endTime = k.time;
+        break;
+      }
+    }
+  }
+
+  return fvgs;
+}
+
+export interface VolumeProfileBin {
+  priceStart: number;
+  priceEnd: number;
+  totalVolume: number;
+  upVolume: number;
+  downVolume: number;
+}
+
+export interface VolumeProfileResult {
+  bins: VolumeProfileBin[];
+  poc: number;
+  vah: number;
+  val: number;
+  startTime: number;
+  endTime: number;
+  totalVolume: number;
+}
+
+export function calculateVolumeProfile(klines: Kline[], binsCount = 100, valueAreaPct = 70): VolumeProfileResult | null {
+  if (klines.length === 0) return null;
+  const low = Math.min(...klines.map(k => k.low));
+  const high = Math.max(...klines.map(k => k.high));
+  if (high === low) return null; // Edge case
+  
+  const binSize = (high - low) / binsCount;
+
+  const bins: VolumeProfileBin[] = Array.from({ length: binsCount }).map((_, i) => ({
+    priceStart: low + i * binSize,
+    priceEnd: low + (i + 1) * binSize,
+    totalVolume: 0,
+    upVolume: 0,
+    downVolume: 0,
+  }));
+
+  let totalVolume = 0;
+
+  for (let i = 0; i < klines.length; i++) {
+    const k = klines[i];
+    const typicalPrice = (k.high + k.low + k.close) / 3;
+    const isUp = k.close >= k.open;
+    let binIndex = Math.floor((typicalPrice - low) / binSize);
+    if (binIndex >= binsCount) binIndex = binsCount - 1;
+    if (binIndex < 0) binIndex = 0;
+
+    bins[binIndex].totalVolume += k.volume;
+    if (isUp) bins[binIndex].upVolume += k.volume;
+    else bins[binIndex].downVolume += k.volume;
+    totalVolume += k.volume;
+  }
+
+  let maxVol = -1;
+  let pocIndex = -1;
+  for (let i = 0; i < bins.length; i++) {
+    if (bins[i].totalVolume > maxVol) {
+      maxVol = bins[i].totalVolume;
+      pocIndex = i;
+    }
+  }
+
+  if (pocIndex === -1) return null;
+  const pocPrice = bins[pocIndex].priceStart + binSize / 2;
+
+  let vaVolume = bins[pocIndex].totalVolume;
+  const targetVaVolume = totalVolume * (valueAreaPct / 100);
+  let upIndex = pocIndex + 1;
+  let downIndex = pocIndex - 1;
+
+  while (vaVolume < targetVaVolume && (upIndex < binsCount || downIndex >= 0)) {
+    const upVol = upIndex < binsCount ? bins[upIndex].totalVolume : -1;
+    const downVol = downIndex >= 0 ? bins[downIndex].totalVolume : -1;
+
+    if (upVol >= downVol && upVol !== -1) {
+      vaVolume += upVol;
+      upIndex++;
+    } else if (downVol > upVol && downVol !== -1) {
+      vaVolume += downVol;
+      downIndex--;
+    } else {
+      break;
+    }
+  }
+
+  const vah = (upIndex > pocIndex ? upIndex - 1 : pocIndex) * binSize + low + binSize;
+  const val = (downIndex < pocIndex ? downIndex + 1 : pocIndex) * binSize + low;
+
+  return {
+    bins: bins.filter(b => b.totalVolume > 0),
+    poc: pocPrice,
+    vah,
+    val,
+    startTime: klines[0].time,
+    endTime: klines[klines.length - 1].time,
+    totalVolume
+  };
+}
+
+export function calculateSessionVolumeProfiles(klines: Kline[], binsCount = 100, valueAreaPct = 70): VolumeProfileResult[] {
+  const sessions: VolumeProfileResult[] = [];
+  let currentSessionKlines: Kline[] = [];
+  let currentDay = -1;
+
+  for (let i = 0; i < klines.length; i++) {
+    const k = klines[i];
+    const day = new Date(k.time).getUTCDate();
+    
+    if (day !== currentDay) {
+      if (currentSessionKlines.length > 0) {
+        const profile = calculateVolumeProfile(currentSessionKlines, binsCount, valueAreaPct);
+        if (profile) sessions.push(profile);
+      }
+      currentSessionKlines = [];
+      currentDay = day;
+    }
+    currentSessionKlines.push(k);
+  }
+
+  if (currentSessionKlines.length > 0) {
+    const profile = calculateVolumeProfile(currentSessionKlines, binsCount, valueAreaPct);
+    if (profile) sessions.push(profile);
+  }
+
+  return sessions;
+}

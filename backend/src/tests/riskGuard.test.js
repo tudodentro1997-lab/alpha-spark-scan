@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { Trade } from '../models/Trade.js';
-import { getRiskStatus, initFromDatabase, canTrade } from '../services/riskGuard.js';
+import { getRiskStatus, initFromDatabase, canTrade, reportTradeResult } from '../services/riskGuard.js';
 
 test('Risk Guard restores stop-loss trades as real losses after restart', async () => {
   const originalFind = Trade.find;
@@ -72,3 +72,36 @@ test('Risk Guard blocks trades during toxic hours 11:00-13:00 UTC and 23:00-24:0
   }
 });
 
+test('Risk Guard isolates trade limits by user/account scope', async () => {
+  const originalGetUTCHours = Date.prototype.getUTCHours;
+  const originalNodeEnv = process.env.NODE_ENV;
+  const scopeA = {
+    executionScope: 'PERSONAL_REAL',
+    userId: 'user-a-risk-scope',
+    exchangeAccountId: 'account-a',
+    marketType: 'spot',
+    mode: 'REAL',
+    exchange: 'binance'
+  };
+  const scopeB = {
+    ...scopeA,
+    userId: 'user-b-risk-scope',
+    exchangeAccountId: 'account-b'
+  };
+
+  try {
+    process.env.NODE_ENV = 'production';
+    Date.prototype.getUTCHours = () => 15;
+
+    for (let i = 0; i < 5; i++) {
+      await reportTradeResult(0, true, scopeA);
+    }
+
+    assert.strictEqual(canTrade(scopeA).allowed, false);
+    assert.match(canTrade(scopeA).reason, /Limite di/);
+    assert.strictEqual(canTrade(scopeB).allowed, true);
+  } finally {
+    Date.prototype.getUTCHours = originalGetUTCHours;
+    process.env.NODE_ENV = originalNodeEnv;
+  }
+});

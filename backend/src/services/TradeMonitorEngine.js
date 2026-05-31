@@ -1678,7 +1678,14 @@ class TradeMonitorEngine {
     const closeSourceLabel = trade.isManual ? 'MANUAL' : 'NEXUS';
 
     if (!trade.isManual) {
-      await riskGuard.reportTradeResult(pnl, pnl >= 0).catch(error => {
+      await riskGuard.reportTradeResult(pnl, pnl >= 0, {
+        userId: trade.userId || null,
+        exchangeAccountId: trade.exchangeAccountId || null,
+        executionScope: trade.executionScope || 'LEGACY_GLOBAL',
+        marketType: trade.marketType || 'futures',
+        mode: trade.mode || 'REAL',
+        exchange: trade.exchange || 'binance'
+      }).catch(error => {
         logger.warn(`[TRADE-MONITOR] RiskGuard nao recebeu fechamento de ${trade.symbol}: ${error.message}`);
       });
     } else {

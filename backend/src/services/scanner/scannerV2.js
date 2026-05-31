@@ -25,10 +25,15 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const HOT_MOVER_MIN_ABS_CHANGE = 4.0;
 const HOT_MOVER_MIN_VOLUME = 1_000_000;
 const HOT_LANE_LIMIT = 90;
+const FAST_DISCOVERY_MIN_ABS_CHANGE = 1.2;
+const FAST_DISCOVERY_MIN_VOLUME = 750_000;
+const FAST_DISCOVERY_LANE_LIMIT = 160;
 
-function isHotMover(asset = {}) {
-  return Math.abs(Number(asset.change24h || 0)) >= HOT_MOVER_MIN_ABS_CHANGE &&
-    Number(asset.volume24h || 0) >= HOT_MOVER_MIN_VOLUME;
+function isHotMover(asset = {}, options = {}) {
+  const minAbsChange = Number(options.minAbsChange || HOT_MOVER_MIN_ABS_CHANGE);
+  const minVolume = Number(options.minVolume || HOT_MOVER_MIN_VOLUME);
+  return Math.abs(Number(asset.change24h || 0)) >= minAbsChange &&
+    Number(asset.volume24h || 0) >= minVolume;
 }
 
 function mergeAssetsBySourceAndBase(...groups) {
@@ -47,6 +52,22 @@ function getHotMoverLane(masterList = []) {
     .filter(isHotMover)
     .sort((a, b) => Math.abs(Number(b.change24h || 0)) - Math.abs(Number(a.change24h || 0)))
     .slice(0, HOT_LANE_LIMIT);
+}
+
+function getFastDiscoveryLane(masterList = []) {
+  return [...masterList]
+    .filter(asset => isHotMover(asset, {
+      minAbsChange: FAST_DISCOVERY_MIN_ABS_CHANGE,
+      minVolume: FAST_DISCOVERY_MIN_VOLUME
+    }))
+    .sort((a, b) => {
+      const aChange = Math.abs(Number(a.change24h || 0));
+      const bChange = Math.abs(Number(b.change24h || 0));
+      const aVolume = Math.log10(Math.max(Number(a.volume24h || 0), 1));
+      const bVolume = Math.log10(Math.max(Number(b.volume24h || 0), 1));
+      return (bChange * 2 + bVolume) - (aChange * 2 + aVolume);
+    })
+    .slice(0, FAST_DISCOVERY_LANE_LIMIT);
 }
 
 async function waitForScannerIdle(timeoutMs = 30000) {
@@ -146,6 +167,7 @@ export async function runRotatingScanner(options = {}) {
   const journalSource = options.source || 'rotating_scanner';
   const scanScope = options.scanScope || 'rotation';
   const fullScan = scanScope === 'full';
+  const fastDiscovery = options.fastDiscovery === true || scanScope === 'fast_discovery';
   const respectFocus = options.respectFocus !== false;
   rotationEngine = rotationEnginesByMarket.get(marketType) || null;
 
@@ -180,7 +202,7 @@ export async function runRotatingScanner(options = {}) {
     const forceRefreshUniverse = fullScan || options.refreshUniverse === true;
 
     // ✅ MODO FOCUS: Substitui a rotação pela lista fixa do usuário
-    if (respectFocus && scanMode === 'FOCUS' && focusedAssets.length > 0) {
+    if (!fastDiscovery && respectFocus && scanMode === 'FOCUS' && focusedAssets.length > 0) {
       const activeExchanges = await exchange.getActiveExchanges();
       const overviewLists = await Promise.all(
         activeExchanges.map(async (exName) => {
@@ -244,22 +266,40 @@ export async function runRotatingScanner(options = {}) {
     }
 
     // 2. Selecionar Próximo Lote de Rotação
-    const rotationBatch = fullScan
-      ? [...(rotationEngine.masterList || [])]
-      : rotationEngine.getNextRotation();
-    const hotMoverLane = fullScan ? [] : getHotMoverLane(rotationEngine.masterList || []);
-    const batch = fullScan
-      ? rotationBatch
-      : mergeAssetsBySourceAndBase(hotMoverLane, rotationBatch);
+    const discoveryLane = fastDiscovery ? getFastDiscoveryLane(rotationEngine.masterList || []) : [];
+    const rotationBatch = fastDiscovery
+      ? []
+      : fullScan
+        ? [...(rotationEngine.masterList || [])]
+        : rotationEngine.getNextRotation();
+    const hotMoverLane = fullScan || fastDiscovery ? [] : getHotMoverLane(rotationEngine.masterList || []);
+    const batch = fastDiscovery
+      ? discoveryLane
+      : fullScan
+        ? rotationBatch
+        : mergeAssetsBySourceAndBase(hotMoverLane, rotationBatch);
     if (batch.length === 0) {
+      if (fastDiscovery) {
+        logger.info(`[SCAN-V2] Descoberta rapida sem candidatos no momento (${marketType}).`);
+        return {
+          analyzed: 0,
+          signals: 0,
+          executable: 0,
+          results: [],
+          detail: 'Descoberta rapida sem candidatos no momento.'
+        };
+      }
       throw new Error(`Lista de varredura vazia para ${marketType}. O universo precisa ser recarregado.`);
     }
     if (fullScan) {
       logger.info(`🌐 [SCAN-V2] FULL SCAN selecionado: ${batch.length}/${rotationEngine.masterList.length} ativos do universo.`);
+    } else if (fastDiscovery) {
+      logger.info(`[SCAN-V2] Descoberta rapida selecionou ${batch.length}/${rotationEngine.masterList.length} ativos com movimento nascendo.`);
     }
+    const scanLabel = fastDiscovery ? 'Descoberta rapida' : fullScan ? 'Full scan' : 'Rota';
     webSocketService.broadcast('SCAN_UPDATE', {
       status: 'PROGRESSO',
-      detail: `${fullScan ? 'Full scan' : 'Rota'} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}${hotMoverLane.length ? `, incluindo ${hotMoverLane.length} moedas em movimento forte.` : ''}.`,
+      detail: `${scanLabel} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}${hotMoverLane.length ? `, incluindo ${hotMoverLane.length} moedas em movimento forte.` : ''}.`,
       stats: {
         analyzed: 0,
         total: batch.length,
@@ -278,7 +318,7 @@ export async function runRotatingScanner(options = {}) {
     const isFocusMode = respectFocus && scanMode === 'FOCUS';
     const candidates = batch.filter(asset => {
       const isFocused = isFocusMode && focusedAssets.includes(asset.base);
-      const result = tickerPrefilter(asset, { isFocused });
+      const result = tickerPrefilter(asset, { isFocused, fastDiscovery });
       if (!result.pass) return false;
       return true;
     });
@@ -317,7 +357,10 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
-    const hotCandidates = candidates.filter(isHotMover);
+    const hotCandidates = candidates.filter(asset => isHotMover(asset, fastDiscovery
+      ? { minAbsChange: FAST_DISCOVERY_MIN_ABS_CHANGE, minVolume: FAST_DISCOVERY_MIN_VOLUME }
+      : {}
+    ));
     const [h1Data, fast15mData] = await Promise.all([
       batchFetchOHLCV(candidates, '1h', 150, marketType, { label: '1H' }),
       hotCandidates.length > 0
@@ -485,12 +528,19 @@ export async function runRotatingScanner(options = {}) {
           const targetTimeframe = finalist.fastExecutionTimeframe || 'multi';
           const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, targetTimeframe, {
             skipAI: true,
-            source: finalist.fastMomentumCandidate ? 'scanner_fast_momentum' : 'scanner_deep',
+            source: fastDiscovery ? 'scanner_fast_discovery' : finalist.fastMomentumCandidate ? 'scanner_fast_momentum' : 'scanner_deep',
             useMtfConfluence: true,
             fastMomentumLane: finalist.fastMomentumCandidate === true
           });
           analysis.marketType = marketType === 'spot' ? 'spot' : 'futures';
           analysis.asset = { ...(analysis.asset || {}), marketType: analysis.marketType };
+          if (fastDiscovery) {
+            analysis.discoveryLane = 'FAST_DISCOVERY';
+            analysis.executionWarnings = [
+              ...(analysis.executionWarnings || []),
+              'Descoberta rapida: oportunidade observada cedo; entrada depende do Trigger/Risk Guard.'
+            ];
+          }
           if (finalist.prefilterScoutCandidate || finalist.fastMomentumCandidate) {
             analysis.prefilterScoutCandidate = true;
             analysis.prefilterScoutReason = finalist.prefilterScoutReason;
@@ -506,7 +556,7 @@ export async function runRotatingScanner(options = {}) {
           }
           
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const publishableStages = fullScan
+          const publishableStages = fullScan || fastDiscovery
             ? ['WATCHING', 'SETUP', 'ENTRY', 'EXECUTABLE']
             : ['SETUP', 'ENTRY', 'EXECUTABLE'];
           const shouldPublishSetup = publishableStages.includes(analysis.signalStage)

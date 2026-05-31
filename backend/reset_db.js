@@ -1,5 +1,11 @@
 import { config } from './src/config/env.js';
 import mongoose from 'mongoose';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 async function reset() {
   try {
@@ -46,6 +52,13 @@ async function reset() {
         }
       );
       console.log('🛡️  Estatísticas do Risk Guard zeradas (PnL e contagem de trades).');
+    }
+
+    // 3. Limpar o Signal Journal (signal_journal.json)
+    const journalPath = path.join(__dirname, 'data', 'signal_journal.json');
+    if (fs.existsSync(journalPath)) {
+      fs.writeFileSync(journalPath, '[]', 'utf8');
+      console.log('📝 Signal Journal (signal_journal.json) limpo com sucesso.');
     }
 
     console.log('✅ Tudo resetado com sucesso! Saldo e Histórico limpos.');

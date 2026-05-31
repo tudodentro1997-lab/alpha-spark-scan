@@ -8,6 +8,7 @@ const tradeSchema = new mongoose.Schema({
     enum: ['LEGACY_GLOBAL', 'PERSONAL_PAPER', 'PERSONAL_REAL'],
     default: 'LEGACY_GLOBAL'
   },
+  marketType: { type: String, enum: ['spot', 'futures'], default: 'futures', index: true },
   symbol: { type: String, required: true },
   type: { type: String, enum: ['LONG', 'SHORT'], required: true },
   side: { type: String, enum: ['buy', 'sell'], required: true },
@@ -37,7 +38,27 @@ const tradeSchema = new mongoose.Schema({
   clientOrderId: { type: String },
   orderState: {
     type: String,
-    enum: ['SIGNAL_ACCEPTED', 'PENDING_ENTRY', 'ENTRY_FILLED', 'PROTECTION_PLACED', 'PARTIALLY_CLOSED', 'CLOSING', 'CLOSED', 'DESYNC_REQUIRES_ATTENTION', 'OPEN', 'ERROR'],
+    enum: [
+      'SIGNAL_ACCEPTED',
+      'PENDING_ENTRY',
+      'ENTRY_FILLED',
+      'PROTECTION_PLACED',
+      'PROTECTED',
+      'PROTECTED_VIRTUAL',
+      'PARTIALLY_CLOSED',
+      'CLOSING',
+      'CLOSED',
+      'CLOSED_CONFIRMED',
+      'CLOSED_VIRTUAL_CONFIRMED',
+      'CLOSED_BY_TRADE_MONITOR',
+      'CLOSED_VIRTUAL_BY_TRADE_MONITOR',
+      'CLOSED_BY_KILL_SWITCH',
+      'DESYNC_REQUIRES_ATTENTION',
+      'EMERGENCY_CANCELLED_NO_PROTECTION',
+      'EXECUTION_ERROR',
+      'OPEN',
+      'ERROR'
+    ],
     default: 'OPEN'
   },
   requestedAmount: { type: Number },
@@ -68,6 +89,7 @@ const tradeSchema = new mongoose.Schema({
 });
 
 tradeSchema.index({ status: 1, mode: 1, symbol: 1 });
+tradeSchema.index({ marketType: 1, status: 1, mode: 1, symbol: 1 });
 tradeSchema.index({ clientOrderId: 1 }, { sparse: true });
 tradeSchema.index({ executionLockKey: 1 }, { sparse: true });
 tradeSchema.index({ userId: 1, status: 1, mode: 1, symbol: 1 });

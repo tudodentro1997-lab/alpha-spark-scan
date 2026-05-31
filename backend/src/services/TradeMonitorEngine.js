@@ -83,6 +83,20 @@ function trendOpposesTrade(trend, type) {
   return false;
 }
 
+function normalizeMarketType(value = 'futures') {
+  const normalized = String(value || 'futures').toLowerCase();
+  return normalized === 'spot' ? 'spot' : 'futures';
+}
+
+function inferTradeMarketType(trade = {}) {
+  if (trade.marketType) return normalizeMarketType(trade.marketType);
+  if (trade.tradeContext?.marketType) return normalizeMarketType(trade.tradeContext.marketType);
+  if (trade.monitor?.marketType) return normalizeMarketType(trade.monitor.marketType);
+  if (String(trade.symbol || '').includes(':')) return 'futures';
+  if (trade.executionScope && trade.executionScope !== 'LEGACY_GLOBAL') return 'spot';
+  return 'futures';
+}
+
 function favorableSigned(value, type) {
   const n = numberOr(value);
   return type === 'LONG' ? n : -n;
@@ -1275,7 +1289,8 @@ class TradeMonitorEngine {
 
   async monitorTrade(trade, { source = 'manual' } = {}) {
     const exchangeName = trade.exchange || 'binance';
-    const marketData = await this.fetchMarketData(trade.symbol, exchangeName);
+    const marketType = inferTradeMarketType(trade);
+    const marketData = await this.fetchMarketData(trade.symbol, exchangeName, marketType);
     const previousScore = trade.monitor?.healthScore ?? null;
     const assessment = buildTradeMonitorAssessment({
       trade: trade.toObject ? trade.toObject() : trade,
@@ -1327,11 +1342,12 @@ class TradeMonitorEngine {
     };
   }
 
-  async fetchMarketData(symbol, exchangeName = 'binance') {
-    const normalized = exchange.normalizeSymbol(symbol, 'spot');
-    const btcSymbol = exchange.normalizeSymbol('BTC/USDT', 'spot');
+  async fetchMarketData(symbol, exchangeName = 'binance', marketType = 'futures') {
+    const normalizedMarketType = normalizeMarketType(marketType);
+    const normalized = exchange.normalizeSymbol(symbol, normalizedMarketType);
+    const btcSymbol = exchange.normalizeSymbol('BTC/USDT', normalizedMarketType);
     const safe = promise => promise.catch(error => {
-      logger.warn(`[TRADE-MONITOR] Falha ao buscar dado de mercado (${symbol}) na exchange ${exchangeName}: ${error.message}`);
+      logger.warn(`[TRADE-MONITOR] Falha ao buscar dado de mercado (${symbol}) na exchange ${exchangeName}/${normalizedMarketType}: ${error.message}`);
       return null;
     });
 
@@ -1346,18 +1362,19 @@ class TradeMonitorEngine {
       derivatives,
       aggressorFlow
     ] = await Promise.all([
-      safe(exchange.fetchTicker(normalized, exchangeName, 'spot')),
-      safe(exchange.fetchOHLCV(normalized, '1m', 140, exchangeName, 'spot')),
-      safe(exchange.fetchOHLCV(normalized, '5m', 180, exchangeName, 'spot')),
-      safe(exchange.fetchOHLCV(normalized, '15m', 180, exchangeName, 'spot')),
-      safe(exchange.fetchOHLCV(normalized, '1h', 180, exchangeName, 'spot')),
-      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, exchangeName, 'spot')),
-      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, exchangeName, 'spot')),
-      safe(exchange.fetchDerivatives(normalized, exchangeName, 'spot')),
-      safe(exchange.fetchAggressorFlow(normalized, exchangeName, 'spot', 500))
+      safe(exchange.fetchTicker(normalized, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchOHLCV(normalized, '1m', 140, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchOHLCV(normalized, '5m', 180, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchOHLCV(normalized, '15m', 180, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchOHLCV(normalized, '1h', 180, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchOHLCV(btcSymbol, '1h', 160, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchOHLCV(btcSymbol, '4h', 160, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchDerivatives(normalized, exchangeName, normalizedMarketType)),
+      safe(exchange.fetchAggressorFlow(normalized, exchangeName, normalizedMarketType, 500))
     ]);
 
     return {
+      marketType: normalizedMarketType,
       ticker,
       candles1m: candles1m || [],
       candles5m: candles5m || [],

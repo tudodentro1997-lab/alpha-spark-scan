@@ -232,10 +232,11 @@ export function detectPrefilterTurningPoint(klines = [], structure = {}) {
 export function tickerPrefilter(asset, options = {}) {
   if (options.isFocused) return { pass: true };
   
-  const minVolume = 5000000; // $5M volume mínimo
-  const compressionWatchVolume = Number(options.compressionWatchVolume || 1500000); // Reduzido de 2.5M para 1.5M para watchlist de compressões
-  const hotMoverVolume = Number(options.hotMoverVolume || 1000000);
-  const hotMoverChangePct = Number(options.hotMoverChangePct || 4.0);
+  const fastDiscovery = options.fastDiscovery === true;
+  const minVolume = Number(options.minVolume || (fastDiscovery ? 1000000 : 5000000));
+  const compressionWatchVolume = Number(options.compressionWatchVolume || (fastDiscovery ? 750000 : 1500000));
+  const hotMoverVolume = Number(options.hotMoverVolume || (fastDiscovery ? 750000 : 1000000));
+  const hotMoverChangePct = Number(options.hotMoverChangePct || (fastDiscovery ? 1.2 : 4.0));
   const volume = parseFloat(asset.volume24h || 0);
   const absChange = Math.abs(Number(asset.change24h || 0));
 

@@ -13,6 +13,7 @@ class SchedulerService {
     this.tradeLoggerTimer = null;
     this.radarTimer = null;
     this.radarTriggerTimer = null;
+    this.futuresFastDiscoveryTimer = null;
     this.publicSpotScanTimer = null;
     this.publicSpotRadarTimer = null;
     this.publicSpotRadarTriggerTimer = null;
@@ -26,6 +27,7 @@ class SchedulerService {
     this.minMacroIntervalMinutes = 15;
     this.setupWatcherIntervalMs = 3 * 60 * 1000;
     this.triggerEngineIntervalMs = 60 * 1000;
+    this.futuresFastDiscoveryIntervalMs = 60 * 1000;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
     this.initialized = false;
     this.startedAt = null;
@@ -61,6 +63,7 @@ class SchedulerService {
     if (this.tradeLoggerTimer) { clearInterval(this.tradeLoggerTimer); this.tradeLoggerTimer = null; }
     if (this.radarTimer) { clearInterval(this.radarTimer); this.radarTimer = null; }
     if (this.radarTriggerTimer) { clearInterval(this.radarTriggerTimer); this.radarTriggerTimer = null; }
+    if (this.futuresFastDiscoveryTimer) { clearInterval(this.futuresFastDiscoveryTimer); this.futuresFastDiscoveryTimer = null; }
     if (this.publicSpotScanTimer) { clearInterval(this.publicSpotScanTimer); this.publicSpotScanTimer = null; }
     if (this.publicSpotRadarTimer) { clearInterval(this.publicSpotRadarTimer); this.publicSpotRadarTimer = null; }
     if (this.publicSpotRadarTriggerTimer) { clearInterval(this.publicSpotRadarTriggerTimer); this.publicSpotRadarTriggerTimer = null; }
@@ -170,6 +173,30 @@ class SchedulerService {
         }
       }, this.triggerEngineIntervalMs);
       logger.info('[SCHEDULER] Trigger Engine Futures iniciado (60s).');
+    }
+
+    if (!this.futuresFastDiscoveryTimer) {
+      this.futuresFastDiscoveryTimer = setInterval(async () => {
+        try {
+          const { isRotatingScannerRunning, runRotatingScanner } = await import('./scanner/scannerV2.js');
+          if (isRotatingScannerRunning()) {
+            logger.info('[FAST-DISCOVERY] Varredura principal em andamento. Pulando ciclo rapido para evitar sobrecarga.');
+            return;
+          }
+          await runRotatingScanner({
+            mode: 'safe',
+            market: 'futures',
+            executeNexus: false,
+            source: 'futures_fast_discovery',
+            scanScope: 'fast_discovery',
+            fastDiscovery: true,
+            respectFocus: false
+          });
+        } catch (e) {
+          logger.error(`[FAST-DISCOVERY] Erro na descoberta rapida Futures: ${e.message}`);
+        }
+      }, this.futuresFastDiscoveryIntervalMs);
+      logger.info('[SCHEDULER] Descoberta rapida Futures iniciada (60s, sem execucao direta).');
     }
 
     if (!this.publicSpotScanTimer) {
@@ -343,6 +370,7 @@ class SchedulerService {
         radar: Boolean(this.radarTimer),
         radarTrigger: Boolean(this.radarTriggerTimer),
         publicSpotScan: Boolean(this.publicSpotScanTimer),
+        futuresFastDiscovery: Boolean(this.futuresFastDiscoveryTimer),
         publicSpotRadar: Boolean(this.publicSpotRadarTimer),
         publicSpotRadarTrigger: Boolean(this.publicSpotRadarTriggerTimer),
         tradeMonitor: Boolean(this.tradeMonitorTimer),
@@ -355,7 +383,8 @@ class SchedulerService {
         publicSpotIntervalMinutes: this.publicSpotScanIntervalMinutes,
         minMacroIntervalMinutes: this.minMacroIntervalMinutes,
         setupWatcherIntervalMs: this.setupWatcherIntervalMs,
-        triggerEngineIntervalMs: this.triggerEngineIntervalMs
+        triggerEngineIntervalMs: this.triggerEngineIntervalMs,
+        futuresFastDiscoveryIntervalMs: this.futuresFastDiscoveryIntervalMs
       }
     };
   }

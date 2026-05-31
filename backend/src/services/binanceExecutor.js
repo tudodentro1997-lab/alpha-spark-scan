@@ -793,6 +793,30 @@ class BinanceExecutor {
         o.side === stopSide &&
         !type.includes('TAKE_PROFIT');
     };
+    const getOrderAmount = (order) => {
+      const raw = order?.amount ??
+        order?.remaining ??
+        order?.contracts ??
+        order?.info?.origQty ??
+        order?.info?.quantity ??
+        order?.info?.qty ??
+        order?.info?.origSize ??
+        0;
+      const parsed = Math.abs(parseFloat(raw));
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const isClosePositionStop = (order) => {
+      const raw = order?.closePosition ?? order?.info?.closePosition ?? order?.info?.reduceOnly;
+      return raw === true || String(raw).toLowerCase() === 'true';
+    };
+    const stopAmountMatches = (order, desiredAmount) => {
+      const amountNumber = Number(desiredAmount);
+      if (!(amountNumber > 0)) return true;
+      if (isClosePositionStop(order)) return true;
+      const orderAmount = getOrderAmount(order);
+      if (!(orderAmount > 0)) return false;
+      return Math.abs(orderAmount - amountNumber) / amountNumber <= 0.02;
+    };
 
     while (attempts < 5) {
       try {
@@ -813,7 +837,7 @@ class BinanceExecutor {
           return true;
         }
 
-        if (oldStopPrice && desiredStop) {
+        if (oldStopPrice && desiredStop && stopAmountMatches(desiredStop, amount)) {
           const obsoleteStops = openOrders.filter(o => {
             if (!isStopOrder(o) || o.id === desiredStop.id) return false;
             const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
@@ -825,6 +849,8 @@ class BinanceExecutor {
           }
           logger.info(`[NEXUS] Stop Loss desejado ja estava ativo para ${symbol}; nenhuma nova ordem foi criada.`);
           return true;
+        } else if (oldStopPrice && desiredStop) {
+          logger.warn(`[NEXUS] Stop em ${symbol} esta no preco correto, mas com quantidade antiga. Recriando stop para cobrir a posicao atual.`);
         }
 
         let stopAmount = Number(amount) > 0 ? Number(amount) : null;

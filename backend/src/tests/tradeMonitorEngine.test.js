@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { exchange } from '../services/exchange.js';
 import { getRMultiple, planTradeManagementActions, tradeMonitorEngine } from '../services/TradeMonitorEngine.js';
+import { planPositionAddOn, positionAddOnEngine } from '../services/positionAddOnEngine.js';
 
 const oldTrade = (overrides = {}) => ({
   symbol: 'XRP/USDT:USDT',
@@ -227,6 +228,137 @@ test('TradeMonitorEngine expands dynamic targets when continuation strengthens',
   assert.strictEqual(actions[0].type, 'EXPAND_TARGETS');
   assert.ok(actions[0].targets.takeProfit2 > 112);
   assert.ok(actions[0].targets.takeProfit3 > actions[0].targets.takeProfit2);
+});
+
+test('PositionAddOnEngine plans first layer only for confirmed Nexus scout continuation', () => {
+  const trade = oldTrade({
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.25,
+    amount: 10,
+    entryPrice: 100,
+    actualEntryPrice: 100,
+    stopLoss: 95,
+    initialStopLoss: 95,
+    initialRiskDistance: 5,
+    tradeContext: {
+      tradeType: 'PULLBACK_LONG',
+      managementProfile: 'trend_continuation'
+    }
+  });
+  const assessment = baseAssessment({
+    state: 'Forte',
+    currentPrice: 104,
+    rMultiple: 0.8,
+    continuationProbability: 82,
+    continuationConfirmations: 4,
+    continuationStructuralConfirmations: 2,
+    tradeContext: trade.tradeContext
+  });
+
+  const plan = planPositionAddOn(trade, assessment);
+
+  assert.strictEqual(plan.ready, true);
+  assert.strictEqual(plan.layer, 1);
+  assert.strictEqual(plan.addMultiplier, 0.30);
+  assert.strictEqual(plan.newPositionSizeMultiplier, 0.55);
+  assert.ok(plan.addAmount > 0);
+});
+
+test('TradeMonitorEngine adds to position instead of only expanding targets for scout continuation', () => {
+  const trade = oldTrade({
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.25,
+    amount: 10,
+    stopLoss: 95,
+    initialStopLoss: 95,
+    initialRiskDistance: 5,
+    tradeContext: {
+      tradeType: 'PULLBACK_LONG',
+      managementProfile: 'trend_continuation'
+    }
+  });
+
+  const actions = planTradeManagementActions(
+    trade,
+    baseAssessment({
+      state: 'Forte',
+      currentPrice: 104,
+      rMultiple: 0.8,
+      continuationProbability: 82,
+      continuationConfirmations: 4,
+      continuationStructuralConfirmations: 2,
+      tradeContext: trade.tradeContext
+    })
+  );
+
+  assert.strictEqual(actions.length, 1);
+  assert.strictEqual(actions[0].type, 'ADD_TO_POSITION');
+  assert.strictEqual(actions[0].plan.layer, 1);
+});
+
+test('PositionAddOnEngine blocks manual trades and noisy 1m confirmations', () => {
+  const trade = oldTrade({
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.25,
+    isManual: true,
+    tradeContext: {
+      tradeType: 'PULLBACK_LONG',
+      managementProfile: 'trend_continuation'
+    }
+  });
+  const assessment = baseAssessment({
+    state: 'Forte',
+    currentPrice: 104,
+    rMultiple: 0.8,
+    continuationProbability: 82,
+    continuationConfirmations: 4,
+    continuationStructuralConfirmations: 2,
+    lowVolNoise: true,
+    tradeContext: trade.tradeContext
+  });
+
+  const manualPlan = planPositionAddOn(trade, { ...assessment, lowVolNoise: false });
+  const noisyPlan = planPositionAddOn({ ...trade, isManual: false }, assessment);
+
+  assert.strictEqual(manualPlan.ready, false);
+  assert.strictEqual(manualPlan.blocker, 'MANUAL_TRADE_BLOCK');
+  assert.strictEqual(noisyPlan.ready, false);
+  assert.strictEqual(noisyPlan.blocker, 'LOW_VOLATILITY_NOISE');
+});
+
+test('PositionAddOnEngine never records virtual add-on for real trades when physical changes are disabled', async () => {
+  const trade = oldTrade({
+    mode: 'REAL',
+    executionMode: 'SCOUT',
+    positionSizeMultiplier: 0.25,
+    amount: 10,
+    entryPrice: 100,
+    actualEntryPrice: 100,
+    stopLoss: 95,
+    initialStopLoss: 95,
+    initialRiskDistance: 5,
+    tradeContext: {
+      tradeType: 'PULLBACK_LONG',
+      managementProfile: 'trend_continuation'
+    },
+    markModified() {}
+  });
+  const assessment = baseAssessment({
+    state: 'Forte',
+    currentPrice: 104,
+    rMultiple: 0.8,
+    continuationProbability: 82,
+    continuationConfirmations: 4,
+    continuationStructuralConfirmations: 2,
+    tradeContext: trade.tradeContext
+  });
+  const plan = planPositionAddOn(trade, assessment);
+
+  const executed = await positionAddOnEngine.executeAddOn(trade, assessment, plan, { skipPhysical: true });
+
+  assert.strictEqual(executed, false);
+  assert.strictEqual(trade.amount, 10);
+  assert.strictEqual(trade.positionSizeMultiplier, 0.25);
 });
 
 test('TradeMonitorEngine does not inflate R after stop moves to breakeven', () => {

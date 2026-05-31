@@ -76,6 +76,9 @@ interface OpenTrade {
   side: string;
   mode: 'REAL' | 'TEST';
   amount: number;
+  requestedAmount?: number;
+  partialApplied?: boolean;
+  leverage?: number;
   entryPrice: number;
   stopLoss?: number;
   takeProfit?: number;
@@ -923,6 +926,16 @@ export const TradeMonitorPanel: React.FC = () => {
                         <p className="text-[10px] text-white/40 font-semibold tracking-wide mt-0.5">
                           ID: {trade.id} | Abertura: {new Date(trade.timestamp).toLocaleString()}
                         </p>
+                        <div className="flex items-center gap-2 mt-1.5">
+                           <span className="text-[9px] font-bold text-white/60 bg-white/5 px-2 py-0.5 rounded border border-white/10" title="Valor isolado usado da sua banca para abrir esta posição">
+                             MARGEM (USDT): <span className="text-white font-mono">${((trade.amount * trade.entryPrice) / (trade.leverage || 1)).toFixed(2)}</span>
+                           </span>
+                           {trade.leverage && (
+                             <span className="text-[9px] font-bold text-white/60 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                               ALAVANCAGEM: <span className="text-amber-400 font-mono">{trade.leverage}x</span>
+                             </span>
+                           )}
+                        </div>
                       </div>
                     </div>
 
@@ -1026,7 +1039,7 @@ export const TradeMonitorPanel: React.FC = () => {
                   </div>
 
                   {/* Informações de Preço, Entradas e Distâncias */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 p-4 rounded-2xl bg-white/[0.02] border border-white/5">
                     <div>
                       <span className="text-[9px] font-bold text-white/30 uppercase block">Entrada</span>
                       <span className="text-xs font-mono font-bold">{trade.entryPrice}</span>
@@ -1038,6 +1051,65 @@ export const TradeMonitorPanel: React.FC = () => {
                     <div>
                       <span className="text-[9px] font-bold text-white/30 uppercase block">Stop Loss Atual</span>
                       <span className="text-xs font-mono font-bold text-amber-500">{trade.stopLoss ?? 'Não definido'}</span>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[9px] font-bold text-white/30 uppercase block">Alvos (TP)</span>
+                      
+                      {(() => {
+                        const currentP = monitor.currentPrice ?? trade.entryPrice;
+                        
+                        const isHit = (tp?: number, level: number = 1) => {
+                          if (!tp) return false;
+                          // 100% físico: confirmação do backend de que a parcial TP1 rodou
+                          if (level === 1 && trade.partialApplied) return true;
+                          
+                          // Confirmação física aproximada baseada na queda drástica do lote
+                          if (level === 2 && trade.requestedAmount && trade.amount < trade.requestedAmount * 0.45) return true;
+                          if (level === 3 && trade.requestedAmount && trade.amount < trade.requestedAmount * 0.20) return true;
+                          
+                          // Fallback em tempo real caso o socket da Binance atrase
+                          return (trade.type === 'LONG' ? currentP >= tp : currentP <= tp);
+                        };
+                        
+                        const renderTP = (label: string, tp?: number, level: number = 1) => {
+                          if (!tp) return null;
+                          const hit = isHit(tp, level);
+                          const pct = (((trade.type === 'LONG' ? tp - trade.entryPrice : trade.entryPrice - tp) / trade.entryPrice) * 100).toFixed(2);
+                          
+                          return (
+                            <div className={cn("flex items-center gap-1.5", label === 'TP1:' ? "mt-0.5" : "")}>
+                               <span className="text-[9px] font-bold text-white/50">{label}</span>
+                               <span className={cn("text-xs font-mono font-bold", hit ? "text-emerald-500/50 line-through" : "text-[#00FF9C]")}>
+                                 {tp}
+                               </span>
+                               {hit && <CheckCircle2 size={10} className="text-emerald-500" />}
+                               {trade.entryPrice && !hit && (
+                                 <span className="text-[8px] font-bold text-[#00FF9C] bg-[#00FF9C]/10 px-1 py-0.5 rounded">
+                                   +{pct}%
+                                 </span>
+                               )}
+                               {hit && (
+                                 <span className="text-[8px] font-bold text-emerald-500/50 border border-emerald-500/20 px-1 py-0.5 rounded">
+                                   HIT
+                                 </span>
+                               )}
+                            </div>
+                          );
+                        };
+
+                        return (
+                          <>
+                            {trade.takeProfit ? renderTP('TP1:', trade.takeProfit, 1) : (
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                 <span className="text-[9px] font-bold text-white/50">TP1:</span>
+                                 <span className="text-xs font-mono font-bold text-[#00FF9C]">Não def.</span>
+                              </div>
+                            )}
+                            {renderTP('TP2:', trade.takeProfit2, 2)}
+                            {renderTP('TP3:', trade.takeProfit3, 3)}
+                          </>
+                        );
+                      })()}
                     </div>
                     <div>
                       <span className="text-[9px] font-bold text-white/30 uppercase block">R-Múltiplo</span>

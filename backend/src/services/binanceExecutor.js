@@ -1108,6 +1108,13 @@ class BinanceExecutor {
   async executeTrade(signal, options = {}) {
     if (!signal || signal.signal === 'NO_TRADE' || signal.rawSignal === 'NO_TRADE') return;
 
+    const requestedMarketType = String(signal.marketType || signal.asset?.marketType || options.marketType || 'futures').toLowerCase();
+    if (requestedMarketType === 'spot') {
+      const reason = 'Executor Futures recebeu um sinal Spot. Execucao real Spot publica ainda exige executor isolado por usuario.';
+      logger.warn(`[EXECUTOR] ${reason} Simbolo: ${signal.symbol}`);
+      return { success: false, error: 'SPOT_EXECUTOR_NOT_AVAILABLE', reason };
+    }
+    const marketType = 'futures';
     const symbol = exchange.normalizeSymbol(signal.symbol, 'futures');
 
     // 🚀 LOCK ATÔMICO INSTITUCIONAL: impede execuções concorrentes do mesmo ativo
@@ -1312,6 +1319,7 @@ class BinanceExecutor {
         const clientOrderId = this.buildClientOrderId(symbol, signalType, signal);
         
         await Trade.create({
+          marketType,
           symbol,
           type: signalType,
           side,
@@ -1750,6 +1758,7 @@ class BinanceExecutor {
 
       // Criar trade no Mongo
       pendingTrade = await Trade.create({
+        marketType,
         symbol,
         type: signalType,
         side,
@@ -1982,6 +1991,7 @@ class BinanceExecutor {
                 logger.info(`[SYNC] Auto-descoberta: posicao manual/exchange detectada em ${exName} para ${symbol} (${positionSide}) com tamanho ${contractsAmount}. Registrando apenas como monitorada, nao como entrada do Nexus.`);
                 
                 const newManualTrade = await Trade.create({
+                  marketType: 'futures',
                   symbol: symbol,
                   type: positionSide,
                   side: orderSide,

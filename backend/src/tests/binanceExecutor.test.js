@@ -36,6 +36,17 @@ test('BinanceExecutor resolves closed trade PnL from Binance income events first
   });
 });
 
+test('BinanceExecutor does not route explicit spot signals through futures executor', async () => {
+  const result = await binanceExecutor.executeTrade({
+    symbol: 'BTC/USDT',
+    signal: 'LONG',
+    marketType: 'spot'
+  });
+
+  assert.strictEqual(result.success, false);
+  assert.strictEqual(result.error, 'SPOT_EXECUTOR_NOT_AVAILABLE');
+});
+
 test('BinanceExecutor marks price-estimated PnL as not reliable', async () => {
   const now = Date.now();
   await withMockFuturesClient({

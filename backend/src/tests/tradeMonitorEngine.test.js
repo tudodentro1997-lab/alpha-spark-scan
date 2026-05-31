@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { getRMultiple, planTradeManagementActions } from '../services/TradeMonitorEngine.js';
+import { exchange } from '../services/exchange.js';
+import { getRMultiple, planTradeManagementActions, tradeMonitorEngine } from '../services/TradeMonitorEngine.js';
 
 const oldTrade = (overrides = {}) => ({
   symbol: 'XRP/USDT:USDT',
@@ -239,4 +240,47 @@ test('TradeMonitorEngine does not inflate R after stop moves to breakeven', () =
 
   assert.ok(r > 0.69);
   assert.ok(r < 0.71);
+});
+
+test('TradeMonitorEngine fetches futures market data for futures trades', async () => {
+  const calls = [];
+  const originals = {
+    normalizeSymbol: exchange.normalizeSymbol,
+    fetchTicker: exchange.fetchTicker,
+    fetchOHLCV: exchange.fetchOHLCV,
+    fetchDerivatives: exchange.fetchDerivatives,
+    fetchAggressorFlow: exchange.fetchAggressorFlow
+  };
+
+  try {
+    exchange.normalizeSymbol = (symbol, marketType) => `${symbol}|${marketType}`;
+    exchange.fetchTicker = async (_symbol, _exchangeName, marketType) => {
+      calls.push(['ticker', marketType]);
+      return { last: 100 };
+    };
+    exchange.fetchOHLCV = async (_symbol, timeframe, _limit, _exchangeName, marketType) => {
+      calls.push(['ohlcv', timeframe, marketType]);
+      return [];
+    };
+    exchange.fetchDerivatives = async (_symbol, _exchangeName, marketType) => {
+      calls.push(['derivatives', marketType]);
+      return {};
+    };
+    exchange.fetchAggressorFlow = async (_symbol, _exchangeName, marketType) => {
+      calls.push(['flow', marketType]);
+      return { available: false };
+    };
+
+    const data = await tradeMonitorEngine.fetchMarketData('XRP/USDT:USDT', 'binance', 'futures');
+
+    assert.strictEqual(data.marketType, 'futures');
+    assert.ok(calls.length > 0);
+    assert.ok(calls.every(call => call[call.length - 1] === 'futures'));
+  } finally {
+    exchange.normalizeSymbol = originals.normalizeSymbol;
+    exchange.fetchTicker = originals.fetchTicker;
+    exchange.fetchOHLCV = originals.fetchOHLCV;
+    exchange.fetchDerivatives = originals.fetchDerivatives;
+    exchange.fetchAggressorFlow = originals.fetchAggressorFlow;
+  }
 });

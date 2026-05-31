@@ -415,6 +415,17 @@ test('scanner ticker prefilter lets hot movers below normal volume reach momentu
   assert.match(ticker.reason, /Movimento forte/);
 });
 
+test('scanner fast discovery lowers ticker thresholds without changing normal scanner', () => {
+  const earlyMover = { base: 'EARLY', volume24h: 900000, change24h: 1.6 };
+
+  const normal = tickerPrefilter(earlyMover);
+  const fast = tickerPrefilter(earlyMover, { fastDiscovery: true });
+
+  assert.strictEqual(normal.pass, false);
+  assert.strictEqual(fast.pass, true);
+  assert.strictEqual(fast.hotMomentumWatchCandidate, true);
+});
+
 test('scanner prefilter lets range-edge scout candidates reach deep analysis', () => {
   const candles = makeRangeKlines().map((kline, index) => {
     if (index < 70) return kline;

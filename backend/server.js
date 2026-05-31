@@ -36,10 +36,10 @@ const startServer = async () => {
     
     // Conectar o scanner oficial V2 ao WebSocket.
     webSocketService.setOnScanRequested((payload = {}) => {
+      const scanOptions = normalizeScanPayload(payload);
       runRotatingScanner({
-        ...normalizeScanPayload(payload),
-        executeNexus: true,
-        executeNexus: false,
+        ...scanOptions,
+        executeNexus: scanOptions.executeNexus === true,
         source: 'ws_scan',
         scanScope: 'full',
         respectFocus: false,

@@ -45,6 +45,7 @@ import {
 import { TradeSignal } from '../engines/SignalEngine';
 import { Kline } from '../engines/utils';
 import { cn } from '../lib/utils';
+import { fetchChartLayout, saveChartLayout } from '../lib/exchange-hub-api';
 
 type Market = 'spot' | 'futures';
 type DrawingTool =
@@ -183,6 +184,9 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [currentIndValues, setCurrentIndValues] = useState<any>(null);
   const [, setViewportRevision] = useState(0);
 
+  const loadedSymbol = useRef('');
+  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   const storageKey = useMemo(
     () => `alpha_live_pro_drawings:v2:${market}:${symbol}:${timeframe}`,
     [market, symbol, timeframe]
@@ -203,20 +207,44 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const officialPatterns = officialAnalysis?.detectedPatterns || officialAnalysis?.patterns || [];
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(storageKey);
-      setDrawings(stored ? JSON.parse(stored) : []);
-    } catch {
-      setDrawings([]);
+    let active = true;
+    const loadFromServer = async () => {
+      try {
+        const layout = await fetchChartLayout(symbol);
+        if (active) {
+          setDrawings(layout?.drawings || []);
+          loadedSymbol.current = symbol;
+          setSelectedDrawingId(null);
+          historyRef.current = { past: [], future: [] };
+        }
+      } catch (error) {
+        console.error("Failed to load drawings from server", error);
+        setDrawings([]);
+      }
+    };
+    
+    if (symbol) {
+      loadFromServer();
     }
-    setSelectedDrawingId(null);
-    loadedStorageKey.current = storageKey;
-  }, [storageKey]);
+    return () => { active = false; };
+  }, [symbol, timeframe]);
 
   useEffect(() => {
-    if (loadedStorageKey.current !== storageKey) return;
-    localStorage.setItem(storageKey, JSON.stringify(drawings));
-  }, [drawings, storageKey]);
+    if (loadedSymbol.current !== symbol) return;
+    if (!symbol) return;
+
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    saveTimeoutRef.current = setTimeout(() => {
+      saveChartLayout(symbol, { timeframe, indicators: indicatorVisibility, drawings })
+        .catch(console.error);
+    }, 1500);
+
+    return () => {
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    };
+  }, [drawings, symbol, timeframe, indicatorVisibility]);
 
   const getSnapPoint = useCallback((time: number, price: number) => {
     if (!isMagnetActive || !historicalData.length) return { time, price };
@@ -511,7 +539,9 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawingId && document.activeElement?.tagName !== 'INPUT') {
+      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawingId) {
         setDrawings((current) => current.filter((drawing) => drawing.id !== selectedDrawingId));
         setSelectedDrawingId(null);
       }
@@ -519,6 +549,20 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         drawingRef.current = null;
         editingRef.current = null;
         setActiveTool('cursor');
+      }
+
+      if (event.altKey) {
+        switch (event.key.toLowerCase()) {
+          case 't': event.preventDefault(); setActiveTool('trendline'); break;
+          case 'h': event.preventDefault(); setActiveTool('hline'); break;
+          case 'v': event.preventDefault(); setActiveTool('vline'); break;
+          case 'f': event.preventDefault(); setActiveTool('fibonacci'); break;
+          case 'r': event.preventDefault(); setActiveTool('rectangle'); break;
+        }
+      }
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
       }
     };
     window.addEventListener('keydown', handleKey);

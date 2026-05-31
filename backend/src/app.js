@@ -11,6 +11,7 @@ import personalNexusRoutes from './routes/personalNexusRoutes.js';
 import radarRoutes from './routes/radarRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
 import stripeRoutes from './routes/stripeRoutes.js';
+import chartRoutes from './routes/chartRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
 import { apiLimiter } from './middlewares/rateLimiter.js';
 import path from 'path';
@@ -59,6 +60,7 @@ app.use('/api/nexus/me', personalNexusRoutes);
 app.use('/api/radar', radarRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/stripe', stripeRoutes);
+app.use('/api/chart', chartRoutes);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---
 const distPath = path.join(__dirname, '../../dist');

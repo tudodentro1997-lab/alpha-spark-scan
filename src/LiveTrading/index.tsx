@@ -168,14 +168,33 @@ export const LiveTradingEngine: React.FC = () => {
     setChartAlerts((current) => current.filter((alert) => alert.id !== id));
   }, []);
 
-  const indicatorOptions = [
-    { key: 'volume', label: 'Volume', note: 'Painel inferior' },
-    { key: 'ema9', label: 'EMA 9', note: 'Timing rapido' },
-    { key: 'ema21', label: 'EMA 21', note: 'Tendencia curta' },
-    { key: 'ema50', label: 'EMA 50', note: 'Base media' },
-    { key: 'ema200', label: 'EMA 200', note: 'Macro local' },
-    { key: 'rsi', label: 'RSI', note: 'Forca/exaustao' },
-    { key: 'macd', label: 'MACD', note: 'Momentum' },
+  const indicatorCategories = [
+    {
+      group: 'Smart Money & Institucional',
+      options: [
+        { key: 'vp', label: 'Volume Profile', note: 'Distribuição (Sessão)' },
+        { key: 'fvg', label: 'SMC FVGs', note: 'Gaps de Liquidez' },
+        { key: 'vwap', label: 'VWAP Diário', note: 'Preço Médio Volume' },
+      ]
+    },
+    {
+      group: 'Volatilidade & Tendência',
+      options: [
+        { key: 'bb', label: 'Bollinger Bands', note: 'Canais de Volatilidade' },
+        { key: 'ema9', label: 'EMA 9', note: 'Timing rápido' },
+        { key: 'ema21', label: 'EMA 21', note: 'Tendência curta' },
+        { key: 'ema50', label: 'EMA 50', note: 'Base média' },
+        { key: 'ema200', label: 'EMA 200', note: 'Macro local' },
+      ]
+    },
+    {
+      group: 'Osciladores & Base',
+      options: [
+        { key: 'volume', label: 'Volume Clássico', note: 'Barras inferiores' },
+        { key: 'rsi', label: 'RSI', note: 'Força / Exaustão' },
+        { key: 'macd', label: 'MACD', note: 'Momentum' },
+      ]
+    }
   ] as const;
 
   const loadOfficialAnalysis = useCallback(async (symbol: string, market: FeedMarket, timeframe: string) => {
@@ -454,42 +473,51 @@ export const LiveTradingEngine: React.FC = () => {
                         <X size={14} />
                       </button>
                     </div>
-                    <div className="mt-3 max-h-[65vh] grid grid-cols-1 gap-2 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                      {indicatorOptions.map((option) => {
-                        const enabled = Boolean(indicatorVisibility[option.key]);
-                        const hasSettings = Boolean(indicatorSettings[option.key]);
-                        return (
-                          <div key={option.key} className="flex items-center gap-1">
-                            <button
-                              onClick={() => toggleIndicator(option.key)}
-                              className={cn(
-                                "flex flex-1 items-center justify-between rounded-xl border px-3 py-2 text-left transition-all",
-                                enabled ? 'border-primary/30 bg-primary/10' : 'border-white/8 bg-white/[0.025] hover:bg-white/[0.055]'
-                              )}
-                            >
-                              <span>
-                                <span className={cn("block text-[10px] font-black uppercase tracking-wider", enabled ? 'text-primary' : 'text-white/55')}>{option.label}</span>
-                                <span className="mt-0.5 block text-[9px] text-white/35">{option.note}</span>
-                              </span>
-                              <span className={cn("h-5 w-9 rounded-full border p-0.5 transition-all", enabled ? 'border-primary/50 bg-primary/25' : 'border-white/10 bg-black/40')}>
-                                <span className={cn("block h-3.5 w-3.5 rounded-full transition-transform", enabled ? 'translate-x-4 bg-primary' : 'bg-white/25')} />
-                              </span>
-                            </button>
-                            {hasSettings && (
-                              <button
-                                onClick={() => setActiveSettingsModal(option.key)}
-                                className={cn(
-                                  "p-3 rounded-xl border transition-colors",
-                                  activeSettingsModal === option.key ? 'bg-primary/20 border-primary/40 text-primary' : 'border-white/8 bg-white/[0.025] hover:bg-white/[0.055] text-white/45'
-                                )}
-                                title={`Configurar ${option.label}`}
-                              >
-                                <Settings size={14} />
-                              </button>
-                            )}
+                    <div className="mt-3 max-h-[65vh] flex flex-col gap-3 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      {indicatorCategories.map((cat) => (
+                        <div key={cat.group} className="flex flex-col gap-2">
+                          <div className="flex items-center gap-2 opacity-60">
+                            <div className="h-[1px] flex-1 bg-white/10" />
+                            <span className="text-[8px] font-black uppercase tracking-widest text-white/70">{cat.group}</span>
+                            <div className="h-[1px] flex-1 bg-white/10" />
                           </div>
-                        );
-                      })}
+                          {cat.options.map((option) => {
+                            const enabled = Boolean(indicatorVisibility[option.key as keyof typeof indicatorVisibility]);
+                            const hasSettings = Boolean(indicatorSettings[option.key]);
+                            return (
+                              <div key={option.key} className="flex items-center gap-1">
+                                <button
+                                  onClick={() => toggleIndicator(option.key as keyof typeof indicatorVisibility)}
+                                  className={cn(
+                                    "flex flex-1 items-center justify-between rounded-xl border px-3 py-2 text-left transition-all",
+                                    enabled ? 'border-primary/30 bg-primary/10' : 'border-white/8 bg-white/[0.025] hover:bg-white/[0.055]'
+                                  )}
+                                >
+                                  <span>
+                                    <span className={cn("block text-[10px] font-black uppercase tracking-wider", enabled ? 'text-primary' : 'text-white/55')}>{option.label}</span>
+                                    <span className="mt-0.5 block text-[9px] text-white/35">{option.note}</span>
+                                  </span>
+                                  <span className={cn("h-5 w-9 rounded-full border p-0.5 transition-all", enabled ? 'border-primary/50 bg-primary/25' : 'border-white/10 bg-black/40')}>
+                                    <span className={cn("block h-3.5 w-3.5 rounded-full transition-transform", enabled ? 'translate-x-4 bg-primary' : 'bg-white/25')} />
+                                  </span>
+                                </button>
+                                {hasSettings && (
+                                  <button
+                                    onClick={() => setActiveSettingsModal(option.key)}
+                                    className={cn(
+                                      "p-3 rounded-xl border transition-colors",
+                                      activeSettingsModal === option.key ? 'bg-primary/20 border-primary/40 text-primary' : 'border-white/8 bg-white/[0.025] hover:bg-white/[0.055] text-white/45'
+                                    )}
+                                    title={`Configurar ${option.label}`}
+                                  >
+                                    <Settings size={14} />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}

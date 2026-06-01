@@ -127,9 +127,9 @@ class BinanceExecutor {
           return symbol;
         },
         
-        async createMarketOrder(symbol, side, amount, clientOrderId) {
+        async createMarketOrder(symbol, side, amount, clientOrderId, extraParams = {}) {
           try {
-            const params = {};
+            const params = { ...extraParams };
             if (clientOrderId) {
               if (name === 'bybit' || name === 'okx') params.clientOrderId = clientOrderId;
               else params.newClientOrderId = clientOrderId;
@@ -399,7 +399,7 @@ class BinanceExecutor {
     const closeOrderId = `${clientOrderId || this.buildClientOrderId(symbol, side === 'buy' ? 'LONG' : 'SHORT')}_EMG`.slice(0, 36);
 
     try {
-      const closeOrder = await adapter.createMarketOrder(symbol, closeSide, amount, closeOrderId);
+      const closeOrder = await adapter.createMarketOrder(symbol, closeSide, amount, closeOrderId, { reduceOnly: true });
       if (!closeOrder?.success) {
         return {
           success: false,
@@ -974,7 +974,7 @@ class BinanceExecutor {
         const hasStop = openOrders.some(isStopOrder);
         const desiredStop = openOrders.find(o => {
           if (!isStopOrder(o)) return false;
-        const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
+          const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
           return orderStop > 0 && Math.abs(orderStop - stopPrice) / stopPrice < 0.001;
         });
 
@@ -983,20 +983,28 @@ class BinanceExecutor {
           return true;
         }
 
-        if (oldStopPrice && desiredStop && stopAmountMatches(desiredStop, amount)) {
+        // Se o stop desejado já está posicionado com a quantidade correta, podemos apenas remover os obsoletos e retornar true
+        if (desiredStop && stopAmountMatches(desiredStop, amount)) {
           const obsoleteStops = openOrders.filter(o => {
             if (!isStopOrder(o) || o.id === desiredStop.id) return false;
-            const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
-            return orderStop > 0 && Math.abs(orderStop - oldStopPrice) / oldStopPrice < 0.001;
+            return true;
           });
           for (const obsoleteStop of obsoleteStops) {
-            const cancelled = await this.cancelProtectionOrder(obsoleteStop.id, symbol, exchangeName, client);
-            if (!cancelled) return false;
+            await this.cancelProtectionOrder(obsoleteStop.id, symbol, exchangeName, client);
           }
-          logger.info(`[NEXUS] Stop Loss desejado ja estava ativo para ${symbol}; nenhuma nova ordem foi criada.`);
+          logger.info(`[NEXUS] Stop Loss desejado em ${stopPrice} ja estava ativo para ${symbol}.`);
           return true;
-        } else if (oldStopPrice && desiredStop) {
-          logger.warn(`[NEXUS] Stop em ${symbol} esta no preco correto, mas com quantidade antiga. Recriando stop para cobrir a posicao atual.`);
+        }
+
+        // 🚀 CRITICAL FIX: Cancelar stops antigos ANTES de criar o novo, prevenindo erros de reduceOnly ou limite de ordens da Binance
+        const obsoleteStops = openOrders.filter(isStopOrder);
+        for (const obsoleteStop of obsoleteStops) {
+          logger.info(`[NEXUS] Cancelando stop existente obsoleto ${obsoleteStop.id} em ${symbol} antes de posicionar o novo stop em ${stopPrice}`);
+          const cancelled = await this.cancelProtectionOrder(obsoleteStop.id, symbol, exchangeName, client);
+          if (!cancelled) {
+            logger.error(`[NEXUS] Novo Stop bloqueado em ${symbol}: existe Stop antigo que nao foi cancelado com confirmacao.`);
+            return false;
+          }
         }
 
         let stopAmount = Number(amount) > 0 ? Number(amount) : null;
@@ -1019,26 +1027,6 @@ class BinanceExecutor {
           throw new Error(res.reason || res.error || 'Falha ao criar ordem condicional de stop');
         }
         
-        const newStopOrder = res.raw;
-
-        if (oldStopPrice) {
-          const updatedSnapshot = await this.fetchProtectionOrders(symbol, exchangeName, client);
-          const updatedOpenOrders = updatedSnapshot.reliable ? updatedSnapshot.orders : openOrders;
-          const oldStopOrder = updatedOpenOrders.find(o => {
-            if (!isStopOrder(o)) return false;
-            if (newStopOrder?.id && o.id === newStopOrder.id) return false;
-            const orderStop = parseFloat(o.triggerPrice || o.stopPrice || o.info?.triggerPrice || o.info?.stopPrice || 0);
-            return orderStop > 0 && Math.abs(orderStop - oldStopPrice) / oldStopPrice < 0.001;
-          });
-          if (oldStopOrder) {
-            const cancelled = await this.cancelProtectionOrder(oldStopOrder.id, symbol, exchangeName, client);
-            if (!cancelled) {
-              logger.error(`[NEXUS] Stop antigo nao foi cancelado em ${symbol}; nenhuma nova movimentacao de protecao sera feita ate reconciliar.`);
-              return false;
-            }
-            logger.info(`[NEXUS] Stop Loss antigo cancelado somente apos novo SL confirmado (ID: ${oldStopOrder.id})`);
-          }
-        }
         return true;
       } catch (e) {
         attempts++;

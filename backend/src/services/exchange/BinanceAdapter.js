@@ -11,11 +11,11 @@ export class BinanceAdapter extends BaseExchangeAdapter {
     });
   }
 
-  async createMarketOrder(symbol, side, amount, clientOrderId) {
+  async createMarketOrder(symbol, side, amount, clientOrderId, extraParams = {}) {
     const normalized = this.normalizeSymbol(symbol);
     try {
       const precisionAmount = this.ccxt.amountToPrecision(normalized, amount);
-      const params = {};
+      const params = { ...extraParams };
       if (clientOrderId) {
         params.newClientOrderId = clientOrderId;
       }

@@ -39,7 +39,7 @@ export class PaperExchangeAdapter {
     return true;
   }
 
-  async createMarketOrder(symbol, side, amount, clientOrderId) {
+  async createMarketOrder(symbol, side, amount, clientOrderId, extraParams = {}) {
     const normalized = this.normalizeSymbol(symbol);
     try {
       const ticker = await this.realAdapter.getPrice(normalized);

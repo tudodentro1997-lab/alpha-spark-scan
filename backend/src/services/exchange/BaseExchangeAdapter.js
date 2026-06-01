@@ -165,7 +165,7 @@ export class BaseExchangeAdapter {
     }
   }
 
-  async createMarketOrder(symbol, side, amount, clientOrderId) {
+  async createMarketOrder(symbol, side, amount, clientOrderId, extraParams = {}) {
     throw new Error('Método createMarketOrder deve ser implementado no adaptador concreto.');
   }
 

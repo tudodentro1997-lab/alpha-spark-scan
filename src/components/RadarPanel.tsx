@@ -133,7 +133,7 @@ interface ExecutionPlan {
 }
 
 interface RadarPanelProps {
-  onAnalyzeAsset?: (symbol: string) => void;
+  onAnalyzeAsset?: (symbol: string, options?: { source?: 'radar'; timeframe?: string }) => void;
   maxCoins?: number;
 }
 
@@ -252,7 +252,12 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
 
   const handleAnalyze = (asset: RadarAsset) => {
     const symbol = asset.base || asset.symbol.split('/')[0] || asset.symbol;
-    if (symbol && onAnalyzeAsset) onAnalyzeAsset(symbol);
+    if (symbol && onAnalyzeAsset) {
+      onAnalyzeAsset(symbol, {
+        source: 'radar',
+        timeframe: asset.timeframe || '1h'
+      });
+    }
   };
 
   const spotlightAssets = useMemo(

@@ -113,8 +113,24 @@ class BinanceExecutor {
     try {
       return exchangeRegistry.getAdapter(name, executionMode);
     } catch (e) {
+      const registryPaperMode = typeof exchangeRegistry.isPaperModeActive === 'function'
+        ? exchangeRegistry.isPaperModeActive()
+        : process.env.TRADING_MODE !== 'REAL';
+      const runningAutomatedTest =
+        process.env.NODE_ENV === 'test' ||
+        process.env.VITEST === 'true' ||
+        process.env.npm_lifecycle_event === 'test';
+      const allowFallback = registryPaperMode ||
+        runningAutomatedTest ||
+        process.env.ALLOW_EXECUTOR_REGISTRY_FALLBACK === 'true';
+
+      if (!allowFallback) {
+        logger.error(`[EXECUTOR] Registry falhou para ${name} em modo REAL. Execucao bloqueada para evitar ordem fantasma/mock. Motivo: ${e.message}`);
+        throw e;
+      }
+
       // Fallback para testes / compatibilidade retrógrada com mocks
-      logger.warn(`[EXECUTOR] Registry falhou para ${name}, usando fallback compatível de mock.`);
+      logger.warn(`[EXECUTOR] Registry falhou para ${name}, usando fallback compativel de mock/paper. Motivo: ${e.message}`);
       
       const client = name === 'binance' ? exchange.binanceFutures : exchange.getClient(name, 'futures');
       

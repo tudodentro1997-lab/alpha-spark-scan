@@ -71,6 +71,7 @@ const Index = () => {
   const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
   // Manual analysis state
   const [isManualAnalysisOpen, setIsManualAnalysisOpen] = useState(false);
+  const [isManualAnalysisFast, setIsManualAnalysisFast] = useState(false);
   const [lastAnalyzedSymbol, setLastAnalyzedSymbol] = useState("");
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
   const pendingManualRef = useRef<CryptoAsset | null>(null);
@@ -339,16 +340,20 @@ const Index = () => {
 
   // ===== BUSCA MANUAL =====
   // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
-  const triggerManualAnalysis = useCallback(async (symbol: string) => {
+  const triggerManualAnalysis = useCallback(async (
+    symbol: string,
+    options: { source?: 'radar' | 'manual' | 'live'; timeframe?: string } = {}
+  ) => {
     const cleanSymbol = symbol.trim().toUpperCase();
     if (!cleanSymbol) return;
 
     setLastAnalyzedSymbol(cleanSymbol);
+    setIsManualAnalysisFast(options.source === 'radar');
     setIsSearching(true);
     setIsManualAnalysisOpen(true);
     setPendingManualResult(null);
     try {
-      const found = await fetchAssetAnalysis(cleanSymbol, marketType);
+      const found = await fetchAssetAnalysis(cleanSymbol, marketType, options);
       if (found) {
         setPendingManualResult(found);
         // ✅ FIX: informar usuário quando análise retorna mas sem sinal de entrada
@@ -387,6 +392,7 @@ const Index = () => {
   // Quando animação de análise manual termina → mostra o resultado real
   const handleManualAnalysisComplete = useCallback(() => {
     setIsManualAnalysisOpen(false);
+    setIsManualAnalysisFast(false);
     if (pendingManualRef.current) {
       setSelectedAsset(pendingManualRef.current);
       setPendingManualResult(null);
@@ -835,6 +841,7 @@ const Index = () => {
         isOpen={isManualAnalysisOpen}
         symbol={lastAnalyzedSymbol}
         isDataLoaded={!!pendingManualResult}
+        speed={isManualAnalysisFast ? 'fast' : 'normal'}
         onComplete={handleManualAnalysisComplete}
       />
     </div>

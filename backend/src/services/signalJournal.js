@@ -415,6 +415,17 @@ export function buildSignalRecord(analysis, meta = {}) {
         scoutBias: analysis.earlyMove.scoutBias === true,
         reasons: analysis.earlyMove.reasons || []
       } : null,
+      movementLifecycle: analysis?.movementLifecycle ? {
+        available: analysis.movementLifecycle.available === true,
+        direction: analysis.movementLifecycle.direction || null,
+        phase: analysis.movementLifecycle.phase || null,
+        scores: analysis.movementLifecycle.scores || {},
+        shouldWatch: analysis.movementLifecycle.shouldWatch === true,
+        allowsScout: analysis.movementLifecycle.allowsScout === true,
+        blocksChase: analysis.movementLifecycle.blocksChase === true,
+        nextTrigger: analysis.movementLifecycle.nextTrigger || null,
+        reasons: analysis.movementLifecycle.reasons || []
+      } : null,
       entryTiming: analysis?.entryTiming ? {
         phase: analysis.entryTiming.phase || null,
         action: analysis.entryTiming.action || null,

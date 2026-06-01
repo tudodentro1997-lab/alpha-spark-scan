@@ -7,6 +7,7 @@ import {
   selectStopZone,
   selectTargetZones
 } from './zoneEngine.js';
+import { refineSetupAwarePlan } from './setupAwarePlanBuilder.js';
 
 // --- HELPERS ---
 export function calculateATR(candles, period = 14) {
@@ -1256,7 +1257,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     }
   }
 
-  const riskAmount = Math.abs(currentPrice - stopLoss);
+  let riskAmount = Math.abs(currentPrice - stopLoss);
 
   // --- DINAMIC LIQUIDITY TARGETS ---
   const buffer = Math.max(atr * 0.5, currentPrice * 0.002); // Mín 0.2%, adaptado ao ATR
@@ -1330,10 +1331,10 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const minFlexibleRR = isHunterMode ? 1.0 : 2.5;
   const minZoneRR = isHunterMode ? 0.8 : 1.2;
 
-  const minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * minStrictRR : -riskAmount * minStrictRR);
-  const minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * minFlexibleRR : -riskAmount * minFlexibleRR);
+  let minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * minStrictRR : -riskAmount * minStrictRR);
+  let minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * minFlexibleRR : -riskAmount * minFlexibleRR);
 
-  const minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * minZoneRR : -riskAmount * minZoneRR);
+  let minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * minZoneRR : -riskAmount * minZoneRR);
   if (tpSource === 'Operational Zone' && (signal === 'LONG' ? tp1 < minTargetZone : tp1 > minTargetZone)) {
     // FIX: Se o TP1 não paga a conta, verifica se o TP2 salva o trade
     const tp2Ok = tp2 && (signal === 'LONG' ? tp2 >= minTargetZone : tp2 <= minTargetZone);
@@ -1410,12 +1411,6 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     }
   }
 
-  // Execução só é liberada quando o primeiro alvo continua estrutural após todas as validações.
-  // TP2/TP3 estruturais ajudam a leitura, mas não justificam entrada se o primeiro saque é matemático.
-  const higherStructuralTargets = [structuralTP2, structuralTP3].filter(Boolean);
-  const hasHigherStructuralTargetBeyondMin = higherStructuralTargets.some(target =>
-    signal === 'LONG' ? target >= minTargetFlexible : target <= minTargetFlexible
-  );
   const directionalFlowScore = signal === 'LONG'
     ? Number(stages?.institutionalFlow?.score || 0)
     : Number(stages?.institutionalFlowShort?.score || 0);
@@ -1429,10 +1424,95 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralContinuationOk =
     stage1.trend !== 'ranging' &&
     (stage1.bos || stage1.choch || stages?.stage1_4h?.trend === stage1.trend);
+  const setupAwareTargetBlockers = ['TARGET_ZONE_RR_TOO_LOW', 'TP1_MATHEMATICAL_NOT_EXECUTABLE', 'NO_STRUCTURAL_LIQUIDITY_TARGET'];
 
+  const setupAwarePlan = refineSetupAwarePlan({
+    signal,
+    currentPrice,
+    atr,
+    klines,
+    stages: safeStages,
+    directionalDecision,
+    entryZone,
+    stopZone,
+    plan: {
+      entry: currentPrice,
+      stopLoss,
+      takeProfit1: tp1,
+      takeProfit2: tp2,
+      takeProfit3: tp3,
+      tpSource,
+      slAnchor,
+      tpReason: null,
+      slReason: null
+    }
+  });
+
+  const nonTargetExecutionBlocked = executionBlocked && !setupAwareTargetBlockers.includes(executionBlocker);
+  const lifecycleForPlan = safeStages?.movementLifecycle || {};
+  const earlyMoveForPlan = safeStages?.earlyMove || {};
+  const lifecycleOnlyCompression =
+    lifecycleForPlan.direction === signal &&
+    String(lifecycleForPlan.phase || '').toUpperCase() === 'COMPRESSION' &&
+    lifecycleForPlan.allowsScout !== true;
+  const lifecycleOpposesSignal =
+    (lifecycleForPlan.direction && lifecycleForPlan.direction !== signal && lifecycleForPlan.shouldWatch === true) ||
+    (earlyMoveForPlan.direction && earlyMoveForPlan.direction !== signal && Number(earlyMoveForPlan.score || 0) >= 55);
+  const setupAwareTargetCandidateOk =
+    setupAwarePlan.valid === true &&
+    setupAwarePlan.targetQuality === 'setup_aware' &&
+    setupAwarePlan.targetMinRMet === true &&
+    setupAwarePlan.riskAmount > 0 &&
+    scoreObj.rawScore >= (isHunterMode ? 7.4 : 8.4) &&
+    hasStrongFlowOrTrend &&
+    structuralContinuationOk &&
+    !lifecycleOnlyCompression &&
+    !lifecycleOpposesSignal &&
+    !nonTargetExecutionBlocked;
+  let setupAwareApplied = false;
+
+  if (
+    setupAwarePlan.valid &&
+    setupAwarePlan.adjusted &&
+    (setupAwarePlan.targetQuality !== 'setup_aware' || setupAwareTargetCandidateOk)
+  ) {
+    stopLoss = setupAwarePlan.stopLoss;
+    tp1 = setupAwarePlan.takeProfit1;
+    tp2 = setupAwarePlan.takeProfit2;
+    tp3 = setupAwarePlan.takeProfit3;
+    tpSource = setupAwarePlan.tpSource || tpSource;
+    slAnchor = setupAwarePlan.slAnchor || slAnchor;
+    riskAmount = Math.abs(currentPrice - stopLoss);
+    minTargetStrict = currentPrice + (signal === 'LONG' ? riskAmount * minStrictRR : -riskAmount * minStrictRR);
+    minTargetFlexible = currentPrice + (signal === 'LONG' ? riskAmount * minFlexibleRR : -riskAmount * minFlexibleRR);
+    minTargetZone = currentPrice + (signal === 'LONG' ? riskAmount * minZoneRR : -riskAmount * minZoneRR);
+    tp1AdjustedForMinimum = false;
+    structuralTP1 = setupAwarePlan.targetQuality === 'setup_aware' ? null : structuralTP1;
+    structuralTP2 = setupAwarePlan.targetQuality === 'setup_aware' ? null : structuralTP2;
+    structuralTP3 = setupAwarePlan.targetQuality === 'setup_aware' ? null : structuralTP3;
+    executionWarnings.push(...setupAwarePlan.warnings);
+    setupAwareApplied = true;
+
+    if (setupAwareTargetBlockers.includes(executionBlocker)) {
+      executionBlocked = false;
+      executionBlocker = null;
+      reason = `SETUP_AWARE_${setupAwarePlan.setupClass}_PLAN`;
+    }
+  }
+
+  // Execução só é liberada quando o primeiro alvo continua estrutural após todas as validações.
+  // TP2/TP3 estruturais ajudam a leitura, mas não justificam entrada se o primeiro saque é matemático.
+  const higherStructuralTargets = [structuralTP2, structuralTP3].filter(Boolean);
+  const hasHigherStructuralTargetBeyondMin = higherStructuralTargets.some(target =>
+    signal === 'LONG' ? target >= minTargetFlexible : target <= minTargetFlexible
+  );
   // 🚀 UPGRADE: Aliviando restrição extrema sobre alvos matemáticos
   // Se o score for alto e o fluxo direcional for claro, permite o trade mesmo sem um alvo estrutural óbvio (ex: price discovery)
   const hunterMathematicalOk = isHunterMode && scoreObj.rawScore >= 7.0 && directionalFlowScore >= 4;
+  const setupAwareTargetOk =
+    setupAwareApplied === true &&
+    setupAwareTargetCandidateOk &&
+    !executionBlocked;
   
   const qualifiedMathematicalTP =
     tpSource === 'Mathematical RR 3:1' &&
@@ -1442,7 +1522,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralTpSources = ['Structural Liquidity', 'Structural Liquidity Pool', 'Operational Zone'];
   const hasStructuralTP1 = structuralTpSources.includes(tpSource) && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
-  const hasQualifiedTarget = hasStructuralTP1 || qualifiedMathematicalTP;
+  const hasQualifiedTarget = hasStructuralTP1 || qualifiedMathematicalTP || setupAwareTargetOk;
   const targetExecutionBlocked = !hasQualifiedTarget;
   if (targetExecutionBlocked) {
     executionBlocked = true;
@@ -1453,6 +1533,9 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   } else if (qualifiedMathematicalTP) {
     executionWarnings.push('TP1_MATHEMATICAL_ALLOWED_WITH_STRONG_FLOW');
     reason = 'QUALIFIED_MATHEMATICAL_TP1_STRONG_FLOW';
+  } else if (setupAwareTargetOk) {
+    executionWarnings.push('SETUP_AWARE_PLAN_ALLOWED');
+    reason = `SETUP_AWARE_${setupAwarePlan.setupClass}_PLAN`;
   }
 
   const riskRewardRatio = Math.abs(tp1 - currentPrice) / Math.abs(currentPrice - stopLoss);
@@ -1485,9 +1568,13 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       ? 'TP ancorado na proxima zona operacional rankeada'
       : tpSource === 'Structural Liquidity Pool'
         ? 'TP ancorado em piscina estrutural de liquidez'
+        : setupAwareTargetOk
+          ? setupAwarePlan.tpReason
         : 'TP matematico usado apenas como fallback qualificado',
     slAnchor,
-    slReason: stopZone
+    slReason: setupAwarePlan?.adjusted && setupAwarePlan?.slReason
+      ? setupAwarePlan.slReason
+      : stopZone
       ? `SL atras da zona operacional ${stopZone.source}/${stopZone.timeframe}`
       : 'SL atras da estrutura protegida com buffer ATR',
     plannedEntry: entryZone?.midpoint || currentPrice,
@@ -1499,6 +1586,12 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     hasAnyStructuralTP,
     hasHigherStructuralTarget: hasHigherStructuralTargetBeyondMin,
     qualifiedMathematicalTP,
+    qualifiedSetupAwareTP: setupAwareTargetOk,
+    setupAwarePlan: {
+      setupClass: setupAwarePlan?.setupClass || null,
+      adjusted: setupAwarePlan?.adjusted === true,
+      targetQuality: setupAwarePlan?.targetQuality || null
+    },
     management: {
       partialAtR: 1.0,
       partialWeight: 0.5,

@@ -245,6 +245,7 @@ function buildFeatures(input = {}) {
     stage6,
     mtf: input.multiTimeframeComposite || {},
     earlyMove: input.earlyMove || null,
+    movementLifecycle: input.movementLifecycle || null,
     realCvd: input.realCvd || null,
     orderFlow: input.derivatives?.orderFlow || {}
   };
@@ -619,6 +620,7 @@ function buildDetailedScoreVector(modules = {}, features = {}) {
   const breakout = modules.breakout || {};
   const range = modules.range || {};
   const earlyMove = features.earlyMove || {};
+  const movementLifecycle = features.movementLifecycle || {};
   const turningPoint = reversal.metadata?.turningPoint || {};
   const breakoutHasWeakFakeoutWick = breakout.direction !== 'NEUTRAL' &&
     !filterPassed(breakout, 'low_fakeout_wick');
@@ -645,6 +647,10 @@ function buildDetailedScoreVector(modules = {}, features = {}) {
     10
   );
   const earlyMoveScore = Number(earlyMove.score || 0) / 10;
+  const lifecycleScores = movementLifecycle.scores || {};
+  const lifecycleIgnitionScore = Number(lifecycleScores.ignitionScore || 0) / 10;
+  const lifecycleContinuationScore = Number(lifecycleScores.continuationEntryScore || 0) / 10;
+  const lifecycleReversalScore = Number(lifecycleScores.reversalFormationScore || 0) / 10;
 
   return {
     trendScore: trend.score || 0,
@@ -666,6 +672,13 @@ function buildDetailedScoreVector(modules = {}, features = {}) {
     rangeScore: range.score || 0,
     earlyMoveLongScore: earlyMove.direction === 'LONG' ? round1(earlyMoveScore) : 0,
     earlyMoveShortScore: earlyMove.direction === 'SHORT' ? round1(earlyMoveScore) : 0,
+    movementIgnitionLongScore: movementLifecycle.direction === 'LONG' ? round1(lifecycleIgnitionScore) : 0,
+    movementIgnitionShortScore: movementLifecycle.direction === 'SHORT' ? round1(lifecycleIgnitionScore) : 0,
+    movementContinuationLongScore: movementLifecycle.direction === 'LONG' ? round1(lifecycleContinuationScore) : 0,
+    movementContinuationShortScore: movementLifecycle.direction === 'SHORT' ? round1(lifecycleContinuationScore) : 0,
+    movementReversalLongScore: movementLifecycle.direction === 'LONG' ? round1(lifecycleReversalScore) : 0,
+    movementReversalShortScore: movementLifecycle.direction === 'SHORT' ? round1(lifecycleReversalScore) : 0,
+    lateEntryRisk: round1(Number(lifecycleScores.lateEntryRisk || 0) / 10),
     manipulationScore: round1(manipulationScore),
     fakeoutRisk: round1(fakeoutRisk)
   };
@@ -969,6 +982,15 @@ export function analyzeMarketRegime(input = {}) {
       shouldWatch: features.earlyMove.shouldWatch === true,
       scoutBias: features.earlyMove.scoutBias === true,
       reasons: features.earlyMove.reasons || []
+    } : null,
+    movementLifecycle: features.movementLifecycle ? {
+      direction: features.movementLifecycle.direction || 'NEUTRAL',
+      phase: features.movementLifecycle.phase || null,
+      scores: features.movementLifecycle.scores || {},
+      shouldWatch: features.movementLifecycle.shouldWatch === true,
+      allowsScout: features.movementLifecycle.allowsScout === true,
+      blocksChase: features.movementLifecycle.blocksChase === true,
+      nextTrigger: features.movementLifecycle.nextTrigger || null
     } : null,
     modules,
     scoreVector: buildDetailedScoreVector(modules, features),

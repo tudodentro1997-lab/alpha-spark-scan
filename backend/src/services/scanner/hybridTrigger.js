@@ -1,4 +1,5 @@
 import { translateDecisionReason, translateReasonList } from './reasonTranslator.js';
+import { evaluateEntryTrigger } from './entryTriggerEngine.js';
 
 const WATCHER_PHASE = 'watcher';
 const TRIGGER_PHASE = 'trigger';
@@ -42,7 +43,11 @@ function resolveTriggerSignal(result = {}, radarEntry = {}, executionPlan = null
   const earlyMoveDirection = result.earlyMove?.shouldWatch === true || result.earlyMove?.scoutBias === true
     ? normalizeSignal(result.earlyMove?.direction)
     : 'NO_TRADE';
-  return earlyMoveDirection;
+  if (earlyMoveDirection !== 'NO_TRADE') return earlyMoveDirection;
+  const lifecycleDirection = result.movementLifecycle?.shouldWatch === true || result.movementLifecycle?.allowsScout === true
+    ? normalizeSignal(result.movementLifecycle?.direction)
+    : 'NO_TRADE';
+  return lifecycleDirection;
 }
 
 function normalizeRegime(regime, router = '') {
@@ -124,6 +129,7 @@ function buildRegimeRouteChecks({
   alignedFastTf,
   signal,
   earlyMove,
+  movementLifecycle,
 }) {
   const modules = regimeContext.modules || {};
   const trend = modules.trend || {};
@@ -170,19 +176,23 @@ function buildRegimeRouteChecks({
     anyFilterPassed(breakout, ['structure_break', 'body_acceptance_outside_range', 'bos']) ||
     microStructureConfirmed;
   const earlyMoveMatches = earlyMove?.scoutBias === true && earlyMove.direction === signal;
+  const lifecycleMatches = movementLifecycle?.allowsScout === true &&
+    movementLifecycle.direction === signal &&
+    movementLifecycle.blocksChase !== true;
 
   const scoutContext = (() => {
     switch (regimeContext.dominantRegime) {
       case REGIME.TREND:
-        return alignedFastTf && (trendStructure || timingScore >= 55 || flowScore >= 50 || earlyMoveMatches);
+        return alignedFastTf && (trendStructure || timingScore >= 55 || flowScore >= 50 || earlyMoveMatches || lifecycleMatches);
       case REGIME.REVERSAL:
         return reversalFastConfirmation;
       case REGIME.BREAKOUT:
         return (breakoutStructure && breakoutMomentum && (timingScore >= 55 || flowScore >= 50)) ||
-          (earlyMoveMatches && timingScore >= 50 && flowScore >= 45);
+          ((earlyMoveMatches || lifecycleMatches) && timingScore >= 50 && flowScore >= 45);
       case REGIME.SQUEEZE:
         return (breakoutStructure && breakoutMomentum) ||
-          (earlyMoveMatches && earlyMove?.phase === 'EARLY_EXPANSION' && timingScore >= 50);
+          (earlyMoveMatches && earlyMove?.phase === 'EARLY_EXPANSION' && timingScore >= 50) ||
+          (lifecycleMatches && /IGNITION|EARLY_EXPANSION/.test(String(movementLifecycle?.phase || '').toUpperCase()) && timingScore >= 45);
       case REGIME.RANGE:
         return timingScore >= 55 || flowScore >= 50 || microConfirmed || microStructureConfirmed;
       default:
@@ -198,6 +208,7 @@ function buildRegimeRouteChecks({
     breakoutMomentum,
     breakoutStructure,
     earlyMoveMatches,
+    lifecycleMatches,
     scoutContext,
   };
 }
@@ -555,6 +566,24 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     alignedFastTf,
     signal,
     earlyMove: result.earlyMove,
+    movementLifecycle: result.movementLifecycle,
+  });
+  const entryTrigger = evaluateEntryTrigger({
+    phase,
+    signal,
+    regime: regimeContext.dominantRegime,
+    microTrigger,
+    routeChecks,
+    timingScore,
+    flowScore,
+    alignedFastTf,
+    entryTiming,
+    movementLifecycle: result.movementLifecycle,
+    earlyMove: result.earlyMove,
+    score,
+    mtfAgreement,
+    mtfOpposingPct,
+    blockers
   });
   const scoutMinScore = Number(executionPlan?.scout?.minScore || 65);
   const fullTriggerScoreMin = [REGIME.TREND, REGIME.BREAKOUT].includes(regimeContext.dominantRegime)
@@ -585,7 +614,12 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   if (scoutReady && score >= scoutMinScore) add(8, 'scout_score_reached');
   if (routeChecks.scoutContext) add(12, `regime_${regimeContext.dominantRegime.toLowerCase()}_router_context`);
   if (routeChecks.earlyMoveMatches) add(8, 'early_move_context');
+  if (routeChecks.lifecycleMatches) add(8, 'movement_lifecycle_context');
   if (earlyContinuationTiming) add(10, 'early_continuation_scout_timing');
+  if (entryTrigger.scoreBonus > 0) add(entryTrigger.scoreBonus, 'entry_trigger_regime_gate');
+  for (const triggerReason of entryTrigger.reasons || []) {
+    if (!reasons.includes(triggerReason)) reasons.push(triggerReason);
+  }
 
   const fullRegimeHardReason = () => {
     switch (regimeContext.dominantRegime) {
@@ -649,10 +683,11 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (score < alphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${alphaEntryScore}`;
     if (blockers.length > 0) return blockers[0];
     const scoutMtfOpposingLimit = [REGIME.TREND, REGIME.BREAKOUT, REGIME.SQUEEZE].includes(regimeContext.dominantRegime) &&
-      (routeChecks.scoutContext || routeChecks.earlyMoveMatches)
+      (routeChecks.scoutContext || routeChecks.earlyMoveMatches || routeChecks.lifecycleMatches)
       ? Math.max(strictMtfOpposingLimit, 55)
       : strictMtfOpposingLimit;
     if (mtfAgreement === 'conflicted' && mtfOpposingPct > scoutMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
+    if (entryTrigger.noisyMicro) return 'MICRO_TRIGGER_NOISY_WAIT_5M_CLOSE';
     const regimeReason = fullRegimeHardReason();
     if (regimeReason) return regimeReason;
     if (triggerScore < fullTriggerScoreMin) return `HYBRID_TRIGGER_SCORE_BELOW_${regimeContext.dominantRegime}_${fullTriggerScoreMin}`;
@@ -671,6 +706,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       return blockers[0];
     }
     if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
+    if (entryTrigger.noisyMicro) return 'MICRO_TRIGGER_NOISY_WAIT_5M_CLOSE';
     const regimeReason = scoutRegimeHardReason();
     if (regimeReason) return regimeReason;
     if (triggerScore < scoutTriggerScoreMin) return `SCOUT_TRIGGER_SCORE_BELOW_${scoutTriggerScoreMin}`;
@@ -725,6 +761,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       dominantRegime: regimeContext.dominantRegime,
       suggestedRouter: regimeContext.suggestedRouter,
       routeChecks,
+      entryTrigger,
       executionPlanState: executionPlan?.state || null,
       executionPlanReady: executionPlan ? executionPlan.readyToExecute === true : null,
       executionPlanScoutReady: executionPlan ? scoutReady : null,

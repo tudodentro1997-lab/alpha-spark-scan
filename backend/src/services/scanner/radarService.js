@@ -1094,16 +1094,37 @@ function normalizeRadarSignal(signal) {
 function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
   const currentSignal = normalizeRadarSignal(analysis.rawSignal || analysis.signal);
   const earlyMove = analysis.earlyMove || {};
+  const movementLifecycle = analysis.movementLifecycle || {};
   const earlyDirection = normalizeRadarSignal(earlyMove.direction);
   const earlyScore = Number(earlyMove.score || 0);
+  const lifecycleDirection = normalizeRadarSignal(movementLifecycle.direction);
+  const lifecycleScores = movementLifecycle.scores || {};
+  const lifecycleScore = Math.max(
+    Number(lifecycleScores.ignitionScore || 0),
+    Number(lifecycleScores.continuationEntryScore || 0),
+    Number(lifecycleScores.reversalFormationScore || 0),
+    Number(lifecycleScores.compressionScore || 0) * 0.85
+  );
   const shouldWatch = earlyMove.shouldWatch === true || earlyMove.scoutBias === true;
-  if (!shouldWatch || earlyScore < 72 || (earlyDirection !== 'LONG' && earlyDirection !== 'SHORT')) {
+  const lifecycleShouldWatch = movementLifecycle.shouldWatch === true || movementLifecycle.allowsScout === true;
+  const earlyCandidate = shouldWatch && earlyScore >= 72 && (earlyDirection === 'LONG' || earlyDirection === 'SHORT');
+  const lifecycleCandidate = lifecycleShouldWatch &&
+    lifecycleScore >= 62 &&
+    (lifecycleDirection === 'LONG' || lifecycleDirection === 'SHORT') &&
+    movementLifecycle.blocksChase !== true;
+  if (!earlyCandidate && !lifecycleCandidate) {
     return analysis;
   }
 
   const route = getAnalysisRouteKey(analysis, analysis.executionPlan || existingEntry?.executionPlan || existingEntry?.data?.executionPlan);
-  if (route === 'REVERSAL') return analysis;
-  if (route === 'RANGE' && earlyScore < 82) return analysis;
+  const lifecyclePhase = String(movementLifecycle.phase || '').toUpperCase();
+  if (route === 'REVERSAL' && lifecyclePhase !== 'REVERSAL_WATCH') return analysis;
+  if (route === 'RANGE' && Math.max(earlyScore, lifecycleScore) < 82) return analysis;
+  const useLifecycle = lifecycleCandidate && lifecycleScore >= earlyScore;
+  const promotionDirection = useLifecycle ? lifecycleDirection : earlyDirection;
+  const promotionScore = useLifecycle ? lifecycleScore : earlyScore;
+  const promotionReason = useLifecycle ? 'MOVEMENT_LIFECYCLE_RADAR_PROMOTION' : 'EARLY_MOVE_RADAR_PROMOTION';
+  const promotionReasons = useLifecycle ? (movementLifecycle.reasons || []) : (earlyMove.reasons || []);
 
   const baseScore = Number(analysis.score100 ?? analysis.confidenceScore ?? 0) || 0;
   const directionalScore = Number(analysis.directionalScores?.selected || analysis.scoreComponents?.directionalEdge || 0) || 0;
@@ -1112,7 +1133,7 @@ function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
   const promotedScore = Math.max(
     baseScore,
     routeFloor,
-    Math.min(routeCap, Math.max(Math.round(earlyScore * 0.68), Math.round(directionalScore)))
+    Math.min(routeCap, Math.max(Math.round(promotionScore * 0.68), Math.round(directionalScore)))
   );
 
   if (currentSignal !== 'NO_TRADE' && baseScore >= promotedScore) return analysis;
@@ -1120,21 +1141,31 @@ function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
   const existingWarnings = Array.isArray(analysis.executionWarnings) ? analysis.executionWarnings : [];
   const setupType = analysis.setupType && analysis.setupType !== 'NO_TRADE'
     ? analysis.setupType
-    : earlyDirection === 'LONG'
-      ? 'LONG_CONTINUATION'
-      : 'SHORT_CONTINUATION';
+    : lifecyclePhase === 'REVERSAL_WATCH'
+      ? promotionDirection === 'LONG'
+        ? 'LONG_REVERSAL'
+        : 'SHORT_REVERSAL'
+      : promotionDirection === 'LONG'
+        ? 'LONG_CONTINUATION'
+        : 'SHORT_CONTINUATION';
   const tradeContext = analysis.tradeContext?.tradeType && analysis.tradeContext.tradeType !== 'NO_TRADE'
     ? analysis.tradeContext
     : {
         version: 'radar-early-move-v1',
-        signal: earlyDirection,
+        signal: promotionDirection,
         tradeType: setupType,
-        label: earlyDirection === 'LONG' ? 'Continuidade de alta nascendo' : 'Continuidade de queda nascendo',
-        marketContext: route === 'SQUEEZE' ? 'SQUEEZE' : 'TREND',
+        label: lifecyclePhase === 'REVERSAL_WATCH'
+          ? promotionDirection === 'LONG'
+            ? 'Virada de alta em formacao'
+            : 'Virada de baixa em formacao'
+          : promotionDirection === 'LONG'
+            ? 'Continuidade de alta nascendo'
+            : 'Continuidade de queda nascendo',
+        marketContext: lifecyclePhase === 'REVERSAL_WATCH' ? 'REVERSAL' : route === 'SQUEEZE' ? 'SQUEEZE' : 'TREND',
         managementProfile: 'scout',
         invalidatesIf: [],
         normalNoise: [],
-        confidence: Math.round(earlyScore)
+        confidence: Math.round(promotionScore)
       };
   const currentTiming = Number(analysis.executionQuality?.timingScore || analysis.scoreComponents?.executionTiming || 0) || 0;
   const promotedTiming = route === 'SQUEEZE' ? 45 : 48;
@@ -1144,7 +1175,7 @@ function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
     warnings: [
       ...new Set([
         ...((analysis.executionQuality?.warnings || []).filter(Boolean)),
-        'EARLY_MOVE_RADAR_PROMOTION'
+        promotionReason
       ])
     ]
   };
@@ -1156,8 +1187,8 @@ function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
 
   return {
     ...analysis,
-    rawSignal: earlyDirection,
-    signal: earlyDirection === 'LONG' ? 'Long' : 'Short',
+    rawSignal: promotionDirection,
+    signal: promotionDirection === 'LONG' ? 'Long' : 'Short',
     confidenceScore: promotedScore,
     score100: promotedScore,
     signalStage: ['ENTRY', 'EXECUTABLE', 'SETUP', 'WATCHING'].includes(String(analysis.signalStage || '').toUpperCase())
@@ -1178,26 +1209,30 @@ function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
           action: 'SCOUT_ALLOWED',
           blocked: false,
           blockers: [],
-          warnings: ['EARLY_MOVE_RADAR_PROMOTION'],
-          reasons: earlyMove.reasons || [],
+          warnings: [promotionReason],
+          reasons: promotionReasons,
           sizeMultiplierCap: 0.15
         },
     executionWarnings: [
       ...new Set([
         ...existingWarnings,
-        'EARLY_MOVE_RADAR_PROMOTION',
-        'Movimento nascendo: Radar vai observar para scout pequeno se aparecer gatilho real.'
+        promotionReason,
+        useLifecycle
+          ? 'Ciclo do movimento: Radar vai observar a tese viva sem perseguir movimento esticado.'
+          : 'Movimento nascendo: Radar vai observar para scout pequeno se aparecer gatilho real.'
       ])
     ],
     radarPromotion: {
-      type: 'EARLY_MOVE',
+      type: useLifecycle ? 'MOVEMENT_LIFECYCLE' : 'EARLY_MOVE',
       route,
-      direction: earlyDirection,
+      direction: promotionDirection,
       originalSignal: currentSignal,
       originalScore: baseScore,
       promotedScore,
       earlyScore,
-      reasons: earlyMove.reasons || []
+      lifecycleScore,
+      lifecyclePhase: movementLifecycle.phase || null,
+      reasons: promotionReasons
     }
   };
 }
@@ -1235,6 +1270,8 @@ function getAdaptiveRadarMinScore(analysis = {}, alphaEntryScore, existingEntry 
   const candidateContext = analysis.prefilterScoutCandidate === true ||
     analysis.earlyMove?.shouldWatch === true ||
     analysis.earlyMove?.scoutBias === true ||
+    analysis.movementLifecycle?.shouldWatch === true ||
+    analysis.movementLifecycle?.allowsScout === true ||
     analysis.executionPlan?.candidateReady === true ||
     analysis.executionPlan?.scoutCandidate?.ready === true ||
     existingEntry?.scoutCandidate?.ready === true;

@@ -84,6 +84,28 @@ export function buildMarkdownReport(result = {}) {
     lines.push(`Historico visivel por decisao: mesma janela da varredura real (${visible} candles fechados).`);
   }
   lines.push('');
+
+  if (result.productionComparison) {
+    lines.push(`## Replay vs Logs reais do Nexus`);
+    lines.push('');
+    if (result.productionComparison.available) {
+      lines.push(`Fonte: ${result.productionComparison.filePath}`);
+      lines.push(`Registros reais carregados: ${result.productionComparison.productionRecords}`);
+      lines.push(`Registros reais dentro da janela: ${result.productionComparison.productionRecordsInWindow}`);
+      lines.push(`Tolerancia de casamento: ${Math.round((result.productionComparison.toleranceMs || 0) / 60000)} min`);
+      lines.push('');
+      lines.push(`| Modo | Trades no replay | Encontrados nos logs | Match | Lado divergente | Replay sem log real | Logs reais sem replay |`);
+      lines.push(`| ---- | ----------------: | -------------------: | ----: | --------------: | ------------------: | -------------------: |`);
+      for (const row of result.productionComparison.modes || []) {
+        lines.push(`| ${row.label} | ${row.replayTrades} | ${row.matched} | ${pct(row.matchPct)} | ${row.sideMismatches} | ${row.missingFromProduction} | ${row.productionOnly} |`);
+      }
+    } else {
+      lines.push(`Comparacao indisponivel: ${result.productionComparison.reason || 'sem journal real'}.`);
+      lines.push(`Caminho esperado: ${result.productionComparison.filePath || 'backend/data/signal_journal.json'}`);
+    }
+    lines.push('');
+  }
+
   lines.push(`## Comparacao de modos`);
   lines.push('');
   lines.push(`| Modo | Trades | Win Rate | Profit Factor | Capital Final | Max DD | Observacao |`);
@@ -95,10 +117,37 @@ export function buildMarkdownReport(result = {}) {
   }
   lines.push('');
 
+  if (result.movementCaptureComparison?.rows?.length) {
+    lines.push(`## Captura do movimento - antes vs depois`);
+    lines.push('');
+    lines.push(`Mede oportunidades em que o preco andou a favor depois da deteccao. A leitura principal aqui e: quantas oportunidades vivas foram executadas, quantas ficaram perdidas e quanto do movimento ja tinha sido perdido antes da entrada.`);
+    lines.push('');
+    lines.push(`| Modo | Oportunidades | Executadas | Perdidas | Grandes perdidas | Execucao | Movimento medio | Captura media | Movimento perdido antes da entrada | Atraso medio |`);
+    lines.push(`| ---- | ------------: | ---------: | -------: | ---------------: | -------: | --------------: | ------------: | -------------------------------: | -----------: |`);
+    for (const row of result.movementCaptureComparison.rows) {
+      lines.push(`| ${row.label} | ${row.opportunities} | ${row.executed} | ${row.missed} | ${row.largeMissed} | ${pct(row.executionRatePct)} | ${pct(row.avgMaxMovePct)} | ${pct(row.avgCapturedMovePct)} | ${pct(row.avgMoveLostBeforeEntryPct)} | ${num(row.avgEntryDelayMinutes).toFixed(1)} min |`);
+    }
+    lines.push('');
+  }
+
   for (const mode of result.modes || []) {
     lines.push(`## Resultado geral - ${mode.label}`);
     lines.push('');
     addSummary(lines, mode.summary, mode.costs);
+    if (mode.auditTrailSummary) {
+      lines.push('');
+      lines.push(`### Auditoria de replay`);
+      lines.push('');
+      lines.push(`- Dossies auditaveis gerados: ${mode.auditTrailSummary.auditRecords}`);
+      lines.push(`- Falhas anti-lookahead nos dossies: ${mode.auditTrailSummary.lookaheadFails}`);
+      const warnings = Object.entries(mode.auditTrailSummary.warningCounts || {})
+        .map(([key, count]) => `${key} (${count})`)
+        .join('; ');
+      lines.push(`- Alertas de integridade dos candles: ${warnings || 'nenhum'}`);
+      if ((mode.auditTrailSummary.sampleProofHashes || []).length) {
+        lines.push(`- Amostras de proofHash: ${mode.auditTrailSummary.sampleProofHashes.slice(0, 5).join(', ')}`);
+      }
+    }
     lines.push('');
     lines.push(`### Resultado por moeda`);
     lines.push('');
@@ -120,18 +169,65 @@ export function buildMarkdownReport(result = {}) {
     lines.push('');
     lines.push(`### Rejeicoes`);
     lines.push('');
-    const missed = (mode.rejected || []).filter(item => item.wasCorrectBlock === false).length;
-    const correct = (mode.rejected || []).filter(item => item.wasCorrectBlock === true).length;
-    const unresolved = (mode.rejected || []).filter(item => item.wasCorrectBlock == null).length;
-    const missedEpisodes = countBlockedOpportunityEpisodes(mode.rejected || []);
-    lines.push(`Rejeicoes registradas: ${(mode.rejected || []).length}. Bloqueios corretos: ${correct}. Sinais bloqueados que depois tocaram +1R: ${missed} (contagem por candle). Episodios perdidos aproximados: ${missedEpisodes} (mesmo ativo/direcao agrupado em ate 1h). Sem candles suficientes para avaliar: ${unresolved}.`);
+    const rejectedSummary = mode.rejectedSummary;
+    if (rejectedSummary) {
+      lines.push(`Rejeicoes registradas: ${rejectedSummary.total}. Bloqueios corretos: ${rejectedSummary.correct}. Sinais bloqueados que depois tocaram +1R: ${rejectedSummary.missed} (contagem por candle). Episodios perdidos aproximados: ${rejectedSummary.missedEpisodes} (mesmo ativo/direcao agrupado em ate 1h). Sem candles suficientes para avaliar: ${rejectedSummary.unresolved}.`);
+      if ((rejectedSummary.topReasons || []).length) {
+        lines.push('');
+        lines.push(`Principais motivos de rejeicao: ${rejectedSummary.topReasons.slice(0, 5).map(item => `${item.reason} (${item.count})`).join('; ')}.`);
+      }
+    } else {
+      const missed = (mode.rejected || []).filter(item => item.wasCorrectBlock === false).length;
+      const correct = (mode.rejected || []).filter(item => item.wasCorrectBlock === true).length;
+      const unresolved = (mode.rejected || []).filter(item => item.wasCorrectBlock == null).length;
+      const missedEpisodes = countBlockedOpportunityEpisodes(mode.rejected || []);
+      lines.push(`Rejeicoes registradas: ${(mode.rejected || []).length}. Bloqueios corretos: ${correct}. Sinais bloqueados que depois tocaram +1R: ${missed} (contagem por candle). Episodios perdidos aproximados: ${missedEpisodes} (mesmo ativo/direcao agrupado em ate 1h). Sem candles suficientes para avaliar: ${unresolved}.`);
+    }
     lines.push('');
+    addMovementCaptureSection(lines, mode);
   }
   lines.push(`## Veredito`);
   lines.push('');
   lines.push(result.verdict || 'Veredito indisponivel.');
   lines.push('');
   return lines.join('\n');
+}
+
+function addMovementCaptureSection(lines, mode = {}) {
+  const capture = mode.movementCapture;
+  if (!capture?.summary) return;
+  const s = capture.summary;
+  lines.push(`### Captura do movimento - ${mode.label}`);
+  lines.push('');
+  lines.push(`- Oportunidades com movimento favoravel relevante: ${s.opportunities}`);
+  lines.push(`- Executadas: ${s.executed} (${pct(s.executionRatePct)})`);
+  lines.push(`- Perdidas sem entrada: ${s.missed}`);
+  lines.push(`- Grandes oportunidades perdidas: ${s.largeMissed}`);
+  lines.push(`- Movimento favoravel medio apos deteccao: ${pct(s.avgMaxMovePct)}`);
+  lines.push(`- Captura media do movimento quando entrou: ${pct(s.avgCapturedMovePct)}`);
+  lines.push(`- Movimento perdido antes da entrada: ${pct(s.avgMoveLostBeforeEntryPct)}`);
+  lines.push(`- Atraso medio ate entrada: ${num(s.avgEntryDelayMinutes).toFixed(1)} min`);
+  if ((capture.topMissed || []).length) {
+    lines.push('');
+    lines.push(`Top oportunidades perdidas:`);
+    lines.push('');
+    lines.push(`| Ativo | Lado | Detectou em | Preco detectado | Melhor preco em 24h | Movimento | Setup | Fase |`);
+    lines.push(`| ----- | ---- | ----------- | ---------------: | ------------------: | --------: | ----- | ---- |`);
+    for (const row of capture.topMissed.slice(0, 10)) {
+      lines.push(`| ${row.symbol} | ${row.side} | ${row.firstTimestamp} | ${num(row.firstDetectedPrice).toFixed(8)} | ${num(row.bestFavorablePrice).toFixed(8)} | ${pct(row.maxMovePct)} | ${row.firstSetup || '-'} | ${row.firstMovementPhase || '-'} |`);
+    }
+  }
+  if ((capture.latestEntries || []).length) {
+    lines.push('');
+    lines.push(`Entradas mais atrasadas:`);
+    lines.push('');
+    lines.push(`| Ativo | Lado | Detectou | Entrou | Atraso | Movimento perdido | Captura | Resultado R |`);
+    lines.push(`| ----- | ---- | -------- | ------ | -----: | ----------------: | ------: | ----------: |`);
+    for (const row of capture.latestEntries.slice(0, 10)) {
+      lines.push(`| ${row.symbol} | ${row.side} | ${row.firstTimestamp} | ${row.entryTimestamp || '-'} | ${num(row.entryDelayMinutes).toFixed(1)} min | ${pct(row.moveLostBeforeEntryPct)} | ${pct(row.capturedMovePct)} | ${num(row.tradeResultR).toFixed(2)} |`);
+    }
+  }
+  lines.push('');
 }
 
 function countBlockedOpportunityEpisodes(rejected = []) {

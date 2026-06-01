@@ -23,6 +23,7 @@ import { calibrateFinalScore } from './scoreCalibration.js';
 import { analyzeMarketRegime } from './marketRegimeEngine.js';
 import { classifyTradeContext } from './tradeContextClassifier.js';
 import { detectEarlyMove } from './earlyMoveEngine.js';
+import { analyzeMovementLifecycle } from './movementLifecycleEngine.js';
 import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entryTimingEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
@@ -550,12 +551,44 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       stage1: stage1_exec,
       currentPrice
     });
+    const movementLifecycle = options.disableMovementLifecycle === true
+      ? {
+          version: 'movement-lifecycle-disabled',
+          available: false,
+          phase: 'DISABLED',
+          direction: 'NEUTRAL',
+          scores: {
+            compressionScore: 0,
+            ignitionScore: 0,
+            continuationEntryScore: 0,
+            exhaustionScore: 0,
+            reversalFormationScore: 0,
+            lateEntryRisk: 0
+          },
+          reasons: ['movement_lifecycle_disabled_for_baseline'],
+          shouldWatch: false,
+          allowsScout: false,
+          blocksChase: false,
+          currentPrice
+        }
+      : analyzeMovementLifecycle({
+          klines5m: closed5m,
+          klines15m: closed15m,
+          klines1h: execKlines,
+          currentPrice,
+          stage1: stage1_exec,
+          stage2: stage2_exec,
+          stage6,
+          earlyMove,
+          derivatives
+        });
 
     // ── Score + Signal ────────────────────────────────────────
     const stages = {
       stage1: stage1_exec, stage1_4h, stage1_1d,
       stage2: stage2_exec, stage3, zoneMap, stage4, stage5, stage6,
       earlyMove,
+      movementLifecycle,
       institutionalFlow: stageInst,
       institutionalFlowShort: stageInstShort,
       orderFlow: derivatives?.orderFlow,
@@ -667,6 +700,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       technicalConfluence: Number((adjustedScore * 10).toFixed(1)),
       directionalEdge: Number(directionalDecision.selectedScore || 0),
       directionalEdgeDelta: Number(directionalDecision.edgeDelta || 0),
+      movementLifecycle: Number(Math.max(
+        movementLifecycle?.scores?.ignitionScore || 0,
+        movementLifecycle?.scores?.continuationEntryScore || 0,
+        movementLifecycle?.scores?.reversalFormationScore || 0
+      ).toFixed(1)),
       executionTiming: Number(executionQuality.timingScore || 0),
       riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
       flowConfirmation: null,
@@ -846,6 +884,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       derivatives,
       realCvd,
       earlyMove,
+      movementLifecycle,
       multiTimeframeComposite,
       antiRepaintLedger
     });
@@ -1136,6 +1175,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       manualMultiTimeframe: multiTimeframeComposite,
       marketRegime,
       earlyMove,
+      movementLifecycle,
       marketSnapshot,
       antiRepaintLedger,
       signalStage,

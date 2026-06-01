@@ -243,6 +243,7 @@ function addFlowScores(state, stages, caps = FAMILY_CAPS, multipliers = null) {
 function addMomentumScores(state, stages, mtf = null, klines = [], caps = FAMILY_CAPS, multipliers = null) {
   const stage1 = stages?.stage1 || {};
   const earlyMove = stages?.earlyMove || null;
+  const movementLifecycle = stages?.movementLifecycle || null;
   let familyLong = 0, familyShort = 0;
   const cap = caps?.momentum ?? FAMILY_CAPS.momentum;
 
@@ -292,6 +293,32 @@ function addMomentumScores(state, stages, mtf = null, klines = [], caps = FAMILY
     }
   }
 
+  if (movementLifecycle?.available === true) {
+    const lifecycleSide = movementLifecycle.direction;
+    const scores = movementLifecycle.scores || {};
+    const lifecycleScore = Math.max(
+      Number(scores.ignitionScore || 0),
+      Number(scores.continuationEntryScore || 0),
+      Number(scores.reversalFormationScore || 0)
+    );
+    const lifecyclePoints = lifecycleScore >= 78 ? 10 : lifecycleScore >= 66 ? 8 : lifecycleScore >= 55 ? 5 : 0;
+    if (lifecyclePoints > 0 && lifecycleSide === 'LONG') {
+      familyLong += lifecyclePoints;
+      state.movementLifecycleSide = 'LONG';
+      if (!state.liveMomentumSide && movementLifecycle.allowsScout === true) state.liveMomentumSide = 'LONG';
+    }
+    if (lifecyclePoints > 0 && lifecycleSide === 'SHORT') {
+      familyShort += lifecyclePoints;
+      state.movementLifecycleSide = 'SHORT';
+      if (!state.liveMomentumSide && movementLifecycle.allowsScout === true) state.liveMomentumSide = 'SHORT';
+    }
+    state.movementLifecyclePhase = movementLifecycle.phase || null;
+    state.movementLifecycleAllowsScout = movementLifecycle.allowsScout === true;
+    state.movementLifecycleBlocksChase = movementLifecycle.blocksChase === true;
+    state.movementLifecycleLateEntryRisk = Number(scores.lateEntryRisk || 0);
+    state.movementLifecycleScore = lifecycleScore;
+  }
+
   if (multipliers && typeof multipliers.momentum === 'number') {
     familyLong *= multipliers.momentum;
     familyShort *= multipliers.momentum;
@@ -332,12 +359,14 @@ function hasScoutableDirectionalContext({ candidate, stages, state, setupType, s
     ? stage1.trend === 'bullish'
     : stage1.trend === 'bearish';
   const earlyMoveAligned = state?.earlyMoveSide === candidate;
+  const lifecycleAligned = state?.movementLifecycleSide === candidate;
   const hasContinuationStructure = Boolean(
     stage1.bos ||
     stage1.phase === 'pullback' ||
     stage1.isPullback ||
     liveMomentum ||
     earlyMoveAligned ||
+    lifecycleAligned ||
     trendAligned
   );
 
@@ -350,6 +379,10 @@ function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, 
   const stage1 = stages?.stage1 || {};
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
   const liveMomentum = hasLiveDirectionalMomentum(klines, candidate);
+  const movementLifecycle = stages?.movementLifecycle || {};
+  const lifecycleAligned = movementLifecycle?.direction === candidate;
+  const lifecyclePhase = String(movementLifecycle?.phase || '').toUpperCase();
+  const lifecycleLateRisk = Number(movementLifecycle?.scores?.lateEntryRisk || 0);
   const scoutableDirectionalContext = hasScoutableDirectionalContext({
     candidate,
     stages,
@@ -364,6 +397,14 @@ function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, 
   if (rawScore < 5.0 && !scoutableDirectionalContext) blockers.push('SCORE_BELOW_DIRECTIONAL_MINIMUM');
   if ((stage1.regime === 'range' || stage1.isRange || stage1.trend === 'ranging') && !liveMomentum) {
     blockers.push(rawScore >= 7.5 ? 'RANGE_PREMOVEMENT_NO_EXECUTION' : 'RANGING_STRUCTURE');
+  }
+  if (
+    lifecycleAligned &&
+    movementLifecycle?.blocksChase === true &&
+    ['CONTINUATION', 'PULLBACK', 'COMPRESSION', 'BREAKOUT'].includes(String(setupType || '').toUpperCase()) &&
+    (lifecycleLateRisk >= 76 || /EXTENDED|EXHAUSTION/.test(lifecyclePhase))
+  ) {
+    blockers.push('MOVEMENT_LIFECYCLE_LATE_ENTRY_WAIT_PULLBACK');
   }
   if (stage1.bos && adx > 0 && adx < 18) blockers.push('BOS_IN_LOW_ADX_FAKEOUT_RISK');
   if (!candidate) blockers.push('NO_DIRECTIONAL_CANDIDATE');
@@ -394,7 +435,13 @@ export function buildDirectionalDecision({
     positionInPremium: false,
     squeeze: false,
     liveMomentumSide: null,
-    earlyMoveSide: null
+    earlyMoveSide: null,
+    movementLifecycleSide: null,
+    movementLifecyclePhase: null,
+    movementLifecycleAllowsScout: false,
+    movementLifecycleBlocksChase: false,
+    movementLifecycleLateEntryRisk: 0,
+    movementLifecycleScore: 0
   };
 
   const caps = {
@@ -470,6 +517,15 @@ export function buildDirectionalDecision({
         direction: stages.earlyMove.direction,
         score: stages.earlyMove.score,
         phase: stages.earlyMove.phase
+      } : null,
+      movementLifecycle: stages?.movementLifecycle ? {
+        available: stages.movementLifecycle.available === true,
+        direction: stages.movementLifecycle.direction,
+        phase: stages.movementLifecycle.phase,
+        scores: stages.movementLifecycle.scores,
+        allowsScout: stages.movementLifecycle.allowsScout === true,
+        blocksChase: stages.movementLifecycle.blocksChase === true,
+        nextTrigger: stages.movementLifecycle.nextTrigger || null
       } : null
     }
   };

@@ -17,7 +17,8 @@ export function buildRejectedRecord({
   plan = {},
   reasonBlocked = '',
   filter = '',
-  dataUsedUntil = null
+  dataUsedUntil = null,
+  replayAudit = null
 } = {}) {
   const side = sideOf(analysis, plan);
   return {
@@ -32,7 +33,8 @@ export function buildRejectedRecord({
     wouldHaveLost: false,
     wasCorrectBlock: null,
     notes: '',
-    dataUsedUntil
+    dataUsedUntil,
+    replayAudit
   };
 }
 

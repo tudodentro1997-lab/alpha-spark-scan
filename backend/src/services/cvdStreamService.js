@@ -5,6 +5,16 @@ import { exchange } from './exchange.js';
 const WS_URL = 'wss://fstream.binance.com/stream';
 const SNAPSHOT_INTERVAL_MS = 60000;
 const SUBSCRIPTION_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+const SUBSCRIPTION_DEBOUNCE_MS = 4000;
+const DEFAULT_GLOBAL_SYMBOL_LIMIT = 50;
+const DEFAULT_RADAR_SYMBOL_LIMIT = 35;
+const DEFAULT_DIRECT_SYMBOL_LIMIT = 80;
+
+function getBoundedEnvInt(name, fallback, min, max) {
+    const value = Number(process.env[name]);
+    if (!Number.isFinite(value) || value <= 0) return fallback;
+    return Math.max(min, Math.min(max, Math.round(value)));
+}
 
 async function loadScanSettings() {
     const { Settings } = await import('../models/Settings.js');
@@ -13,7 +23,12 @@ async function loadScanSettings() {
 
 async function loadRadarEntries() {
     const { Radar } = await import('../models/Radar.js');
-    return Radar.find({ status: 'MONITORING' }).select('symbol').lean();
+    const limit = getBoundedEnvInt('CVD_RADAR_SYMBOL_LIMIT', DEFAULT_RADAR_SYMBOL_LIMIT, 5, 80);
+    return Radar.find({ status: 'MONITORING' })
+        .sort({ score100: -1, updatedAt: -1, createdAt: -1 })
+        .limit(limit)
+        .select('symbol')
+        .lean();
 }
 
 export class CvdStreamService {
@@ -39,6 +54,7 @@ export class CvdStreamService {
         this.reconnectTimer = null;
         this.snapshotTimer = null;
         this.subscriptionTimer = null;
+        this.subscriptionDebounceTimer = null;
         this.reconnectDelay = 5000;
         this.socketVersion = 0;
         this.syncInFlight = null;
@@ -51,6 +67,7 @@ export class CvdStreamService {
 
         this.cachedGlobalSymbols = [];
         this.lastOverviewFetch = 0;
+        this.symbolTouchedAt = new Map();
 
         if (autoConnect) {
             this.connect();
@@ -146,6 +163,22 @@ export class CvdStreamService {
         return this.syncInFlight;
     }
 
+    scheduleSubscriptionSync(delayMs = SUBSCRIPTION_DEBOUNCE_MS) {
+        this.syncRequested = true;
+
+        if (!this.isSocketOpen()) return null;
+        if (this.subscriptionDebounceTimer) return this.subscriptionDebounceTimer;
+
+        this.subscriptionDebounceTimer = setTimeout(() => {
+            this.subscriptionDebounceTimer = null;
+            if (this.syncRequested && this.isSocketOpen()) {
+                this.syncSubscriptions();
+            }
+        }, delayMs);
+
+        return this.subscriptionDebounceTimer;
+    }
+
     async flushSubscriptionSyncs() {
         while (this.syncRequested) {
             this.syncRequested = false;
@@ -184,18 +217,21 @@ export class CvdStreamService {
             const focusedAssets = scanSettings.value.focusedAssets || [];
 
             const radarEntries = await this.radarProvider();
-            const radarSymbols = radarEntries.map(entry => {
+            const radarSymbols = Array.from(new Set(radarEntries.map(entry => {
                 return entry.symbol.toUpperCase().replace('/', '').replace(':USDT', '');
-            });
+            }))).slice(0, getBoundedEnvInt('CVD_RADAR_SYMBOL_LIMIT', DEFAULT_RADAR_SYMBOL_LIMIT, 5, 80));
 
             let scanSymbols = [];
             if (scanMode === 'FOCUS') {
-                scanSymbols = focusedAssets.map(asset => `${asset.toUpperCase()}USDT`);
+                scanSymbols = focusedAssets
+                    .map(asset => `${asset.toUpperCase()}USDT`)
+                    .slice(0, getBoundedEnvInt('CVD_GLOBAL_SYMBOL_LIMIT', DEFAULT_GLOBAL_SYMBOL_LIMIT, 5, 120));
             } else {
                 if (!this.lastOverviewFetch || Date.now() - this.lastOverviewFetch > 30 * 60 * 1000) {
                     logger.info('[CVD WS] Atualizando lista de moedas liquidas globais para o fluxo...');
                     const overview = await this.exchangeClient.fetchMarketOverview('binance', 'futures');
-                    this.cachedGlobalSymbols = overview.slice(0, 80).map(item => {
+                    const globalLimit = getBoundedEnvInt('CVD_GLOBAL_SYMBOL_LIMIT', DEFAULT_GLOBAL_SYMBOL_LIMIT, 5, 120);
+                    this.cachedGlobalSymbols = overview.slice(0, globalLimit).map(item => {
                         return item.symbol.toUpperCase().replace('/', '').replace(':USDT', '');
                     });
                     this.lastOverviewFetch = Date.now();
@@ -211,7 +247,7 @@ export class CvdStreamService {
 
             const desiredStreams = new Set();
 
-            for (const symbol of this.symbols) {
+            for (const symbol of this.getTrackedSymbolsForStreaming()) {
                 desiredStreams.add(`${symbol.toLowerCase()}@aggTrade`);
             }
 
@@ -278,9 +314,11 @@ export class CvdStreamService {
 
     shutdown() {
         clearTimeout(this.reconnectTimer);
+        clearTimeout(this.subscriptionDebounceTimer);
         clearInterval(this.snapshotTimer);
         clearInterval(this.subscriptionTimer);
         this.reconnectTimer = null;
+        this.subscriptionDebounceTimer = null;
         this.snapshotTimer = null;
         this.subscriptionTimer = null;
         this.syncRequested = false;
@@ -296,6 +334,7 @@ export class CvdStreamService {
     subscribe(symbol) {
         if (!symbol || !symbol.includes('USDT')) return;
         const normalized = symbol.toUpperCase().replace('/', '').replace(':USDT', '');
+        this.symbolTouchedAt.set(normalized, Date.now());
 
         if (!this.symbols.has(normalized)) {
             this.symbols.add(normalized);
@@ -306,9 +345,34 @@ export class CvdStreamService {
                 lastPrice: 0,
                 history: []
             });
-
-            this.syncSubscriptions();
         }
+
+        this.trimTrackedSymbols();
+        this.scheduleSubscriptionSync();
+    }
+
+    getDirectSymbolLimit() {
+        return getBoundedEnvInt('CVD_DIRECT_SYMBOL_LIMIT', DEFAULT_DIRECT_SYMBOL_LIMIT, 10, 200);
+    }
+
+    trimTrackedSymbols() {
+        const limit = this.getDirectSymbolLimit();
+        if (this.symbols.size <= limit) return;
+
+        const ordered = Array.from(this.symbols).sort((a, b) => {
+            return (this.symbolTouchedAt.get(a) || 0) - (this.symbolTouchedAt.get(b) || 0);
+        });
+        const removeCount = this.symbols.size - limit;
+        for (const symbol of ordered.slice(0, removeCount)) {
+            this.symbols.delete(symbol);
+            this.symbolTouchedAt.delete(symbol);
+            this.cvdData.delete(symbol);
+        }
+    }
+
+    getTrackedSymbolsForStreaming() {
+        this.trimTrackedSymbols();
+        return Array.from(this.symbols);
     }
 
     processTrade(trade) {

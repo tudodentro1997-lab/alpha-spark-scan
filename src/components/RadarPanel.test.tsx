@@ -63,7 +63,10 @@ describe("RadarPanel", () => {
 
     fireEvent.click(card as HTMLElement);
 
-    expect(onAnalyzeAsset).toHaveBeenCalledWith("XRP");
+    expect(onAnalyzeAsset).toHaveBeenCalledWith("XRP", {
+      source: "radar",
+      timeframe: "15m",
+    });
   });
 
   it("does not start manual analysis when cancel is clicked", async () => {

@@ -26,6 +26,7 @@ const WATCHER_PHASE = 'watcher';
 const TRIGGER_PHASE = 'trigger';
 const DEFAULT_SCORE_DROP_GRACE_CHECKS = 5;
 const DEFAULT_SCORE_DROP_GRACE_MS = 90 * 60 * 1000;
+const RADAR_EXCHANGE_BACKOFF_MS = 20 * 1000;
 const PROTECTED_RADAR_STATES = new Set([
   'WAIT_BREAK',
   'WAIT_PATTERN_CONFIRMATION',
@@ -37,8 +38,8 @@ const PROTECTED_RADAR_STATES = new Set([
   'READY_TO_EXECUTE'
 ]);
 
-let isRadarScanning = false;
-let activeRadarPhase = null;
+const radarPhaseLocks = new Map();
+const radarExchangeBackoffUntil = new Map();
 
 function normalizeMarketType(value = 'futures') {
   return String(value || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
@@ -54,6 +55,27 @@ function normalizeMarketFilter(value) {
 
 function marketLabel(marketType = 'futures') {
   return normalizeMarketType(marketType) === 'spot' ? 'Spot' : 'Futures';
+}
+
+function getRadarBackoffKey(phase, marketType) {
+  return `${phase}:${normalizeMarketType(marketType)}`;
+}
+
+function isTemporaryExchangeBackoffError(err) {
+  const message = String(err?.message || '');
+  return /CIRCUIT_BREAKER_OPEN|rate limit|too many requests|timeout|fetch failed|ECONNRESET|ETIMEDOUT/i.test(message);
+}
+
+function getRadarBackoffRemainingMs(phase, marketType) {
+  const until = radarExchangeBackoffUntil.get(getRadarBackoffKey(phase, marketType)) || 0;
+  return Math.max(0, until - Date.now());
+}
+
+function pauseRadarExchange(phase, marketType, err) {
+  const key = getRadarBackoffKey(phase, marketType);
+  const until = Date.now() + RADAR_EXCHANGE_BACKOFF_MS;
+  radarExchangeBackoffUntil.set(key, until);
+  logger.warn(`[RADAR] Pausando ${phase} ${marketLabel(marketType)} por ${Math.round(RADAR_EXCHANGE_BACKOFF_MS / 1000)}s: ${err.message}`);
 }
 
 /**
@@ -170,8 +192,9 @@ export class RadarService {
         }
       }
 
-      // 3. Adicionar nova moeda
-      await Radar.create({
+      // 3. Adicionar nova moeda. Usamos fallback de update para corrida entre ciclos
+      // simultaneos tentando publicar o mesmo simbolo no mesmo instante.
+      const newRadarEntry = {
         symbol: fullSymbol,
         base,
         marketType,
@@ -205,7 +228,18 @@ export class RadarService {
         expiresAt,
         status: 'MONITORING',
         data: { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: detectedAt },
-      });
+      };
+
+      try {
+        await Radar.create(newRadarEntry);
+      } catch (createErr) {
+        if (createErr?.code !== 11000) throw createErr;
+        await Radar.updateOne(
+          { symbol: fullSymbol },
+          { $set: newRadarEntry }
+        );
+        logger.warn(`[RADAR] ${fullSymbol} ja existia no Radar durante criacao concorrente. Registro atualizado em vez de falhar.`);
+      }
 
       recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
       logger.info(`[RADAR] Ativo ${fullSymbol} adicionado ao Radar (slot ocupado).`);
@@ -225,29 +259,40 @@ export class RadarService {
   async scanRadar(options = {}) {
     const phase = options.phase === TRIGGER_PHASE ? TRIGGER_PHASE : WATCHER_PHASE;
     const marketFilter = normalizeMarketFilter(options.marketType || options.market);
-    if (isRadarScanning) {
-      logger.info(`[RADAR] Ciclo ${phase} ignorado: ${activeRadarPhase || 'outro ciclo'} ainda em execucao.`);
-      return { skipped: true, reason: 'RADAR_BUSY', phase };
+    if (radarPhaseLocks.get(phase)) {
+      logger.info(`[RADAR] Ciclo ${phase} ignorado: ${phase} ainda em execucao.`);
+      return { skipped: true, reason: 'RADAR_PHASE_BUSY', phase };
     }
 
-    isRadarScanning = true;
-    activeRadarPhase = phase;
+    radarPhaseLocks.set(phase, true);
 
     try {
       const queryFilter = marketFilter
         ? { status: 'MONITORING', marketType: marketFilter }
         : { status: 'MONITORING' };
+      if (marketFilter) {
+        const backoffMs = getRadarBackoffRemainingMs(phase, marketFilter);
+        if (backoffMs > 0) {
+          logger.info(`[RADAR] Ciclo ${phase} ${marketFilter.toUpperCase()} adiado por backoff da exchange (${Math.ceil(backoffMs / 1000)}s).`);
+          return { skipped: true, reason: 'EXCHANGE_BACKOFF', phase, market: marketFilter, backoffMs };
+        }
+      }
+      await expireStaleRadarEntries(queryFilter);
+      if (phase === WATCHER_PHASE) {
+        await pruneExcessRadarSlots(queryFilter);
+      }
       const maxTriggerAssets = getMaxTriggerAssets();
       const activeRadar = phase === TRIGGER_PHASE
         ? await getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets)
-        : await Radar.find(queryFilter).sort({ score100: -1, createdAt: -1 });
+        : await getWatcherRadarEntries(queryFilter);
       if (activeRadar.length === 0) return { skipped: false, phase, monitored: 0 };
 
       logger.info(`[RADAR] Iniciando ${phase === TRIGGER_PHASE ? 'Trigger Engine' : 'Setup Watcher'} de ${activeRadar.length} ativos${marketFilter ? ` (${marketFilter.toUpperCase()})` : ''}...`);
 
     for (const entry of activeRadar) {
+      let entryMarketType = marketFilter || normalizeMarketType(entry.marketType || entry.data?.marketType || 'futures');
       try {
-        const marketType = normalizeMarketType(entry.marketType || entry.data?.marketType || 'futures');
+        const marketType = entryMarketType;
         const symbol = exchange.normalizeSymbol(entry.symbol, marketType);
         if (!exchange.hasMarket(symbol, 'binance', marketType)) {
           await Radar.updateOne({ symbol: entry.symbol }, {
@@ -262,8 +307,8 @@ export class RadarService {
         }
 
         // 1. Buscar dados frescos
+        const ticker = await exchange.fetchTicker(symbol, 'binance', marketType);
         const [
-          ticker,
           klines1m,
           klines5m,
           klines15m,
@@ -273,7 +318,6 @@ export class RadarService {
           klines1w,
           derivatives
         ] = await Promise.all([
-          exchange.fetchTicker(symbol, 'binance', marketType),
           phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', marketType).catch(() => []) : Promise.resolve([]),
           exchange.fetchOHLCV(symbol, '5m', 50, 'binance', marketType),
           exchange.fetchOHLCV(symbol, '15m', 50, 'binance', marketType),
@@ -663,6 +707,10 @@ export class RadarService {
           });
         }
       } catch (err) {
+        if (isTemporaryExchangeBackoffError(err)) {
+          pauseRadarExchange(phase, entryMarketType, err);
+          break;
+        }
         logger.error(`[RADAR] Erro ao monitorar ${entry.symbol}: ${err.message}`, {
           symbol: entry.symbol,
           stack: err.stack,
@@ -671,8 +719,7 @@ export class RadarService {
     }
     return { skipped: false, phase, monitored: activeRadar.length };
     } finally {
-      isRadarScanning = false;
-      activeRadarPhase = null;
+      radarPhaseLocks.delete(phase);
     }
   }
 
@@ -696,8 +743,8 @@ export class RadarService {
       }
 
       // 1. Buscar dados frescos
+      const ticker = await exchange.fetchTicker(symbol, 'binance', marketType);
       const [
-        ticker,
         klines1m,
         klines5m,
         klines15m,
@@ -707,7 +754,6 @@ export class RadarService {
         klines1w,
         derivatives
       ] = await Promise.all([
-        exchange.fetchTicker(symbol, 'binance', marketType),
         phase === TRIGGER_PHASE ? exchange.fetchOHLCV(symbol, '1m', 30, 'binance', marketType).catch(() => []) : Promise.resolve([]),
         exchange.fetchOHLCV(symbol, '5m', 50, 'binance', marketType),
         exchange.fetchOHLCV(symbol, '15m', 50, 'binance', marketType),
@@ -1400,6 +1446,94 @@ function getMaxRadarSlots() {
   return Math.max(1, Math.min(50, Math.round(configured)));
 }
 
+async function expireStaleRadarEntries(queryFilter) {
+  const now = new Date();
+  await Radar.updateMany(
+    { ...queryFilter, expiresAt: { $lte: now } },
+    {
+      status: 'EXPIRED',
+      reason: 'Tempo maximo no Radar expirou.',
+      watcherState: 'EXPIRED',
+      nextAction: 'Removido do Radar: oportunidade ficou antiga.',
+      lastCheckedAt: now,
+      triggerReason: 'RADAR_TTL_EXPIRED'
+    }
+  );
+}
+
+async function pruneExcessRadarSlots(queryFilter) {
+  const maxRadarSlots = getMaxRadarSlots();
+  const entries = await Radar.find(queryFilter)
+    .select('_id symbol score100 watcherState executionMode executionPlan scoutCandidate data phase updatedAt createdAt')
+    .sort({ score100: -1, updatedAt: -1, createdAt: -1 });
+
+  if (entries.length <= maxRadarSlots) return;
+
+  const priority = entries
+    .filter(isPriorityTriggerEntry)
+    .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
+  const regular = entries
+    .filter(entry => !isPriorityTriggerEntry(entry))
+    .sort((a, b) => Number(b.score100 || 0) - Number(a.score100 || 0));
+  const keep = [
+    ...priority.slice(0, maxRadarSlots),
+    ...regular.slice(0, Math.max(0, maxRadarSlots - Math.min(priority.length, maxRadarSlots)))
+  ].slice(0, maxRadarSlots);
+  const keepIds = new Set(keep.map(entry => String(entry._id)));
+  const removeIds = entries
+    .filter(entry => !keepIds.has(String(entry._id)))
+    .map(entry => entry._id);
+
+  if (removeIds.length === 0) return;
+
+  await Radar.updateMany(
+    { _id: { $in: removeIds }, status: 'MONITORING' },
+    {
+      status: 'EXPIRED',
+      reason: `Radar acima do limite de ${maxRadarSlots} slots. Removido para manter trigger rapido.`,
+      watcherState: 'EXPIRED',
+      nextAction: 'Removido do Radar: prioridade operacional menor que os slots ativos.',
+      lastCheckedAt: new Date(),
+      triggerReason: 'RADAR_SLOT_PRUNED'
+    }
+  );
+  logger.info(`[RADAR] ${removeIds.length} slots excedentes expirados para manter o Radar em ate ${maxRadarSlots} ativos.`);
+}
+
+async function getWatcherRadarEntries(queryFilter) {
+  const maxRadarSlots = getMaxRadarSlots();
+  const candidates = await Radar.find(queryFilter)
+    .sort({ score100: -1, updatedAt: -1, createdAt: -1 })
+    .limit(Math.max(maxRadarSlots * 2, maxRadarSlots));
+
+  const priority = candidates
+    .filter(isPriorityTriggerEntry)
+    .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
+  const regular = candidates
+    .filter(entry => !isPriorityTriggerEntry(entry))
+    .sort((a, b) => Number(b.score100 || 0) - Number(a.score100 || 0));
+
+  const selected = [];
+  const seen = new Set();
+  const add = entry => {
+    const id = String(entry._id || entry.symbol);
+    if (seen.has(id)) return;
+    seen.add(id);
+    selected.push(entry);
+  };
+
+  for (const entry of priority) {
+    if (selected.length >= maxRadarSlots) break;
+    add(entry);
+  }
+  for (const entry of regular) {
+    if (selected.length >= maxRadarSlots) break;
+    add(entry);
+  }
+
+  return selected;
+}
+
 async function getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets) {
   const maxRadarSlots = getMaxRadarSlots();
   const candidates = await Radar.find(queryFilter)
@@ -1422,9 +1556,12 @@ async function getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets) {
     selected.push(entry);
   };
 
-  for (const entry of priority) add(entry);
+  for (const entry of priority) {
+    if (selected.length >= maxTriggerAssets) break;
+    add(entry);
+  }
   for (const entry of regular) {
-    if (selected.length >= Math.max(maxTriggerAssets, priority.length)) break;
+    if (selected.length >= maxTriggerAssets) break;
     add(entry);
   }
 

@@ -203,7 +203,16 @@ export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures'
 /**
  * Fetch deep analysis for a single asset from HUB
  */
-export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'futures' = 'spot', timeframe?: string) {
+type AssetAnalysisRequestOptions = {
+  timeframe?: string;
+  source?: 'manual' | 'radar' | 'live';
+};
+
+export async function fetchAssetAnalysis(
+  symbol: string,
+  marketType: 'spot' | 'futures' = 'spot',
+  timeframeOrOptions?: string | AssetAnalysisRequestOptions
+) {
   try {
     let normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
     // Se não contém o par (USDT, etc), adiciona USDT como padrão
@@ -213,8 +222,17 @@ export async function fetchAssetAnalysis(symbol: string, marketType: 'spot' | 'f
     if (!normalized.includes('/') && !hasQuote) {
        normalized += 'USDT';
     }
-    // O backend agora sempre analisa todos os timeframes em paralelo para busca manual, ignoramos timeframe
-    const url = `${getApiBaseUrl()}/market/analyze?symbol=${normalized}&market=${marketType}`;
+    const options = typeof timeframeOrOptions === 'string'
+      ? { timeframe: timeframeOrOptions }
+      : (timeframeOrOptions || {});
+    const params = new URLSearchParams({
+      symbol: normalized,
+      market: marketType
+    });
+    if (options.timeframe) params.set('timeframe', options.timeframe);
+    if (options.source) params.set('source', options.source);
+
+    const url = `${getApiBaseUrl()}/market/analyze?${params.toString()}`;
     
     const response = await authFetch(url, {
       headers: { 

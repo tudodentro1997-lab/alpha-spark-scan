@@ -22,12 +22,20 @@ const rotationEnginesByMarket = new Map();
 let lastScanResults = [];
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+function getBoundedEnvInt(name, fallback, min, max) {
+  const value = Number(process.env[name]);
+  if (!Number.isFinite(value) || value <= 0) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
 const HOT_MOVER_MIN_ABS_CHANGE = 4.0;
 const HOT_MOVER_MIN_VOLUME = 1_000_000;
-const HOT_LANE_LIMIT = 90;
+const HOT_LANE_LIMIT = getBoundedEnvInt('SCAN_HOT_LANE_LIMIT', 60, 10, 120);
 const FAST_DISCOVERY_MIN_ABS_CHANGE = 1.2;
 const FAST_DISCOVERY_MIN_VOLUME = 750_000;
-const FAST_DISCOVERY_LANE_LIMIT = 160;
+const FAST_DISCOVERY_LANE_LIMIT = getBoundedEnvInt('SCAN_FAST_DISCOVERY_LIMIT', 70, 10, 120);
+const GLOBAL_ROTATION_BATCH_SIZE = getBoundedEnvInt('SCAN_ROTATION_BATCH_SIZE', 140, 40, 250);
+const MAX_ROTATION_CANDIDATES = getBoundedEnvInt('SCAN_MAX_ROTATION_CANDIDATES', 180, 50, 260);
 
 function isHotMover(asset = {}, options = {}) {
   const minAbsChange = Number(options.minAbsChange || HOT_MOVER_MIN_ABS_CHANGE);
@@ -68,6 +76,33 @@ function getFastDiscoveryLane(masterList = []) {
       return (bChange * 2 + bVolume) - (aChange * 2 + aVolume);
     })
     .slice(0, FAST_DISCOVERY_LANE_LIMIT);
+}
+
+function rankScanAsset(asset = {}, { isFocused = false, fastDiscovery = false } = {}) {
+  const absChange = Math.abs(Number(asset.change24h || 0));
+  const volumeScore = Math.log10(Math.max(Number(asset.volume24h || 0), 1));
+  const hotBonus = isHotMover(asset, fastDiscovery
+    ? { minAbsChange: FAST_DISCOVERY_MIN_ABS_CHANGE, minVolume: FAST_DISCOVERY_MIN_VOLUME }
+    : {}) ? 25 : 0;
+  const focusBonus = isFocused ? 40 : 0;
+  return focusBonus + hotBonus + (absChange * 3) + volumeScore;
+}
+
+function capAndPrioritizeCandidates(candidates = [], options = {}) {
+  const { fullScan = false, fastDiscovery = false, isFocusMode = false, focusedAssets = [] } = options;
+  if (fullScan) return candidates;
+  const maxCandidates = fastDiscovery ? FAST_DISCOVERY_LANE_LIMIT : MAX_ROTATION_CANDIDATES;
+  if (candidates.length <= maxCandidates) return candidates;
+  const focusedSet = new Set(focusedAssets);
+  return [...candidates]
+    .sort((a, b) => rankScanAsset(b, {
+      isFocused: isFocusMode && focusedSet.has(b.base),
+      fastDiscovery
+    }) - rankScanAsset(a, {
+      isFocused: isFocusMode && focusedSet.has(a.base),
+      fastDiscovery
+    }))
+    .slice(0, maxCandidates);
 }
 
 async function waitForScannerIdle(timeoutMs = 30000) {
@@ -257,7 +292,7 @@ export async function runRotatingScanner(options = {}) {
         throw new Error(`Nenhum ativo carregado para ${marketType}. Verifique conexao com exchange/mercados CCXT.`);
       }
       
-      rotationEngine = new RotationEngine(masterList, { batchSize: 400 }); // Scan completo do mercado em cada ciclo
+      rotationEngine = new RotationEngine(masterList, { batchSize: GLOBAL_ROTATION_BATCH_SIZE });
       rotationEngine._mode = 'GLOBAL';
       rotationEngine._createdAt = Date.now();
       rotationEngine._market = marketType;
@@ -316,12 +351,22 @@ export async function runRotatingScanner(options = {}) {
     
     // 3. Estágio 0: Pré-Filtro de Ticker (Volume)
     const isFocusMode = respectFocus && scanMode === 'FOCUS';
-    const candidates = batch.filter(asset => {
+    const rawCandidates = batch.filter(asset => {
       const isFocused = isFocusMode && focusedAssets.includes(asset.base);
       const result = tickerPrefilter(asset, { isFocused, fastDiscovery });
       if (!result.pass) return false;
       return true;
     });
+    const candidates = capAndPrioritizeCandidates(rawCandidates, {
+      fullScan,
+      fastDiscovery,
+      isFocusMode,
+      focusedAssets
+    });
+
+    if (rawCandidates.length > candidates.length) {
+      logger.info(`[SCAN-V2] Candidatos priorizados: ${candidates.length}/${rawCandidates.length}. Mantendo os mais fortes para nao atrasar o Trigger.`);
+    }
 
     logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos (${isFocusMode ? 'Modo Foco' : 'Modo Global'}).`);
 

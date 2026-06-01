@@ -18,6 +18,7 @@ interface ManualAnalysisModalProps {
   symbol: string;
   onComplete: () => void;
   isDataLoaded?: boolean;
+  speed?: 'normal' | 'fast';
 }
 
 const PIPELINE_STEPS = [
@@ -33,7 +34,7 @@ const PIPELINE_STEPS = [
   { id: 10, title: "Gerando setup", icon: Zap, module: "Execution" },
 ];
 
-export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete, isDataLoaded = true }) => {
+export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete, isDataLoaded = true, speed = 'normal' }) => {
   const [currentStep, setCurrentStep] = useState(0);
   const [stepProgress, setStepProgress] = useState(0);
   const [completedStepsTime, setCompletedStepsTime] = useState<Record<number, number>>({});
@@ -73,7 +74,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
         setCurrentStep(i);
         setStepProgress(0);
 
-        const stepDuration = 500 + Math.random() * 500;
+        const stepDuration = speed === 'fast'
+          ? 90 + Math.random() * 80
+          : 500 + Math.random() * 500;
         const startTime = Date.now();
 
         const progressInterval = setInterval(() => {
@@ -99,13 +102,13 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
       }
 
       if (!isCancelled) {
-        setTimeout(() => onCompleteRef.current(), 600);
+        setTimeout(() => onCompleteRef.current(), speed === 'fast' ? 150 : 600);
       }
     };
 
     runPipeline();
     return () => { isCancelled = true; };
-  }, [isOpen]);
+  }, [isOpen, speed]);
 
   const totalProgress = Math.min(100, Math.floor(((currentStep + (stepProgress / 100)) / PIPELINE_STEPS.length) * 100));
 

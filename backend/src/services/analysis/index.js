@@ -627,8 +627,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     );
 
     if (data.forceSignal) {
-      aiResult.signal = data.forceSignal;
-      logger.info(`[DEBUG] Sinal forçado para ${data.forceSignal}`);
+      const allowForceSignal = options.allowForceSignal === true ||
+        (process.env.ALLOW_FORCE_SIGNAL === 'true' && process.env.NODE_ENV !== 'production');
+      if (allowForceSignal) {
+        aiResult.signal = data.forceSignal;
+        logger.warn(`[DEBUG] forceSignal aplicado em modo autorizado para ${data.forceSignal}`);
+      } else {
+        stages.forceSignalIgnored = true;
+        stages.forceSignalRequested = data.forceSignal;
+        logger.warn(`[ANALYSIS] forceSignal ignorado por seguranca para ${symbol}. Use options.allowForceSignal=true apenas em teste controlado.`);
+      }
     }
 
     // ── ORDER BOOK (PASSIVE LIQUIDITY) ──────────────────────

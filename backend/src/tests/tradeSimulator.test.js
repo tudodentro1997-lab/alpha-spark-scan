@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { TradeSimulator } from '../backtest/tradeSimulator.js';
+import { buildDecisionAuditTrail, compactAuditTrail } from '../backtest/replayAuditTrail.js';
 
 function simulator() {
   return new TradeSimulator({
@@ -57,4 +58,56 @@ test('TradeSimulator runner keeps a remainder after TP3 and trails only on later
   assert.strictEqual(sim.openTrades.length, 0);
   assert.strictEqual(sim.closedTrades[0].closeReason, 'TRAILING_RUNNER');
   assert.ok(sim.closedTrades[0].netPnl > 0);
+});
+
+test('Replay audit trail records closed-candle proof and is stored on simulated trade', () => {
+  const sim = simulator();
+  const base = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const candles5m = Array.from({ length: 60 }, (_, index) => {
+    const open = 100 + index * 0.2;
+    return {
+      openTime: base + index * 5 * 60 * 1000,
+      open,
+      high: open + 1,
+      low: open - 0.5,
+      close: open + 0.4,
+      volume: 1000 + index
+    };
+  });
+  const decisionTime = base + 60 * 5 * 60 * 1000;
+  const replay = {
+    closedByTimeframe: { '5m': candles5m },
+    validation: { pass: true, failures: [] },
+    analysisCandlesMaxTimestamp: decisionTime
+  };
+  const audit = compactAuditTrail(buildDecisionAuditTrail({
+    symbol: 'BTC/USDT',
+    decisionTime,
+    replay,
+    analysis: {
+      rawSignal: 'LONG',
+      score100: 80,
+      tradeStrategy: { plannedEntry: 112, stopLoss: 110, takeProfit: 116 }
+    },
+    plan: { state: 'EXECUTABLE', direction: 'LONG', readyToExecute: true },
+    riskConfig: sim.getRiskConfig()
+  }));
+
+  assert.strictEqual(audit.lookaheadPass, true);
+  assert.ok(audit.proofHash);
+  assert.strictEqual(audit.candlesUsed['5m'], 60);
+  assert.ok(audit.indicators['5m'].rsi14 != null);
+
+  const opened = sim.openTrade({
+    timestamp: decisionTime,
+    symbol: 'BTC/USDT',
+    side: 'LONG',
+    entry: 112,
+    stopLoss: 110,
+    takeProfits: [116],
+    replayAudit: audit
+  });
+
+  assert.strictEqual(opened.opened, true);
+  assert.strictEqual(sim.openTrades[0].replayAudit.proofHash, audit.proofHash);
 });

@@ -51,6 +51,25 @@ export class TradeSimulator {
     this.totalSlippageCost = 0;
   }
 
+  getRiskConfig() {
+    return {
+      initialCapital: this.initialCapital,
+      feeRate: this.feeRate,
+      defaultSlippage: this.defaultSlippage,
+      highSlipSymbols: [...this.highSlipSymbols],
+      highSlippageMin: this.highSlippageMin,
+      highSlippageMax: this.highSlippageMax,
+      riskPct: this.riskPct,
+      maxSimultaneous: this.maxSimultaneous,
+      maxTradesPerDay: this.maxTradesPerDay,
+      dailyStopPct: this.dailyStopPct,
+      dailyProfitProtectPct: this.dailyProfitProtectPct,
+      cooldownAfterLosses: this.cooldownAfterLosses,
+      cooldownMs: this.cooldownMs,
+      maxLeverage: this.maxLeverage
+    };
+  }
+
   getDailyState(timestamp) {
     const key = dateKey(timestamp);
     if (!this.daily.has(key)) {
@@ -101,7 +120,7 @@ export class TradeSimulator {
     return (this.highSlippageMin + this.highSlippageMax) / 2;
   }
 
-  openTrade({ timestamp, symbol, side, entry, stopLoss, takeProfits = [], analysis = {}, mode = 'conservative', executionMode = 'FULL', sizeMultiplier = 1, setup = 'UNKNOWN', reason = '', analysisCandlesMaxTimestamp = 0, managementStrategy = null }) {
+  openTrade({ timestamp, symbol, side, entry, stopLoss, takeProfits = [], analysis = {}, mode = 'conservative', executionMode = 'FULL', sizeMultiplier = 1, setup = 'UNKNOWN', reason = '', analysisCandlesMaxTimestamp = 0, managementStrategy = null, replayAudit = null }) {
     const direction = normalizeSide(side);
     const rawEntry = num(entry);
     const stop = num(stopLoss);
@@ -160,6 +179,7 @@ export class TradeSimulator {
       stopLossDefinedAt: timestamp,
       takeProfitDefinedAt: timestamp,
       analysisSnapshot: analysis,
+      replayAudit,
       partials: [],
       status: 'OPEN',
       maxFavorableR: 0,

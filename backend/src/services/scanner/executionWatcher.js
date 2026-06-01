@@ -323,6 +323,48 @@ function getEarlyMovePromotion(analysis = {}, previousPlan = null) {
   };
 }
 
+function getMovementLifecyclePromotion(analysis = {}, previousPlan = null) {
+  const lifecycle = analysis?.movementLifecycle || {};
+  const direction = normalizeSignal(lifecycle.direction);
+  if (direction !== 'LONG' && direction !== 'SHORT') return null;
+  if (lifecycle.shouldWatch !== true && lifecycle.allowsScout !== true) return null;
+
+  const scores = lifecycle.scores || {};
+  const lifecycleScore = Math.max(
+    num(scores.ignitionScore, 0) || 0,
+    num(scores.continuationEntryScore, 0) || 0,
+    (num(scores.compressionScore, 0) || 0) * 0.85,
+    num(scores.reversalFormationScore, 0) || 0
+  );
+  const phase = String(lifecycle.phase || '').toUpperCase();
+  if (lifecycleScore < 62) return null;
+  if (/EXTENDED|EXHAUSTION/.test(phase) || lifecycle.blocksChase === true) return null;
+
+  const route = getRegimeRouteProfile(analysis, previousPlan);
+  if (route.key === 'REVERSAL' && phase !== 'REVERSAL_WATCH') return null;
+  if (route.key === 'RANGE' && !/COMPRESSION|IGNITION/.test(phase)) return null;
+
+  const directionalScore = num(
+    analysis?.directionalScores?.selected,
+    num(analysis?.scoreComponents?.directionalEdge, 0)
+  ) || 0;
+  const routeFloor = route.key === 'SQUEEZE' ? 50 : route.key === 'BREAKOUT' ? 52 : route.key === 'REVERSAL' ? 55 : 50;
+  const routeCap = route.key === 'TREND' ? 60 : route.key === 'SQUEEZE' ? 58 : route.key === 'REVERSAL' ? 64 : 60;
+  const promotedScore = Math.max(
+    routeFloor,
+    Math.min(routeCap, Math.max(Math.round(lifecycleScore * 0.7), Math.round(directionalScore)))
+  );
+
+  return {
+    direction,
+    score: promotedScore,
+    route,
+    reason: 'MOVEMENT_LIFECYCLE_RADAR_PROMOTION',
+    phase,
+    lifecycleScore: Math.round(lifecycleScore)
+  };
+}
+
 function getReversalFormationPromotion(analysis = {}) {
   const module = analysis?.marketRegime?.modules?.reversal;
   const turningPoint = module?.metadata?.turningPoint;
@@ -347,7 +389,9 @@ function getReversalFormationPromotion(analysis = {}) {
 }
 
 function getWatcherPromotion(analysis = {}, previousPlan = null) {
-  return getReversalFormationPromotion(analysis) || getEarlyMovePromotion(analysis, previousPlan);
+  return getReversalFormationPromotion(analysis) ||
+    getMovementLifecyclePromotion(analysis, previousPlan) ||
+    getEarlyMovePromotion(analysis, previousPlan);
 }
 
 function resolveWatcherDirection(analysis = {}, previousPlan = null) {
@@ -396,6 +440,12 @@ function buildRouteEvidence(analysis = {}, previousPlan = null, direction = 'NO_
     route: route.key,
     genericScore,
     earlyMoveScore: num(analysis?.earlyMove?.score, null),
+    movementLifecycleScore: Math.max(
+      num(analysis?.movementLifecycle?.scores?.ignitionScore, 0) || 0,
+      num(analysis?.movementLifecycle?.scores?.continuationEntryScore, 0) || 0,
+      num(analysis?.movementLifecycle?.scores?.reversalFormationScore, 0) || 0
+    ),
+    movementLifecyclePhase: analysis?.movementLifecycle?.phase || null,
     promotionScore,
     moduleKey,
     moduleStatus: module?.status || null,
@@ -560,7 +610,11 @@ function hasRangeScoutLocation(analysis = {}, pattern = null) {
 }
 
 function hasTrendScoutQuality(analysis = {}) {
-  if (analysis?.smartMoneyData?.bosDetected === true || analysis?.earlyMove?.scoutBias === true) return true;
+  if (
+    analysis?.smartMoneyData?.bosDetected === true ||
+    analysis?.earlyMove?.scoutBias === true ||
+    analysis?.movementLifecycle?.allowsScout === true
+  ) return true;
   const trendModule = analysis?.marketRegime?.modules?.trend;
   return Array.isArray(trendModule?.filters) && trendModule.filters.some(filter =>
     filter?.passed === true &&
@@ -627,11 +681,17 @@ function buildScoutDecision({
   const earlyMoveScoutContext = analysis?.earlyMove?.scoutBias === true &&
     /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
     timingScore >= 45;
+  const lifecycleScoutContext = analysis?.movementLifecycle?.allowsScout === true &&
+    analysis?.movementLifecycle?.direction === direction &&
+    /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
+    timingScore >= 42 &&
+    !analysis?.movementLifecycle?.blocksChase;
   const smallProfitScoutContext = microEligibleRoute &&
     !hasHighManipulationRisk(analysis) &&
     !waitPullbackTiming &&
     (
       earlyMoveScoutContext ||
+      lifecycleScoutContext ||
       earlyContinuationTiming ||
       brokeLevel ||
       acceptedWithoutPattern ||
@@ -649,6 +709,7 @@ function buildScoutDecision({
       directAcceptance ||
       timingScore >= 50 ||
       earlyMoveScoutContext ||
+      lifecycleScoutContext ||
       smallProfitScoutContext ||
       (timingScore >= 45 && volume.flowScore >= 45)
     );
@@ -700,6 +761,7 @@ function buildScoutDecision({
     smallProfitScoutContext ||
     timingScore >= 55 ||
     earlyMoveScoutContext ||
+    lifecycleScoutContext ||
     (useMicroScout && microContext);
   if (!triggerContext) denied.push('SCOUT_NEEDS_TRIGGER_CONTEXT');
 
@@ -719,6 +781,7 @@ function buildScoutDecision({
   if (brokeLevel) reasons.push('key_level_engaged');
   if (retestConfirmed || directAcceptance) reasons.push('acceptance_or_retest_present');
   if (earlyMoveScoutContext) reasons.push('early_move_scout_context');
+  if (lifecycleScoutContext) reasons.push('movement_lifecycle_scout_context');
   if (earlyContinuationTiming) reasons.push('early_continuation_scout_timing');
   if (smallProfitScoutContext) reasons.push('small_profit_micro_scout_context');
   if (slightlyLateTiming) reasons.push('entry_slightly_late_reduced_size');

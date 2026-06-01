@@ -110,6 +110,7 @@ export function classifyEntryTiming({
   const stage1 = stages?.stage1 || {};
   const stage2 = stages?.stage2 || {};
   const earlyMove = stages?.earlyMove || {};
+  const movementLifecycle = stages?.movementLifecycle || {};
   const modules = marketRegime?.modules || {};
   const setup = classifySetup({ tradeContext, marketRegime, directionalDecision: { ...directionalDecision, signal }, stage1 });
   const metrics = executionQuality?.metrics || {};
@@ -125,6 +126,11 @@ export function classifyEntryTiming({
   const earlyMoveScout = earlyMove?.direction === direction && earlyMove?.scoutBias === true;
   const earlyMoveExtended = earlyMove?.metrics?.extended === true ||
     (Array.isArray(earlyMove?.reasons) && earlyMove.reasons.includes('movimento_ja_estendido'));
+  const lifecycleAligned = movementLifecycle?.direction === direction && movementLifecycle?.shouldWatch === true;
+  const lifecycleScout = movementLifecycle?.direction === direction && movementLifecycle?.allowsScout === true;
+  const lifecycleLate = movementLifecycle?.direction === direction && movementLifecycle?.blocksChase === true;
+  const lifecyclePhase = String(movementLifecycle?.phase || '').toUpperCase();
+  const lifecycleLateEntryRisk = Number(movementLifecycle?.scores?.lateEntryRisk || 0);
   const trendAligned = stage1.trend === directionTrend(direction);
   const healthyPullback = stage1.phase === 'pullback' ||
     hasModuleFilter(modules.trend, 'healthy_pullback_or_impulse');
@@ -149,8 +155,20 @@ export function classifyEntryTiming({
     riskUsed >= 0.65 ||
     atrUsed >= 1.75 ||
     (farFromOperationalZone && riskUsed >= 0.35) ||
-    earlyMoveExtended
+    earlyMoveExtended ||
+    lifecycleLate
   );
+  const timingMetrics = {
+    riskUsed,
+    atrUsed,
+    operationalDistance,
+    earlyMoveAligned,
+    earlyMoveScout,
+    lifecycleAligned,
+    lifecycleScout,
+    lifecyclePhase: movementLifecycle?.phase || null,
+    lifecycleLateEntryRisk
+  };
 
   if (setup.isReversal && !reversalConfirmed) {
     reasons.push('reversao_precisa_confirmar_sweep_choch');
@@ -165,7 +183,7 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'REVERSAL_WAIT_CONFIRMATION'])],
       reasons,
-      metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+      metrics: timingMetrics
     };
   }
 
@@ -189,7 +207,7 @@ export function classifyEntryTiming({
         blockers,
         warnings: [...new Set([...warnings, 'ENTRY_SLIGHTLY_LATE_REDUCED_SIZE'])],
         reasons,
-        metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+        metrics: timingMetrics
       };
     }
 
@@ -206,12 +224,13 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_TOO_LATE_WAIT_PULLBACK'])],
       reasons,
-      metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+      metrics: timingMetrics
     };
   }
 
-  if ((setup.isContinuation || setup.isBreakout) && earlyMoveAligned && structureSupportsContinuation && !slightlyLate) {
-    reasons.push(earlyMoveScout ? 'movimento_nascendo_com_scout_bias' : 'movimento_nascendo_a_favor_da_tese');
+  if ((setup.isContinuation || setup.isBreakout) && (earlyMoveAligned || lifecycleAligned) && structureSupportsContinuation && !slightlyLate && !lifecycleLate) {
+    reasons.push(earlyMoveScout || lifecycleScout ? 'movimento_nascendo_com_scout_bias' : 'movimento_nascendo_a_favor_da_tese');
+    if (lifecycleAligned) reasons.push(`ciclo_do_movimento_${String(movementLifecycle.phase || '').toLowerCase()}`);
     if (healthyPullback) reasons.push('pullback_ou_impulso_saudavel');
     return {
       version: 'entry-timing-v1',
@@ -224,7 +243,7 @@ export function classifyEntryTiming({
       blockers,
       warnings,
       reasons,
-      metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+      metrics: timingMetrics
     };
   }
 
@@ -241,7 +260,7 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_SLIGHTLY_LATE_REDUCED_SIZE'])],
       reasons,
-      metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+      metrics: timingMetrics
     };
   }
 
@@ -258,7 +277,7 @@ export function classifyEntryTiming({
       blockers,
       warnings,
       reasons,
-      metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+      metrics: timingMetrics
     };
   }
 
@@ -273,7 +292,7 @@ export function classifyEntryTiming({
     blockers,
     warnings,
     reasons: ['timing_padrao'],
-    metrics: { riskUsed, atrUsed, operationalDistance, earlyMoveAligned, earlyMoveScout }
+    metrics: timingMetrics
   };
 }
 

@@ -641,6 +641,96 @@ router.post('/trades/:id/toggle-management', requireAdmin, async (req, res) => {
   }
 });
 
+// 🎯 Rota para alterar SL/TP manualmente de um trade ativo
+router.post('/trades/:id/update-protection', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { stopLoss, takeProfit } = req.body;
+    
+    const trade = await Trade.findById(id);
+    if (!trade) return res.status(404).json({ success: false, error: 'Trade não encontrado.' });
+    
+    const newSl = parseFloat(stopLoss);
+    const newTp = parseFloat(takeProfit);
+
+    const exchangeName = trade.exchangeName || 'binance';
+
+    if (trade.mode === 'REAL' && trade.status === 'OPEN') {
+       if (!isNaN(newSl) && newSl > 0) {
+          const slOk = await binanceExecutor.ensureStopLoss(trade.symbol, trade.side, newSl, trade.amount, trade.stopLoss, exchangeName);
+          if (!slOk) return res.status(400).json({ success: false, error: 'Falha ao atualizar Stop Loss na corretora.' });
+       }
+       if (!isNaN(newTp) && newTp > 0) {
+          const targets = [ { price: newTp, pct: 1.0, label: 'TP Atualizado Manualmente' } ];
+          const tpIds = await binanceExecutor.replaceTakeProfitOrders(trade.symbol, trade.side, trade.amount, targets, exchangeName, trade.tpOrderIds || []);
+          if (Array.isArray(tpIds)) {
+              trade.tpOrderIds = tpIds;
+          } else {
+             return res.status(400).json({ success: false, error: 'Falha ao atualizar Take Profit na corretora.' });
+          }
+       }
+    }
+
+    if (!isNaN(newSl) && newSl > 0) trade.stopLoss = newSl;
+    if (!isNaN(newTp) && newTp > 0) {
+        trade.takeProfit = newTp;
+        trade.takeProfit2 = null;
+        trade.takeProfit3 = null;
+    }
+    
+    await trade.save();
+    logger.info(`⚙️ [BOT] SL/TP atualizados manualmente no trade ${trade.symbol} (${id}). SL: ${newSl}, TP: ${newTp}`);
+    res.json({ success: true, trade });
+  } catch (error) {
+    logger.error(`[BOT] Erro ao atualizar SL/TP do trade: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ⛔ Rota para fechar operação manualmente
+router.post('/trades/:id/close', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const trade = await Trade.findById(id);
+    if (!trade) return res.status(404).json({ success: false, error: 'Trade não encontrado.' });
+    if (trade.status !== 'OPEN') return res.status(400).json({ success: false, error: 'Trade não está aberto.' });
+
+    if (trade.mode === 'REAL') {
+       const closeResult = await binanceExecutor.emergencyCloseUnprotectedPosition({
+          symbol: trade.symbol,
+          side: trade.side,
+          amount: trade.amount,
+          clientOrderId: trade.clientOrderId,
+          isTestMode: false,
+          exchangeName: trade.exchangeName || 'binance'
+       });
+       if (!closeResult.success && !closeResult.closed) {
+          return res.status(400).json({ success: false, error: closeResult.error || 'Falha ao fechar operação na corretora.' });
+       }
+       trade.status = 'CLOSED';
+       trade.closeReason = 'Fechamento manual pelo painel de monitoramento';
+       trade.closedAt = new Date();
+       
+       const pnlRes = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, { pnl: 0, closePrice: trade.entryPrice }, trade.exchangeName || 'binance');
+       if (pnlRes) {
+           trade.pnl = pnlRes.pnl;
+           trade.closePrice = pnlRes.closePrice;
+       }
+    } else {
+       trade.status = 'CLOSED';
+       trade.closeReason = 'Fechamento manual simulado (Monitoramento)';
+       trade.closedAt = new Date();
+       trade.pnl = 0; 
+    }
+    await trade.save();
+    logger.info(`⚙️ [BOT] Trade ${trade.symbol} (${id}) fechado manualmente.`);
+    res.json({ success: true, trade });
+  } catch (error) {
+    logger.error(`[BOT] Erro ao fechar trade manualmente: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // 🧠 ROTEADOR DO CÉREBRO ADAPTATIVO (Fase 5)
 router.get('/adaptive-brain', requireAdmin, async (req, res) => {
   try {

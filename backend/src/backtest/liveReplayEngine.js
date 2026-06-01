@@ -4,6 +4,7 @@ import axios from 'axios';
 import { analyzeAsset } from '../services/analysis/index.js';
 import { buildExecutionWatcherDecision } from '../services/scanner/executionWatcher.js';
 import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from '../services/scanner/hybridTrigger.js';
+import { applyRegimeExecutionPlanToSignal } from '../services/scanner/regimeExecutionPlanBuilder.js';
 import { TradeSimulator } from './tradeSimulator.js';
 import { buildRejectedRecord, evaluateRejectedTrades } from './rejectedTradesAnalyzer.js';
 import { TF_MS, candleOpenTime, candleCloseTime, maxClosedCandleCloseTime, validateReplayInput, lookaheadStatus } from './noLookaheadValidator.js';
@@ -322,6 +323,13 @@ function getSide(analysis = {}) {
   return 'NO_TRADE';
 }
 
+function normalizeReplaySignal(signal = '') {
+  const raw = String(signal || '').toUpperCase();
+  if (raw.includes('LONG')) return 'LONG';
+  if (raw.includes('SHORT')) return 'SHORT';
+  return 'NO_TRADE';
+}
+
 function takeProfitsFrom(analysis = {}) {
   return [
     analysis.tradeStrategy?.takeProfit,
@@ -549,12 +557,15 @@ export async function runLiveReplayBinance30d(options = {}) {
 
         const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);
         const side = getSide(analysis);
+        const triggerSide = side !== 'NO_TRADE'
+          ? side
+          : normalizeReplaySignal(plan.direction || analysis.earlyMove?.direction || analysis.movementLifecycle?.direction);
         const microCandles = replay.closedByTimeframe['1m'] || replay.closedByTimeframe['5m'] || [];
-        const microTrigger = detectRegimeMicroTrigger(microCandles, side, {
+        const microTrigger = detectRegimeMicroTrigger(microCandles, triggerSide, {
           result: analysis,
           executionPlan: plan
         });
-        const hybridTrigger = buildHybridTriggerDecision(analysis, { signal: side }, {
+        const hybridTrigger = buildHybridTriggerDecision(analysis, { signal: triggerSide }, {
           phase: 'trigger',
           microTrigger,
           marketType: 'futures',
@@ -565,6 +576,20 @@ export async function runLiveReplayBinance30d(options = {}) {
           ...hybridTrigger,
           replayMicroTimeframe: replay.closedByTimeframe['1m'] ? '1m' : '5m_proxy'
         };
+        if (hybridTrigger.allowed) {
+          const executionPlanPatch = applyRegimeExecutionPlanToSignal({
+            analysis,
+            executionPlan: plan,
+            hybridTrigger,
+            preferredSignal: hybridTrigger.signal,
+            klines5m: replay.closedByTimeframe['5m'],
+            klines1m: replay.closedByTimeframe['1m']
+          });
+          analysis = {
+            ...executionPlanPatch.signal,
+            regimeExecutionPlan: executionPlanPatch.plan
+          };
+        }
         let auditTrail = null;
         const getAuditTrail = () => {
           if (!auditTrail) {
@@ -593,7 +618,8 @@ export async function runLiveReplayBinance30d(options = {}) {
         });
         decisions.push(record);
 
-        const wantsTrade = side === 'LONG' || side === 'SHORT';
+        const resolvedTradeSide = normalizeReplaySignal(analysis.rawSignal || analysis.direction || hybridTrigger.signal || side);
+        const wantsTrade = resolvedTradeSide === 'LONG' || resolvedTradeSide === 'SHORT';
         const executionMode = hybridTrigger.allowed ? hybridTrigger.executionMode : 'WATCH';
         const canOpen = simulator.canOpen({ symbol: displaySymbol, timestamp: decisionTime, btcUnstable });
         const entry = num(analysis.entryPrice, num(analysis.tradeStrategy?.plannedEntry, num(analysis.analysisPrice, num(analysis.price))));
@@ -606,7 +632,7 @@ export async function runLiveReplayBinance30d(options = {}) {
           const opened = simulator.openTrade({
             timestamp: decisionTime,
             symbol: displaySymbol,
-            side,
+            side: resolvedTradeSide,
             entry,
             stopLoss,
             takeProfits: tps,

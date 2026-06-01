@@ -653,7 +653,7 @@ router.post('/trades/:id/update-protection', requireAdmin, async (req, res) => {
     const newSl = parseFloat(stopLoss);
     const newTp = parseFloat(takeProfit);
 
-    const exchangeName = trade.exchangeName || 'binance';
+    const exchangeName = trade.exchange || 'binance';
 
     if (trade.mode === 'REAL' && trade.status === 'OPEN') {
        if (!isNaN(newSl) && newSl > 0) {
@@ -696,13 +696,19 @@ router.post('/trades/:id/close', requireAdmin, async (req, res) => {
     if (trade.status !== 'OPEN') return res.status(400).json({ success: false, error: 'Trade não está aberto.' });
 
     if (trade.mode === 'REAL') {
+       const exchangeName = trade.exchange || 'binance';
+       const adapter = binanceExecutor.getAdapter(exchangeName, 'FULL');
+
+       // Cancel all protection orders first to avoid conflicts
+       await binanceExecutor.cancelAllProtectionOrders(trade.symbol, exchangeName);
+
        const closeResult = await binanceExecutor.emergencyCloseUnprotectedPosition({
+          adapter,
           symbol: trade.symbol,
           side: trade.side,
           amount: trade.amount,
           clientOrderId: trade.clientOrderId,
-          isTestMode: false,
-          exchangeName: trade.exchangeName || 'binance'
+          exchangeName
        });
        if (!closeResult.success && !closeResult.closed) {
           return res.status(400).json({ success: false, error: closeResult.error || 'Falha ao fechar operação na corretora.' });
@@ -711,7 +717,7 @@ router.post('/trades/:id/close', requireAdmin, async (req, res) => {
        trade.closeReason = 'Fechamento manual pelo painel de monitoramento';
        trade.closedAt = new Date();
        
-       const pnlRes = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, { pnl: 0, closePrice: trade.entryPrice }, trade.exchangeName || 'binance');
+       const pnlRes = await binanceExecutor.resolveClosedTradePnl(trade.symbol, trade, { currentPrice: 0 }, exchangeName);
        if (pnlRes) {
            trade.pnl = pnlRes.pnl;
            trade.closePrice = pnlRes.closePrice;

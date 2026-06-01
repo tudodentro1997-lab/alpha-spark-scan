@@ -284,6 +284,35 @@ class BinanceExecutor {
     if (key) this.executionLocks.delete(key);
   }
 
+  async acquireExecutionLockWithWait(key, {
+    ttlMs = 300000,
+    timeoutMs = 8000,
+    intervalMs = 100
+  } = {}) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      if (this.tryAcquireExecutionLock(key, ttlMs)) return true;
+      await this.sleep(intervalMs);
+    }
+    return false;
+  }
+
+  getCapacityLockKey({
+    mode = 'REAL',
+    marketType = 'futures',
+    executionScope = 'LEGACY_GLOBAL',
+    userId = null,
+    exchangeAccountId = null,
+    exchange = 'binance'
+  } = {}) {
+    const normalizedMode = String(mode || 'REAL').toUpperCase();
+    const normalizedMarket = String(marketType || 'futures').toLowerCase();
+    const normalizedScope = String(executionScope || 'LEGACY_GLOBAL').toUpperCase();
+    const accountKey = exchangeAccountId ? String(exchangeAccountId) : (userId ? String(userId) : 'admin');
+    const exchangeKey = String(exchange || 'binance').toLowerCase();
+    return `CAPACITY:${normalizedMode}:${normalizedMarket}:${normalizedScope}:${exchangeKey}:${accountKey}`;
+  }
+
   validatePhysicalProtectionRequirement({
     mode,
     marketType = 'futures',
@@ -1539,6 +1568,7 @@ class BinanceExecutor {
     }
 
     let executionLockKey = null;
+    let capacityLockKey = null;
     let pendingTrade = null;
 
     try {
@@ -1576,6 +1606,30 @@ class BinanceExecutor {
       if (!this.tryAcquireExecutionLock(executionLockKey)) {
         logger.warn(`[EXECUTOR] Execucao duplicada bloqueada por lock ativo: ${executionLockKey}`);
         return { success: false, error: 'EXECUTION_LOCK_ACTIVE' };
+      }
+
+      if (!isManual) {
+        capacityLockKey = this.getCapacityLockKey({
+          mode,
+          marketType,
+          executionScope: riskScope.executionScope,
+          userId: riskScope.userId,
+          exchangeAccountId: riskScope.exchangeAccountId,
+          exchange: exchangeName
+        });
+        const capacityLockAcquired = await this.acquireExecutionLockWithWait(capacityLockKey, {
+          ttlMs: 300000,
+          timeoutMs: 30000,
+          intervalMs: 100
+        });
+        if (!capacityLockAcquired) {
+          logger.warn(`[EXECUTOR] Fila de execucao ocupada para ${capacityLockKey}. Bloqueando ${symbol} para evitar excesso de posicoes simultaneas.`);
+          return {
+            success: false,
+            error: 'EXECUTION_CAPACITY_LOCK_TIMEOUT',
+            reason: 'Outra entrada ainda esta passando pela validacao final. Tente no proximo ciclo.'
+          };
+        }
       }
 
       const existingDbTrade = await Trade.findOne({
@@ -1970,6 +2024,10 @@ class BinanceExecutor {
           actualEntryPrice
         }]
       });
+      if (capacityLockKey) {
+        this.releaseExecutionLock(capacityLockKey);
+        capacityLockKey = null;
+      }
 
       if (modifySlTpAuto && options.autoManage !== false) {
         // ✅ FIX: await obrigatório para garantir SL antes dos TPs
@@ -2132,6 +2190,9 @@ class BinanceExecutor {
       // abram duas ordens duplicadas no milissegundo de gap antes do banco de dados salvar o Trade.
       if (!pendingTrade || pendingTrade.status === 'ERROR') {
         this.releaseExecutionLock(executionLockKey);
+      }
+      if (capacityLockKey) {
+        this.releaseExecutionLock(capacityLockKey);
       }
     }
     } finally {

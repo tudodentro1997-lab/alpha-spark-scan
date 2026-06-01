@@ -312,6 +312,46 @@ test('BinanceExecutor blocks real futures execution when physical protection is 
   }).valid, true);
 });
 
+test('BinanceExecutor builds execution capacity locks isolated by account scope', () => {
+  const adminKey = binanceExecutor.getCapacityLockKey({
+    mode: 'REAL',
+    marketType: 'futures',
+    executionScope: 'LEGACY_GLOBAL',
+    exchange: 'binance'
+  });
+  const personalKey = binanceExecutor.getCapacityLockKey({
+    mode: 'REAL',
+    marketType: 'spot',
+    executionScope: 'PERSONAL_REAL',
+    exchange: 'binance',
+    userId: 'user-1'
+  });
+
+  assert.strictEqual(adminKey, 'CAPACITY:REAL:futures:LEGACY_GLOBAL:binance:admin');
+  assert.strictEqual(personalKey, 'CAPACITY:REAL:spot:PERSONAL_REAL:binance:user-1');
+  assert.notStrictEqual(adminKey, personalKey);
+});
+
+test('BinanceExecutor capacity lock refuses concurrent final execution window', async () => {
+  const key = 'CAPACITY:TEST:futures:LEGACY_GLOBAL:binance:admin';
+  binanceExecutor.releaseExecutionLock(key);
+  assert.strictEqual(binanceExecutor.tryAcquireExecutionLock(key, 5000), true);
+
+  try {
+    const acquired = await binanceExecutor.acquireExecutionLockWithWait(key, {
+      ttlMs: 5000,
+      timeoutMs: 2,
+      intervalMs: 1
+    });
+    assert.strictEqual(acquired, false);
+  } finally {
+    binanceExecutor.releaseExecutionLock(key);
+  }
+
+  assert.strictEqual(binanceExecutor.tryAcquireExecutionLock(key, 5000), true);
+  binanceExecutor.releaseExecutionLock(key);
+});
+
 test('BinanceExecutor emergency close only succeeds after exchange position is confirmed closed', async () => {
   const originalGetClient = binanceExecutor.getClient;
   const originalSleep = binanceExecutor.sleep;

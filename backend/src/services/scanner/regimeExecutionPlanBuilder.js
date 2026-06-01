@@ -1,0 +1,342 @@
+const VALID_SIGNALS = new Set(['LONG', 'SHORT']);
+
+const PROFILES = {
+  TREND: {
+    minStopPct: 0.0045,
+    maxStopPct: 0.030,
+    atrStop: 0.55,
+    targetRs: [0.85, 1.45, 2.25],
+    label: 'continuidade'
+  },
+  BREAKOUT: {
+    minStopPct: 0.004,
+    maxStopPct: 0.024,
+    atrStop: 0.50,
+    targetRs: [0.8, 1.35, 2.1],
+    label: 'rompimento'
+  },
+  SQUEEZE: {
+    minStopPct: 0.004,
+    maxStopPct: 0.022,
+    atrStop: 0.50,
+    targetRs: [0.75, 1.3, 2.0],
+    label: 'squeeze'
+  },
+  REVERSAL: {
+    minStopPct: 0.0035,
+    maxStopPct: 0.018,
+    atrStop: 0.42,
+    targetRs: [0.7, 1.2, 1.9],
+    label: 'reversao'
+  },
+  RANGE: {
+    minStopPct: 0.0035,
+    maxStopPct: 0.018,
+    atrStop: 0.45,
+    targetRs: [0.65, 1.05, 1.6],
+    label: 'borda do range'
+  },
+  UNKNOWN: {
+    minStopPct: 0.0045,
+    maxStopPct: 0.026,
+    atrStop: 0.50,
+    targetRs: [0.8, 1.3, 2.0],
+    label: 'setup'
+  }
+};
+
+function num(value, fallback = null) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeSignal(value) {
+  const upper = String(value || '').toUpperCase();
+  return VALID_SIGNALS.has(upper) ? upper : 'NO_TRADE';
+}
+
+function isLong(signal) {
+  return signal === 'LONG';
+}
+
+function stopOk(signal, entry, stop) {
+  return Number.isFinite(entry) && Number.isFinite(stop) && (isLong(signal) ? stop < entry : stop > entry);
+}
+
+function targetOk(signal, entry, target) {
+  return Number.isFinite(entry) && Number.isFinite(target) && (isLong(signal) ? target > entry : target < entry);
+}
+
+function normalizeCandle(candle = {}) {
+  if (Array.isArray(candle)) {
+    return {
+      open: num(candle[1]),
+      high: num(candle[2]),
+      low: num(candle[3]),
+      close: num(candle[4]),
+      volume: num(candle[5], 0)
+    };
+  }
+  return {
+    open: num(candle.open),
+    high: num(candle.high),
+    low: num(candle.low),
+    close: num(candle.close),
+    volume: num(candle.volume, 0)
+  };
+}
+
+function normalizeCandles(candles = []) {
+  if (!Array.isArray(candles)) return [];
+  return candles
+    .map(normalizeCandle)
+    .filter(candle => [candle.open, candle.high, candle.low, candle.close].every(Number.isFinite));
+}
+
+function trueRange(current, previousClose) {
+  if (!current) return 0;
+  if (!Number.isFinite(previousClose)) return current.high - current.low;
+  return Math.max(
+    current.high - current.low,
+    Math.abs(current.high - previousClose),
+    Math.abs(current.low - previousClose)
+  );
+}
+
+function calcAtr(candles = [], period = 14) {
+  const normalized = normalizeCandles(candles).slice(-(period + 1));
+  if (normalized.length < 2) return 0;
+  const ranges = [];
+  for (let index = 1; index < normalized.length; index += 1) {
+    ranges.push(trueRange(normalized[index], normalized[index - 1].close));
+  }
+  return ranges.length ? ranges.reduce((sum, value) => sum + value, 0) / ranges.length : 0;
+}
+
+function resolveRoute(analysis = {}, executionPlan = {}, hybridTrigger = {}) {
+  const explicit = String(
+    hybridTrigger?.checks?.dominantRegime ||
+    executionPlan?.route?.key ||
+    executionPlan?.thesis?.dominantRegime ||
+    analysis?.marketRegime?.dominantRegime ||
+    analysis?.marketRegime?.executionPolicy?.suggestedRouter ||
+    analysis?.setupType ||
+    ''
+  ).toUpperCase();
+
+  if (/REVERSAL/.test(explicit)) return 'REVERSAL';
+  if (/SQUEEZE|COMPRESSION/.test(explicit)) return 'SQUEEZE';
+  if (/BREAKOUT|BREAKDOWN|BREAK/.test(explicit)) return 'BREAKOUT';
+  if (/RANGE|SIDEWAYS/.test(explicit)) return 'RANGE';
+  if (/TREND|CONTINUATION|PULLBACK|REJECTION/.test(explicit)) return 'TREND';
+  return 'UNKNOWN';
+}
+
+function resolveDirection({ analysis = {}, executionPlan = {}, hybridTrigger = {}, preferredSignal = null } = {}) {
+  return normalizeSignal(preferredSignal) !== 'NO_TRADE'
+    ? normalizeSignal(preferredSignal)
+    : normalizeSignal(hybridTrigger.signal) !== 'NO_TRADE'
+      ? normalizeSignal(hybridTrigger.signal)
+      : normalizeSignal(executionPlan.direction) !== 'NO_TRADE'
+        ? normalizeSignal(executionPlan.direction)
+        : normalizeSignal(analysis.rawSignal || analysis.signal);
+}
+
+function resolveEntry(analysis = {}, executionPlan = {}) {
+  return num(
+    analysis.entryPrice,
+    num(
+      analysis.tradeStrategy?.plannedEntry,
+      num(executionPlan?.levels?.entry, num(executionPlan?.levels?.currentPrice, num(analysis.analysisPrice, num(analysis.price, null))))
+    )
+  );
+}
+
+function extreme(candles = [], field) {
+  const values = normalizeCandles(candles).map(candle => candle[field]).filter(Number.isFinite);
+  if (!values.length) return null;
+  return field === 'low' ? Math.min(...values) : Math.max(...values);
+}
+
+function buildStopCandidates({ signal, entry, analysis, executionPlan, candles }) {
+  const candidates = [];
+  const existingStop = num(analysis.tradeStrategy?.stopLoss, num(analysis.stopLoss, null));
+  const invalidation = num(executionPlan?.levels?.invalidation, null);
+  const local4 = candles.slice(-4);
+  const local8 = candles.slice(-8);
+  const local14 = candles.slice(-14);
+
+  candidates.push(existingStop, invalidation);
+  if (isLong(signal)) {
+    candidates.push(extreme(local4, 'low'), extreme(local8, 'low'), extreme(local14, 'low'));
+  } else {
+    candidates.push(extreme(local4, 'high'), extreme(local8, 'high'), extreme(local14, 'high'));
+  }
+
+  return candidates.filter(value => stopOk(signal, entry, value));
+}
+
+function chooseStop({ signal, entry, candidates, atr, profile }) {
+  const minRisk = Math.max(entry * profile.minStopPct, atr * profile.atrStop);
+  const maxRisk = Math.max(minRisk * 1.35, entry * profile.maxStopPct);
+  const ranked = candidates
+    .map(price => ({ price, risk: Math.abs(entry - price) }))
+    .filter(item => item.risk >= minRisk * 0.65)
+    .sort((a, b) => a.risk - b.risk);
+  const balanced = ranked.find(item => item.risk <= maxRisk * 1.2);
+  if (balanced) {
+    return {
+      stopLoss: balanced.price,
+      risk: balanced.risk,
+      source: 'estrutura_local'
+    };
+  }
+
+  const risk = ranked.length ? maxRisk : minRisk;
+  return {
+    stopLoss: isLong(signal) ? entry - risk : entry + risk,
+    risk,
+    source: ranked.length ? 'risco_capado_por_regime' : 'atr_minimo_por_regime'
+  };
+}
+
+function makeTarget(signal, entry, risk, multiple) {
+  return isLong(signal) ? entry + risk * multiple : entry - risk * multiple;
+}
+
+function existingTargets(analysis = {}) {
+  return [
+    num(analysis.tradeStrategy?.takeProfit, num(analysis.takeProfit, null)),
+    num(analysis.tradeStrategy?.takeProfit2, num(analysis.takeProfit2, null)),
+    num(analysis.tradeStrategy?.takeProfit3, num(analysis.takeProfit3, null))
+  ];
+}
+
+function normalizeTargets({ signal, entry, risk, analysis, profile }) {
+  const existing = existingTargets(analysis);
+  const targets = profile.targetRs.map((multiple, index) => {
+    const target = existing[index];
+    return targetOk(signal, entry, target) ? target : makeTarget(signal, entry, risk, multiple);
+  });
+
+  for (let index = 1; index < targets.length; index += 1) {
+    if (isLong(signal) && targets[index] <= targets[index - 1]) {
+      targets[index] = makeTarget(signal, entry, risk, profile.targetRs[index]);
+    }
+    if (!isLong(signal) && targets[index] >= targets[index - 1]) {
+      targets[index] = makeTarget(signal, entry, risk, profile.targetRs[index]);
+    }
+  }
+
+  return targets;
+}
+
+export function buildRegimeExecutionPlan({
+  analysis = {},
+  executionPlan = {},
+  hybridTrigger = {},
+  preferredSignal = null,
+  klines5m = [],
+  klines1m = []
+} = {}) {
+  const signal = resolveDirection({ analysis, executionPlan, hybridTrigger, preferredSignal });
+  const entry = resolveEntry(analysis, executionPlan);
+  if (!VALID_SIGNALS.has(signal) || !(entry > 0)) {
+    return { valid: false, reason: 'NO_EXECUTABLE_DIRECTION_OR_ENTRY', signal, entry: entry || 0 };
+  }
+
+  const route = resolveRoute(analysis, executionPlan, hybridTrigger);
+  const profile = PROFILES[route] || PROFILES.UNKNOWN;
+  const candles = normalizeCandles(klines5m).length >= 6
+    ? normalizeCandles(klines5m)
+    : normalizeCandles(klines1m);
+  const atr = Math.max(
+    calcAtr(candles, 14),
+    num(analysis.atr, 0) || 0,
+    entry * profile.minStopPct
+  );
+  const stopCandidates = buildStopCandidates({ signal, entry, analysis, executionPlan, candles });
+  const stopPlan = chooseStop({ signal, entry, candidates: stopCandidates, atr, profile });
+  const targets = normalizeTargets({ signal, entry, risk: stopPlan.risk, analysis, profile });
+  const rr = Math.abs(targets[0] - entry) / stopPlan.risk;
+  const valid = stopOk(signal, entry, stopPlan.stopLoss) && targetOk(signal, entry, targets[0]) && rr >= profile.targetRs[0] * 0.95;
+
+  return {
+    valid,
+    signal,
+    route,
+    profile: profile.label,
+    entry,
+    stopLoss: stopPlan.stopLoss,
+    takeProfit1: targets[0],
+    takeProfit2: targets[1],
+    takeProfit3: targets[2],
+    riskReward: rr,
+    atr,
+    stopSource: stopPlan.source,
+    tpSource: 'Regime Execution Plan',
+    reason: valid
+      ? `Plano por regime: ${profile.label}`
+      : 'REGIME_PLAN_INVALID'
+  };
+}
+
+export function applyRegimeExecutionPlanToSignal({
+  analysis = {},
+  executionPlan = {},
+  hybridTrigger = {},
+  preferredSignal = null,
+  klines5m = [],
+  klines1m = []
+} = {}) {
+  const plan = buildRegimeExecutionPlan({ analysis, executionPlan, hybridTrigger, preferredSignal, klines5m, klines1m });
+  if (!plan.valid) {
+    return {
+      signal: analysis,
+      plan,
+      applied: false
+    };
+  }
+
+  const tradeStrategy = {
+    ...(analysis.tradeStrategy || {}),
+    entry: plan.entry,
+    plannedEntry: plan.entry,
+    stopLoss: plan.stopLoss,
+    takeProfit: plan.takeProfit1,
+    takeProfit2: plan.takeProfit2,
+    takeProfit3: plan.takeProfit3,
+    riskReward: plan.riskReward.toFixed(2),
+    tpSource: plan.tpSource,
+    stopLossReason: `Stop por ${plan.stopSource} para ${plan.profile}.`,
+    takeProfitReason: `Alvos por R minimo do regime (${plan.profile}).`,
+    hasStructuralTarget: analysis.tradeStrategy?.hasStructuralTarget === true,
+    hasStructuralTP1: analysis.tradeStrategy?.hasStructuralTP1 === true,
+    regimeExecutionPlan: plan
+  };
+
+  return {
+    applied: true,
+    plan,
+    signal: {
+      ...analysis,
+      signal: plan.signal,
+      rawSignal: plan.signal,
+      direction: plan.signal,
+      entryPrice: plan.entry,
+      stopLoss: plan.stopLoss,
+      takeProfit: plan.takeProfit1,
+      takeProfit2: plan.takeProfit2,
+      takeProfit3: plan.takeProfit3,
+      tradeStrategy,
+      hybridTrigger,
+      executionPlan,
+      executionWarnings: [
+        ...new Set([
+          ...(analysis.executionWarnings || []),
+          'REGIME_EXECUTION_PLAN_BUILT'
+        ])
+      ]
+    }
+  };
+}

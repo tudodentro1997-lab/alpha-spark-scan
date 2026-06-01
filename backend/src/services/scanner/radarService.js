@@ -8,6 +8,7 @@ import { Settings } from '../../models/Settings.js';
 import { riskGuard } from '../riskGuard.js';
 import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from './hybridTrigger.js';
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
+import { applyRegimeExecutionPlanToSignal } from './regimeExecutionPlanBuilder.js';
 import { promoteReversalFormationForRadar } from './radarPromotions.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 
@@ -370,7 +371,10 @@ export class RadarService {
           continue;
         }
 
-        const microTrigger = detectRegimeMicroTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal), {
+        const triggerSignal = executionPlan.direction !== 'NO_TRADE'
+          ? executionPlan.direction
+          : normalizeRadarSignal(result.rawSignal || result.signal || entry.signal);
+        const microTrigger = detectRegimeMicroTrigger(klines1m, triggerSignal, {
           result,
           executionPlan
         });
@@ -380,15 +384,27 @@ export class RadarService {
           marketType,
           alphaEntryScore: getAlphaEntryScore(),
           executionPlan
-        });
-        result.hybridTrigger = hybridDecision;
+      });
+      result.hybridTrigger = hybridDecision;
 
-        // 3. Verificar se virou executavel
-        if (hybridDecision.allowed) {
-          result.executionMode = hybridDecision.executionMode;
-          result.positionSizeMultiplier = hybridDecision.positionSizeMultiplier;
-          result.scoutPlan = executionPlan.scout || null;
-          logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
+      // 3. Verificar se virou executavel
+      if (hybridDecision.allowed) {
+        const executionPlanPatch = applyRegimeExecutionPlanToSignal({
+          analysis: result,
+          executionPlan,
+          hybridTrigger: hybridDecision,
+          preferredSignal: hybridDecision.signal,
+          klines5m,
+          klines1m
+        });
+        result = {
+          ...executionPlanPatch.signal,
+          executionMode: hybridDecision.executionMode,
+          positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+          scoutPlan: executionPlan.scout || null,
+          regimeExecutionPlan: executionPlanPatch.plan
+        };
+        logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
           if (marketType === 'spot') {
             recordSignal(result, {
@@ -789,7 +805,10 @@ export class RadarService {
         return;
       }
 
-      const microTrigger = detectRegimeMicroTrigger(klines1m, normalizeRadarSignal(result.rawSignal || result.signal || entry.signal), {
+      const triggerSignal = executionPlan.direction !== 'NO_TRADE'
+        ? executionPlan.direction
+        : normalizeRadarSignal(result.rawSignal || result.signal || entry.signal);
+      const microTrigger = detectRegimeMicroTrigger(klines1m, triggerSignal, {
         result,
         executionPlan
       });
@@ -804,9 +823,21 @@ export class RadarService {
 
       // 3. Verificar se virou executavel
       if (hybridDecision.allowed) {
-        result.executionMode = hybridDecision.executionMode;
-        result.positionSizeMultiplier = hybridDecision.positionSizeMultiplier;
-        result.scoutPlan = executionPlan.scout || null;
+        const executionPlanPatch = applyRegimeExecutionPlanToSignal({
+          analysis: result,
+          executionPlan,
+          hybridTrigger: hybridDecision,
+          preferredSignal: hybridDecision.signal,
+          klines5m,
+          klines1m
+        });
+        result = {
+          ...executionPlanPatch.signal,
+          executionMode: hybridDecision.executionMode,
+          positionSizeMultiplier: hybridDecision.positionSizeMultiplier,
+          scoutPlan: executionPlan.scout || null,
+          regimeExecutionPlan: executionPlanPatch.plan
+        };
         logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
         if (marketType === 'spot') {

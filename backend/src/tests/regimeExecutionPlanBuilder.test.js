@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyRegimeExecutionPlanToSignal,
+  buildRegimeExecutionPlan
+} from '../services/scanner/regimeExecutionPlanBuilder.js';
+
+function candle(index, price, drift = 0.2) {
+  const open = price;
+  const close = price + drift;
+  return {
+    open,
+    high: Math.max(open, close) + 0.4,
+    low: Math.min(open, close) - 0.4,
+    close,
+    volume: 1000 + index * 20
+  };
+}
+
+function trendCandles(length = 30, start = 96, step = 0.12) {
+  return Array.from({ length }, (_, index) => candle(index, start + index * step, 0.08));
+}
+
+test('buildRegimeExecutionPlan creates a protected trend scout plan when analysis is still NO_TRADE', () => {
+  const plan = buildRegimeExecutionPlan({
+    analysis: {
+      rawSignal: 'NO_TRADE',
+      analysisPrice: 100,
+      marketRegime: { dominantRegime: 'TREND' },
+      earlyMove: { direction: 'LONG', score: 88, shouldWatch: true }
+    },
+    executionPlan: {
+      direction: 'LONG',
+      levels: { currentPrice: 100, invalidation: 98.6 },
+      route: { key: 'TREND' }
+    },
+    hybridTrigger: { signal: 'LONG', executionMode: 'SCOUT', checks: { dominantRegime: 'TREND' } },
+    klines5m: trendCandles()
+  });
+
+  assert.equal(plan.valid, true);
+  assert.equal(plan.signal, 'LONG');
+  assert.equal(plan.route, 'TREND');
+  assert.ok(plan.stopLoss < plan.entry);
+  assert.ok(plan.takeProfit1 > plan.entry);
+  assert.ok(plan.riskReward >= 0.8);
+});
+
+test('applyRegimeExecutionPlanToSignal turns an approved hybrid scout into an executable signal', () => {
+  const patched = applyRegimeExecutionPlanToSignal({
+    analysis: {
+      symbol: 'BTC/USDT',
+      signal: 'Aguardar',
+      rawSignal: 'NO_TRADE',
+      analysisPrice: 100,
+      confidenceScore: 54,
+      tradeStrategy: { takeProfit: 0, stopLoss: 0 },
+      marketRegime: { dominantRegime: 'BREAKOUT' }
+    },
+    executionPlan: {
+      direction: 'SHORT',
+      levels: { currentPrice: 100, invalidation: 101.2 },
+      scout: { ready: true },
+      route: { key: 'BREAKOUT' }
+    },
+    hybridTrigger: { signal: 'SHORT', executionMode: 'SCOUT', scoutReady: true, checks: { dominantRegime: 'BREAKOUT' } },
+    klines5m: trendCandles(30, 102, -0.12)
+  });
+
+  assert.equal(patched.applied, true);
+  assert.equal(patched.signal.rawSignal, 'SHORT');
+  assert.equal(patched.signal.signal, 'SHORT');
+  assert.ok(patched.signal.tradeStrategy.stopLoss > patched.signal.entryPrice);
+  assert.ok(patched.signal.tradeStrategy.takeProfit < patched.signal.entryPrice);
+  assert.equal(patched.signal.tradeStrategy.tpSource, 'Regime Execution Plan');
+});
+
+test('buildRegimeExecutionPlan refuses missing direction', () => {
+  const plan = buildRegimeExecutionPlan({
+    analysis: { rawSignal: 'NO_TRADE', analysisPrice: 100 },
+    executionPlan: { direction: 'NO_TRADE' },
+    klines5m: trendCandles()
+  });
+
+  assert.equal(plan.valid, false);
+  assert.equal(plan.reason, 'NO_EXECUTABLE_DIRECTION_OR_ENTRY');
+});

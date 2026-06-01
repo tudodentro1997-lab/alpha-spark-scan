@@ -133,6 +133,54 @@ export const TradeMonitorPanel: React.FC = () => {
   const [botStatus, setBotStatus] = useState<'IDLE' | 'SCANNING'>('IDLE');
   const [operationDiagnostics, setOperationDiagnostics] = useState<any>(null);
 
+  // Estados para edição manual de SL/TP
+  const [editingTrade, setEditingTrade] = useState<OpenTrade | null>(null);
+  const [editSl, setEditSl] = useState('');
+  const [editTp, setEditTp] = useState('');
+
+  const openEditModal = (trade: OpenTrade) => {
+    setEditingTrade(trade);
+    setEditSl(trade.stopLoss ? String(trade.stopLoss) : '');
+    setEditTp(trade.takeProfit ? String(trade.takeProfit) : '');
+  };
+
+  const handleUpdateProtection = async () => {
+    if (!editingTrade) return;
+    try {
+      const res = await apiFetch(`/bot/trades/${editingTrade.id}/update-protection`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stopLoss: editSl, takeProfit: editTp })
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast.success('Proteções atualizadas com sucesso!');
+        setEditingTrade(null);
+        fetchMonitorData();
+      } else {
+        toast.error(data.error || 'Falha ao atualizar proteções.');
+      }
+    } catch (err) {
+      toast.error('Erro de conexão ao atualizar proteções.');
+    }
+  };
+
+  const handleCloseTrade = async (tradeId: string) => {
+    if (!window.confirm('Atenção: Você tem certeza que deseja FECHAR esta operação a mercado?')) return;
+    try {
+      const res = await apiFetch(`/bot/trades/${tradeId}/close`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        toast.success('Operação fechada com sucesso!');
+        fetchMonitorData();
+      } else {
+        toast.error(data.error || 'Falha ao fechar operação.');
+      }
+    } catch (err) {
+      toast.error('Erro de conexão ao fechar operação.');
+    }
+  };
+
   const fetchMonitorData = async () => {
     try {
       setIsRefreshing(true);
@@ -1182,12 +1230,82 @@ export const TradeMonitorPanel: React.FC = () => {
                       </p>
                     )}
                   </div>
+
+                  {/* Controles Manuais */}
+                  <div className="flex items-center gap-3 pt-4 border-t border-white/5">
+                    <Button
+                       onClick={() => openEditModal(trade)}
+                       className="h-8 px-4 text-[10px] uppercase font-black tracking-widest bg-white/5 hover:bg-white/10 text-white border border-white/10"
+                    >
+                      Mudar SL / TP
+                    </Button>
+                    <Button
+                       onClick={() => handleCloseTrade(trade.id)}
+                       className="h-8 px-4 text-[10px] uppercase font-black tracking-widest bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 ml-auto flex items-center"
+                    >
+                      <XCircle size={14} className="mr-1.5" /> Fechar Operação
+                    </Button>
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* MODAL DE EDIÇÃO DE SL/TP */}
+      {editingTrade && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="glass-premium w-full max-w-md rounded-[2rem] p-6 border border-white/10 relative">
+            <h3 className="text-lg font-black text-white mb-2 uppercase tracking-widest">Ajustar Proteções</h3>
+            <p className="text-xs text-white/50 mb-6">
+              Alterando SL / TP para a operação em <span className="font-bold text-white">{editingTrade.symbol}</span>. 
+              Ao salvar, a corretora será atualizada.
+            </p>
+
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase tracking-widest text-white/40 ml-1">Stop Loss</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={editSl}
+                  onChange={(e) => setEditSl(e.target.value)}
+                  placeholder="Ex: 65000"
+                  className="w-full h-12 bg-black/50 border border-white/10 rounded-2xl px-4 text-white font-mono placeholder:text-white/20 focus:outline-none focus:border-primary/50 transition-colors"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase tracking-widest text-white/40 ml-1">Take Profit (TP1)</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={editTp}
+                  onChange={(e) => setEditTp(e.target.value)}
+                  placeholder="Ex: 70000"
+                  className="w-full h-12 bg-black/50 border border-white/10 rounded-2xl px-4 text-white font-mono placeholder:text-white/20 focus:outline-none focus:border-[#00FF9C]/50 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-8">
+              <Button
+                variant="outline"
+                className="flex-1 rounded-xl h-11 text-xs font-black tracking-widest uppercase border-white/10 hover:bg-white/5"
+                onClick={() => setEditingTrade(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                className="flex-1 rounded-xl h-11 text-xs font-black tracking-widest uppercase bg-primary hover:bg-primary/90 text-black"
+                onClick={handleUpdateProtection}
+              >
+                Salvar Alterações
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

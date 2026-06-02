@@ -10,6 +10,7 @@ import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from './hybridTr
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
 import { applyRegimeExecutionPlanToSignal } from './regimeExecutionPlanBuilder.js';
 import { promoteReversalFormationForRadar } from './radarPromotions.js';
+import { buildOpportunityQualityFields, rankOpportunityQuality } from './opportunityQualityRanker.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 
 const DEFAULT_MAX_RADAR_SLOTS = 25;
@@ -113,7 +114,7 @@ export class RadarService {
       // 1. Verificar se ja existe no radar
       const existing = await Radar.findOne({ symbol: fullSymbol });
       const previousPlan = existing?.executionPlan || existing?.data?.executionPlan || null;
-      const executionPlan = buildExecutionWatcherDecision(radarAnalysis, previousPlan, {
+      let executionPlan = buildExecutionWatcherDecision(radarAnalysis, previousPlan, {
         alphaEntryScore,
         radarMinScore,
         scoutCandidateMinScore: getScoutCandidateMinScore(),
@@ -122,15 +123,18 @@ export class RadarService {
         scoutSizeMultiplier: getScoutSizeMultiplier(),
         microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
       });
-      const handoff = buildRegimeHandoff(radarAnalysis, executionPlan);
       const radarScore = getRadarTrackingScore(radarAnalysis, executionPlan);
-      if (radarScore < radarMinScore) return;
+      const qualitySnapshot = buildQualitySnapshot(radarAnalysis, executionPlan, fullSymbol, marketType);
+      if (radarScore < radarMinScore && qualitySnapshot.quality.score < 52) return;
+      executionPlan = applyQualityToPlan(executionPlan, qualitySnapshot.quality);
+      const handoff = buildRegimeHandoff(radarAnalysis, executionPlan);
       const observedPrice = getRadarObservedPrice(radarAnalysis);
       const trackedAnalysis = {
         ...radarAnalysis,
         marketType,
         genericScore: score100,
         score100: radarScore,
+        opportunityQuality: qualitySnapshot.quality,
         executionPlan
       };
       const detectedAt = existing?.firstDetectedAt || new Date();
@@ -140,6 +144,7 @@ export class RadarService {
         await Radar.updateOne({ symbol: fullSymbol }, {
           status: 'MONITORING',
           score100: radarScore,
+          ...qualitySnapshot.fields,
           genericScore: score100,
           routeScore: Number(executionPlan.routeEvidence?.opportunityScore || radarScore),
           alphaScore: scoreObj.rawScore,
@@ -169,7 +174,7 @@ export class RadarService {
           lastCheckedAt: new Date(),
           expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: { ...(existing.data || {}), marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt },
+          data: buildQualityData(existing.data || {}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
         });
         if (needsFirstJournalRecord) {
           recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
@@ -184,9 +189,9 @@ export class RadarService {
 
       if (count >= maxRadarSlots) {
         const weakest = await findRecyclableRadarSlot(maxRadarSlots, marketType);
-        if (weakest && radarScore > weakest.score100) {
+        if (weakest && qualitySnapshot.quality.score > getStoredQualityScore(weakest)) {
           await Radar.deleteOne({ _id: weakest._id });
-          logger.info(`[RADAR] Slot reciclado: ${fullSymbol} (${radarScore}) substituiu ${weakest.symbol} (${weakest.score100}).`);
+          logger.info(`[RADAR] Slot reciclado: ${fullSymbol} (qualidade ${qualitySnapshot.quality.score}) substituiu ${weakest.symbol} (qualidade ${getStoredQualityScore(weakest)}).`);
         } else {
           return;
         }
@@ -201,6 +206,7 @@ export class RadarService {
         signal,
         reason: executionPlan.summary || aiResult.reason || 'Aguardando confluencia matematica',
         score100: radarScore,
+        ...qualitySnapshot.fields,
         genericScore: score100,
         routeScore: Number(executionPlan.routeEvidence?.opportunityScore || radarScore),
         alphaScore: scoreObj.rawScore,
@@ -227,7 +233,7 @@ export class RadarService {
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, executionPlan, regimeHandoff: handoff, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: detectedAt },
+        data: buildQualityData({}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: detectedAt }),
       };
 
       try {
@@ -362,7 +368,7 @@ export class RadarService {
         });
         result.marketType = marketType;
         result = promoteEarlyMoveForRadar(result, entry);
-        const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
+        let executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
           phase,
           alphaEntryScore: getAlphaEntryScore(),
           radarMinScore: getAdaptiveRadarMinScore(result, getAlphaEntryScore(), entry),
@@ -373,8 +379,12 @@ export class RadarService {
           microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
         });
         result.executionPlan = executionPlan;
-        const handoff = buildRegimeHandoff(result, executionPlan);
         const radarScore = getRadarTrackingScore(result, executionPlan, entry.score100);
+        const qualitySnapshot = buildQualitySnapshot(result, executionPlan, symbol, marketType);
+        executionPlan = applyQualityToPlan(executionPlan, qualitySnapshot.quality);
+        result.opportunityQuality = qualitySnapshot.quality;
+        result.executionPlan = executionPlan;
+        const handoff = buildRegimeHandoff(result, executionPlan);
         const trackedResult = {
           ...result,
           rawSignal: normalizeRadarSignal(result.rawSignal || result.signal) === 'NO_TRADE'
@@ -383,6 +393,7 @@ export class RadarService {
           genericScore: Number(result.score100 ?? result.confidenceScore ?? 0),
           score100: radarScore,
           marketType,
+          opportunityQuality: qualitySnapshot.quality,
           executionPlan
         };
         auditOpportunityProgress(trackedResult, {
@@ -396,6 +407,7 @@ export class RadarService {
           await Radar.updateOne({ symbol: entry.symbol }, {
             status: 'CANCELLED',
             score100: radarScore,
+            ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             watcherState: executionPlan.state,
             nextAction: executionPlan.nextAction,
@@ -409,7 +421,7 @@ export class RadarService {
             lastCheckedAt: new Date(),
             reason: executionPlan.summary,
             triggerReason: 'THESIS_INVALIDATED',
-            data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+            data: buildQualityData(entry.data || {}, executionPlan, handoff, qualitySnapshot.quality)
           });
           logger.info(`[RADAR] ${entry.symbol} cancelado: ${executionPlan.summary}`);
           continue;
@@ -448,6 +460,43 @@ export class RadarService {
           scoutPlan: executionPlan.scout || null,
           regimeExecutionPlan: executionPlanPatch.plan
         };
+        const triggerQualitySnapshot = buildQualitySnapshot(result, executionPlanPatch.plan || executionPlan, symbol, marketType);
+        result.opportunityQuality = triggerQualitySnapshot.quality;
+        if (!triggerQualitySnapshot.quality.executionAllowed) {
+          recordSignal(result, {
+            source: 'radar_trigger_quality_gate',
+            decisionStatus: 'EXECUTION_BLOCKED',
+            rejectionReason: 'OPPORTUNITY_QUALITY_GATE',
+            executionOutcome: 'QUALITY_GATE_BLOCKED',
+            executionReason: triggerQualitySnapshot.quality.action
+          });
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            score100: radarScore,
+            ...triggerQualitySnapshot.fields,
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+            marketType,
+            signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
+            phase: 'TRIGGER',
+            triggerScore: hybridDecision.triggerScore,
+            triggerReason: 'OPPORTUNITY_QUALITY_GATE',
+            executionMode: 'WATCH',
+            positionSizeMultiplier: 0,
+            scoutCandidate: executionPlan.scoutCandidate,
+            ...handoff,
+            watcherState: triggerQualitySnapshot.quality.recommendedState || 'WAIT_ACCEPTANCE',
+            nextAction: triggerQualitySnapshot.quality.action,
+            keyLevel: executionPlan.levels?.keyLevel ?? null,
+            invalidation: executionPlan.levels?.invalidation ?? null,
+            executionPlan: applyQualityToPlan(executionPlanPatch.plan || executionPlan, triggerQualitySnapshot.quality),
+            lastCheckedAt: new Date(),
+            lastTriggeredAt: new Date(),
+            expiresAt: getRadarExpiresAt(),
+            reason: triggerQualitySnapshot.quality.action,
+            data: buildQualityData(entry.data || {}, applyQualityToPlan(executionPlanPatch.plan || executionPlan, triggerQualitySnapshot.quality), handoff, triggerQualitySnapshot.quality, { marketType })
+          });
+          logger.info(`[RADAR] ${symbol} bloqueado pelo Quality Gate: ${triggerQualitySnapshot.quality.action}`);
+          continue;
+        }
         logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
           if (marketType === 'spot') {
@@ -460,6 +509,7 @@ export class RadarService {
             });
             await Radar.updateOne({ symbol: entry.symbol }, {
               score100: radarScore,
+              ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
               marketType,
               signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
@@ -479,7 +529,7 @@ export class RadarService {
               lastTriggeredAt: new Date(),
               expiresAt: getRadarExpiresAt(),
               reason: 'Gatilho confirmado no Spot. Ainda nao abriu ordem real porque a execucao publica precisa do Risk Guard isolado por usuario.',
-              data: { ...(entry.data || {}), marketType, executionPlan, regimeHandoff: handoff }
+              data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality, { marketType })
             });
             continue;
           }
@@ -517,6 +567,7 @@ export class RadarService {
                 await Radar.updateOne({ symbol: entry.symbol }, {
                   status: 'EXECUTED',
                   score100: radarScore,
+                  ...triggerQualitySnapshot.fields,
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                   phase: 'TRIGGER',
                   triggerScore: hybridDecision.triggerScore,
@@ -533,12 +584,13 @@ export class RadarService {
                   lastCheckedAt: new Date(),
                   lastTriggeredAt: new Date(),
                   reason: 'Executado pelo Nexus apos gatilho hibrido confirmado.',
-                  data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+                  data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
                 });
               } else {
                 logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
                 await Radar.updateOne({ symbol: entry.symbol }, {
                   score100: radarScore,
+                  ...triggerQualitySnapshot.fields,
                   alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                   signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
                   phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
@@ -556,13 +608,14 @@ export class RadarService {
                   lastCheckedAt: new Date(),
                   expiresAt: getRadarExpiresAt(),
                   reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
-                  data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+                  data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
                 });
               }
             } else {
               logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
               await Radar.updateOne({ symbol: entry.symbol }, {
                 score100: radarScore,
+                ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                 phase: 'TRIGGER',
                 triggerScore: hybridDecision.triggerScore,
@@ -580,13 +633,14 @@ export class RadarService {
                 lastTriggeredAt: new Date(),
                 expiresAt: getRadarExpiresAt(),
                 reason: `Gatilho confirmado, mas limite de ${maxSimultaneous} trades cheio.`,
-                data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+                data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
               });
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
             await Radar.updateOne({ symbol: entry.symbol }, {
               score100: radarScore,
+              ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
               phase: 'TRIGGER',
               triggerScore: hybridDecision.triggerScore,
@@ -604,7 +658,7 @@ export class RadarService {
               lastTriggeredAt: new Date(),
               expiresAt: getRadarExpiresAt(),
               reason: 'Gatilho confirmado, mas Nexus esta desligado.',
-              data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+              data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
             });
           }
         } else {
@@ -628,6 +682,7 @@ export class RadarService {
               await Radar.updateOne({ symbol: entry.symbol }, {
                 status: 'EXPIRED',
                 score100: updatedScore,
+                ...qualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                 phase: 'WATCHER',
                 scoreWeakChecks: weakChecks,
@@ -645,7 +700,7 @@ export class RadarService {
                 lastCheckedAt: new Date(),
                 reason: weakPlan.summary,
                 triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
-                data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
+                data: buildQualityData(entry.data || {}, weakPlan, weakHandoff, qualitySnapshot.quality, { scoreWeakChecks: weakChecks })
               });
               logger.info(`[RADAR] ${entry.symbol} expirado: score ficou abaixo do minimo ${radarMinScore} por ${weakChecks} checks.`);
               continue;
@@ -653,6 +708,7 @@ export class RadarService {
 
             await Radar.updateOne({ symbol: entry.symbol }, {
               score100: updatedScore,
+              ...qualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
               signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal || entry.signal),
               phase: 'WATCHER',
@@ -673,7 +729,7 @@ export class RadarService {
               lastCheckedAt: new Date(),
               expiresAt: getRadarExpiresAt(),
               reason: weakPlan.summary,
-              data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
+              data: buildQualityData(entry.data || {}, weakPlan, weakHandoff, qualitySnapshot.quality, { scoreWeakChecks: weakChecks })
             });
             logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${scoreDropGrace.checks}).`);
             continue;
@@ -681,6 +737,7 @@ export class RadarService {
 
           await Radar.updateOne({ symbol: entry.symbol }, {
             score100: updatedScore,
+            ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
             phase: executionPlan.readyToExecute || executionPlan.scoutReady || phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
@@ -703,7 +760,7 @@ export class RadarService {
             reason: executionPlan.summary || (phase === TRIGGER_PHASE
               ? hybridDecision.reason
               : result.aiResult?.reason || result.noTradeReason || entry.reason),
-            data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+            data: buildQualityData(entry.data || {}, executionPlan, handoff, qualitySnapshot.quality)
           });
         }
       } catch (err) {
@@ -798,7 +855,7 @@ export class RadarService {
       });
       result.marketType = marketType;
       result = promoteEarlyMoveForRadar(result, entry);
-      const executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
+      let executionPlan = buildExecutionWatcherDecision(result, entry.executionPlan || entry.data?.executionPlan || null, {
         phase,
         alphaEntryScore: getAlphaEntryScore(),
         radarMinScore: getAdaptiveRadarMinScore(result, getAlphaEntryScore(), entry),
@@ -809,8 +866,12 @@ export class RadarService {
         microScoutSizeMultiplier: getMicroScoutSizeMultiplier()
       });
       result.executionPlan = executionPlan;
-      const handoff = buildRegimeHandoff(result, executionPlan);
       const radarScore = getRadarTrackingScore(result, executionPlan, entry.score100);
+      const qualitySnapshot = buildQualitySnapshot(result, executionPlan, symbol, marketType);
+      executionPlan = applyQualityToPlan(executionPlan, qualitySnapshot.quality);
+      result.opportunityQuality = qualitySnapshot.quality;
+      result.executionPlan = executionPlan;
+      const handoff = buildRegimeHandoff(result, executionPlan);
       const trackedResult = {
         ...result,
         rawSignal: normalizeRadarSignal(result.rawSignal || result.signal) === 'NO_TRADE'
@@ -819,6 +880,7 @@ export class RadarService {
         genericScore: Number(result.score100 ?? result.confidenceScore ?? 0),
         score100: radarScore,
         marketType,
+        opportunityQuality: qualitySnapshot.quality,
         executionPlan
       };
       auditOpportunityProgress(trackedResult, {
@@ -832,6 +894,7 @@ export class RadarService {
         await Radar.updateOne({ symbol: entry.symbol }, {
           status: 'CANCELLED',
           score100: radarScore,
+          ...qualitySnapshot.fields,
           alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
           watcherState: executionPlan.state,
           nextAction: executionPlan.nextAction,
@@ -845,7 +908,7 @@ export class RadarService {
           lastCheckedAt: new Date(),
           reason: executionPlan.summary,
           triggerReason: 'THESIS_INVALIDATED',
-          data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+          data: buildQualityData(entry.data || {}, executionPlan, handoff, qualitySnapshot.quality)
         });
         logger.info(`[RADAR] ${entry.symbol} cancelado: ${executionPlan.summary}`);
         return;
@@ -884,6 +947,44 @@ export class RadarService {
           scoutPlan: executionPlan.scout || null,
           regimeExecutionPlan: executionPlanPatch.plan
         };
+        const triggerQualitySnapshot = buildQualitySnapshot(result, executionPlanPatch.plan || executionPlan, symbol, marketType);
+        result.opportunityQuality = triggerQualitySnapshot.quality;
+        if (!triggerQualitySnapshot.quality.executionAllowed) {
+          recordSignal(result, {
+            source: 'radar_trigger_quality_gate',
+            decisionStatus: 'EXECUTION_BLOCKED',
+            rejectionReason: 'OPPORTUNITY_QUALITY_GATE',
+            executionOutcome: 'QUALITY_GATE_BLOCKED',
+            executionReason: triggerQualitySnapshot.quality.action
+          });
+          const gatedPlan = applyQualityToPlan(executionPlanPatch.plan || executionPlan, triggerQualitySnapshot.quality);
+          await Radar.updateOne({ symbol: entry.symbol }, {
+            score100: radarScore,
+            ...triggerQualitySnapshot.fields,
+            alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+            marketType,
+            signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
+            phase: 'TRIGGER',
+            triggerScore: hybridDecision.triggerScore,
+            triggerReason: 'OPPORTUNITY_QUALITY_GATE',
+            executionMode: 'WATCH',
+            positionSizeMultiplier: 0,
+            scoutCandidate: executionPlan.scoutCandidate,
+            ...handoff,
+            watcherState: triggerQualitySnapshot.quality.recommendedState || 'WAIT_ACCEPTANCE',
+            nextAction: triggerQualitySnapshot.quality.action,
+            keyLevel: executionPlan.levels?.keyLevel ?? null,
+            invalidation: executionPlan.levels?.invalidation ?? null,
+            executionPlan: gatedPlan,
+            lastCheckedAt: new Date(),
+            lastTriggeredAt: new Date(),
+            expiresAt: getRadarExpiresAt(),
+            reason: triggerQualitySnapshot.quality.action,
+            data: buildQualityData(entry.data || {}, gatedPlan, handoff, triggerQualitySnapshot.quality, { marketType })
+          });
+          logger.info(`[RADAR] ${symbol} bloqueado pelo Quality Gate: ${triggerQualitySnapshot.quality.action}`);
+          return;
+        }
         logger.info(`[RADAR] Gatilho ${phase} confirmado em ${symbol}. Modo=${hybridDecision.executionMode} Score=${hybridDecision.score} Trigger=${hybridDecision.triggerScore}.`);
 
         if (marketType === 'spot') {
@@ -896,6 +997,7 @@ export class RadarService {
           });
           await Radar.updateOne({ symbol: entry.symbol }, {
             score100: radarScore,
+            ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             marketType,
             signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
@@ -915,7 +1017,7 @@ export class RadarService {
             lastTriggeredAt: new Date(),
             expiresAt: getRadarExpiresAt(),
             reason: 'Gatilho confirmado no Spot. Ainda nao abriu ordem real porque a execucao publica precisa do Risk Guard isolado por usuario.',
-            data: { ...(entry.data || {}), marketType, executionPlan, regimeHandoff: handoff }
+            data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality, { marketType })
           });
           return;
         }
@@ -953,6 +1055,7 @@ export class RadarService {
               await Radar.updateOne({ symbol: entry.symbol }, {
                 status: 'EXECUTED',
                 score100: radarScore,
+                ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                 phase: 'TRIGGER',
                 triggerScore: hybridDecision.triggerScore,
@@ -969,12 +1072,13 @@ export class RadarService {
                 lastCheckedAt: new Date(),
                 lastTriggeredAt: new Date(),
                 reason: 'Executado pelo Nexus apos gatilho hibrido confirmado.',
-                data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+                data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
               });
             } else {
               logger.warn(`[RADAR] Execucao nao abriu ordem para ${symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
               await Radar.updateOne({ symbol: entry.symbol }, {
                 score100: radarScore,
+                ...triggerQualitySnapshot.fields,
                 alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
                 signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
                 phase: phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
@@ -992,13 +1096,14 @@ export class RadarService {
                 lastCheckedAt: new Date(),
                 expiresAt: getRadarExpiresAt(),
                 reason: execution?.reason || execution?.error || result.aiResult?.reason || 'Execucao bloqueada pelo executor.',
-                data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+                data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
               });
             }
           } else {
             logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o limite de ${maxSimultaneous} trades esta cheio.`);
             await Radar.updateOne({ symbol: entry.symbol }, {
               score100: radarScore,
+              ...triggerQualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
               phase: 'TRIGGER',
               triggerScore: hybridDecision.triggerScore,
@@ -1016,13 +1121,14 @@ export class RadarService {
               lastTriggeredAt: new Date(),
               expiresAt: getRadarExpiresAt(),
               reason: `Gatilho confirmado, mas limite de ${maxSimultaneous} trades cheio.`,
-              data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+              data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
             });
           }
         } else {
           logger.info(`[RADAR] Gatilho em ${symbol} atingido, mas o Nexus esta desligado.`);
           await Radar.updateOne({ symbol: entry.symbol }, {
             score100: radarScore,
+            ...triggerQualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             phase: 'TRIGGER',
             triggerScore: hybridDecision.triggerScore,
@@ -1040,7 +1146,7 @@ export class RadarService {
             lastTriggeredAt: new Date(),
             expiresAt: getRadarExpiresAt(),
             reason: 'Gatilho confirmado, mas Nexus esta desligado.',
-            data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+            data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
           });
         }
       } else {
@@ -1064,6 +1170,7 @@ export class RadarService {
             await Radar.updateOne({ symbol: entry.symbol }, {
               status: 'EXPIRED',
               score100: updatedScore,
+              ...qualitySnapshot.fields,
               alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
               phase: 'WATCHER',
               scoreWeakChecks: weakChecks,
@@ -1081,7 +1188,7 @@ export class RadarService {
               lastCheckedAt: new Date(),
               reason: weakPlan.summary,
               triggerReason: 'SCORE_BELOW_RADAR_MINIMUM_GRACE_EXPIRED',
-              data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
+              data: buildQualityData(entry.data || {}, weakPlan, weakHandoff, qualitySnapshot.quality, { scoreWeakChecks: weakChecks })
             });
             logger.info(`[RADAR] ${entry.symbol} expirado: score ficou abaixo do minimo ${radarMinScore} por ${weakChecks} checks.`);
             return;
@@ -1089,6 +1196,7 @@ export class RadarService {
 
           await Radar.updateOne({ symbol: entry.symbol }, {
             score100: updatedScore,
+            ...qualitySnapshot.fields,
             alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
             signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal || entry.signal),
             phase: 'WATCHER',
@@ -1109,7 +1217,7 @@ export class RadarService {
             lastCheckedAt: new Date(),
             expiresAt: getRadarExpiresAt(),
             reason: weakPlan.summary,
-            data: { ...(entry.data || {}), executionPlan: weakPlan, scoreWeakChecks: weakChecks, regimeHandoff: weakHandoff }
+            data: buildQualityData(entry.data || {}, weakPlan, weakHandoff, qualitySnapshot.quality, { scoreWeakChecks: weakChecks })
           });
           logger.info(`[RADAR] ${entry.symbol} mantido em observacao: score ${updatedScore} abaixo do minimo ${radarMinScore} (${weakChecks}/${scoreDropGrace.checks}).`);
           return;
@@ -1117,6 +1225,7 @@ export class RadarService {
 
         await Radar.updateOne({ symbol: entry.symbol }, {
           score100: updatedScore,
+          ...qualitySnapshot.fields,
           alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
           signal: executionPlan.direction !== 'NO_TRADE' ? executionPlan.direction : normalizeRadarSignal(result.rawSignal || result.signal),
           phase: executionPlan.readyToExecute || executionPlan.scoutReady || phase === TRIGGER_PHASE ? 'TRIGGER' : 'WATCHER',
@@ -1139,7 +1248,7 @@ export class RadarService {
           reason: executionPlan.summary || (phase === TRIGGER_PHASE
             ? hybridDecision.reason
             : result.aiResult?.reason || result.noTradeReason || entry.reason),
-          data: { ...(entry.data || {}), executionPlan, regimeHandoff: handoff }
+          data: buildQualityData(entry.data || {}, executionPlan, handoff, qualitySnapshot.quality)
         });
       }
     } catch (err) {
@@ -1156,7 +1265,7 @@ export class RadarService {
   }
 
   async getActive() {
-    return await Radar.find({ status: 'MONITORING' }).sort({ score100: -1, createdAt: -1 });
+    return await Radar.find({ status: 'MONITORING' }).sort({ qualityScore: -1, score100: -1, createdAt: -1 });
   }
 }
 
@@ -1393,6 +1502,75 @@ function getRadarTrackingScore(analysis = {}, executionPlan = {}, fallback = 0) 
   return Math.max(genericScore, routeScore);
 }
 
+function buildQualitySnapshot(analysis = {}, executionPlan = {}, symbol = '', marketType = 'futures') {
+  const opportunityQuality = rankOpportunityQuality({
+    analysis,
+    executionPlan,
+    symbol: symbol || analysis.symbol || analysis.asset?.symbol,
+    marketType
+  });
+  return {
+    quality: opportunityQuality,
+    fields: buildOpportunityQualityFields(opportunityQuality)
+  };
+}
+
+function getStoredQualityScore(entry = {}) {
+  const qualityScore = Number(
+    entry.qualityScore ??
+    entry.opportunityQuality?.score ??
+    entry.data?.opportunityQuality?.score ??
+    entry.score100 ??
+    0
+  );
+  return Number.isFinite(qualityScore) ? qualityScore : 0;
+}
+
+function getStoredQualityStage(entry = {}) {
+  return String(
+    entry.qualityStage ||
+    entry.opportunityQuality?.stage ||
+    entry.data?.opportunityQuality?.stage ||
+    ''
+  ).toUpperCase();
+}
+
+function buildQualityData(data = {}, executionPlan = {}, handoff = {}, opportunityQuality = null, extra = {}) {
+  return {
+    ...(data || {}),
+    ...extra,
+    executionPlan,
+    regimeHandoff: handoff,
+    opportunityQuality
+  };
+}
+
+function applyQualityToPlan(executionPlan = {}, opportunityQuality = {}) {
+  if (!opportunityQuality || opportunityQuality.executionAllowed) return executionPlan;
+  return {
+    ...executionPlan,
+    readyToExecute: false,
+    scoutReady: false,
+    state: opportunityQuality.recommendedState || executionPlan.state || 'WATCHING',
+    executionMode: opportunityQuality.recommendedExecutionMode || 'WATCH',
+    positionSizeMultiplier: 0,
+    nextAction: opportunityQuality.action || executionPlan.nextAction,
+    summary: opportunityQuality.action || executionPlan.summary,
+    checks: {
+      ...(executionPlan.checks || {}),
+      opportunityQualityGate: false,
+      opportunityQualityStage: opportunityQuality.stage,
+      opportunityQualityScore: opportunityQuality.score
+    },
+    reasons: [
+      ...new Set([
+        ...(executionPlan.reasons || []),
+        'OPPORTUNITY_QUALITY_GATE'
+      ])
+    ]
+  };
+}
+
 function getAlphaEntryScore() {
   const value = Number(riskGuard.getConfig()?.MIN_SCORE_ENTRY);
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_ALPHA_ENTRY_SCORE;
@@ -1464,8 +1642,8 @@ async function expireStaleRadarEntries(queryFilter) {
 async function pruneExcessRadarSlots(queryFilter) {
   const maxRadarSlots = getMaxRadarSlots();
   const entries = await Radar.find(queryFilter)
-    .select('_id symbol score100 watcherState executionMode executionPlan scoutCandidate data phase updatedAt createdAt')
-    .sort({ score100: -1, updatedAt: -1, createdAt: -1 });
+    .select('_id symbol score100 qualityScore qualityStage opportunityQuality watcherState executionMode executionPlan scoutCandidate data phase updatedAt createdAt')
+    .sort({ qualityScore: -1, score100: -1, updatedAt: -1, createdAt: -1 });
 
   if (entries.length <= maxRadarSlots) return;
 
@@ -1474,7 +1652,7 @@ async function pruneExcessRadarSlots(queryFilter) {
     .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
   const regular = entries
     .filter(entry => !isPriorityTriggerEntry(entry))
-    .sort((a, b) => Number(b.score100 || 0) - Number(a.score100 || 0));
+    .sort((a, b) => getStoredQualityScore(b) - getStoredQualityScore(a));
   const keep = [
     ...priority.slice(0, maxRadarSlots),
     ...regular.slice(0, Math.max(0, maxRadarSlots - Math.min(priority.length, maxRadarSlots)))
@@ -1503,7 +1681,7 @@ async function pruneExcessRadarSlots(queryFilter) {
 async function getWatcherRadarEntries(queryFilter) {
   const maxRadarSlots = getMaxRadarSlots();
   const candidates = await Radar.find(queryFilter)
-    .sort({ score100: -1, updatedAt: -1, createdAt: -1 })
+    .sort({ qualityScore: -1, score100: -1, updatedAt: -1, createdAt: -1 })
     .limit(Math.max(maxRadarSlots * 2, maxRadarSlots));
 
   const priority = candidates
@@ -1511,7 +1689,7 @@ async function getWatcherRadarEntries(queryFilter) {
     .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
   const regular = candidates
     .filter(entry => !isPriorityTriggerEntry(entry))
-    .sort((a, b) => Number(b.score100 || 0) - Number(a.score100 || 0));
+    .sort((a, b) => getStoredQualityScore(b) - getStoredQualityScore(a));
 
   const selected = [];
   const seen = new Set();
@@ -1537,7 +1715,7 @@ async function getWatcherRadarEntries(queryFilter) {
 async function getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets) {
   const maxRadarSlots = getMaxRadarSlots();
   const candidates = await Radar.find(queryFilter)
-    .sort({ score100: -1, createdAt: -1 })
+    .sort({ qualityScore: -1, score100: -1, createdAt: -1 })
     .limit(Math.max(maxRadarSlots, maxTriggerAssets));
 
   const priority = candidates
@@ -1545,7 +1723,7 @@ async function getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets) {
     .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
   const regular = candidates
     .filter(entry => !isPriorityTriggerEntry(entry))
-    .sort((a, b) => Number(b.score100 || 0) - Number(a.score100 || 0));
+    .sort((a, b) => getStoredQualityScore(b) - getStoredQualityScore(a));
 
   const selected = [];
   const seen = new Set();
@@ -1580,6 +1758,7 @@ function isPriorityTriggerEntry(entry = {}) {
   const planState = String(plan.state || '').toUpperCase();
   const watcherState = String(entry.watcherState || '').toUpperCase();
   const executionMode = String(entry.executionMode || plan.executionMode || '').toUpperCase();
+  const qualityStage = getStoredQualityStage(entry);
   const reasonsText = [
     entry.triggerReason,
     entry.nextAction,
@@ -1593,6 +1772,8 @@ function isPriorityTriggerEntry(entry = {}) {
 
   return watcherState === 'SCOUT_READY' ||
     watcherState === 'READY_TO_EXECUTE' ||
+    qualityStage === 'SINAL_FORTE' ||
+    qualityStage === 'SETUP_BOM' ||
     planState === 'SCOUT_READY' ||
     planState === 'READY_TO_EXECUTE' ||
     executionMode === 'SCOUT' ||
@@ -1620,7 +1801,11 @@ function getTriggerPriorityScore(entry = {}) {
     aiResult.earlyMove?.phase,
     ...(Array.isArray(plan.reasons) ? plan.reasons : [])
   ].filter(Boolean).join(' ').toUpperCase();
-  let priority = Number(entry.score100 || 0);
+  const qualityStage = getStoredQualityStage(entry);
+  let priority = Math.max(Number(entry.score100 || 0), getStoredQualityScore(entry));
+  if (qualityStage === 'SINAL_FORTE') priority += 950;
+  if (qualityStage === 'SETUP_BOM') priority += 650;
+  if (qualityStage === 'AGUARDAR_ENTRADA') priority += 250;
   if (plan.readyToExecute === true || /READY_TO_EXECUTE|FULL/.test(text)) priority += 1000;
   if (plan.scoutReady === true || /SCOUT_READY|SCOUT/.test(text)) priority += 900;
   if (entryTimingPhase === 'EARLY_CONTINUATION_SCOUT') priority += 780;
@@ -1697,9 +1882,11 @@ async function findRecyclableRadarSlot(maxRadarSlots, marketType = null) {
     ? { status: 'MONITORING', marketType: normalizeMarketType(marketType) }
     : { status: 'MONITORING' };
   const active = await Radar.find(filter)
-    .sort({ score100: 1, createdAt: 1 })
+    .sort({ qualityScore: 1, score100: 1, createdAt: 1 })
     .limit(Math.max(maxRadarSlots, 20));
-  return active.find(entry => !isProtectedRadarEntry(entry)) || null;
+  return active
+    .sort((a, b) => getStoredQualityScore(a) - getStoredQualityScore(b))
+    .find(entry => !isProtectedRadarEntry(entry)) || null;
 }
 
 function isProtectedRadarEntry(entry = {}) {
@@ -1707,13 +1894,16 @@ function isProtectedRadarEntry(entry = {}) {
   const mode = String(entry.executionMode || entry.executionPlan?.executionMode || '').toUpperCase();
   const phase = String(entry.phase || '').toUpperCase();
   const score = Number(entry.score100 || 0);
+  const qualityScore = getStoredQualityScore(entry);
+  const qualityStage = getStoredQualityStage(entry);
   const candidateReady = entry.scoutCandidate?.ready === true ||
     entry.executionPlan?.candidateReady === true ||
     entry.executionPlan?.scoutCandidate?.ready === true;
+  if (qualityStage === 'SINAL_FORTE' || qualityStage === 'SETUP_BOM') return true;
   if (PROTECTED_RADAR_STATES.has(state)) return true;
   if (mode === 'SCOUT' || mode === 'FULL') return true;
-  if (phase === 'TRIGGER' && score >= getScoutMinScore()) return true;
-  if (candidateReady && score >= getMicroScoutMinScore()) return true;
+  if (phase === 'TRIGGER' && Math.max(score, qualityScore) >= getScoutMinScore()) return true;
+  if (candidateReady && Math.max(score, qualityScore) >= getMicroScoutMinScore()) return true;
   return false;
 }
 

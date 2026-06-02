@@ -7,6 +7,11 @@ const radarSchema = new mongoose.Schema({
   signal: { type: String, enum: ['LONG', 'SHORT', 'NO_TRADE'], default: 'NO_TRADE' },
   reason: { type: String, required: true },
   score100: { type: Number, default: 0 },
+  qualityScore: { type: Number, default: 0 },
+  qualityStage: { type: String, default: '' },
+  qualityLabel: { type: String, default: '' },
+  qualityAction: { type: String, default: '' },
+  opportunityQuality: { type: mongoose.Schema.Types.Mixed, default: null },
   alphaScore: { type: Number, default: 0 },
   timeframe: { type: String, default: '15m' },
   phase: { type: String, enum: ['WATCHER', 'TRIGGER'], default: 'WATCHER' },
@@ -47,5 +52,6 @@ const radarSchema = new mongoose.Schema({
 // Limpeza automatica por TTL. O prazo ativo e renovado pelo RadarService.
 radarSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 radarSchema.index({ status: 1, marketType: 1, score100: -1, createdAt: -1 });
+radarSchema.index({ status: 1, marketType: 1, qualityScore: -1, score100: -1, createdAt: -1 });
 
 export const Radar = mongoose.model('Radar', radarSchema);

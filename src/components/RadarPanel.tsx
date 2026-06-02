@@ -25,6 +25,19 @@ import { toast } from 'sonner';
 type Direction = 'LONG' | 'SHORT' | 'NO_TRADE';
 type ExecutionMode = 'WATCH' | 'SCOUT' | 'FULL';
 
+interface OpportunityQuality {
+  score?: number;
+  stage?: string;
+  label?: string;
+  action?: string;
+  executionAllowed?: boolean;
+  setup?: string;
+  rr?: number;
+  hardBlockers?: string[];
+  softBlockers?: string[];
+  reasons?: string[];
+}
+
 interface RadarAsset {
   _id: string;
   symbol: string;
@@ -32,6 +45,11 @@ interface RadarAsset {
   signal: Direction;
   reason: string;
   score100: number;
+  qualityScore?: number;
+  qualityStage?: string;
+  qualityLabel?: string;
+  qualityAction?: string;
+  opportunityQuality?: OpportunityQuality | null;
   alphaScore: number;
   timeframe?: string;
   phase?: 'WATCHER' | 'TRIGGER';
@@ -68,6 +86,7 @@ interface RadarAsset {
     radarMinScore?: number;
     alphaEntryScore?: number;
     executionPlan?: ExecutionPlan;
+    opportunityQuality?: OpportunityQuality | null;
   };
 }
 
@@ -321,7 +340,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
         <div className="grid grid-cols-3 divide-x divide-white/10">
           <RadarSummaryMetric label="Pre-explosao" value={summary.preExplosion} helper="compressao ativa" tone="cyan" />
           <RadarSummaryMetric label="Scout em foco" value={summary.scouts} helper="candidatos ou prontos" tone="amber" />
-          <RadarSummaryMetric label="Prontas" value={summary.executable} helper="entrada cheia" tone="green" />
+          <RadarSummaryMetric label="Sinais fortes" value={summary.executable} helper="alvo e stop prontos" tone="green" />
         </div>
       </div>
 
@@ -453,6 +472,10 @@ function RadarOpportunityCard({
     nextAction,
     pattern,
     plan,
+    quality,
+    qualityAction,
+    qualityLabel,
+    qualityScore,
     routeScore,
     state,
   } = presentation;
@@ -556,6 +579,11 @@ function RadarOpportunityCard({
                 Tese {score}% | leitura geral {clampScore(presentation.genericScore)}%
               </p>
             )}
+            {quality && (
+              <p className="mt-1.5 text-[9px] font-semibold text-white/50">
+                Qualidade {qualityScore}% | {qualityLabel}
+              </p>
+            )}
           </div>
           {movement && (
             <div className="text-right">
@@ -579,6 +607,18 @@ function RadarOpportunityCard({
             </div>
           ))}
         </div>
+
+        {quality && (
+          <div className="mt-3 rounded-md border border-white/10 bg-white/[0.035] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[9px] font-black uppercase tracking-widest text-white/45">Qualidade da oportunidade</p>
+              <span className={cn('rounded border px-2 py-0.5 text-[9px] font-black', qualityTone(quality.stage))}>
+                {qualityLabel} · {qualityScore}%
+              </span>
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-white/60">{toUserText(qualityAction)}</p>
+          </div>
+        )}
 
         <div className="mt-4 grid grid-cols-2 gap-y-3 border-y border-white/10 py-3 sm:grid-cols-5">
           <RadarDatum label="Detectado em" value={formatLevel(asset.firstDetectedPrice)} />
@@ -671,7 +711,7 @@ function EmptyRadar({ diagnostics }: { diagnostics: any }) {
       </p>
       {diagnostics?.lastExecutable && (
         <div className="mx-auto mt-6 max-w-xl border-t border-white/10 pt-4 text-left">
-          <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">Ultima entrada liberada</p>
+          <p className="text-[9px] font-black uppercase tracking-widest text-amber-300">Ultimo sinal forte</p>
           <p className="mt-1 text-sm font-black text-white">
             {diagnostics.lastExecutable.symbol} <span className="text-white/40">{diagnostics.lastExecutable.direction}</span>
           </p>
@@ -679,7 +719,7 @@ function EmptyRadar({ diagnostics }: { diagnostics: any }) {
             Score {diagnostics.lastExecutable.score} | {formatDiagnosticTime(diagnostics.lastExecutable.timestamp)}
           </p>
           <p className="mt-3 text-[11px] leading-relaxed text-white/55">
-            {toUserText(diagnostics.lastExecutable.executionReasonLabel || diagnostics.lastExecutable.executionReason || diagnostics?.verdict?.message || 'A entrada deixou de estar ativa no Radar.')}
+            {toUserText(diagnostics.lastExecutable.executionReasonLabel || diagnostics.lastExecutable.executionReason || diagnostics?.verdict?.message || 'O sinal deixou de estar ativo no Radar.')}
           </p>
         </div>
       )}
@@ -691,6 +731,11 @@ function getRadarPresentation(asset: RadarAsset) {
   const plan = asset.executionPlan || asset.data?.executionPlan;
   const checks = plan?.checks || {};
   const state = asset.watcherState || plan?.state || 'WATCHING';
+  const quality = asset.opportunityQuality || asset.data?.opportunityQuality || null;
+  const qualityScore = clampScore(Number(asset.qualityScore ?? quality?.score ?? asset.score100 ?? 0));
+  const qualityStage = String(asset.qualityStage || quality?.stage || '').toUpperCase();
+  const qualityLabel = asset.qualityLabel || quality?.label || humanizeQualityStage(qualityStage);
+  const qualityAction = asset.qualityAction || quality?.action || '';
   const currentRouteKey = resolveRouteKey(plan?.route?.key || asset.dominantRegime || plan?.thesis?.setupType || asset.routeLabel || asset.firstDetectedRoute || asset.firstDetectedSetupType);
   const initialRouteKey = resolveRouteKey(asset.firstDetectedRoute || asset.firstDetectedSetupType || currentRouteKey);
   const searchText = [
@@ -718,6 +763,11 @@ function getRadarPresentation(asset: RadarAsset) {
     nextAction: toUserText(asset.nextAction || plan?.nextAction || plan?.summary || asset.reason) || 'Aguardar nova confirmacao do Nexus.',
     pattern: plan?.pattern,
     plan,
+    quality,
+    qualityAction,
+    qualityLabel,
+    qualityScore,
+    qualityStage,
     routeScore,
     state,
   };
@@ -731,6 +781,15 @@ function isSpotlightOpportunity(asset: RadarAsset) {
 }
 
 function getCardTone(view: ReturnType<typeof getRadarPresentation>) {
+  if (view.qualityStage === 'SINAL_FORTE') {
+    return { border: 'border-success/35', hover: 'hover:border-success/55', bar: 'bg-success', text: 'text-success' };
+  }
+  if (view.qualityStage === 'SETUP_BOM') {
+    return { border: 'border-cyan-300/30', hover: 'hover:border-cyan-300/50', bar: 'bg-cyan-300', text: 'text-cyan-300' };
+  }
+  if (view.qualityStage === 'RISCO_ALTO') {
+    return { border: 'border-destructive/25', hover: 'hover:border-destructive/40', bar: 'bg-destructive/70', text: 'text-destructive' };
+  }
   if (view.state === 'READY_TO_EXECUTE') {
     return { border: 'border-success/35', hover: 'hover:border-success/55', bar: 'bg-success', text: 'text-success' };
   }
@@ -744,12 +803,33 @@ function getCardTone(view: ReturnType<typeof getRadarPresentation>) {
 }
 
 function getAttentionStatus(view: ReturnType<typeof getRadarPresentation>) {
-  if (view.state === 'READY_TO_EXECUTE') return { label: 'Entrada pronta', tone: 'border-success/30 bg-success/10 text-success' };
+  if (view.qualityStage === 'SINAL_FORTE') return { label: 'Sinal forte', tone: 'border-success/30 bg-success/10 text-success' };
+  if (view.qualityStage === 'SETUP_BOM') return { label: 'Setup bom', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
+  if (view.qualityStage === 'RISCO_ALTO') return { label: 'Risco alto', tone: 'border-destructive/30 bg-destructive/10 text-destructive' };
+  if (view.state === 'READY_TO_EXECUTE') return { label: 'Sinal forte', tone: 'border-success/30 bg-success/10 text-success' };
   if (view.state === 'SCOUT_READY') return { label: 'Scout pronto', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (view.isCurrentSqueeze) return { label: 'Olhar agora', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
   if (view.isEarlyMove) return { label: 'Movimento nascendo', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (view.state === 'SCOUT_CANDIDATE') return { label: 'Candidato a scout', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
   return { label: 'Monitorando', tone: 'border-white/10 bg-white/[0.04] text-white/50' };
+}
+
+function qualityTone(stage?: string) {
+  const normalized = String(stage || '').toUpperCase();
+  if (normalized === 'SINAL_FORTE') return 'border-success/25 bg-success/10 text-success';
+  if (normalized === 'SETUP_BOM') return 'border-cyan-300/25 bg-cyan-300/10 text-cyan-200';
+  if (normalized === 'AGUARDAR_ENTRADA') return 'border-amber-300/25 bg-amber-300/10 text-amber-200';
+  if (normalized === 'RISCO_ALTO') return 'border-destructive/25 bg-destructive/10 text-destructive';
+  return 'border-white/10 bg-white/[0.04] text-white/55';
+}
+
+function humanizeQualityStage(stage?: string) {
+  const normalized = String(stage || '').toUpperCase();
+  if (normalized === 'SINAL_FORTE') return 'Sinal forte';
+  if (normalized === 'SETUP_BOM') return 'Setup bom';
+  if (normalized === 'AGUARDAR_ENTRADA') return 'Aguardar entrada';
+  if (normalized === 'RISCO_ALTO') return 'Risco alto';
+  return 'Observando';
 }
 
 function stateTone(state?: string) {
@@ -781,7 +861,14 @@ function buildProgressStages(state: string) {
 
 function getWaitingReasons(asset: RadarAsset, plan?: ExecutionPlan) {
   const checks = plan?.checks || {};
-  const source = plan?.displayReasons || plan?.reasons || checks.blockers || asset.reasons || [];
+  const quality = asset.opportunityQuality || asset.data?.opportunityQuality || null;
+  const qualityReasons = [
+    ...(quality?.hardBlockers || []),
+    ...(quality?.softBlockers || []),
+  ];
+  const source = qualityReasons.length > 0
+    ? qualityReasons
+    : plan?.displayReasons || plan?.reasons || checks.blockers || asset.reasons || [];
   return source
     .map((item) => typeof item === 'string' ? toUserText(item) : toUserText(item.label || item.code || item.reason || ''))
     .filter(Boolean)
@@ -831,12 +918,17 @@ function normalizeRadarPayload(payload: unknown): RadarAsset[] {
 function sortRadarAssets(assets: RadarAsset[]) {
   return [...assets].sort((left, right) => {
     const priorityDelta = opportunityPriority(right) - opportunityPriority(left);
-    return priorityDelta || (right.score100 || 0) - (left.score100 || 0);
+    const qualityDelta = Number(right.qualityScore || right.opportunityQuality?.score || right.data?.opportunityQuality?.score || 0) -
+      Number(left.qualityScore || left.opportunityQuality?.score || left.data?.opportunityQuality?.score || 0);
+    return priorityDelta || qualityDelta || (right.score100 || 0) - (left.score100 || 0);
   });
 }
 
 function opportunityPriority(asset: RadarAsset) {
   const view = getRadarPresentation(asset);
+  if (view.qualityStage === 'SINAL_FORTE') return 650;
+  if (view.qualityStage === 'SETUP_BOM') return 520;
+  if (view.qualityStage === 'AGUARDAR_ENTRADA') return 275;
   if (view.state === 'READY_TO_EXECUTE') return 500;
   if (view.state === 'SCOUT_READY') return 400;
   if (view.isCurrentSqueeze) return 350;

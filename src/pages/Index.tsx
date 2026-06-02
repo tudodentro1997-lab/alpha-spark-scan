@@ -38,7 +38,6 @@ import { TradingBotSettings } from "@/components/TradingBotSettings";
 import { NexusHistory } from "@/components/NexusHistory";
 import { NexusHero } from "@/components/NexusHero";
 import { TradeMonitorPanel } from "@/components/TradeMonitorPanel";
-import { PersonalNexusHistory, PersonalNexusSetup } from "@/components/PersonalNexusSetup";
 import { getApiBaseUrl, getWsUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { LiveTradingEngine } from "../LiveTrading";
@@ -51,6 +50,26 @@ import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
 import { MarketTicker } from "@/components/MarketTicker";
 import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
+
+const PublicNexusComingSoon = () => (
+  <div className="py-16 text-center rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/5 via-white/[0.02] to-cyan-400/5 px-6">
+    <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 shadow-[0_0_24px_rgba(0,255,156,0.12)]">
+      <ShieldCheck size={28} className="text-primary" />
+    </div>
+    <h2 className="text-xl font-black text-white mb-2 uppercase tracking-widest">Execucao automatica em breve</h2>
+    <p className="mx-auto max-w-xl text-sm leading-6 text-white/55">
+      Por seguranca e adequacao do app publico, o Nexus entrega radar, sinais, analise, alvo e stop.
+      Compra e venda por API ainda nao ficam disponiveis para usuarios publicos.
+    </p>
+    <div className="mx-auto mt-6 grid max-w-2xl gap-3 md:grid-cols-3">
+      {["Sem API Key publica", "Sem ordem real publica", "Futuros apenas admin"].map((item) => (
+        <div key={item} className="rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-white/55">
+          {item}
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
 const Index = () => {
   const { user, isAuthenticated, logout, setUser } = useAuth();
@@ -230,7 +249,7 @@ const Index = () => {
               const stage = (normalizedAsset as any).signalStage;
               const stageLabel = stage === 'EXECUTABLE' ? 'EXECUTABLE' : stage === 'ENTRY' ? 'ENTRY' : stage === 'SETUP' ? 'SETUP' : stage === 'WATCHING' ? 'WATCHING' : 'SINAL';
               const guardNote = (normalizedAsset as any).blockedByGuard
-                ? ` | execucao bloqueada: ${(normalizedAsset as any).guardReason || 'guarda de risco ativo'}`
+                  ? ` | sinal bloqueado: ${(normalizedAsset as any).guardReason || 'guarda de risco ativo'}`
                 : '';
               setScanLogs(prev => [
                 { id: Math.random().toString(), type: stage === 'EXECUTABLE' ? 'ALPHA' : 'SETUP', message: `${stageLabel}: ${normalizedAsset.symbol} com ${normalizedAsset.confidenceScore}% de confluência${guardNote}`, timestamp: new Date().toLocaleTimeString() },
@@ -255,7 +274,7 @@ const Index = () => {
                 {
                   id: Math.random().toString(36).substring(7),
                   type: 'EXECUTABLE',
-                  message: `Executaveis: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
+                  message: `Oportunidades fortes: ${executableSymbols.slice(0, 6).join(', ')}${executableSymbols.length > 6 ? '...' : ''}`,
                   timestamp: new Date().toLocaleTimeString()
                 },
                 ...executionDecisions.slice(0, 4).map((decision: any) => ({
@@ -275,7 +294,7 @@ const Index = () => {
               ? msg.data.executableSymbols.map((item: any) => item?.symbol || item?.base).filter(Boolean)
               : [];
             toast.success(executableSymbols.length > 0
-              ? `Varredura concluida: ${normalizedResults.length} sinais publicados. Executaveis: ${executableSymbols.slice(0, 3).join(', ')}`
+              ? `Varredura concluida: ${normalizedResults.length} sinais publicados. Destaques: ${executableSymbols.slice(0, 3).join(', ')}`
               : `Varredura concluida: ${normalizedResults.length} sinais publicados.`);
             break;
           }
@@ -746,44 +765,26 @@ const Index = () => {
                       <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
                       <TabsList className="grid w-full grid-cols-3 bg-transparent p-0 h-12 gap-1">
                         <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                          <ShieldCheck size={14} /> Controle
+                          <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                         </TabsTrigger>
                         <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                           <Radar size={14} /> Alpha Radar
                         </TabsTrigger>
                         <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                          <History size={14} /> Histórico
+                          <History size={14} /> {isAdmin ? "Historico" : "Sinais"}
                         </TabsTrigger>
                       </TabsList>
                     </div>
                     
                     <div className="mt-8">
                       <TabsContent value="monitor">
-                        {isAdmin ? <TradeMonitorPanel /> : (user?.plano === 'pro' ? (
-                          <div className="py-20 text-center rounded-2xl border border-white/5 bg-white/[0.02]">
-                            <ShieldCheck size={50} className="mx-auto text-amber-500 mb-4 opacity-80" />
-                            <h2 className="text-xl font-black text-white mb-2">CONTROLE DE EXECUÇÃO</h2>
-                            <p className="text-xs text-gray-400 mb-6 max-w-sm mx-auto leading-relaxed">A execução automática de ordens na Binance é uma funcionalidade avançada exclusiva do plano ULTRA.</p>
-                            <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-10 rounded-lg shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-                              UPGRADE PARA ULTRA
-                            </Button>
-                          </div>
-                        ) : <PersonalNexusSetup />)}
+                        {isAdmin ? <TradeMonitorPanel /> : <PublicNexusComingSoon />}
                       </TabsContent>
                       <TabsContent value="radar">
                         <RadarPanel onAnalyzeAsset={triggerManualAnalysis} maxCoins={!isAdmin && user?.plano === 'pro' ? 5 : undefined} />
                       </TabsContent>
                       <TabsContent value="history">
-                        {isAdmin ? <NexusHistory /> : (user?.plano === 'pro' ? (
-                          <div className="py-20 text-center rounded-2xl border border-white/5 bg-white/[0.02]">
-                            <History size={50} className="mx-auto text-amber-500 mb-4 opacity-80" />
-                            <h2 className="text-xl font-black text-white mb-2">HISTÓRICO DE TRADES</h2>
-                            <p className="text-xs text-gray-400 mb-6 max-w-sm mx-auto leading-relaxed">O acompanhamento de execuções automatizadas requer o plano ULTRA, pois a execução direta não está habilitada no PRO.</p>
-                            <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-10 rounded-lg shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-                              UPGRADE PARA ULTRA
-                            </Button>
-                          </div>
-                        ) : <PersonalNexusHistory />)}
+                        {isAdmin ? <NexusHistory /> : <PublicNexusComingSoon />}
                       </TabsContent>
                     </div>
                   </Tabs>

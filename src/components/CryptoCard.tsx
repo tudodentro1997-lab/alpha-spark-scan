@@ -155,7 +155,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
             title={executionBlockReason}
           >
             <AlertTriangle size={10} />
-            Execucao bloqueada
+            Sinal em espera
           </span>
         )}
         <span className={cn("inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-1 rounded border", stageClass)}>

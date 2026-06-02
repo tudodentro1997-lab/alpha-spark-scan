@@ -54,6 +54,24 @@ function StatusBadge({ status }: { status?: string }) {
 }
 
 export function PersonalNexusSetup() {
+  return (
+    <section className="rounded-lg border border-white/10 bg-[#090e14] p-6 text-white">
+      <div className="mx-auto max-w-xl py-10 text-center">
+        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-300/20 bg-emerald-300/10">
+          <ShieldCheck size={26} className="text-emerald-300" />
+        </div>
+        <h2 className="text-lg font-black uppercase tracking-widest">Conexao por API em breve</h2>
+        <p className="mt-3 text-sm leading-6 text-white/55">
+          O app publico usa o Nexus para radar, sinais, entrada sugerida, stop e alvos.
+          Compra e venda real por API ainda nao esta disponivel para usuarios publicos.
+        </p>
+        <div className="mt-5 rounded-md border border-white/10 bg-white/[0.03] px-4 py-3 text-[10px] font-black uppercase tracking-widest text-white/45">
+          Nenhuma chave de exchange pode ser cadastrada nesta fase
+        </div>
+      </div>
+    </section>
+  );
+
   const [dashboard, setDashboard] = useState<any>(null);
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");

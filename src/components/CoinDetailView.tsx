@@ -35,6 +35,8 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
   const { user } = useAuth();
   const isFree = !user || user?.plano?.toLowerCase() === 'free' || user?.plan?.toLowerCase() === 'free';
+  const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com") || user?.role === "admin";
+  const canUseLiveExecution = isAdmin;
 
   const PremiumGate = ({ children, title }: { children: React.ReactNode, title: string }) => {
     if (!isFree) return <>{children}</>;
@@ -69,6 +71,14 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const [isExecuting, setIsExecuting] = useState(false);
 
   const handleExecuteManual = async () => {
+    if (!canUseLiveExecution) {
+      toast({
+        title: "Execucao automatica em breve",
+        description: "No app publico, o Alpha Spark mostra sinal, entrada, stop e alvos. Ordens reais por API ainda nao estao liberadas.",
+      });
+      return;
+    }
+
     if (!asset.cockpit?.tradePlan) {
       toast({
         variant: "destructive",
@@ -287,7 +297,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const requiredConfirmation = cockpitPlan?.confirmation
     || asset.detailedAnalysis?.operationalPlan?.requiredConfirmation
     || asset.entryConditions?.whenToEnter
-    || "Aguardar um gatilho confirmado antes de executar.";
+    || "Aguardar um gatilho confirmado antes de considerar entrada.";
   const invalidationReason = asset.detailedAnalysis?.operationalPlan?.invalidation
     || asset.entryConditions?.whenNotToEnter
     || asset.tradeStrategy?.stopLossReason
@@ -700,23 +710,31 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       </div>
                       <h3 className="text-2xl font-black text-white uppercase italic mb-1">{asset.cockpit.tradePlan.action}</h3>
                       <p className="text-[11px] font-bold text-white/80 leading-relaxed mb-6">
-                        {canEnterNow
-                          ? "Entrada liberada. Execute apenas com o tamanho de risco definido e respeite o stop."
-                          : "Ainda nao ha entrada liberada. Aguarde o gatilho indicado antes de executar."}
+                        {!canUseLiveExecution
+                          ? "Sinal de estudo. Use entrada, stop e alvos como referencia; ordem automatica publica ainda fica em breve."
+                          : canEnterNow
+                            ? "Entrada liberada. Execute apenas com o tamanho de risco definido e respeite o stop."
+                            : "Ainda nao ha entrada liberada. Aguarde o gatilho indicado antes de executar."}
                       </p>
-                      <Button 
-                        onClick={handleExecuteManual}
-                        disabled={isExecuting || !canEnterNow}
-                        size="lg" 
-                        className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isExecuting ? (
-                          <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin mr-1" />
-                        ) : (
-                          <Zap size={16} fill="currentColor" />
-                        )}
-                        {isExecuting ? "EXECUTANDO..." : canEnterNow ? "EXECUTAR AGORA" : "AGUARDAR CONFIRMACAO"}
-                      </Button>
+                      {canUseLiveExecution ? (
+                        <Button
+                          onClick={handleExecuteManual}
+                          disabled={isExecuting || !canEnterNow}
+                          size="lg"
+                          className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isExecuting ? (
+                            <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin mr-1" />
+                          ) : (
+                            <Zap size={16} fill="currentColor" />
+                          )}
+                          {isExecuting ? "EXECUTANDO..." : canEnterNow ? "EXECUTAR AGORA" : "AGUARDAR CONFIRMACAO"}
+                        </Button>
+                      ) : (
+                        <div className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-4 text-center text-[10px] font-black uppercase tracking-widest text-white/55">
+                          Execucao por API em breve
+                        </div>
+                      )}
                     </div>
                   </div>
                 </>
@@ -1106,7 +1124,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             </div>
             <div className="flex items-center gap-2 text-right">
               <span className="text-[9px] font-black uppercase px-2.5 py-1 rounded bg-[#00FF9C]/10 text-[#00FF9C] border border-[#00FF9C]/20">
-                Rigor de Execução: Ativo
+                Rigor do Sinal: Ativo
               </span>
             </div>
           </div>
@@ -1150,7 +1168,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                           Slippage Atual: {asset.lateEntryBlocker.slippagePct?.toFixed(3)}%
                         </span>
                         <span className="bg-black/35 px-2 py-0.5 rounded text-white/50">
-                          Status: Seguro para Execução
+                          Status: Sinal tecnico validado
                         </span>
                       </div>
                     )}
@@ -1328,7 +1346,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
               ) : (
                 <div className="p-4 rounded-xl bg-black/25 border border-white/5 text-center">
                   <p className="text-xs text-white/40 italic">
-                    🧪 Perfil Estatístico em Calibração: Executando leituras intradiárias e aguardando histórico de trades para consolidar DNA comportamental.
+                    🧪 Perfil Estatístico em Calibração: Rodando leituras intradiárias e aguardando histórico de trades para consolidar DNA comportamental.
                   </p>
                 </div>
               )}
@@ -1744,18 +1762,24 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                     </div>
                     <p className="text-lg font-bold text-primary mb-2">Ação Recomendada: <span className="uppercase italic">{asset.cockpit.tradePlan.action}</span></p>
                     <p className="text-xs text-white/50 leading-relaxed max-w-2xl">
-                      A análise institucional confirmou a estrutura de preço atual. O risco/retorno está validado pelos filtros de exaustão e fluxo de ordens. Execute apenas após a confirmação do gatilho técnico no candle de H1.
+                      A análise institucional confirmou a estrutura de preço atual. O risco/retorno está validado pelos filtros de exaustão e fluxo de ordens. Use o gatilho técnico como referência antes de qualquer decisão manual.
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 shrink-0">
-                    <button 
-                      onClick={handleExecuteManual}
-                      disabled={isExecuting}
-                      className="px-8 py-3 rounded-xl bg-primary text-white font-black uppercase tracking-widest hover:bg-primary/80 transition-all shadow-[0_0_20px_rgba(31,111,235,0.4)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                    >
-                      {isExecuting && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-1" />}
-                      {isExecuting ? "EXECUTANDO..." : "Executar Agora"}
-                    </button>
+                    {canUseLiveExecution ? (
+                      <button
+                        onClick={handleExecuteManual}
+                        disabled={isExecuting}
+                        className="px-8 py-3 rounded-xl bg-primary text-white font-black uppercase tracking-widest hover:bg-primary/80 transition-all shadow-[0_0_20px_rgba(31,111,235,0.4)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                      >
+                        {isExecuting && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-1" />}
+                        {isExecuting ? "EXECUTANDO..." : "Executar Agora"}
+                      </button>
+                    ) : (
+                      <div className="px-8 py-3 rounded-xl border border-white/10 bg-white/[0.03] text-white/45 font-black uppercase tracking-widest text-center">
+                        Execucao em breve
+                      </div>
+                    )}
                     <button className="px-8 py-3 rounded-xl bg-white/5 border border-white/10 text-white/60 font-black uppercase tracking-widest hover:bg-white/10 transition-all">
                       Avisar no Telegram
                     </button>
@@ -1842,7 +1866,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
 
               {/* Entry Type */}
               <div className="space-y-2">
-                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Modo de Execução</p>
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest">Modo do Sinal</p>
                 <div className="flex items-center gap-3 text-white/60">
                    <Target size={18} className="text-primary" />
                    <span className="text-sm font-black uppercase tracking-tighter">Pullback ATR (0.5x)</span>
@@ -2502,7 +2526,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 <div className="mt-3 space-y-2 text-[10px] text-muted-foreground">
                   <div className="flex items-center gap-2">
                     <Eye size={12} />
-                    <span>Regime guard: pode bloquear execucao, mas nao cria trade sozinho.</span>
+                    <span>Regime guard: pode bloquear sinal, mas nao cria trade sozinho.</span>
                   </div>
                   {(marketRegime.executionPolicy.blockers || []).length > 0 && (
                     <p className="text-warning">
@@ -2611,7 +2635,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
               <SignalBadge signal={mtfComposite.signal || asset.timeframeConsensus?.composite || "Aguardar"} size="sm" />
               <span className="text-xs number-mono text-primary">{mtfComposite.confidence || 0}/100</span>
               <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                Execucao {String(asset.executionTF || mtfComposite.executionTimeframe || "1h").toUpperCase()}
+                Gatilho {String(asset.executionTF || mtfComposite.executionTimeframe || "1h").toUpperCase()}
               </span>
             </div>
           )}

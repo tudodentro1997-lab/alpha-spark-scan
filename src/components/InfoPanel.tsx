@@ -192,7 +192,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
           </div>
         )}
         <div className="w-full mt-4 py-3 rounded-lg bg-white/5 border border-white/10 text-white/60 font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2">
-          Execucao controlada pelo Nexus <ShieldCheck size={14} />
+          Sinal controlado pelo Nexus <ShieldCheck size={14} />
         </div>
       </div>
     </div>

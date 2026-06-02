@@ -75,6 +75,29 @@ test('applyRegimeExecutionPlanToSignal turns an approved hybrid scout into an ex
   assert.equal(patched.signal.tradeStrategy.tpSource, 'Regime Execution Plan');
 });
 
+test('buildRegimeExecutionPlan refuses a stop that is too close for trend continuation', () => {
+  const plan = buildRegimeExecutionPlan({
+    analysis: {
+      rawSignal: 'LONG',
+      analysisPrice: 100,
+      atr: 1,
+      marketRegime: { dominantRegime: 'TREND' },
+      tradeStrategy: { stopLoss: 99.55, takeProfit: 101 }
+    },
+    executionPlan: {
+      direction: 'LONG',
+      levels: { currentPrice: 100, invalidation: 99.55 },
+      route: { key: 'TREND' }
+    },
+    hybridTrigger: { signal: 'LONG', executionMode: 'SCOUT', checks: { dominantRegime: 'TREND' } },
+    klines5m: trendCandles()
+  });
+
+  assert.equal(plan.valid, true);
+  assert.notEqual(plan.stopLoss, 99.55);
+  assert.ok(Math.abs(plan.entry - plan.stopLoss) >= 0.75 * 0.95);
+});
+
 test('buildRegimeExecutionPlan refuses missing direction', () => {
   const plan = buildRegimeExecutionPlan({
     analysis: { rawSignal: 'NO_TRADE', analysisPrice: 100 },

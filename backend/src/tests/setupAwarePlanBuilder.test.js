@@ -94,6 +94,33 @@ test('refineSetupAwarePlan preserves wide continuation stop instead of cutting n
   assert.equal(result.targetQuality, 'existing');
 });
 
+test('refineSetupAwarePlan rejects too-tight continuation stop and rebuilds risk', () => {
+  const entry = 100;
+  const result = refineSetupAwarePlan({
+    signal: 'LONG',
+    currentPrice: entry,
+    atr: 1,
+    klines: makeTrendCandles(),
+    stages: { stage1: { trend: 'bullish', bos: true } },
+    directionalDecision: { setupType: 'CONTINUATION', signal: 'LONG' },
+    entryZone: { bottom: 99.8, top: 100.1, midpoint: 99.95 },
+    plan: {
+      entry,
+      stopLoss: 99.6,
+      takeProfit1: 101,
+      takeProfit2: 102,
+      takeProfit3: 103,
+      tpSource: 'Operational Zone',
+      slAnchor: 'too_tight_local_stop'
+    }
+  });
+
+  assert.equal(result.valid, true);
+  assert.notEqual(result.stopLoss, 99.6);
+  assert.ok(Math.abs(entry - result.stopLoss) >= 0.70 * 0.95);
+  assert.equal(result.targetQuality, 'setup_aware');
+});
+
 test('refineSetupAwarePlan uses tighter risk profile for reversal short', () => {
   const klines = makeTrendCandles(40, 104, -0.12);
   const entry = 100;

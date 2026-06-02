@@ -35,16 +35,16 @@ const DEFAULT_CONFIG = {
   reentryBlockMs: 45 * 60 * 1000,
   partialReducePct: 0.25,
   minReversalConfirmations: 2,
-  minCloseConfirmations: 4,
+  minCloseConfirmations: 5,
   minContinuationConfirmations: 3,
   minStructuralConfirmations: 1,
   weakStopAtrMultiplier: 1.35,
   highRiskStopAtrMultiplier: 0.95,
-  reversalCloseProbability: 85,
-  protectedWinnerCloseProbability: 92,
-  minRForDefensiveManagement: 0.25,
-  maxNormalAdverseMoveR: -0.75,
-  emergencyLossCloseProbability: 92,
+  reversalCloseProbability: 90,
+  protectedWinnerCloseProbability: 95,
+  minRForDefensiveManagement: 0.55,
+  maxNormalAdverseMoveR: -0.90,
+  emergencyLossCloseProbability: 95,
   addOn: {
     enabled: true,
     maxLayers: 2,
@@ -121,15 +121,17 @@ function oppositeDirectionLabel(type) {
   return type === 'LONG' ? 'bearish' : 'bullish';
 }
 
-function validateStoredProtection(trade = {}) {
+export function validateStoredProtection(trade = {}) {
   const entry = numberOr(trade.actualEntryPrice || trade.entryPrice);
   const stop = numberOr(trade.stopLoss);
   const tp = numberOr(trade.takeProfit);
   const type = String(trade.type || '').toUpperCase();
 
   if (!(entry > 0) || !(stop > 0) || !(tp > 0)) return false;
-  if (type === 'LONG') return stop < entry && tp > entry;
-  if (type === 'SHORT') return stop > entry && tp < entry;
+  // Stop dinamico pode passar da entrada apos parcial/breakeven. O que
+  // continua obrigatorio e o TP ficar do lado lucrativo e o stop nao cruzar o alvo.
+  if (type === 'LONG') return tp > entry && stop < tp;
+  if (type === 'SHORT') return tp < entry && stop > tp;
   return false;
 }
 

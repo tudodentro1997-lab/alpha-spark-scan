@@ -2,44 +2,44 @@ const VALID_SIGNALS = new Set(['LONG', 'SHORT']);
 
 const PROFILES = {
   TREND: {
-    minStopPct: 0.0045,
-    maxStopPct: 0.030,
-    atrStop: 0.55,
+    minStopPct: 0.0065,
+    maxStopPct: 0.038,
+    atrStop: 0.75,
     targetRs: [0.85, 1.45, 2.25],
     label: 'continuidade'
   },
   BREAKOUT: {
-    minStopPct: 0.004,
-    maxStopPct: 0.024,
-    atrStop: 0.50,
+    minStopPct: 0.0055,
+    maxStopPct: 0.030,
+    atrStop: 0.65,
     targetRs: [0.8, 1.35, 2.1],
     label: 'rompimento'
   },
   SQUEEZE: {
-    minStopPct: 0.004,
-    maxStopPct: 0.022,
-    atrStop: 0.50,
+    minStopPct: 0.0055,
+    maxStopPct: 0.028,
+    atrStop: 0.65,
     targetRs: [0.75, 1.3, 2.0],
     label: 'squeeze'
   },
   REVERSAL: {
-    minStopPct: 0.0035,
-    maxStopPct: 0.018,
-    atrStop: 0.42,
+    minStopPct: 0.0045,
+    maxStopPct: 0.020,
+    atrStop: 0.50,
     targetRs: [0.7, 1.2, 1.9],
     label: 'reversao'
   },
   RANGE: {
-    minStopPct: 0.0035,
-    maxStopPct: 0.018,
-    atrStop: 0.45,
+    minStopPct: 0.0045,
+    maxStopPct: 0.020,
+    atrStop: 0.55,
     targetRs: [0.65, 1.05, 1.6],
     label: 'borda do range'
   },
   UNKNOWN: {
-    minStopPct: 0.0045,
-    maxStopPct: 0.026,
-    atrStop: 0.50,
+    minStopPct: 0.006,
+    maxStopPct: 0.034,
+    atrStop: 0.65,
     targetRs: [0.8, 1.3, 2.0],
     label: 'setup'
   }
@@ -181,7 +181,7 @@ function chooseStop({ signal, entry, candidates, atr, profile }) {
   const maxRisk = Math.max(minRisk * 1.35, entry * profile.maxStopPct);
   const ranked = candidates
     .map(price => ({ price, risk: Math.abs(entry - price) }))
-    .filter(item => item.risk >= minRisk * 0.65)
+    .filter(item => item.risk >= minRisk * 0.95)
     .sort((a, b) => a.risk - b.risk);
   const balanced = ranked.find(item => item.risk <= maxRisk * 1.2);
   if (balanced) {
@@ -216,7 +216,8 @@ function normalizeTargets({ signal, entry, risk, analysis, profile }) {
   const existing = existingTargets(analysis);
   const targets = profile.targetRs.map((multiple, index) => {
     const target = existing[index];
-    return targetOk(signal, entry, target) ? target : makeTarget(signal, entry, risk, multiple);
+    const rr = targetOk(signal, entry, target) ? Math.abs(target - entry) / risk : 0;
+    return rr >= multiple * 0.95 ? target : makeTarget(signal, entry, risk, multiple);
   });
 
   for (let index = 1; index < targets.length; index += 1) {

@@ -35,7 +35,9 @@ function parseArgs(argv) {
     modes: null,
     endTime: null,
     productionJournalPath: null,
-    productionToleranceMs: 10 * 60 * 1000
+    productionToleranceMs: 10 * 60 * 1000,
+    opportunityAudit: false,
+    targetAuditHorizonCandles: 288
   };
 
   for (const arg of argv) {
@@ -53,6 +55,8 @@ function parseArgs(argv) {
     else if (arg.startsWith('--end-time=')) args.endTime = Number(arg.split('=')[1]);
     else if (arg.startsWith('--production-journal=')) args.productionJournalPath = arg.slice('--production-journal='.length);
     else if (arg.startsWith('--production-tolerance-min=')) args.productionToleranceMs = Number(arg.split('=')[1]) * 60 * 1000;
+    else if (arg === '--opportunity-audit') args.opportunityAudit = true;
+    else if (arg.startsWith('--target-audit-horizon-candles=')) args.targetAuditHorizonCandles = Number(arg.split('=')[1]);
   }
 
   return args;
@@ -81,6 +85,8 @@ try {
     endTime: args.endTime,
     productionJournalPath: args.productionJournalPath,
     productionToleranceMs: args.productionToleranceMs,
+    opportunityAudit: args.opportunityAudit,
+    targetAuditHorizonCandles: args.targetAuditHorizonCandles,
     progress: true,
     compactOutput: true
   });
@@ -89,6 +95,10 @@ try {
   console.log(`JSON=${jsonPath}`);
   console.log(`MD=${mdPath}`);
   if (auditMdPath) console.log(`AUDIT=${auditMdPath}`);
+  if (result.opportunityAuditFiles?.length) {
+    for (const file of result.opportunityAuditFiles) console.log(`OPPORTUNITY_AUDIT=${file}`);
+  }
+  if (result.manualAuditCsvPath) console.log(`MANUAL_AUDIT_CSV=${result.manualAuditCsvPath}`);
   console.log(`LOOKAHEAD=${result.lookaheadFailures}`);
   for (const mode of result.modes) {
     const s = mode.summary;

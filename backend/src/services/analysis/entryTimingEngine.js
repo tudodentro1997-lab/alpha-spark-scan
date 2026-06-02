@@ -144,6 +144,17 @@ export function classifyEntryTiming({
   const nearOperationalZone = operationalDistance !== null && operationalDistance <= 0.015;
   const veryNearOperationalZone = operationalDistance !== null && operationalDistance <= 0.006;
   const farFromOperationalZone = operationalDistance !== null && operationalDistance > 0.03;
+  const needsContinuationPullback = (setup.isContinuation || setup.isBreakout) &&
+    (earlyMoveAligned || lifecycleAligned) &&
+    structureSupportsContinuation &&
+    !healthyPullback &&
+    !veryNearOperationalZone &&
+    operationalDistance !== null &&
+    (
+      operationalDistance > 0.012 ||
+      riskUsed >= 0.12 ||
+      atrUsed >= 0.45
+    );
   const chaseWarning = warnings.some(w => /CHASE|LATE|EXTENDED|FAR_FROM/i.test(String(w)));
   const slightlyLate = movedInFavor && (
     riskUsed >= 0.25 ||
@@ -223,6 +234,24 @@ export function classifyEntryTiming({
       blocked: true,
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_TOO_LATE_WAIT_PULLBACK'])],
+      reasons,
+      metrics: timingMetrics
+    };
+  }
+
+  if (needsContinuationPullback) {
+    blockers.push('ENTRY_NEEDS_PULLBACK_OR_VWAP_HOLD');
+    reasons.push('movimento_bom_mas_precisa_respirar_ou_confirmar_suporte');
+    return {
+      version: 'entry-timing-v1',
+      available: true,
+      phase: 'EARLY_CONTINUATION_WAIT_PULLBACK',
+      action: 'WAIT_PULLBACK',
+      sizeMultiplierCap: 0,
+      scoreAdjustment: -6,
+      blocked: true,
+      blockers,
+      warnings: [...new Set([...warnings, 'ENTRY_NEEDS_PULLBACK_OR_VWAP_HOLD'])],
       reasons,
       metrics: timingMetrics
     };

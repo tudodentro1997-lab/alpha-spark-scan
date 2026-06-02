@@ -38,6 +38,21 @@ function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
+function csv(value) {
+  if (value == null) return '';
+  const text = String(value).replace(/\r?\n/g, ' ').trim();
+  if (/[",]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function writeCsv(filePath, rows = [], columns = []) {
+  const lines = [columns.join(',')];
+  for (const row of rows) {
+    lines.push(columns.map(column => csv(row[column])).join(','));
+  }
+  fs.writeFileSync(filePath, `${lines.join('\n')}\n`, 'utf8');
+}
+
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -338,6 +353,216 @@ function takeProfitsFrom(analysis = {}) {
   ].map(Number).filter(value => Number.isFinite(value) && value > 0);
 }
 
+function classifyRadarSignal(side, score) {
+  const normalizedSide = normalizeReplaySignal(side);
+  const s = num(score);
+  if (normalizedSide === 'LONG') return s >= 70 ? 'Forte alta provavel' : s >= 50 ? 'Alta provavel' : 'Alta em observacao';
+  if (normalizedSide === 'SHORT') return s >= 70 ? 'Forte queda provavel' : s >= 50 ? 'Queda provavel' : 'Queda em observacao';
+  return 'Neutro/lateral';
+}
+
+function stringifyReason(item) {
+  if (item == null) return '';
+  if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') return String(item);
+  if (typeof item === 'object') {
+    return item.message || item.reason || item.label || item.code || item.type || JSON.stringify(item);
+  }
+  return String(item);
+}
+
+function evaluateFrozenPlan({
+  side,
+  entry,
+  stopLoss,
+  takeProfits = [],
+  futureCandles = [],
+  maxCandles = 288
+} = {}) {
+  const direction = normalizeReplaySignal(side);
+  const frozenEntry = num(entry);
+  const stop = num(stopLoss);
+  const targets = (takeProfits || []).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, 3);
+  const invalid = [];
+  if (direction !== 'LONG' && direction !== 'SHORT') invalid.push('SEM_DIRECAO');
+  if (!(frozenEntry > 0)) invalid.push('SEM_ENTRADA');
+  if (!(stop > 0)) invalid.push('SEM_STOP');
+  if (!targets.length) invalid.push('SEM_TP');
+  if (direction === 'LONG' && stop >= frozenEntry) invalid.push('STOP_INVALIDO_LONG');
+  if (direction === 'SHORT' && stop <= frozenEntry) invalid.push('STOP_INVALIDO_SHORT');
+  if (invalid.length) {
+    return {
+      result: 'INVALID_PROTECTION',
+      targetHit: false,
+      targetLevel: '',
+      stopHit: false,
+      candlesToResult: '',
+      pnlR: 0,
+      maxFavorableR: 0,
+      maxAdverseR: 0,
+      invalidReason: invalid.join('|')
+    };
+  }
+
+  const risk = Math.abs(frozenEntry - stop);
+  let maxFavorableR = 0;
+  let maxAdverseR = 0;
+  let highestTarget = 0;
+  const horizon = futureCandles.slice(0, Math.max(1, Math.round(num(maxCandles, 288))));
+
+  for (let i = 0; i < horizon.length; i += 1) {
+    const candle = horizon[i];
+    const high = num(candle.high);
+    const low = num(candle.low);
+    const favorable = direction === 'LONG' ? high - frozenEntry : frozenEntry - low;
+    const adverse = direction === 'LONG' ? frozenEntry - low : high - frozenEntry;
+    maxFavorableR = Math.max(maxFavorableR, favorable / risk);
+    maxAdverseR = Math.max(maxAdverseR, adverse / risk);
+
+    const stopHit = direction === 'LONG' ? low <= stop : high >= stop;
+    let targetHitThisCandle = false;
+    for (let targetIndex = highestTarget; targetIndex < targets.length; targetIndex += 1) {
+      const target = targets[targetIndex];
+      const hit = direction === 'LONG' ? high >= target : low <= target;
+      if (!hit) break;
+      highestTarget = targetIndex + 1;
+      targetHitThisCandle = true;
+    }
+
+    if (stopHit && targetHitThisCandle) {
+      return {
+        result: 'LOSS_SL_SAME_CANDLE',
+        targetHit: false,
+        targetLevel: '',
+        stopHit: true,
+        candlesToResult: i + 1,
+        pnlR: -1,
+        maxFavorableR,
+        maxAdverseR,
+        invalidReason: ''
+      };
+    }
+    if (stopHit) {
+      return {
+        result: highestTarget > 0 ? `WIN_TP${highestTarget}_THEN_SL` : 'LOSS_SL',
+        targetHit: highestTarget > 0,
+        targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
+        stopHit: true,
+        candlesToResult: i + 1,
+        pnlR: highestTarget > 0 ? Math.max(0.1, maxFavorableR) : -1,
+        maxFavorableR,
+        maxAdverseR,
+        invalidReason: ''
+      };
+    }
+    if (highestTarget >= targets.length) {
+      return {
+        result: `WIN_TP${highestTarget}`,
+        targetHit: true,
+        targetLevel: `TP${highestTarget}`,
+        stopHit: false,
+        candlesToResult: i + 1,
+        pnlR: Math.max(maxFavorableR, highestTarget),
+        maxFavorableR,
+        maxAdverseR,
+        invalidReason: ''
+      };
+    }
+  }
+
+  return {
+    result: highestTarget > 0 ? `WIN_TP${highestTarget}_EXPIRED` : 'EXPIRED',
+    targetHit: highestTarget > 0,
+    targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
+    stopHit: false,
+    candlesToResult: horizon.length,
+    pnlR: maxFavorableR >= 0.5 ? maxFavorableR : 0,
+    maxFavorableR,
+    maxAdverseR,
+    invalidReason: ''
+  };
+}
+
+function buildOpportunityAuditRow({
+  mode,
+  timestamp,
+  symbol,
+  analysis,
+  plan,
+  record,
+  side,
+  entry,
+  stopLoss,
+  takeProfits,
+  futureCandles,
+  horizonCandles,
+  executionMode,
+  canOpen,
+  hasProtection,
+  blockReason
+} = {}) {
+  const score = num(record?.score, num(analysis?.score100, num(analysis?.confidenceScore, num(plan?.score))));
+  const outcome = evaluateFrozenPlan({
+    side,
+    entry,
+    stopLoss,
+    takeProfits,
+    futureCandles,
+    maxCandles: horizonCandles
+  });
+  return {
+    timestamp: iso(timestamp),
+    timestampMs: timestamp,
+    mode: mode.label,
+    symbol,
+    radarClassification: classifyRadarSignal(side, score),
+    side,
+    score,
+    setup: record?.setup || mapSetup(analysis),
+    marketContext: record?.marketContext || analysis?.marketRegime?.dominantRegime || '',
+    movementPhase: analysis?.movementLifecycle?.phase || analysis?.earlyMove?.phase || '',
+    entry: num(entry),
+    stopLoss: num(stopLoss),
+    takeProfit1: num(takeProfits?.[0]),
+    takeProfit2: num(takeProfits?.[1]),
+    takeProfit3: num(takeProfits?.[2]),
+    hasProtection: hasProtection === true,
+    executionMode: executionMode || 'WATCH',
+    wouldBeExecutable: executionMode !== 'WATCH' && canOpen?.allowed === true && hasProtection === true,
+    blockedBy: canOpen?.allowed === false ? canOpen.reason : blockReason || '',
+    result: outcome.result,
+    targetHit: outcome.targetHit,
+    targetLevel: outcome.targetLevel,
+    stopHit: outcome.stopHit,
+    pnlR: num(outcome.pnlR).toFixed(4),
+    maxFavorableR: num(outcome.maxFavorableR).toFixed(4),
+    maxAdverseR: num(outcome.maxAdverseR).toFixed(4),
+    candlesToResult: outcome.candlesToResult,
+    invalidReason: outcome.invalidReason,
+    reason: record?.reason || analysis?.reason || analysis?.signalReason || '',
+    filtersBlocked: (record?.filtersBlocked || []).map(stringifyReason).join('; '),
+    btcContext: record?.btcContext || '',
+    dataUsedUntil: record?.dataUsedUntil || ''
+  };
+}
+
+function summarizeOpportunityAudit(rows = []) {
+  const valid = rows.filter(row => row.invalidReason === '');
+  const targetHits = valid.filter(row => row.targetHit).length;
+  const stopHits = valid.filter(row => row.stopHit && !row.targetHit).length;
+  const executable = rows.filter(row => row.wouldBeExecutable).length;
+  return {
+    total: rows.length,
+    validPlans: valid.length,
+    invalidPlans: rows.length - valid.length,
+    targetHits,
+    targetHitPct: valid.length ? (targetHits / valid.length) * 100 : 0,
+    stopHits,
+    stopHitPct: valid.length ? (stopHits / valid.length) * 100 : 0,
+    executable,
+    watchOnly: rows.length - executable
+  };
+}
+
 function managementStrategyFor(setup, executionMode = 'FULL') {
   const mode = String(executionMode || 'FULL').toUpperCase();
   const normalizedSetup = String(setup || '').toUpperCase();
@@ -481,6 +706,8 @@ export async function runLiveReplayBinance30d(options = {}) {
 
   const auditCompare = options.auditCompare === true;
   const auditSampleInterval = Math.max(1, Math.round(num(options.auditSampleInterval, 12)));
+  const opportunityAudit = options.opportunityAudit === true;
+  const targetAuditHorizonCandles = Math.max(1, Math.round(num(options.targetAuditHorizonCandles, 288)));
 
   for (const mode of modeDefinitions({ lifecycleCompare: options.lifecycleCompare === true })) {
     if (Array.isArray(options.modes) && !options.modes.some(key => mode.key === key || mode.key.startsWith(`${key}_`))) continue;
@@ -488,6 +715,7 @@ export async function runLiveReplayBinance30d(options = {}) {
     const rejected = [];
     const decisions = [];
     const auditComparisons = [];
+    const opportunityAuditRows = [];
     const btcMarket = markets['BTC/USDT'];
 
     const progressStep = Math.max(1, Math.floor(decisionsTimeline.length / 20));
@@ -551,6 +779,22 @@ export async function runLiveReplayBinance30d(options = {}) {
               .filter(c => c.openTime > decisionTime)
               .slice(0, 48);
             const evaluated = evaluateComparisonOutcome(comparison, future5m);
+            evaluated.nexusPlanOutcome = evaluateFrozenPlan({
+              side: evaluated.nexus?.side,
+              entry: evaluated.nexus?.entry,
+              stopLoss: evaluated.nexus?.stopLoss,
+              takeProfits: [evaluated.nexus?.takeProfit],
+              futureCandles: future5m,
+              maxCandles: 48
+            });
+            evaluated.manualPlanOutcome = evaluateFrozenPlan({
+              side: evaluated.manual?.side,
+              entry: evaluated.manual?.entry,
+              stopLoss: evaluated.manual?.stopLoss,
+              takeProfits: [evaluated.manual?.takeProfit],
+              futureCandles: future5m,
+              maxCandles: 48
+            });
             auditComparisons.push(evaluated);
           } catch { /* skip audit comparison on error */ }
         }
@@ -626,6 +870,52 @@ export async function runLiveReplayBinance30d(options = {}) {
         const stopLoss = num(analysis.tradeStrategy?.stopLoss);
         const tps = takeProfitsFrom(analysis);
         const hasProtection = entry > 0 && stopLoss > 0 && tps.length > 0;
+        const blockReason = !canOpen.allowed
+          ? canOpen.reason
+          : !hasProtection
+            ? 'PLANO_SEM_SL_TP_VALIDO'
+            : hybridTrigger.reason || plan.scout?.blockers?.[0] || plan.reasons?.[0] || analysis.executionBlockers?.[0] || 'WATCH';
+
+        if (opportunityAudit) {
+          const candidateSide = resolvedTradeSide !== 'NO_TRADE'
+            ? resolvedTradeSide
+            : normalizeReplaySignal(
+              plan.direction
+              || analysis.movementLifecycle?.direction
+              || analysis.earlyMove?.direction
+              || triggerSide
+            );
+          const shouldAuditOpportunity = candidateSide === 'LONG'
+            || candidateSide === 'SHORT'
+            || plan.candidateReady
+            || plan.scoutCandidate?.ready
+            || analysis.movementLifecycle?.shouldWatch
+            || analysis.earlyMove?.shouldWatch;
+
+          if (shouldAuditOpportunity && (candidateSide === 'LONG' || candidateSide === 'SHORT')) {
+            const futureCandles = market.byTimeframe['5m']
+              .filter(candle => candleCloseTime(candle, '5m') > decisionTime)
+              .slice(0, targetAuditHorizonCandles);
+            opportunityAuditRows.push(buildOpportunityAuditRow({
+              mode,
+              timestamp: decisionTime,
+              symbol: displaySymbol,
+              analysis,
+              plan,
+              record,
+              side: candidateSide,
+              entry,
+              stopLoss,
+              takeProfits: tps,
+              futureCandles,
+              horizonCandles: targetAuditHorizonCandles,
+              executionMode,
+              canOpen,
+              hasProtection,
+              blockReason
+            }));
+          }
+        }
 
         if (wantsTrade && executionMode !== 'WATCH' && canOpen.allowed && hasProtection) {
           const setup = record.setup;
@@ -674,7 +964,7 @@ export async function runLiveReplayBinance30d(options = {}) {
               ? canOpen.reason
               : !hasProtection
                 ? 'PLANO_SEM_SL_TP_VALIDO'
-                : hybridTrigger.reason || plan.scout?.blockers?.[0] || plan.reasons?.[0] || analysis.executionBlockers?.[0] || 'WATCH',
+                : blockReason,
             filter: !canOpen.allowed ? 'RISK_GUARD_SIMULADO' : plan.state,
             dataUsedUntil: replay.analysisCandlesMaxTimestamp,
             replayAudit: getAuditTrail()
@@ -739,7 +1029,10 @@ export async function runLiveReplayBinance30d(options = {}) {
       decisionsCount: decisions.length,
       auditTrailSummary,
       equityCurve: simulator.equityCurve,
-      auditComparisons
+      auditComparisons,
+      opportunityAuditSummary: summarizeOpportunityAudit(opportunityAuditRows),
+      opportunityAuditRows: compactOutput ? [] : opportunityAuditRows,
+      _opportunityAuditRowsForCsv: opportunityAuditRows
     });
   }
 
@@ -790,6 +1083,62 @@ export async function runLiveReplayBinance30d(options = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const jsonPath = path.join(outputDir, `live_replay_binance_30d_${stamp}.json`);
   const mdPath = path.join(outputDir, `live_replay_binance_30d_${stamp}.md`);
+  const opportunityAuditFiles = [];
+  let manualAuditCsvPath = null;
+
+  if (opportunityAudit) {
+    const columns = [
+      'timestamp',
+      'mode',
+      'symbol',
+      'radarClassification',
+      'side',
+      'score',
+      'setup',
+      'marketContext',
+      'movementPhase',
+      'entry',
+      'stopLoss',
+      'takeProfit1',
+      'takeProfit2',
+      'takeProfit3',
+      'hasProtection',
+      'executionMode',
+      'wouldBeExecutable',
+      'blockedBy',
+      'result',
+      'targetHit',
+      'targetLevel',
+      'stopHit',
+      'pnlR',
+      'maxFavorableR',
+      'maxAdverseR',
+      'candlesToResult',
+      'invalidReason',
+      'reason',
+      'filtersBlocked',
+      'btcContext',
+      'dataUsedUntil'
+    ];
+    for (const mode of modeResults) {
+      const rows = mode._opportunityAuditRowsForCsv || [];
+      if (!rows.length) continue;
+      const filePath = path.join(outputDir, `opportunity_target_audit_90d_${mode.key}_${stamp}.csv`);
+      writeCsv(filePath, rows, columns);
+      opportunityAuditFiles.push(filePath);
+      delete mode._opportunityAuditRowsForCsv;
+    }
+  } else {
+    for (const mode of modeResults) delete mode._opportunityAuditRowsForCsv;
+  }
+
+  if (auditCompare && allComparisons.length > 0) {
+    manualAuditCsvPath = path.join(outputDir, `manual_vs_auto_target_audit_90d_${stamp}.csv`);
+    writeManualAuditCsv(manualAuditCsvPath, allComparisons);
+  }
+
+  result.opportunityAuditFiles = opportunityAuditFiles;
+  result.manualAuditCsvPath = manualAuditCsvPath;
   fs.writeFileSync(jsonPath, JSON.stringify(result, null, 2));
   fs.writeFileSync(mdPath, buildMarkdownReport(result));
 
@@ -801,6 +1150,79 @@ export async function runLiveReplayBinance30d(options = {}) {
   }
 
   return { result, jsonPath, mdPath };
+}
+
+function writeManualAuditCsv(filePath, comparisons = []) {
+  const columns = [
+    'timestamp',
+    'symbol',
+    'agree',
+    'divergenceCount',
+    'nexusSide',
+    'nexusScore',
+    'nexusSetup',
+    'nexusEntry',
+    'nexusStop',
+    'nexusTp1',
+    'nexusDirectionCorrect',
+    'nexusTargetResult',
+    'nexusTargetHit',
+    'nexusStopHit',
+    'nexusMaxFavorableR',
+    'manualSide',
+    'manualScore',
+    'manualSetup',
+    'manualEntry',
+    'manualStop',
+    'manualTp1',
+    'manualDirectionCorrect',
+    'manualTargetResult',
+    'manualTargetHit',
+    'manualStopHit',
+    'manualMaxFavorableR',
+    'winner',
+    'criticalDivergence',
+    'divergences'
+  ];
+  const rows = comparisons.map(item => {
+    const nexus = item.nexusPlanOutcome || {};
+    const manual = item.manualPlanOutcome || {};
+    const winner = item.nexusCorrect === item.manualCorrect
+      ? item.nexusCorrect ? 'AMBOS' : 'NENHUM'
+      : item.nexusCorrect ? 'AUTO_NEXUS' : 'MANUAL';
+    return {
+      timestamp: iso(item.timestamp),
+      symbol: item.symbol,
+      agree: item.agree === true,
+      divergenceCount: item.divergenceCount || 0,
+      nexusSide: item.nexus?.side || '',
+      nexusScore: item.nexus?.score ?? '',
+      nexusSetup: item.nexus?.setup || '',
+      nexusEntry: item.nexus?.entry || '',
+      nexusStop: item.nexus?.stopLoss || '',
+      nexusTp1: item.nexus?.takeProfit || '',
+      nexusDirectionCorrect: item.nexusCorrect,
+      nexusTargetResult: nexus.result || '',
+      nexusTargetHit: nexus.targetHit ?? '',
+      nexusStopHit: nexus.stopHit ?? '',
+      nexusMaxFavorableR: nexus.maxFavorableR != null ? num(nexus.maxFavorableR).toFixed(4) : '',
+      manualSide: item.manual?.side || '',
+      manualScore: item.manual?.score ?? '',
+      manualSetup: item.manual?.setup || '',
+      manualEntry: item.manual?.entry || '',
+      manualStop: item.manual?.stopLoss || '',
+      manualTp1: item.manual?.takeProfit || '',
+      manualDirectionCorrect: item.manualCorrect,
+      manualTargetResult: manual.result || '',
+      manualTargetHit: manual.targetHit ?? '',
+      manualStopHit: manual.stopHit ?? '',
+      manualMaxFavorableR: manual.maxFavorableR != null ? num(manual.maxFavorableR).toFixed(4) : '',
+      winner,
+      criticalDivergence: item.hasCriticalDivergence === true,
+      divergences: (item.divergences || []).map(d => `${d.type}:${d.severity}:${d.detail}`).join('; ')
+    };
+  });
+  writeCsv(filePath, rows, columns);
 }
 
 function summarizeRejectedForOutput(rejected = []) {

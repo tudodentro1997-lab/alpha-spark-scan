@@ -2,49 +2,49 @@ const VALID_SIGNALS = new Set(['LONG', 'SHORT']);
 
 const PROFILES = {
   REVERSAL: {
-    minStopPct: 0.0035,
-    maxStopPct: 0.018,
-    atrStop: 0.35,
+    minStopPct: 0.0045,
+    maxStopPct: 0.020,
+    atrStop: 0.50,
     targetRs: [0.75, 1.25, 2.0],
     minFirstR: 0.7,
     label: 'reversao'
   },
   PULLBACK: {
-    minStopPct: 0.0045,
-    maxStopPct: 0.028,
-    atrStop: 0.50,
+    minStopPct: 0.0065,
+    maxStopPct: 0.035,
+    atrStop: 0.75,
     targetRs: [0.85, 1.5, 2.4],
     minFirstR: 0.8,
     label: 'pullback'
   },
   CONTINUATION: {
-    minStopPct: 0.0045,
-    maxStopPct: 0.032,
-    atrStop: 0.45,
+    minStopPct: 0.0065,
+    maxStopPct: 0.038,
+    atrStop: 0.70,
     targetRs: [0.9, 1.6, 2.8],
     minFirstR: 0.85,
     label: 'continuacao'
   },
   BREAKOUT: {
-    minStopPct: 0.004,
-    maxStopPct: 0.022,
-    atrStop: 0.40,
+    minStopPct: 0.0055,
+    maxStopPct: 0.030,
+    atrStop: 0.65,
     targetRs: [0.8, 1.45, 2.3],
     minFirstR: 0.75,
     label: 'rompimento'
   },
   SQUEEZE: {
-    minStopPct: 0.004,
-    maxStopPct: 0.020,
-    atrStop: 0.40,
+    minStopPct: 0.0055,
+    maxStopPct: 0.028,
+    atrStop: 0.65,
     targetRs: [0.75, 1.35, 2.2],
     minFirstR: 0.7,
     label: 'squeeze'
   },
   DEFAULT: {
-    minStopPct: 0.0045,
-    maxStopPct: 0.030,
-    atrStop: 0.45,
+    minStopPct: 0.006,
+    maxStopPct: 0.034,
+    atrStop: 0.65,
     targetRs: [0.9, 1.6, 2.5],
     minFirstR: 0.8,
     label: 'setup'
@@ -143,13 +143,13 @@ function collectStopCandidates({ signal, entry, klines, stages, entryZone, stopZ
 
 function chooseStop({ signal, entry, existingStop, candidates, minRisk, maxRisk, warnings }) {
   const existingRisk = Math.abs(entry - existingStop);
-  if (stopOk(signal, entry, existingStop) && existingRisk >= minRisk * 0.75 && existingRisk <= maxRisk * 1.10) {
+  if (stopOk(signal, entry, existingStop) && existingRisk >= minRisk * 0.95 && existingRisk <= maxRisk * 1.10) {
     return { stop: existingStop, source: 'existing_structural_plan', adjusted: false };
   }
 
   const ranked = candidates
     .map(price => ({ price, risk: Math.abs(entry - price) }))
-    .filter(item => item.risk >= minRisk * 0.75)
+    .filter(item => item.risk >= minRisk * 0.95)
     .sort((a, b) => a.risk - b.risk);
 
   const balanced = ranked.find(item => item.risk <= maxRisk * 1.15);
@@ -243,7 +243,7 @@ export function refineSetupAwarePlan({
   const preserveStructuralStop = ['CONTINUATION', 'PULLBACK'].includes(setupClass)
     && existingStop > 0
     && stopOk(signal, entry, existingStop)
-    && Math.abs(entry - existingStop) >= minRisk * 0.75;
+    && Math.abs(entry - existingStop) >= minRisk * 0.95;
   const chosenStop = preserveStructuralStop
     ? { stop: existingStop, source: 'existing_structural_plan', adjusted: false }
     : chooseStop({

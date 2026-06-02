@@ -2447,6 +2447,63 @@ class BinanceExecutor {
                   }
                 ].slice(-20);
                 logger.info(`[NEXUS] TP fisico detectado em ${trade.symbol}. Parcial marcada sem vender novamente.`);
+
+                const tradeContextType = String(trade.tradeContext?.tradeType || '').toUpperCase();
+                const managementProfile = String(trade.tradeContext?.managementProfile || '').toLowerCase();
+                const keepStructuralStopAfterPhysicalPartial = managementProfile === 'trend_continuation' ||
+                  /CONTINUATION|PULLBACK|REJECTION|BREAKOUT|BREAKDOWN/.test(tradeContextType);
+                const isScoutRunner = String(trade.executionMode || '').toUpperCase() === 'SCOUT';
+
+                if (isScoutRunner && keepStructuralStopAfterPhysicalPartial) {
+                  trade.monitor = {
+                    ...(trade.monitor || {}),
+                    strategy,
+                    postPartialStopPolicy: 'STRUCTURAL_STOP_UNTIL_BREAKEVEN_TRIGGER',
+                    lastProtectionReason: 'TP parcial detectado; stop estrutural mantido para nao cortar continuacao por repique curto.'
+                  };
+                  trade.executionEvents = [
+                    ...(trade.executionEvents || []),
+                    {
+                      type: 'SCOUT_PARTIAL_STRUCTURAL_STOP_MAINTAINED',
+                      at: new Date(),
+                      stopLoss: trade.stopLoss
+                    }
+                  ].slice(-20);
+                  logger.info(`[NEXUS] Scout de continuidade ${trade.symbol}: TP parcial detectado; stop estrutural mantido contra repique normal.`);
+                } else if (isScoutRunner && !trade.breakevenApplied) {
+                  const bePrice = trade.type === 'LONG'
+                    ? trade.entryPrice * 1.0002
+                    : trade.entryPrice * 0.9998;
+                  const oldStop = Number(trade.stopLoss || 0);
+                  const improvesStop = trade.type === 'LONG'
+                    ? oldStop <= 0 || bePrice > oldStop
+                    : oldStop <= 0 || bePrice < oldStop;
+
+                  if (improvesStop) {
+                    let beOk = true;
+                    if (allowPhysical) {
+                      beOk = await this.ensureStopLoss(trade.symbol, trade.side, bePrice, contracts, oldStop || null, exchangeName);
+                    } else {
+                      logger.info(`[NEXUS] [VIRTUAL BE] Scout com TP parcial detectado; protegendo restante em ${trade.symbol} @ ${bePrice}.`);
+                    }
+
+                    if (beOk) {
+                      trade.stopLoss = bePrice;
+                      trade.breakevenApplied = true;
+                      trade.executionEvents = [
+                        ...(trade.executionEvents || []),
+                        {
+                          type: 'SCOUT_PARTIAL_BE_PROTECTED',
+                          at: new Date(),
+                          stopLoss: bePrice
+                        }
+                      ].slice(-20);
+                      logger.info(`[NEXUS] Scout ${trade.symbol}: TP parcial detectado e restante protegido no breakeven.`);
+                    } else {
+                      logger.warn(`[NEXUS] Scout ${trade.symbol}: TP parcial detectado, mas nao foi possivel proteger restante no breakeven.`);
+                    }
+                  }
+                }
                 await trade.save();
               }
 

@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { exchange } from '../services/exchange.js';
-import { getRMultiple, planTradeManagementActions, tradeMonitorEngine } from '../services/TradeMonitorEngine.js';
+import {
+  getRMultiple,
+  planTradeManagementActions,
+  tradeMonitorEngine,
+  validateStoredProtection
+} from '../services/TradeMonitorEngine.js';
 import { planPositionAddOn, positionAddOnEngine } from '../services/positionAddOnEngine.js';
 
 const oldTrade = (overrides = {}) => ({
@@ -60,8 +65,8 @@ test('TradeMonitorEngine tightens stop only after multiple closed-candle confirm
       reversalProbability: 64,
       reversalConfirmations: 3,
       structuralConfirmations: 1,
-      currentPrice: 105,
-      rMultiple: 0.5,
+      currentPrice: 106,
+      rMultiple: 0.6,
       indicatorSnapshot: { atr: 2 }
     })
   );
@@ -111,7 +116,7 @@ test('TradeMonitorEngine closes and blocks reentry only on high-confidence rever
     oldTrade(),
     baseAssessment({
       state: 'Reversao provavel',
-      reversalProbability: 88,
+      reversalProbability: 92,
       reversalConfirmations: 5,
       structuralConfirmations: 2,
       reversalSignals: [
@@ -424,6 +429,36 @@ test('TradeMonitorEngine does not inflate R after stop moves to breakeven', () =
 
   assert.ok(r > 0.69);
   assert.ok(r < 0.71);
+});
+
+test('TradeMonitorEngine accepts protected stops after breakeven or profit lock', () => {
+  assert.strictEqual(validateStoredProtection({
+    type: 'LONG',
+    entryPrice: 100,
+    stopLoss: 101,
+    takeProfit: 108
+  }), true);
+
+  assert.strictEqual(validateStoredProtection({
+    type: 'SHORT',
+    entryPrice: 100,
+    stopLoss: 99,
+    takeProfit: 92
+  }), true);
+
+  assert.strictEqual(validateStoredProtection({
+    type: 'LONG',
+    entryPrice: 100,
+    stopLoss: 109,
+    takeProfit: 108
+  }), false);
+
+  assert.strictEqual(validateStoredProtection({
+    type: 'SHORT',
+    entryPrice: 100,
+    stopLoss: 91,
+    takeProfit: 92
+  }), false);
 });
 
 test('TradeMonitorEngine fetches futures market data for futures trades', async () => {

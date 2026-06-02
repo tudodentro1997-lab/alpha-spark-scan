@@ -22,6 +22,7 @@ const BLUE  = "#4a90e2";
 const nivelColor = (n: string) =>
   n === "BAIXO" || n === "LOW" || n === "BAJO" || n === "낮음" ? "#26a69a" : 
   n === "MÉDIO" || n === "MEDIUM" || n === "MEDIO" || n === "중간" ? "#f7c948" : 
+  n === "ALTO" || n === "HIGH" || n === "높음" ? "#ff9800" : 
   "#ef5350";
 
 const sentimentColor = (l: string) =>
@@ -490,69 +491,115 @@ export function FundamentalAnalysis() {
           {/* Vesting & Desbloqueio */}
           <Section title={t("vesting_schedule") || "Vesting & Desbloqueios"} icon={<Lock size={13} color="#f7c948" />}>
             <div className="flex justify-between items-center mb-3">
-              <span className="text-[11px] text-muted-foreground">Risco de Diluição / Vesting:</span>
+              <span className="text-[11px] text-muted-foreground">Risco de Diluição:</span>
               <Badge 
                 text={result.vesting.risco} 
-                color={result.vesting.risco === "Baixo" ? "#26a69a" : result.vesting.risco === "Médio" ? "#f7c948" : "#ef5350"} 
+                color={
+                  result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a" : 
+                  result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c948" : 
+                  result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff9800" :
+                  "#ef5350"
+                } 
               />
             </div>
             
             {result.vesting.percentUnlock60dias !== null && result.vesting.percentUnlock60dias > 0 && (
-              <div className="p-3 bg-warning/5 rounded-lg border border-warning/20 mb-3 text-center">
-                <span className="text-[10px] text-muted-foreground uppercase font-bold block mb-1">Destrancamento previsto em 60 Dias</span>
-                <span className="text-xl font-extrabold text-warning">{result.vesting.percentUnlock60dias.toFixed(2)}% do Supply</span>
+              <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg mb-3">
+                <span className="text-[10px] text-muted-foreground uppercase font-bold block mb-1">Destrancamento em 60 Dias</span>
+                <span className="text-xl font-extrabold text-amber-500">{result.vesting.percentUnlock60dias.toFixed(2)}% do Supply</span>
+                <div style={{ height: "4px", borderRadius: "2px", background: BORDER, overflow: "hidden", marginTop: "6px" }}>
+                  <div style={{ height: "100%", width: `${Math.min(result.vesting.percentUnlock60dias, 100)}%`, background: "#ff9800" }} />
+                </div>
               </div>
             )}
             
-            <InsightBox 
-              text={result.vesting.descricao || "Informações específicas sobre o cronograma detalhado de vesting não disponíveis na API."} 
-              color={result.vesting.risco === "Baixo" ? "#26a69a" : result.vesting.risco === "Médio" ? "#f7c948" : "#ef5350"} 
-              icon={<Lock size={12} />} 
-            />
+            <div className="p-3.5 rounded-lg border leading-relaxed text-[11.5px]" style={{
+              background: 
+                result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a0a" : 
+                result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c9480a" : 
+                result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff98000a" :
+                "#ef53500a",
+              borderColor: 
+                result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a30" : 
+                result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c94830" : 
+                result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff980030" :
+                "#ef535030",
+              color: TEXT
+            }}>
+              <div className="flex gap-2 items-start">
+                <Lock size={12} className="shrink-0 mt-0.5" style={{
+                  color: 
+                    result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a" : 
+                    result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c948" : 
+                    result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff9800" :
+                    "#ef5350"
+                }} />
+                <span>{result.vesting.descricao}</span>
+              </div>
+            </div>
           </Section>
         </div>
       </div>
       </TooltipProvider>
 
       {/* ── Conclusão Avançada ────────────────────────────────────────────────── */}
-      <div style={{ background: `${nivelCol}08`, border: `2px solid ${nivelCol}30`, borderRadius: "12px", padding: "20px", marginTop: "8px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
-          <div>
-            <p style={{ margin: "0 0 4px", fontSize: "10px", fontWeight: 700, color: nivelCol, textTransform: "uppercase" }}>📊 {t("final_conclusion_analyst")}</p>
-            <p style={{ margin: 0, fontSize: "14px", color: TEXT, lineHeight: 1.7 }}>{result.conclusion.resumo}</p>
+      <div className="rounded-xl border p-6 mt-6 shadow-xl relative overflow-hidden" style={{
+        background: `linear-gradient(180deg, ${nivelCol}08, rgba(22, 27, 34, 0.4))`,
+        borderColor: `${nivelCol}35`,
+      }}>
+        {/* Glow effect */}
+        <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: `linear-gradient(90deg, transparent, ${nivelCol}, transparent)` }} />
+        
+        <div className="flex justify-between items-start flex-wrap gap-4 mb-5">
+          <div className="flex-1 min-w-[280px]">
+            <p className="m-0 mb-2.5 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5" style={{ color: nivelCol }}>
+              <Target size={14} /> {t("final_conclusion_analyst")}
+            </p>
+            <p className="m-0 text-sm font-medium leading-relaxed text-foreground/90">
+              {result.conclusion.resumo}
+            </p>
           </div>
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <div className="flex gap-2 shrink-0 flex-wrap">
             <Badge text={getTipoAtivoLabel(result.conclusion.tipoAtivo)} color={result.conclusion.tipoAtivo === "Projeto sólido" ? "#26a69a" : result.conclusion.tipoAtivo === "Possível scam" ? "#ef5350" : "#f7c948"} />
             <Badge text={`${t("confidence_label")}: ${result.conclusion.confiancaAnalise}`} color={result.conclusion.confiancaAnalise === "Alta" || result.conclusion.confiancaAnalise === "High" ? "#26a69a" : "#f7c948"} />
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {result.conclusion.riscos.length > 0 && (
-            <div>
-              <p style={{ margin: "0 0 8px", fontSize: "10px", fontWeight: 700, color: "#ef5350", textTransform: "uppercase" }}>⚠️ {t("risks_identified")}</p>
-              {result.conclusion.riscos.map((r, i) => (
-                <div key={i} style={{ display: "flex", gap: "6px", alignItems: "flex-start", padding: "6px 8px", background: "#ef535010", borderRadius: "5px", marginBottom: "4px" }}>
-                  <XCircle size={10} color="#ef5350" style={{ flexShrink: 0, marginTop: "2px" }} />
-                  <span style={{ fontSize: "11px", color: MUTED, lineHeight: 1.5 }}>{r}</span>
-                </div>
-              ))}
+            <div className="space-y-2">
+              <p className="m-0 text-[10px] font-bold text-destructive uppercase tracking-wider flex items-center gap-1">
+                <AlertTriangle size={12} /> {t("risks_identified")}
+              </p>
+              <div className="space-y-1.5">
+                {result.conclusion.riscos.map((r, i) => (
+                  <div key={i} className="flex gap-2.5 items-start p-2.5 bg-destructive/5 rounded-lg border border-destructive/15 transition-all hover:bg-destructive/10">
+                    <XCircle size={13} className="text-destructive shrink-0 mt-0.5" />
+                    <span className="text-[11px] text-muted-foreground leading-normal font-medium">{r}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
+          
           {result.conclusion.oportunidades.length > 0 && (
-            <div>
-              <p style={{ margin: "0 0 8px", fontSize: "10px", fontWeight: 700, color: "#26a69a", textTransform: "uppercase" }}>✅ {t("opportunities_detected").split(' ')[0]}</p>
-              {result.conclusion.oportunidades.map((o, i) => (
-                <div key={i} style={{ display: "flex", gap: "6px", alignItems: "flex-start", padding: "6px 8px", background: "#26a69a10", borderRadius: "5px", marginBottom: "4px" }}>
-                  <CheckCircle2 size={10} color="#26a69a" style={{ flexShrink: 0, marginTop: "2px" }} />
-                  <span style={{ fontSize: "11px", color: MUTED, lineHeight: 1.5 }}>{o}</span>
-                </div>
-              ))}
+            <div className="space-y-2">
+              <p className="m-0 text-[10px] font-bold text-success uppercase tracking-wider flex items-center gap-1">
+                <CheckCircle2 size={12} /> {t("opportunities_detected") || "Oportunidades"}
+              </p>
+              <div className="space-y-1.5">
+                {result.conclusion.oportunidades.map((o, i) => (
+                  <div key={i} className="flex gap-2.5 items-start p-2.5 bg-success/5 rounded-lg border border-success/15 transition-all hover:bg-success/10">
+                    <CheckCircle2 size={13} className="text-success shrink-0 mt-0.5" />
+                    <span className="text-[11px] text-muted-foreground leading-normal font-medium">{o}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        <p style={{ margin: "16px 0 0", fontSize: "10px", color: "#444c56" }}>
+        <p className="m-0 mt-6 text-[10px] text-muted-foreground/60 border-t border-border/40 pt-3">
           {t("generated_at_source", { date: new Date(result.timestamp).toLocaleString(locale === "pt" ? "pt-BR" : "en-US") })}
         </p>
       </div>

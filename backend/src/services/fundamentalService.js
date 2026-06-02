@@ -92,8 +92,7 @@ class FundamentalService {
     if (!coinRef) throw new Error(`Moeda "${query}" não encontrada no CoinGecko.`);
 
     const [detail, dexPairs, btcHistory, ethHistory, futuresData] = await Promise.all([
-      // Otimização Crítica: Desativar tickers e community_data que consomem MUITA memória
-      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false`),
+      this.fetchJson(`${COINGECKO_BASE}/coins/${coinRef.id}?localization=false&tickers=true&market_data=true&community_data=true&developer_data=true`),
       this.fetchDexScreener(coinRef.symbol),
       this.fetchPriceHistory("bitcoin", 7),
       this.fetchPriceHistory("ethereum", 7),
@@ -130,7 +129,7 @@ class FundamentalService {
     
     // Gerar auditoria avançada de Equipe, Vesting e Conclusão com IA / Heurística
     const categories = detail?.categories || [];
-    const audit = await this.generateAdvancedAudit(coinRef.symbol, coinRef.name, result.descricao, categories);
+    const audit = await this.generateAdvancedAudit(coinRef.symbol, coinRef.name, result.descricao, categories, result);
     
     const finalResult = {
       ...result,
@@ -166,9 +165,35 @@ class FundamentalService {
     }
   }
 
-  async generateAdvancedAudit(symbol, name, description, categories) {
+  async generateAdvancedAudit(symbol, name, description, categories, marketData = {}) {
     if (geminiService.model) {
       try {
+        const uniqueExchanges = [...new Set((marketData.tickers || []).map(t => t.market?.name).filter(Boolean))];
+        const listingsStr = uniqueExchanges.length > 0 ? uniqueExchanges.slice(0, 10).join(', ') : 'Apenas DEX ou sem dados';
+        
+        const securityStr = marketData.securityAudit ? 
+          `Is Honeypot: ${marketData.securityAudit.isHoneypot}, Buy Tax: ${marketData.securityAudit.buyTax * 100}%, Sell Tax: ${marketData.securityAudit.sellTax * 100}%, Is Open Source: ${marketData.securityAudit.isOpenSource}, Has Mint: ${marketData.securityAudit.hasMint}, Ownership Renounced: ${marketData.securityAudit.ownershipRenounced}` :
+          'Sem auditoria on-chain';
+
+        const devStr = marketData.devData ?
+          `Commits (4 semanas): ${marketData.devData.commit_count_4_weeks ?? 0}, Contribuidores PR: ${marketData.devData.pull_request_contributors ?? 0}, Stars: ${marketData.devData.stars ?? 0}` :
+          'Dados de desenvolvimento indisponíveis / GitHub não cadastrado';
+
+        const metricsText = `
+          Métricas Reais de Mercado e Segurança (Use APENAS estes dados como fatos):
+          - Preço Atual: $${marketData.preco ?? 'N/A'}
+          - Valor de Mercado (Market Cap): $${marketData.tokenomics?.marketCap ?? 'N/A'}
+          - Total Diluído (FDV): $${marketData.tokenomics?.fdv ?? 'N/A'}
+          - Suprimento Circulante: ${marketData.tokenomics?.circulatingSupply ?? 'N/A'} (Cerca de ${marketData.tokenomics?.percentCirculating?.toFixed(2) ?? 'N/A'}% do total)
+          - Suprimento Total: ${marketData.tokenomics?.totalSupply ?? 'N/A'}
+          - Liquidez Total em DEXs: $${marketData.liquidity?.liquidezTotal ?? 'N/A'}
+          - Corretoras de Listagem (Exchanges): ${listingsStr}
+          - Auditoria do Contrato (GoPlus): ${securityStr}
+          - Atividade do GitHub (Desenvolvedores): ${devStr}
+          - Seguidores no Twitter: ${marketData.community?.twitterFollowers ?? 'N/A'}
+          - Membros no Telegram: ${marketData.community?.telegramMembers ?? 'N/A'}
+        `;
+
         const prompt = `
           Você é um analista fundamentalista de criptoativos sênior da Alpha Spark. 
           Sua tarefa é fazer uma auditoria minuciosa e realista sobre o ativo ${name} (${symbol}).
@@ -177,15 +202,27 @@ class FundamentalService {
           - Setores: ${(categories || []).join(', ')}
           - Descrição parcial: ${description || 'Sem descrição.'}
           
+          ${metricsText}
+          
           Você deve responder EXCLUSIVAMENTE um objeto JSON válido contendo dados sobre a EQUIPE por trás do projeto, o cronograma e riscos de VESTING/DESBLOQUEIO de tokens, e uma CONCLUSÃO do analista contendo pontos fortes (oportunidades) e pontos fracos (riscos).
           
-          Use português do Brasil. Seja técnico, perspicaz e não use clichês. Se for uma memecoin ou projeto extremamente especulativo (ex: PEPE, FLOKI, etc.), admita claramente o risco extremo de dumping, o anonimato da equipe e a ausência de utilidade. Para projetos consolidados (ex: BTC, ETH, SOL, LINK), ressalte a robustez e a solidez institucional.
+          Use português do Brasil. Seja técnico, perspicaz e não use clichês.
           
+          DIRETRIZES IMPORTANTES PARA EVITAR ALUCINAÇÕES (Garantir Qualidade do Laudo):
+          1. EQUIPE:
+             - Se o projeto for muito conhecido ou consolidado (como BTC, ETH, SOL, LINK, ADA, etc.) ou se existirem fundadores públicos documentados na descrição, mencione seus nomes reais no array "members".
+             - Se for um projeto menor, memecoin ou sem informações claras de equipe, defina "status" como "anonima" ou "desconhecido" e declare no array "members" apenas o valor ["N/A"] ou ["Equipe Anônima"]. NUNCA invente nomes de pessoas.
+          2. VESTING/DESBLOQUEIOS:
+             - Analise o Suprimento Circulante em relação ao FDV/Total Supply. Se a proporção for baixa (ex: menos de 50%), explique que há alto risco de diluição por desbloqueios futuros. Se foi alta (ex: > 80%), explique que a maior parte já está em circulação, reduzindo a pressão de despejo.
+             - Se os dados de cronograma específico de vesting não estiverem claros nas métricas ou descrição, diga de forma realista que o cronograma exato é indisponível ou pouco transparente, baseando-se apenas na proporção circulante para descrever o risco. NUNCA invente porcentagens de desbloqueio em 60 dias sem indícios claros.
+          3. CONCLUSÃO:
+             - O resumo deve ser uma análise fundamentalista honesta de 3 a 4 linhas. Seja crítico se o ativo tiver taxas altas no contrato, liquidez excessivamente baixa ou atividade zerada no GitHub.
+             
           Estrutura JSON esperada:
           {
             "team": {
               "status": "publica" | "anonima" | "desconhecido",
-              "members": ["Nome de Membros Principais ou Fundadores Fundamentais"],
+              "members": ["Nome de Membros Principais ou Fundadores Fundamentais ou 'Equipe Anônima'"],
               "transparencia": "Alta" | "Média" | "Baixa" | "Desconhecida"
             },
             "vesting": {
@@ -383,6 +420,9 @@ class FundamentalService {
     const relativePerformance = this.deriveRelativePerformance(assetHistory, btcHistory, ethHistory);
     const projectAge = this.deriveProjectAge(detail?.genesis_date);
 
+    const tickers = (detail?.tickers || []).map((t) => ({ market: { name: t?.market?.name } }));
+    const devData = detail?.developer_data || null;
+
     return {
       token: coinRef.name,
       simbolo: coinRef.symbol.toUpperCase(),
@@ -405,6 +445,8 @@ class FundamentalService {
       relativePerformance,
       projectAge,
       securityAudit: goplusData,
+      tickers,
+      devData,
       timestamp: Date.now()
     };
   }

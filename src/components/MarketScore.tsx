@@ -158,8 +158,69 @@ export function BreakdownRow({ item }: { item: ScoreBreakdown }) {
 }
 
 // ─── Main Component: Circular Score Card ─────────────────────────────────────
-export const MarketScoreGaugeCard = ({ data, loading }: { data: MarketScoreData | null, loading: boolean }) => {
+export const MarketScoreGaugeCard = ({ data, loading, compact = false }: { data: MarketScoreData | null, loading: boolean, compact?: boolean }) => {
     const { t } = useI18n();
+    const score = Math.max(0, Math.min(100, Number(data?.score ?? 0)));
+    const signal = data?.signal || "NEUTRO";
+    const signalLabel = signal === "LONG" ? t("bull").toUpperCase() : signal === "SHORT" ? t("bear").toUpperCase() : t("neutral").toUpperCase();
+    const tone =
+      score >= 70 ? "text-primary border-primary/25 bg-primary/10" :
+      score <= 30 ? "text-destructive border-destructive/25 bg-destructive/10" :
+      "text-[#F1C40F] border-[#F1C40F]/25 bg-[#F1C40F]/10";
+
+    if (compact) {
+      return (
+        <div className="glass-premium p-4 min-h-[168px] relative overflow-hidden">
+          <div className="relative z-10 flex items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Zap size={13} className="text-[#00FF9C]" />
+                <h3 className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.18em]">{t("market_score")}</h3>
+              </div>
+              <p className="text-[11px] text-[#8B9CAD]/70 leading-snug">{t("global_directional_prob")}</p>
+            </div>
+            <div className={`px-2.5 py-1 rounded-full border text-[9px] font-black uppercase tracking-widest ${tone}`}>
+              {signalLabel}
+            </div>
+          </div>
+
+          <div className="relative z-10 mt-5 flex items-end justify-between gap-5">
+            {loading ? (
+              <RefreshCw size={26} className="text-primary/30 animate-spin" />
+            ) : (
+              <div className="flex items-end gap-2">
+                <span className="text-5xl font-black text-white leading-none tabular-nums">{score || "--"}</span>
+                <span className="pb-1.5 text-[11px] font-black text-[#8B9CAD]/70 uppercase">/100</span>
+              </div>
+            )}
+            <div className="flex-1 min-w-[96px] pb-2">
+              <div className="h-2 rounded-full bg-white/5 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FF4D4F] via-[#F1C40F] to-[#00FF9C] transition-all duration-700"
+                  style={{ width: `${loading ? 0 : score}%` }}
+                />
+              </div>
+              <div className="mt-2 flex justify-between text-[8px] font-black text-[#8B9CAD]/45 uppercase">
+                <span>Bear</span>
+                <span>Neutro</span>
+                <span>Bull</span>
+              </div>
+            </div>
+          </div>
+
+          {data?.insight && (
+            <p className="relative z-10 mt-4 text-[11px] text-[#8B9CAD]/75 leading-snug line-clamp-2">
+              {data.insight}
+            </p>
+          )}
+
+          <div className="absolute bottom-0 left-0 w-full opacity-35 pointer-events-none -mb-4">
+            <Sparkline data={[30, 32, 28, 35, 33, 38, 33, 40, 38]} width={360} height={48} color="#00D1FF" className="w-full" />
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="glass-premium p-6 flex flex-col h-full min-h-[440px] relative overflow-hidden group">
         <div className="relative z-10 mb-2">
@@ -279,5 +340,4 @@ export const MarketScore = () => {
         </div>
     );
 };
-
 

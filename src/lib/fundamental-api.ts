@@ -284,9 +284,10 @@ function calcScore(detail: any, pairs: any[]): FundamentalScore {
   const total = liqScore + tokScore + unlockScore + segScore + eqScore + comScore;
   
   let nivel: "BAIXO" | "MÉDIO" | "ALTO" | "EXTREMO" = "MÉDIO";
-  if (total >= 85) nivel = "EXTREMO";
-  else if (total >= 70) nivel = "ALTO";
-  else if (total < 45) nivel = "BAIXO";
+  if (total >= 85) nivel = "BAIXO";
+  else if (total >= 70) nivel = "MÉDIO";
+  else if (total >= 45) nivel = "ALTO";
+  else nivel = "EXTREMO";
   
   return {
     liquidez: liqScore,

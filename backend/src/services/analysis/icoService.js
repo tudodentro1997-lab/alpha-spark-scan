@@ -114,6 +114,49 @@ class ICOService {
     }
   }
 
+  async checkGoPlusSecurityBatch(chainId, tokenAddresses) {
+    if (!chainId || !Array.isArray(tokenAddresses) || tokenAddresses.length === 0) return {};
+    
+    try {
+      const addressesQuery = tokenAddresses.join(',');
+      const res = await axios.get(`https://api.gopluslabs.io/api/v1/token_security/${chainId}?contract_addresses=${addressesQuery}`, { timeout: 12000 });
+      const results = res.data?.result || {};
+      
+      const parsedResults = {};
+      for (const addr of tokenAddresses) {
+        const data = results[addr.toLowerCase()];
+        if (!data) {
+          parsedResults[addr.toLowerCase()] = null;
+          continue;
+        }
+        
+        const isHoneypot = data.is_honeypot === '1';
+        const buyTax = parseFloat(data.buy_tax || '0');
+        const sellTax = parseFloat(data.sell_tax || '0');
+        const cannotSellAll = data.cannot_sell_all === '1';
+        const isOpenSource = data.is_open_source === '1';
+        const ownerAddress = data.owner_address || '';
+        const ownershipRenounced = ownerAddress === '' || ownerAddress === '0x0000000000000000000000000000000000000000';
+        const hasMint = data.is_mintable === '1';
+
+        parsedResults[addr.toLowerCase()] = {
+          isHoneypot,
+          buyTax,
+          sellTax,
+          cannotSellAll,
+          isOpenSource,
+          ownershipRenounced,
+          hasMint,
+          isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll
+        };
+      }
+      return parsedResults;
+    } catch (e) {
+      logger.warn(`[ico] Falha ao consultar GoPlus em lote para a rede ${chainId}: ${e.message}`);
+      return {};
+    }
+  }
+
   // =========================================================
   // FONTE 1 — CryptoRank (Funding Rounds Institucionais)
   // =========================================================
@@ -304,18 +347,55 @@ class ICOService {
       });
 
       const pairs = metaRes.data?.pairs || [];
+      const uniquePairs = [];
       const seenAddresses = new Set();
-      const results = [];
 
       for (const pair of pairs) {
-        if (seenAddresses.has(pair.baseToken.address)) continue;
-        seenAddresses.add(pair.baseToken.address);
+        if (!pair.baseToken?.address) continue;
+        const addrLower = pair.baseToken.address.toLowerCase();
+        if (seenAddresses.has(addrLower)) continue;
+        seenAddresses.add(addrLower);
+        uniquePairs.push(pair);
+      }
 
-        // Achar o profile que tem a descrição e os links
-        const profile = latestTokens.find(t => t.tokenAddress === pair.baseToken.address) || {};
+      // Group addresses by chainId to perform batch requests to GoPlus
+      const CHAIN_MAP = {
+        'ethereum': 1,
+        'bsc': 56,
+        'arbitrum': 42161,
+        'polygon': 137,
+        'optimism': 10,
+        'avalanche': 43114,
+        'fantom': 250,
+        'base': 8453
+      };
 
-        // Verificar segurança On-Chain
-        const securityCheck = await this.checkGoPlusSecurity(pair.chainId, pair.baseToken.address);
+      const groups = {};
+      for (const pair of uniquePairs) {
+        const chainKey = pair.chainId?.toLowerCase();
+        const chainId = CHAIN_MAP[chainKey];
+        if (!chainId) continue;
+        if (!groups[chainId]) groups[chainId] = [];
+        groups[chainId].push(pair.baseToken.address);
+      }
+
+      // Query GoPlus in batch for each chainId in parallel
+      const batchPromises = Object.entries(groups).map(([cId, addresses]) =>
+        this.checkGoPlusSecurityBatch(Number(cId), addresses)
+      );
+      
+      const batchResultsArray = await Promise.all(batchPromises);
+      
+      // Merge all batch results into a single map (address -> securityCheck)
+      const securityMap = {};
+      for (const batchResult of batchResultsArray) {
+        Object.assign(securityMap, batchResult);
+      }
+
+      const results = [];
+      for (const pair of uniquePairs) {
+        const addrLower = pair.baseToken.address.toLowerCase();
+        const securityCheck = securityMap[addrLower] || null;
         const isVerified = securityCheck?.isOpenSource ?? false;
         
         let rugRisk = 'ALTO';
@@ -326,6 +406,9 @@ class ICOService {
         } else if (pair.liquidity?.usd > 50000) {
           rugRisk = 'MÉDIO';
         }
+
+        // Achar o profile que tem a descrição e os links
+        const profile = latestTokens.find(t => t.tokenAddress?.toLowerCase() === addrLower) || {};
 
         results.push({
           id: `dex-${pair.baseToken.address}`,
@@ -420,22 +503,28 @@ class ICOService {
   scoreAndSort(items) {
     return items
       .map(item => {
-        // 1. Validação de Links
+        // 1. Validação de Links (apenas para fontes de ICO/DEX, ignorando trending de fallback)
         const missingLinks = [];
-        if (!item.links?.website) missingLinks.push("Site Oficial");
-        if (!item.links?.twitter) missingLinks.push("Twitter (X)");
-        if (!item.links?.telegram) missingLinks.push("Telegram");
-        if (!item.links?.whitepaper) missingLinks.push("Whitepaper");
-        if (!item.links?.cryptototem) missingLinks.push("Página Agregadora");
+        if (item.source !== 'CoinGecko Trending') {
+          if (!item.links?.website) missingLinks.push("Site Oficial");
+          if (!item.links?.twitter) missingLinks.push("Twitter (X)");
+          if (!item.links?.telegram) missingLinks.push("Telegram");
+          if (!item.links?.whitepaper) missingLinks.push("Whitepaper");
+          if (!item.links?.cryptototem) missingLinks.push("Página Agregadora");
+        }
 
         // 2. Risco Real de Contrato (Rug Pull Risk)
         const isAudited = item.security?.audited || false;
         const hasContract = item.security?.contractAvailable || false;
         
         let rugPullRisk = 'DESCONHECIDO';
-        if (!hasContract && !isAudited) rugPullRisk = 'ALTO'; // Presale sem contrato visível e sem auditoria
-        else if (hasContract && !isAudited) rugPullRisk = 'MÉDIO'; // Contrato existe, mas ninguém checou
-        else if (isAudited) rugPullRisk = 'BAIXO'; // Auditado
+        if (item.source === 'CoinGecko Trending') {
+          rugPullRisk = item.security?.rugPullRisk || 'MÉDIO';
+        } else {
+          if (!hasContract && !isAudited) rugPullRisk = 'ALTO'; // Presale sem contrato visível e sem auditoria
+          else if (hasContract && !isAudited) rugPullRisk = 'MÉDIO'; // Contrato existe, mas ninguém checou
+          else if (isAudited) rugPullRisk = 'BAIXO'; // Auditado
+        }
 
         // Penalidade severa por falta de links ou auditoria
         const isScamSuspicion = missingLinks.length >= 2 || rugPullRisk === 'ALTO';
@@ -463,7 +552,10 @@ class ICOService {
           (securityScore * 4)
         ) / 9;
         
-        const score = parseFloat(rawScore.toFixed(1));
+        let score = parseFloat(rawScore.toFixed(1));
+        if (item.security?.goPlusData?.isScam) {
+          score = 0.0;
+        }
 
         // 4. Veredito Oficial
         let verdict = 'CAUTELA';
@@ -525,7 +617,12 @@ class ICOService {
       const nameHash = item.name?.toLowerCase().substring(0, 4) || '';
       if (!sym) continue;
       
-      const key = `${sym}-${nameHash}`; // Deduplicação mais inteligente (Symbol + Name)
+      let contractAddr = '';
+      if (item.id && item.id.startsWith('dex-')) {
+        contractAddr = item.id.substring(4).toLowerCase();
+      }
+      
+      const key = contractAddr ? `contract-${contractAddr}` : `${sym}-${nameHash}`;
       
       if (!seen.has(key)) {
         seen.set(key, { 

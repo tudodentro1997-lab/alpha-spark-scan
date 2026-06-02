@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { rankOpportunityQuality } from '../services/scanner/opportunityQualityRanker.js';
+
+function baseAnalysis(overrides = {}) {
+  return {
+    symbol: 'LINK/USDT',
+    rawSignal: 'LONG',
+    score100: 92,
+    setupType: 'PULLBACK_LONG',
+    tradeStrategy: {
+      plannedEntry: 10,
+      stopLoss: 9.5,
+      takeProfit: 11,
+      hasStructuralTarget: true
+    },
+    tradeContext: {
+      tradeType: 'PULLBACK_LONG'
+    },
+    ...overrides
+  };
+}
+
+describe('opportunityQualityRanker', () => {
+  it('promove oportunidade com setup validado, protecao e RR coerente', () => {
+    const quality = rankOpportunityQuality({
+      analysis: baseAnalysis(),
+      executionPlan: {
+        direction: 'LONG',
+        score: 88,
+        route: { key: 'TREND' },
+        levels: { entry: 10, stopLoss: 9.5, takeProfit1: 11 },
+        checks: { structuralTarget: true }
+      },
+      symbol: 'LINK/USDT',
+      marketType: 'futures'
+    });
+
+    assert.equal(quality.stage, 'SINAL_FORTE');
+    assert.equal(quality.executionAllowed, true);
+    assert.equal(quality.hardBlockers.length, 0);
+    assert.ok(quality.score >= 78);
+  });
+
+  it('bloqueia execucao quando falta stop ou alvo tecnico', () => {
+    const quality = rankOpportunityQuality({
+      analysis: baseAnalysis({
+        tradeStrategy: {
+          plannedEntry: 10,
+          stopLoss: 0,
+          takeProfit: 0
+        }
+      }),
+      executionPlan: {
+        direction: 'LONG',
+        score: 90,
+        route: { key: 'TREND' },
+        levels: { entry: 10 }
+      },
+      symbol: 'LINK/USDT'
+    });
+
+    assert.equal(quality.executionAllowed, false);
+    assert.ok(quality.hardBlockers.includes('Sem stop tecnico.'));
+    assert.ok(quality.hardBlockers.includes('Sem alvo tecnico.'));
+  });
+
+  it('rebaixa continuação fraca quando a entrada esta atrasada', () => {
+    const quality = rankOpportunityQuality({
+      analysis: baseAnalysis({
+        symbol: 'BTC/USDT',
+        setupType: 'LONG_CONTINUATION',
+        tradeContext: { tradeType: 'LONG_CONTINUATION' },
+        entryTiming: {
+          action: 'WAIT_PULLBACK',
+          blockers: ['ENTRY_TOO_LATE']
+        }
+      }),
+      executionPlan: {
+        direction: 'LONG',
+        score: 88,
+        route: { key: 'TREND' },
+        levels: { entry: 10, stopLoss: 9.5, takeProfit1: 11 },
+        checks: { structuralTarget: true }
+      },
+      symbol: 'BTC/USDT'
+    });
+
+    assert.equal(quality.executionAllowed, false);
+    assert.ok(quality.hardBlockers.some(reason => /Entrada atrasada/.test(reason)));
+    assert.notEqual(quality.stage, 'SINAL_FORTE');
+  });
+
+  it('impede transformar chop ou range em sinal forte', () => {
+    const quality = rankOpportunityQuality({
+      analysis: baseAnalysis({
+        setupType: 'CHOP_NO_TRADE',
+        marketRegime: { dominantRegime: 'RANGE' },
+        tradeContext: { tradeType: 'CHOP_NO_TRADE' }
+      }),
+      executionPlan: {
+        direction: 'LONG',
+        score: 90,
+        route: { key: 'RANGE' },
+        levels: { entry: 10, stopLoss: 9.5, takeProfit1: 11 },
+        checks: { structuralTarget: true }
+      },
+      symbol: 'LINK/USDT'
+    });
+
+    assert.equal(quality.executionAllowed, false);
+    assert.ok(quality.hardBlockers.some(reason => /Mercado lateral/.test(reason)));
+  });
+});

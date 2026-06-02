@@ -52,6 +52,16 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
     );
   };
 
+  const getAggregatorLabel = (url: string | null) => {
+    if (!url) return "Listagem de Agregador";
+    const lower = url.toLowerCase();
+    if (lower.includes("dexscreener.com")) return "DexScreener Pair Page";
+    if (lower.includes("cryptorank.io")) return "CryptoRank Page";
+    if (lower.includes("foundico.com")) return "Foundico Page";
+    if (lower.includes("icodrops.com")) return "ICODrops Page";
+    return "Listagem Complementar";
+  };
+
   const getVerdictGradient = (verdict: string) => {
     switch (verdict) {
       case "ENTRAR FORTE": return "from-success/20 via-success/5 to-transparent border-success/30 text-success";
@@ -357,6 +367,21 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                 </div>
               )}
 
+              {/* GoPlus Data Fallback or Solana Warning */}
+              {!ico.security.goPlusData && (
+                <div className="glass-premium p-6 rounded-3xl border border-warning/30 bg-warning/5 space-y-3">
+                  <h4 className="text-sm font-black uppercase tracking-wider text-warning flex items-center gap-2">
+                    <AlertTriangle size={16} /> Auditoria Automatizada Não Disponível
+                  </h4>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    O escaneamento automático de contrato inteligente não pôde ser realizado.
+                    {ico.blockchain?.toLowerCase().includes("solana") 
+                      ? " A blockchain Solana não possui suporte a verificações básicas de EVM no momento. Verifique o contrato manualmente através de ferramentas específicas como Rugcheck.xyz ou no Solscan." 
+                      : " A rede atual não é suportada para verificações em lote ou o serviço externo de auditoria GoPlus está temporariamente indisponível. Proceda com cautela."}
+                  </p>
+                </div>
+              )}
+
               {/* Anomalies List */}
               {ico.security.anomaliesFound.length > 0 && (
                 <div className="glass-premium p-6 rounded-3xl border border-warning/20 bg-warning/5 space-y-3">
@@ -647,7 +672,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                 {renderLink("Whitepaper / Docs", ico.links.whitepaper)}
                 {renderLink("Twitter (X) Oficial", ico.links.twitter)}
                 {renderLink("Telegram da Comunidade", ico.links.telegram)}
-                {renderLink("CryptoTotem Listing", ico.links.cryptototem, false)}
+                {renderLink(getAggregatorLabel(ico.links.cryptototem), ico.links.cryptototem, false)}
               </div>
             </div>
 

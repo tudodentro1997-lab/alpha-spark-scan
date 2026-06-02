@@ -30,7 +30,6 @@ import { toast } from "sonner";
 import { ICOScanner } from "@/components/ICOScanner";
 import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
-import { LiquidityMap } from "@/components/LiquidityMap";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
@@ -61,13 +60,6 @@ const PublicNexusComingSoon = () => (
       Por seguranca e adequacao do app publico, o Nexus entrega radar, sinais, analise, alvo e stop.
       Compra e venda por API ainda nao ficam disponiveis para usuarios publicos.
     </p>
-    <div className="mx-auto mt-6 grid max-w-2xl gap-3 md:grid-cols-3">
-      {["Sem API Key publica", "Sem ordem real publica", "Futuros apenas admin"].map((item) => (
-        <div key={item} className="rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-[10px] font-black uppercase tracking-widest text-white/55">
-          {item}
-        </div>
-      ))}
-    </div>
   </div>
 );
 
@@ -763,16 +755,18 @@ const Index = () => {
                   <Tabs defaultValue="monitor" className="w-full max-w-4xl">
                     <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
                       <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
-                      <TabsList className="grid w-full grid-cols-3 bg-transparent p-0 h-12 gap-1">
+                      <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-3" : "grid-cols-2")}>
                         <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                           <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                         </TabsTrigger>
                         <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                           <Radar size={14} /> Alpha Radar
                         </TabsTrigger>
-                        <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                          <History size={14} /> {isAdmin ? "Historico" : "Sinais"}
-                        </TabsTrigger>
+                        {isAdmin && (
+                          <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <History size={14} /> Historico
+                          </TabsTrigger>
+                        )}
                       </TabsList>
                     </div>
                     
@@ -783,9 +777,11 @@ const Index = () => {
                       <TabsContent value="radar">
                         <RadarPanel onAnalyzeAsset={triggerManualAnalysis} maxCoins={!isAdmin && user?.plano === 'pro' ? 5 : undefined} />
                       </TabsContent>
-                      <TabsContent value="history">
-                        {isAdmin ? <NexusHistory /> : <PublicNexusComingSoon />}
-                      </TabsContent>
+                      {isAdmin && (
+                        <TabsContent value="history">
+                          <NexusHistory />
+                        </TabsContent>
+                      )}
                     </div>
                   </Tabs>
                 </div>
@@ -802,12 +798,7 @@ const Index = () => {
           {activeTab === 'analysis' && (
             <div className="space-y-6 md:space-y-8">
               {isAuthenticated ? (
-                user?.plano === 'free' ? <UpgradeWall feature="Mapa de Liquidez & SMC" /> : (
-                <>
-                  <LiquidityMap />
-                  <FundamentalAnalysis />
-                </>
-                )
+                user?.plano === 'free' ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
               ) : <LoginWall feature="Análise Institucional" />}
             </div>
           )}

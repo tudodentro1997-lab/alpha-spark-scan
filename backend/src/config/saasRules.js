@@ -43,6 +43,7 @@ export const FEATURE_COSTS = {
   'analise_completa': 15,
   'scan_simples': 20,
   'scan_completo': 50,
+  'scan_icos': 30,
   'backtest_basico': 100,
   'backtest_avancado': 300,
   'relatorio_premium': 50

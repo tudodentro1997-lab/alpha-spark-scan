@@ -10,7 +10,7 @@ import { MacroTrendCard } from "./MacroTrendCard";
 import { LiquidityMap } from "./LiquidityMap";
 import { 
   X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
-  Lightbulb, ArrowRight, Layers 
+  Layers 
 } from "lucide-react";
 import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
@@ -118,27 +118,8 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
           </div>
 
-          {/* SUMMARY & ACTION */}
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-            <div className="lg:col-span-3">
-              <SmartSummary sentiment={sentimentAdapter} />
-            </div>
-            <div className="glass-premium p-6 flex flex-col justify-center h-full group hover:border-primary/40 transition-all">
-              <div className="flex items-center gap-3 mb-4">
-                <Lightbulb size={18} className="text-[#F1C40F]" />
-                <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-widest">{t("next_recommended_action")}</p>
-              </div>
-              <p className="text-[13px] text-white/90 font-bold leading-relaxed mb-6">
-                {data?.recommendedAction || t("resistance_analysis_desc", { price: "$78,200" }).split('.')[0]}.
-              </p>
-              <button
-                onClick={() => setShowAnalysis(true)}
-                className="w-full py-4 bg-primary text-black font-black text-[11px] rounded-xl flex items-center justify-center gap-3 hover:opacity-90 active:scale-[0.98] transition-all uppercase tracking-widest shadow-[0_0_20px_rgba(0,255,156,0.15)]"
-              >
-                {t("view_analysis")} <ArrowRight size={16} />
-              </button>
-            </div>
-          </div>
+          {/* SUMMARY */}
+          <SmartSummary sentiment={sentimentAdapter} />
 
           {/* MARKET ANALYSIS GRID */}
           <div className="space-y-6">

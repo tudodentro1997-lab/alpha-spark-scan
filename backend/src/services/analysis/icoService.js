@@ -416,7 +416,7 @@ class ICOService {
         
         let rugRisk = 'ALTO';
         if (securityCheck) {
-          if (securityCheck.isScam) rugRisk = 'CRÍTICO (SCAM)';
+          if (securityCheck.isScam) rugRisk = 'CRÍTICO';
           else if (securityCheck.ownershipRenounced && !securityCheck.hasMint) rugRisk = 'BAIXO';
           else rugRisk = 'MÉDIO';
         } else if (pair.liquidity?.usd > 50000) {
@@ -576,11 +576,11 @@ class ICOService {
         // 4. Veredito Oficial
         let verdict = 'CAUTELA';
         if (item.security?.goPlusData?.isScam) {
-          verdict = 'SCAM / HONEYPOT';
+          verdict = 'RISCO CRÍTICO';
         } else if (missingLinks.length >= 3) {
-          verdict = 'DESCARTADO AUTOMATICAMENTE';
+          verdict = 'DADOS INCOMPLETOS';
         } else if (isScamSuspicion || score < 4) {
-          verdict = 'EVITAR';
+          verdict = 'ALTO RISCO';
         } else if (score >= 7.5 && isAudited) {
           verdict = 'ENTRAR FORTE';
         } else if (score >= 6.5 && hypeScore < 6 && isAudited) {
@@ -622,7 +622,7 @@ class ICOService {
           _consensusLevel: item._consensusLevel || 'BAIXA',
         };
       })
-      .filter(item => item.verdict !== 'EVITAR' || item.score > 3.5) // Remove lixo total
+      .filter(item => item.verdict !== 'ALTO RISCO' || item.score > 3.5) // Remove lixo total
       .sort((a, b) => b.score - a.score);
   }
 

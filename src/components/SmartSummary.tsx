@@ -41,9 +41,9 @@ export const SmartSummary = React.forwardRef<HTMLDivElement, SmartSummaryProps>(
     const ratioColor = sentiment.longShortRatio > 1 ? "text-success" : "text-destructive";
 
     return (
-      <div 
-        ref={ref} 
-        className={`glass-premium p-6 relative overflow-hidden h-full flex items-center ${className || ""}`}
+      <div
+        ref={ref}
+        className={`rounded-2xl border border-white/10 bg-[#070B12]/75 p-5 relative overflow-hidden ${className || ""}`}
         {...props}
       >
         <div className="relative flex items-start gap-5 w-full">

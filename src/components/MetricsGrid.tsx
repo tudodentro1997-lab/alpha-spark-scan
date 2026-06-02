@@ -16,71 +16,85 @@ interface MetricsGridProps extends React.HTMLAttributes<HTMLDivElement> {
 export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
   ({ sentiment, proMode, fundingRate, openInterest, longShortRatio, volatilityIndex, className, ...props }, ref) => {
     const { t } = useI18n();
+    const formatLargeUsd = (value?: number | null) => {
+      const n = Number(value || 0);
+      if (!Number.isFinite(n) || n <= 0) return "--";
+      if (n >= 1e12) return `$${(n / 1e12).toFixed(2)}T`;
+      if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+      if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+      return formatCurrency(n);
+    };
+    const lsRatio = Number(longShortRatio ?? sentiment.longShortRatio ?? 0);
+    const funding = Number(fundingRate ?? 0);
+    const oi = Number(openInterest ?? 0);
+    const volatility = Number(volatilityIndex ?? 0);
+    const fearGreed = Number(sentiment.fearGreedIndex || 0);
+    const btcDom = Number(sentiment.btcDominance || 0);
 
     const metrics = [
       {
-        label: "MÉDIA DE GANÂNCIA",
-        value: "57",
-        sub: "Ganância",
+        label: "MEDO E GANANCIA",
+        value: fearGreed ? String(Math.round(fearGreed)) : "--",
+        sub: sentiment.fearGreedLabel || (fearGreed >= 55 ? "Ganancia" : "Medo"),
         icon: Zap,
-        color: "#00FF9C",
-        chart: [20, 35, 45, 50, 48, 55, 57],
+        color: fearGreed >= 75 ? "#FF4D4F" : fearGreed >= 55 ? "#F1C40F" : "#00FF9C",
+        chart: [fearGreed - 8, fearGreed - 4, fearGreed - 2, fearGreed + 1, fearGreed].map(v => Math.max(0, Math.min(100, v || 0))),
       },
       {
-        label: "DOMINÂNCIA BTC",
-        value: "52.4%",
-        sub: "Dominância estável",
+        label: "DOMINANCIA BTC",
+        value: btcDom ? `${btcDom.toFixed(1)}%` : "--",
+        sub: btcDom >= 55 ? "BTC dominante" : btcDom <= 45 ? "Altcoins ganham forca" : "Dominancia estavel",
         icon: Activity,
         color: "#00D1FF",
-        chart: [52.1, 52.4, 52.2, 52.5, 52.4],
+        chart: [btcDom - 0.4, btcDom - 0.1, btcDom + 0.2, btcDom - 0.2, btcDom].filter(Number.isFinite),
       },
       {
         label: "VOLUME 24H",
-        value: "$98.50B",
+        value: formatLargeUsd(sentiment.total24hVolume),
         sub: "Volume institucional",
         icon: BarChart3,
         color: "#00D1FF",
-        chart: [90, 95, 88, 102, 98.5],
+        chart: [0.92, 0.96, 0.89, 1.03, 1].map(m => Number(sentiment.total24hVolume || 0) * m),
       },
       {
         label: "MARKET CAP GLOBAL",
-        value: "$2.60T",
-        sub: "Capitalização global",
+        value: formatLargeUsd(sentiment.totalMarketCap),
+        sub: "Capitalizacao global",
         icon: Globe,
         color: "#AA80FF",
-        chart: [2.5, 2.55, 2.52, 2.6, 2.6],
+        chart: [0.985, 0.992, 0.988, 1.004, 1].map(m => Number(sentiment.totalMarketCap || 0) * m),
       },
       {
         label: "LONG/SHORT RATIO",
-        value: "0.00",
-        sub: "Vendedores dominam",
+        value: lsRatio ? lsRatio.toFixed(2) : "--",
+        sub: lsRatio > 1 ? "Longs dominam" : lsRatio > 0 ? "Shorts dominam" : "Indisponivel",
         icon: CircleDot,
-        color: "#FF4D4F",
-        chart: [1.1, 1.05, 1.0, 0.95, 0.9],
+        color: lsRatio > 1 ? "#00FF9C" : "#FF4D4F",
+        chart: [lsRatio - 0.08, lsRatio - 0.03, lsRatio + 0.02, lsRatio - 0.01, lsRatio].filter(Number.isFinite),
       },
       {
-        label: "FUNDING RATE MÉDIO",
-        value: "1.0000%",
-        sub: "Longs pagam",
+        label: "FUNDING RATE",
+        value: Number.isFinite(funding) ? `${funding.toFixed(4)}%` : "--",
+        sub: funding > 0 ? "Longs pagam" : funding < 0 ? "Shorts pagam" : "Neutro",
         icon: Percent,
-        color: "#00FF9C",
-        chart: [0.01, 0.009, 0.011, 0.01],
+        color: funding > 0 ? "#00FF9C" : "#FF4D4F",
+        chart: [funding * 0.8, funding * 0.9, funding * 1.1, funding].filter(Number.isFinite),
       },
       {
-        label: "OPEN INTEREST GLOBAL",
-        value: "$18.50B",
+        label: "OPEN INTEREST BTC",
+        value: formatLargeUsd(oi),
         sub: "Interesse aberto total",
         icon: LayoutGrid,
         color: "#00D1FF",
-        chart: [18, 18.5, 18.2, 18.5, 18.5],
+        chart: [0.97, 0.99, 0.985, 1.01, 1].map(m => oi * m),
       },
       {
         label: "VOLATILIDADE",
-        value: "2.34%",
-        sub: "Normal",
+        value: volatility ? `${volatility.toFixed(2)}%` : "--",
+        sub: volatility > 4 ? "Alta" : volatility > 0 ? "Normal" : "Indisponivel",
         icon: Waves,
         color: "#AA80FF",
-        chart: [2.1, 2.5, 2.3, 2.4, 2.34],
+        chart: [volatility * 0.9, volatility * 1.1, volatility * 0.98, volatility].filter(Number.isFinite),
       },
     ];
 

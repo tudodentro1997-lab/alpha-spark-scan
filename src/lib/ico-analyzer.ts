@@ -15,7 +15,7 @@ export type ICOSecurity = {
   auditorList: string[]; // e.g. "Certik", "Hacken"
   auditLinks?: Record<string, string>; // e.g. { "Certik": "https://..." }
   contractAvailable: boolean;
-  rugPullRisk: "ALTO" | "MÉDIO" | "BAIXO" | "DESCONHECIDO";
+  rugPullRisk: "CRÍTICO" | "ALTO" | "MÉDIO" | "BAIXO" | "DESCONHECIDO";
   anomaliesFound: string[];
   contractRisks?: string[];
 };
@@ -29,7 +29,7 @@ export type ICOMetrics = {
 };
 
 export type ICOStatus = "PRÉ-ICO" | "ICO ATIVO" | "FINALIZADO";
-export type ICOVerdict = "GEMA DETECTADA" | "ENTRAR FORTE" | "OPORTUNIDADE" | "CAUTELA" | "EVITAR" | "DESCARTADO AUTOMATICAMENTE";
+export type ICOVerdict = "GEMA DETECTADA" | "ENTRAR FORTE" | "OPORTUNIDADE" | "CAUTELA" | "ALTO RISCO" | "DADOS INCOMPLETOS" | "RISCO CRÍTICO";
 
 export interface ICOInstitutionalData {
   isSimulated: boolean;
@@ -107,7 +107,7 @@ export const mockICOs: ICOAnalysisResult[] = [
     security: { audited: false, auditorList: [], contractAvailable: true, anomaliesFound: ["Mint partially blocked"], rugPullRisk: "MÉDIO", contractRisks: ["Código não verificado"] },
     metrics: { fundamentals: 1, tokenomics: 2, team: 1, engagement: 9, securityAndAudit: 1 },
     risks: [], score: 3.2, scores: { hype: 9, security: 0, tokenomics: 2, fundamentals: 1 },
-    verdict: "DESCARTADO AUTOMATICAMENTE", missingLinks: ["Twitter (X)", "Whitepaper"], isScamSuspicion: true, isGem: false,
+    verdict: "DADOS INCOMPLETOS", missingLinks: ["Twitter (X)", "Whitepaper"], isScamSuspicion: true, isGem: false,
     institutionalData: {
       isSimulated: true, tokenomicsChart: { team: 50, investors: 0, community: 10, treasury: 30, liquidity: 10 },
       unlockTimeline: [{ date: "TGE", event: "100% Unlock (Perigo)", percent: 100 }],
@@ -177,7 +177,7 @@ export const mockICOs: ICOAnalysisResult[] = [
     security: { audited: false, auditorList: [], contractAvailable: false, anomaliesFound: [], rugPullRisk: "ALTO", contractRisks: ["Contrato indisponível"] },
     metrics: { fundamentals: 2, tokenomics: 2, team: 1, engagement: 10, securityAndAudit: 1 },
     risks: [], score: 2.1, scores: { hype: 10, security: 0, tokenomics: 2, fundamentals: 2 },
-    verdict: "EVITAR", missingLinks: ["Whitepaper", "Página Agregadora"], isScamSuspicion: true, isGem: false,
+    verdict: "ALTO RISCO", missingLinks: ["Whitepaper", "Página Agregadora"], isScamSuspicion: true, isGem: false,
     institutionalData: {
       isSimulated: true, tokenomicsChart: { team: 40, investors: 0, community: 20, treasury: 30, liquidity: 10 },
       unlockTimeline: [{ date: "TGE", event: "Dump Imminente", percent: 100 }],
@@ -200,16 +200,23 @@ export const mockICOs: ICOAnalysisResult[] = [
   }
 ];
 
-import { getApiBaseUrl } from "./exchange-hub-api";
+import { getApiBaseUrl, authFetch } from "./exchange-hub-api";
 
 export async function scanICOs(): Promise<ICOAnalysisResult[]> {
   try {
     const API_BASE = getApiBaseUrl();
-    const res = await fetch(`${API_BASE}/market/scan-icos`);
+    const res = await authFetch(`${API_BASE}/market/scan-icos`);
 
-    if (!res.ok) throw new Error("Falha ao comunicar com o servidor Scraper.");
-    const json = await res.json();
-    if (!json.success) throw new Error(json.message || "Erro no servidor");
+    let json;
+    try {
+      json = await res.json();
+    } catch (e) {
+      throw new Error(`Resposta inválida do servidor: ${res.status}`);
+    }
+
+    if (!res.ok || !json.success) {
+      throw new Error(json.message || json.error || `Erro ${res.status} ao escanear ICOs.`);
+    }
     
     // BACKEND É A ÚNICA FONTE DE VERDADE
     const realData: ICOAnalysisResult[] = json.data;

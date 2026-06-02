@@ -283,11 +283,11 @@ const translations = {
     
     // ICO Scanner
     ico_scanner_title: "Scanner Rigoroso de ICO / Pré-Venda",
-    ico_scanner_desc: "Sistema anti-scam com regras rígidas. Exige auditoria e avalia contratos.",
+    ico_scanner_desc: "Sistema de análise de risco com regras rígidas. Exige auditoria e avalia contratos.",
     find_icos: "Encontrar ICOs (Rigoroso)",
     analysis_results: "Resultados da Análise",
     processed: "processados",
-    scam_discarded: "🚩 SCAM / DESCARTADO",
+    scam_discarded: "⚠️ DADOS INSUFICIENTES",
     adjusted_score: "Score Ajustado",
     audit: "Auditoria",
     absent: "AUSENTE",
@@ -726,11 +726,11 @@ const translations = {
 
     // ICO Scanner
     ico_scanner_title: "Strict ICO / Presale Scanner",
-    ico_scanner_desc: "Anti-scam system with strict rules. Requires audit and contract assessment.",
+    ico_scanner_desc: "Risk analysis system with strict rules. Requires audit and contract assessment.",
     find_icos: "Find ICOs (Strict)",
     analysis_results: "Analysis Results",
     processed: "processed",
-    scam_discarded: "🚩 SCAM / DISCARDED",
+    scam_discarded: "⚠️ INSUFFICIENT DATA",
     adjusted_score: "Adjusted Score",
     audit: "Audit",
     absent: "ABSENT",
@@ -1169,11 +1169,11 @@ const translations = {
 
     // ICO Scanner
     ico_scanner_title: "Escáner Riguroso de ICO / Pre-Venta",
-    ico_scanner_desc: "Sistema anti-scam con reglas estrictas. Requiere auditoría y evalúa contratos.",
+    ico_scanner_desc: "Sistema de análisis de riesgo con reglas estrictas. Requiere auditoría y evalúa contratos.",
     find_icos: "Buscar ICOs (Riguroso)",
     analysis_results: "Resultados del Análisis",
     processed: "procesados",
-    scam_discarded: "🚩 SCAM / DESCARTADO",
+    scam_discarded: "⚠️ DATOS INSUFICIENTES",
     adjusted_score: "Score Ajustado",
     audit: "Auditoría",
     absent: "AUSENTE",
@@ -1612,11 +1612,11 @@ const translations = {
 
     // ICO Scanner
     ico_scanner_title: "엄격한 ICO / 프리세일 스캐너",
-    ico_scanner_desc: "엄격한 규칙이 적용된 안티 스캠 시스템. 감사 및 계약 평가를 요구합니다.",
+    ico_scanner_desc: "엄격한 규칙이 적용된 위험 분석 시스템. 감사 및 계약 평가를 요구합니다.",
     find_icos: "ICO 찾기 (엄격)",
     analysis_results: "분석 결과",
     processed: "처리됨",
-    scam_discarded: "🚩 스캠 / 폐기됨",
+    scam_discarded: "⚠️ 데이터 부족",
     adjusted_score: "조정된 점수",
     audit: "감사",
     absent: "부재",

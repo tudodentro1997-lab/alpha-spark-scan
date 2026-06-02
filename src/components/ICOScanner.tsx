@@ -6,12 +6,14 @@ import { toast } from "sonner";
 import { scanICOs, ICOAnalysisResult } from "@/lib/ico-analyzer";
 import { ICODetailView } from "./ICODetailView";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/context/AuthContext";
 
 export function ICOScanner() {
   const [isScanning, setIsScanning] = useState(false);
   const [results, setResults] = useState<ICOAnalysisResult[] | null>(null);
   const [selectedICO, setSelectedICO] = useState<ICOAnalysisResult | null>(null);
   const { t } = useI18n();
+  const { user, setUser } = useAuth();
 
   const handleScan = useCallback(async () => {
     setIsScanning(true);
@@ -20,13 +22,30 @@ export function ICOScanner() {
     try {
       const resp = await scanICOs();
       setResults(resp);
+
+      // Deduct 30 credits locally if the user is not admin
+      const adminEmail = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+      const userEmail = (user?.email || '').toLowerCase();
+      const isAdmin = userEmail === adminEmail;
+
+      if (user && !isAdmin) {
+        setUser((prev: any) => {
+          if (!prev) return null;
+          const currentBalance = prev.creditBalance ?? 0;
+          return {
+            ...prev,
+            creditBalance: Math.max(0, currentBalance - 30)
+          };
+        });
+      }
+
       toast.success(t("signals_found", { count: resp.length.toString() }));
-    } catch (error) {
-      toast.error("Error scanning ICOs.");
+    } catch (error: any) {
+      toast.error(error.message || "Error scanning ICOs.");
     } finally {
       setIsScanning(false);
     }
-  }, [t]);
+  }, [t, user, setUser]);
 
   if (selectedICO) {
     return <ICODetailView ico={selectedICO} onBack={() => setSelectedICO(null)} />;
@@ -36,9 +55,12 @@ export function ICOScanner() {
     <div className="space-y-6">
       <div className="glass-card p-6 flex flex-col md:flex-row items-center justify-between gap-4">
         <div>
-          <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+          <h3 className="text-lg font-semibold text-foreground flex items-center gap-2 flex-wrap">
             <ShieldCheck size={20} className="text-primary" />
             {t("ico_scanner_title")}
+            <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">
+              30 Créditos
+            </span>
           </h3>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl">
             {t("ico_scanner_desc")}
@@ -80,8 +102,8 @@ export function ICOScanner() {
               <div 
                 key={ico.id} 
                 className={`glass-card p-5 cursor-pointer border-2 transition-all hover:bg-white/5 ${
-                  ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "border-destructive/30 hover:border-destructive/60" :
-                  ico.verdict === "EVITAR" ? "border-destructive/30 hover:border-destructive/60" :
+                  ico.verdict === "DADOS INCOMPLETOS" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "border-warning/30 hover:border-warning/60" :
+                  ico.verdict === "ALTO RISCO" || ico.verdict === "EVITAR" || ico.verdict === "RISCO CRÍTICO" ? "border-destructive/30 hover:border-destructive/60" :
                   ico.verdict === "CAUTELA" ? "border-warning/30 hover:border-warning/60" :
                   ico.verdict === "OPORTUNIDADE" ? "border-accent/40 hover:border-accent/70" :
                   ico.verdict === "GEMA DETECTADA" ? "border-yellow-500/50 bg-yellow-500/5 shadow-[0_0_15px_rgba(234,179,8,0.2)]" :
@@ -101,10 +123,10 @@ export function ICOScanner() {
                     ico.verdict === "ENTRAR FORTE" ? "bg-success/20 text-success" :
                     ico.verdict === "GEMA DETECTADA" ? "bg-yellow-500/20 text-yellow-500" :
                     ico.verdict === "OPORTUNIDADE" ? "bg-accent/20 text-accent" :
-                    ico.verdict === "CAUTELA" ? "bg-warning/20 text-warning" :
+                    ico.verdict === "CAUTELA" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" ? "bg-warning/20 text-warning" :
                     "bg-destructive/20 text-destructive"
                   }`}>
-                    {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? t("scam_discarded") : ico.verdict}
+                    {ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" ? t("scam_discarded") : ico.verdict}
                   </div>
                 </div>
 
@@ -133,7 +155,7 @@ export function ICOScanner() {
                       <span className="font-bold flex items-center gap-1 text-[11px]">
                         {ico.security.rugPullRisk === "BAIXO" && <ShieldCheck size={12} />}
                         {ico.security.rugPullRisk === "MÉDIO" && <AlertTriangle size={12} />}
-                        {ico.security.rugPullRisk === "ALTO" && <ShieldAlert size={12} />}
+                        {(ico.security.rugPullRisk === "ALTO" || ico.security.rugPullRisk === "CRÍTICO") && <ShieldAlert size={12} />}
                         {ico.security.rugPullRisk}
                       </span>
                     </div>

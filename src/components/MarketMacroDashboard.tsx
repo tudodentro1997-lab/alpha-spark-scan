@@ -4,12 +4,12 @@ import { useI18n } from "@/lib/i18n";
 import { type MarketSentiment } from "@/lib/crypto-data";
 import { MetricsGrid } from "./MetricsGrid";
 import { SmartSummary } from "./SmartSummary";
-import { MarketScoreGaugeCard, MarketScoreCompositionCard } from "./MarketScore";
+import { MarketScoreGaugeCard } from "./MarketScore";
 import { BTCMacroCompass } from "./BTCMacroCompass";
 import { MacroTrendCard } from "./MacroTrendCard";
-import { GainerLoserList } from "./GainerLoserList";
+import { LiquidityMap } from "./LiquidityMap";
 import { 
-  Briefcase, X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
+  X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
   Lightbulb, ArrowRight, Layers 
 } from "lucide-react";
 import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
@@ -71,15 +71,16 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
 
     return (
       <>
-        <div ref={ref} className={`space-y-12 animate-in fade-in slide-in-from-bottom-6 duration-1000 max-w-[1400px] mx-auto pb-12 ${className || ""}`} {...props}>
+        <div ref={ref} className={`space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-1000 max-w-[1400px] mx-auto pb-12 ${className || ""}`} {...props}>
 
           {/* HERO HEADER */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 px-1">
-            <div>              <div className="flex items-center gap-2 mb-3">
+            <div>
+              <div className="flex items-center gap-2 mb-3">
                 <TrendingUp size={14} className="text-primary" />
                 <span className="text-[10px] font-black text-primary uppercase tracking-[0.3em] font-heading">{t("global_view")}</span>
               </div>
-              <h1 className="text-6xl font-black tracking-tightest text-white leading-none">
+              <h1 className="text-4xl md:text-6xl font-black tracking-tightest text-white leading-none">
                 {t("market")} <span className="text-primary italic">Macro</span>
               </h1>
               <p className="text-[14px] text-[#8B9CAD] font-medium mt-4 tracking-wide opacity-80">
@@ -102,19 +103,18 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
           </div>
 
-          {/* MACRO STATS GRID & COMPASS */}
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-            <div className="lg:col-span-1">
+          {/* BTC CORE + LIQUIDATION MAP */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <div className="xl:col-span-4 space-y-4">
               <MarketScoreGaugeCard data={scoreData} loading={loading} />
-              <div className="mt-4">
-                <MacroTrendCard 
-                  trend={data?.trend || 'neutral'} 
-                  description={scoreData?.insight || t("macro_market_desc")} 
-                />
-              </div>
+              <MacroTrendCard 
+                trend={data?.trend || 'neutral'} 
+                description={scoreData?.insight || t("macro_market_desc")} 
+              />
             </div>
-            <div className="lg:col-span-3">
-               <BTCMacroCompass vitals={scoreData?.rawData} />
+            <div className="xl:col-span-8 space-y-6">
+              <BTCMacroCompass vitals={scoreData?.rawData} />
+              <LiquidityMap defaultSymbol="BTCUSDT" compact />
             </div>
           </div>
 
@@ -152,48 +152,6 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
               fundingRate={data?.fundingRate}
               openInterest={data?.openInterest}
             />
-          </div>
-
-          {/* BOTTOM ROW: CORRELATION & MOVERS */}
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
-            <div className="lg:col-span-2 glass-premium p-8 flex flex-col justify-between relative overflow-hidden group">
-              <div>
-                <div className="flex items-center gap-3 mb-8">
-                  <div className="p-2 rounded-xl bg-[#00D1FF]/10 border border-[#00D1FF]/20">
-                    <Briefcase size={20} className="text-[#00D1FF]" />
-                  </div>
-                  <h3 className="text-[11px] font-black text-[#8B9CAD] uppercase tracking-[0.2em]">{t("correlation_btc")}</h3>
-                </div>
-                <div className="flex items-center justify-between relative z-10 pt-4">
-                  <div className="space-y-2">
-                    <p className="text-6xl font-black text-white tracking-tightest">{data?.btcCorrelation || 85}%</p>
-                    <p className="text-[12px] text-[#00FF9C] font-black tracking-widest uppercase">
-                      {(data?.btcCorrelation || 85) > 70 ? t("high_positive_correlation") : t("neutral_correlation")}
-                    </p>
-                  </div>
-                  <div className="w-32 h-32 rounded-full border-[10px] border-white/5 flex items-center justify-center relative shadow-[0_0_30px_rgba(0,209,255,0.05)]">
-                    <div className="absolute inset-0 rounded-full border-t-[10px] border-[#00D1FF] shadow-[0_0_25px_rgba(0,209,255,0.3)] animate-spin-slow" />
-                    <span className="text-[14px] font-black text-[#00D1FF] tracking-tighter">
-                      {(data?.btcCorrelation || 85) > 70 ? t("high") : t("medium")}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="mt-10 pt-10 border-t border-white/5 relative z-10">
-                <p className="text-[14px] text-[#8B9CAD] font-medium leading-relaxed opacity-80">
-                  {t("btc_correlation_desc")}
-                </p>
-              </div>
-              <div className="absolute -bottom-20 -right-20 w-60 h-60 bg-[#00D1FF]/5 blur-[80px] rounded-full pointer-events-none" />
-            </div>
-
-            <div className="lg:col-span-3">
-              <GainerLoserList
-                gainers={data?.topGainers || []}
-                losers={data?.topLosers || []}
-                onAnalyze={onAnalyze}
-              />
-            </div>
           </div>
 
         </div>

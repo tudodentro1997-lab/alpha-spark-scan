@@ -1,6 +1,7 @@
 import axios from 'axios';
 import logger from '../../utils/logger.js';
 import { config } from '../../config/env.js';
+import { exchange } from '../exchange.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlphaSparkScanner/2.0';
 const TIMEOUT = 15000;
@@ -37,10 +38,9 @@ class ICOService {
       this.fetchFoundico(),
       this.fetchApifyICODrops(),
       this.fetchDexScreener(),
-      this.fetchCoinGeckoFallback(),
     ]);
 
-    const sourceNames = ['CryptoRank', 'Foundico', 'Apify/ICODrops', 'DexScreener', 'CoinGecko'];
+    const sourceNames = ['CryptoRank', 'Foundico', 'Apify/ICODrops', 'DexScreener'];
     const allItems = [];
 
     sources.forEach((r, i) => {
@@ -55,15 +55,31 @@ class ICOService {
     const deduped = this.deduplicate(allItems);
     const scored  = this.scoreAndSort(deduped);
 
-    if (scored.length > 0) {
-      this.cache = { data: scored, timestamp: Date.now() };
+    // Filtrar moedas que já estão listadas nos mercados Spot da Binance ou Bybit
+    await exchange.initExchange().catch(() => {});
+    const filtered = scored.filter(item => {
+      const sym = item.symbol?.toUpperCase();
+      if (!sym) return false;
+      const isBinance = exchange.binanceSpot.markets && (
+        exchange.binanceSpot.markets[`${sym}/USDT`] ||
+        exchange.binanceSpot.markets[`${sym}/USDC`]
+      );
+      const isBybit = exchange.bybitSpot.markets && (
+        exchange.bybitSpot.markets[`${sym}/USDT`] ||
+        exchange.bybitSpot.markets[`${sym}/USDC`]
+      );
+      return !isBinance && !isBybit;
+    });
+
+    if (filtered.length > 0) {
+      this.cache = { data: filtered, timestamp: Date.now() };
     } else {
-      logger.warn('[ico] Todas as fontes falharam ou retornaram vazio. Retornando array vazio (sem dados falsos).');
+      logger.warn('[ico] Todas as fontes falharam, retornaram vazio ou foram filtradas por estarem na exchange. Retornando array vazio.');
       return [];
     }
 
-    logger.info(`[ico] ${scored.length} projetos únicos prontos para envio`);
-    return scored.length > 0 ? scored : (this.cache.data || []);
+    logger.info(`[ico] ${filtered.length} projetos únicos (excluindo CEXs) prontos para envio`);
+    return filtered.length > 0 ? filtered : (this.cache.data || []);
   }
 
   // =========================================================

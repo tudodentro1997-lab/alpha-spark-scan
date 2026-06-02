@@ -253,7 +253,6 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                   <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> Moedas Ilimitadas no Radar</li>
                   <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> Histórico Ilimitado de Sinais</li>
                   <li className="flex items-center gap-3 text-xs text-white font-black"><ShieldCheck size={14} className="text-[#00D1FF] shrink-0" /> Nexus Executor Spot - em breve</li>
-                  <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> Sem API ou ordem real no app público nesta fase</li>
                   <li className="flex items-center gap-3 text-xs text-white font-black"><Check size={14} className="text-primary shrink-0" /> Risk Guard Completo & Backtest Avançado</li>
                 </ul>
                 <Button onClick={() => handleCheckout(getCheckoutPlanType('ultra'))} disabled={loadingPlan !== null || currentPlan === 'ULTRA'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'ULTRA' ? 'bg-[#141432] text-[#7C3AED]' : 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-[0_4px_20px_rgba(0,209,255,0.4)] hover:scale-105 transition-transform'}`}>

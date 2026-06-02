@@ -65,9 +65,6 @@ export function PersonalNexusSetup() {
           O app publico usa o Nexus para radar, sinais, entrada sugerida, stop e alvos.
           Compra e venda real por API ainda nao esta disponivel para usuarios publicos.
         </p>
-        <div className="mt-5 rounded-md border border-white/10 bg-white/[0.03] px-4 py-3 text-[10px] font-black uppercase tracking-widest text-white/45">
-          Nenhuma chave de exchange pode ser cadastrada nesta fase
-        </div>
       </div>
     </section>
   );

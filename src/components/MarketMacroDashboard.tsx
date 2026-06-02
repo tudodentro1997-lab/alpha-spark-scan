@@ -105,14 +105,15 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
 
           {/* BTC CORE + LIQUIDATION MAP */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            <div className="xl:col-span-4 space-y-4">
-              <MarketScoreGaugeCard data={scoreData} loading={loading} />
+            <div className="xl:col-span-3 space-y-4">
+              <MarketScoreGaugeCard data={scoreData} loading={loading} compact />
               <MacroTrendCard 
                 trend={data?.trend || 'neutral'} 
                 description={scoreData?.insight || t("macro_market_desc")} 
+                compact
               />
             </div>
-            <div className="xl:col-span-8 space-y-6">
+            <div className="xl:col-span-9 space-y-6">
               <BTCMacroCompass vitals={scoreData?.rawData} />
               <LiquidityMap defaultSymbol="BTCUSDT" compact />
             </div>
@@ -132,6 +133,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
               proMode={true}
               fundingRate={data?.fundingRate}
               openInterest={data?.openInterest}
+              longShortRatio={data?.longShortRatio}
             />
           </div>
 

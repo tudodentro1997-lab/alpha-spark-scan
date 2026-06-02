@@ -53,6 +53,136 @@ router.get('/depth/:symbol', async (req, res) => {
   }
 });
 
+function normalizeCoinSymbol(symbol = 'BTCUSDT') {
+  return String(symbol)
+    .replace('-', '')
+    .replace('/', '')
+    .replace('USDT', '')
+    .replace('USD', '')
+    .toUpperCase();
+}
+
+async function fetchJson(url, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchCoinglassLiquidationHeatmap(coin, range = '3d') {
+  const apiKey = process.env.COINGLASS_API_KEY || process.env.CG_API_KEY;
+  if (!apiKey) return null;
+
+  const url = new URL('https://open-api-v4.coinglass.com/api/futures/liquidation/aggregated-heatmap/model2');
+  url.searchParams.set('symbol', coin);
+  url.searchParams.set('range', range);
+
+  const json = await fetchJson(url.toString(), {
+    headers: {
+      accept: 'application/json',
+      'CG-API-KEY': apiKey,
+    },
+  });
+
+  const data = json?.data;
+  const prices = Array.isArray(data?.y) ? data.y.map(Number) : [];
+  const buckets = new Map();
+  for (const point of Array.isArray(data?.liq) ? data.liq : []) {
+    const priceIndex = Number(point?.[1]);
+    const amount = Number(point?.[2] || 0);
+    const price = prices[priceIndex];
+    if (!Number.isFinite(price) || !Number.isFinite(amount) || amount <= 0) continue;
+    buckets.set(price, (buckets.get(price) || 0) + amount);
+  }
+
+  const levels = [...buckets.entries()]
+    .map(([price, amount]) => ({ price, amount }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 36);
+
+  return {
+    source: 'coinglass',
+    provider: 'CoinGlass',
+    isReal: true,
+    range,
+    levels,
+    updatedAt: Date.now(),
+  };
+}
+
+async function fetchHyblockLiquidationHeatmap(coin) {
+  const apiKey = process.env.HYBLOCK_API_KEY;
+  const bearer = process.env.HYBLOCK_BEARER_TOKEN;
+  if (!apiKey && !bearer) return null;
+
+  const url = new URL('https://api.hyblockcapital.com/v2/liquidationHeatmap');
+  url.searchParams.set('coin', coin);
+  url.searchParams.set('exchange', process.env.HYBLOCK_EXCHANGE || 'binance_perp_stable');
+  url.searchParams.set('lookback', process.env.HYBLOCK_LOOKBACK || '24h');
+
+  const headers = { accept: 'application/json' };
+  if (apiKey) headers['x-api-key'] = apiKey;
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+
+  const json = await fetchJson(url.toString(), { headers });
+  const levels = (Array.isArray(json?.data) ? json.data : [])
+    .map((item) => {
+      const start = Number(item.startingPrice ?? item.price ?? 0);
+      const end = Number(item.endingPrice ?? item.price ?? start);
+      const price = end > 0 ? (start + end) / 2 : start;
+      return {
+        price,
+        amount: Number(item.size ?? item.amount ?? item.liquidation ?? 0),
+        sourceSide: item.side,
+      };
+    })
+    .filter((level) => Number.isFinite(level.price) && level.price > 0 && Number.isFinite(level.amount) && level.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 36);
+
+  return {
+    source: 'hyblock',
+    provider: 'Hyblock',
+    isReal: true,
+    levels,
+    updatedAt: Date.now(),
+  };
+}
+
+router.get('/liquidation-heatmap/:symbol', async (req, res) => {
+  const coin = normalizeCoinSymbol(req.params.symbol);
+  const range = String(req.query.range || '3d');
+  const provider = String(req.query.provider || 'auto').toLowerCase();
+
+  try {
+    let heatmap = null;
+    if (provider !== 'hyblock') {
+      try { heatmap = await fetchCoinglassLiquidationHeatmap(coin, range); }
+      catch (error) { logger.warn(`[MARKET] CoinGlass liquidation heatmap unavailable: ${error.message}`); }
+    }
+    if (!heatmap && provider !== 'coinglass') {
+      try { heatmap = await fetchHyblockLiquidationHeatmap(coin); }
+      catch (error) { logger.warn(`[MARKET] Hyblock liquidation heatmap unavailable: ${error.message}`); }
+    }
+
+    sendSuccess(res, heatmap || {
+      source: 'estimate',
+      provider: 'Alpha Spark Estimate',
+      isReal: false,
+      levels: [],
+      updatedAt: Date.now(),
+      message: 'Configure COINGLASS_API_KEY or HYBLOCK_API_KEY on the server to enable real liquidation heatmap data.',
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
 router.get('/futures/positions', async (req, res) => {
   const { exchange } = req.query;
   try {

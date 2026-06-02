@@ -99,7 +99,7 @@ const testCases = [
       },
       risks: ["Taxas abusivas", "Desenvolvedores com controle total"]
     },
-    expectedVerdict: "SCAM / HONEYPOT"
+    expectedVerdict: "RISCO CRÍTICO"
   },
   {
     name: "Caso 3: Contrato Falso (PEPEAI)",
@@ -136,7 +136,7 @@ const testCases = [
       },
       risks: []
     },
-    expectedVerdict: "EVITAR" // por conta de isScamSuspicion ou score baixo
+    expectedVerdict: "ALTO RISCO" // por conta de isScamSuspicion ou score baixo
   }
 ];
 
@@ -147,8 +147,8 @@ function runTests() {
     const res = simulateClassification(tc.input);
     console.log(`- Verdict Esperado: ${tc.expectedVerdict}`);
     if (!res) {
-      console.log(`- Verdict Obtido: EVITAR (DESCARTADO DO SCOREBOARD)`);
-      const passed = tc.expectedVerdict === "EVITAR";
+      console.log(`- Verdict Obtido: ALTO RISCO (DESCARTADO DO SCOREBOARD)`);
+      const passed = tc.expectedVerdict === "ALTO RISCO";
       console.log(`- Acertou? ${passed ? "SIM ✅" : "NÃO ❌"}`);
     } else {
       console.log(`- Verdict Obtido: ${res.verdict}`);

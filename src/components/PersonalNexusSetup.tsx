@@ -63,7 +63,7 @@ export function PersonalNexusSetup() {
         <h2 className="text-lg font-black uppercase tracking-widest">Conexao por API em breve</h2>
         <p className="mt-3 text-sm leading-6 text-white/55">
           O app publico usa o Nexus para radar, sinais, entrada sugerida, stop e alvos.
-          Compra e venda real por API ainda nao esta disponivel para usuarios publicos.
+          A automacao completa fica em desenvolvimento para uma proxima etapa.
         </p>
       </div>
     </section>

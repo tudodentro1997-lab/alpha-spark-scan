@@ -67,9 +67,12 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
       case "ENTRAR FORTE": return "from-success/20 via-success/5 to-transparent border-success/30 text-success";
       case "GEMA DETECTADA": return "from-yellow-500/25 via-yellow-500/5 to-transparent border-yellow-500/40 text-yellow-500 shadow-[0_0_20px_rgba(234,179,8,0.1)] animate-pulse-slow";
       case "OPORTUNIDADE": return "from-accent/25 via-accent/5 to-transparent border-accent/30 text-accent";
-      case "CAUTELA": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
+      case "CAUTELA": 
+      case "DESCARTADO AUTOMATICAMENTE":
+      case "DADOS INCOMPLETOS": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
       case "EVITAR": 
-      case "DESCARTADO AUTOMATICAMENTE": return "from-destructive/20 via-destructive/5 to-transparent border-destructive/30 text-destructive";
+      case "ALTO RISCO":
+      case "RISCO CRÍTICO": return "from-destructive/20 via-destructive/5 to-transparent border-destructive/30 text-destructive";
       default: return "from-muted/20 via-muted/5 to-transparent border-border/30 text-muted-foreground";
     }
   };
@@ -154,7 +157,11 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                 <div className="absolute inset-0 bg-[#4F46E5]/5 blur-3xl pointer-events-none" />
                 <h3 className="text-[10px] font-black uppercase tracking-[0.25em] opacity-70 mb-2">{t("final_verdict_analysis")}</h3>
                 <div className="text-3xl md:text-5xl font-black mb-4 drop-shadow-md tracking-tight uppercase">
-                  {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "🚩 SCAM SUSPEITO" : ico.verdict}
+                  {ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" 
+                    ? "⚠️ DADOS INSUFICIENTES" 
+                    : ico.verdict === "RISCO CRÍTICO" 
+                      ? "⚠️ ANOMALIA DETECTADA" 
+                      : ico.verdict}
                   {ico.verdict === "GEMA DETECTADA" && " 💎"}
                 </div>
                 

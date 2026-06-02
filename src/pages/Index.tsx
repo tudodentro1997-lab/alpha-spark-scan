@@ -57,8 +57,8 @@ const PublicNexusComingSoon = () => (
     </div>
     <h2 className="text-xl font-black text-white mb-2 uppercase tracking-widest">Execucao automatica em breve</h2>
     <p className="mx-auto max-w-xl text-sm leading-6 text-white/55">
-      Por seguranca e adequacao do app publico, o Nexus entrega radar, sinais, analise, alvo e stop.
-      Compra e venda por API ainda nao ficam disponiveis para usuarios publicos.
+      O Nexus ja entrega radar, sinais, analise, entrada sugerida, stop e alvos.
+      A automacao completa fica em desenvolvimento para uma proxima etapa.
     </p>
   </div>
 );

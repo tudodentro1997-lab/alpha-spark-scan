@@ -45,6 +45,8 @@ test('classifyEntryTiming waits pullback when early continuation is away from th
   assert.equal(timing.action, 'WAIT_PULLBACK');
   assert.equal(timing.blocked, true);
   assert.ok(timing.blockers.includes('ENTRY_NEEDS_PULLBACK_OR_VWAP_HOLD'));
+  assert.equal(timing.presentation.tag, 'WAIT_PULLBACK');
+  assert.equal(timing.presentation.shouldHighlight, false);
 });
 
 test('classifyEntryTiming allows early continuation scout after a healthy pullback', () => {
@@ -65,4 +67,6 @@ test('classifyEntryTiming allows early continuation scout after a healthy pullba
   assert.equal(timing.phase, 'EARLY_CONTINUATION_SCOUT');
   assert.equal(timing.action, 'SCOUT_ALLOWED');
   assert.equal(timing.blocked, false);
+  assert.equal(timing.presentation.tag, 'EARLY_CONTINUATION_SCOUT');
+  assert.equal(timing.presentation.shouldHighlight, true);
 });

@@ -716,6 +716,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       executionTiming: Number(executionQuality.timingScore || 0),
       riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
       flowConfirmation: null,
+      regimeSpecificEdge: null,
       orderBookSoftAdjustment: Number((orderBookSoftAdjustment * 10).toFixed(1)),
       dataIntegrity: null,
       smcLifecycleQuality: null,
@@ -1039,6 +1040,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     });
     const score100 = scoreCalibration.finalConfidence;
     scoreComponents.flowConfirmation = scoreCalibration.components.flowConfirmation;
+    scoreComponents.regimeSpecificEdge = scoreCalibration.components.regimeSpecificEdge;
     scoreComponents.dataIntegrity = scoreCalibration.components.dataIntegrity;
     scoreComponents.smcLifecycleQuality = scoreCalibration.components.smcLifecycleQuality;
     scoreComponents.preCalibrationConfidence = preCalibrationScore100;

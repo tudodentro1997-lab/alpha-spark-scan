@@ -25,6 +25,25 @@ import { toast } from 'sonner';
 type Direction = 'LONG' | 'SHORT' | 'NO_TRADE';
 type ExecutionMode = 'WATCH' | 'SCOUT' | 'FULL';
 
+interface TimingPresentation {
+  tag?: string;
+  label?: string;
+  radarTone?: 'neutral' | 'amber' | 'green' | 'red' | 'cyan';
+  priority?: number;
+  shouldHighlight?: boolean;
+  nextAction?: string;
+}
+
+interface EntryTiming {
+  phase?: string;
+  action?: string;
+  blocked?: boolean;
+  blockers?: string[];
+  warnings?: string[];
+  reasons?: string[];
+  presentation?: TimingPresentation;
+}
+
 interface OpportunityQuality {
   score?: number;
   stage?: string;
@@ -79,6 +98,7 @@ interface RadarAsset {
     reasons?: string[];
     blockers?: string[];
   } | null;
+  entryTiming?: EntryTiming;
   executionPlan?: ExecutionPlan;
   expiresAt: string;
   createdAt: string;
@@ -98,6 +118,8 @@ interface ExecutionPlan {
   executionMode?: ExecutionMode;
   positionSizeMultiplier?: number;
   direction?: Direction;
+  entryTiming?: EntryTiming;
+  entryTimingPresentation?: TimingPresentation | null;
   nextAction?: string;
   summary?: string;
   reasons?: string[];
@@ -143,6 +165,10 @@ interface ExecutionPlan {
     routeModuleScore?: number;
     routeOpportunityScore?: number;
     routePreservedOpportunity?: boolean;
+    entryTimingPhase?: string | null;
+    entryTimingAction?: string | null;
+    entryTimingTag?: string | null;
+    entryTimingLabel?: string | null;
   };
   pattern?: {
     name?: string;
@@ -478,6 +504,7 @@ function RadarOpportunityCard({
     qualityScore,
     routeScore,
     state,
+    timingPresentation,
   } = presentation;
   const isLong = asset.signal === 'LONG';
   const currentPrice = plan?.levels?.currentPrice ?? asset.lastObservedPrice;
@@ -531,6 +558,20 @@ function RadarOpportunityCard({
             {status.label}
           </span>
         </div>
+
+        {timingPresentation?.label && timingPresentation.tag !== 'STANDARD_CONFIRMATION' && (
+          <div className={cn('mt-4 rounded-md border p-3', timingPresentationTone(timingPresentation.radarTone))}>
+            <div className="flex items-start gap-2">
+              <Target size={14} className="mt-0.5 shrink-0" />
+              <div>
+                <p className="text-[9px] font-black uppercase tracking-widest">{timingPresentation.label}</p>
+                <p className="mt-1 text-[10px] leading-relaxed opacity-80">
+                  {timingPresentation.nextAction || nextAction}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {isCurrentSqueeze && (
           <div className="mt-4 flex items-start gap-3 rounded-md border border-cyan-300/25 bg-cyan-300/[0.07] p-3">
@@ -749,6 +790,7 @@ function getRadarPresentation(asset: RadarAsset) {
   ].filter(Boolean).join(' ').toUpperCase();
   const routeScore = Number(checks.routeOpportunityScore ?? asset.routeScore ?? asset.score100) || 0;
   const genericScore = Number(checks.genericScore ?? asset.genericScore ?? asset.score100) || 0;
+  const timingPresentation = getTimingPresentation(asset, plan);
 
   return {
     checks,
@@ -770,17 +812,102 @@ function getRadarPresentation(asset: RadarAsset) {
     qualityStage,
     routeScore,
     state,
+    timingPresentation,
+  };
+}
+
+function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingPresentation {
+  const timing = asset.entryTiming || plan?.entryTiming || asset.data?.executionPlan?.entryTiming || {};
+  const explicit = plan?.entryTimingPresentation || timing.presentation || asset.data?.executionPlan?.entryTimingPresentation || null;
+  if (explicit?.tag || explicit?.label) return explicit;
+
+  const phase = String(timing.phase || plan?.checks?.entryTimingPhase || '').toUpperCase();
+  const action = String(timing.action || plan?.checks?.entryTimingAction || '').toUpperCase();
+  const tag = String(plan?.checks?.entryTimingTag || '').toUpperCase();
+  const text = `${phase} ${action} ${tag}`;
+
+  if (/IDEAL_PULLBACK_ENTRY|PULLBACK_READY/.test(text)) {
+    return {
+      tag: 'PULLBACK_READY',
+      label: 'Pullback pronto',
+      radarTone: 'green',
+      priority: 96,
+      shouldHighlight: true,
+      nextAction: 'Pullback em zona operacional. Confirmar retomada no trigger.'
+    };
+  }
+  if (/EARLY_CONTINUATION_SCOUT/.test(text)) {
+    return {
+      tag: 'EARLY_CONTINUATION_SCOUT',
+      label: 'Scout inicial',
+      radarTone: 'amber',
+      priority: 84,
+      shouldHighlight: true,
+      nextAction: 'Movimento nascendo. Entrada pequena somente com micro gatilho.'
+    };
+  }
+  if (/WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(text)) {
+    return {
+      tag: /TOO_LATE|CONTINUATION_EXTENDED/.test(text) ? 'CONTINUATION_EXTENDED' : 'WAIT_PULLBACK',
+      label: /TOO_LATE|CONTINUATION_EXTENDED/.test(text) ? 'Continuacao esticada' : 'Aguardar pullback',
+      radarTone: /TOO_LATE|CONTINUATION_EXTENDED/.test(text) ? 'red' : 'amber',
+      priority: /TOO_LATE|CONTINUATION_EXTENDED/.test(text) ? 18 : 38,
+      shouldHighlight: false,
+      nextAction: 'Nao perseguir candle. Esperar pullback, VWAP/EMA segurando ou reteste.'
+    };
+  }
+  if (/REVERSAL_WAIT_CONFIRMATION/.test(text)) {
+    return {
+      tag: 'REVERSAL_FORMING',
+      label: 'Reversao formando',
+      radarTone: 'amber',
+      priority: 62,
+      shouldHighlight: true,
+      nextAction: 'Aguardar sweep, reclaim e CHOCH antes da entrada.'
+    };
+  }
+  if (/SLIGHTLY_LATE|SCOUT_ONLY/.test(text)) {
+    return {
+      tag: 'REDUCED_SIZE_SCOUT',
+      label: 'Entrada reduzida',
+      radarTone: 'amber',
+      priority: 56,
+      shouldHighlight: false,
+      nextAction: 'Timing atrasado. Aceitar so tamanho reduzido e RR limpo.'
+    };
+  }
+  return {
+    tag: 'STANDARD_CONFIRMATION',
+    label: 'Confirmacao padrao',
+    radarTone: 'neutral',
+    priority: 50,
+    shouldHighlight: false,
+    nextAction: ''
   };
 }
 
 function isSpotlightOpportunity(asset: RadarAsset) {
   const view = getRadarPresentation(asset);
-  return ['READY_TO_EXECUTE', 'SCOUT_READY', 'SCOUT_CANDIDATE'].includes(view.state)
+  const tag = String(view.timingPresentation?.tag || '').toUpperCase();
+  if (/WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(tag)) return false;
+  return view.timingPresentation?.shouldHighlight === true
+    || ['READY_TO_EXECUTE', 'SCOUT_READY', 'SCOUT_CANDIDATE'].includes(view.state)
     || view.isCurrentSqueeze
     || view.isEarlyMove;
 }
 
 function getCardTone(view: ReturnType<typeof getRadarPresentation>) {
+  const timingTone = view.timingPresentation?.radarTone;
+  const timingTag = String(view.timingPresentation?.tag || '').toUpperCase();
+  if (timingTag === 'PULLBACK_READY') {
+    return { border: 'border-success/35', hover: 'hover:border-success/55', bar: 'bg-success', text: 'text-success' };
+  }
+  if (timingTag === 'EARLY_CONTINUATION_SCOUT') {
+    return { border: 'border-amber-300/30', hover: 'hover:border-amber-300/50', bar: 'bg-amber-300', text: 'text-amber-300' };
+  }
+  if (timingTone === 'red') {
+    return { border: 'border-destructive/25', hover: 'hover:border-destructive/40', bar: 'bg-destructive/70', text: 'text-destructive' };
+  }
   if (view.qualityStage === 'SINAL_FORTE') {
     return { border: 'border-success/35', hover: 'hover:border-success/55', bar: 'bg-success', text: 'text-success' };
   }
@@ -803,6 +930,12 @@ function getCardTone(view: ReturnType<typeof getRadarPresentation>) {
 }
 
 function getAttentionStatus(view: ReturnType<typeof getRadarPresentation>) {
+  const timingTag = String(view.timingPresentation?.tag || '').toUpperCase();
+  if (timingTag === 'PULLBACK_READY') return { label: 'Pullback pronto', tone: 'border-success/30 bg-success/10 text-success' };
+  if (timingTag === 'EARLY_CONTINUATION_SCOUT') return { label: 'Scout inicial', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (timingTag === 'CONTINUATION_EXTENDED') return { label: 'Esticada', tone: 'border-destructive/30 bg-destructive/10 text-destructive' };
+  if (timingTag === 'WAIT_PULLBACK') return { label: 'Esperar pullback', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (timingTag === 'REVERSAL_FORMING') return { label: 'Reversao formando', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (view.qualityStage === 'SINAL_FORTE') return { label: 'Sinal forte', tone: 'border-success/30 bg-success/10 text-success' };
   if (view.qualityStage === 'SETUP_BOM') return { label: 'Setup bom', tone: 'border-cyan-300/30 bg-cyan-300/10 text-cyan-300' };
   if (view.qualityStage === 'RISCO_ALTO') return { label: 'Risco alto', tone: 'border-destructive/30 bg-destructive/10 text-destructive' };
@@ -821,6 +954,14 @@ function qualityTone(stage?: string) {
   if (normalized === 'AGUARDAR_ENTRADA') return 'border-amber-300/25 bg-amber-300/10 text-amber-200';
   if (normalized === 'RISCO_ALTO') return 'border-destructive/25 bg-destructive/10 text-destructive';
   return 'border-white/10 bg-white/[0.04] text-white/55';
+}
+
+function timingPresentationTone(tone?: TimingPresentation['radarTone']) {
+  if (tone === 'green') return 'border-success/25 bg-success/10 text-success';
+  if (tone === 'amber') return 'border-amber-300/25 bg-amber-300/10 text-amber-200';
+  if (tone === 'red') return 'border-destructive/25 bg-destructive/10 text-destructive';
+  if (tone === 'cyan') return 'border-cyan-300/25 bg-cyan-300/10 text-cyan-200';
+  return 'border-white/10 bg-white/[0.035] text-white/55';
 }
 
 function humanizeQualityStage(stage?: string) {
@@ -926,6 +1067,13 @@ function sortRadarAssets(assets: RadarAsset[]) {
 
 function opportunityPriority(asset: RadarAsset) {
   const view = getRadarPresentation(asset);
+  const timingPriority = Number(view.timingPresentation?.priority || 0);
+  const timingTag = String(view.timingPresentation?.tag || '').toUpperCase();
+  const waitPullback = /WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(timingTag);
+  if (timingTag === 'PULLBACK_READY') return 760 + timingPriority;
+  if (timingTag === 'EARLY_CONTINUATION_SCOUT') return 620 + timingPriority;
+  if (timingTag === 'REVERSAL_FORMING') return 360 + timingPriority;
+  if (waitPullback) return 80 + timingPriority;
   if (view.qualityStage === 'SINAL_FORTE') return 650;
   if (view.qualityStage === 'SETUP_BOM') return 520;
   if (view.qualityStage === 'AGUARDAR_ENTRADA') return 275;

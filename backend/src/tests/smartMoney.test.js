@@ -769,3 +769,57 @@ test('calibrateFinalScore rewards clean timing but requires flow and data integr
   assert.ok(dirty.finalConfidence < clean.finalConfidence);
   assert.ok(dirty.caps.some(cap => cap.reason === 'LOW_DATA_INTEGRITY'));
 });
+
+test('calibrateFinalScore uses regime-specific edge instead of only generic directional score', () => {
+  const makeInput = (scoreVector, executionScore = 78) => ({
+    baseScore: 70,
+    technicalConfluence: 72,
+    directionalEdge: 78,
+    signal: 'LONG',
+    stages: {
+      marketRegime: {
+        dominantRegime: 'TREND',
+        executionScore,
+        executionPolicy: { hardBlockers: [] },
+        scoreVector
+      },
+      stage3: {
+        orderBlocks: [{ type: 'bullish', status: 'active', tradable: true }],
+        fairValueGaps: []
+      },
+      institutionalFlow: { score: 6 },
+      stage4: { volumeSpike: true, oiConfirmation: 'OI_PRESENT' }
+    },
+    executionQuality: {
+      timingScore: 72,
+      riskRewardScore: 76,
+      label: 'good_timing'
+    },
+    antiRepaintLedger: { warnings: [], verdict: { lookaheadProtected: true } },
+    aiResult: {
+      hasStructuralTP: true,
+      entryZone: { metadata: { lifecycle: { status: 'active', tradable: true } } },
+      targetZones: []
+    },
+    hasStructuralTarget: true
+  });
+
+  const weakRegime = calibrateFinalScore(makeInput({
+    continuationLongScore: 2.2,
+    earlyMoveLongScore: 1.8,
+    movementContinuationLongScore: 0,
+    fakeoutRisk: 0,
+    manipulationScore: 0
+  }));
+
+  const strongRegime = calibrateFinalScore(makeInput({
+    continuationLongScore: 8.1,
+    earlyMoveLongScore: 7.4,
+    movementContinuationLongScore: 7.8,
+    fakeoutRisk: 0,
+    manipulationScore: 0
+  }, 82));
+
+  assert.ok(strongRegime.components.regimeSpecificEdge > weakRegime.components.regimeSpecificEdge);
+  assert.ok(strongRegime.finalConfidence > weakRegime.finalConfidence);
+});

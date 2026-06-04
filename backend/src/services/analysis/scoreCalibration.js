@@ -80,6 +80,67 @@ function scoreSmcLifecycleQuality({ stages = {}, entryZone = null, targetZones =
   return round1(score);
 }
 
+function scoreRegimeSpecificEdge({ signal, stages = {} } = {}) {
+  if (signal !== 'LONG' && signal !== 'SHORT') return 0;
+
+  const marketRegime = stages?.marketRegime || {};
+  const vector = marketRegime.scoreVector || {};
+  if (!Object.keys(vector).length) return 62;
+
+  const side = signal === 'LONG' ? 'Long' : 'Short';
+  const dominantRegime = String(marketRegime.dominantRegime || '').toUpperCase();
+  const valuesFor = (...keys) => keys
+    .map(key => Number(vector[key] || 0))
+    .filter(Number.isFinite);
+  const maxScore = values => values.length ? Math.max(...values) : 0;
+
+  const directionalCandidates = {
+    TREND: valuesFor(
+      `continuation${side}Score`,
+      `trend${side}Score`,
+      `earlyMove${side}Score`,
+      `movementContinuation${side}Score`,
+      `movementIgnition${side}Score`
+    ),
+    REVERSAL: valuesFor(
+      `reversal${side}Score`,
+      `turningPoint${side}Score`,
+      `movementReversal${side}Score`
+    ),
+    BREAKOUT: signal === 'LONG'
+      ? valuesFor('breakoutLongScore', 'movementIgnitionLongScore', 'earlyMoveLongScore')
+      : valuesFor('breakdownShortScore', 'movementIgnitionShortScore', 'earlyMoveShortScore'),
+    SQUEEZE: valuesFor(
+      `squeeze${side}Score`,
+      `movementIgnition${side}Score`,
+      `earlyMove${side}Score`
+    ),
+    RANGE: valuesFor(`reversal${side}Score`, `turningPoint${side}Score`)
+  };
+
+  const fallback = valuesFor(
+    `continuation${side}Score`,
+    `trend${side}Score`,
+    `reversal${side}Score`,
+    `turningPoint${side}Score`,
+    `squeeze${side}Score`,
+    `earlyMove${side}Score`,
+    `movementContinuation${side}Score`,
+    `movementReversal${side}Score`,
+    signal === 'LONG' ? 'breakoutLongScore' : 'breakdownShortScore'
+  );
+
+  const selectedCandidates = directionalCandidates[dominantRegime] || fallback;
+  const rawRegimeScore = maxScore(selectedCandidates.length ? selectedCandidates : fallback);
+  const fakeoutRisk = Number(vector.fakeoutRisk || 0);
+  const manipulationScore = Number(vector.manipulationScore || 0);
+  const isReversalContext = dominantRegime === 'REVERSAL';
+  const fakeoutPenalty = fakeoutRisk >= 7 ? 14 : fakeoutRisk >= 5 ? 8 : 0;
+  const manipulationPenalty = !isReversalContext && manipulationScore >= 7 ? 8 : 0;
+
+  return round1((rawRegimeScore * 10) - fakeoutPenalty - manipulationPenalty);
+}
+
 function applyCaps(score, {
   signal,
   stages = {},
@@ -168,17 +229,19 @@ export function calibrateFinalScore({
     entryZone: aiResult.entryZone,
     targetZones: aiResult.targetZones || []
   });
+  const regimeSpecificEdge = scoreRegimeSpecificEdge({ signal, stages });
 
   const directional = signal === 'LONG' || signal === 'SHORT';
   const preCapScore = directional
     ? (
-      (clamp(technicalConfluence) * 0.22) +
-      (clamp(directionalEdge) * 0.25) +
-      (clamp(executionQuality.timingScore) * 0.18) +
-      (clamp(executionQuality.riskRewardScore) * 0.14) +
-      (flowConfirmation * 0.12) +
-      (dataIntegrity * 0.05) +
-      (smcLifecycleQuality * 0.04)
+      (clamp(technicalConfluence) * 0.18) +
+      (clamp(directionalEdge) * 0.18) +
+      (regimeSpecificEdge * 0.17) +
+      (clamp(executionQuality.timingScore) * 0.17) +
+      (clamp(executionQuality.riskRewardScore) * 0.13) +
+      (flowConfirmation * 0.10) +
+      (dataIntegrity * 0.04) +
+      (smcLifecycleQuality * 0.03)
     )
     : clamp(baseScore);
 
@@ -204,16 +267,18 @@ export function calibrateFinalScore({
     components: {
       flowConfirmation,
       dataIntegrity,
-      smcLifecycleQuality
+      smcLifecycleQuality,
+      regimeSpecificEdge
     },
     weights: directional ? {
-      technicalConfluence: 0.22,
-      directionalEdge: 0.25,
-      executionTiming: 0.18,
-      riskRewardQuality: 0.14,
-      flowConfirmation: 0.12,
-      dataIntegrity: 0.05,
-      smcLifecycleQuality: 0.04
+      technicalConfluence: 0.18,
+      directionalEdge: 0.18,
+      regimeSpecificEdge: 0.17,
+      executionTiming: 0.17,
+      riskRewardQuality: 0.13,
+      flowConfirmation: 0.10,
+      dataIntegrity: 0.04,
+      smcLifecycleQuality: 0.03
     } : null
   };
 }

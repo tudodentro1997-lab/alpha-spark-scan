@@ -2,31 +2,31 @@ const VALID_SIGNALS = new Set(['LONG', 'SHORT']);
 
 const PROFILES = {
   TREND: {
-    minStopPct: 0.0065,
-    maxStopPct: 0.038,
-    atrStop: 0.75,
-    targetRs: [1.3, 2.2, 3.2],
+    minStopPct: 0.0095,
+    maxStopPct: 0.052,
+    atrStop: 1.15,
+    targetRs: [0.95, 1.80, 2.8],
     label: 'continuidade'
   },
   PULLBACK: {
-    minStopPct: 0.0090,
-    maxStopPct: 0.045,
-    atrStop: 1.20,
-    targetRs: [1.3, 2.2, 3.2],
+    minStopPct: 0.0105,
+    maxStopPct: 0.052,
+    atrStop: 1.35,
+    targetRs: [0.95, 1.80, 2.8],
     label: 'pullback'
   },
   BREAKOUT: {
-    minStopPct: 0.0055,
-    maxStopPct: 0.030,
-    atrStop: 0.65,
-    targetRs: [1.2, 2.0, 3.0],
+    minStopPct: 0.0065,
+    maxStopPct: 0.034,
+    atrStop: 0.80,
+    targetRs: [0.85, 1.60, 2.6],
     label: 'rompimento'
   },
   SQUEEZE: {
-    minStopPct: 0.0055,
-    maxStopPct: 0.028,
-    atrStop: 0.65,
-    targetRs: [1.1, 1.8, 2.8],
+    minStopPct: 0.0065,
+    maxStopPct: 0.034,
+    atrStop: 0.85,
+    targetRs: [0.80, 1.50, 2.5],
     label: 'squeeze'
   },
   REVERSAL: {
@@ -44,10 +44,10 @@ const PROFILES = {
     label: 'borda do range'
   },
   UNKNOWN: {
-    minStopPct: 0.006,
-    maxStopPct: 0.034,
-    atrStop: 0.65,
-    targetRs: [1.2, 1.8, 2.6],
+    minStopPct: 0.007,
+    maxStopPct: 0.038,
+    atrStop: 0.80,
+    targetRs: [0.90, 1.65, 2.6],
     label: 'setup'
   }
 };

@@ -60,6 +60,80 @@ function atrRatioFromMove(move, atr) {
   return move / atrValue;
 }
 
+function buildTimingPresentation(phase, overrides = {}) {
+  const map = {
+    NO_DIRECTION: {
+      tag: 'NO_DIRECTION',
+      label: 'Sem direcao',
+      radarTone: 'neutral',
+      priority: 0,
+      shouldHighlight: false,
+      nextAction: 'Aguardar uma tese direcional clara.'
+    },
+    REVERSAL_WAIT_CONFIRMATION: {
+      tag: 'REVERSAL_FORMING',
+      label: 'Reversao formando',
+      radarTone: 'amber',
+      priority: 62,
+      shouldHighlight: true,
+      nextAction: 'Aguardar sweep, reclaim e CHOCH antes de liberar entrada.'
+    },
+    TOO_LATE_WAIT_PULLBACK: {
+      tag: 'CONTINUATION_EXTENDED',
+      label: 'Continuacao esticada',
+      radarTone: 'red',
+      priority: 18,
+      shouldHighlight: false,
+      nextAction: 'Nao perseguir candle. Esperar pullback, VWAP/EMA segurando ou reteste.'
+    },
+    EARLY_CONTINUATION_WAIT_PULLBACK: {
+      tag: 'WAIT_PULLBACK',
+      label: 'Aguardar pullback',
+      radarTone: 'amber',
+      priority: 38,
+      shouldHighlight: false,
+      nextAction: 'Tese boa, mas ainda longe da zona. Esperar respiracao ou suporte virar base.'
+    },
+    EARLY_CONTINUATION_SCOUT: {
+      tag: 'EARLY_CONTINUATION_SCOUT',
+      label: 'Scout inicial',
+      radarTone: 'amber',
+      priority: 84,
+      shouldHighlight: true,
+      nextAction: 'Movimento nascendo. Liberar apenas scout pequeno se o micro gatilho confirmar.'
+    },
+    SLIGHTLY_LATE_REDUCED_SIZE: {
+      tag: 'REDUCED_SIZE_SCOUT',
+      label: 'Entrada reduzida',
+      radarTone: 'amber',
+      priority: 56,
+      shouldHighlight: false,
+      nextAction: 'Timing um pouco atrasado. So aceitar tamanho reduzido e RR limpo.'
+    },
+    IDEAL_PULLBACK_ENTRY: {
+      tag: 'PULLBACK_READY',
+      label: 'Pullback pronto',
+      radarTone: 'green',
+      priority: 96,
+      shouldHighlight: true,
+      nextAction: 'Pullback em zona operacional. Prioridade para confirmar retomada no trigger.'
+    },
+    STANDARD_CONFIRMATION: {
+      tag: 'STANDARD_CONFIRMATION',
+      label: 'Confirmacao padrao',
+      radarTone: 'neutral',
+      priority: 50,
+      shouldHighlight: false,
+      nextAction: 'Aguardar gatilho tecnico completo.'
+    }
+  };
+
+  return {
+    ...(map[phase] || map.STANDARD_CONFIRMATION),
+    ...overrides
+  };
+}
+
 function classifySetup({ tradeContext = {}, marketRegime = {}, directionalDecision = {}, stage1 = {} } = {}) {
   const tradeType = upper(tradeContext.tradeType || directionalDecision.setupType || marketRegime.action);
   const dominantRegime = upper(marketRegime.dominantRegime);
@@ -103,7 +177,8 @@ export function classifyEntryTiming({
       blocked: false,
       blockers: [],
       warnings: [],
-      reasons: ['sem_direcao']
+      reasons: ['sem_direcao'],
+      presentation: buildTimingPresentation('NO_DIRECTION')
     };
   }
 
@@ -178,7 +253,14 @@ export function classifyEntryTiming({
     lifecycleAligned,
     lifecycleScout,
     lifecyclePhase: movementLifecycle?.phase || null,
-    lifecycleLateEntryRisk
+    lifecycleLateEntryRisk,
+    trendAligned,
+    healthyPullback,
+    nearOperationalZone,
+    veryNearOperationalZone,
+    farFromOperationalZone,
+    structureSupportsContinuation,
+    needsContinuationPullback
   };
 
   if (setup.isReversal && !reversalConfirmed) {
@@ -194,7 +276,8 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'REVERSAL_WAIT_CONFIRMATION'])],
       reasons,
-      metrics: timingMetrics
+      metrics: timingMetrics,
+      presentation: buildTimingPresentation('REVERSAL_WAIT_CONFIRMATION')
     };
   }
 
@@ -218,7 +301,8 @@ export function classifyEntryTiming({
         blockers,
         warnings: [...new Set([...warnings, 'ENTRY_SLIGHTLY_LATE_REDUCED_SIZE'])],
         reasons,
-        metrics: timingMetrics
+        metrics: timingMetrics,
+        presentation: buildTimingPresentation('SLIGHTLY_LATE_REDUCED_SIZE')
       };
     }
 
@@ -235,7 +319,8 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_TOO_LATE_WAIT_PULLBACK'])],
       reasons,
-      metrics: timingMetrics
+      metrics: timingMetrics,
+      presentation: buildTimingPresentation('TOO_LATE_WAIT_PULLBACK')
     };
   }
 
@@ -253,7 +338,8 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_NEEDS_PULLBACK_OR_VWAP_HOLD'])],
       reasons,
-      metrics: timingMetrics
+      metrics: timingMetrics,
+      presentation: buildTimingPresentation('EARLY_CONTINUATION_WAIT_PULLBACK')
     };
   }
 
@@ -272,7 +358,11 @@ export function classifyEntryTiming({
       blockers,
       warnings,
       reasons,
-      metrics: timingMetrics
+      metrics: timingMetrics,
+      presentation: buildTimingPresentation('EARLY_CONTINUATION_SCOUT', {
+        priority: healthyPullback ? 90 : 84,
+        label: healthyPullback ? 'Pullback com scout' : 'Scout inicial'
+      })
     };
   }
 
@@ -289,7 +379,8 @@ export function classifyEntryTiming({
       blockers,
       warnings: [...new Set([...warnings, 'ENTRY_SLIGHTLY_LATE_REDUCED_SIZE'])],
       reasons,
-      metrics: timingMetrics
+      metrics: timingMetrics,
+      presentation: buildTimingPresentation('SLIGHTLY_LATE_REDUCED_SIZE')
     };
   }
 
@@ -306,7 +397,8 @@ export function classifyEntryTiming({
       blockers,
       warnings,
       reasons,
-      metrics: timingMetrics
+      metrics: timingMetrics,
+      presentation: buildTimingPresentation('IDEAL_PULLBACK_ENTRY')
     };
   }
 
@@ -321,7 +413,8 @@ export function classifyEntryTiming({
     blockers,
     warnings,
     reasons: ['timing_padrao'],
-    metrics: timingMetrics
+    metrics: timingMetrics,
+    presentation: buildTimingPresentation('STANDARD_CONFIRMATION')
   };
 }
 

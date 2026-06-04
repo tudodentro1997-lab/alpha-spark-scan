@@ -1,5 +1,7 @@
 # Memória Principal — Alpha Spark Scan
 
+Links principais: [[mapa_mental]] · [[regras_para_ia]] · [[arquitetura_atual]] · [[regras_nexus]] · [[backtest]] · [[bugs_abertos]] · [[changelog]] · [[roadmap]]
+
 ## Visão geral
 
 O **Alpha Spark Scan** é um aplicativo de análise de criptomoedas com foco em:
@@ -35,7 +37,7 @@ O **Alpha Spark Scan** é um aplicativo de análise de criptomoedas com foco em:
 ## Módulos principais
 
 ### Nexus
-Motor de oportunidade responsável por monitorar ativos, identificar setups e sinalizar oportunidades com base em análise técnica, volume, tendência, risco e contexto.
+Motor de oportunidade responsável por monitorar ativos, identificar setups e sinalizar oportunidades com base em análise técnica, volume, tendência, risco e contexto. Ver [[regras_nexus]].
 
 ### Varredura automática
 Busca ativos com oportunidade no mercado usando filtros técnicos, volume, volatilidade, padrões gráficos e score.
@@ -44,7 +46,7 @@ Busca ativos com oportunidade no mercado usando filtros técnicos, volume, volat
 Permite escolher uma moeda específica e receber análise gráfica/fundamental com suporte, resistência, tendência, indicadores e risco.
 
 ### Backtest
-Deve simular operações como se estivesse em tempo real, sem usar informação futura. Precisa medir win rate, profit factor, drawdown, risco, slippage, taxas e qualidade dos sinais.
+Deve simular operações como se estivesse em tempo real, sem usar informação futura. Precisa medir win rate, profit factor, drawdown, risco, slippage, taxas e qualidade dos sinais. Ver [[backtest]].
 
 ### ICO Scanner
 Busca projetos em pré-venda/ICO e avalia utilidade, equipe, tokenomics, vesting, auditoria, comunidade, risco e potencial.
@@ -58,7 +60,7 @@ Busca projetos em pré-venda/ICO e avalia utilidade, equipe, tokenomics, vesting
 - Considerar taxas, slippage, spread e liquidez.
 - Separar claramente análise manual, varredura automática e Nexus.
 - Não inflar score com indicadores repetidos dizendo a mesma coisa.
-- Registrar toda decisão importante nesta pasta.
+- Registrar toda decisão importante nesta pasta em [[decisoes_importantes]].
 
 ## Problemas recorrentes que devem ser evitados
 

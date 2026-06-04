@@ -10,43 +10,43 @@ const PROFILES = {
     label: 'reversao'
   },
   PULLBACK: {
-    minStopPct: 0.0085,
-    maxStopPct: 0.045,
-    atrStop: 1.15,
-    targetRs: [1.0, 1.7, 2.5],
-    minFirstR: 0.8,
+    minStopPct: 0.0105,
+    maxStopPct: 0.052,
+    atrStop: 1.35,
+    targetRs: [0.95, 1.75, 2.7],
+    minFirstR: 0.75,
     label: 'pullback'
   },
   CONTINUATION: {
-    minStopPct: 0.0085,
-    maxStopPct: 0.048,
-    atrStop: 1.10,
-    targetRs: [1.1, 1.8, 2.8],
-    minFirstR: 0.85,
+    minStopPct: 0.0100,
+    maxStopPct: 0.052,
+    atrStop: 1.30,
+    targetRs: [0.95, 1.75, 2.8],
+    minFirstR: 0.75,
     label: 'continuacao'
   },
   BREAKOUT: {
-    minStopPct: 0.0055,
-    maxStopPct: 0.030,
-    atrStop: 0.65,
-    targetRs: [0.8, 1.45, 2.3],
-    minFirstR: 0.75,
+    minStopPct: 0.0065,
+    maxStopPct: 0.034,
+    atrStop: 0.80,
+    targetRs: [0.80, 1.45, 2.4],
+    minFirstR: 0.65,
     label: 'rompimento'
   },
   SQUEEZE: {
-    minStopPct: 0.0055,
-    maxStopPct: 0.028,
-    atrStop: 0.65,
-    targetRs: [0.75, 1.35, 2.2],
-    minFirstR: 0.7,
+    minStopPct: 0.0065,
+    maxStopPct: 0.034,
+    atrStop: 0.85,
+    targetRs: [0.80, 1.45, 2.4],
+    minFirstR: 0.65,
     label: 'squeeze'
   },
   DEFAULT: {
-    minStopPct: 0.006,
-    maxStopPct: 0.034,
-    atrStop: 0.65,
-    targetRs: [0.9, 1.6, 2.5],
-    minFirstR: 0.8,
+    minStopPct: 0.007,
+    maxStopPct: 0.038,
+    atrStop: 0.80,
+    targetRs: [0.90, 1.6, 2.5],
+    minFirstR: 0.75,
     label: 'setup'
   }
 };

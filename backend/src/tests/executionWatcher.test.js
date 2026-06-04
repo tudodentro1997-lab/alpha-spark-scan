@@ -306,6 +306,7 @@ test('execution watcher allows early continuation timing as micro scout without 
   assert.strictEqual(plan.positionSizeMultiplier, 0.15);
   assert.strictEqual(plan.scout.tier, 'MICRO');
   assert.ok(plan.scout.reasons.includes('early_continuation_scout_timing'));
+  assert.strictEqual(plan.entryTimingPresentation?.tag, 'EARLY_CONTINUATION_SCOUT');
 });
 
 test('execution watcher allows small-profit continuation micro scout with reduced RR', () => {

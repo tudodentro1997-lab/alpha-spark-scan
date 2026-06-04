@@ -78,6 +78,74 @@ const HARD_SCOUT_BLOCKERS = [
   'BTC RISK-OFF',
   'BTC RISK-ON',
 ];
+
+function buildEntryTimingPresentation(entryTiming = {}) {
+  if (entryTiming?.presentation) return entryTiming.presentation;
+  const phase = String(entryTiming?.phase || '').toUpperCase();
+  const action = String(entryTiming?.action || '').toUpperCase();
+  const text = `${phase} ${action}`;
+  if (/IDEAL_PULLBACK_ENTRY/.test(text)) {
+    return {
+      tag: 'PULLBACK_READY',
+      label: 'Pullback pronto',
+      radarTone: 'green',
+      priority: 96,
+      shouldHighlight: true,
+      nextAction: 'Pullback em zona operacional. Prioridade para confirmar retomada no trigger.'
+    };
+  }
+  if (/EARLY_CONTINUATION_SCOUT/.test(text)) {
+    return {
+      tag: 'EARLY_CONTINUATION_SCOUT',
+      label: 'Scout inicial',
+      radarTone: 'amber',
+      priority: 84,
+      shouldHighlight: true,
+      nextAction: 'Movimento nascendo. Liberar apenas scout pequeno se o micro gatilho confirmar.'
+    };
+  }
+  if (/TOO_LATE|CONTINUATION_EXTENDED/.test(text)) {
+    return {
+      tag: 'CONTINUATION_EXTENDED',
+      label: 'Continuacao esticada',
+      radarTone: 'red',
+      priority: 18,
+      shouldHighlight: false,
+      nextAction: 'Nao perseguir candle. Esperar pullback, VWAP/EMA segurando ou reteste.'
+    };
+  }
+  if (/WAIT_PULLBACK/.test(text)) {
+    return {
+      tag: 'WAIT_PULLBACK',
+      label: 'Aguardar pullback',
+      radarTone: 'amber',
+      priority: 38,
+      shouldHighlight: false,
+      nextAction: 'Tese boa, mas ainda longe da zona. Esperar respiracao ou suporte virar base.'
+    };
+  }
+  if (/REVERSAL_WAIT_CONFIRMATION/.test(text)) {
+    return {
+      tag: 'REVERSAL_FORMING',
+      label: 'Reversao formando',
+      radarTone: 'amber',
+      priority: 62,
+      shouldHighlight: true,
+      nextAction: 'Aguardar sweep, reclaim e CHOCH antes de liberar entrada.'
+    };
+  }
+  if (/SLIGHTLY_LATE|SCOUT_ONLY/.test(text)) {
+    return {
+      tag: 'REDUCED_SIZE_SCOUT',
+      label: 'Entrada reduzida',
+      radarTone: 'amber',
+      priority: 56,
+      shouldHighlight: false,
+      nextAction: 'Timing um pouco atrasado. So aceitar tamanho reduzido e RR limpo.'
+    };
+  }
+  return null;
+}
 const MICRO_SCOUT_SOFT_BLOCKERS = [
   'TARGET_ZONE_RR_TOO_LOW',
   'TP1_MATHEMATICAL_NOT_EXECUTABLE',
@@ -1129,6 +1197,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     blockers,
     route,
   };
+  const entryTimingPresentation = buildEntryTimingPresentation(entryTiming);
 
   return {
     version: 'execution-watcher-v1',
@@ -1165,6 +1234,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       regimeAction: analysis.marketRegime?.action || null,
     },
     entryTiming,
+    entryTimingPresentation,
     tradeContext: analysis.tradeContext || previousPlan?.tradeContext || null,
     route,
     levels: {
@@ -1198,6 +1268,8 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       timingScore,
       entryTimingPhase: entryTiming?.phase || null,
       entryTimingAction: entryTiming?.action || null,
+      entryTimingTag: entryTimingPresentation?.tag || null,
+      entryTimingLabel: entryTimingPresentation?.label || null,
       blockers,
       route: route.key,
       routeLabel: route.label,

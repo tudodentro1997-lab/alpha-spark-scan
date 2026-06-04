@@ -41,10 +41,10 @@ const DEFAULT_CONFIG = {
   weakStopAtrMultiplier: 1.35,
   highRiskStopAtrMultiplier: 0.95,
   reversalCloseProbability: 90,
-  protectedWinnerCloseProbability: 95,
+  protectedWinnerCloseProbability: 96,
   minRForDefensiveManagement: 0.55,
-  maxNormalAdverseMoveR: -0.90,
-  emergencyLossCloseProbability: 95,
+  maxNormalAdverseMoveR: -1.15,
+  emergencyLossCloseProbability: 97,
   addOn: {
     enabled: true,
     maxLayers: 2,

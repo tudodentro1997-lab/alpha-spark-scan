@@ -1688,7 +1688,7 @@ async function getWatcherRadarEntries(queryFilter) {
     .filter(isPriorityTriggerEntry)
     .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
   const regular = candidates
-    .filter(entry => !isPriorityTriggerEntry(entry))
+    .filter(entry => !isPriorityTriggerEntry(entry) && !isWaitPullbackEntry(entry))
     .sort((a, b) => getStoredQualityScore(b) - getStoredQualityScore(a));
 
   const selected = [];
@@ -1755,6 +1755,7 @@ function isPriorityTriggerEntry(entry = {}) {
     aiResult.entryTiming?.phase ||
     ''
   ).toUpperCase();
+  const entryTimingTag = String(plan.entryTimingPresentation?.tag || plan.entryTiming?.presentation?.tag || aiResult.entryTiming?.presentation?.tag || '').toUpperCase();
   const planState = String(plan.state || '').toUpperCase();
   const watcherState = String(entry.watcherState || '').toUpperCase();
   const executionMode = String(entry.executionMode || plan.executionMode || '').toUpperCase();
@@ -1769,6 +1770,7 @@ function isPriorityTriggerEntry(entry = {}) {
     aiResult.discoveryLane,
     aiResult.source
   ].filter(Boolean).join(' ').toUpperCase();
+  if (isWaitPullbackEntry(entry)) return false;
 
   return watcherState === 'SCOUT_READY' ||
     watcherState === 'READY_TO_EXECUTE' ||
@@ -1782,8 +1784,22 @@ function isPriorityTriggerEntry(entry = {}) {
     plan.readyToExecute === true ||
     plan.scoutCandidate?.ready === true ||
     entry.scoutCandidate?.ready === true ||
+    entryTimingPhase === 'IDEAL_PULLBACK_ENTRY' ||
+    entryTimingTag === 'PULLBACK_READY' ||
     entryTimingPhase === 'EARLY_CONTINUATION_SCOUT' ||
+    entryTimingTag === 'EARLY_CONTINUATION_SCOUT' ||
     /SQUEEZE_EXPANSION_STARTED|SQUEEZE_EXPANSION|EXPANSAO|FAST_DISCOVERY|SCANNER_FAST_DISCOVERY/.test(reasonsText);
+}
+
+function isWaitPullbackEntry(entry = {}) {
+  const data = entry.data || {};
+  const plan = entry.executionPlan || data.executionPlan || {};
+  const aiResult = data.aiResult || {};
+  const phase = String(plan.entryTiming?.phase || aiResult.entryTiming?.phase || '').toUpperCase();
+  const action = String(plan.entryTiming?.action || aiResult.entryTiming?.action || '').toUpperCase();
+  const tag = String(plan.entryTimingPresentation?.tag || plan.entryTiming?.presentation?.tag || aiResult.entryTiming?.presentation?.tag || '').toUpperCase();
+  return action === 'WAIT_PULLBACK' ||
+    /WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(`${phase} ${tag}`);
 }
 
 function getTriggerPriorityScore(entry = {}) {
@@ -1791,6 +1807,8 @@ function getTriggerPriorityScore(entry = {}) {
   const plan = entry.executionPlan || data.executionPlan || {};
   const aiResult = data.aiResult || {};
   const entryTimingPhase = String(plan.entryTiming?.phase || aiResult.entryTiming?.phase || '').toUpperCase();
+  const entryTimingAction = String(plan.entryTiming?.action || aiResult.entryTiming?.action || '').toUpperCase();
+  const entryTimingTag = String(plan.entryTimingPresentation?.tag || plan.entryTiming?.presentation?.tag || aiResult.entryTiming?.presentation?.tag || '').toUpperCase();
   const text = [
     entry.watcherState,
     entry.executionMode,
@@ -1808,10 +1826,15 @@ function getTriggerPriorityScore(entry = {}) {
   if (qualityStage === 'AGUARDAR_ENTRADA') priority += 250;
   if (plan.readyToExecute === true || /READY_TO_EXECUTE|FULL/.test(text)) priority += 1000;
   if (plan.scoutReady === true || /SCOUT_READY|SCOUT/.test(text)) priority += 900;
+  if (entryTimingPhase === 'IDEAL_PULLBACK_ENTRY' || entryTimingTag === 'PULLBACK_READY') priority += 920;
   if (entryTimingPhase === 'EARLY_CONTINUATION_SCOUT') priority += 780;
+  if (entryTimingTag === 'EARLY_CONTINUATION_SCOUT') priority += 780;
   if (/SQUEEZE_EXPANSION_STARTED|SQUEEZE_EXPANSION|EXPANSAO/.test(text)) priority += 760;
   if (/FAST_DISCOVERY|SCANNER_FAST_DISCOVERY/.test(text)) priority += 650;
   if (plan.scoutCandidate?.ready === true || entry.scoutCandidate?.ready === true) priority += 500;
+  if (entryTimingAction === 'WAIT_PULLBACK' || /WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(`${entryTimingPhase} ${entryTimingTag}`)) {
+    priority -= 1000;
+  }
   return priority;
 }
 

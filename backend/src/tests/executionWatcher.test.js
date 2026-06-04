@@ -342,7 +342,7 @@ test('execution watcher allows small-profit continuation micro scout with reduce
   }, null, {
     alphaEntryScore: 85,
     scoutMinScore: 62,
-    microScoutMinScore: 55,
+    microScoutMinScore: 48,
     microScoutSizeMultiplier: 0.15,
   });
 

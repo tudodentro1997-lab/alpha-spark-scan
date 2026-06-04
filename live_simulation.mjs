@@ -1,8 +1,10 @@
 import axios from 'axios';
 import * as analysisService from './backend/src/services/analysis/index.js';
 import { exchange } from './backend/src/services/exchange.js';
-import { sendTelegramMessage } from './src/infrastructure/messaging/telegram.ts';
+import { telegramService } from './backend/src/services/telegramService.js';
 import fs from 'fs';
+
+const sendTelegramMessage = (text) => telegramService.sendMessage(text, 'Markdown');
 
 /**
  * ═══════════════════════════════════════════════════════
@@ -16,9 +18,25 @@ let totalProfit = 0;
 let openTrades = [];
 const SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'ADAUSDT', 'AVAXUSDT'];
 const LOG_FILE = 'simulacao_ao_vivo.txt';
+const TELEMETRY_FILE = 'telemetria_ao_vivo.json';
 
-// Inicializa o arquivo de log
+let telemetry = {
+  startedAt: new Date().toISOString(),
+  initialBalance: 100.00,
+  currentBalance: 100.00,
+  totalTrades: 0,
+  wins: 0,
+  losses: 0,
+  winRate: 0,
+  totalPnL: 0,
+  maxDrawdown: 0,
+  peakBalance: 100.00,
+  closedTrades: []
+};
+
+// Inicializa o arquivo de log e telemetria
 fs.writeFileSync(LOG_FILE, `=== SIMULAÇÃO AO VIVO ALPHA SPARK (Paper Trading) ===\nInício: ${new Date().toLocaleString()}\nSaldo Inicial: R$ ${balance.toFixed(2)}\n\n`);
+fs.writeFileSync(TELEMETRY_FILE, JSON.stringify(telemetry, null, 2));
 
 async function runLiveStep() {
     console.log(`\n[${new Date().toLocaleTimeString()}] 🔍 Varrendo mercado em tempo real...`);
@@ -150,6 +168,36 @@ async function updateOpenTrades(currentPrices) {
             const msg = `🏁 [${partialClosed ? 'PARCIAL' : 'SAIDA'}] ${trade.symbol} @ R$ ${currentPrice.toFixed(4)} | PNL: R$ ${pnl.toFixed(2)} | Motivo: ${reason}\n💰 [SALDO] R$ ${balance.toFixed(2)} | Lucro Total: R$ ${totalProfit.toFixed(2)}\n`;
             fs.appendFileSync(LOG_FILE, msg);
             console.log(msg);
+
+            // Update telemetry
+            telemetry.currentBalance = balance;
+            telemetry.totalPnL = totalProfit;
+            if (closed) {
+                telemetry.totalTrades += 1;
+                if (pnl >= 0) {
+                    telemetry.wins += 1;
+                } else {
+                    telemetry.losses += 1;
+                }
+                telemetry.winRate = (telemetry.wins / telemetry.totalTrades) * 100;
+                telemetry.closedTrades.push({
+                    symbol: trade.symbol,
+                    side: trade.side,
+                    entryPrice: trade.entryPrice,
+                    exitPrice: currentPrice,
+                    pnl,
+                    reason,
+                    timestamp: new Date().toISOString()
+                });
+            }
+            if (balance > telemetry.peakBalance) {
+                telemetry.peakBalance = balance;
+            }
+            const drawdown = ((telemetry.peakBalance - balance) / telemetry.peakBalance) * 100;
+            if (drawdown > telemetry.maxDrawdown) {
+                telemetry.maxDrawdown = drawdown;
+            }
+            fs.writeFileSync(TELEMETRY_FILE, JSON.stringify(telemetry, null, 2));
 
             // Telegram
             const emoji = pnl >= 0 ? "✅" : "❌";

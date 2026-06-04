@@ -5,42 +5,49 @@ const PROFILES = {
     minStopPct: 0.0065,
     maxStopPct: 0.038,
     atrStop: 0.75,
-    targetRs: [0.85, 1.45, 2.25],
+    targetRs: [1.3, 2.2, 3.2],
     label: 'continuidade'
+  },
+  PULLBACK: {
+    minStopPct: 0.0090,
+    maxStopPct: 0.045,
+    atrStop: 1.20,
+    targetRs: [1.3, 2.2, 3.2],
+    label: 'pullback'
   },
   BREAKOUT: {
     minStopPct: 0.0055,
     maxStopPct: 0.030,
     atrStop: 0.65,
-    targetRs: [0.8, 1.35, 2.1],
+    targetRs: [1.2, 2.0, 3.0],
     label: 'rompimento'
   },
   SQUEEZE: {
     minStopPct: 0.0055,
     maxStopPct: 0.028,
     atrStop: 0.65,
-    targetRs: [0.75, 1.3, 2.0],
+    targetRs: [1.1, 1.8, 2.8],
     label: 'squeeze'
   },
   REVERSAL: {
     minStopPct: 0.0045,
     maxStopPct: 0.020,
     atrStop: 0.50,
-    targetRs: [0.7, 1.2, 1.9],
+    targetRs: [1.1, 1.7, 2.5],
     label: 'reversao'
   },
   RANGE: {
     minStopPct: 0.0045,
     maxStopPct: 0.020,
     atrStop: 0.55,
-    targetRs: [0.65, 1.05, 1.6],
+    targetRs: [1.0, 1.5, 2.2],
     label: 'borda do range'
   },
   UNKNOWN: {
     minStopPct: 0.006,
     maxStopPct: 0.034,
     atrStop: 0.65,
-    targetRs: [0.8, 1.3, 2.0],
+    targetRs: [1.2, 1.8, 2.6],
     label: 'setup'
   }
 };
@@ -115,12 +122,13 @@ function calcAtr(candles = [], period = 14) {
 
 function resolveRoute(analysis = {}, executionPlan = {}, hybridTrigger = {}) {
   const explicit = String(
+    analysis?.setupType ||
+    analysis?.tradeType ||
     hybridTrigger?.checks?.dominantRegime ||
     executionPlan?.route?.key ||
     executionPlan?.thesis?.dominantRegime ||
     analysis?.marketRegime?.dominantRegime ||
     analysis?.marketRegime?.executionPolicy?.suggestedRouter ||
-    analysis?.setupType ||
     ''
   ).toUpperCase();
 
@@ -128,7 +136,8 @@ function resolveRoute(analysis = {}, executionPlan = {}, hybridTrigger = {}) {
   if (/SQUEEZE|COMPRESSION/.test(explicit)) return 'SQUEEZE';
   if (/BREAKOUT|BREAKDOWN|BREAK/.test(explicit)) return 'BREAKOUT';
   if (/RANGE|SIDEWAYS/.test(explicit)) return 'RANGE';
-  if (/TREND|CONTINUATION|PULLBACK|REJECTION/.test(explicit)) return 'TREND';
+  if (/PULLBACK|REJECTION/.test(explicit)) return 'PULLBACK';
+  if (/TREND|CONTINUATION/.test(explicit)) return 'TREND';
   return 'UNKNOWN';
 }
 
@@ -214,11 +223,40 @@ function existingTargets(analysis = {}) {
 
 function normalizeTargets({ signal, entry, risk, analysis, profile }) {
   const existing = existingTargets(analysis);
-  const targets = profile.targetRs.map((multiple, index) => {
-    const target = existing[index];
-    const rr = targetOk(signal, entry, target) ? Math.abs(target - entry) / risk : 0;
-    return rr >= multiple * 0.95 ? target : makeTarget(signal, entry, risk, multiple);
-  });
+  const targets = [];
+
+  const target1 = existing[0];
+  const rr1 = targetOk(signal, entry, target1) ? Math.abs(target1 - entry) / risk : 0;
+  const tp1TooFar = rr1 > 2.2 && analysis.tpSource !== 'Mathematical RR 3:1';
+
+  if (targetOk(signal, entry, target1) && rr1 >= profile.targetRs[0] * 0.95 && !tp1TooFar) {
+    targets.push(target1);
+  } else {
+    targets.push(makeTarget(signal, entry, risk, profile.targetRs[0]));
+  }
+
+  const target2 = existing[1];
+  if (tp1TooFar) {
+    // Se o TP1 estrutural original era muito longe, ele é empurrado para TP2
+    targets.push(target1);
+  } else if (targetOk(signal, entry, target2) && (isLong(signal) ? target2 > targets[0] : target2 < targets[0])) {
+    targets.push(target2);
+  } else {
+    targets.push(makeTarget(signal, entry, risk, profile.targetRs[1]));
+  }
+
+  const target3 = existing[2];
+  if (tp1TooFar) {
+    if (targetOk(signal, entry, target2) && (isLong(signal) ? target2 > targets[1] : target2 < targets[1])) {
+      targets.push(target2);
+    } else {
+      targets.push(makeTarget(signal, entry, risk, profile.targetRs[2]));
+    }
+  } else if (targetOk(signal, entry, target3) && (isLong(signal) ? target3 > targets[1] : target3 < targets[1])) {
+    targets.push(target3);
+  } else {
+    targets.push(makeTarget(signal, entry, risk, profile.targetRs[2]));
+  }
 
   for (let index = 1; index < targets.length; index += 1) {
     if (isLong(signal) && targets[index] <= targets[index - 1]) {

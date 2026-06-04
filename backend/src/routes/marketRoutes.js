@@ -22,7 +22,8 @@ router.get('/exchange-info', apiLimiter, marketController.getExchangeInfo);
 // Varredura Automática (Custo: 25 créditos)
 router.get('/scan', requireAuth, requireCredits('scan_simples'), apiLimiter, marketController.getScan);
 router.get('/news', apiLimiter, marketController.getNews);
-router.get('/fundamental', apiLimiter, marketController.getFundamentalAnalysis);
+router.get('/fundamental', requireAuth, requireCredits('analise_fundamental'), apiLimiter, marketController.getFundamentalAnalysis);
+router.get('/fundamental-scan', requireAuth, requireCredits('scan_fundamental'), apiLimiter, marketController.getFundamentalScan);
 router.get('/logs', marketController.getLogs);
 
 export default router;

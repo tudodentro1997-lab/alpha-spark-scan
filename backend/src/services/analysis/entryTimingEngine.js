@@ -204,7 +204,7 @@ export function classifyEntryTiming({
     const isExhausted = stages?.stage6?.isWeakening === true;
     const structureOk = stage1.bos || stage1.choch || setup?.isContinuation || setup?.isBreakout;
     
-    if (isHunter && flowScore >= 6 && structureOk && !isExhausted) {
+    if (isHunter && flowScore >= 6 && structureOk && !isExhausted && riskUsed < 0.35 && atrUsed < 1.0) {
       warnings.push('HUNTER_LATE_ENTRY_ACCEPTED');
       reasons.push('hunter_mode_forca_institucional_ignora_atraso');
       return {

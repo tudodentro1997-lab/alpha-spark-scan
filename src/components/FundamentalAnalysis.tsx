@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { useState } from "react";
-import { analyzeFundamentals, formatUSD, formatNumber, FundamentalResult } from "@/lib/fundamental-api";
+import { analyzeFundamentals, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalResult, FundamentalScanResult } from "@/lib/fundamental-api";
 import {
   Search, TrendingUp, TrendingDown, Shield, Users, Coins,
   BarChart3, Globe, FileText, Lock, Activity, ExternalLink,
@@ -20,9 +20,9 @@ const MUTED = "#6e7681";
 const BLUE  = "#4a90e2";
 
 const nivelColor = (n: string) =>
-  n === "BAIXO" || n === "LOW" || n === "BAJO" || n === "낮음" ? "#26a69a" : 
-  n === "MÉDIO" || n === "MEDIUM" || n === "MEDIO" || n === "중간" ? "#f7c948" : 
-  n === "ALTO" || n === "HIGH" || n === "높음" ? "#ff9800" : 
+  n === "BAIXO" || n === "LOW" || n === "BAJO" ? "#26a69a" : 
+  n === "MÉDIO" || n === "MEDIUM" || n === "MEDIO" ? "#f7c948" : 
+  n === "ALTO" || n === "HIGH" ? "#ff9800" : 
   "#ef5350";
 
 const sentimentColor = (l: string) =>
@@ -102,18 +102,76 @@ function Section({ title, icon, children, accent }: { title: string; icon: React
   );
 }
 
+function SourceTrustPanel({ result }: { result: FundamentalResult }) {
+  const sourceLedger = result.sourceLedger || {};
+  const entries = Object.entries(sourceLedger);
+  const quality = result.dataQuality;
+  const qualityColor = quality?.level === "high" ? "#26a69a" : quality?.level === "medium" ? "#f7c948" : "#ef5350";
+  const missing = result.missingData || [];
+  const labelMap: Record<string, string> = {
+    identity: "Identidade",
+    marketData: "Mercado",
+    dexLiquidity: "Liquidez DEX",
+    derivatives: "Derivativos",
+    contractSecurity: "Contrato",
+    protocolMetrics: "Protocolo",
+    team: "Equipe",
+    vesting: "Vesting",
+    development: "Desenvolvimento",
+    holders: "Holders",
+    conclusion: "Conclusao",
+  };
+
+  return (
+    <div className="mb-6 rounded-xl border p-4" style={{ background: `${qualityColor}08`, borderColor: `${qualityColor}35` }}>
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-[220px]">
+          <p className="m-0 text-[10px] font-black uppercase tracking-[0.22em]" style={{ color: qualityColor }}>Fontes e limitacoes</p>
+          <p className="m-0 mt-1 text-xs leading-relaxed text-muted-foreground">
+            Qualidade dos dados: <span className="font-bold" style={{ color: qualityColor }}>{quality?.label || "N/A"}</span>. {quality?.summary || "Sem resumo de qualidade retornado."}
+          </p>
+          <p className="m-0 mt-2 text-[10px] leading-relaxed text-muted-foreground/80">
+            Uso informativo. Nao e recomendacao financeira. Dados ausentes reduzem automaticamente a confianca e o score de hold.
+          </p>
+        </div>
+        <div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-3">
+          {entries.slice(0, 9).map(([key, value]) => (
+            <div key={key} className="rounded-lg border border-white/10 bg-black/15 px-3 py-2">
+              <p className="m-0 text-[9px] font-black uppercase text-white/35">{labelMap[key] || key}</p>
+              <p className="m-0 mt-1 truncate text-[11px] font-bold text-white/75">{value.source}</p>
+              <p className="m-0 mt-0.5 text-[9px] uppercase text-white/35">{value.confidence}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      {missing.length > 0 && (
+        <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/8 p-3">
+          <p className="m-0 text-[10px] font-black uppercase tracking-widest text-amber-300">Dados faltantes principais</p>
+          <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">
+            {missing.slice(0, 7).join(", ")}{missing.length > 7 ? "..." : ""}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function FundamentalAnalysis() {
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isHoldScanning, setIsHoldScanning] = useState(false);
   const [result, setResult] = useState<FundamentalResult | null>(null);
+  const [holdScan, setHoldScan] = useState<FundamentalScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
   const { t, locale } = useI18n();
 
-  const handleSearch = async () => {
-    if (!query.trim()) return;
+  const runAnalysis = async (symbol: string) => {
+    const target = String(symbol || "").trim();
+    if (!target) return;
+    setQuery(target.toUpperCase());
     setIsLoading(true); setError(null); setResult(null);
     const steps = [
       t("searching_coingecko"),
@@ -126,7 +184,7 @@ export function FundamentalAnalysis() {
     setProgress(steps[0]);
     const timer = setInterval(() => { si = Math.min(si + 1, steps.length - 1); setProgress(steps[si]); }, 1800);
     try {
-      const data = await analyzeFundamentals(query.trim());
+      const data = await analyzeFundamentals(target);
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("not_found"));
@@ -135,11 +193,47 @@ export function FundamentalAnalysis() {
     }
   };
 
-  if (!result && !isLoading && !error) return <EmptyState query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />;
+  const handleHoldScan = async () => {
+    setIsHoldScanning(true);
+    setError(null);
+    try {
+      const data = await scanFundamentalHoldOpportunities(12);
+      setHoldScan(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha na varredura fundamentalista.");
+    } finally {
+      setIsHoldScanning(false);
+    }
+  };
+
+  const handleSearch = async () => runAnalysis(query);
+
+  if (!result && !isLoading && !error) return <EmptyState query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} onHoldScan={handleHoldScan} isHoldScanning={isHoldScanning} holdScan={holdScan} onSelectSymbol={runAnalysis} />;
   if (isLoading) return <LoadingView progress={progress} />;
   if (error) return (
     <div>
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
+
+      <HoldScanPanel onScan={handleHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={runAnalysis} />
+
+      {result?.dataQuality && (
+        <div className="mb-5 rounded-xl border p-4" style={{ background: result.dataQuality.level === 'low' ? '#ef535010' : '#f7c94810', borderColor: result.dataQuality.level === 'low' ? '#ef535040' : '#f7c94840' }}>
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={18} style={{ color: result.dataQuality.level === 'low' ? '#ef5350' : '#f7c948', flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <p className="m-0 text-[11px] font-black uppercase tracking-widest" style={{ color: result.dataQuality.level === 'low' ? '#ef5350' : '#f7c948' }}>
+                Qualidade dos dados: {result.dataQuality.label}
+              </p>
+              <p className="m-0 mt-1 text-xs leading-relaxed text-muted-foreground">{result.dataQuality.summary}</p>
+              {result?.missingData?.length > 0 && (
+                <p className="m-0 mt-2 text-[10px] text-muted-foreground">
+                  Dados faltantes: {result.missingData.slice(0, 5).join(', ')}{result.missingData.length > 5 ? '...' : ''}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <div style={{ padding: "16px", background: "#ef535010", border: "1px solid #ef535040", borderRadius: "10px", display: "flex", gap: "10px", alignItems: "flex-start" }}>
         <XCircle size={18} color="#ef5350" style={{ flexShrink: 0 }} />
         <div>
@@ -168,7 +262,7 @@ export function FundamentalAnalysis() {
 
       {/* ── Token Header ────────────────────────────────────────────────────── */}
       <div className="bg-card/40 backdrop-blur-md rounded-xl border border-border/50 p-6 mb-6 flex gap-6 items-start flex-wrap shadow-lg">
-        {result.logoUrl && <img src={result.logoUrl} alt={result.token} className="w-16 h-16 rounded-full border-2 border-border shadow-sm shrink-0" />}
+        <CoinAvatar symbol={result.simbolo} logoUrl={result.logoUrl} size="lg" />
         <div className="flex-1 min-w-[200px]">
           <div className="flex items-center gap-3 flex-wrap mb-2">
             <h3 className="m-0 text-2xl font-black text-foreground drop-shadow-sm">{result.token}</h3>
@@ -214,6 +308,8 @@ export function FundamentalAnalysis() {
           </div>
         </div>
       </div>
+
+      <SourceTrustPanel result={result} />
 
       {/* ── Grid Layout ─────────────────────────────────────────────────────── */}
       <TooltipProvider>
@@ -308,6 +404,19 @@ export function FundamentalAnalysis() {
           <Section title={`${t("market")} & ${t("liquidity")}`} icon={<BarChart3 size={13} color={BLUE} />}>
             <InfoRow label={`Total ${t("liquidity")} (DEX)`} value={formatUSD(result.liquidity.liquidezTotal)} t={t} />
             <InfoRow label={t("volume_24h")} value={formatUSD(result.liquidity.volume24h)} t={t} />
+            <InfoRow label="Holders" value={result.liquidity.holders != null ? formatNumber(result.liquidity.holders) : null} t={t} />
+            <InfoRow label="Top 10 holders" value={result.liquidity.topHoldersConcentracao != null ? `${result.liquidity.topHoldersConcentracao.toFixed(2)}%` : null} t={t} />
+            {result.protocolMetrics?.matched && (
+              <div className="mt-3 rounded-lg border border-primary/15 bg-primary/5 p-3">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">DefiLlama</span>
+                  <Badge text={result.protocolMetrics.category || "Protocol"} color={BLUE} size="xs" />
+                </div>
+                <InfoRow label="TVL" value={formatUSD(result.protocolMetrics.tvl ?? null)} t={t} />
+                <InfoRow label="Fees 30d" value={formatUSD(result.protocolMetrics.fees30d ?? null)} t={t} />
+                <InfoRow label="Revenue 30d" value={formatUSD(result.protocolMetrics.revenue30d ?? null)} t={t} />
+              </div>
+            )}
             {result.liquidity.pares.length > 0 && (
               <div className="mt-3">
                 <p className="m-0 mb-1.5 text-[10px] font-bold text-muted-foreground uppercase">DEX Pairs</p>
@@ -502,6 +611,18 @@ export function FundamentalAnalysis() {
                 } 
               />
             </div>
+            {result.unlockData?.found && (
+              <div className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/8 p-3">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">Fonte: DropsTab</span>
+                  <Badge text={result.unlockData.risk || "Desconhecido"} color={result.unlockData.risk === "Baixo" ? "#26a69a" : result.unlockData.risk === "Alto" ? "#ff9800" : "#f7c948"} size="xs" />
+                </div>
+                <InfoRow label="Proximo unlock" value={result.unlockData.nextUnlockDate || null} t={t} />
+                <InfoRow label="Valor estimado" value={formatUSD(result.unlockData.nextUnlockUsd ?? null)} t={t} />
+                <InfoRow label="% mcap" value={result.unlockData.nextUnlockMarketCapPercent !== null && result.unlockData.nextUnlockMarketCapPercent !== undefined ? `${result.unlockData.nextUnlockMarketCapPercent.toFixed(2)}%` : null} t={t} />
+                <InfoRow label="% supply" value={result.unlockData.nextUnlockSupplyPercent !== null && result.unlockData.nextUnlockSupplyPercent !== undefined ? `${result.unlockData.nextUnlockSupplyPercent.toFixed(2)}%` : null} t={t} />
+              </div>
+            )}
             
             {result.vesting.percentUnlock60dias !== null && result.vesting.percentUnlock60dias > 0 && (
               <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg mb-3">
@@ -639,7 +760,143 @@ function LoadingView({ progress }: { progress: string }) {
   );
 }
 
-function EmptyState({ query, setQuery, onSearch, isLoading }: { query: string; setQuery: (v: string) => void; onSearch: () => void; isLoading: boolean }) {
+function CoinAvatar({ symbol, logoUrl, size = "sm" }: { symbol: string; logoUrl?: string; size?: "sm" | "lg" }) {
+  const [failed, setFailed] = useState(false);
+  const dimension = size === "lg" ? "h-16 w-16" : "h-9 w-9";
+  const textSize = size === "lg" ? "text-lg" : "text-xs";
+  if (logoUrl && !failed) {
+    return <img src={logoUrl} alt={symbol} onError={() => setFailed(true)} className={`${dimension} rounded-full border border-white/10 bg-white/5 object-cover`} />;
+  }
+  return (
+    <div className={`${dimension} ${textSize} flex shrink-0 items-center justify-center rounded-full border border-cyan-400/25 bg-gradient-to-br from-cyan-400/20 to-purple-500/20 font-black text-cyan-100`}>
+      {String(symbol || "?").slice(0, 3).toUpperCase()}
+    </div>
+  );
+}
+
+function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: () => void; isScanning: boolean; scan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void }) {
+  const top = scan?.results || [];
+  const qualityColor = (level?: string) => level === 'high' ? '#26a69a' : level === 'medium' ? '#f7c948' : '#ef5350';
+
+  return (
+    <div className="mb-6 rounded-2xl border border-cyan-400/20 bg-gradient-to-br from-cyan-400/8 via-white/[0.02] to-purple-500/8 p-4 md:p-5 shadow-[0_18px_60px_rgba(0,0,0,0.22)]">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-400/10">
+            <Target size={18} className="text-cyan-300" />
+          </div>
+          <div>
+            <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Varredura fundamentalista de hold</p>
+            <h3 className="m-0 mt-1 text-lg font-black text-white">Encontrar melhores moedas para segurar</h3>
+            <p className="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-white/50">
+              Analisa fundamentos, liquidez, tokenomics, seguranca, equipe, comunidade, desenvolvimento e lacunas de dados. Nao executa ordem e nao usa o radar grafico.
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={onScan}
+          disabled={isScanning}
+          className="h-11 rounded-xl border border-cyan-400/30 bg-cyan-400/15 px-5 text-[11px] font-black uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isScanning ? 'Varrendo fundamentos...' : 'Varrer oportunidades de hold'}
+        </button>
+      </div>
+
+      {scan?.warnings?.length > 0 && (
+        <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/8 p-3">
+          <p className="m-0 text-[10px] font-bold uppercase tracking-widest text-amber-300">Avisos da varredura</p>
+          <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{scan.warnings[0]}</p>
+        </div>
+      )}
+
+      {top.length > 0 && (
+        <div className="mt-5 grid grid-cols-1 gap-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-white/45">Top {top.length} candidatos</span>
+            <span className="text-[10px] font-bold text-white/35">Escaneadas: {scan.scanned}</span>
+          </div>
+          {top.map((item, index) => (
+            <div
+              key={`${item.symbol}-${index}`}
+              role={onSelectSymbol ? "button" : undefined}
+              tabIndex={onSelectSymbol ? 0 : undefined}
+              onClick={() => onSelectSymbol?.(item.symbol)}
+              onKeyDown={(event) => {
+                if ((event.key === "Enter" || event.key === " ") && onSelectSymbol) {
+                  event.preventDefault();
+                  onSelectSymbol(item.symbol);
+                }
+              }}
+              className="rounded-xl border border-white/10 bg-black/20 p-3 transition hover:border-cyan-300/35 hover:bg-cyan-300/[0.04] cursor-pointer"
+            >
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-xs font-black text-white/70">#{index + 1}</div>
+                  <CoinAvatar symbol={item.symbol} logoUrl={item.logoUrl} />
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-black text-white">{item.symbol}</span>
+                      <span className="text-[10px] text-white/35">{item.token}</span>
+                      {item.discoveryTier === 'discovery' && (
+                        <span className="rounded-md border border-cyan-300/25 bg-cyan-300/10 px-2 py-0.5 text-[9px] font-black uppercase text-cyan-200">Descoberta</span>
+                      )}
+                      <span className="rounded-md border px-2 py-0.5 text-[9px] font-black uppercase" style={{ color: qualityColor(item.dataQuality?.level), borderColor: `${qualityColor(item.dataQuality?.level)}55`, background: `${qualityColor(item.dataQuality?.level)}12` }}>
+                        Dados {item.dataQuality?.label || 'N/A'}
+                      </span>
+                    </div>
+                    <p className="m-0 mt-1 text-[11px] text-white/45">{item.recommendation} · max {item.maxPortfolioPct}% carteira</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-right md:min-w-[260px]">
+                  <div>
+                    <p className="m-0 text-[9px] uppercase text-white/30">Score</p>
+                    <p className="m-0 text-base font-black text-white">{item.score}</p>
+                  </div>
+                  <div>
+                    <p className="m-0 text-[9px] uppercase text-white/30">MCap</p>
+                    <p className="m-0 text-xs font-bold text-white/70">{formatUSD(item.marketCap)}</p>
+                  </div>
+                  <div>
+                    <p className="m-0 text-[9px] uppercase text-white/30">Conf.</p>
+                    <p className="m-0 text-xs font-bold" style={{ color: qualityColor(item.dataQuality?.level) }}>{item.confidence}</p>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelectSymbol?.(item.symbol);
+                  }}
+                  className="rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-100 hover:bg-cyan-300/20"
+                >
+                  Abrir analise completa
+                </button>
+              </div>
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-[10px] text-white/45">
+                <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1">TVL: {formatUSD(item.protocolMetrics?.tvl ?? null)}</span>
+                <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1">Rev 30d: {formatUSD(item.protocolMetrics?.revenue30d ?? null)}</span>
+                <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1">Holders: {item.holders !== null && item.holders !== undefined ? formatNumber(item.holders) : 'N/A'}</span>
+                <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1">Unlock: {item.unlockData?.found ? item.unlockData.risk : 'N/A'}</span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+                <p className="m-0 rounded-lg bg-success/5 border border-success/10 p-2 text-[11px] text-white/55">
+                  <span className="font-bold text-success">Forca: </span>{item.reasons?.[0] || 'Sem confluencia forte confirmada.'}
+                </p>
+                <p className="m-0 rounded-lg bg-destructive/5 border border-destructive/10 p-2 text-[11px] text-white/55">
+                  <span className="font-bold text-destructive">Risco: </span>{item.risks?.[0] || item.missingData?.[0] || 'Nenhum risco critico retornado.'}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldScanning, holdScan, onSelectSymbol }: { query: string; setQuery: (v: string) => void; onSearch: () => void; isLoading: boolean; onHoldScan: () => void; isHoldScanning: boolean; holdScan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void }) {
   const { t } = useI18n();
   const examples = ["BTC", "ETH", "SOL", "ARB", "PEPE", "ONDO", "WLD"];
   return (
@@ -649,6 +906,7 @@ function EmptyState({ query, setQuery, onSearch, isLoading }: { query: string; s
         <p style={{ margin: 0, fontSize: "13px", color: MUTED }}>{t("real_data_desc")}</p>
       </div>
       <SearchBar query={query} setQuery={setQuery} onSearch={onSearch} isLoading={isLoading} />
+      <HoldScanPanel onScan={onHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={onSelectSymbol} />
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "32px" }}>
         {examples.map((s) => (
           <button key={s} onClick={() => setQuery(s)}

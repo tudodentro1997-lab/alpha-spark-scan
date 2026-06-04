@@ -1,0 +1,13 @@
+{
+  "startedAt": "2026-06-03T17:41:30.309Z",
+  "initialBalance": 100,
+  "currentBalance": 100,
+  "totalTrades": 0,
+  "wins": 0,
+  "losses": 0,
+  "winRate": 0,
+  "totalPnL": 0,
+  "maxDrawdown": 0,
+  "peakBalance": 100,
+  "closedTrades": []
+}

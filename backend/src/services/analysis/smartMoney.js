@@ -567,9 +567,9 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
   // Mas EQH próximo ao preço em SHORT = preço vai ser caçado primeiro (penalidade)
   const eqHighs = stages?.stage2?.equalHighs || [];
   const eqLows = stages?.stage2?.equalLows || [];
+  const eqhAbove = (currentPrice > 0 && atr > 0) ? eqHighs.filter(eq => eq.price > currentPrice && Math.abs(eq.price - currentPrice) <= atr * 3) : [];
+  const eqlBelow = (currentPrice > 0 && atr > 0) ? eqLows.filter(eq => eq.price < currentPrice && Math.abs(currentPrice - eq.price) <= atr * 3) : [];
   if (currentPrice > 0 && atr > 0) {
-    const eqhAbove = eqHighs.filter(eq => eq.price > currentPrice && Math.abs(eq.price - currentPrice) <= atr * 3);
-    const eqlBelow = eqLows.filter(eq => eq.price < currentPrice && Math.abs(currentPrice - eq.price) <= atr * 3);
     
     if (trend === 'bullish' && eqhAbove.length > 0) {
       // EQH acima do preço em trend bullish = TP magnet (positivo para LONG)
@@ -580,11 +580,11 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
       addScore(0.45, 'eql_target_magnet_below');
     }
     // Contratrend: EQH perto do preço em SHORT = stop hunt risk
-    if (trend === 'bearish' && eqhAbove.length > 0 && eqhAbove.some(eq => Math.abs(eq.price - currentPrice) <= atr * 1.2)) {
-      addScore(-0.35, 'eqh_stophunt_risk_nearby');
+    if (trend === 'bearish' && eqhAbove.length > 0 && eqhAbove.some(eq => Math.abs(eq.price - currentPrice) <= atr * 1.5)) {
+      addScore(-2.0, 'eqh_stophunt_risk_nearby');
     }
-    if (trend === 'bullish' && eqlBelow.length > 0 && eqlBelow.some(eq => Math.abs(currentPrice - eq.price) <= atr * 1.2)) {
-      addScore(-0.35, 'eql_stophunt_risk_nearby');
+    if (trend === 'bullish' && eqlBelow.length > 0 && eqlBelow.some(eq => Math.abs(currentPrice - eq.price) <= atr * 1.5)) {
+      addScore(-2.0, 'eql_stophunt_risk_nearby');
     }
   }
 
@@ -755,7 +755,11 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     confidence: calibratedScore >= 8 ? 'high' : calibratedScore >= 6.5 ? 'medium' : 'low',
     breakdown: scoreBreakdown,
     familyScores,
-    hardBlockers: hardChopRegime ? ['HARD_CHOP_REGIME'] : [],
+    hardBlockers: [
+      ...(hardChopRegime ? ['HARD_CHOP_REGIME'] : []),
+      ...(trend === 'bullish' && eqlBelow.some(eq => Math.abs(currentPrice - eq.price) <= atr * 1.0) ? ['EQL_STOPHUNT_RISK'] : []),
+      ...(trend === 'bearish' && eqhAbove.some(eq => Math.abs(eq.price - currentPrice) <= atr * 1.0) ? ['EQH_STOPHUNT_RISK'] : [])
+    ],
     regime: {
       adx,
       avgRangePct,
@@ -1064,6 +1068,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
 
   // --- 🛡️ HTF TREND GUARD (ABSOLUTE FILTER) ---
   const htfTrend = stages?.stage1_4h?.trend || stages?.htfBias?.trend4h || 'neutral';
+  const dailyTrend = stages?.stage1_1d?.trend || stages?.htfBias?.trend1d || 'neutral';
   const directionalFlowEarly = signal === 'LONG'
     ? Number(safeStages?.institutionalFlow?.score || 0)
     : signal === 'SHORT'
@@ -1085,44 +1090,17 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     hasFreshDirectionalSweep && 
     directionalFlowEarly >= 4;
 
-  const earlyMove = safeStages?.earlyMove || {};
-  const earlyMoveAligned = earlyMove.direction === signal &&
-    earlyMove.shouldWatch === true &&
-    Number(earlyMove.score || 0) >= 72;
-  const setupType = String(directionalDecision?.setupType || '').toUpperCase();
-  const continuationAgainstHtfAllowed =
-    ['CONTINUATION', 'PULLBACK', 'COMPRESSION'].includes(setupType) &&
-    (
-      earlyMoveAligned ||
-      stage1.bos ||
-      stage1.phase === 'pullback' ||
-      directionalFlowEarly >= 4
-    );
-
-  const htfAgainstScoutAllowed =
-    (directionalDecision?.setupType === 'REVERSAL' &&
-    (stage1.choch || stage1.isReversalWarning || directionalFlowEarly >= 4)) ||
-    continuationAgainstHtfAllowed ||
-    hunterHtfAllowed;
+  const isShortAgainstHtf = (htfTrend === 'bullish' || dailyTrend === 'bullish');
+  const isLongAgainstHtf = (htfTrend === 'bearish' || dailyTrend === 'bearish');
     
-  if (signal === 'SHORT' && htfTrend === 'bullish' && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
-    if (htfAgainstScoutAllowed) {
-      reason = isHunter ? 'HUNTER_HTF_EXCEPTION_REDUCED_SIZE' : 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
-      executionWarnings.push(isHunter ? 'HUNTER_HTF_EXCEPTION_REDUCED_SIZE' : 'HTF_AGAINST_REDUCED_SCOUT_ONLY');
-    } else {
+  if (signal === 'SHORT' && isShortAgainstHtf && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
-    if (!backtestMode) logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BULLISH.`);
-    }
-  } else if (signal === 'LONG' && htfTrend === 'bearish' && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
-    if (htfAgainstScoutAllowed) {
-      reason = 'HTF_AGAINST_REDUCED_SCOUT_ONLY';
-      executionWarnings.push('HTF_AGAINST_REDUCED_SCOUT_ONLY');
-    } else {
+    if (!backtestMode) logger.warn(`🚫 [HTF GUARD] Short bloqueado em ${options.symbol || 'Asset'}: Tendência 4H ou Diária é BULLISH.`);
+  } else if (signal === 'LONG' && isLongAgainstHtf && !reversalAgainstHtfAllowed && !hunterHtfAllowed) {
     signal = 'NO_TRADE';
     reason = 'AGAINST_ASSET_4H_TREND';
-    if (!backtestMode) logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H é BEARISH.`);
-    }
+    if (!backtestMode) logger.warn(`🚫 [HTF GUARD] Long bloqueado em ${options.symbol || 'Asset'}: Tendência 4H ou Diária é BEARISH.`);
   } else if (reversalAgainstHtfAllowed) {
     executionWarnings.push('HTF_REVERSAL_EXCEPTION_REQUIRES_FAST_CONFIRMATION');
   }
@@ -1463,7 +1441,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     setupAwarePlan.targetQuality === 'setup_aware' &&
     setupAwarePlan.targetMinRMet === true &&
     setupAwarePlan.riskAmount > 0 &&
-    scoreObj.rawScore >= (isHunterMode ? 7.4 : 8.4) &&
+    scoreObj.rawScore >= (isHunterMode ? 5.0 : 8.4) &&
     hasStrongFlowOrTrend &&
     structuralContinuationOk &&
     !lifecycleOnlyCompression &&

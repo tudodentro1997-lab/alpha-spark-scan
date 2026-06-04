@@ -104,23 +104,23 @@ function resolveRegimeScoutThresholds(routeKey = 'UNKNOWN', {
 
   if (route === 'TREND') {
     return {
-      scoutMinScore: Math.min(base.scoutMinScore, 56),
-      microScoutMinScore: Math.min(base.microScoutMinScore, 48),
-      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 42)
+      scoutMinScore: Math.max(base.scoutMinScore, 58),
+      microScoutMinScore: Math.max(base.microScoutMinScore, 50),
+      scoutCandidateMinScore: Math.max(base.scoutCandidateMinScore, 42)
     };
   }
   if (route === 'BREAKOUT') {
     return {
-      scoutMinScore: Math.min(base.scoutMinScore, 58),
-      microScoutMinScore: Math.min(base.microScoutMinScore, 50),
-      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 45)
+      scoutMinScore: Math.max(base.scoutMinScore, 60),
+      microScoutMinScore: Math.max(base.microScoutMinScore, 52),
+      scoutCandidateMinScore: Math.max(base.scoutCandidateMinScore, 45)
     };
   }
   if (route === 'SQUEEZE') {
     return {
-      scoutMinScore: Math.min(base.scoutMinScore, 56),
-      microScoutMinScore: Math.min(base.microScoutMinScore, 50),
-      scoutCandidateMinScore: Math.min(base.scoutCandidateMinScore, 40)
+      scoutMinScore: Math.max(base.scoutMinScore, 58),
+      microScoutMinScore: Math.max(base.microScoutMinScore, 50),
+      scoutCandidateMinScore: Math.max(base.scoutCandidateMinScore, 42)
     };
   }
   if (route === 'REVERSAL') {

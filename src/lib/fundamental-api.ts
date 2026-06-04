@@ -1,15 +1,15 @@
 // ============================================================
-// FUNDAMENTAL ANALYSIS API v3 — Backend Proxied
+// FUNDAMENTAL ANALYSIS API v3 - Backend Proxied
 // Centraliza requisições no Hub para evitar CORS e Rate Limits
 // ============================================================
 
-import { getApiBaseUrl } from "./exchange-hub-api";
+import { authFetch, getApiBaseUrl } from "./exchange-hub-api";
 
-// ─── Generic fetcher ─────────────────────────────────────────────────────────
+// Generic fetcher
 
 async function fetchJson<T>(url: string, timeoutMs = 25000): Promise<T | null> {
   try {
-    const res = await fetch(url, {
+    const res = await authFetch(url, {
       headers: { 
         'Accept': 'application/json',
         'Bypass-Tunnel-Reminder': 'true'
@@ -24,7 +24,7 @@ async function fetchJson<T>(url: string, timeoutMs = 25000): Promise<T | null> {
   }
 }
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+// Types
 
 export interface TeamInfo {
   status: "publica" | "anonima" | "desconhecido";
@@ -165,8 +165,63 @@ export interface FundamentalScore {
   seguranca: number;
   equipe: number;
   comunidade: number;
+  desenvolvimento?: number;
+  onchain?: number;
+  utilidade?: number;
   total: number;
-  nivel: "BAIXO" | "MÉDIO" | "ALTO" | "EXTREMO";
+  nivel: "BAIXO" | "MEDIO" | "ALTO" | "EXTREMO";
+  blockers?: string[];
+}
+
+export interface FundamentalDataQuality {
+  level: "high" | "medium" | "low";
+  label: string;
+  confidence: string;
+  mode: string;
+  criticalMissing: string[];
+  summary: string;
+}
+
+export interface HoldAssessment {
+  recommendation: string;
+  maxPortfolioPct: number;
+  horizon: string;
+  confidence: string;
+  reasons: string[];
+  risks: string[];
+  conditionsToImprove: string[];
+}
+
+export interface ProtocolMetrics {
+  matched: boolean;
+  source: string;
+  confidence: string;
+  name?: string;
+  slug?: string;
+  category?: string;
+  chains?: string[];
+  tvl?: number | null;
+  tvlChange1d?: number | null;
+  tvlChange7d?: number | null;
+  fees24h?: number | null;
+  fees30d?: number | null;
+  revenue24h?: number | null;
+  revenue30d?: number | null;
+  note?: string;
+}
+
+export interface UnlockData {
+  source: string;
+  found: boolean;
+  confidence: string;
+  risk: string;
+  nextUnlockDate?: string | null;
+  nextUnlockUsd?: number | null;
+  nextUnlockSupplyPercent?: number | null;
+  nextUnlockMarketCapPercent?: number | null;
+  unlockedPercent?: number | null;
+  lockedPercent?: number | null;
+  note?: string;
 }
 
 export interface FundamentalResult {
@@ -201,10 +256,53 @@ export interface FundamentalResult {
   riskReward: RiskRewardData;
   score: FundamentalScore;
   conclusion: AdvancedConclusion;
+  sourceLedger?: Record<string, { source: string; confidence: string }>;
+  missingData?: string[];
+  dataQuality?: FundamentalDataQuality;
+  holdAssessment?: HoldAssessment;
+  protocolMetrics?: ProtocolMetrics;
+  unlockData?: UnlockData;
+  analysisMode?: string;
+  sourceConfidence?: string;
+  aiUsed?: boolean;
   timestamp: number;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+export interface FundamentalScanResult {
+  version: string;
+  scanned: number;
+  returned: number;
+  generatedAt: string;
+  universe: string[];
+  results: Array<{
+    symbol: string;
+    token: string;
+    price: number | null;
+    marketCap: number | null;
+    categories: string[];
+    score: number;
+    riskLevel: string;
+    recommendation: string;
+    maxPortfolioPct: number;
+    confidence: string;
+    discoveryTier?: "blue_chip" | "discovery";
+    dataQuality?: FundamentalDataQuality;
+    protocolMetrics?: ProtocolMetrics;
+    unlockData?: UnlockData;
+    holders?: number | null;
+    topHoldersConcentration?: number | null;
+    blockers: string[];
+    reasons: string[];
+    risks: string[];
+    missingData: string[];
+    website: string;
+    logoUrl: string;
+  }>;
+  errors: Array<{ symbol: string; error: string }>;
+  warnings: string[];
+}
+
+// Helpers
 
 function deriveExchangeListings(tickers: any[]): ExchangeListingData {
   if (!tickers?.length) return { cexList: [], dexOnly: true, topTier: false, insight: "Sem dados de listagem." };
@@ -283,9 +381,9 @@ function calcScore(detail: any, pairs: any[]): FundamentalScore {
   
   const total = liqScore + tokScore + unlockScore + segScore + eqScore + comScore;
   
-  let nivel: "BAIXO" | "MÉDIO" | "ALTO" | "EXTREMO" = "MÉDIO";
+  let nivel: "BAIXO" | "MEDIO" | "ALTO" | "EXTREMO" = "MEDIO";
   if (total >= 85) nivel = "BAIXO";
-  else if (total >= 70) nivel = "MÉDIO";
+  else if (total >= 70) nivel = "MEDIO";
   else if (total >= 45) nivel = "ALTO";
   else nivel = "EXTREMO";
   
@@ -389,7 +487,7 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     descricao: detail.vestingDescr || "Dados via Hub",
   };
 
-  const score = calcScore(detail, liquidity.pares || []);
+  const score = detail.score || calcScore(detail, liquidity.pares || []);
   
   const partial = {
     token: detail.token, 
@@ -409,6 +507,15 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     openInterest, fundingRate, marketSentiment,
     relativePerformance, exchangeListings, projectAge, devActivity,
     whaleActivity, score,
+    sourceLedger: detail.sourceLedger,
+    missingData: detail.missingData || [],
+    dataQuality: detail.dataQuality,
+    holdAssessment: detail.holdAssessment,
+    protocolMetrics: detail.protocolMetrics,
+    unlockData: detail.unlockData,
+    analysisMode: detail.analysisMode,
+    sourceConfidence: detail.sourceConfidence,
+    aiUsed: detail.aiUsed === true,
     exchangeFlow: { estimatedFlow: "Neutro" as const, insight: "Consulte o Hub" },
     riskReward: deriveRiskReward(score, tokenomics.marketCap, detail.change24h, notaUtilidade, exchangeListings),
   };
@@ -417,8 +524,17 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
   return { ...partial, conclusion, timestamp: Date.now() } as FundamentalResult;
 }
 
+export async function scanFundamentalHoldOpportunities(limit = 12): Promise<FundamentalScanResult> {
+  const url = `${getApiBaseUrl()}/market/fundamental-scan?limit=${encodeURIComponent(String(limit))}`;
+  const data = await fetchJson<FundamentalScanResult>(url, 180000);
+  if (!data) {
+    throw new Error("Falha ao executar varredura fundamentalista de hold.");
+  }
+  return data;
+}
 
-// ─── Formatadores ─────────────────────────────────────────────────────────────
+
+// Formatadores
 
 export function formatUSD(value: number | null, decimals = 2): string {
   if (value === null) return "desconhecido";

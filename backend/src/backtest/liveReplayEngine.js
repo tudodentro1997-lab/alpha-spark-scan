@@ -711,7 +711,7 @@ export async function runLiveReplayBinance30d(options = {}) {
 
   for (const mode of modeDefinitions({ lifecycleCompare: options.lifecycleCompare === true })) {
     if (Array.isArray(options.modes) && !options.modes.some(key => mode.key === key || mode.key.startsWith(`${key}_`))) continue;
-    const simulator = new TradeSimulator({ initialCapital: 100 });
+    const simulator = new TradeSimulator({ initialCapital: 100, riskPct: 0.05, maxSimultaneous: 5 });
     const rejected = [];
     const decisions = [];
     const auditComparisons = [];

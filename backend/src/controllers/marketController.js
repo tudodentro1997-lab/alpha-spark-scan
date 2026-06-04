@@ -811,8 +811,30 @@ export const getNews = async (req, res) => {
 export const getFundamentalAnalysis = async (req, res) => {
   try {
     const { symbol } = req.query;
+    if (!symbol || !String(symbol).trim()) {
+      return sendError(res, 'Symbol e obrigatorio para analise fundamentalista.', 400);
+    }
     const analysis = await fundamentalService.analyze(symbol);
     sendSuccess(res, analysis);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const getFundamentalScan = async (req, res) => {
+  try {
+    const limit = Math.max(3, Math.min(Number(req.query.limit || 12), 25));
+    const maxUniverse = Math.max(limit, Math.min(Number(req.query.maxUniverse || limit), 25));
+    const rawUniverse = String(req.query.symbols || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const scan = await fundamentalService.scanHoldOpportunities({
+      limit,
+      maxUniverse,
+      symbols: rawUniverse.length ? rawUniverse : undefined
+    });
+    sendSuccess(res, scan);
   } catch (error) {
     sendError(res, error);
   }

@@ -105,15 +105,15 @@ function resolveScoutTriggerScoreMin(regime = REGIME.UNKNOWN, base = DEFAULT_SCO
   const value = Number(base || DEFAULT_SCOUT_TRIGGER_SCORE_MIN);
   switch (regime) {
     case REGIME.TREND:
-      return Math.min(value, 45);
-    case REGIME.BREAKOUT:
-      return Math.min(value, 48);
-    case REGIME.SQUEEZE:
-      return Math.min(value, 50);
-    case REGIME.REVERSAL:
-      return Math.max(value, 62);
-    case REGIME.RANGE:
       return Math.max(value, 60);
+    case REGIME.BREAKOUT:
+      return Math.max(value, 60);
+    case REGIME.SQUEEZE:
+      return Math.max(value, 60);
+    case REGIME.REVERSAL:
+      return Math.max(value, 64);
+    case REGIME.RANGE:
+      return Math.max(value, 62);
     default:
       return value;
   }
@@ -555,6 +555,53 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
   const microConfirmed = microTrigger.available === true && microTrigger.confirmed === true;
   const alignedFastTf = !tf15 || tf15.direction === signal || tf15.direction === 'NEUTRAL';
   const regimeContext = getRegimeContext(result, executionPlan);
+  const dominantRegime = regimeContext.dominantRegime;
+  const tf = result.timeframe || result.analysisTimeframe || '15m';
+  let dynamicAlphaEntryScore = alphaEntryScore;
+  const dynamicBlockers = [...blockers];
+  const symbolStr = result.symbol || result.asset?.symbol || '';
+  const cleanSym = symbolStr.toUpperCase().split('/')[0].replace(/[^A-Z0-9]/g, '');
+  const isHighNoise = ['PEPE', 'SHIB', 'DOGE', '1000PEPE', '1000SHIB', 'BNB', 'XRP'].includes(cleanSym);
+
+  if (dominantRegime === REGIME.RANGE) {
+    dynamicAlphaEntryScore = Math.max(75, alphaEntryScore);
+    if (tf !== '15m' && tf !== '15M' && !microConfirmed) {
+      dynamicBlockers.push('RANGE_REGIME_REQUIRES_15M_CONFIRMATION');
+    }
+  } else if (dominantRegime === REGIME.TREND || dominantRegime === REGIME.BREAKOUT) {
+    if (tf === '1h' || tf === '1H') {
+      dynamicAlphaEntryScore = isHighNoise ? 80 : 77;
+    }
+  }
+
+  if (cleanSym === 'DOGE') {
+    dynamicBlockers.push('DOGE_SYSTEMATIC_BLOCKED');
+  } else if (cleanSym === 'BNB' || cleanSym === 'XRP') {
+    dynamicAlphaEntryScore = Math.max(dynamicAlphaEntryScore, 85);
+    if (timingScore < 74 && !microConfirmed) {
+      dynamicBlockers.push('HIGH_NOISE_TIMING_NOT_PRECISE');
+    }
+    if (flowScore < 65) {
+      dynamicBlockers.push('HIGH_NOISE_FLOW_REQUIRED_65');
+    }
+    if (dominantRegime === REGIME.RANGE) {
+      dynamicBlockers.push('HIGH_NOISE_BLOCKED_IN_RANGE');
+    }
+  } else if (cleanSym === 'BTC') {
+    dynamicAlphaEntryScore = Math.max(dynamicAlphaEntryScore, 78);
+    if (flowScore < 55) {
+      dynamicBlockers.push('BTC_FLOW_CONFIRMATION_REQUIRED_55');
+    }
+  } else if (isHighNoise) {
+    dynamicAlphaEntryScore = Math.max(dynamicAlphaEntryScore, 80);
+    if (timingScore < 72 && !microConfirmed) {
+      dynamicBlockers.push('MEME_TIMING_NOT_PRECISE_ENOUGH');
+    }
+    if (flowScore < 60) {
+      dynamicBlockers.push('MEME_FLOW_CONFIRMATION_REQUIRED');
+    }
+  }
+
   const scoutTriggerScoreMin = resolveScoutTriggerScoreMin(regimeContext.dominantRegime, baseScoutTriggerScoreMin);
   const routeChecks = buildRegimeRouteChecks({
     regimeContext,
@@ -583,7 +630,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     score,
     mtfAgreement,
     mtfOpposingPct,
-    blockers
+    blockers: dynamicBlockers
   });
   const scoutMinScore = Number(executionPlan?.scout?.minScore || 65);
   const fullTriggerScoreMin = [REGIME.TREND, REGIME.BREAKOUT].includes(regimeContext.dominantRegime)
@@ -600,7 +647,7 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
 
   if (hasExecutionIntent) add(25, 'execution_engine_ready');
   if (scoutReady) add(10, 'scout_plan_ready');
-  if (score >= alphaEntryScore) add(15, 'alpha_score_reached');
+  if (score >= dynamicAlphaEntryScore) add(15, 'alpha_score_reached');
   if (microTrigger.confirmed) add(25, microTrigger.reason || 'micro_trigger_confirmed');
   else if (microStructureConfirmed) add(8, 'micro_structure_context_only');
   if (timingScore >= 70) add(15, 'timing_near_operational_zone');
@@ -680,8 +727,8 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
       return executionPlan.state ? `EXECUTION_PLAN_${executionPlan.state}` : 'EXECUTION_PLAN_NOT_READY';
     }
     if (!hasExecutionIntent) return result.noTradeReason || 'EXECUTION_ENGINE_NOT_READY';
-    if (score < alphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${alphaEntryScore}`;
-    if (blockers.length > 0) return blockers[0];
+    if (score < dynamicAlphaEntryScore) return `SCORE_BELOW_ALPHA_ENTRY_${dynamicAlphaEntryScore}`;
+    if (dynamicBlockers.length > 0) return dynamicBlockers[0];
     const scoutMtfOpposingLimit = [REGIME.TREND, REGIME.BREAKOUT, REGIME.SQUEEZE].includes(regimeContext.dominantRegime) &&
       (routeChecks.scoutContext || routeChecks.earlyMoveMatches || routeChecks.lifecycleMatches)
       ? Math.max(strictMtfOpposingLimit, 55)
@@ -702,8 +749,8 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     if (directionChanged) return 'RADAR_DIRECTION_CHANGED';
     if (waitPullbackTiming) return 'ENTRY_TOO_LATE_WAIT_PULLBACK';
     if ((executionPlan?.scout?.blockers || []).length > 0) return executionPlan.scout.blockers[0];
-    if (blockers.some(blocker => /HARD_CHOP|RISK_GUARD|NEWS|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE/i.test(String(blocker)))) {
-      return blockers[0];
+    if (dynamicBlockers.some(blocker => /HARD_CHOP|RISK_GUARD|NEWS|MAX_CONCURRENT|CORRELATION|STRUCTURAL_STOP_TOO_WIDE|SYSTEMATIC|HIGH_NOISE|MEME|BTC_FLOW/i.test(String(blocker)))) {
+      return dynamicBlockers[0];
     }
     if (mtfAgreement === 'conflicted' && mtfOpposingPct > strictMtfOpposingLimit) return 'MTF_CONFLICT_BLOCKED_STRICT_REVERSAL';
     if (entryTrigger.noisyMicro) return 'MICRO_TRIGGER_NOISY_WAIT_5M_CLOSE';
@@ -733,14 +780,14 @@ export function buildHybridTriggerDecision(result = {}, radarEntry = {}, options
     signal,
     marketType,
     score,
-    alphaEntryScore,
+    alphaEntryScore: dynamicAlphaEntryScore,
     triggerScore: Math.min(100, Math.round(triggerScore)),
     reason,
     displayReason: translateDecisionReason(reason),
     reasons,
     displayReasons: translateReasonList(reasons),
-    blockers,
-    displayBlockers: translateReasonList(blockers),
+    blockers: dynamicBlockers,
+    displayBlockers: translateReasonList(dynamicBlockers),
     checks: {
       isExecutable: result.isExecutable === true,
       spotLongOnly,

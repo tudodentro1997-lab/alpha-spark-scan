@@ -717,6 +717,8 @@ export async function runLiveReplayBinance30d(options = {}) {
     const auditComparisons = [];
     const opportunityAuditRows = [];
     const btcMarket = markets['BTC/USDT'];
+    const firstDetectionTime = new Map();
+    const lastSeenTime = new Map();
 
     const progressStep = Math.max(1, Math.floor(decisionsTimeline.length / 20));
     for (let decisionIndex = 0; decisionIndex < decisionsTimeline.length; decisionIndex += 1) {
@@ -725,6 +727,15 @@ export async function runLiveReplayBinance30d(options = {}) {
         const completedPct = Math.floor((decisionIndex / decisionsTimeline.length) * 100);
         console.log(`[LIVE REPLAY] ${mode.label}: ${completedPct}% (${decisionIndex}/${decisionsTimeline.length} candles de decisao).`);
       }
+
+      // Limpeza de oportunidades expiradas ha mais de 4 horas sem ver o sinal
+      for (const [key, lastTime] of lastSeenTime.entries()) {
+        if (decisionTime - lastTime > 4 * 60 * 60 * 1000) {
+          firstDetectionTime.delete(key);
+          lastSeenTime.delete(key);
+        }
+      }
+
       for (const [displaySymbol, market] of Object.entries(markets)) {
         const justClosed5m = market.byClose5m.get(decisionTime);
         if (justClosed5m) simulator.onCandle(displaySymbol, justClosed5m, decisionTime);
@@ -813,13 +824,31 @@ export async function runLiveReplayBinance30d(options = {}) {
           phase: 'trigger',
           microTrigger,
           marketType: 'futures',
-          alphaEntryScore: mode.watcherOptions?.alphaEntryScore,
+          ...mode.watcherOptions,
           executionPlan: plan
         });
         analysis.hybridTrigger = {
           ...hybridTrigger,
           replayMicroTimeframe: replay.closedByTimeframe['1m'] ? '1m' : '5m_proxy'
         };
+
+        // ── SETUP TIME LIMIT GUARD ──
+        if (hybridTrigger.allowed && (triggerSide === 'LONG' || triggerSide === 'SHORT')) {
+          const setupKey = `${displaySymbol}_${triggerSide}`;
+          if (!firstDetectionTime.has(setupKey)) {
+            firstDetectionTime.set(setupKey, decisionTime);
+          }
+          lastSeenTime.set(setupKey, decisionTime);
+
+          const elapsed = decisionTime - firstDetectionTime.get(setupKey);
+          if (elapsed > 4 * 60 * 60 * 1000) {
+            hybridTrigger.allowed = false;
+            hybridTrigger.reason = 'SETUP_EXPIRED_TIME_LIMIT';
+            analysis.hybridTrigger.allowed = false;
+            analysis.hybridTrigger.reason = 'SETUP_EXPIRED_TIME_LIMIT';
+          }
+        }
+
         if (hybridTrigger.allowed) {
           const executionPlanPatch = applyRegimeExecutionPlanToSignal({
             analysis,

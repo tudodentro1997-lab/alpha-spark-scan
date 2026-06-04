@@ -361,7 +361,7 @@ function evaluateTrendContinuation(f) {
     action: direction === 'LONG' ? 'LONG_CONTINUATION' : direction === 'SHORT' ? 'SHORT_CONTINUATION' : 'INVALID',
     filters: [
       { name: 'directional_structure', passed: bullish || bearish, weight: 1.5, value: f.stage1.trend, reason: 'directional_structure' },
-      { name: 'adx_trend', passed: f.adxValue >= 20, weight: f.adxValue >= 25 ? 1.3 : 0.9, value: round1(f.adxValue), reason: 'adx_above_trend_floor' },
+      { name: 'adx_trend', passed: f.adxValue >= 20 || (f.adxValue >= 15 && f.adxExpanding), weight: f.adxValue >= 25 ? 1.3 : 0.9, value: round1(f.adxValue), reason: 'adx_above_trend_floor' },
       { name: 'ema_stack', passed: emaOk, weight: 1.2, value: direction, reason: 'ema_stack_aligned' },
       { name: 'macd_favorable', passed: macdOk, weight: 1.0, value: round1(f.macdHist), reason: 'macd_favorable' },
       { name: 'volume_growing', passed: f.volumeExpansion, weight: 0.8, value: round1(f.volumeRelative), reason: 'volume_expansion_supports_continuation' },

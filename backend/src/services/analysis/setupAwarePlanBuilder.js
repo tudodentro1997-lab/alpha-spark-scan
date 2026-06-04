@@ -10,18 +10,18 @@ const PROFILES = {
     label: 'reversao'
   },
   PULLBACK: {
-    minStopPct: 0.0065,
-    maxStopPct: 0.035,
-    atrStop: 0.75,
-    targetRs: [0.85, 1.5, 2.4],
+    minStopPct: 0.0085,
+    maxStopPct: 0.045,
+    atrStop: 1.15,
+    targetRs: [1.0, 1.7, 2.5],
     minFirstR: 0.8,
     label: 'pullback'
   },
   CONTINUATION: {
-    minStopPct: 0.0065,
-    maxStopPct: 0.038,
-    atrStop: 0.70,
-    targetRs: [0.9, 1.6, 2.8],
+    minStopPct: 0.0085,
+    maxStopPct: 0.048,
+    atrStop: 1.10,
+    targetRs: [1.1, 1.8, 2.8],
     minFirstR: 0.85,
     label: 'continuacao'
   },
@@ -96,7 +96,7 @@ export function classifySetupPlan({ directionalDecision = null, stages = {} } = 
   if (/REVERSAL|CHOCH|SWEEP|TURNING/.test(text) || stage1.phase === 'reversal_warning') {
     return 'REVERSAL';
   }
-  if (/PULLBACK|REJECTION_IN_TREND|RETEST/.test(text) || stage1.phase === 'pullback') {
+  if (/PULLBACK|REJECTION|RETEST/.test(text) || stage1.phase === 'pullback') {
     return 'PULLBACK';
   }
   if (/BREAKOUT|BREAKDOWN|BOS/.test(text) && !/COMPRESSION|SQUEEZE/.test(text)) {
@@ -185,7 +185,10 @@ function normalizeTargets({ signal, entry, risk, profile, plan, warnings }) {
     num(plan.takeProfit3)
   ];
   const currentRr = targetOk(signal, entry, existing[0]) ? Math.abs(existing[0] - entry) / risk : 0;
-  const keepTp1 = currentRr >= profile.minFirstR;
+  
+  // Limita o TP1 estrutural se estiver muito longe (> 2.2R) e nao for matematico puro
+  const tp1TooFar = currentRr > 2.2 && plan.tpSource !== 'Mathematical RR 3:1';
+  const keepTp1 = currentRr >= profile.minFirstR && !tp1TooFar;
 
   const targets = [];
   if (keepTp1) {
@@ -195,18 +198,28 @@ function normalizeTargets({ signal, entry, risk, profile, plan, warnings }) {
     warnings.push('SETUP_AWARE_TP1_REBUILT');
   }
 
-  const minTp2 = makeTarget(signal, entry, risk, profile.targetRs[1]);
-  const minTp3 = makeTarget(signal, entry, risk, profile.targetRs[2]);
+  if (tp1TooFar) {
+    // Se o TP1 estrutural original era muito longe, ele é empurrado para TP2
+    targets.push(existing[0]);
+    // E o TP2 estrutural vira TP3 se for válido e maior que o novo TP2
+    targets.push(targetOk(signal, entry, existing[1])
+      && (isLong(signal) ? existing[1] > targets[1] : existing[1] < targets[1])
+      ? existing[1]
+      : makeTarget(signal, entry, risk, profile.targetRs[2]));
+  } else {
+    const minTp2 = makeTarget(signal, entry, risk, profile.targetRs[1]);
+    const minTp3 = makeTarget(signal, entry, risk, profile.targetRs[2]);
 
-  targets.push(targetOk(signal, entry, existing[1])
-    && (isLong(signal) ? existing[1] > targets[0] : existing[1] < targets[0])
-    ? existing[1]
-    : minTp2);
+    targets.push(targetOk(signal, entry, existing[1])
+      && (isLong(signal) ? existing[1] > targets[0] : existing[1] < targets[0])
+      ? existing[1]
+      : minTp2);
 
-  targets.push(targetOk(signal, entry, existing[2])
-    && (isLong(signal) ? existing[2] > targets[1] : existing[2] < targets[1])
-    ? existing[2]
-    : minTp3);
+    targets.push(targetOk(signal, entry, existing[2])
+      && (isLong(signal) ? existing[2] > targets[1] : existing[2] < targets[1])
+      ? existing[2]
+      : minTp3);
+  }
 
   return {
     takeProfit1: targets[0],

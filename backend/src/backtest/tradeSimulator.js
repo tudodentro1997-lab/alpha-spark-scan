@@ -42,6 +42,7 @@ export class TradeSimulator {
     this.cooldownMs = num(options.cooldownMs, 4 * 60 * 60 * 1000);
     this.maxLeverage = num(options.maxLeverage, 5);
     this.openTrades = [];
+    this.pendingOrders = [];
     this.closedTrades = [];
     this.daily = new Map();
     this.consecutiveLosses = 0;
@@ -85,8 +86,24 @@ export class TradeSimulator {
     return this.daily.get(key);
   }
 
+  getSector(symbol) {
+    if (!symbol) return 'GENERAL';
+    const clean = symbol.toUpperCase().split('/')[0].replace(/[^A-Z0-9]/g, '');
+    const sectorMap = {
+      'MEMES': ['PEPE', 'FLOKI', 'SHIB', 'DOGE', 'WIF', 'BONK', 'BOME', 'PEOPLE', '1000PEPE', '1000SHIB'],
+      'IA': ['RENDER', 'FET', 'AGIX', 'WLD', 'NEAR', 'FIL', 'GRT', 'IO'],
+      'L1_L2': ['SOL', 'AVAX', 'ADA', 'MATIC', 'ARB', 'OP', 'SUI', 'APT', 'INJ', 'FTM', 'BNB'],
+      'DEFI': ['LINK', 'UNI', 'AAVE', 'CRV', 'MKR', 'SNX']
+    };
+    for (const [sec, coins] of Object.entries(sectorMap)) {
+      if (coins.includes(clean)) return sec;
+    }
+    return 'GENERAL';
+  }
+
   hasOpenSymbol(symbol) {
-    return this.openTrades.some(trade => trade.symbol === symbol);
+    return this.openTrades.some(trade => trade.symbol === symbol) ||
+           this.pendingOrders.some(order => order.symbol === symbol);
   }
 
   canOpen({ symbol, timestamp, btcUnstable = false } = {}) {
@@ -99,6 +116,13 @@ export class TradeSimulator {
     }
     if (this.hasOpenSymbol(symbol)) {
       return { allowed: false, reason: 'JA_EXISTE_TRADE_NESSA_MOEDA' };
+    }
+    const sigSector = this.getSector(symbol);
+    if (sigSector !== 'GENERAL') {
+      const alreadyHasSector = this.openTrades.some(trade => this.getSector(trade.symbol) === sigSector);
+      if (alreadyHasSector) {
+        return { allowed: false, reason: 'CORRELATION_GUARD_ACTIVE' };
+      }
     }
     if (daily.trades >= this.maxTradesPerDay) {
       return { allowed: false, reason: 'LIMITE_DIARIO_DE_TRADES' };
@@ -140,6 +164,48 @@ export class TradeSimulator {
     const maxNotional = this.capital * this.maxLeverage * clamp(sizeMultiplier, 0.1, 1);
     const qty = Math.max(0, Math.min(riskQty, maxNotional / entryFill));
     if (!(qty > 0)) return { opened: false, reason: 'QTD_INVALIDA' };
+
+    if (/pullback/i.test(setup)) {
+      const normalizedTargetsForLimit = normalizeTargets({ side: direction, entry: rawEntry, stop, takeProfits, managementStrategy });
+      const targetWeight = normalizedTargetsForLimit.reduce((sum, target) => sum + num(target.weight), 0);
+      const pendingOrder = {
+        id: `${mode}-${symbol}-${timestamp}-${this.closedTrades.length + this.openTrades.length + this.pendingOrders.length + 1}`,
+        mode,
+        symbol,
+        side: direction,
+        setup,
+        reason,
+        executionMode,
+        sizeMultiplier: clamp(sizeMultiplier, 0.1, 1),
+        entryTimestamp: timestamp,
+        entryPrice: rawEntry,
+        stopLoss: stop,
+        currentStop: stop,
+        takeProfits: normalizedTargetsForLimit,
+        managementStrategy,
+        runnerEnabled: targetWeight < 0.99,
+        runnerActivated: false,
+        qty,
+        remainingQty: qty,
+        riskDistance,
+        initialRiskUsd: riskDistance * qty,
+        entryFee: 0,
+        fees: 0,
+        slippageCost: 0,
+        analysisCandlesMaxTimestamp,
+        stopLossDefinedAt: timestamp,
+        takeProfitDefinedAt: timestamp,
+        analysisSnapshot: analysis,
+        replayAudit,
+        partials: [],
+        status: 'PENDING',
+        expirationTime: timestamp + 4 * 60 * 60 * 1000 // 4 hours limit order validity
+      };
+      this.pendingOrders.push(pendingOrder);
+      const daily = this.getDailyState(timestamp);
+      daily.trades += 1;
+      return { opened: true, trade: pendingOrder, status: 'PENDING' };
+    }
 
     const notional = qty * entryFill;
     const entryFee = feeFor(notional, this.feeRate);
@@ -194,6 +260,62 @@ export class TradeSimulator {
 
   onCandle(symbol, candle, timestamp) {
     const closed = [];
+    const high = num(candle.high);
+    const low = num(candle.low);
+
+    // Process pending limit orders
+    for (let i = this.pendingOrders.length - 1; i >= 0; i--) {
+      const order = this.pendingOrders[i];
+      if (order.symbol !== symbol) continue;
+
+      // Check expiration
+      if (timestamp > order.expirationTime) {
+        this.pendingOrders.splice(i, 1);
+        continue;
+      }
+
+      // Check invalidation: price reaches stop loss before fill
+      const stopHit = order.side === 'LONG' ? low <= order.stopLoss : high >= order.stopLoss;
+      if (stopHit) {
+        this.pendingOrders.splice(i, 1);
+        continue;
+      }
+
+      // Check invalidation: price reaches TP1 before fill
+      const firstTp = order.takeProfits[0]?.price;
+      const tpHit = firstTp && (order.side === 'LONG' ? high >= firstTp : low <= firstTp);
+      if (tpHit) {
+        this.pendingOrders.splice(i, 1);
+        continue;
+      }
+
+      // Check fill condition
+      const filled = order.side === 'LONG' ? low <= order.entryPrice : high >= order.entryPrice;
+      if (filled) {
+        const fillPrice = order.entryPrice;
+        const notional = order.qty * fillPrice;
+        const entryFee = feeFor(notional, this.feeRate);
+        this.totalFees += entryFee;
+        this.capital -= entryFee;
+
+        const filledTrade = {
+          ...order,
+          entryTimestamp: timestamp,
+          entryFill: fillPrice,
+          fees: entryFee,
+          entryFee,
+          status: 'OPEN',
+          partials: [],
+          maxFavorableR: 0,
+          maxAdverseR: 0
+        };
+
+        this.openTrades.push(filledTrade);
+        this.pendingOrders.splice(i, 1);
+        this.markEquity(timestamp);
+      }
+    }
+
     for (const trade of [...this.openTrades]) {
       if (trade.symbol !== symbol || timestamp <= trade.entryTimestamp) continue;
       this.updateMfeMae(trade, candle);

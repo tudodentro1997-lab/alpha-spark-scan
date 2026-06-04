@@ -64,18 +64,18 @@ test('2. Reversal Detector - Rejection Wicks (Absorption)', () => {
 test('3. Dynamic Stop Loss Adjustment under ADR Cap', () => {
   const klines = Array.from({ length: 60 }).map((_, i) => ({
     open: 100,
-    high: 101,
-    low: 99,
+    high: 100.2,
+    low: 99.8,
     close: 100,
     volume: 1000
   }));
   const stages = {
-    stage1: { trend: 'bullish', bos: true },
+    stage1: { trend: 'bullish', phase: 'reversal_warning', bos: true },
     stage1_4h: { trend: 'bullish' },
     stage3: { orderBlocks: [], fairValueGaps: [] },
     klines1d: [
-      { high: 102, low: 100 }, // ADR is average of high-low. Here ADR = 2
-      { high: 102, low: 100 }
+      { high: 101.6875, low: 100 }, // ADR is average of high-low. Here ADR = 1.6875
+      { high: 101.6875, low: 100 }
     ]
   };
 

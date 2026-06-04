@@ -49,3 +49,17 @@ Histórico de mudanças relevantes no projeto e nesta memória técnica.
 - Risco: Baixo. Apenas documentação.
 - Como testar: Abrir o repositório e confirmar que `AGENTS.md` está na raiz com as instruções obrigatórias.
 - Observações: Este arquivo deve ser tratado como regra operacional do projeto. Alterações futuras precisam preservar o fluxo: ler cérebro → modificar → salvar no cérebro.
+
+## 2026-06-04 — Criação do mapa mental para Obsidian Graph View
+
+- Tipo: Documentação / Organização / Obsidian
+- Módulo: Alpha Spark Brain
+- Resumo: Criado `mapa_mental.md` com links internos no padrão Obsidian para formar conexões visuais no Graph View. Também foram adicionados links na memória principal e reforçada no `AGENTS.md` a obrigação de usar links `[[arquivo]]` ao atualizar notas.
+- Arquivos alterados:
+  - `docs/brain/mapa_mental.md`
+  - `docs/brain/memoria_principal.md`
+  - `AGENTS.md`
+  - `docs/brain/changelog.md`
+- Risco: Baixo. Apenas documentação.
+- Como testar: Abrir `docs/brain/` como vault no Obsidian e acessar o Graph View.
+- Observações: Quanto mais notas e links internos forem adicionados, mais o gráfico ficará parecido com uma esfera/constelação.

@@ -17,13 +17,14 @@ A memória do projeto é a fonte de verdade para contexto, decisões, arquitetur
 Sempre leia, nesta ordem:
 
 1. `docs/brain/README.md`
-2. `docs/brain/memoria_principal.md`
-3. `docs/brain/regras_para_ia.md`
-4. `docs/brain/arquitetura_atual.md`
-5. `docs/brain/regras_nexus.md`
-6. `docs/brain/bugs_abertos.md`
-7. `docs/brain/changelog.md`
-8. O arquivo específico do módulo que será alterado.
+2. `docs/brain/mapa_mental.md`
+3. `docs/brain/memoria_principal.md`
+4. `docs/brain/regras_para_ia.md`
+5. `docs/brain/arquitetura_atual.md`
+6. `docs/brain/regras_nexus.md`
+7. `docs/brain/bugs_abertos.md`
+8. `docs/brain/changelog.md`
+9. O arquivo específico do módulo que será alterado.
 
 ## Depois de modificar o projeto
 
@@ -33,9 +34,20 @@ Atualize obrigatoriamente:
 
 - `docs/brain/changelog.md`
 - arquivo do módulo afetado dentro de `docs/brain/`
+- `docs/brain/mapa_mental.md`, se criar novo módulo importante
 - `docs/brain/bugs_abertos.md`, se encontrar problema novo
 - `docs/brain/bugs_resolvidos.md`, se corrigir problema
 - `docs/brain/decisoes_importantes.md`, se tomar decisão técnica, de produto, arquitetura, monetização ou segurança
+
+## Links Obsidian
+
+Sempre que criar ou atualizar notas em `docs/brain/`, usar links internos no padrão Obsidian:
+
+```txt
+[[nome_do_arquivo]]
+```
+
+Isso mantém o Graph View visual e conectado.
 
 ## Proibições
 

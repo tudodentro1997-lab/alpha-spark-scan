@@ -37,3 +37,15 @@ Histórico de mudanças relevantes no projeto e nesta memória técnica.
 - Risco: Baixo. Apenas documentação.
 - Como testar: Verificar se os arquivos existem e se qualquer IA consegue ler a pasta antes de alterar código.
 - Observações: Toda tarefa futura deve atualizar este changelog.
+
+## 2026-06-04 — Criação de instrução raiz para agentes IA
+
+- Tipo: Documentação / Organização / Governança
+- Módulo: Fluxo de trabalho com IA
+- Resumo: Criado `AGENTS.md` na raiz do repositório para obrigar Codex, Antigravity, Gemini, ChatGPT ou qualquer agente a ler `docs/brain/` antes de alterar código e atualizar a memória depois da mudança.
+- Arquivos alterados:
+  - `AGENTS.md`
+  - `docs/brain/changelog.md`
+- Risco: Baixo. Apenas documentação.
+- Como testar: Abrir o repositório e confirmar que `AGENTS.md` está na raiz com as instruções obrigatórias.
+- Observações: Este arquivo deve ser tratado como regra operacional do projeto. Alterações futuras precisam preservar o fluxo: ler cérebro → modificar → salvar no cérebro.

@@ -23,6 +23,99 @@ const HOLD_SCAN_UNIVERSE = [
 
 const HOLD_BLUE_CHIPS = new Set(['BTC', 'ETH', 'SOL', 'BNB', 'AVAX']);
 
+const MATURE_L1_WHITELIST = new Set([
+  'BTC', 'ETH', 'SOL', 'BNB', 'ADA', 'AVAX', 'DOT', 'NEAR', 'ATOM',
+  'XRP', 'LTC', 'TRX', 'TON', 'XLM', 'ICP', 'HBAR', 'ETC', 'FIL', 'KAS'
+]);
+
+const EXPLORER_BASE_URLS = {
+  'ethereum': 'https://etherscan.io/token/',
+  'binance-smart-chain': 'https://bscscan.com/token/',
+  'polygon-pos': 'https://polygonscan.com/token/',
+  'arbitrum-one': 'https://arbiscan.io/token/',
+  'optimistic-ethereum': 'https://optimistic.etherscan.io/token/',
+  'avalanche': 'https://snowtrace.io/token/',
+  'fantom': 'https://ftmscan.com/token/',
+  'base': 'https://basescan.org/token/',
+  'solana': 'https://solscan.io/token/',
+};
+
+const COIN_ID_MAP = {
+  'btc': { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin' },
+  'bitcoin': { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin' },
+  'eth': { id: 'ethereum', symbol: 'eth', name: 'Ethereum' },
+  'ethereum': { id: 'ethereum', symbol: 'eth', name: 'Ethereum' },
+  'sol': { id: 'solana', symbol: 'sol', name: 'Solana' },
+  'bnb': { id: 'binancecoin', symbol: 'bnb', name: 'BNB' },
+  'xrp': { id: 'ripple', symbol: 'xrp', name: 'XRP' },
+  'ada': { id: 'cardano', symbol: 'ada', name: 'Cardano' },
+  'doge': { id: 'dogecoin', symbol: 'doge', name: 'Dogecoin' },
+  'avax': { id: 'avalanche-2', symbol: 'avax', name: 'Avalanche' },
+  'dot': { id: 'polkadot', symbol: 'dot', name: 'Polkadot' },
+  'link': { id: 'chainlink', symbol: 'link', name: 'Chainlink' },
+  'matic': { id: 'matic-network', symbol: 'matic', name: 'Polygon' },
+  'pol': { id: 'matic-network', symbol: 'matic', name: 'Polygon' },
+  'near': { id: 'near', symbol: 'near', name: 'NEAR Protocol' },
+  'atom': { id: 'cosmos', symbol: 'atom', name: 'Cosmos Hub' },
+  'uni': { id: 'uniswap', symbol: 'uni', name: 'Uniswap' },
+  'arb': { id: 'arbitrum', symbol: 'arb', name: 'Arbitrum' },
+  'op': { id: 'optimism', symbol: 'op', name: 'Optimism' },
+  'inj': { id: 'injective-protocol', symbol: 'inj', name: 'Injective' },
+  'pepe': { id: 'pepe', symbol: 'pepe', name: 'Pepe' },
+  'floki': { id: 'floki', symbol: 'floki', name: 'FLOKI' },
+  'bonk': { id: 'bonk', symbol: 'bonk', name: 'Bonk' },
+  'wif': { id: 'dogwifcoin', symbol: 'wif', name: 'dogwifhat' },
+  'shib': { id: 'shiba-inu', symbol: 'shib', name: 'Shiba Inu' },
+  'ltc': { id: 'litecoin', symbol: 'ltc', name: 'Litecoin' },
+  'trx': { id: 'tron', symbol: 'trx', name: 'TRON' },
+  'sui': { id: 'sui', symbol: 'sui', name: 'Sui' },
+  'apt': { id: 'aptos', symbol: 'apt', name: 'Aptos' },
+  'aave': { id: 'aave', symbol: 'aave', name: 'Aave' },
+  'mkr': { id: 'maker', symbol: 'mkr', name: 'Maker' },
+  'etc': { id: 'ethereum-classic', symbol: 'etc', name: 'Ethereum Classic' },
+  'fil': { id: 'filecoin', symbol: 'fil', name: 'Filecoin' },
+  'vet': { id: 'vechain', symbol: 'vet', name: 'VeChain' },
+  'hbar': { id: 'hedera-hashgraph', symbol: 'hbar', name: 'Hedera' },
+  'ftm': { id: 'fantom', symbol: 'ftm', name: 'Fantom' },
+  'algo': { id: 'algorand', symbol: 'algo', name: 'Algorand' },
+  'rndr': { id: 'render-token', symbol: 'rndr', name: 'Render' },
+  'render': { id: 'render-token', symbol: 'rndr', name: 'Render' },
+  'fet': { id: 'fetch-ai', symbol: 'fet', name: 'Fetch.ai' },
+  'grt': { id: 'the-graph', symbol: 'grt', name: 'The Graph' },
+  'theta': { id: 'theta-token', symbol: 'theta', name: 'Theta Network' },
+  'sei': { id: 'sei-network', symbol: 'sei', name: 'Sei' },
+  'sand': { id: 'the-sandbox', symbol: 'sand', name: 'The Sandbox' },
+  'mana': { id: 'decentraland', symbol: 'mana', name: 'Decentraland' },
+  'axs': { id: 'axie-infinity', symbol: 'axs', name: 'Axie Infinity' },
+  'crv': { id: 'curve-dao-token', symbol: 'crv', name: 'Curve DAO' },
+  'ldo': { id: 'lido-dao', symbol: 'ldo', name: 'Lido DAO' },
+  'snx': { id: 'havven', symbol: 'snx', name: 'Synthetix' },
+  'comp': { id: 'compound-governance-token', symbol: 'comp', name: 'Compound' },
+  'sushi': { id: 'sushi', symbol: 'sushi', name: 'SushiSwap' },
+  'cake': { id: 'pancakeswap-token', symbol: 'cake', name: 'PancakeSwap' },
+  'jup': { id: 'jupiter-exchange-solana', symbol: 'jup', name: 'Jupiter' },
+  'ray': { id: 'raydium', symbol: 'ray', name: 'Raydium' },
+  'pendle': { id: 'pendle', symbol: 'pendle', name: 'Pendle' },
+  'ena': { id: 'ethena', symbol: 'ena', name: 'Ethena' },
+  'ondo': { id: 'ondo-finance', symbol: 'ondo', name: 'Ondo Finance' },
+  'wld': { id: 'worldcoin-wld', symbol: 'wld', name: 'Worldcoin' },
+  'pyth': { id: 'pyth-network', symbol: 'pyth', name: 'Pyth Network' },
+  'strk': { id: 'starknet', symbol: 'strk', name: 'Starknet' },
+  'mog': { id: 'mog-coin', symbol: 'mog', name: 'Mog Coin' },
+  'gmx': { id: 'gmx', symbol: 'gmx', name: 'GMX' },
+  'ton': { id: 'the-open-network', symbol: 'ton', name: 'Toncoin' },
+  'xlm': { id: 'stellar', symbol: 'xlm', name: 'Stellar' },
+  'icp': { id: 'internet-computer', symbol: 'icp', name: 'Internet Computer' },
+  'kas': { id: 'kaspa', symbol: 'kas', name: 'Kaspa' },
+  'tia': { id: 'celestia', symbol: 'tia', name: 'Celestia' },
+  'stx': { id: 'blockstack', symbol: 'stx', name: 'Stacks' },
+  'imx': { id: 'immutable-x', symbol: 'imx', name: 'Immutable' },
+  'rune': { id: 'thorchain', symbol: 'rune', name: 'THORChain' },
+  'egld': { id: 'elrond-erd-2', symbol: 'egld', name: 'MultiversX' },
+  'flow': { id: 'flow', symbol: 'flow', name: 'Flow' },
+  'mina': { id: 'mina-protocol', symbol: 'mina', name: 'Mina Protocol' },
+};
+
 const DEFILLAMA_CURATED_SLUGS = {
   AAVE: ['aave-v3', 'aave-v2'],
   UNI: ['uniswap-v3', 'uniswap-v2'],
@@ -76,12 +169,27 @@ class FundamentalService {
     if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
       return cached.data;
     }
+
+    // Try static map first (avoids CoinGecko rate limits)
+    const staticEntry = COIN_ID_MAP[key];
+
+    // Try CoinGecko API
     const data = await this.fetchJson(`${COINGECKO_BASE}/search?query=${encodeURIComponent(query)}`);
-    if (!data?.coins?.length) return null;
-    const q = query.toLowerCase();
-    const found = data.coins.find((c) => c.symbol.toLowerCase() === q) ?? data.coins[0];
-    this.coinSearchCache.set(key, { timestamp: Date.now(), data: found });
-    return found;
+    if (data?.coins?.length) {
+      const q = query.toLowerCase();
+      const found = data.coins.find((c) => c.symbol.toLowerCase() === q) ?? data.coins[0];
+      this.coinSearchCache.set(key, { timestamp: Date.now(), data: found });
+      return found;
+    }
+
+    // Fallback to static map if API failed (rate limit, network error)
+    if (staticEntry) {
+      logger.info(`[Fundamental] Using static coin ID map for: ${key} (CoinGecko unavailable)`);
+      this.coinSearchCache.set(key, { timestamp: Date.now(), data: staticEntry });
+      return staticEntry;
+    }
+
+    return null;
   }
 
   async fetchBinanceFuturesData(symbol) {
@@ -705,16 +813,42 @@ class FundamentalService {
       transparencia: 'Desconhecida'
     };
     const highRiskContract = security?.isScam || security?.isHoneypot || security?.cannotSellAll;
-    const tipoAtivo = highRiskContract ? 'Possivel scam'
-      : isMeme ? 'Especulativo'
-        : protocol.matched || isDefi ? 'Utilitario DeFi'
-          : tokenomics.marketCap > 1_000_000_000 || knownTeams[sym] ? 'Projeto solido'
-            : 'Especulativo';
-    const estrategia = highRiskContract ? 'Evitar'
-      : isMeme ? 'Especulacao rapida'
-        : protocol.matched || tokenomics.marketCap > 1_000_000_000 ? 'Hold longo prazo'
-          : 'Swing Trade';
-    const confidence = protocol.matched || knownTeams[sym] || exchangeListings.topTier ? 'Media' : 'Baixa';
+    const isEstablishedL1 = MATURE_L1_WHITELIST.has(sym);
+
+    // Classificacao expandida: 7 categorias ao inves de 4
+    let tipoAtivo;
+    if (highRiskContract) {
+      tipoAtivo = 'Possivel scam';
+    } else if (isMeme) {
+      tipoAtivo = 'Especulativo';
+    } else if (isEstablishedL1 || (tokenomics.marketCap > 5_000_000_000 && knownTeams[sym])) {
+      tipoAtivo = 'Projeto solido';
+    } else if (isLayer && (tokenomics.marketCap > 500_000_000 || protocol.matched)) {
+      tipoAtivo = 'Infraestrutura / L1-L2';
+    } else if (protocol.matched && protocol.tvl > 10_000_000) {
+      tipoAtivo = 'DeFi com produto';
+    } else if (isDefi || protocol.matched) {
+      tipoAtivo = 'Utilitario DeFi';
+    } else if (tokenomics.marketCap > 100_000_000 && exchangeListings.topTier) {
+      tipoAtivo = 'Promissor';
+    } else {
+      tipoAtivo = 'Especulativo';
+    }
+
+    let estrategia;
+    if (highRiskContract) {
+      estrategia = 'Evitar';
+    } else if (isMeme) {
+      estrategia = 'Especulacao rapida';
+    } else if (isEstablishedL1 || (protocol.matched && tokenomics.marketCap > 1_000_000_000)) {
+      estrategia = 'Hold longo prazo';
+    } else if (protocol.matched || tokenomics.marketCap > 500_000_000) {
+      estrategia = 'Hold com gestao de risco';
+    } else {
+      estrategia = 'Swing Trade';
+    }
+
+    const confidence = isEstablishedL1 || protocol.matched || knownTeams[sym] || exchangeListings.topTier ? 'Media' : 'Baixa';
 
     return {
       team,
@@ -882,6 +1016,11 @@ class FundamentalService {
     const holderCount = detail.liquidity?.holders ?? null;
     const topHolderPct = detail.liquidity?.topHoldersConcentracao ?? null;
     const isMeme = (detail.setor || []).some((s) => String(s).toLowerCase().includes('meme'));
+    const symbol = String(detail.simbolo || '').toUpperCase();
+    const isNativeL1 = MATURE_L1_WHITELIST.has(symbol);
+    const categoriesLower = (detail.setor || []).map((s) => String(s).toLowerCase());
+    const isDefiProtocol = categoriesLower.some((c) => c.includes('defi') || c.includes('decentralized finance'));
+    const isInfraL1 = categoriesLower.some((c) => c.includes('layer 1') || c.includes('smart contract') || c.includes('infrastructure') || c.includes('scaling'));
 
     const cexLiquidityProxy = vol24h > 500_000_000 ? 10 : vol24h > 50_000_000 ? 8 : vol24h > 5_000_000 ? 6 : 2;
     const dexLiquidityScore = dexLiq > 5_000_000 ? 10 : dexLiq > 1_000_000 ? 8 : dexLiq > 100_000 ? 5 : 2;
@@ -894,7 +1033,10 @@ class FundamentalService {
       unlockBase = unlockRisk.includes('baixo') ? 9 : unlockRisk.includes('medio') || unlockRisk.includes('médio') ? 6 : unlockRisk.includes('alto') ? 3 : unlockBase;
     }
     let segurancaBase = 5;
-    if (secAudit) {
+    if (isNativeL1 && !secAudit) {
+      // L1s maduras sem contrato EVM nao devem ser penalizadas por ausencia de GoPlus
+      segurancaBase = 9;
+    } else if (secAudit) {
       if (secAudit.isScam || secAudit.isHoneypot) segurancaBase = 1;
       else if (secAudit.warningFlags?.length >= 3) segurancaBase = 3;
       else if (secAudit.buyTax > 0.05 || secAudit.sellTax > 0.05 || secAudit.hasMint || secAudit.isProxy || secAudit.hiddenOwner) segurancaBase = 4;
@@ -902,15 +1044,25 @@ class FundamentalService {
       else segurancaBase = 9;
     }
 
-    const equipeBase = detail.team?.status === 'publica' ? 8 : detail.team?.status === 'anonima' ? 2 : 4;
-    const comunidadeBase = followers > 200_000 ? 8 : followers > 50_000 ? 6 : followers > 10_000 ? 4 : 2;
-    const desenvolvimentoBase = detail.devData?.commit_count_4_weeks > 20 ? 8 : detail.devData ? 5 : protocolTvl > 50_000_000 ? 5 : 2;
+    // Equipe: L1s maduras com equipe anonima mas conhecida (ex: BTC/Satoshi) recebem bonus
+    let equipeBase = detail.team?.status === 'publica' ? 8 : detail.team?.status === 'anonima' ? 2 : 4;
+    if (isNativeL1 && equipeBase < 7) equipeBase = 7;
+
+    // Comunidade: graduada + minimo para L1s maduras
+    let comunidadeBase = followers > 500_000 ? 10 : followers > 200_000 ? 8 : followers > 50_000 ? 6 : followers > 10_000 ? 4 : 2;
+    if (isNativeL1 && comunidadeBase < 6) comunidadeBase = 6;
+
+    const desenvolvimentoBase = detail.devData?.commit_count_4_weeks > 20 ? 8 : detail.devData ? 5 : protocolTvl > 50_000_000 ? 5 : isNativeL1 ? 6 : 2;
+
+    // On-chain: L1s maduras sem dados GoPlus recebem score justo
     let onchainBase = 2;
     if (holderCount !== null && topHolderPct !== null) {
       onchainBase = holderCount > 100_000 && topHolderPct < 45 ? 9
         : holderCount > 20_000 && topHolderPct < 60 ? 7
           : holderCount > 2_000 && topHolderPct < 75 ? 5
             : 3;
+    } else if (isNativeL1) {
+      onchainBase = 8; // L1s maduras com milhoes de holders conhecidos publicamente
     }
     let utilidadeBase = Number(detail.notaUtilidade || 5);
     if (isMeme) utilidadeBase = Math.min(utilidadeBase, 3);
@@ -1197,20 +1349,32 @@ class FundamentalService {
     };
 
     const totalDexLiq = dexPairs.reduce((s, p) => s + (p.liquidityUsd ?? 0), 0);
+
+    // Deteccao de volume falso (wash trading heuristica)
+    const volMcapRatio = (vol24h && mcap && mcap > 0) ? vol24h / mcap : null;
+    const volumeFalsoDetectado = volMcapRatio !== null ? volMcapRatio > 1.5 : null;
+
     const liquidity = {
       liquidezTotal: totalDexLiq > 0 ? totalDexLiq : null,
       volume24h: vol24h,
-      volumeFalsoDetectado: null,
+      volumeFalsoDetectado,
+      volumeMcapRatio: volMcapRatio !== null ? Math.round(volMcapRatio * 100) / 100 : null,
       holders: goplusData?.holderCount ?? null,
       topHoldersConcentracao: goplusData?.top10HolderPercent ?? null,
       pares: dexPairs,
     };
 
+    // Comunidade com score graduado (nao mais binario)
+    const twitterFollowers = comm?.twitter_followers ?? 0;
     const community = {
       twitterFollowers: comm?.twitter_followers ?? null,
       telegramMembers: comm?.telegram_channel_user_count ?? null,
       redditSubscribers: comm?.reddit_subscribers ?? null,
-      scoreEngajamento: (comm?.twitter_followers ?? 0) > 50_000 ? 8 : 4,
+      scoreEngajamento: twitterFollowers > 500_000 ? 10
+        : twitterFollowers > 200_000 ? 8
+          : twitterFollowers > 50_000 ? 6
+            : twitterFollowers > 10_000 ? 4
+              : twitterFollowers > 1_000 ? 3 : 2,
     };
 
     const categories = detail?.categories || [];
@@ -1229,6 +1393,22 @@ class FundamentalService {
 
     const tickers = (detail?.tickers || []).map((t) => ({ market: { name: t?.market?.name } }));
     const devData = detail?.developer_data || null;
+
+    // Social links extraction
+    const socialLinks = {
+      website: links?.homepage?.[0] || null,
+      twitter: links?.twitter_screen_name ? `https://x.com/${links.twitter_screen_name}` : null,
+      telegram: links?.telegram_channel_identifier ? `https://t.me/${links.telegram_channel_identifier}` : null,
+      reddit: links?.subreddit_url || null,
+      github: links?.repos_url?.github?.[0] || null,
+      discord: links?.chat_url?.[0] || null,
+    };
+
+    // Explorer URL
+    const chainKey = Object.keys(platforms)[0] || '';
+    const explorerUrl = (contrato && contrato !== 'desconhecido' && EXPLORER_BASE_URLS[chainKey])
+      ? `${EXPLORER_BASE_URLS[chainKey]}${contrato}`
+      : null;
 
     return {
       token: coinRef.name,
@@ -1256,6 +1436,8 @@ class FundamentalService {
       unlockData,
       tickers,
       devData,
+      socialLinks,
+      explorerUrl,
       timestamp: Date.now()
     };
   }

@@ -35,18 +35,18 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
       );
     }
     return (
-      <div className="flex items-center justify-between p-3.5 bg-success/5 rounded-xl border border-success/20 hover:bg-success/10 transition-all">
+      <div className="flex items-center justify-between p-3.5 bg-primary/5 rounded-xl border border-primary/20 hover:bg-primary/10 transition-all">
         <div className="flex flex-col">
           <span className="text-sm font-semibold text-foreground">{label}</span>
-          <span className="text-[10px] text-success/80">Endereço verificado e indexado com sucesso</span>
+          <span className="text-[10px] text-primary/80">Link presente. Validacao oficial ainda limitada.</span>
         </div>
         <a 
           href={url} 
           target="_blank" 
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-xs font-black text-success bg-success/10 hover:bg-success/25 px-2.5 py-1 rounded-lg border border-success/30 transition-all"
+          className="flex items-center gap-1.5 text-xs font-black text-primary bg-primary/10 hover:bg-primary/25 px-2.5 py-1 rounded-lg border border-primary/30 transition-all"
         >
-          <CheckCircle2 size={13} /> {t("verified")} <ExternalLink size={11} className="ml-0.5 opacity-80" />
+          <CheckCircle2 size={13} /> Abrir <ExternalLink size={11} className="ml-0.5 opacity-80" />
         </a>
       </div>
     );
@@ -64,14 +64,18 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
 
   const getVerdictGradient = (verdict: string) => {
     switch (verdict) {
+      case "MONITORAR": return "from-primary/20 via-primary/5 to-transparent border-primary/30 text-primary";
+      case "POTENCIAL - VALIDAR": return "from-accent/25 via-accent/5 to-transparent border-accent/30 text-accent";
+      case "AGUARDAR DADOS": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
       case "ENTRAR FORTE": return "from-success/20 via-success/5 to-transparent border-success/30 text-success";
-      case "GEMA DETECTADA": return "from-yellow-500/25 via-yellow-500/5 to-transparent border-yellow-500/40 text-yellow-500 shadow-[0_0_20px_rgba(234,179,8,0.1)] animate-pulse-slow";
+      case "GEMA DETECTADA": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
       case "OPORTUNIDADE": return "from-accent/25 via-accent/5 to-transparent border-accent/30 text-accent";
       case "CAUTELA": 
       case "DESCARTADO AUTOMATICAMENTE":
       case "DADOS INCOMPLETOS": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
       case "EVITAR": 
       case "ALTO RISCO":
+      case "RISCO CRITICO":
       case "RISCO CRÍTICO": return "from-destructive/20 via-destructive/5 to-transparent border-destructive/30 text-destructive";
       default: return "from-muted/20 via-muted/5 to-transparent border-border/30 text-muted-foreground";
     }
@@ -97,11 +101,6 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             <span className="text-sm font-bold text-muted-foreground bg-[#0a0a1a]/60 px-2 py-0.5 rounded-lg border border-border/30">
               {ico.symbol}
             </span>
-            {ico.verdict === "GEMA DETECTADA" && (
-              <span className="text-[10px] font-black bg-gradient-to-r from-yellow-500 to-amber-400 text-black px-2 py-0.5 rounded-lg flex items-center gap-1 shadow-md">
-                💎 GEMA SPARK
-              </span>
-            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] font-medium text-muted-foreground">
             <span className="bg-[#4F46E5]/10 text-[#00D1FF] px-2 py-0.5 rounded-md border border-[#4F46E5]/20">{ico.category}</span>
@@ -157,12 +156,11 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                 <div className="absolute inset-0 bg-[#4F46E5]/5 blur-3xl pointer-events-none" />
                 <h3 className="text-[10px] font-black uppercase tracking-[0.25em] opacity-70 mb-2">{t("final_verdict_analysis")}</h3>
                 <div className="text-3xl md:text-5xl font-black mb-4 drop-shadow-md tracking-tight uppercase">
-                  {ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" 
+                  {ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" || ico.verdict === "AGUARDAR DADOS"
                     ? "⚠️ DADOS INSUFICIENTES" 
-                    : ico.verdict === "RISCO CRÍTICO" 
+                    : ico.verdict === "RISCO CRÍTICO" || ico.verdict === "RISCO CRITICO"
                       ? "⚠️ ANOMALIA DETECTADA" 
                       : ico.verdict}
-                  {ico.verdict === "GEMA DETECTADA" && " 💎"}
                 </div>
                 
                 <div className="inline-flex flex-col items-center px-6 py-2 bg-[#0a0a1a]/60 border border-border/30 rounded-2xl">
@@ -201,7 +199,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
             {/* Sidebar Overview Stats */}
             <div className="space-y-6">
               {/* Alerts Box */}
-              {(ico.risks.length > 0 || ico.missingLinks.length > 0) ? (
+              {(ico.risks.length > 0 || ico.missingLinks.length > 0 || ico.scoreCapReasons?.length > 0) ? (
                 <div className="glass-premium p-6 rounded-3xl border-l-4 border-l-destructive bg-destructive/5 border-destructive/20">
                   <h3 className="text-sm font-black text-destructive uppercase tracking-wider flex items-center gap-2 mb-4">
                     <AlertTriangle size={18} />
@@ -214,6 +212,12 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                         Transparência: Faltam {ico.missingLinks.length} links mandatórios para verificação institucional.
                       </li>
                     )}
+                    {ico.scoreCapReasons?.map((reason, i) => (
+                      <li key={`cap-${i}`} className="flex items-start gap-2 text-xs text-warning font-semibold leading-relaxed">
+                        <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                        Nota limitada: {reason}
+                      </li>
+                    ))}
                     {ico.risks.map((risk, i) => (
                       <li key={i} className="flex items-start gap-2 text-xs text-destructive/90 leading-relaxed">
                         <AlertTriangle size={15} className="shrink-0 mt-0.5 opacity-80" />

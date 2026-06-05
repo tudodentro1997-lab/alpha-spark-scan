@@ -11,6 +11,99 @@ export class PaperExchangeAdapter {
     this.realAdapter = realAdapter;
     this.exchangeId = realAdapter.exchangeId;
     this.isPaper = true;
+    this.ccxt = this.createPaperCcxtFacade(realAdapter?.ccxt);
+  }
+
+  createPaperCcxtFacade(realClient = {}) {
+    const paperBalance = Number(process.env.PAPER_BALANCE_USDT || process.env.TEST_BALANCE_USDT || 1000);
+
+    const callReal = async (method, ...args) => {
+      if (realClient && typeof realClient[method] === 'function') {
+        return realClient[method](...args);
+      }
+      return null;
+    };
+
+    const precision = (method, symbol, value, decimals = 6) => {
+      try {
+        if (realClient && typeof realClient[method] === 'function') {
+          return realClient[method](symbol, value);
+        }
+      } catch (error) {
+        logger.warn(`[PAPER] Falha ao aplicar precisao ${method} em ${symbol}: ${error.message}`);
+      }
+
+      const n = Number(value);
+      if (!Number.isFinite(n)) return String(value);
+      return n.toFixed(decimals).replace(/\.?0+$/, '');
+    };
+
+    return {
+      id: realClient?.id || this.exchangeId,
+      has: realClient?.has || {},
+      amountToPrecision: (symbol, amount) => precision('amountToPrecision', symbol, amount, 6),
+      priceToPrecision: (symbol, price) => precision('priceToPrecision', symbol, price, 8),
+      setMarginMode: async (marginMode, symbol) => {
+        logger.info(`[PAPER] setMarginMode ignorado com seguranca: ${marginMode} ${symbol}`);
+        return { success: true, mode: 'paper' };
+      },
+      setLeverage: async (leverage, symbol) => {
+        logger.info(`[PAPER] setLeverage ignorado com seguranca: ${leverage}x ${symbol}`);
+        return { success: true, mode: 'paper' };
+      },
+      fetchBalance: async () => ({
+        total: { USDT: paperBalance },
+        free: { USDT: paperBalance },
+        used: { USDT: 0 },
+        info: { mode: 'paper' }
+      }),
+      fetchPositions: async () => [],
+      fetchOpenOrders: async () => [],
+      fetchTicker: async (symbol) => {
+        try {
+          const ticker = await callReal('fetchTicker', symbol);
+          if (ticker && (ticker.last || ticker.close || ticker.bid || ticker.ask)) {
+            return ticker;
+          }
+        } catch (error) {
+          logger.warn(`[PAPER] Falha ao buscar ticker real para ${symbol}: ${error.message}`);
+        }
+
+        const price = await this.realAdapter.getPrice(symbol);
+        const last = Number(price?.price || price?.last || price || 0);
+        return {
+          symbol,
+          last,
+          close: last,
+          bid: last * 0.9998,
+          ask: last * 1.0002,
+          percentage: 0,
+          quoteVolume: 0,
+          datetime: new Date().toISOString()
+        };
+      },
+      fetchOrderBook: async (symbol, limit = 20) => {
+        try {
+          const orderBook = await callReal('fetchOrderBook', symbol, limit);
+          if (orderBook?.bids?.length && orderBook?.asks?.length) {
+            return orderBook;
+          }
+        } catch (error) {
+          logger.warn(`[PAPER] Falha ao buscar order book real para ${symbol}: ${error.message}`);
+        }
+
+        const ticker = await this.ccxt.fetchTicker(symbol);
+        const bid = Number(ticker.bid || ticker.last * 0.9998);
+        const ask = Number(ticker.ask || ticker.last * 1.0002);
+        return {
+          symbol,
+          bids: Array.from({ length: Math.max(1, limit) }, (_, index) => [bid * (1 - index * 0.0002), 1]),
+          asks: Array.from({ length: Math.max(1, limit) }, (_, index) => [ask * (1 + index * 0.0002), 1]),
+          timestamp: Date.now(),
+          datetime: new Date().toISOString()
+        };
+      }
+    };
   }
 
   // ── Delegadores de Conectividade & Market Data ──

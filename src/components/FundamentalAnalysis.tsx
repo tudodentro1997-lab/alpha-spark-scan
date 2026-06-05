@@ -244,19 +244,34 @@ export function FundamentalAnalysis() {
     </div>
   );
 
-  if (!result) return null;
-  const nivelCol = nivelColor(result.score.nivel);
-  const sentCol = sentimentColor(result.marketSentiment.label);
+  // Aqui o result existe e está carregado!
+  const fundamentalScoreValue = result.score?.fundamentalScore ?? result.score?.total ?? 0;
+  const riskScoreValue = result.score?.riskScore ?? 0;
+  const dataConfidenceValue = result.score?.dataConfidenceScore ?? 0;
 
-  const getTipoAtivoLabel = (tipo: string) => {
-    if (tipo === "Projeto sólido") return t("solid_project");
-    if (tipo === "Possível scam") return t("possible_scam");
-    return tipo;
+  const veredito = result.conclusion?.tipoAtivo || "Dados Insuficientes";
+  
+  const getVereditoColor = (v: string) => {
+    const vLower = String(v).toLowerCase();
+    if (vLower.includes("sólido") || vLower.includes("solido")) return "#26a69a"; // Verde
+    if (vLower.includes("promissor")) return "#ff9800"; // Laranja / Amarelo
+    if (vLower.includes("insuficiente")) return "#f7c948"; // Amarelo
+    if (vLower.includes("evitar")) return "#ef5350"; // Vermelho
+    if (vLower.includes("scam")) return "#d32f2f"; // Vermelho escuro
+    return "#6e7681"; // Cinza
   };
+  const vereditoColor = getVereditoColor(veredito);
+  
+  const sentCol = sentimentColor(result.marketSentiment?.label || "Neutro");
+  const nivelCol = nivelColor(result.score?.nivel || "MEDIO");
 
   return (
     <div style={{ fontFamily: "'Inter', sans-serif", color: TEXT, maxWidth: "1000px", margin: "0 auto", paddingBottom: "80px" }}>
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } } input::placeholder { color: #444c56; }`}</style>
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } } 
+        input::placeholder { color: #444c56; }
+        .section-header { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
+      `}</style>
 
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
 
@@ -268,7 +283,10 @@ export function FundamentalAnalysis() {
             <h3 className="m-0 text-2xl font-black text-foreground drop-shadow-sm">{result.token}</h3>
             <span className="text-xs text-muted-foreground bg-secondary/80 px-2 py-1 rounded-md font-bold uppercase">{result.simbolo}</span>
             {result.setor.slice(0, 3).map((s) => <Badge key={s} text={s} color={BLUE} />)}
-            <Badge text={getTipoAtivoLabel(result.conclusion.tipoAtivo)} color={result.conclusion.tipoAtivo === "Projeto sólido" ? "#26a69a" : result.conclusion.tipoAtivo === "Possível scam" ? "#ef5350" : "#f7c948"} />
+            <Badge 
+              text={result.conclusion.tipoAtivo || "Dados Insuficientes"} 
+              color={vereditoColor} 
+            />
           </div>
           {result.preco !== null && (
             <div className="flex items-center gap-3 mb-3">
@@ -287,7 +305,7 @@ export function FundamentalAnalysis() {
           </p>
           {/* Social Links */}
           {result.socialLinks && (
-            <div className="flex gap-2 mt-3 flex-wrap">
+            <div className="flex gap-2 mt-4 flex-wrap">
               {result.socialLinks.website && result.socialLinks.website !== 'desconhecido' && (
                 <a href={result.socialLinks.website} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-blue-500/10 border border-blue-500/25 text-blue-400 hover:bg-blue-500/20 transition-colors no-underline">
                   <Globe size={11} /> Site
@@ -326,309 +344,137 @@ export function FundamentalAnalysis() {
             </div>
           )}
         </div>
+      </div>
 
-        {/* Score card (Painel Principal) */}
-        <div className="flex flex-col gap-2 shrink-0">
-          <div className="text-center rounded-xl p-4 min-w-[140px] shadow-sm relative overflow-hidden" style={{ background: `${nivelCol}10`, border: `2px solid ${nivelCol}40` }}>
-            <div className="absolute top-0 left-0 w-full h-1" style={{ background: nivelCol }} />
-            <p className="m-0 mb-1 text-[10px] text-muted-foreground uppercase font-bold tracking-wider">{t("risk_level").split(' ')[0]}</p>
-            <p className="m-0 mb-1 text-4xl font-black drop-shadow-sm" style={{ color: nivelCol }}>{result.score.total}</p>
-            <p className="m-0 text-[10px] text-muted-foreground">{t("of_10").replace('10.0', '100')}</p>
-            <div className="mt-2"><Badge text={result.score.nivel} color={nivelCol} /></div>
+      {/* ── Resumo Executivo & Veredito Final (Destaque Premium) ────────────────── */}
+      <div className="rounded-xl border p-6 mb-6 shadow-xl relative overflow-hidden" style={{
+        background: `linear-gradient(180deg, ${vereditoColor}08, rgba(22, 27, 34, 0.4))`,
+        borderColor: `${vereditoColor}35`,
+      }}>
+        <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: `linear-gradient(90deg, transparent, ${vereditoColor}, transparent)` }} />
+        
+        <div className="flex justify-between items-start flex-wrap gap-4 mb-4">
+          <div className="flex-1 min-w-[280px]">
+            <p className="m-0 mb-1 text-[10px] font-black uppercase tracking-widest" style={{ color: vereditoColor }}>
+              {t("final_verdict") || "Veredito Final"}
+            </p>
+            <h2 className="m-0 text-xl font-extrabold text-foreground">{veredito}</h2>
+            <p className="m-0 mt-3 text-xs leading-relaxed text-muted-foreground">
+              {result.conclusion.resumo}
+            </p>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="text-center rounded-lg p-2.5 bg-purple-500/10 border border-purple-500/30">
-              <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">{t("trade_strategy").split(' ')[0]}</p>
-              <p className="m-0 text-[11px] font-black text-purple-400">{result.conclusion.estrategia}</p>
+          <div className="flex gap-2 shrink-0">
+            <Badge text={`${t("confidence_label")}: ${result.conclusion.confiancaAnalise}`} color={result.conclusion.confiancaAnalise === "Alta" ? "#26a69a" : "#f7c948"} />
+          </div>
+        </div>
+
+        {/* Três Pontuações Principais */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+          {/* Fundamental Score */}
+          <div className="p-4 rounded-xl border border-border/60 bg-black/25 flex flex-col justify-between">
+            <div>
+              <p className="m-0 text-[10px] font-black uppercase tracking-wider text-blue-400">Fundamental Score</p>
+              <h3 className="m-0 mt-1 text-2xl font-black text-white">{fundamentalScoreValue}/100</h3>
             </div>
-            <div className="text-center rounded-lg p-2.5" style={{ background: sentCol + "10", border: `1px solid ${sentCol}30` }}>
-              <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">{t("market_sentiment").split(' ')[1]}</p>
-              <p className="m-0 text-[11px] font-black" style={{ color: sentCol }}>{result.marketSentiment.label}</p>
+            <p className="m-0 mt-3 text-[11px] text-muted-foreground leading-normal">
+              {result.score.explanations?.fundamental?.text || "Mede a solidez intrínseca e utilidade do projeto."}
+            </p>
+          </div>
+
+          {/* Risk Score */}
+          <div className="p-4 rounded-xl border border-border/60 bg-black/25 flex flex-col justify-between">
+            <div>
+              <p className="m-0 text-[10px] font-black uppercase tracking-wider" style={{ color: nivelCol }}>Risk Score</p>
+              <h3 className="m-0 mt-1 text-2xl font-black text-white">{riskScoreValue}/100</h3>
             </div>
+            <p className="m-0 mt-3 text-[11px] text-muted-foreground leading-normal">
+              {result.score.explanations?.risk?.text || "Mede o risco de dumping, de contrato ou de baixa liquidez."}
+            </p>
+          </div>
+
+          {/* Data Confidence Score */}
+          <div className="p-4 rounded-xl border border-border/60 bg-black/25 flex flex-col justify-between">
+            <div>
+              <p className="m-0 text-[10px] font-black uppercase tracking-wider text-emerald-400">Data Confidence</p>
+              <h3 className="m-0 mt-1 text-2xl font-black text-white">{dataConfidenceValue}/100</h3>
+            </div>
+            <p className="m-0 mt-3 text-[11px] text-muted-foreground leading-normal">
+              {result.score.explanations?.confidence?.text || "Mede a cobertura de dados reais obtidos nas APIs."}
+            </p>
           </div>
         </div>
       </div>
 
-      <SourceTrustPanel result={result} />
+      {/* ── Pontos Positivos & Negativos ─────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        {/* Pontos Positivos */}
+        <div className="rounded-xl border border-success/20 bg-success/5 p-5">
+          <p className="m-0 mb-3 text-[10px] font-black uppercase tracking-wider text-success flex items-center gap-1.5">
+            <CheckCircle2 size={13} /> {t("positive_points") || "Pontos Positivos"}
+          </p>
+          <div className="space-y-2">
+            {result.score.explanations?.fundamental?.pros?.length > 0 ? (
+              result.score.explanations.fundamental.pros.map((p, i) => (
+                <div key={i} className="flex gap-2 items-start text-xs text-muted-foreground leading-normal font-medium">
+                  <CheckCircle2 size={12} className="text-success shrink-0 mt-0.5" />
+                  <span>{p}</span>
+                </div>
+              ))
+            ) : (
+              <p className="m-0 text-xs text-muted-foreground italic">Sem pontos positivos específicos registrados.</p>
+            )}
+            {result.score.explanations?.risk?.pros?.map((p, i) => (
+              <div key={`risk-pro-${i}`} className="flex gap-2 items-start text-xs text-muted-foreground leading-normal font-medium">
+                <CheckCircle2 size={12} className="text-success shrink-0 mt-0.5" />
+                <span>{p}</span>
+              </div>
+            ))}
+          </div>
+        </div>
 
-      {/* ── Grid Layout ─────────────────────────────────────────────────────── */}
+        {/* Pontos Negativos */}
+        <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-5">
+          <p className="m-0 mb-3 text-[10px] font-black uppercase tracking-wider text-destructive flex items-center gap-1.5">
+            <AlertTriangle size={13} /> {t("negative_points") || "Pontos Negativos"}
+          </p>
+          <div className="space-y-2">
+            {result.score.explanations?.risk?.cons?.length > 0 || result.score.explanations?.fundamental?.cons?.length > 0 ? (
+              <>
+                {result.score.explanations?.risk?.cons?.map((c, i) => (
+                  <div key={i} className="flex gap-2 items-start text-xs text-muted-foreground leading-normal font-medium">
+                    <XCircle size={12} className="text-destructive shrink-0 mt-0.5" />
+                    <span>{c}</span>
+                  </div>
+                ))}
+                {result.score.explanations?.fundamental?.cons?.map((c, i) => (
+                  <div key={`fund-con-${i}`} className="flex gap-2 items-start text-xs text-muted-foreground leading-normal font-medium">
+                    <XCircle size={12} className="text-destructive shrink-0 mt-0.5" />
+                    <span>{c}</span>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <p className="m-0 text-xs text-muted-foreground italic">Nenhum fator crítico de risco pendente.</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Grid Layout de Dados Técnicos Detalhados ─────────────────────────────── */}
       <TooltipProvider>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "16px" }}>
-
-        {/* Left Column - Risco & Tokenomics */}
-        <div className="space-y-4">
-          {/* Score Breakdown */}
-          <Section title={t("risk_engine_desc")} icon={<Shield size={13} color={nivelCol} />} accent={nivelCol}>
-            <ScoreBar label={t("liquidity")} value={result.score.liquidez} max={25} color="#4a90e2" />
-            <ScoreBar label={t("tokenomics")} value={result.score.tokenomics} max={20} color="#26a69a" />
-            <ScoreBar label={t("vesting_unlock") || "Vesting / Unlock"} value={result.score.unlock} max={20} color="#f7c948" />
-            <ScoreBar label={t("security_audit").split('&')[0].trim()} value={result.score.seguranca} max={15} color="#ef5350" />
-            <ScoreBar label={t("team")} value={result.score.equipe} max={10} color="#7c3aed" />
-            <ScoreBar label={t("community") || "Community"} value={result.score.comunidade} max={10} color="#ab47bc" />
-          </Section>
-
-          {/* Tokenomics */}
-          <Section title={t("tokenomics")} icon={<Coins size={13} color="#26a69a" />}>
-            <InfoRow label={t("market_cap")} value={formatUSD(result.tokenomics.marketCap)} t={t} tooltip="Valor total das moedas atualmente em circulação." />
-            <InfoRow label="FDV (Diluição)" value={formatUSD(result.tokenomics.fdv)} t={t} tooltip="Valor totalmente diluído. O que o Market Cap seria se todas as moedas existissem hoje. Um FDV muito maior que o Market Cap indica risco severo de inflação." />
-            <InfoRow label={t("circulating_supply")} value={formatNumber(result.tokenomics.circulatingSupply)} t={t} />
-            <InfoRow label={t("total_supply") || "Total Supply"} value={formatNumber(result.tokenomics.totalSupply)} t={t} />
-            <InfoRow label={t("max_supply")} value={formatNumber(result.tokenomics.maxSupply)} t={t} />
-            {result.tokenomics.percentCirculating !== null && (
-              <div style={{ marginTop: "10px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                  <span style={{ fontSize: "11px", color: MUTED }}>{t("percent_circulating")}</span>
-                  <span style={{ fontSize: "11px", fontWeight: 700, color: result.tokenomics.percentCirculating > 70 ? "#26a69a" : "#f7c948" }}>
-                    {result.tokenomics.percentCirculating.toFixed(1)}%
-                  </span>
-                </div>
-                <div style={{ height: "6px", borderRadius: "3px", background: BORDER }}>
-                  <div style={{ height: "100%", width: `${Math.min(result.tokenomics.percentCirculating, 100)}%`, background: result.tokenomics.percentCirculating > 70 ? "#26a69a" : "#f7c948", borderRadius: "3px" }} />
-                </div>
-              </div>
-            )}
-            {!result.tokenomics.distribuicao && (
-              <InsightBox text="A distribuição de equipe e investidores não pôde ser verificada de forma confiável na blockchain. Cuidado com possíveis despejos." color="#f7c948" icon={<AlertTriangle size={12} />} />
-            )}
-          </Section>
-
-          {/* Info técnica & Security */}
-          <Section title={t("project_profile").split('&')[1].trim()} icon={<Globe size={13} color={MUTED} />}>
-            <InfoRow label={t("blockchain")} value={result.blockchain} t={t} />
-            <InfoRow label={t("audit_contract").split('&')[1].trim()} value={result.contrato !== "desconhecido" && result.contrato !== "unknown" ? result.contrato.slice(0, 22) + "..." : null} t={t} />
-            
-            {/* @ts-ignore */}
-            {result.securityAudit && (
-              <div className="mt-4 border-t border-border/50 pt-4">
-                <div className="flex items-center gap-1.5 mb-2">
-                  <Shield size={12} className="text-primary" />
-                  <span className="text-[10px] font-bold text-muted-foreground uppercase">Auditoria GoPlus (On-Chain)</span>
-                </div>
-                {/* @ts-ignore */}
-                {result.securityAudit.isScam ? (
-                  <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg mb-3">
-                    <p className="m-0 text-[11px] font-bold text-destructive flex items-center gap-1.5"><XCircle size={14}/> ALERTA DE SCAM</p>
-                    <p className="m-0 mt-1.5 text-[10px] text-destructive leading-relaxed">
-                      {/* @ts-ignore */}
-                      {result.securityAudit.isHoneypot && "⚠️ Contrato bloqueia vendas (Honeypot). "}
-                      {/* @ts-ignore */}
-                      {(result.securityAudit.buyTax >= 0.1 || result.securityAudit.sellTax >= 0.1) && "⚠️ Taxas abusivas detetadas. "}
-                      {/* @ts-ignore */}
-                      {result.securityAudit.cannotSellAll && "⚠️ Não é possível vender todo o saldo. "}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="p-3 bg-success/10 border border-success/30 rounded-lg mb-3">
-                     <p className="m-0 text-[11px] font-bold text-success flex items-center gap-1.5"><CheckCircle2 size={14}/> CONTRATO SEGURO</p>
-                  </div>
-                )}
-                
-                <div className="grid grid-cols-2 gap-2 text-[10px]">
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Buy Tax:</span><span className={`font-bold ${result.securityAudit.buyTax > 0.05 ? "text-warning" : "text-success"}`}>{(result.securityAudit.buyTax * 100).toFixed(1)}%</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Sell Tax:</span><span className={`font-bold ${result.securityAudit.sellTax > 0.05 ? "text-warning" : "text-success"}`}>{(result.securityAudit.sellTax * 100).toFixed(1)}%</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Mint Ativo:</span><span className={`font-bold ${result.securityAudit.hasMint ? "text-destructive" : "text-success"}`}>{result.securityAudit.hasMint ? "SIM" : "NÃO"}</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Renunciado:</span><span className={`font-bold ${result.securityAudit.ownershipRenounced ? "text-success" : "text-warning"}`}>{result.securityAudit.ownershipRenounced ? "SIM" : "NÃO"}</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Código Aberto:</span><span className={`font-bold ${result.securityAudit.isOpenSource ? "text-success" : "text-warning"}`}>{result.securityAudit.isOpenSource ? "SIM" : "NÃO"}</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Proxy:</span><span className={`font-bold ${result.securityAudit.isProxy ? "text-destructive" : "text-success"}`}>{result.securityAudit.isProxy ? "SIM ⚠️" : "NÃO"}</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Blacklist:</span><span className={`font-bold ${result.securityAudit.isBlacklisted ? "text-destructive" : "text-success"}`}>{result.securityAudit.isBlacklisted ? "SIM ⚠️" : "NÃO"}</span></div>
-                  {/* @ts-ignore */}
-                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Owner Oculto:</span><span className={`font-bold ${result.securityAudit.hiddenOwner ? "text-destructive" : "text-success"}`}>{result.securityAudit.hiddenOwner ? "SIM ⚠️" : "NÃO"}</span></div>
-                </div>
-              </div>
-            )}
-          </Section>
-        </div>
-
-        {/* Middle Column - Mercado & Smart Money */}
-        <div className="space-y-4">
-          {/* Liquidez + DEX Pairs */}
-          <Section title={`${t("market")} & ${t("liquidity")}`} icon={<BarChart3 size={13} color={BLUE} />}>
-            <InfoRow label={`Total ${t("liquidity")} (DEX)`} value={formatUSD(result.liquidity.liquidezTotal)} t={t} />
-            <InfoRow label={t("volume_24h")} value={formatUSD(result.liquidity.volume24h)} t={t} />
-            <InfoRow label="Holders" value={result.liquidity.holders != null ? formatNumber(result.liquidity.holders) : null} t={t} />
-            <InfoRow label="Top 10 holders" value={result.liquidity.topHoldersConcentracao != null ? `${result.liquidity.topHoldersConcentracao.toFixed(2)}%` : null} t={t} />
-            {result.liquidity.volumeMcapRatio != null && (
-              <InfoRow label="Vol/MCap Ratio" value={`${result.liquidity.volumeMcapRatio}x`} highlight={result.liquidity.volumeFalsoDetectado ? "#ef5350" : undefined} t={t} tooltip="Ratio acima de 1.5x pode indicar wash trading (volume artificial)." />
-            )}
-            {result.liquidity.volumeFalsoDetectado && (
-              <div className="flex items-center gap-2 p-2.5 bg-destructive/10 rounded-lg mt-2 mb-2 border border-destructive/25">
-                <AlertTriangle size={13} className="text-destructive shrink-0" />
-                <span className="text-[10px] font-bold text-destructive">⚠️ Possível wash trading detectado (Vol/MCap &gt; 150%)</span>
-              </div>
-            )}
-            {result.protocolMetrics?.matched && (
-              <div className="mt-3 rounded-lg border border-primary/15 bg-primary/5 p-3">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-primary">DefiLlama</span>
-                  <Badge text={result.protocolMetrics.category || "Protocol"} color={BLUE} size="xs" />
-                </div>
-                <InfoRow label="TVL" value={formatUSD(result.protocolMetrics.tvl ?? null)} t={t} />
-                <InfoRow label="Fees 30d" value={formatUSD(result.protocolMetrics.fees30d ?? null)} t={t} />
-                <InfoRow label="Revenue 30d" value={formatUSD(result.protocolMetrics.revenue30d ?? null)} t={t} />
-              </div>
-            )}
-            {result.liquidity.pares.length > 0 && (
-              <div className="mt-3">
-                <p className="m-0 mb-1.5 text-[10px] font-bold text-muted-foreground uppercase">DEX Pairs</p>
-                {result.liquidity.pares.slice(0, 3).map((pair, i) => (
-                  <div key={i} className="p-2.5 bg-background/50 rounded-lg mb-1.5 text-[11px] border border-border/50">
-                    <div className="flex justify-between mb-1">
-                      <span className="text-primary font-bold">{pair.dex.toUpperCase()} · {pair.chainId}</span>
-                      {pair.priceUsd && <span className="text-success">${pair.priceUsd.toFixed(pair.priceUsd < 1 ? 6 : 4)}</span>}
-                    </div>
-                    <div className="flex gap-3 text-muted-foreground text-[10px]">
-                      {pair.liquidityUsd && <span>Liq: {formatUSD(pair.liquidityUsd)}</span>}
-                      {pair.volume24h && <span>Vol: {formatUSD(pair.volume24h)}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Section>
-
-          {/* Open Interest */}
-          <Section title={`${t("open_interest")} (Derivativos)`} icon={<Activity size={13} color="#4a90e2" />}>
-            {result.openInterest.value !== null ? (
-              <>
-                <InfoRow label={t("oi_current")} value={formatUSD(result.openInterest.value)} t={t} tooltip="Total de contratos futuros abertos. Alta significa entrada de novo dinheiro." />
-                <InfoRow label={t("volume_24h").split(' ')[1] + " 24h"} value={result.openInterest.change24h !== null ? `${result.openInterest.change24h > 0 ? "+" : ""}${result.openInterest.change24h.toFixed(2)}%` : null} highlight={result.openInterest.change24h !== null ? (result.openInterest.change24h > 0 ? "#26a69a" : "#ef5350") : undefined} t={t} />
-                <InfoRow label={t("signal_label")} value={result.openInterest.signal === "Long dominante" ? t("long_dominant") : result.openInterest.signal === "Short dominante" ? t("short_dominant") : result.openInterest.signal} highlight={result.openInterest.signal === "Long dominante" ? "#26a69a" : result.openInterest.signal === "Short dominante" ? "#ef5350" : undefined} t={t} />
-              </>
-            ) : null}
-            <InsightBox text={result.openInterest.insight} color="#4a90e2" icon={<Activity size={12} />} />
-          </Section>
-          {/* Sentimento de Mercado */}
-          <Section title={t("market_sentiment")} icon={<Flame size={13} color={sentCol} />} accent={sentCol}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px" }}>
-              <span style={{ fontSize: "22px", fontWeight: 800, color: sentCol }}>{result.marketSentiment.label}</span>
-              <div style={{ textAlign: "right" }}>
-                <p style={{ margin: 0, fontSize: "9px", color: MUTED, textTransform: "uppercase" }}>Score</p>
-                <p style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: sentCol }}>{result.marketSentiment.score > 0 ? "+" : ""}{result.marketSentiment.score}</p>
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-              {result.marketSentiment.factores.map((f, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: "6px", padding: "5px 8px", background: BG, borderRadius: "6px" }}>
-                  <CheckCircle2 size={10} color={sentCol} />
-                  <span style={{ fontSize: "11px", color: MUTED }}>{f}</span>
-                </div>
-              ))}
-            </div>
-          </Section>
-
-          {/* Performance Relativa */}
-          <Section title={`${t("performance_tab") || "Performance"} vs BTC & ETH (7d)`} icon={<Target size={13} color="#4a90e2" />}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "10px" }}>
-              {[
-                { label: t("vs_btc"), val: result.relativePerformance.vsBTC7d, cls: result.relativePerformance.classBTC },
-                { label: t("vs_eth"), val: result.relativePerformance.vsETH7d, cls: result.relativePerformance.classETH },
-              ].map((item) => (
-                <div key={item.label} style={{ padding: "10px", background: BG, borderRadius: "8px", textAlign: "center" }}>
-                  <p style={{ margin: "0 0 4px", fontSize: "10px", color: MUTED }}>{item.label}</p>
-                  {item.val !== null ? (
-                    <p style={{ margin: "0 0 4px", fontSize: "16px", fontWeight: 700, color: perfColor(item.cls) }}>
-                      {item.val > 0 ? "+" : ""}{item.val.toFixed(1)}%
-                    </p>
-                  ) : <p style={{ margin: "0 0 4px", fontSize: "12px", color: "#444c56" }}>N/A</p>}
-                  <Badge text={item.cls} color={perfColor(item.cls)} size="xs" />
-                </div>
-              ))}
-            </div>
-            <InsightBox text={result.relativePerformance.insight} color="#4a90e2" />
-          </Section>
-
-          {/* Listagens em Exchanges */}
-          <Section title={t("sources").split(' ')[0]} icon={<Building2 size={13} color="#26a69a" />}>
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}>
-              <Badge text={result.exchangeListings.topTier ? `✅ ${t("top_tier")}` : `⚠️ ${t("no_tier_1")}`} color={result.exchangeListings.topTier ? "#26a69a" : "#f7c948"} />
-              <Badge text={result.exchangeListings.dexOnly ? t("only_dex") : `${result.exchangeListings.cexList.length} CEXs`} color={result.exchangeListings.dexOnly ? "#ef5350" : "#4a90e2"} />
-            </div>
-            {result.exchangeListings.cexList.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginBottom: "8px" }}>
-                {result.exchangeListings.cexList.slice(0, 8).map((ex) => (
-                  <span key={ex} style={{ fontSize: "10px", background: BG, border: `1px solid ${BORDER}`, borderRadius: "4px", padding: "2px 6px", color: MUTED }}>{ex}</span>
-                ))}
-              </div>
-            )}
-            <InsightBox text={result.exchangeListings.insight} color="#26a69a" icon={<Building2 size={12} />} />
-          </Section>
-
-          {/* Funding Rate */}
-          <Section title={t("funding_rate")} icon={<DollarSign size={13} color="#f7c948" />}>
-            {result.fundingRate.rate !== null ? (
-              <>
-                <InfoRow label={t("funding_current")} value={`${(result.fundingRate.rate * 100).toFixed(4)}%`} t={t} tooltip="Taxa paga entre compradores/vendedores de futuros. Muito alta = mercado superalavancado." />
-                <InfoRow label={t("status")} value={result.fundingRate.status} highlight={["Muito positivo", "Positivo", "Very positive", "Positive"].includes(result.fundingRate.status) ? "#f7c948" : result.fundingRate.status.toLowerCase().includes("negativo") || result.fundingRate.status.toLowerCase().includes("negative") ? "#26a69a" : undefined} t={t} />
-              </>
-            ) : null}
-            <InsightBox text={result.fundingRate.insight} color="#f7c948" icon={<DollarSign size={12} />} />
-          </Section>
-
-          {/* Whale Activity */}
-          <Section title={t("whale_activity") || "Whale Activity"} icon={<AlertTriangle size={13} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />} accent={result.whaleActivity.alert ? "#ef5350" : undefined}>
-            {result.whaleActivity.estimatedLargeVolPct !== null && (
-              <InfoRow label="Vol/MCap ratio" value={`${result.whaleActivity.estimatedLargeVolPct}%`} highlight={result.whaleActivity.alert ? "#ef5350" : undefined} t={t} tooltip="Se o volume 24h for muito alto em relação ao valor de mercado, baleias podem estar manipulando." />
-            )}
-            {result.whaleActivity.alert && (
-              <div className="flex items-center gap-2 p-2.5 bg-destructive/10 rounded-lg mt-2 mb-2">
-                <AlertTriangle size={13} className="text-destructive shrink-0" />
-                <span className="text-[11px] font-bold text-destructive">{t("whale_movement_detected")}</span>
-              </div>
-            )}
-            <InsightBox text={result.whaleActivity.insight} color={result.whaleActivity.alert ? "#ef5350" : MUTED} />
-          </Section>
-        </div>
-
-        {/* Right Column - Desenvolvimento, Comunidade, Social */}
-        <div className="space-y-4">
-          {/* Comunidade */}
-          <Section title={t("community") || "Community"} icon={<Users size={13} color="#ab47bc" />}>
-            <InfoRow label="Twitter/X" value={formatNumber(result.community.twitterFollowers)} t={t} />
-            <InfoRow label="Telegram" value={formatNumber(result.community.telegramMembers)} t={t} />
-            <InfoRow label="Reddit" value={formatNumber(result.community.redditSubscribers)} t={t} />
-            <div className="mt-3">
-              <div className="flex justify-between items-center mb-1">
-                <span className="text-[11px] text-muted-foreground">{t("engagement_score")}</span>
-                <span className={`text-[11px] font-bold ${result.community.scoreEngajamento >= 7 ? "text-success" : result.community.scoreEngajamento >= 4 ? "text-warning" : "text-destructive"}`}>
-                  {result.community.scoreEngajamento}/10
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-border">
-                <div className={`h-full rounded-full ${result.community.scoreEngajamento >= 7 ? "bg-success" : result.community.scoreEngajamento >= 4 ? "bg-warning" : "bg-destructive"}`} style={{ width: `${result.community.scoreEngajamento * 10}%` }} />
-              </div>
-            </div>
-          </Section>
-
-          {/* Dev Activity */}
-          <Section title={t("dev_activity") || "Dev Activity"} icon={<Code2 size={13} color="#7c3aed" />}>
-            <InfoRow label={t("commits_4w")} value={result.devActivity.commits4w !== null ? result.devActivity.commits4w.toString() : null} t={t} />
-            <InfoRow label={t("contributors")} value={formatNumber(result.devActivity.contributors)} t={t} />
-            <InfoRow label="Stars" value={result.devActivity.stars !== null ? formatNumber(result.devActivity.stars) : null} t={t} />
-            <div className="mt-2.5">
-              <Badge text={result.devActivity.status} color={["Muito ativo","Ativo", "Very active", "Active"].includes(result.devActivity.status) ? "#26a69a" : result.devActivity.status === "Parado" || result.devActivity.status === "Stopped" ? "#ef5350" : "#f7c948"} />
-            </div>
-            <InsightBox text={result.devActivity.insight} color="#7c3aed" icon={<GitCommit size={12} />} />
-          </Section>
-
-          {/* Idade do Projeto */}
-          <Section title={t("age")} icon={<Clock size={13} color="#4a90e2" />}>
-            <InfoRow label={t("creation_date")} value={result.projectAge.genesisDate} t={t} />
-            <InfoRow label={t("age")} value={result.projectAge.ageMonths !== null ? `${result.projectAge.ageMonths} ${t("months")}` : null} t={t} />
-            <div className="mt-2.5">
-              <Badge text={result.projectAge.categoria === "Novo (<6m)" ? t("new_project") : result.projectAge.categoria === "Maduro (18m+)" ? t("mature_project") : result.projectAge.categoria} color={result.projectAge.categoria === "Novo (<6m)" ? "#ef5350" : result.projectAge.categoria === "Maduro (18m+)" ? "#26a69a" : "#f7c948"} />
-            </div>
-          </Section>
-
-          {/* Equipe & Transparência */}
-          <Section title={t("team_transparency") || "Equipe & Transparência"} icon={<Users size={13} color="#7c3aed" />}>
-            <div className="flex gap-2 mb-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        
+        {/* Bloco 1: Fundamentos do Projeto */}
+        <Section title={t("project_fundamentals") || "Fundamentos do Projeto"} icon={<Target size={13} color={BLUE} />}>
+          <InfoRow label="Nome do Ativo" value={result.token} t={t} />
+          <InfoRow label="Blockchain Primária" value={result.blockchain} t={t} />
+          <InfoRow label="Data de Lançamento" value={result.dataLancamento} t={t} />
+          <InfoRow label="Idade do Projeto" value={result.projectAge.ageMonths !== null ? `${result.projectAge.ageMonths} meses (${result.projectAge.categoria})` : null} t={t} />
+          <InfoRow label="Website Oficial" value={result.website !== "desconhecido" ? "Verificado" : null} t={t} highlight={result.website !== "desconhecido" ? "#26a69a" : undefined} />
+          
+          <div className="mt-4 border-t border-border/50 pt-3">
+            <span className="text-[10px] font-black uppercase text-muted-foreground tracking-wider block mb-2">Equipe e Transparência</span>
+            <div className="flex gap-2 mb-2 flex-wrap">
               <Badge 
                 text={result.team.status === "publica" ? "Equipe Pública" : result.team.status === "anonima" ? "Equipe Anônima" : "Status Desconhecido"} 
                 color={result.team.status === "publica" ? "#26a69a" : result.team.status === "anonima" ? "#ef5350" : "#f7c948"} 
@@ -638,153 +484,248 @@ export function FundamentalAnalysis() {
                 color={result.team.transparencia === "Alta" ? "#26a69a" : result.team.transparencia === "Média" ? "#f7c948" : "#ef5350"} 
               />
             </div>
-            
-            {result.team.members && result.team.members.length > 0 ? (
-              <div className="space-y-1.5 mt-2">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Membros / Fundadores</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {result.team.members.map((member, i) => (
-                    <span key={i} className="text-[11px] bg-background/60 border border-border/60 rounded-md px-2.5 py-1 text-foreground flex items-center gap-1.5 font-medium">
-                      <Users size={10} className="text-primary/70 shrink-0" />
-                      {member}
-                    </span>
+            {result.team.members && result.team.members.length > 0 && result.team.members[0] !== "N/A" ? (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {result.team.members.map((member, i) => (
+                  <span key={i} className="text-[10px] bg-background border border-border/60 rounded-md px-2 py-0.5 text-foreground font-semibold">
+                    {member}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="m-0 mt-1 text-[11px] text-muted-foreground">Membros fundadores não listados ou anônimos.</p>
+            )}
+          </div>
+        </Section>
+
+        {/* Bloco 2: Mercado e Liquidez */}
+        <Section title={t("market_liquidity") || "Mercado & Liquidez"} icon={<BarChart3 size={13} color="#26a69a" />}>
+          <InfoRow label="Volume 24h Global (CEX+DEX)" value={formatUSD(result.liquidity.volume24h)} t={t} />
+          {result.liquidity.volumeMcapRatio != null && (
+            <InfoRow label="Vol/MCap Ratio" value={`${result.liquidity.volumeMcapRatio}x`} highlight={result.liquidity.volumeFalsoDetectado ? "#ef5350" : undefined} t={t} tooltip="Ratio acima de 1.5x pode indicar wash trading (volume artificial)." />
+          )}
+          {result.liquidity.volumeFalsoDetectado && (
+            <div className="flex items-center gap-1.5 p-2 bg-destructive/10 rounded-lg mt-1 mb-2 border border-destructive/25 text-[10px] text-destructive font-bold">
+              <AlertTriangle size={12} className="shrink-0" />
+              <span>Aviso: Volume/MarketCap muito elevado sugere trade artificial.</span>
+            </div>
+          )}
+
+          {/* DEX Nativa vs Wrapped */}
+          <div className="mt-4 border-t border-border/50 pt-3">
+            <span className="text-[10px] font-black uppercase text-muted-foreground tracking-wider block mb-2">DEX Nativa da Blockchain Primária</span>
+            {result.liquidity.nativeDexPairs && result.liquidity.nativeDexPairs.length > 0 ? (
+              <div className="space-y-1.5">
+                {result.liquidity.nativeDexPairs.slice(0, 3).map((pair, i) => (
+                  <div key={i} className="p-2 bg-background/50 rounded-lg text-[11px] border border-border/60 flex justify-between items-center">
+                    <div>
+                      <span className="font-bold text-primary">{pair.dex.toUpperCase()}</span>
+                      <span className="text-muted-foreground text-[10px] ml-2">{pair.baseToken}/USDT ({pair.chainId})</span>
+                    </div>
+                    <div className="text-right">
+                      <p className="m-0 font-bold text-success">${pair.priceUsd ? pair.priceUsd.toFixed(pair.priceUsd < 1 ? 6 : 4) : 'N/A'}</p>
+                      <p className="m-0 text-[9px] text-muted-foreground">Liq: {formatUSD(pair.liquidityUsd)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="m-0 text-[11px] text-muted-foreground italic">Nenhum par líquido na rede primária encontrado nas DEXs.</p>
+            )}
+
+            {result.liquidity.wrappedDexPairs && result.liquidity.wrappedDexPairs.length > 0 && (
+              <div className="mt-3">
+                <span className="text-[10px] font-black uppercase text-muted-foreground tracking-wider block mb-2">Wrapped Tokens em Outras Redes</span>
+                <div className="space-y-1.5">
+                  {result.liquidity.wrappedDexPairs.slice(0, 2).map((pair, i) => (
+                    <div key={i} className="p-2 bg-background/30 rounded-lg text-[11px] border border-border/60 flex justify-between items-center">
+                      <div>
+                        <span className="font-semibold text-amber-500/80">{pair.label}</span>
+                        <span className="text-muted-foreground text-[10px] block">{pair.dex.toUpperCase()}</span>
+                      </div>
+                      <div className="text-right">
+                        <p className="m-0 font-semibold text-white/70">${pair.priceUsd ? pair.priceUsd.toFixed(pair.priceUsd < 1 ? 6 : 4) : 'N/A'}</p>
+                        <p className="m-0 text-[9px] text-muted-foreground">Liq: {formatUSD(pair.liquidityUsd)}</p>
+                      </div>
+                    </div>
                   ))}
                 </div>
               </div>
-            ) : (
-              <InsightBox text="Membros fundadores públicos não identificados ou anônimos. Equipes anônimas elevam drasticamente o risco de rugpull e falta de responsabilidade jurídica." color="#ef5350" icon={<AlertTriangle size={12} />} />
             )}
-          </Section>
+          </div>
+        </Section>
 
-          {/* Vesting & Desbloqueio */}
-          <Section title={t("vesting_schedule") || "Vesting & Desbloqueios"} icon={<Lock size={13} color="#f7c948" />}>
-            <div className="flex justify-between items-center mb-3">
-              <span className="text-[11px] text-muted-foreground">Risco de Diluição:</span>
+        {/* Bloco 3: Tokenomics */}
+        <Section title={t("tokenomics_section") || "Tokenomics"} icon={<Coins size={13} color="#f7c948" />}>
+          <InfoRow label="Market Cap" value={formatUSD(result.tokenomics.marketCap)} t={t} />
+          <InfoRow label="FDV (Diluição)" value={formatUSD(result.tokenomics.fdv)} t={t} tooltip="FDV representa o valor do projeto se todas as moedas fossem emitidas. Se FDV for muito maior que Market Cap, há risco de diluição severa." />
+          <InfoRow label="Circulating Supply" value={formatNumber(result.tokenomics.circulatingSupply)} t={t} />
+          <InfoRow label="Total Supply" value={formatNumber(result.tokenomics.totalSupply)} t={t} />
+          <InfoRow label="Max Supply" value={formatNumber(result.tokenomics.maxSupply)} t={t} />
+          
+          {result.tokenomics.percentCirculating !== null && (
+            <div className="mt-3">
+              <div className="flex justify-between items-center mb-1">
+                <span className="text-[11px] text-muted-foreground">% Circulante</span>
+                <span className="text-[11px] font-bold text-success">{result.tokenomics.percentCirculating.toFixed(1)}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-border overflow-hidden">
+                <div className="h-full bg-success rounded-full" style={{ width: `${Math.min(result.tokenomics.percentCirculating, 100)}%` }} />
+              </div>
+            </div>
+          )}
+
+          {/* Vesting schedule / unlock */}
+          {result.unlockData?.found ? (
+            <div className="mt-4 p-3 bg-amber-500/5 border border-amber-500/20 rounded-lg">
+              <div className="flex justify-between items-center mb-1">
+                <span className="text-[10px] font-black uppercase text-amber-400">DropsTab Vesting</span>
+                <Badge text={`Risco: ${result.unlockData.risk}`} color={result.unlockData.risk === "Baixo" ? "#26a69a" : "#ff9800"} size="xs" />
+              </div>
+              <p className="m-0 mt-1 text-[11px] text-muted-foreground">{result.vesting.descricao}</p>
+              <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-amber-500/10 text-[10px]">
+                <div><span className="text-muted-foreground">Próximo Unlock:</span> <span className="font-semibold text-white">{result.unlockData.nextUnlockDate || "Desconhecido"}</span></div>
+                <div><span className="text-muted-foreground">Pressão Est.:</span> <span className="font-semibold text-white">{result.unlockData.nextUnlockMarketCapPercent ? `${result.unlockData.nextUnlockMarketCapPercent.toFixed(2)}% do mcap` : "N/A"}</span></div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 p-2.5 bg-secondary/10 border border-border rounded-lg text-[11px] text-muted-foreground leading-normal flex gap-1.5 items-start">
+              <Lock size={12} className="shrink-0 mt-0.5" />
+              <span>Cronograma detalhado de vesting indisponível na fonte. Risco estimado por supply circulante: <strong>{result.vesting.risco}</strong>.</span>
+            </div>
+          )}
+        </Section>
+
+        {/* Bloco 4: Segurança & Contrato */}
+        <Section title={t("security_contract") || "Segurança & Contrato"} icon={<Shield size={13} color="#ef5350" />}>
+          <InfoRow label="Blockchain" value={result.blockchain} t={t} />
+          <InfoRow label="Contrato" value={result.contrato !== "desconhecido" ? result.contrato.slice(0, 18) + "..." : "Nativo da Blockchain"} t={t} />
+
+          {result.securityAudit ? (
+            <div className="mt-3">
+              {result.securityAudit.isScam ? (
+                <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg mb-3">
+                  <p className="m-0 text-[11px] font-bold text-destructive flex items-center gap-1.5"><XCircle size={14}/> ALERTA DE RISCO CRÍTICO</p>
+                  <p className="m-0 mt-1.5 text-[10px] text-destructive leading-relaxed font-semibold">
+                    {result.securityAudit.isHoneypot && "⚠️ Honeypot: O contrato inteligente impede a venda do ativo. "}
+                    {result.securityAudit.cannotSellAll && "⚠️ Impossível vender o saldo total da carteira. "}
+                    {(result.securityAudit.buyTax >= 0.1 || result.securityAudit.sellTax >= 0.1) && `⚠️ Taxa abusiva detectada: comprar ${(result.securityAudit.buyTax*100).toFixed(0)}% / vender ${(result.securityAudit.sellTax*100).toFixed(0)}%. `}
+                  </p>
+                </div>
+              ) : (
+                <div className="p-2.5 bg-success/10 border border-success/30 rounded-lg mb-3 flex items-center gap-2">
+                  <CheckCircle2 size={13} className="text-success shrink-0" />
+                  <span className="text-[11px] font-bold text-success">Auditoria Básica: Contrato sem travas críticas de venda.</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="flex justify-between items-center border-b border-border/40 pb-1.5"><span className="text-muted-foreground">Taxa Compra:</span><span className={`font-bold ${result.securityAudit.buyTax > 0.05 ? "text-warning" : "text-success"}`}>{(result.securityAudit.buyTax * 100).toFixed(1)}%</span></div>
+                <div className="flex justify-between items-center border-b border-border/40 pb-1.5"><span className="text-muted-foreground">Taxa Venda:</span><span className={`font-bold ${result.securityAudit.sellTax > 0.05 ? "text-warning" : "text-success"}`}>{(result.securityAudit.sellTax * 100).toFixed(1)}%</span></div>
+                <div className="flex justify-between items-center border-b border-border/40 pb-1.5"><span className="text-muted-foreground">Função Mint:</span><span className={`font-bold ${result.securityAudit.hasMint ? "text-destructive" : "text-success"}`}>{result.securityAudit.hasMint ? "Ativa ⚠️" : "Inativa"}</span></div>
+                <div className="flex justify-between items-center border-b border-border/40 pb-1.5"><span className="text-muted-foreground">Dono Oculto:</span><span className={`font-bold ${result.securityAudit.hiddenOwner ? "text-destructive" : "text-success"}`}>{result.securityAudit.hiddenOwner ? "Sim ⚠️" : "Não"}</span></div>
+                <div className="flex justify-between items-center border-b border-border/40 pb-1.5"><span className="text-muted-foreground">Contrato Proxy:</span><span className={`font-bold ${result.securityAudit.isProxy ? "text-warning" : "text-success"}`}>{result.securityAudit.isProxy ? "Sim ⚠️" : "Não"}</span></div>
+                <div className="flex justify-between items-center border-b border-border/40 pb-1.5"><span className="text-muted-foreground">Blacklist:</span><span className={`font-bold ${result.securityAudit.isBlacklisted ? "text-destructive" : "text-success"}`}>{result.securityAudit.isBlacklisted ? "Sim ⚠️" : "Não"}</span></div>
+                <div className="flex justify-between items-center pb-0.5"><span className="text-muted-foreground">Código Aberto:</span><span className={`font-bold ${result.securityAudit.isOpenSource ? "text-success" : "text-warning"}`}>{result.securityAudit.isOpenSource ? "Sim" : "Não ⚠️"}</span></div>
+                <div className="flex justify-between items-center pb-0.5"><span className="text-muted-foreground">Renunciado:</span><span className={`font-bold ${result.securityAudit.ownershipRenounced ? "text-success" : "text-warning"}`}>{result.securityAudit.ownershipRenounced ? "Sim" : "Não"}</span></div>
+              </div>
+            </div>
+          ) : (
+            <p className="m-0 text-[11.5px] text-muted-foreground leading-normal mt-2">
+              Código ou dados de auditoria GoPlus indisponíveis. Comum em moedas L1 nativas ou ativos de redes não suportadas.
+            </p>
+          )}
+        </Section>
+
+        {/* Bloco 5: Comunidade */}
+        <Section title={t("community_section") || "Comunidade"} icon={<Users size={13} color="#ab47bc" />}>
+          <InfoRow label="Seguidores no Twitter/X" value={formatNumber(result.community.twitterFollowers)} t={t} />
+          <InfoRow label="Membros no Telegram" value={formatNumber(result.community.telegramMembers)} t={t} />
+          <InfoRow label="Reddit Subscribers" value={formatNumber(result.community.redditSubscribers)} t={t} />
+          
+          <div className="mt-4 border-t border-border/50 pt-3">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-[11px] text-muted-foreground">Engajamento Social</span>
+              <span className="text-[11px] font-bold text-primary">{result.community.scoreEngajamento}/10</span>
+            </div>
+            <div className="h-1.5 rounded-full bg-border overflow-hidden">
+              <div className="h-full bg-primary rounded-full" style={{ width: `${result.community.scoreEngajamento * 10}%` }} />
+            </div>
+          </div>
+        </Section>
+
+        {/* Bloco 6: Desenvolvimento */}
+        <Section title={t("development_section") || "Desenvolvimento"} icon={<Code2 size={13} color="#7c3aed" />}>
+          <InfoRow label="Commits (4 Semanas)" value={result.devActivity.commits4w !== null ? String(result.devActivity.commits4w) : null} t={t} />
+          <InfoRow label="Contribuidores Ativos" value={result.devActivity.contributors !== null ? String(result.devActivity.contributors) : null} t={t} />
+          <InfoRow label="GitHub Stars" value={result.devActivity.stars !== null ? formatNumber(result.devActivity.stars) : null} t={t} />
+          
+          <div className="mt-4 border-t border-border/50 pt-3">
+            <span className="text-[10px] font-black uppercase text-muted-foreground block mb-1">Benchmark do Setor</span>
+            {result.devActivity.commits4w !== null ? (
               <Badge 
-                text={result.vesting.risco} 
-                color={
-                  result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a" : 
-                  result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c948" : 
-                  result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff9800" :
-                  "#ef5350"
-                } 
+                text={
+                  result.devActivity.commits4w > 50 ? "Atividade Excelente (Desenvolvimento acelerado)" :
+                  result.devActivity.commits4w > 20 ? "Atividade Saudável (Desenvolvimento regular)" :
+                  result.devActivity.commits4w > 5 ? "Atividade Baixa (Apenas manutenção básica)" :
+                  "Inativo (Nenhum commit recente)"
+                }
+                color={result.devActivity.commits4w > 20 ? "#26a69a" : result.devActivity.commits4w > 5 ? "#f7c948" : "#ef5350"}
               />
+            ) : (
+              <Badge text="Sem dados de commits ou repositório privado" color="#6e7681" />
+            )}
+            <p className="m-0 mt-2 text-[11px] text-muted-foreground leading-normal">{result.devActivity.insight}</p>
+          </div>
+        </Section>
+
+        {/* Bloco 7: Derivativos */}
+        <Section title={t("derivatives_section") || "Derivativos"} icon={<Activity size={13} color={BLUE} />}>
+          {result.openInterest.value !== null ? (
+            <>
+              <InfoRow label="Open Interest Atual" value={formatUSD(result.openInterest.value)} t={t} />
+              <InfoRow label="Variação OI 24h" value={result.openInterest.change24h !== null ? `${result.openInterest.change24h > 0 ? "+" : ""}${result.openInterest.change24h.toFixed(2)}%` : null} highlight={result.openInterest.change24h !== null ? (result.openInterest.change24h > 0 ? "#26a69a" : "#ef5350") : undefined} t={t} />
+              <InfoRow label="Vies Direcional" value={result.openInterest.signal} highlight={result.openInterest.signal === "Long dominante" ? "#26a69a" : result.openInterest.signal === "Short dominante" ? "#ef5350" : undefined} t={t} />
+            </>
+          ) : (
+            <p className="m-0 text-[11px] text-muted-foreground italic">Dados de contratos futuros indisponíveis nas exchanges públicas.</p>
+          )}
+          
+          {result.fundingRate.rate !== null && (
+            <div className="mt-3 border-t border-border/50 pt-3">
+              <InfoRow label="Taxa de Financiamento (Funding)" value={`${(result.fundingRate.rate * 100).toFixed(4)}%`} t={t} />
+              <InfoRow label="Equilíbrio de Mercado" value={result.fundingRate.status} t={t} />
             </div>
-            {result.unlockData?.found && (
-              <div className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/8 p-3">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">Fonte: DropsTab</span>
-                  <Badge text={result.unlockData.risk || "Desconhecido"} color={result.unlockData.risk === "Baixo" ? "#26a69a" : result.unlockData.risk === "Alto" ? "#ff9800" : "#f7c948"} size="xs" />
+          )}
+          <InsightBox text={result.openInterest.insight || "Sem insights adicionais."} color={BLUE} icon={<Activity size={12} />} />
+        </Section>
+
+        {/* Bloco 8: Dados Faltantes */}
+        <Section title={t("missing_data_section") || "Dados Faltantes"} icon={<AlertTriangle size={13} color="#f7c948" />}>
+          <div className="space-y-2">
+            {result.score.explanations?.confidence?.missing && result.score.explanations.confidence.missing.length > 0 ? (
+              result.score.explanations.confidence.missing.map((m, i) => (
+                <div key={i} className="flex gap-2 items-start text-xs text-muted-foreground/85 leading-normal">
+                  <AlertTriangle size={12} className="text-warning shrink-0 mt-0.5" />
+                  <span>{m}</span>
                 </div>
-                <InfoRow label="Proximo unlock" value={result.unlockData.nextUnlockDate || null} t={t} />
-                <InfoRow label="Valor estimado" value={formatUSD(result.unlockData.nextUnlockUsd ?? null)} t={t} />
-                <InfoRow label="% mcap" value={result.unlockData.nextUnlockMarketCapPercent !== null && result.unlockData.nextUnlockMarketCapPercent !== undefined ? `${result.unlockData.nextUnlockMarketCapPercent.toFixed(2)}%` : null} t={t} />
-                <InfoRow label="% supply" value={result.unlockData.nextUnlockSupplyPercent !== null && result.unlockData.nextUnlockSupplyPercent !== undefined ? `${result.unlockData.nextUnlockSupplyPercent.toFixed(2)}%` : null} t={t} />
+              ))
+            ) : (
+              <div className="flex gap-2 items-start text-xs text-success leading-normal p-2.5 bg-success/5 border border-success/15 rounded-lg">
+                <CheckCircle2 size={13} className="shrink-0" />
+                <span>Dados 100% preenchidos. Nenhuma lacuna crítica de dados reportada pelas APIs.</span>
               </div>
             )}
-            
-            {result.vesting.percentUnlock60dias !== null && result.vesting.percentUnlock60dias > 0 && (
-              <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg mb-3">
-                <span className="text-[10px] text-muted-foreground uppercase font-bold block mb-1">Destrancamento em 60 Dias</span>
-                <span className="text-xl font-extrabold text-amber-500">{result.vesting.percentUnlock60dias.toFixed(2)}% do Supply</span>
-                <div style={{ height: "4px", borderRadius: "2px", background: BORDER, overflow: "hidden", marginTop: "6px" }}>
-                  <div style={{ height: "100%", width: `${Math.min(result.vesting.percentUnlock60dias, 100)}%`, background: "#ff9800" }} />
-                </div>
-              </div>
-            )}
-            
-            <div className="p-3.5 rounded-lg border leading-relaxed text-[11.5px]" style={{
-              background: 
-                result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a0a" : 
-                result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c9480a" : 
-                result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff98000a" :
-                "#ef53500a",
-              borderColor: 
-                result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a30" : 
-                result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c94830" : 
-                result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff980030" :
-                "#ef535030",
-              color: TEXT
-            }}>
-              <div className="flex gap-2 items-start">
-                <Lock size={12} className="shrink-0 mt-0.5" style={{
-                  color: 
-                    result.vesting.risco === "Baixo" || result.vesting.risco === "Low" ? "#26a69a" : 
-                    result.vesting.risco === "Médio" || result.vesting.risco === "Medium" ? "#f7c948" : 
-                    result.vesting.risco === "Alto" || result.vesting.risco === "High" ? "#ff9800" :
-                    "#ef5350"
-                }} />
-                <span>{result.vesting.descricao}</span>
-              </div>
-            </div>
-          </Section>
-        </div>
+          </div>
+          <p className="m-0 mt-3 text-[10px] text-muted-foreground">
+            A falta de dados reduz diretamente a confiança (Data Confidence Score) da análise, prevenindo sinais enganosos.
+          </p>
+        </Section>
+
       </div>
       </TooltipProvider>
 
-      {/* ── Conclusão Avançada ────────────────────────────────────────────────── */}
-      <div className="rounded-xl border p-6 mt-6 shadow-xl relative overflow-hidden" style={{
-        background: `linear-gradient(180deg, ${nivelCol}08, rgba(22, 27, 34, 0.4))`,
-        borderColor: `${nivelCol}35`,
-      }}>
-        {/* Glow effect */}
-        <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: `linear-gradient(90deg, transparent, ${nivelCol}, transparent)` }} />
-        
-        <div className="flex justify-between items-start flex-wrap gap-4 mb-5">
-          <div className="flex-1 min-w-[280px]">
-            <p className="m-0 mb-2.5 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5" style={{ color: nivelCol }}>
-              <Target size={14} /> {t("final_conclusion_analyst")}
-            </p>
-            <p className="m-0 text-sm font-medium leading-relaxed text-foreground/90">
-              {result.conclusion.resumo}
-            </p>
-          </div>
-          <div className="flex gap-2 shrink-0 flex-wrap">
-            <Badge text={getTipoAtivoLabel(result.conclusion.tipoAtivo)} color={result.conclusion.tipoAtivo === "Projeto sólido" ? "#26a69a" : result.conclusion.tipoAtivo === "Possível scam" ? "#ef5350" : "#f7c948"} />
-            <Badge text={`${t("confidence_label")}: ${result.conclusion.confiancaAnalise}`} color={result.conclusion.confiancaAnalise === "Alta" || result.conclusion.confiancaAnalise === "High" ? "#26a69a" : "#f7c948"} />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {result.conclusion.riscos.length > 0 && (
-            <div className="space-y-2">
-              <p className="m-0 text-[10px] font-bold text-destructive uppercase tracking-wider flex items-center gap-1">
-                <AlertTriangle size={12} /> {t("risks_identified")}
-              </p>
-              <div className="space-y-1.5">
-                {result.conclusion.riscos.map((r, i) => (
-                  <div key={i} className="flex gap-2.5 items-start p-2.5 bg-destructive/5 rounded-lg border border-destructive/15 transition-all hover:bg-destructive/10">
-                    <XCircle size={13} className="text-destructive shrink-0 mt-0.5" />
-                    <span className="text-[11px] text-muted-foreground leading-normal font-medium">{r}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          
-          {result.conclusion.oportunidades.length > 0 && (
-            <div className="space-y-2">
-              <p className="m-0 text-[10px] font-bold text-success uppercase tracking-wider flex items-center gap-1">
-                <CheckCircle2 size={12} /> {t("opportunities_detected") || "Oportunidades"}
-              </p>
-              <div className="space-y-1.5">
-                {result.conclusion.oportunidades.map((o, i) => (
-                  <div key={i} className="flex gap-2.5 items-start p-2.5 bg-success/5 rounded-lg border border-success/15 transition-all hover:bg-success/10">
-                    <CheckCircle2 size={13} className="text-success shrink-0 mt-0.5" />
-                    <span className="text-[11px] text-muted-foreground leading-normal font-medium">{o}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <p className="m-0 mt-6 text-[10px] text-muted-foreground/60 border-t border-border/40 pt-3">
-          {t("generated_at_source", { date: new Date(result.timestamp).toLocaleString(locale === "pt" ? "pt-BR" : "en-US") })}
-        </p>
-      </div>
-
-      {/* ── Hold Assessment (Recomendação de Investimento) ───────────────────── */}
+      {/* ── Bloco 9: Hold Assessment (Recomendação de Portfólio) ─────────────────── */}
       {result.holdAssessment && (
         <div className="rounded-xl border p-6 mt-6 shadow-xl relative overflow-hidden" style={{
           background: `linear-gradient(180deg, #1f6feb08, rgba(22, 27, 34, 0.4))`,
@@ -795,7 +736,7 @@ export function FundamentalAnalysis() {
           <div className="flex justify-between items-start flex-wrap gap-4 mb-5">
             <div className="flex-1 min-w-[280px]">
               <p className="m-0 mb-3 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 text-blue-400">
-                <Target size={14} /> RECOMENDAÇÃO DE HOLD
+                <Target size={14} /> RECOMENDAÇÃO DE COMPRA/HOLD (MÉTODO HOLD-GUARD)
               </p>
               <p className="m-0 text-lg font-extrabold" style={{
                 color: result.holdAssessment.recommendation.includes('Evitar') ? '#ef5350'
@@ -825,34 +766,17 @@ export function FundamentalAnalysis() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {/* Motivos positivos */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3 border-t border-border/40">
+            {/* Motivos para hold */}
             {result.holdAssessment.reasons.length > 0 && (
               <div className="space-y-2">
                 <p className="m-0 text-[10px] font-bold text-success uppercase tracking-wider flex items-center gap-1">
-                  <CheckCircle2 size={12} /> Motivos Positivos
+                  <CheckCircle2 size={12} /> Motivos Relevantes
                 </p>
                 <div className="space-y-1.5">
                   {result.holdAssessment.reasons.map((r, i) => (
-                    <div key={i} className="flex gap-2 items-start p-2 bg-success/5 rounded-lg border border-success/15">
+                    <div key={i} className="flex gap-2 items-start p-2.5 bg-success/5 rounded-lg border border-success/15">
                       <CheckCircle2 size={11} className="text-success shrink-0 mt-0.5" />
-                      <span className="text-[10px] text-muted-foreground leading-normal">{r}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Riscos */}
-            {result.holdAssessment.risks.length > 0 && (
-              <div className="space-y-2">
-                <p className="m-0 text-[10px] font-bold text-destructive uppercase tracking-wider flex items-center gap-1">
-                  <AlertTriangle size={12} /> Riscos para Hold
-                </p>
-                <div className="space-y-1.5">
-                  {result.holdAssessment.risks.map((r, i) => (
-                    <div key={i} className="flex gap-2 items-start p-2 bg-destructive/5 rounded-lg border border-destructive/15">
-                      <XCircle size={11} className="text-destructive shrink-0 mt-0.5" />
                       <span className="text-[10px] text-muted-foreground leading-normal">{r}</span>
                     </div>
                   ))}
@@ -864,11 +788,11 @@ export function FundamentalAnalysis() {
             {result.holdAssessment.conditionsToImprove.length > 0 && (
               <div className="space-y-2">
                 <p className="m-0 text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                  <Zap size={12} /> Condições para Melhorar
+                  <Zap size={12} /> Condições para Evolução do Score
                 </p>
                 <div className="space-y-1.5">
                   {result.holdAssessment.conditionsToImprove.map((c, i) => (
-                    <div key={i} className="flex gap-2 items-start p-2 bg-amber-500/5 rounded-lg border border-amber-500/15">
+                    <div key={i} className="flex gap-2 items-start p-2.5 bg-amber-500/5 rounded-lg border border-amber-500/15">
                       <ArrowUpRight size={11} className="text-amber-400 shrink-0 mt-0.5" />
                       <span className="text-[10px] text-muted-foreground leading-normal">{c}</span>
                     </div>
@@ -879,10 +803,16 @@ export function FundamentalAnalysis() {
           </div>
 
           <p className="m-0 mt-5 text-[9px] text-muted-foreground/50 border-t border-border/30 pt-2.5">
-            ⚠️ Recomendação informativa baseada em dados públicos. Não constitui conselho financeiro. Faça sua própria pesquisa (DYOR).
+            ⚠️ O Hold-Guard utiliza heurísticas cruzadas para gerenciar riscos. Não substitui auditorias completas e recomenda-se fazer sua própria análise complementar (DYOR).
           </p>
         </div>
       )}
+
+      {/* Social Ledger & generated info */}
+      <div className="mt-4 p-3 bg-secondary/5 border border-border/50 rounded-xl flex flex-wrap justify-between items-center text-[10px] text-muted-foreground/75">
+        <span>{t("generated_at_source", { date: new Date(result.timestamp).toLocaleString(locale === "pt" ? "pt-BR" : "en-US") })}</span>
+        <span className="font-semibold uppercase text-muted-foreground/50">Alpha Spark Hold Scanner v3.1</span>
+      </div>
     </div>
   );
 }

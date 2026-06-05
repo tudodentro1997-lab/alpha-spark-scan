@@ -68,6 +68,8 @@ export interface LiquidityData {
   holders: number | null;
   topHoldersConcentracao: number | null;
   pares: DexPair[];
+  nativeDexPairs?: DexPair[];
+  wrappedDexPairs?: Array<DexPair & { label: string }>;
 }
 
 export interface SocialLinks {
@@ -198,8 +200,16 @@ export interface FundamentalScore {
   onchain?: number;
   utilidade?: number;
   total: number;
+  fundamentalScore: number;
+  riskScore: number;
+  dataConfidenceScore: number;
   nivel: "BAIXO" | "MEDIO" | "ALTO" | "EXTREMO";
   blockers?: string[];
+  explanations?: {
+    fundamental: { text: string; pros: string[]; cons: string[] };
+    risk: { text: string; pros: string[]; cons: string[] };
+    confidence: { text: string; missing: string[] };
+  };
 }
 
 export interface FundamentalDataQuality {
@@ -427,7 +437,15 @@ function calcScore(detail: any, pairs: any[]): FundamentalScore {
     equipe: eqScore,
     comunidade: comScore,
     total,
-    nivel
+    fundamentalScore: total,
+    riskScore: total > 70 ? 20 : total > 45 ? 50 : 80,
+    dataConfidenceScore: 70,
+    nivel,
+    explanations: {
+      fundamental: { text: "Cálculo local simplificado.", pros: [], cons: [] },
+      risk: { text: "Cálculo local simplificado.", pros: [], cons: [] },
+      confidence: { text: "Cálculo local simplificado.", missing: [] }
+    }
   };
 }
 

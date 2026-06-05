@@ -146,6 +146,41 @@ class FundamentalService {
     this.SLOW_FUNDAMENTAL_TTL = 6 * 60 * 60 * 1000; // 6 hours
   }
 
+  deriveExchangeListings(tickers) {
+    if (!tickers?.length) return { cexList: [], dexOnly: true, topTier: false, insight: "Sem dados de listagem." };
+    const allExchanges = [...new Set(tickers.map((t) => t.market?.name).filter(Boolean))];
+    const topTierNames = ["Binance", "Coinbase", "Bybit", "OKX", "Huobi", "Kraken", "Gate.io", "KuCoin"];
+    const cexList = allExchanges.filter((e) => !e.toLowerCase().includes("dex")).slice(0, 10);
+    const topTier = cexList.some((e) => topTierNames.some((t) => e.includes(t)));
+    return { 
+      cexList, 
+      dexOnly: cexList.length === 0, 
+      topTier, 
+      insight: topTier ? "Listado em Tier 1" : "Listagem limitada" 
+    };
+  }
+
+  translateMissingCode(code) {
+    const map = {
+      'coingecko_detail_unavailable': 'Dados de perfil detalhados indisponíveis no CoinGecko.',
+      'official_website_unverified': 'Website oficial não pôde ser verificado de forma confiável.',
+      'whitepaper_unavailable': 'Documento técnico (whitepaper) não encontrado nas fontes consultadas.',
+      'token_allocation_unavailable': 'Gráfico de alocação/distribuição de tokens indisponível nas fontes públicas.',
+      'dropstab_unlock_schedule_unavailable': 'Calendário de desbloqueio não encontrado no DropsTab.',
+      'unlock_schedule_source_missing': 'Sem fonte dedicada para o cronograma de vesting.',
+      'goplus_contract_security_unavailable': 'Auditoria de contrato automatizada indisponível no GoPlus.',
+      'native_or_no_contract_security_source': 'Ativo opera de forma nativa e não possui contrato EVM auditável no GoPlus.',
+      'dex_liquidity_unavailable': 'Liquidez em corretoras descentralizadas (DEX) não mapeada.',
+      'holders_count_unavailable': 'Número de detentores (holders) do token indisponível.',
+      'top_holders_concentration_unavailable': 'Concentração do Top 10 de holders não calculada.',
+      'defillama_protocol_metrics_unavailable': 'Métricas de TVL/Receita de protocolo não localizadas no DefiLlama.',
+      'github_developer_data_unavailable': 'Atividade do GitHub indisponível ou repositório não configurado no CoinGecko.',
+      'community_metrics_sparse': 'Métricas de redes sociais esparsas (seguidores insuficientes).',
+      'ai_audit_unavailable_static_fallback_used': 'Auditoria avançada de IA indisponível, usando regras básicas estáticas.'
+    };
+    return map[code] || code;
+  }
+
   async fetchJson(url, timeoutMs = 10000, extraHeaders = {}) {
     try {
       const res = await axios.get(url, { 
@@ -1026,12 +1061,27 @@ class FundamentalService {
     const dexLiquidityScore = dexLiq > 5_000_000 ? 10 : dexLiq > 1_000_000 ? 8 : dexLiq > 100_000 ? 5 : 2;
     const protocolLiquidityScore = protocolTvl > 1_000_000_000 ? 10 : protocolTvl > 100_000_000 ? 8 : protocolTvl > 10_000_000 ? 6 : 2;
     const liquidezBase = Math.max(dexLiquidityScore, cexLiquidityProxy, protocolLiquidityScore);
+    
+    // Regra de cap para tokenomics se dados críticos estiverem ausentes (max supply, vesting, holders, top holders, distribuição)
     const tokenomicsBase = circPct === null ? 4 : circPct > 80 ? 9 : circPct > 55 ? 7 : circPct > 30 ? 5 : 2;
+    
+    let hasCriticalTokenomicsMissing = false;
+    if (!isNativeL1) {
+      if (missing.has('dropstab_unlock_schedule_unavailable') ||
+          missing.has('holders_count_unavailable') ||
+          missing.has('top_holders_concentration_unavailable') ||
+          missing.has('token_allocation_unavailable')) {
+        hasCriticalTokenomicsMissing = true;
+      }
+    }
+    const finalTokenomicsBase = hasCriticalTokenomicsMissing ? Math.min(tokenomicsBase, 5) : tokenomicsBase;
+
     let unlockBase = circPct === null ? 3 : circPct > 85 ? 9 : circPct > 60 ? 7 : circPct > 40 ? 5 : 2;
     if (detail.unlockData?.found) {
       const unlockRisk = String(detail.unlockData.risk || '').toLowerCase();
       unlockBase = unlockRisk.includes('baixo') ? 9 : unlockRisk.includes('medio') || unlockRisk.includes('médio') ? 6 : unlockRisk.includes('alto') ? 3 : unlockBase;
     }
+    
     let segurancaBase = 5;
     if (isNativeL1 && !secAudit) {
       // L1s maduras sem contrato EVM nao devem ser penalizadas por ausencia de GoPlus
@@ -1086,7 +1136,7 @@ class FundamentalService {
 
     let weighted10 = (
       utilidadeBase * weights.utilidade +
-      tokenomicsBase * weights.tokenomics +
+      finalTokenomicsBase * weights.tokenomics +
       segurancaBase * weights.seguranca +
       equipeBase * weights.equipe +
       liquidezBase * weights.liquidez +
@@ -1110,15 +1160,166 @@ class FundamentalService {
     if (isMeme) weighted10 = Math.min(weighted10, 4.5);
 
     const total = Math.round(Math.max(0, Math.min(10, weighted10)) * 10);
+
+    // ────────────────────────────────────────────────────────────────────────
+    // NOVAS MÉTRICAS: CONFIDENCE SCORE & RISK SCORE
+    // ────────────────────────────────────────────────────────────────────────
+    
+    // 1. Data Confidence Score (0 - 100)
+    let confidencePenalties = 0;
+    if (missing.has('coingecko_detail_unavailable')) confidencePenalties += 25;
+    if (!isNativeL1) {
+      if (missing.has('goplus_contract_security_unavailable')) confidencePenalties += 20;
+      if (missing.has('holders_count_unavailable')) confidencePenalties += 10;
+      if (missing.has('top_holders_concentration_unavailable')) confidencePenalties += 10;
+    }
+    const exchangeListings = detail.exchangeListings || {};
+    if (missing.has('dex_liquidity_unavailable')) {
+      if (!exchangeListings.topTier) {
+        confidencePenalties += 15;
+      }
+    }
+    if (missing.has('dropstab_unlock_schedule_unavailable')) confidencePenalties += 10;
+    if (missing.has('token_allocation_unavailable')) confidencePenalties += 10;
+    if (missing.has('github_developer_data_unavailable')) confidencePenalties += 10;
+    if (missing.has('defillama_protocol_metrics_unavailable')) {
+      if (isDefiProtocol) confidencePenalties += 10;
+      else confidencePenalties += 5;
+    }
+    if (missing.has('official_website_unverified')) confidencePenalties += 5;
+    if (missing.has('whitepaper_unavailable')) confidencePenalties += 5;
+    if (missing.has('community_metrics_sparse')) confidencePenalties += 5;
+    if (missing.has('ai_audit_unavailable_static_fallback_used')) confidencePenalties += 15;
+
+    const dataConfidenceScore = Math.max(10, 100 - confidencePenalties);
+
+    // 2. Risk Score (0 - 100)
+    let riscoSeguranca = 20;
+    if (isNativeL1) {
+      riscoSeguranca = 10;
+    } else if (secAudit) {
+      if (secAudit.isScam || secAudit.isHoneypot || secAudit.cannotSellAll) riscoSeguranca = 100;
+      else if (secAudit.warningFlags?.length >= 3) riscoSeguranca = 80;
+      else if (secAudit.buyTax > 0.05 || secAudit.sellTax > 0.05 || secAudit.hasMint || secAudit.isProxy || secAudit.hiddenOwner) riscoSeguranca = 60;
+      else if (!secAudit.isOpenSource) riscoSeguranca = 45;
+      else riscoSeguranca = 15;
+    } else {
+      riscoSeguranca = 50;
+    }
+
+    let riscoConcentracao = 20;
+    if (isNativeL1) {
+      riscoConcentracao = 15;
+    } else if (topHolderPct !== null) {
+      if (topHolderPct >= 70) riscoConcentracao = 85;
+      else if (topHolderPct >= 50) riscoConcentracao = 55;
+      else riscoConcentracao = 20;
+    } else {
+      riscoConcentracao = 40;
+    }
+
+    let riscoVesting = 20;
+    if (isNativeL1) {
+      riscoVesting = 10;
+    } else {
+      let dtabRisk = String(detail.unlockData?.risk || '').toLowerCase();
+      if (dtabRisk.includes('alto')) riscoVesting = 80;
+      else if (dtabRisk.includes('medio') || dtabRisk.includes('médio')) riscoVesting = 50;
+      else if (circPct !== null && circPct < 35) riscoVesting = 75;
+      else if (circPct !== null && circPct < 60) riscoVesting = 45;
+      else riscoVesting = 20;
+    }
+
+    let riscoLiquidez = 20;
+    if (dexLiq < 100000 && !exchangeListings.topTier) riscoLiquidez = 85;
+    else if (dexLiq < 500000 && !exchangeListings.topTier) riscoLiquidez = 55;
+    else riscoLiquidez = 20;
+
+    let riscoEspeculativo = isMeme ? 80 : 15;
+
+    const maxRisk = Math.max(riscoSeguranca, riscoConcentracao, riscoVesting, riscoLiquidez, riscoEspeculativo);
+    const avgRisk = (riscoSeguranca + riscoConcentracao + riscoVesting + riscoLiquidez + riscoEspeculativo) / 5;
+    const riskScore = Math.round(0.85 * maxRisk + 0.15 * avgRisk);
+
     let nivel = 'MEDIO';
-    if (total >= 80) nivel = 'BAIXO';
-    else if (total >= 60) nivel = 'MEDIO';
-    else if (total >= 40) nivel = 'ALTO';
-    else nivel = 'EXTREMO';
+    if (riskScore >= 75) nivel = 'EXTREMO';
+    else if (riskScore >= 50) nivel = 'ALTO';
+    else if (riskScore >= 25) nivel = 'MEDIO';
+    else nivel = 'BAIXO';
+
+    // ────────────────────────────────────────────────────────────────────────
+    // EXPLICADOR DE NOTAS & PRÓS/CONTRAS
+    // ────────────────────────────────────────────────────────────────────────
+    const translateMissing = (code) => this.translateMissingCode(code);
+
+    const getFundamentalPros = () => {
+      const pros = [];
+      if (isNativeL1) pros.push("Infraestrutura nativa L1 consolidada no mercado.");
+      if (protocolTvl > 10000000) pros.push(`Produto DeFi ativo com TVL relevante: $${Math.round(protocolTvl).toLocaleString('en-US')}.`);
+      if (detail.devData?.commit_count_4_weeks > 20) pros.push("Desenvolvimento contínuo e ativo no repositório do GitHub.");
+      if (exchangeListings.topTier) pros.push("Listagem robusta em corretoras de grande porte (Tier 1).");
+      return pros.length > 0 ? pros.slice(0, 3) : ["Pontuação base regular."];
+    };
+
+    const getFundamentalCons = () => {
+      const cons = [];
+      if (isMeme) cons.push("Caráter especulativo / Memecoin (utilidade intrínseca nula).");
+      if (detail.devData && detail.devData.commit_count_4_weeks === 0) cons.push("Inatividade total de commits no repositório nas últimas 4 semanas.");
+      if (missing.has('official_website_unverified')) cons.push("Ausência de website verificado nas plataformas públicas.");
+      if (hasCriticalTokenomicsMissing) cons.push("Penalizado por falta de dados críticos de Tokenomics.");
+      return cons;
+    };
+
+    const getRiskPros = () => {
+      const pros = [];
+      if (secAudit && !secAudit.isScam && !secAudit.isHoneypot) pros.push("Contrato limpo de vulnerabilidades conhecidas.");
+      if (secAudit?.ownershipRenounced) pros.push("Propriedade do contrato renunciada pelo desenvolvedor.");
+      if (topHolderPct !== null && topHolderPct < 40) pros.push("Distribuição saudável de baleias (Top 10 holds < 40%).");
+      return pros;
+    };
+
+    const getRiskCons = () => {
+      const cons = [];
+      if (secAudit?.isHoneypot) cons.push("Contrato marcado como Honeypot (venda bloqueada pelo dono).");
+      if (secAudit?.buyTax > 0.05 || secAudit?.sellTax > 0.05) cons.push(`Taxas de trade abusivas detectadas (${(secAudit.buyTax*100).toFixed(0)}% / ${(secAudit.sellTax*100).toFixed(0)}%).`);
+      if (topHolderPct !== null && topHolderPct >= 70) cons.push(`Top 10 carteiras detêm ${(topHolderPct).toFixed(0)}% do supply (centralização extrema).`);
+      if (riscoLiquidez === 85) cons.push("Liquidez de negociação on-chain criticamente baixa.");
+      if (circPct !== null && circPct < 35) cons.push("Alta diluição futura iminente (vesting / desbloqueios de equipe).");
+      return cons;
+    };
+
+    const explainFundamental = (scoreValue) => {
+      if (scoreValue >= 75) {
+        return `Fundamentos muito robustos (${scoreValue}/100). O projeto se destaca por ${isNativeL1 ? 'ser uma infraestrutura L1 madura com ampla adoção' : 'apresentar boa utilidade DeFi, ecossistema ativo e desenvolvimento recente'}.`;
+      } else if (scoreValue >= 50) {
+        return `Fundamentos moderados (${scoreValue}/100). É um projeto ativo, mas ${isMeme ? 'sendo uma memecoin, possui utilidade intrínseca muito limitada' : 'apresenta desafios competitivos ou distribuição de tokenomics a ser provada'}.`;
+      } else {
+        return `Fundamentos fracos (${scoreValue}/100). Ativo de caráter altamente especulativo, com pouca utilidade comprovada ou inatividade de desenvolvimento.`;
+      }
+    };
+
+    const explainRisk = (scoreValue) => {
+      if (riscoSeguranca === 100) return "Risco crítico: o contrato inteligente apresenta indícios severos de honeypot ou bloqueio de fundos.";
+      if (scoreValue >= 75) {
+        return `Risco extremo (${scoreValue}/100) devido a ${topHolderPct >= 70 ? 'alta concentração de tokens nas mãos de baleias' : isMeme ? 'altíssima volatilidade e caráter de memecoin' : 'pressão de venda futura e baixa liquidez DEX'}.`;
+      } else if (scoreValue >= 50) {
+        return `Risco alto (${scoreValue}/100). Apresenta vulnerabilidades em corretoras ou na governança, exigindo posições pequenas.`;
+      } else if (scoreValue >= 25) {
+        return `Risco moderado (${scoreValue}/100). Indicadores saudáveis, compatíveis com a média geral do mercado.`;
+      } else {
+        return `Risco baixo (${scoreValue}/100). Excelente liquidez, distribuição de holders equilibrada e contrato seguro.`;
+      }
+    };
+
+    const explainConfidence = (scoreValue) => {
+      if (scoreValue >= 80) return "Confiança alta nos dados. Quase todas as fontes públicas consultadas responderam com sucesso.";
+      if (scoreValue >= 50) return "Confiança média. Algumas fontes secundárias não retornaram dados (ex: vesting), mas a segurança e o mercado foram validados.";
+      return "Confiança baixa. Faltam dados essenciais para uma análise fundamentalista precisa. Proceda com cautela.";
+    };
 
     return {
       liquidez: Math.round(liquidezBase * 2.5),
-      tokenomics: Math.round(tokenomicsBase * 2),
+      tokenomics: Math.round(finalTokenomicsBase * 2),
       unlock: Math.round(unlockBase * 2),
       seguranca: Math.round(segurancaBase * 1.5),
       equipe: Math.round(equipeBase),
@@ -1127,9 +1328,28 @@ class FundamentalService {
       onchain: Math.round(onchainBase),
       utilidade: Math.round(utilidadeBase),
       total,
+      fundamentalScore: total,
+      riskScore,
+      dataConfidenceScore,
       nivel,
       weights,
-      blockers
+      blockers,
+      explanations: {
+        fundamental: {
+          text: explainFundamental(total),
+          pros: getFundamentalPros(),
+          cons: getFundamentalCons()
+        },
+        risk: {
+          text: explainRisk(riskScore),
+          pros: getRiskPros(),
+          cons: getRiskCons()
+        },
+        confidence: {
+          text: explainConfidence(dataConfidenceScore),
+          missing: Array.from(missing).map((m) => translateMissing(m))
+        }
+      }
     };
   }
 
@@ -1354,6 +1574,56 @@ class FundamentalService {
     const volMcapRatio = (vol24h && mcap && mcap > 0) ? vol24h / mcap : null;
     const volumeFalsoDetectado = volMcapRatio !== null ? volMcapRatio > 1.5 : null;
 
+    const platforms = detail?.platforms ?? {};
+    const contrato = platforms["ethereum"] ?? platforms["binance-smart-chain"] ?? platforms["solana"] ?? Object.values(platforms)[0] ?? "desconhecido";
+    const blockchain = Object.keys(platforms)[0]?.replace(/-/g, " ") ?? "desconhecido";
+    const platformKey = Object.keys(platforms)[0]?.toLowerCase() || '';
+    const symbol = String(coinRef.symbol || '').toUpperCase();
+
+    // Separar pares em nativos e wrapped
+    const nativeDexPairs = [];
+    const wrappedDexPairs = [];
+
+    for (const pair of dexPairs) {
+      const pairChainId = String(pair.chainId || '').toLowerCase();
+      let isNative = false;
+      if (platformKey === 'solana' && pairChainId === 'solana') {
+        isNative = true;
+      } else if (platformKey === 'ethereum' && pairChainId === 'ethereum') {
+        isNative = true;
+      } else if ((platformKey === 'binance-smart-chain' || platformKey === 'binancecoin') && (pairChainId === 'bsc' || pairChainId === 'binance-smart-chain')) {
+        isNative = true;
+      } else if (platformKey === pairChainId) {
+        isNative = true;
+      } else if (platformKey === '' && symbol === 'SOL' && pairChainId === 'solana') {
+        isNative = true;
+      } else if (platformKey === '' && symbol === 'ETH' && pairChainId === 'ethereum') {
+        isNative = true;
+      }
+
+      if (isNative) {
+        nativeDexPairs.push(pair);
+      } else {
+        wrappedDexPairs.push({
+          ...pair,
+          label: `Wrapped ${symbol} em ${pairChainId.toUpperCase()}`
+        });
+      }
+    }
+
+    // Para Solana, priorizar DEXs nativas Raydium, Orca, Meteora, Jupiter na ordenação
+    if (symbol === 'SOL' || platformKey === 'solana') {
+      const solanaDexOrder = ['raydium', 'orca', 'meteora', 'jupiter'];
+      nativeDexPairs.sort((a, b) => {
+        const indexA = solanaDexOrder.indexOf(String(a.dex || '').toLowerCase());
+        const indexB = solanaDexOrder.indexOf(String(b.dex || '').toLowerCase());
+        const posA = indexA === -1 ? 99 : indexA;
+        const posB = indexB === -1 ? 99 : indexB;
+        if (posA !== posB) return posA - posB;
+        return (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0);
+      });
+    }
+
     const liquidity = {
       liquidezTotal: totalDexLiq > 0 ? totalDexLiq : null,
       volume24h: vol24h,
@@ -1362,6 +1632,8 @@ class FundamentalService {
       holders: goplusData?.holderCount ?? null,
       topHoldersConcentracao: goplusData?.top10HolderPercent ?? null,
       pares: dexPairs,
+      nativeDexPairs,
+      wrappedDexPairs
     };
 
     // Comunidade com score graduado (nao mais binario)
@@ -1379,10 +1651,6 @@ class FundamentalService {
 
     const categories = detail?.categories || [];
     const desc = (detail?.description?.pt || detail?.description?.en || "").replace(/<[^>]*>/g, "").slice(0, 800) || "Sem descrição disponível em português.";
-    
-    const platforms = detail?.platforms ?? {};
-    const contrato = platforms["ethereum"] ?? platforms["binance-smart-chain"] ?? platforms["solana"] ?? Object.values(platforms)[0] ?? "desconhecido";
-    const blockchain = Object.keys(platforms)[0]?.replace(/-/g, " ") ?? "desconhecido";
 
     // Derivações
     const openInterest = this.deriveOpenInterest(futuresData.oi, futuresData.oiChange, change24h);
@@ -1409,6 +1677,8 @@ class FundamentalService {
     const explorerUrl = (contrato && contrato !== 'desconhecido' && EXPLORER_BASE_URLS[chainKey])
       ? `${EXPLORER_BASE_URLS[chainKey]}${contrato}`
       : null;
+
+    const exchangeListings = this.deriveExchangeListings(detail?.tickers || []);
 
     return {
       token: coinRef.name,
@@ -1438,6 +1708,7 @@ class FundamentalService {
       devData,
       socialLinks,
       explorerUrl,
+      exchangeListings,
       timestamp: Date.now()
     };
   }

@@ -843,6 +843,8 @@ export function assessExecutionQuality({
   tpSource = null,
   hasStructuralTP1 = false,
   qualifiedMathematicalTP = false,
+  setupClass = null,
+  riskPlanQuality = null,
   executionWarnings = []
 } = {}) {
   if (signal !== 'LONG' && signal !== 'SHORT') {
@@ -966,6 +968,24 @@ export function assessExecutionQuality({
     warnings.push('STOP_TOO_TIGHT_FOR_FUTURES_NOISE');
   }
   if ((executionWarnings || []).includes('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT')) riskRewardScore -= 5;
+  const riskPlanScore = Number(riskPlanQuality?.score ?? null);
+  if (Number.isFinite(riskPlanScore)) {
+    if (riskPlanScore < 45) {
+      riskRewardScore -= 24;
+      warnings.push('RISK_PLAN_QUALITY_POOR');
+    } else if (riskPlanScore < 60) {
+      riskRewardScore -= 12;
+      warnings.push('RISK_PLAN_QUALITY_FRAGILE');
+    } else if (riskPlanScore >= 80) {
+      riskRewardScore += 6;
+      reasons.push('risk_plan_quality_strong');
+    }
+  }
+
+  if (['PULLBACK', 'CONTINUATION'].includes(String(setupClass || '').toUpperCase()) && stopDistancePct !== null && stopDistancePct < 0.008) {
+    riskRewardScore -= 8;
+    warnings.push('STOP_TOO_TIGHT_FOR_TREND_SETUP');
+  }
 
   timingScore = Math.round(clampScore(timingScore));
   riskRewardScore = Math.round(clampScore(riskRewardScore));
@@ -994,7 +1014,78 @@ export function assessExecutionQuality({
       htfAligned,
       htfOpposed,
       rr,
-      stopDistancePct
+      stopDistancePct,
+      setupClass,
+      riskPlanQuality
+    }
+  };
+}
+
+function buildTradeQuality({
+  signal,
+  directionalDecision = {},
+  executionQuality = {},
+  setupAwarePlan = {},
+  hasQualifiedTarget = false,
+  executionBlocked = false,
+  executionBlocker = null
+} = {}) {
+  const directionalScore = Number(directionalDecision?.selectedScore || 0);
+  const edgeDelta = Number(directionalDecision?.edgeDelta || 0);
+  const timingScore = Number(executionQuality?.timingScore || 0);
+  const riskRewardScore = Number(executionQuality?.riskRewardScore || 0);
+  const riskPlanScore = Number(setupAwarePlan?.riskPlanQuality?.score ?? riskRewardScore ?? 0);
+  const directionBias = signal === 'LONG' || signal === 'SHORT'
+    ? {
+      side: signal,
+      score: Math.max(0, Math.min(100, Math.round(directionalScore))),
+      edgeDelta: Math.round(edgeDelta),
+      label: directionalScore >= 70 && edgeDelta >= 10
+        ? 'strong_directional_bias'
+        : directionalScore >= 55
+          ? 'directional_bias'
+          : 'weak_directional_bias'
+    }
+    : { side: 'NEUTRAL', score: 0, edgeDelta: 0, label: 'no_directional_bias' };
+
+  let grade = 'no_trade';
+  let action = 'WATCH';
+  const blockers = [];
+
+  if (signal !== 'LONG' && signal !== 'SHORT') {
+    blockers.push('NO_DIRECTIONAL_SIGNAL');
+  } else {
+    if (!hasQualifiedTarget) blockers.push('NO_QUALIFIED_TARGET');
+    if (executionBlocked && executionBlocker) blockers.push(executionBlocker);
+    if (timingScore < 45) blockers.push('POOR_TIMING');
+    if (riskRewardScore < 45) blockers.push('POOR_RISK_REWARD');
+    if (riskPlanScore < 50) blockers.push('POOR_RISK_PLAN');
+
+    if (blockers.length > 0) {
+      grade = 'poor';
+      action = 'WATCH';
+    } else if (timingScore >= 75 && riskRewardScore >= 70 && riskPlanScore >= 70 && directionBias.score >= 65) {
+      grade = 'executable_quality';
+      action = 'EXECUTABLE_CANDIDATE';
+    } else if (timingScore >= 58 && riskRewardScore >= 58 && riskPlanScore >= 60) {
+      grade = 'watch_quality';
+      action = 'WATCH_FOR_TRIGGER';
+    } else {
+      grade = 'fragile';
+      action = 'WATCH';
+    }
+  }
+
+  return {
+    directionBias,
+    tradeQuality: {
+      grade,
+      action,
+      timingScore: Math.round(Math.max(0, Math.min(100, timingScore))),
+      riskRewardScore: Math.round(Math.max(0, Math.min(100, riskRewardScore))),
+      riskPlanQuality: setupAwarePlan?.riskPlanQuality || null,
+      setupClass: setupAwarePlan?.setupClass || null,
+      blockers: [...new Set(blockers)]
     }
   };
 }
@@ -1528,7 +1619,18 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     tpSource,
     hasStructuralTP1,
     qualifiedMathematicalTP,
+    setupClass: setupAwarePlan?.setupClass,
+    riskPlanQuality: setupAwarePlan?.riskPlanQuality,
     executionWarnings
+  });
+  const qualitySummary = buildTradeQuality({
+    signal,
+    directionalDecision,
+    executionQuality,
+    setupAwarePlan,
+    hasQualifiedTarget,
+    executionBlocked,
+    executionBlocker
   });
 
   return {
@@ -1581,7 +1683,9 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     executionBlocked,
     executionBlocker,
     executionWarnings,
-    executionQuality
+    executionQuality,
+    directionBias: qualitySummary.directionBias,
+    tradeQuality: qualitySummary.tradeQuality
   };
 }
 

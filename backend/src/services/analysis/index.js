@@ -717,6 +717,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
       flowConfirmation: null,
       regimeSpecificEdge: null,
+      riskPlanQuality: Number(aiResult.tradeQuality?.riskPlanQuality?.score || 0),
       orderBookSoftAdjustment: Number((orderBookSoftAdjustment * 10).toFixed(1)),
       dataIntegrity: null,
       smcLifecycleQuality: null,
@@ -995,7 +996,35 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         };
     executionQuality = applyEntryTimingToExecutionQuality(executionQuality, entryTiming);
     aiResult.executionQuality = executionQuality;
+    if (aiResult.tradeQuality) {
+      const timingScoreForQuality = Number(executionQuality.timingScore || 0);
+      const riskRewardScoreForQuality = Number(executionQuality.riskRewardScore || 0);
+      const planScoreForQuality = Number(aiResult.tradeQuality.riskPlanQuality?.score || riskRewardScoreForQuality || 0);
+      const qualityBlockers = [
+        ...(aiResult.tradeQuality.blockers || []),
+        ...(timingScoreForQuality < 45 ? ['POOR_TIMING'] : []),
+        ...(riskRewardScoreForQuality < 45 ? ['POOR_RISK_REWARD'] : []),
+        ...(planScoreForQuality < 50 ? ['POOR_RISK_PLAN'] : [])
+      ];
+      const hasQualityBlocker = qualityBlockers.length > 0;
+      aiResult.tradeQuality = {
+        ...aiResult.tradeQuality,
+        timingScore: timingScoreForQuality,
+        riskRewardScore: riskRewardScoreForQuality,
+        blockers: [...new Set(qualityBlockers)],
+        grade: hasQualityBlocker
+          ? 'poor'
+          : timingScoreForQuality >= 75 && riskRewardScoreForQuality >= 70 && planScoreForQuality >= 70
+            ? 'executable_quality'
+            : timingScoreForQuality >= 58 && riskRewardScoreForQuality >= 58 && planScoreForQuality >= 60
+              ? 'watch_quality'
+              : 'fragile',
+        action: hasQualityBlocker ? 'WATCH' : timingScoreForQuality >= 75 ? 'EXECUTABLE_CANDIDATE' : 'WATCH_FOR_TRIGGER'
+      };
+    }
     scoreComponents.executionTiming = Number(executionQuality.timingScore || 0);
+    scoreComponents.riskRewardQuality = Number(executionQuality.riskRewardScore || 0);
+    scoreComponents.riskPlanQuality = Number(aiResult.tradeQuality?.riskPlanQuality?.score || 0);
     if (entryTiming.action === 'SCOUT_ALLOWED') {
       setScoutReduction('EARLY_CONTINUATION_SCOUT_ONLY', entryTiming.sizeMultiplierCap || 0.25);
       aiResult.executionWarnings = [
@@ -1021,6 +1050,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ...(entryTiming.blocked ? (entryTiming.blockers || ['ENTRY_TOO_LATE_WAIT_PULLBACK']) : []),
       ...regimeExecutionBlockers,
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
+      ...(aiResult.tradeQuality?.grade === 'poor' ? ['TRADE_QUALITY_POOR'] : []),
     ];
     const hasStructuralTarget = aiResult.hasStructuralTP === true;
     const scoreCalibration = calibrateFinalScore({
@@ -1041,6 +1071,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const score100 = scoreCalibration.finalConfidence;
     scoreComponents.flowConfirmation = scoreCalibration.components.flowConfirmation;
     scoreComponents.regimeSpecificEdge = scoreCalibration.components.regimeSpecificEdge;
+    scoreComponents.riskPlanQuality = scoreCalibration.components.riskPlanQuality;
     scoreComponents.dataIntegrity = scoreCalibration.components.dataIntegrity;
     scoreComponents.smcLifecycleQuality = scoreCalibration.components.smcLifecycleQuality;
     scoreComponents.preCalibrationConfidence = preCalibrationScore100;
@@ -1221,6 +1252,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreComponents,
       scoreCalibration,
       executionQuality,
+      directionBias: aiResult.directionBias,
+      tradeQuality: aiResult.tradeQuality,
 
       // Core Signals
       signal: finalSignal,
@@ -1361,6 +1394,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         hasStructuralTP1: aiResult.hasStructuralTP1 === true,
         hasHigherStructuralTarget: aiResult.hasHigherStructuralTarget === true,
         qualifiedMathematicalTP: aiResult.qualifiedMathematicalTP === true,
+        tradeQuality: aiResult.tradeQuality || null,
+        directionBias: aiResult.directionBias || null,
         trailMarkers: aiResult.trailMarkers,
         lifecycle: aiResult.lifecycle || null,
       },

@@ -141,6 +141,16 @@ function scoreRegimeSpecificEdge({ signal, stages = {} } = {}) {
   return round1((rawRegimeScore * 10) - fakeoutPenalty - manipulationPenalty);
 }
 
+function scoreRiskPlanQuality(aiResult = {}, executionQuality = {}) {
+  const explicit = Number(aiResult?.tradeQuality?.riskPlanQuality?.score ?? aiResult?.setupAwarePlan?.riskPlanQuality?.score);
+  if (Number.isFinite(explicit)) return round1(explicit);
+
+  const timing = Number(executionQuality?.timingScore || 0);
+  const rr = Number(executionQuality?.riskRewardScore || 0);
+  if (timing > 0 || rr > 0) return round1((timing * 0.45) + (rr * 0.55));
+  return 0;
+}
+
 function applyCaps(score, {
   signal,
   stages = {},
@@ -151,6 +161,7 @@ function applyCaps(score, {
   dataIntegrity = 100,
   smcLifecycleQuality = 100,
   flowConfirmation = 0,
+  riskPlanQuality = 0,
   aiResult = {}
 } = {}) {
   const caps = [];
@@ -172,6 +183,10 @@ function applyCaps(score, {
   else if (Number(executionQuality.timingScore || 0) < 55 && signal !== 'NO_TRADE') addCap(68, 'LOW_TIMING_SCORE');
 
   if (Number(executionQuality.riskRewardScore || 0) < 50 && signal !== 'NO_TRADE') addCap(70, 'LOW_RISK_REWARD_QUALITY');
+  if (riskPlanQuality > 0 && riskPlanQuality < 45 && signal !== 'NO_TRADE') addCap(58, 'POOR_RISK_PLAN_QUALITY');
+  else if (riskPlanQuality > 0 && riskPlanQuality < 60 && signal !== 'NO_TRADE') addCap(68, 'FRAGILE_RISK_PLAN_QUALITY');
+  if (aiResult?.tradeQuality?.grade === 'poor' && signal !== 'NO_TRADE') addCap(62, 'TRADE_QUALITY_POOR');
+  if (aiResult?.tradeQuality?.grade === 'fragile' && signal !== 'NO_TRADE') addCap(74, 'TRADE_QUALITY_FRAGILE');
   if (dataIntegrity < 70) addCap(72, 'LOW_DATA_INTEGRITY');
   if (smcLifecycleQuality < 55) addCap(76, 'WEAK_SMC_LIFECYCLE');
 
@@ -230,18 +245,20 @@ export function calibrateFinalScore({
     targetZones: aiResult.targetZones || []
   });
   const regimeSpecificEdge = scoreRegimeSpecificEdge({ signal, stages });
+  const riskPlanQuality = scoreRiskPlanQuality(aiResult, executionQuality);
 
   const directional = signal === 'LONG' || signal === 'SHORT';
   const preCapScore = directional
     ? (
-      (clamp(technicalConfluence) * 0.18) +
-      (clamp(directionalEdge) * 0.18) +
-      (regimeSpecificEdge * 0.17) +
-      (clamp(executionQuality.timingScore) * 0.17) +
-      (clamp(executionQuality.riskRewardScore) * 0.13) +
+      (clamp(technicalConfluence) * 0.16) +
+      (clamp(directionalEdge) * 0.16) +
+      (regimeSpecificEdge * 0.16) +
+      (clamp(executionQuality.timingScore) * 0.16) +
+      (clamp(executionQuality.riskRewardScore) * 0.12) +
+      (riskPlanQuality * 0.11) +
       (flowConfirmation * 0.10) +
       (dataIntegrity * 0.04) +
-      (smcLifecycleQuality * 0.03)
+      (smcLifecycleQuality * 0.09)
     )
     : clamp(baseScore);
 
@@ -255,6 +272,7 @@ export function calibrateFinalScore({
     dataIntegrity,
     smcLifecycleQuality,
     flowConfirmation,
+    riskPlanQuality,
     aiResult
   });
 
@@ -268,17 +286,19 @@ export function calibrateFinalScore({
       flowConfirmation,
       dataIntegrity,
       smcLifecycleQuality,
-      regimeSpecificEdge
+      regimeSpecificEdge,
+      riskPlanQuality
     },
     weights: directional ? {
-      technicalConfluence: 0.18,
-      directionalEdge: 0.18,
-      regimeSpecificEdge: 0.17,
-      executionTiming: 0.17,
-      riskRewardQuality: 0.13,
+      technicalConfluence: 0.16,
+      directionalEdge: 0.16,
+      regimeSpecificEdge: 0.16,
+      executionTiming: 0.16,
+      riskRewardQuality: 0.12,
+      riskPlanQuality: 0.11,
       flowConfirmation: 0.10,
       dataIntegrity: 0.04,
-      smcLifecycleQuality: 0.03
+      smcLifecycleQuality: 0.09
     } : null
   };
 }

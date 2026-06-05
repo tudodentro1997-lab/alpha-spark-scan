@@ -91,3 +91,34 @@ Status: Ativa
 Links:
 - [[changelog]]
 - [[arquitetura_atual]]
+
+## 2026-06-05 - Nexus separa vies direcional de qualidade executavel
+
+Tipo: tecnica + risco
+Contexto:
+- O replay 90d mostrou que o Nexus acerta muitos movimentos curtos, mas a taxa de alvo/1R ainda nao prova edge suficiente.
+- O usuario pediu melhorar analise, stop e TP sem transformar direcao certa em trade ruim.
+
+Decisao:
+- A analise passa a carregar `directionBias` separado de `tradeQuality`.
+- `riskPlanQuality` passa a pesar no score e pode capar sinal tecnicamente direcional quando entrada, stop e alvo nao formam plano bom.
+
+Motivo:
+- Evitar que uma leitura direcional razoavel vire execucao com stop fragil, alvo ruim ou entrada atrasada.
+
+Alternativas consideradas:
+- Aumentar agressividade do Nexus ou reduzir filtros gerais. Rejeitado como solucao principal porque piora risco se SL/TP continuarem ruins.
+
+Impacto:
+- Mais rastreabilidade: usuario pode ver que o motor acha LONG/SHORT, mas o trade pode ficar em WATCH.
+- Execucao automatica tende a rejeitar planos ruins via `TRADE_QUALITY_POOR`.
+
+Riscos:
+- Pode reduzir execucoes ate recalibrar thresholds com replay 90d completo.
+
+Status: Ativa
+
+Links:
+- [[regras_nexus]]
+- [[nexus_execucao]]
+- [[backtest]]

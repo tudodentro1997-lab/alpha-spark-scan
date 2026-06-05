@@ -66,5 +66,8 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 ## Risco Conhecido
 
 - A suite completa `binanceExecutor.test.js` tem falhas legadas ligadas a `ExchangeRegistry` nao inicializado em alguns testes antigos.
+- Em 2026-06-05, o replay Spot 90d com 100 USDT reprovou execucao automatica: melhor modo terminou em 98,72 USDT, PF 0,72, win rate 47,22%, lookahead PASS.
+- Apos a separacao `directionBias`/`tradeQuality` e `riskPlanQuality`, novo replay Spot 90d em 2026-06-05 ainda reprovou execucao automatica: melhor modo terminou em 98,59 USDT, PF 0,77, win rate 45,45%, lookahead PASS. Houve melhora de PF no modo atual, mas nao lucro.
+- Os relatorios estao em `audit_results/nexus_backtest_90d_realistic_final_2026-06-05/`.
 
 Melhor um backtest honesto com resultado mediano do que um backtest bonito e falso.

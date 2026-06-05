@@ -1,7 +1,8 @@
-<<<<<<< HEAD
 # Changelog
 
-Modelo para nova entrada:
+Historico de mudancas relevantes no projeto e nesta memoria tecnica.
+
+## Modelo
 
 ```md
 ## AAAA-MM-DD - Titulo
@@ -16,6 +17,69 @@ Riscos restantes:
 Links:
 - nome_da_nota_relacionada
 ```
+
+## 2026-06-05 - Auditoria Nexus fluxo de decisao e setups
+
+Tipo: audit
+Modulo: Nexus / Varredura / Radar / Backtest
+Arquivos alterados:
+- `audit_results/nexus_decision_audit_2026-06-05/nexus_decision_audit.csv`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_fluxo_decisao.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_classificacao_setups.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_erros_classificacao.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_score.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_entrada_stop_tp.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_conflitos.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_cenarios_sinteticos.md`
+- `audit_results/nexus_decision_audit_2026-06-05/relatorio_nexus_backtest_por_setup.md`
+- `audit_results/nexus_decision_audit_2026-06-05/resumo_executivo_nexus_decisao.md`
+
+Resumo:
+- Mapeado o fluxo real: scanner -> analyzeAsset -> regime -> decision -> tradeContext -> timing -> radar -> micro trigger -> executor.
+- Gerado CSV de auditoria com 424 resultados do backtest bruto e 1.072 oportunidades potenciais perdidas.
+- Identificado que os relatorios antigos do backtest nao batem com as metricas reais do CSV.
+- Classificacao atual: motor central com boa arquitetura, mas backtest atual reprovado temporariamente para provar edge.
+
+Validacao:
+- Leitura direta dos arquivos do motor.
+- Agregacao de `trades_nexus_backtest_90d.csv` e `nexus_backtest_raw_results.json`.
+
+Riscos restantes:
+- Ainda falta backtest oficial usando o pipeline completo Radar + Hybrid Trigger + executor paper.
+- Ainda faltam fixtures sinteticas por setup.
+
+Links:
+- [[regras_nexus]]
+- [[backtest]]
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+
+## 2026-06-05 - Limpeza de conflitos no Obsidian Brain
+
+Tipo: docs
+Modulo: Memoria tecnica / IA
+Arquivos alterados:
+- `docs/brain/arquitetura_atual.md`
+- `docs/brain/regras_nexus.md`
+- `docs/brain/backtest.md`
+- `docs/brain/bugs_abertos.md`
+- `docs/brain/changelog.md`
+- `docs/brain/decisoes_importantes.md`
+
+Resumo:
+- Removidos marcadores de conflito Git encontrados durante leitura obrigatoria do brain.
+- Consolidadas as duas versoes de conteudo para manter regras novas e historico util.
+
+Validacao:
+- Leitura direta dos arquivos do brain antes da auditoria Nexus.
+
+Riscos restantes:
+- E necessario rodar checagem de links Obsidian novamente apos a auditoria.
+
+Links:
+- [[memoria_principal]]
+- [[regras_para_ia]]
+- [[regras_nexus]]
 
 ## 2026-06-05 - Migracao para Obsidian Brain
 
@@ -84,7 +148,7 @@ Links:
 ## 2026-06-05 - Auditoria e melhorias profundas na aba Analise Fundamentalista
 
 Tipo: feature + fix + audit
-Modulo: Fundamental Analysis (Backend + Frontend)
+Modulo: Fundamental Analysis
 Arquivos alterados:
 - `backend/src/services/fundamentalService.js`
 - `src/lib/fundamental-api.ts`
@@ -96,93 +160,14 @@ Arquivos alterados:
 - `melhorias_priorizadas.md`
 
 Resumo:
-- Corrigido score injusto para L1s nativas (BTC/ETH/SOL) via MATURE_L1_WHITELIST. Agora recebem score justo de seguranca (9), on-chain (8), equipe (7+) e comunidade (6+).
-- Adicionado COIN_ID_MAP com 70+ moedas para fallback contra rate limit do CoinGecko. PEPE e FLOKI nao falharao mais.
-- Exibido holdAssessment na analise individual (recommendation, maxPortfolioPct, horizon, reasons, risks, conditionsToImprove).
-- Adicionados socialLinks (Twitter, Telegram, Reddit, GitHub, Discord, Explorer) no header do token.
-- Expandidas flags de seguranca GoPlus: agora exibe Codigo Aberto, Proxy, Blacklist e Owner Oculto alem dos 4 existentes.
-- Adicionado Reddit subscribers na secao Comunidade e Stars na secao Dev Activity.
-- Score de comunidade graduado (10/8/6/4/3/2) em vez de binario (8/4).
-- Classificacao de tipo de ativo expandida para 7 categorias: Projeto solido, Infraestrutura/L1-L2, DeFi com produto, Utilitario DeFi, Promissor, Especulativo, Possivel scam.
-- Calculado volumeFalsoDetectado via heuristica vol/mcap ratio > 1.5x.
-- Adicionado explorerUrl para link direto ao Etherscan/BscScan/Solscan.
+- Melhorias na analise fundamentalista, score de L1s, fallback CoinGecko, holdAssessment, social links, flags de seguranca e classificacao.
 
 Validacao:
-- Revisao de codigo das 3 alteracoes.
-- Verificacao de tipos TypeScript alinhados ao backend.
+- Revisao de codigo e tipos.
 
 Riscos restantes:
-- DropsTab API key ainda precisa ser configurada em producao.
-- Distribuicao de tokens (equipe/VCs/comunidade) continua null - requer integracao CryptoRank/Messari.
-- Comparacao side-by-side entre projetos nao implementada (versao Pro).
+- APIs pagas/opcionais ainda podem melhorar tokenomics e comparacao.
 
 Links:
 - [[arquitetura_atual]]
 - [[decisoes_importantes]]
-=======
-# Changelog — Alpha Spark Brain
-
-Histórico de mudanças relevantes no projeto e nesta memória técnica.
-
-## Modelo
-
-```md
-## AAAA-MM-DD — Título da mudança
-
-- Tipo: Documentação / Código / Bugfix / Arquitetura / Produto / Segurança
-- Módulo:
-- Resumo:
-- Arquivos alterados:
-- Risco:
-- Como testar:
-- Observações:
-```
-
----
-
-## 2026-06-04 — Criação do Alpha Spark Brain
-
-- Tipo: Documentação / Organização
-- Módulo: Memória técnica do projeto
-- Resumo: Criada a estrutura inicial `docs/brain/` para funcionar como memória central do Alpha Spark Scan.
-- Arquivos criados:
-  - `README.md`
-  - `memoria_principal.md`
-  - `regras_para_ia.md`
-  - `arquitetura_atual.md`
-  - `regras_nexus.md`
-  - `backtest.md`
-  - `bugs_abertos.md`
-  - `bugs_resolvidos.md`
-  - `decisoes_importantes.md`
-  - `changelog.md`
-- Risco: Baixo. Apenas documentação.
-- Como testar: Verificar se os arquivos existem e se qualquer IA consegue ler a pasta antes de alterar código.
-- Observações: Toda tarefa futura deve atualizar este changelog.
-
-## 2026-06-04 — Criação de instrução raiz para agentes IA
-
-- Tipo: Documentação / Organização / Governança
-- Módulo: Fluxo de trabalho com IA
-- Resumo: Criado `AGENTS.md` na raiz do repositório para obrigar Codex, Antigravity, Gemini, ChatGPT ou qualquer agente a ler `docs/brain/` antes de alterar código e atualizar a memória depois da mudança.
-- Arquivos alterados:
-  - `AGENTS.md`
-  - `docs/brain/changelog.md`
-- Risco: Baixo. Apenas documentação.
-- Como testar: Abrir o repositório e confirmar que `AGENTS.md` está na raiz com as instruções obrigatórias.
-- Observações: Este arquivo deve ser tratado como regra operacional do projeto. Alterações futuras precisam preservar o fluxo: ler cérebro → modificar → salvar no cérebro.
-
-## 2026-06-04 — Criação do mapa mental para Obsidian Graph View
-
-- Tipo: Documentação / Organização / Obsidian
-- Módulo: Alpha Spark Brain
-- Resumo: Criado `mapa_mental.md` com links internos no padrão Obsidian para formar conexões visuais no Graph View. Também foram adicionados links na memória principal e reforçada no `AGENTS.md` a obrigação de usar links `[[arquivo]]` ao atualizar notas.
-- Arquivos alterados:
-  - `docs/brain/mapa_mental.md`
-  - `docs/brain/memoria_principal.md`
-  - `AGENTS.md`
-  - `docs/brain/changelog.md`
-- Risco: Baixo. Apenas documentação.
-- Como testar: Abrir `docs/brain/` como vault no Obsidian e acessar o Graph View.
-- Observações: Quanto mais notas e links internos forem adicionados, mais o gráfico ficará parecido com uma esfera/constelação.
->>>>>>> adb9527ec72965dde1598f5d04e3b36706d1f265

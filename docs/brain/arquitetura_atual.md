@@ -1,16 +1,97 @@
-<<<<<<< HEAD
 # Arquitetura Atual
 
-Resumo vivo da arquitetura do Alpha Spark Scan.
+Resumo vivo da arquitetura conhecida do Alpha Spark Scan.
 
-## Frentes Principais
+## Objetivo
 
-- Frontend React/Vite.
-- Backend Node/Express.
-- MongoDB/Mongoose para persistencia.
-- Exchange adapters para dados e execucao.
-- Nexus para analise, decisao, execucao e monitoramento.
-- Modulos de analise grafica, radar, manual, fundamentalista e ICO.
+Registrar a arquitetura para evitar solucoes duplicadas, motores paralelos e mudancas incompatíveis entre Nexus, analise manual, varredura, backtest e produto publico.
+
+## Camadas Principais
+
+### Frontend
+
+Responsavel por:
+
+- interface do usuario;
+- dashboard e overview;
+- telas de analise grafica, fundamentalista, ICO e Live Pro;
+- login/cadastro;
+- planos, creditos e recursos premium;
+- exibicao do radar, sinais e leituras do Nexus.
+
+### Backend
+
+Responsavel por:
+
+- buscar candles e dados de mercado;
+- calcular indicadores;
+- executar varreduras;
+- processar analise manual;
+- integrar exchanges;
+- consultar APIs externas;
+- controlar limites de usuario;
+- persistir resultados no banco;
+- proteger rotas e dados.
+
+### Banco de Dados
+
+Responsavel por armazenar:
+
+- usuarios;
+- planos;
+- creditos;
+- analises feitas;
+- historico de sinais;
+- logs do Nexus;
+- trades TEST/REAL;
+- resultados de backtest;
+- configuracoes;
+- dados de auditoria.
+
+### Integracoes Externas
+
+Possiveis integracoes:
+
+- Binance;
+- Bybit;
+- CoinGecko;
+- Alternative.me Fear & Greed;
+- APIs de funding/open interest quando disponiveis;
+- fontes de ICO, tokenomics e seguranca.
+
+## Areas Criticas
+
+### Motor de Analise
+
+O projeto nao deve ter varios motores concorrentes gerando respostas diferentes sem documentacao.
+
+Se houver mais de um motor, registrar:
+
+- nome;
+- funcao;
+- onde e usado;
+- diferenca entre eles;
+- fonte de verdade.
+
+### Backtest
+
+O backtest precisa usar a mesma logica do motor real ou deixar explicito que e simulacao experimental.
+
+### Execucao Real
+
+Execucao automatica ou assistida exige:
+
+- gestao segura de API keys;
+- isolamento por usuario;
+- logs detalhados;
+- Risk Guard;
+- limite diario;
+- modo TEST antes do REAL;
+- aviso claro de risco.
+
+## Regra Arquitetural
+
+Evitar motor paralelo. Quando uma nova logica for necessaria, preferir integrar ao motor existente ou registrar decisao em [[decisoes_importantes]].
 
 ## Areas Relacionadas
 
@@ -22,126 +103,4 @@ Resumo vivo da arquitetura do Alpha Spark Scan.
 - [[banco_de_dados]]
 - [[infraestrutura]]
 - [[seguranca]]
-
-## Regra Arquitetural
-
-Evitar motor paralelo. Quando uma nova logica for necessaria, preferir integrar ao motor existente ou registrar decisao em [[decisoes_importantes]].
-=======
-# Arquitetura Atual — Alpha Spark Scan
-
-## Objetivo deste arquivo
-
-Registrar a arquitetura conhecida do projeto para evitar que IAs criem soluções duplicadas, motores paralelos ou mudanças incompatíveis.
-
-## Camadas principais
-
-### Frontend
-
-Responsável por:
-
-- interface do usuário;
-- telas de análise;
-- dashboard;
-- login/cadastro;
-- exibição de gráficos;
-- planos e limites;
-- visualização de sinais do Nexus;
-- leitura de resultados da varredura automática.
-
-### Backend
-
-Responsável por:
-
-- buscar candles e dados de mercado;
-- calcular indicadores;
-- executar varreduras;
-- processar análise manual;
-- integrar exchanges;
-- consultar APIs externas;
-- controlar limites de usuário;
-- persistir resultados no banco;
-- proteger rotas e dados.
-
-### Banco de dados
-
-Responsável por armazenar:
-
-- usuários;
-- planos;
-- créditos;
-- análises feitas;
-- histórico de sinais;
-- logs do Nexus;
-- resultados de backtest;
-- dados de auditoria;
-- preferências do usuário.
-
-### Autenticação
-
-Deve cobrir:
-
-- login com Google;
-- login com email/senha;
-- criação de conta;
-- recuperação de senha;
-- confirmação de email, se implementado;
-- proteção de rotas privadas.
-
-### Integrações externas
-
-Possíveis integrações conhecidas:
-
-- Binance;
-- Bybit;
-- CoinGecko;
-- Alternative.me Fear & Greed;
-- TradingView como referência visual/link;
-- APIs de funding/open interest, quando disponíveis;
-- fontes de ICO e tokenomics.
-
-## Áreas críticas
-
-### 1. Motor de análise
-
-O projeto não deve ter vários motores concorrentes gerando respostas diferentes sem documentação.
-
-Regra: se existir mais de um motor, registrar:
-
-- nome;
-- função;
-- onde é usado;
-- diferença entre eles;
-- qual é a fonte de verdade.
-
-### 2. Backtest
-
-O backtest precisa usar a mesma lógica do motor real ou deixar explícito que é apenas simulação experimental.
-
-### 3. Execução real
-
-Execução automática ou assistida exige:
-
-- gestão de API keys com criptografia;
-- isolamento por usuário;
-- logs detalhados;
-- trava de risco;
-- limite diário;
-- modo simulado antes do real;
-- aviso claro de risco.
-
-### 4. Planos e créditos
-
-Toda mudança em planos, limites ou créditos precisa ser registrada em `decisoes_importantes.md`.
-
-## Padrão recomendado
-
-A arquitetura deve favorecer:
-
-- clareza;
-- rastreabilidade;
-- logs;
-- testes;
-- separação de responsabilidades;
-- reaproveitamento do mesmo motor entre análise, varredura e backtest;
-- menor risco de divergência entre produção e simulação.
->>>>>>> adb9527ec72965dde1598f5d04e3b36706d1f265
+- [[backtest]]

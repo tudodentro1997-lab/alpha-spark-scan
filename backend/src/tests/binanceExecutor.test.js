@@ -3,6 +3,9 @@ import assert from 'node:assert';
 import { exchange } from '../services/exchange.js';
 import { binanceExecutor } from '../services/binanceExecutor.js';
 import { Trade } from '../models/Trade.js';
+import { Settings } from '../models/Settings.js';
+import { BotLog } from '../models/BotLog.js';
+import { telegramService } from '../services/telegramService.js';
 
 function withMockFuturesClient(client, fn) {
   const previous = exchange.binanceFutures;
@@ -45,6 +48,150 @@ test('BinanceExecutor does not route explicit spot signals through futures execu
 
   assert.strictEqual(result.success, false);
   assert.strictEqual(result.error, 'SPOT_EXECUTOR_NOT_AVAILABLE');
+});
+
+test('BinanceExecutor TEST automatic trades use the paper execution pipeline and create a tracked trade', async () => {
+  const originalFindOne = Trade.findOne;
+  const originalFind = Trade.find;
+  const originalCreateTrade = Trade.create;
+  const originalSettingsFindOne = Settings.findOne;
+  const originalBotLogCreate = BotLog.create;
+  const originalNotifyTradeOpen = telegramService.notifyTradeOpen;
+  const originalGetActiveExchanges = exchange.getActiveExchanges;
+  const originalGetAdapter = binanceExecutor.getAdapter;
+  const originalGetClient = binanceExecutor.getClient;
+  const originalNodeEnv = process.env.NODE_ENV;
+
+  const paperOrders = [];
+  let createdTrade = null;
+
+  const paperClient = {
+    fetchPositions: async () => [],
+    setMarginMode: async () => ({ success: true }),
+    setLeverage: async () => ({ success: true }),
+    fetchBalance: async () => ({
+      total: { USDT: 1000 },
+      free: { USDT: 1000 }
+    }),
+    fetchTicker: async () => ({
+      last: 100,
+      bid: 99.98,
+      ask: 100.02
+    }),
+    fetchOrderBook: async () => ({
+      bids: [[99.98, 10], [99.95, 8]],
+      asks: [[100.02, 10], [100.05, 8]]
+    }),
+    amountToPrecision: (_symbol, amount) => String(Number(amount).toFixed(6)),
+    priceToPrecision: (_symbol, price) => String(Number(price).toFixed(4))
+  };
+
+  const paperAdapter = {
+    isPaper: true,
+    exchangeId: 'binance',
+    ccxt: paperClient,
+    createMarketOrder: async (symbol, side, amount, clientOrderId) => {
+      const order = {
+        success: true,
+        id: `paper-${paperOrders.length + 1}`,
+        orderId: `paper-${paperOrders.length + 1}`,
+        symbol,
+        side,
+        filled: amount,
+        price: 100,
+        clientOrderId
+      };
+      paperOrders.push(order);
+      return order;
+    },
+    createConditionalStopOrder: async () => ({ success: true, orderId: 'paper-sl' }),
+    createConditionalLimitOrder: async () => ({ success: true, orderId: `paper-tp-${paperOrders.length}` })
+  };
+
+  try {
+    process.env.NODE_ENV = 'test';
+    exchange.getActiveExchanges = async () => ['binance'];
+    binanceExecutor.getAdapter = () => paperAdapter;
+    binanceExecutor.getClient = () => paperClient;
+    Settings.findOne = async ({ key }) => {
+      if (key === 'trading_mode') return { value: 'TEST' };
+      if (key === 'trading_profile') return { value: 'MODERATE' };
+      if (key === 'risk_config') return { value: { leverage: 3, marginType: 'ISOLATED' } };
+      if (key === 'risk_per_trade') return { value: '1' };
+      if (key === 'modify_sl_tp_auto') return { value: false };
+      return null;
+    };
+    Trade.findOne = () => ({ sort: async () => null });
+    Trade.find = (query = {}) => {
+      if (query.status && typeof query.status === 'object' && query.status.$in) {
+        return Promise.resolve([]);
+      }
+      return {
+        sort: () => ({
+          limit: async () => []
+        })
+      };
+    };
+    Trade.create = async (doc) => {
+      createdTrade = {
+        ...doc,
+        saveCalls: 0,
+        save: async function save() {
+          this.saveCalls += 1;
+          return this;
+        }
+      };
+      return createdTrade;
+    };
+    BotLog.create = async () => ({ id: 'paper-log' });
+    telegramService.notifyTradeOpen = async () => true;
+
+    const result = await binanceExecutor.executeTrade({
+      symbol: 'BTC/USDT:USDT',
+      exchange: 'binance',
+      signal: 'LONG',
+      rawSignal: 'LONG',
+      isExecutable: true,
+      signalStage: 'EXECUTABLE',
+      executionBlockers: [],
+      confidenceScore: 90,
+      score100: 90,
+      entryPrice: 100,
+      price: 100,
+      reason: 'Teste automatico paper',
+      tradeStrategy: {
+        entry: 100,
+        stopLoss: 98,
+        takeProfit: 104,
+        takeProfit2: 106,
+        takeProfit3: 108,
+        hasStructuralTarget: true,
+        tpSource: 'Structure'
+      }
+    });
+
+    assert.strictEqual(result.success, true);
+    assert.notStrictEqual(result.mode, 'simulation');
+    assert.strictEqual(paperOrders.length, 1);
+    assert.ok(createdTrade);
+    assert.strictEqual(createdTrade.mode, 'TEST');
+    assert.strictEqual(createdTrade.status, 'OPEN');
+    assert.strictEqual(createdTrade.orderState, 'PROTECTED_VIRTUAL');
+    assert.strictEqual(createdTrade.isManual, false);
+    assert.strictEqual(createdTrade.side, 'buy');
+    assert.strictEqual(createdTrade.saveCalls, 1);
+  } finally {
+    Trade.findOne = originalFindOne;
+    Trade.find = originalFind;
+    Trade.create = originalCreateTrade;
+    Settings.findOne = originalSettingsFindOne;
+    BotLog.create = originalBotLogCreate;
+    telegramService.notifyTradeOpen = originalNotifyTradeOpen;
+    exchange.getActiveExchanges = originalGetActiveExchanges;
+    binanceExecutor.getAdapter = originalGetAdapter;
+    binanceExecutor.getClient = originalGetClient;
+    process.env.NODE_ENV = originalNodeEnv;
+  }
 });
 
 test('BinanceExecutor marks price-estimated PnL as not reliable', async () => {

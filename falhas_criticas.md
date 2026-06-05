@@ -1,120 +1,166 @@
-# Falhas Criticas - Aba Analise Fundamentalista
+# Falhas Críticas — Auditoria Profunda da Aba Análise Fundamentalista
 
-## CRITICO - Fallback estatico com cara de auditoria real
+**Data**: 2026-06-04 | **Auditor**: Antigravity AI  
+**Severidade**: 🔴 Crítico | 🟠 Alto | 🟡 Médio | 🟢 Baixo
 
-Arquivo: `backend/src/services/fundamentalService.js`
+---
 
-Funcoes/linhas:
-- `generateAdvancedAudit`, linhas 168-249
-- fallback para `getStaticAudit`, linhas 256-313
+## 🔴 FALHA CRÍTICA #1: holdAssessment calculado mas NUNCA exibido
 
-Problema: quando Gemini falha ou nao esta disponivel, o sistema retorna uma conclusao pronta. Para BTC/ETH/SOL, a confianca vem como "Alta"; para outros tokens, "Media".
+**Arquivo afetado**: [FundamentalAnalysis.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/FundamentalAnalysis.tsx)
 
-Impacto: o usuario pode acreditar que houve auditoria atualizada de equipe, vesting e riscos quando houve apenas fallback.
+**O que acontece**: O backend calcula `holdAssessment` (linhas 984-1035 de `fundamentalService.js`) com:
+- `recommendation`: "Boa para hold", "Apenas especulação", "Evitar completamente"
+- `maxPortfolioPct`: 0% a 8% da carteira
+- `horizon`: "medio/longo prazo ate 2027"
+- `reasons[]` e `risks[]`
+- `conditionsToImprove[]`
 
-Correcao: adicionar `analysisMode: "fallback"`, `confidence: "Baixa"`, `dataGaps`, cap de score e aviso visual obrigatorio.
+O frontend **NUNCA renderiza** esses dados na análise individual. Grep por `holdAssessment` no componente retorna ZERO resultados.
 
-## CRITICO - Nao existe fonte/confianca por campo
+**Impacto**: O investidor vê score, riscos e oportunidades, mas **não recebe a recomendação direta de hold que é a pergunta principal** da aba. A funcionalidade mais importante está invisível.
 
-Arquivos:
-- `backend/src/services/fundamentalService.js`
-- `src/lib/fundamental-api.ts`
-- `src/components/FundamentalAnalysis.tsx`
+**Risco para o usuário**: Tomar decisão de investimento sem orientação clara de alocação.
 
-Problema: a tela nao distingue dado confirmado, estimado, inferido por IA e indisponivel.
+---
 
-Impacto: alto risco de recomendacao com aparencia institucional sem lastro.
+## 🔴 FALHA CRÍTICA #2: Score inconsistente para L1s nativas
 
-Correcao: criar `sourceLedger` por secao e campo.
+**Arquivos afetados**: [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js) linhas 869-982
 
-## CRITICO - Vesting/unlock real nao existe
+**O que acontece**: BTC, ETH e SOL não possuem contrato EVM → GoPlus retorna null → `holders: null`, `topHoldersConcentracao: null`, `securityAudit: null` → Scores de on-chain e segurança caem para mínimos.
 
-Arquivo: `backend/src/services/fundamentalService.js`
+**Resultados absurdos nos testes**:
+- **BTC = 57/100** (Deveria ser 80+)
+- **ETH = 61/100** (Deveria ser 80+)
+- **NEAR = 43/100** → classificado como "Apenas especulação"
 
-Linhas:
-- prompt sobre vesting: 215-217
-- fallback generico: 305
+**Impacto**: O usuário vê Bitcoin com nota medíocre e pode desconfiar de toda a ferramenta. NEAR classificado como "especulação" é irresponsável.
 
-Problema: a aba fala de desbloqueio, mas nao consulta fonte de unlock. Usa supply circulante como proxy.
+**Correção necessária**: Whitelist de L1s maduras com scores mínimos garantidos de segurança (9/10) e on-chain (8/10).
 
-Impacto: pode aprovar token antes de unlock grande de equipe/VC.
+---
 
-Correcao: integrar CryptoRank, DropsTab, VestLab ou TokenUnlocks; se nao houver dado, penalizar e mostrar "cronograma indisponivel".
+## 🔴 FALHA CRÍTICA #3: Rate limit do CoinGecko causa falha total
 
-## ALTO - Score duplicado e inconsistente
+**Arquivo afetado**: [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js) linhas 73-85
 
-Arquivo: `src/lib/fundamental-api.ts`
+**O que acontece**: A rota `/search` do CoinGecko (gratuita) impõe rate limit de ~10 req/min. Quando atingido, `findCoinId()` retorna null e a análise inteira aborta com "Moeda não encontrada".
 
-Linhas:
-- `calcScore`: 251-302
-- render UI: `src/components/FundamentalAnalysis.tsx`, 226-231
+**Testes falhados**: **PEPE** e **FLOKI** — dois dos maiores memecoins do mercado — falharam completamente.
 
-Problema: score e calculado no frontend; maximos da UI nao batem perfeitamente com as escalas internas.
+**Impacto**: Em produção com múltiplos usuários simultâneos, a maioria das buscas vai falhar em horários de pico.
 
-Impacto: score pode ficar visualmente enganoso.
+**Correção urgente**: 
+1. Cache persistente (Redis/SQLite) com ID das top 500 moedas
+2. JSON estático local com mapeamento símbolo→ID como fallback
+3. API PRO do CoinGecko (key paga)
 
-Correcao: calcular no backend, retornar breakdown fechado e renderizar sem recalcular.
+---
 
-## ALTO - Hold longo prazo sem motor proprio
+## 🔴 FALHA CRÍTICA #4: Distribuição de tokens SEMPRE null
 
-Arquivos:
-- `src/lib/fundamental-api.ts`, linhas 337-348
-- `backend/src/services/fundamentalService.js`, linhas 263-300
+**Arquivo afetado**: [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js) linha 1196
 
-Problema: estrategia "Hold longo prazo" nasce de heuristica/fallback ou IA sem tese quantitativa propria.
+```javascript
+distribuicao: null, // SEMPRE null
+```
 
-Impacto: recomendacao pode induzir usuario a segurar projeto com risco oculto.
+**O que acontece**: O campo `tokenomics.distribuicao` (equipe, investidores, comunidade, liquidez) **nunca é preenchido** por nenhuma fonte. O CoinGecko não fornece essa informação, e nenhuma outra API é consultada.
 
-Correcao: criar `holdAssessmentEngine` com criterios obrigatorios e bloqueios duros.
+**Impacto**: 15% do peso do score (tokenomics) opera sem dados de alocação. O sistema não pode responder:
+- "Os insiders têm tokens demais?"
+- "Qual % vai para a equipe?"
+- "Existe risco de dump por VC?"
 
-## ALTO - On-chain e holders estao praticamente ausentes
+O frontend exibe um alerta de distribuição ausente — o que é bom — mas o dado NUNCA será preenchido no estado atual.
 
-Arquivo: `backend/src/services/fundamentalService.js`, linhas 397-400
+---
 
-Problema: `holders` e `topHoldersConcentracao` existem no modelo, mas retornam `null`.
+## 🟠 FALHA ALTA #5: 6 flags de segurança GoPlus coletadas mas ocultas na UI
 
-Impacto: nao identifica concentracao de supply, baleias, carteira da equipe, tesouraria ou risco de dump.
+**Arquivo afetado**: [FundamentalAnalysis.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/FundamentalAnalysis.tsx) linhas 360-397
 
-Correcao: integrar explorers e GoPlus holder endpoints quando disponivel.
+**Flags coletadas pelo backend mas NÃO exibidas**:
+1. `isBlacklisted` — Contrato pode bloquear endereços
+2. `isProxy` — Contrato pode ser atualizado (rug pull via upgrade)
+3. `hiddenOwner` — Proprietário oculto
+4. `externalCall` — Chamadas externas (risco de exploit)
+5. `selfdestruct` — Contrato pode se autodestruir
+6. `isOpenSource` — Se o código é verificável
 
-## ALTO - Rota aberta pode gerar custo e abuso
+**Flags exibidas**: buyTax, sellTax, hasMint, ownershipRenounced, isHoneypot, cannotSellAll
 
-Arquivo: `backend/src/routes/marketRoutes.js`, linha 25
+**Impacto**: Um token com proxy upgradeável e hidden owner pode parecer "CONTRATO SEGURO" na UI porque os checks exibidos passam, mas o backend sabe que há flags perigosas que o usuário não vê.
 
-Problema: `/market/fundamental` nao exige autenticacao nem creditos, diferente de `/market/analyze` e `/market/scan`.
+---
 
-Impacto: custo de IA/API, abuso e rate limit publico.
+## 🟠 FALHA ALTA #6: Links oficiais do projeto não exibidos
 
-Correcao: proteger a rota ou separar versao free sem Gemini e versao Pro com creditos.
+**O que acontece**: O CoinGecko retorna `links.homepage`, `links.twitter_screen_name`, `links.telegram_channel_identifier`, `links.subreddit_url`, `links.repos_url.github` etc. O backend tem esses dados via `detail.links`.
 
-## MEDIO - CoinGecko symbol matching pode escolher ativo errado
+O frontend exibe apenas o `website` de forma truncada no campo "Contrato". **Não exibe links para X/Twitter, Telegram, Discord, GitHub, Reddit nem Medium.**
 
-Arquivo: `backend/src/services/fundamentalService.js`, linhas 36-40
+**Impacto**: O usuário não pode verificar autenticidade do projeto acessando canais oficiais. Para detecção de scam, isso é essencial.
 
-Problema: se nao encontrar simbolo exato, pega o primeiro resultado.
+---
 
-Impacto: em ticker ambiguo, pode auditar moeda errada.
+## 🟠 FALHA ALTA #7: DropsTab API Key não configurada
 
-Correcao: exigir confirmacao por id, market cap rank, contrato ou lista de candidatos quando houver ambiguidade.
+**Arquivo afetado**: [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js) linhas 443-448
 
-## MEDIO - Comunidade pode inflar score
+**O que acontece**: Sem `DROPSTAB_API_KEY`, todo o módulo de vesting/unlock opera em modo degradado (proxy por supply circulante). O peso de unlock no score (20 pontos) opera sem fonte dedicada.
 
-Arquivo: `src/lib/fundamental-api.ts`, linhas 282-284
+**Impacto**: O investidor pode comprar uma moeda sem saber que 30% do supply será desbloqueado na semana seguinte.
 
-Problema: seguidores de Twitter aumentam comunidade ate 25 pontos sem validar engajamento real ou bots.
+---
 
-Impacto: memecoin com hype artificial pode parecer mais saudavel.
+## 🟡 FALHA MÉDIA #8: Score de comunidade binário
 
-Correcao: usar engajamento, crescimento, relacao likes/seguidores, posts recentes e fontes sociais.
+**Arquivo afetado**: [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js) linha 1213
 
-## MEDIO - Dados de derivativos aparecem em aba fundamentalista
+```javascript
+scoreEngajamento: twitterFollowers > 50_000 ? 8 : 4
+```
 
-Arquivos:
-- `backend/src/services/fundamentalService.js`, linhas 43-59 e 315-347
-- `src/components/FundamentalAnalysis.tsx`, linhas 330-405
+**O que acontece**: O score de engajamento é 4 (abaixo de 50K followers) ou 8 (acima). Sem gradação. Sem análise de engajamento real, bots, crescimento ou qualidade.
 
-Problema: OI/funding sao contexto de mercado, nao fundamento de projeto.
+**Impacto**: Um projeto com 200K seguidores falsos recebe score 8, igual a um com 200K orgânicos.
 
-Impacto: usuario pode confundir trade curto prazo com qualidade de hold.
+---
 
-Correcao: mover para bloco "Risco de mercado atual" e impedir que pese no score fundamental principal.
+## 🟡 FALHA MÉDIA #9: volumeFalsoDetectado nunca calculado
+
+**Arquivo afetado**: [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js) linha 1203
+
+```javascript
+volumeFalsoDetectado: null, // SEMPRE null
+```
+
+**O que acontece**: O campo existe na interface `LiquidityData` mas nunca é preenchido. Nenhum algoritmo de detecção de wash trading está implementado.
+
+---
+
+## 🟡 FALHA MÉDIA #10: Sem funcionalidade de comparação
+
+**O que acontece**: A aba não permite comparar dois projetos lado a lado. Não existe:
+- Botão de comparar
+- Tela side-by-side
+- API de comparação
+- Tabela comparativa
+
+---
+
+## EXISTE ALUCINAÇÃO OU INVENÇÃO DE DADOS?
+
+### ✅ NÃO — Sistema confirmado como anti-alucinação
+
+Evidências:
+1. Prompt do Gemini contém 6 regras explícitas contra fabricação (linhas 595-626)
+2. `missingData[]` rastreia TODAS as lacunas automaticamente
+3. `buildMissingData()` verifica 14 campos individualmente
+4. `SourceTrustPanel` exibe transparência de fontes com nível de confiança
+5. Blockers impedem notas altas sem dados confirmados
+6. Fallback heurístico usa APENAS dados verificados + dicionário estático
+
+**A aba NÃO inventa equipe, parceria, auditoria ou tokenomics. Quando não sabe, declara "Desconhecido" ou "N/A".**

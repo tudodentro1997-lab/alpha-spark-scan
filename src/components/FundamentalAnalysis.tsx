@@ -285,6 +285,46 @@ export function FundamentalAnalysis() {
           <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl m-0">
             {result.descricao.slice(0, 240)}{result.descricao.length > 240 ? "..." : ""}
           </p>
+          {/* Social Links */}
+          {result.socialLinks && (
+            <div className="flex gap-2 mt-3 flex-wrap">
+              {result.socialLinks.website && result.socialLinks.website !== 'desconhecido' && (
+                <a href={result.socialLinks.website} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-blue-500/10 border border-blue-500/25 text-blue-400 hover:bg-blue-500/20 transition-colors no-underline">
+                  <Globe size={11} /> Site
+                </a>
+              )}
+              {result.socialLinks.twitter && (
+                <a href={result.socialLinks.twitter} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-400 hover:bg-sky-500/20 transition-colors no-underline">
+                  <ExternalLink size={11} /> X / Twitter
+                </a>
+              )}
+              {result.socialLinks.telegram && (
+                <a href={result.socialLinks.telegram} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 hover:bg-cyan-500/20 transition-colors no-underline">
+                  <ExternalLink size={11} /> Telegram
+                </a>
+              )}
+              {result.socialLinks.reddit && (
+                <a href={result.socialLinks.reddit} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-orange-500/10 border border-orange-500/25 text-orange-400 hover:bg-orange-500/20 transition-colors no-underline">
+                  <ExternalLink size={11} /> Reddit
+                </a>
+              )}
+              {result.socialLinks.github && (
+                <a href={result.socialLinks.github} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-purple-500/10 border border-purple-500/25 text-purple-400 hover:bg-purple-500/20 transition-colors no-underline">
+                  <Code2 size={11} /> GitHub
+                </a>
+              )}
+              {result.socialLinks.discord && (
+                <a href={result.socialLinks.discord} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-indigo-500/10 border border-indigo-500/25 text-indigo-400 hover:bg-indigo-500/20 transition-colors no-underline">
+                  <ExternalLink size={11} /> Discord
+                </a>
+              )}
+              {result.explorerUrl && (
+                <a href={result.explorerUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 hover:bg-emerald-500/20 transition-colors no-underline">
+                  <ExternalLink size={11} /> Explorer
+                </a>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Score card (Painel Principal) */}
@@ -392,6 +432,14 @@ export function FundamentalAnalysis() {
                   <div className="flex justify-between items-center"><span className="text-muted-foreground">Mint Ativo:</span><span className={`font-bold ${result.securityAudit.hasMint ? "text-destructive" : "text-success"}`}>{result.securityAudit.hasMint ? "SIM" : "NÃO"}</span></div>
                   {/* @ts-ignore */}
                   <div className="flex justify-between items-center"><span className="text-muted-foreground">Renunciado:</span><span className={`font-bold ${result.securityAudit.ownershipRenounced ? "text-success" : "text-warning"}`}>{result.securityAudit.ownershipRenounced ? "SIM" : "NÃO"}</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Código Aberto:</span><span className={`font-bold ${result.securityAudit.isOpenSource ? "text-success" : "text-warning"}`}>{result.securityAudit.isOpenSource ? "SIM" : "NÃO"}</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Proxy:</span><span className={`font-bold ${result.securityAudit.isProxy ? "text-destructive" : "text-success"}`}>{result.securityAudit.isProxy ? "SIM ⚠️" : "NÃO"}</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Blacklist:</span><span className={`font-bold ${result.securityAudit.isBlacklisted ? "text-destructive" : "text-success"}`}>{result.securityAudit.isBlacklisted ? "SIM ⚠️" : "NÃO"}</span></div>
+                  {/* @ts-ignore */}
+                  <div className="flex justify-between items-center"><span className="text-muted-foreground">Owner Oculto:</span><span className={`font-bold ${result.securityAudit.hiddenOwner ? "text-destructive" : "text-success"}`}>{result.securityAudit.hiddenOwner ? "SIM ⚠️" : "NÃO"}</span></div>
                 </div>
               </div>
             )}
@@ -406,6 +454,15 @@ export function FundamentalAnalysis() {
             <InfoRow label={t("volume_24h")} value={formatUSD(result.liquidity.volume24h)} t={t} />
             <InfoRow label="Holders" value={result.liquidity.holders != null ? formatNumber(result.liquidity.holders) : null} t={t} />
             <InfoRow label="Top 10 holders" value={result.liquidity.topHoldersConcentracao != null ? `${result.liquidity.topHoldersConcentracao.toFixed(2)}%` : null} t={t} />
+            {result.liquidity.volumeMcapRatio != null && (
+              <InfoRow label="Vol/MCap Ratio" value={`${result.liquidity.volumeMcapRatio}x`} highlight={result.liquidity.volumeFalsoDetectado ? "#ef5350" : undefined} t={t} tooltip="Ratio acima de 1.5x pode indicar wash trading (volume artificial)." />
+            )}
+            {result.liquidity.volumeFalsoDetectado && (
+              <div className="flex items-center gap-2 p-2.5 bg-destructive/10 rounded-lg mt-2 mb-2 border border-destructive/25">
+                <AlertTriangle size={13} className="text-destructive shrink-0" />
+                <span className="text-[10px] font-bold text-destructive">⚠️ Possível wash trading detectado (Vol/MCap &gt; 150%)</span>
+              </div>
+            )}
             {result.protocolMetrics?.matched && (
               <div className="mt-3 rounded-lg border border-primary/15 bg-primary/5 p-3">
                 <div className="flex items-center justify-between gap-2 mb-2">
@@ -535,15 +592,16 @@ export function FundamentalAnalysis() {
           <Section title={t("community") || "Community"} icon={<Users size={13} color="#ab47bc" />}>
             <InfoRow label="Twitter/X" value={formatNumber(result.community.twitterFollowers)} t={t} />
             <InfoRow label="Telegram" value={formatNumber(result.community.telegramMembers)} t={t} />
+            <InfoRow label="Reddit" value={formatNumber(result.community.redditSubscribers)} t={t} />
             <div className="mt-3">
               <div className="flex justify-between items-center mb-1">
                 <span className="text-[11px] text-muted-foreground">{t("engagement_score")}</span>
-                <span className={`text-[11px] font-bold ${result.community.scoreEngajamento >= 7 ? "text-success" : "text-warning"}`}>
+                <span className={`text-[11px] font-bold ${result.community.scoreEngajamento >= 7 ? "text-success" : result.community.scoreEngajamento >= 4 ? "text-warning" : "text-destructive"}`}>
                   {result.community.scoreEngajamento}/10
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-border">
-                <div className={`h-full rounded-full ${result.community.scoreEngajamento >= 7 ? "bg-success" : "bg-warning"}`} style={{ width: `${result.community.scoreEngajamento * 10}%` }} />
+                <div className={`h-full rounded-full ${result.community.scoreEngajamento >= 7 ? "bg-success" : result.community.scoreEngajamento >= 4 ? "bg-warning" : "bg-destructive"}`} style={{ width: `${result.community.scoreEngajamento * 10}%` }} />
               </div>
             </div>
           </Section>
@@ -552,6 +610,7 @@ export function FundamentalAnalysis() {
           <Section title={t("dev_activity") || "Dev Activity"} icon={<Code2 size={13} color="#7c3aed" />}>
             <InfoRow label={t("commits_4w")} value={result.devActivity.commits4w !== null ? result.devActivity.commits4w.toString() : null} t={t} />
             <InfoRow label={t("contributors")} value={formatNumber(result.devActivity.contributors)} t={t} />
+            <InfoRow label="Stars" value={result.devActivity.stars !== null ? formatNumber(result.devActivity.stars) : null} t={t} />
             <div className="mt-2.5">
               <Badge text={result.devActivity.status} color={["Muito ativo","Ativo", "Very active", "Active"].includes(result.devActivity.status) ? "#26a69a" : result.devActivity.status === "Parado" || result.devActivity.status === "Stopped" ? "#ef5350" : "#f7c948"} />
             </div>
@@ -724,6 +783,106 @@ export function FundamentalAnalysis() {
           {t("generated_at_source", { date: new Date(result.timestamp).toLocaleString(locale === "pt" ? "pt-BR" : "en-US") })}
         </p>
       </div>
+
+      {/* ── Hold Assessment (Recomendação de Investimento) ───────────────────── */}
+      {result.holdAssessment && (
+        <div className="rounded-xl border p-6 mt-6 shadow-xl relative overflow-hidden" style={{
+          background: `linear-gradient(180deg, #1f6feb08, rgba(22, 27, 34, 0.4))`,
+          borderColor: `#1f6feb35`,
+        }}>
+          <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: `linear-gradient(90deg, transparent, #1f6feb, #7c3aed, transparent)` }} />
+          
+          <div className="flex justify-between items-start flex-wrap gap-4 mb-5">
+            <div className="flex-1 min-w-[280px]">
+              <p className="m-0 mb-3 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 text-blue-400">
+                <Target size={14} /> RECOMENDAÇÃO DE HOLD
+              </p>
+              <p className="m-0 text-lg font-extrabold" style={{
+                color: result.holdAssessment.recommendation.includes('Evitar') ? '#ef5350'
+                  : result.holdAssessment.recommendation.includes('Boa') ? '#26a69a'
+                  : result.holdAssessment.recommendation.includes('especula') ? '#ff9800'
+                  : '#f7c948'
+              }}>
+                {result.holdAssessment.recommendation}
+              </p>
+            </div>
+            <div className="flex gap-3 shrink-0 flex-wrap">
+              <div className="text-center rounded-lg p-3 min-w-[100px]" style={{ background: '#1f6feb10', border: '1px solid #1f6feb30' }}>
+                <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">Máx. Portfólio</p>
+                <p className="m-0 text-2xl font-black text-blue-400">{result.holdAssessment.maxPortfolioPct}%</p>
+              </div>
+              <div className="text-center rounded-lg p-3 min-w-[100px]" style={{ background: '#7c3aed10', border: '1px solid #7c3aed30' }}>
+                <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">Horizonte</p>
+                <p className="m-0 text-[11px] font-bold text-purple-400">{result.holdAssessment.horizon}</p>
+              </div>
+              <div className="text-center rounded-lg p-3 min-w-[80px]" style={{
+                background: result.holdAssessment.confidence === 'Alta' ? '#26a69a10' : '#f7c94810',
+                border: `1px solid ${result.holdAssessment.confidence === 'Alta' ? '#26a69a30' : '#f7c94830'}`
+              }}>
+                <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">Confiança</p>
+                <p className="m-0 text-[11px] font-bold" style={{ color: result.holdAssessment.confidence === 'Alta' ? '#26a69a' : '#f7c948' }}>{result.holdAssessment.confidence}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {/* Motivos positivos */}
+            {result.holdAssessment.reasons.length > 0 && (
+              <div className="space-y-2">
+                <p className="m-0 text-[10px] font-bold text-success uppercase tracking-wider flex items-center gap-1">
+                  <CheckCircle2 size={12} /> Motivos Positivos
+                </p>
+                <div className="space-y-1.5">
+                  {result.holdAssessment.reasons.map((r, i) => (
+                    <div key={i} className="flex gap-2 items-start p-2 bg-success/5 rounded-lg border border-success/15">
+                      <CheckCircle2 size={11} className="text-success shrink-0 mt-0.5" />
+                      <span className="text-[10px] text-muted-foreground leading-normal">{r}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Riscos */}
+            {result.holdAssessment.risks.length > 0 && (
+              <div className="space-y-2">
+                <p className="m-0 text-[10px] font-bold text-destructive uppercase tracking-wider flex items-center gap-1">
+                  <AlertTriangle size={12} /> Riscos para Hold
+                </p>
+                <div className="space-y-1.5">
+                  {result.holdAssessment.risks.map((r, i) => (
+                    <div key={i} className="flex gap-2 items-start p-2 bg-destructive/5 rounded-lg border border-destructive/15">
+                      <XCircle size={11} className="text-destructive shrink-0 mt-0.5" />
+                      <span className="text-[10px] text-muted-foreground leading-normal">{r}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Condições para melhorar */}
+            {result.holdAssessment.conditionsToImprove.length > 0 && (
+              <div className="space-y-2">
+                <p className="m-0 text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
+                  <Zap size={12} /> Condições para Melhorar
+                </p>
+                <div className="space-y-1.5">
+                  {result.holdAssessment.conditionsToImprove.map((c, i) => (
+                    <div key={i} className="flex gap-2 items-start p-2 bg-amber-500/5 rounded-lg border border-amber-500/15">
+                      <ArrowUpRight size={11} className="text-amber-400 shrink-0 mt-0.5" />
+                      <span className="text-[10px] text-muted-foreground leading-normal">{c}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <p className="m-0 mt-5 text-[9px] text-muted-foreground/50 border-t border-border/30 pt-2.5">
+            ⚠️ Recomendação informativa baseada em dados públicos. Não constitui conselho financeiro. Faça sua própria pesquisa (DYOR).
+          </p>
+        </div>
+      )}
     </div>
   );
 }

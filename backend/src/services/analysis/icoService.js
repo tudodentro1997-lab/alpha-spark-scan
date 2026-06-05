@@ -21,7 +21,7 @@ const TIMEOUT = 15000;
 class ICOService {
   constructor() {
     this.cache = { data: null, timestamp: 0 };
-    this.CACHE_DURATION = 10 * 60 * 1000; // 10 minutos
+    this.CACHE_DURATION = 12 * 60 * 60 * 1000; // 12h, fontes gratuitas e sem necessidade intraday
   }
 
   async getICOs() {
@@ -200,6 +200,7 @@ class ICOService {
       category: c.category || 'Token',
       blockchain: c.platform?.name || 'N/A',
       status: 'ICO ATIVO',
+      sourceType: 'ICO_AGGREGATOR',
       description: `${c.name} — ${c.category || 'Token'}. Total de ${c.fundingRoundsCount || 0} rounds de financiamento documentados.`,
       source: 'CryptoRank',
       links: {
@@ -432,7 +433,8 @@ class ICOService {
           symbol: pair.baseToken.symbol || 'UNK',
           category: 'DEX New Listing',
           blockchain: pair.chainId || 'N/A',
-          status: 'ICO ATIVO',
+          status: 'DEX_NEW_LISTING',
+          sourceType: 'DEX_NEW_LISTING',
           description: profile.description || `Novo token lançado na DEX ${pair.dexId}. Liquidez inicial reportada: $${this._fmt(pair.liquidity?.usd || 0)}`,
           source: 'DexScreener Latest',
           links: {
@@ -443,24 +445,25 @@ class ICOService {
             cryptototem: pair.url,
           },
           security: {
-            audited: isVerified,
-            auditorList: isVerified ? ['Etherscan/On-Chain Verified'] : [],
+            audited: false,
+            auditorList: [],
             auditLinks: {},
             contractAvailable: true,
+            contractVerified: isVerified,
             rugPullRisk: rugRisk,
             anomaliesFound: securityCheck?.isScam ? ['Código Malicioso / Altas Taxas Detetadas via GoPlus'] : [],
             goPlusData: securityCheck
           },
           metrics: {
-            fundamentals: 3,
-            tokenomics: 4,
+            fundamentals: 2,
+            tokenomics: 1,
             team: 2,
             engagement: pair.txns?.h24?.buys > 500 ? 8 : 4,
-            securityAndAudit: securityCheck?.isScam ? 0 : (isVerified ? 5 : 1),
+            securityAndAudit: securityCheck?.isScam ? 0 : (isVerified ? 4 : 1),
           },
           risks: securityCheck?.isScam 
             ? ['ALERTA CRÍTICO: Risco de Rug Pull ou Honeypot altíssimo. Contrato possui travas de venda ou taxas abusivas.'] 
-            : ['Token listado muito recentemente em DEX. Extrema volatilidade e risco potencial de Rug Pull.'],
+            : ['Token ja lancado em DEX. Nao e pre-venda/ICO; usar apenas como radar de listagens novas.', 'Token listado muito recentemente em DEX. Extrema volatilidade e risco potencial de Rug Pull.'],
         });
       }
       
@@ -487,7 +490,8 @@ class ICOService {
       symbol: c.item.symbol?.toUpperCase(),
       category: c.item.category || 'Trending',
       blockchain: 'N/A',
-      status: 'ICO ATIVO',
+      status: 'MARKET_TRENDING',
+      sourceType: 'MARKET_TRENDING',
       description: `${c.item.name} está entre os mais buscados no CoinGecko. Rank: #${c.item.market_cap_rank || 'N/D'}.`,
       source: 'CoinGecko Trending',
       links: {
@@ -513,116 +517,257 @@ class ICOService {
     }));
   }
 
-  // =========================================================
-  // ENGINE: Scoring, Deduplicação e Ordenação (INSTITUCIONAL V2)
-  // =========================================================
+  validateProjectLinks(item = {}) {
+    const links = item.links || {};
+    const missingLinks = [];
+    const suspiciousLinks = [];
+    const presentLinks = [];
+    const shorteners = new Set(['bit.ly', 'tinyurl.com', 't.co', 'cutt.ly', 'rebrand.ly', 'shorturl.at']);
+    const required = [
+      ['website', 'Site Oficial'],
+      ['twitter', 'Twitter (X)'],
+      ['telegram', 'Telegram'],
+      ['whitepaper', 'Whitepaper']
+    ];
+
+    for (const [key, label] of required) {
+      const value = links[key];
+      if (!value) {
+        missingLinks.push(label);
+        continue;
+      }
+
+      try {
+        const parsed = new URL(value);
+        const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+        presentLinks.push(label);
+
+        if (shorteners.has(host)) {
+          suspiciousLinks.push(`${label}: link encurtado`);
+        }
+        if (key === 'twitter' && (parsed.pathname.includes('/status/') || parsed.pathname.includes('/i/communities/'))) {
+          suspiciousLinks.push(`${label}: parece post/comunidade, nao perfil oficial`);
+        }
+        if (key === 'website' && ['github.com', 'medium.com', 'x.com', 'twitter.com', 't.me', 'linktr.ee'].includes(host)) {
+          suspiciousLinks.push(`${label}: nao parece site oficial dedicado`);
+        }
+      } catch {
+        suspiciousLinks.push(`${label}: URL invalida`);
+      }
+    }
+
+    return {
+      missingLinks,
+      suspiciousLinks,
+      presentLinks,
+      score: Math.max(0, 10 - (missingLinks.length * 1.75) - (suspiciousLinks.length * 1.25)),
+      warnings: [...missingLinks.map(l => `Link ausente: ${l}`), ...suspiciousLinks],
+    };
+  }
+
+  hasRealTokenomics(item = {}) {
+    return Boolean(
+      item.tokenomics?.supplyDistribution ||
+      item.tokenomics?.vesting ||
+      item.institutionalData?.tokenomicsChart ||
+      item.sale?.hardCap ||
+      item.sale?.fdv
+    );
+  }
+
+  hasRealVesting(item = {}) {
+    return Boolean(
+      item.tokenomics?.vesting ||
+      item.vesting ||
+      item.institutionalData?.unlockTimeline?.length
+    );
+  }
+
+  getSourceType(item = {}) {
+    if (item.sourceType) return item.sourceType;
+    if (item.source === 'DexScreener Latest') return 'DEX_NEW_LISTING';
+    if (item.source === 'CoinGecko Trending') return 'MARKET_TRENDING';
+    return 'ICO_AGGREGATOR';
+  }
+
+  applyConservativeCaps({ item, rawScore, linkAudit, rugPullRisk, hasTokenomics, hasVesting, hasContract }) {
+    const sourceCount = item._sourceCount || 1;
+    const sourceType = this.getSourceType(item);
+    const reasons = [];
+    let cap = 10;
+
+    const applyCap = (value, reason) => {
+      if (cap > value) {
+        cap = value;
+        reasons.push(reason);
+      }
+    };
+
+    if (sourceCount < 2) applyCap(5.5, 'Fonte unica sem confirmacao independente');
+    if (linkAudit.missingLinks.includes('Site Oficial')) applyCap(4.0, 'Sem site oficial confirmado');
+    if (linkAudit.missingLinks.includes('Whitepaper')) applyCap(5.0, 'Sem whitepaper/docs');
+    if (!hasTokenomics) applyCap(5.5, 'Tokenomics/FDV/vesting nao confirmado');
+    if (!hasVesting) applyCap(6.0, 'Calendario de vesting/unlock ausente');
+    if (!hasContract || rugPullRisk === 'ALTO') applyCap(5.0, 'Contrato ausente, nao verificado ou alto risco');
+    if (sourceType === 'DEX_NEW_LISTING') applyCap(5.5, 'DexScreener e listagem nova, nao pre-venda validada');
+    if (sourceType === 'MARKET_TRENDING') applyCap(5.0, 'CoinGecko Trending mede atencao, nao fundamento de hold');
+    if (item.security?.goPlusData?.isScam || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃTICO') {
+      applyCap(2.0, 'GoPlus/contrato indicou risco critico');
+    }
+
+    return {
+      score: parseFloat(Math.min(rawScore, cap).toFixed(1)),
+      cap,
+      reasons,
+    };
+  }
+
+  resolveConservativeVerdict({ score, linkAudit, sourceCount, sourceType, hasTokenomics, hasVesting, rugPullRisk, securityCritical }) {
+    if (securityCritical || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃTICO') return 'RISCO CRITICO';
+    if (score < 3.5) return 'EVITAR';
+    if (rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2) return 'ALTO RISCO';
+    if (linkAudit.missingLinks.length >= 3 || !hasTokenomics || !hasVesting || sourceCount < 2) return 'AGUARDAR DADOS';
+    if (sourceType === 'DEX_NEW_LISTING' || sourceType === 'MARKET_TRENDING') return 'MONITORAR';
+    if (score >= 7.0) return 'POTENCIAL - VALIDAR';
+    if (score >= 5.5) return 'MONITORAR';
+    return 'ALTO RISCO';
+  }
+
+  // Nova versao sem hype falso. Como esta definida depois da antiga, esta e a implementacao usada.
   scoreAndSort(items) {
     return items
       .map(item => {
-        // 1. Validação de Links (apenas para fontes de ICO/DEX, ignorando trending de fallback)
-        const missingLinks = [];
-        if (item.source !== 'CoinGecko Trending') {
-          if (!item.links?.website) missingLinks.push("Site Oficial");
-          if (!item.links?.twitter) missingLinks.push("Twitter (X)");
-          if (!item.links?.telegram) missingLinks.push("Telegram");
-          if (!item.links?.whitepaper) missingLinks.push("Whitepaper");
-          if (!item.links?.cryptototem) missingLinks.push("Página Agregadora");
+        const linkAudit = this.validateProjectLinks(item);
+        const missingLinks = linkAudit.missingLinks;
+        const sourceType = this.getSourceType(item);
+        const sourceCount = item._sourceCount || 1;
+        const isAudited = Boolean(item.security?.audited);
+        const hasContract = Boolean(item.security?.contractAvailable);
+        const hasTokenomics = this.hasRealTokenomics(item);
+        const hasVesting = this.hasRealVesting(item);
+        const securityCritical = Boolean(item.security?.goPlusData?.isScam);
+
+        let rugPullRisk = item.security?.rugPullRisk || 'DESCONHECIDO';
+        if (securityCritical) {
+          rugPullRisk = 'CRITICO';
+        } else if (sourceType === 'MARKET_TRENDING') {
+          rugPullRisk = item.security?.rugPullRisk || 'MEDIO';
+        } else if (!hasContract && !isAudited) {
+          rugPullRisk = 'ALTO';
+        } else if (hasContract && !isAudited && rugPullRisk === 'DESCONHECIDO') {
+          rugPullRisk = 'MEDIO';
+        } else if (isAudited) {
+          rugPullRisk = 'BAIXO';
         }
 
-        // 2. Risco Real de Contrato (Rug Pull Risk)
-        const isAudited = item.security?.audited || false;
-        const hasContract = item.security?.contractAvailable || false;
-        
-        let rugPullRisk = 'DESCONHECIDO';
-        if (item.source === 'CoinGecko Trending') {
-          rugPullRisk = item.security?.rugPullRisk || 'MÉDIO';
-        } else {
-          if (!hasContract && !isAudited) rugPullRisk = 'ALTO'; // Presale sem contrato visível e sem auditoria
-          else if (hasContract && !isAudited) rugPullRisk = 'MÉDIO'; // Contrato existe, mas ninguém checou
-          else if (isAudited) rugPullRisk = 'BAIXO'; // Auditado
-        }
+        const hypeScore = Math.min(10, Math.max(0, item.metrics?.engagement ?? 4));
+        const tokenomicsScore = hasTokenomics ? Math.min(10, Math.max(0, item.metrics?.tokenomics ?? 5)) : Math.min(2, item.metrics?.tokenomics ?? 1);
+        const fundamentalsScore = sourceType === 'DEX_NEW_LISTING'
+          ? Math.min(3, item.metrics?.fundamentals ?? 2)
+          : Math.min(10, Math.max(0, item.metrics?.fundamentals ?? 4));
 
-        // Penalidade severa por falta de links ou auditoria
-        const isScamSuspicion = missingLinks.length >= 2 || rugPullRisk === 'ALTO';
+        let securityScore = isAudited ? 8 : (hasContract ? 4 : 1);
+        if (item.security?.contractVerified) securityScore = Math.max(securityScore, 4);
+        if (rugPullRisk === 'ALTO') securityScore = Math.min(securityScore, 2);
+        if (securityCritical) securityScore = 0;
+        securityScore = Math.max(0, securityScore - (missingLinks.length * 0.5) - (linkAudit.suspiciousLinks.length * 1.25));
 
-        // 3. Scores Especializados
-        // Hype Score (Engajamento Social, rank, etc)
-        const hypeScore = item.metrics?.engagement || 5;
-        
-        // Security Score (Auditoria, contrato)
-        let securityScore = isAudited ? 9 : (hasContract ? 4 : 2);
-        if (missingLinks.length > 0) securityScore -= missingLinks.length; // Perde ponto por cada link faltando
-        securityScore = Math.max(0, securityScore);
-
-        // Tokenomics Score (Simulado com base em Fundamentals e Team)
-        const tokenomicsScore = item.metrics?.tokenomics || 5;
-        
-        // Fundamentals Score
-        const fundamentalsScore = item.metrics?.fundamentals || 5;
-
-        // Overall Score (Backend é a ÚNICA fonte de verdade)
         const rawScore = (
-          (fundamentalsScore * 2) + 
-          (tokenomicsScore * 2) + 
-          (hypeScore * 1) + 
+          (fundamentalsScore * 2) +
+          (tokenomicsScore * 2) +
+          (hypeScore * 1) +
           (securityScore * 4)
         ) / 9;
-        
-        let score = parseFloat(rawScore.toFixed(1));
-        if (item.security?.goPlusData?.isScam) {
-          score = 0.0;
-        }
 
-        // 4. Veredito Oficial
-        let verdict = 'CAUTELA';
-        if (item.security?.goPlusData?.isScam) {
-          verdict = 'RISCO CRÍTICO';
-        } else if (missingLinks.length >= 3) {
-          verdict = 'DADOS INCOMPLETOS';
-        } else if (isScamSuspicion || score < 4) {
-          verdict = 'ALTO RISCO';
-        } else if (score >= 7.5 && isAudited) {
-          verdict = 'ENTRAR FORTE';
-        } else if (score >= 6.5 && hypeScore < 6 && isAudited) {
-          verdict = 'GEMA DETECTADA'; // Bons fundamentos, baixa visibilidade (verdadeira Gema)
-        } else if (score >= 5.0) {
-          verdict = 'OPORTUNIDADE';
-        }
+        const capped = this.applyConservativeCaps({
+          item,
+          rawScore,
+          linkAudit,
+          rugPullRisk,
+          hasTokenomics,
+          hasVesting,
+          hasContract
+        });
+        const score = securityCritical ? 0 : capped.score;
+        const verdict = this.resolveConservativeVerdict({
+          score,
+          linkAudit,
+          sourceCount,
+          sourceType,
+          hasTokenomics,
+          hasVesting,
+          rugPullRisk,
+          securityCritical
+        });
+        const isScamSuspicion = securityCritical || rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2;
+        const contractRisks = [
+          ...(item.security?.contractRisks || []),
+          ...(item.security?.audited ? [] : ['Auditoria independente nao confirmada']),
+          ...(hasContract ? [] : ['Contrato indisponivel para analise']),
+          ...(item.security?.contractVerified ? [] : ['Contrato open-source/verificado nao confirmado']),
+        ];
 
         return {
           ...item,
+          status: item.status || (sourceType === 'DEX_NEW_LISTING' ? 'DEX_NEW_LISTING' : 'AGUARDANDO_DADOS'),
+          sourceType,
           score,
+          scoreCap: capped.cap,
+          scoreCapReasons: capped.reasons,
           scores: {
             hype: hypeScore,
-            security: securityScore,
+            security: parseFloat(securityScore.toFixed(1)),
             tokenomics: tokenomicsScore,
-            fundamentals: fundamentalsScore
+            fundamentals: fundamentalsScore,
+            linkQuality: parseFloat(linkAudit.score.toFixed(1))
           },
           verdict,
-          isGem: verdict === 'GEMA DETECTADA',
+          recommendation: verdict,
+          isGem: false,
           missingLinks,
+          linkAudit,
           isScamSuspicion,
+          dataQuality: {
+            sourceType,
+            sourceCount,
+            consensusLevel: item._consensusLevel || 'BAIXA',
+            hasTokenomics,
+            hasVesting,
+            hasContract,
+            contractVerified: Boolean(item.security?.contractVerified),
+            audited: isAudited,
+            missingCriticalData: [
+              ...missingLinks,
+              ...(!hasTokenomics ? ['Tokenomics'] : []),
+              ...(!hasVesting ? ['Vesting/Unlocks'] : []),
+              ...(!hasContract ? ['Contrato'] : []),
+            ],
+          },
           security: {
             ...item.security,
             rugPullRisk,
-            contractRisks: item.security?.audited ? [] : (item.security?.contractAvailable ? ['Código não verificado'] : ['Contrato indisponível para análise']),
+            contractRisks: [...new Set(contractRisks)],
           },
+          risks: [...new Set([
+            ...(item.risks || []),
+            ...linkAudit.warnings,
+            ...capped.reasons,
+          ])],
           institutionalData: {
             isSimulated: false,
-            tokenomicsChart: null,
-            unlockTimeline: [],
+            tokenomicsChart: item.institutionalData?.tokenomicsChart || null,
+            unlockTimeline: item.institutionalData?.unlockTimeline || [],
             socialHeatmap: {
               twitterVolume: hypeScore * 100,
               sentiment: hypeScore >= 7 ? 'Bullish' : (hypeScore <= 4 ? 'Bearish' : 'Neutral'),
               botActivity: hypeScore >= 8 && missingLinks.length > 0 ? 'High (Suspicious)' : 'Normal'
             }
           },
-          _sourceCount: item._sourceCount || 1,
+          _sourceCount: sourceCount,
           _sources: item._sources || [item.source],
           _consensusLevel: item._consensusLevel || 'BAIXA',
         };
       })
-      .filter(item => item.verdict !== 'ALTO RISCO' || item.score > 3.5) // Remove lixo total
       .sort((a, b) => b.score - a.score);
   }
 

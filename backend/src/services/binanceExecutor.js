@@ -843,6 +843,12 @@ class BinanceExecutor {
     exchange.refreshClients();
 
     try {
+      await exchangeRegistry.reloadAllAdapters();
+    } catch (e) {
+      logger.warn(`[NEXUS] Nao foi possivel recarregar ExchangeRegistry: ${e.message}`);
+    }
+
+    try {
       const { geminiService } = await import('./analysis/geminiService.js');
       geminiService.reinit();
     } catch (e) {
@@ -1403,13 +1409,11 @@ class BinanceExecutor {
     }
 
     const isTestMode = await this.getIsTestMode();
-    if (isTestMode) {
-      if (!isManual) {
-        logger.info(`[SIMULAÇÃO] Executaria ${signal.signal} em ${signal.symbol} @ ${signal.price}`);
-        logger.info(`[SIMULAÇÃO] Stop Loss: ${signal.tradeStrategy?.stopLoss} | TP: ${signal.tradeStrategy?.takeProfit}`);
-        return { success: true, mode: 'simulation', executionMode, positionSizeMultiplier };
-      }
+    if (isTestMode && !isManual) {
+      logger.info('[NEXUS TEST] Trade automatico seguira o pipeline real usando PaperExchangeAdapter. Nenhuma ordem real sera enviada.');
+    }
 
+    if (isTestMode && isManual) {
       // --- EXECUÇÃO MANUAL EM MODO SIMULADO ---
       logger.info(`[SIMULAÇÃO MANUAL] Iniciando trade simulado para ${signal.symbol}`);
       try {

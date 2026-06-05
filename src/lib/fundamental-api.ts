@@ -64,9 +64,38 @@ export interface LiquidityData {
   liquidezTotal: number | null;
   volume24h: number | null;
   volumeFalsoDetectado: boolean | null;
+  volumeMcapRatio?: number | null;
   holders: number | null;
   topHoldersConcentracao: number | null;
   pares: DexPair[];
+}
+
+export interface SocialLinks {
+  website: string | null;
+  twitter: string | null;
+  telegram: string | null;
+  reddit: string | null;
+  github: string | null;
+  discord: string | null;
+}
+
+export interface SecurityAuditRaw {
+  isHoneypot?: boolean;
+  buyTax?: number;
+  sellTax?: number;
+  hasMint?: boolean;
+  ownershipRenounced?: boolean;
+  cannotSellAll?: boolean;
+  isScam?: boolean;
+  isOpenSource?: boolean;
+  isProxy?: boolean;
+  isBlacklisted?: boolean;
+  hiddenOwner?: boolean;
+  externalCall?: boolean;
+  selfdestruct?: boolean;
+  holderCount?: number | null;
+  top10HolderPercent?: number | null;
+  warningFlags?: string[];
 }
 
 export interface CommunityData {
@@ -262,6 +291,9 @@ export interface FundamentalResult {
   holdAssessment?: HoldAssessment;
   protocolMetrics?: ProtocolMetrics;
   unlockData?: UnlockData;
+  socialLinks?: SocialLinks;
+  explorerUrl?: string | null;
+  securityAudit?: SecurityAuditRaw;
   analysisMode?: string;
   sourceConfidence?: string;
   aiUsed?: boolean;

@@ -1,0 +1,5818 @@
+[
+  {
+    "coin": "BTC",
+    "status": "success",
+    "data": {
+      "token": "Bitcoin",
+      "simbolo": "BTC",
+      "descricao": "Bitcoin is the world's first decentralized cryptocurrency, created in 2009 by the pseudonymous Satoshi Nakamoto. It enables peer-to-peer electronic cash transactions without intermediaries like banks or governments, operating on a blockchain secured by Proof of Work mining and the SHA-256 cryptographic algorithm. \n\nWith a fixed supply cap of 21 million coins and programmatic halvings every four years that reduce miner rewards, Bitcoin is designed as a deflationary digital asset often called \"dig",
+      "setor": [
+        "Smart Contract Platform",
+        "Layer 1 (L1)",
+        "FTX Holdings"
+      ],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/1/small/bitcoin.png?1696501400",
+      "website": "http://www.bitcoin.org",
+      "whitepaper": "https://bitcoin.org/bitcoin.pdf",
+      "blockchain": "",
+      "contrato": "",
+      "dataLancamento": "2009-01-03",
+      "preco": 63324,
+      "change24h": -3.17256,
+      "tokenomics": {
+        "circulatingSupply": 20038675,
+        "totalSupply": 20038675,
+        "maxSupply": 21000000,
+        "marketCap": 1270809911322,
+        "fdv": 1270809911322,
+        "percentCirculating": 100,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 2746825786.56,
+        "volume24h": 68044788682,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "sunswap",
+            "chainId": "tron",
+            "pairAddress": "TTQpjqQUjMJjF3MAvWWVURn3YrRxg2quTM",
+            "baseToken": "BTC",
+            "priceUsd": 63623.05,
+            "liquidityUsd": 2028074.2,
+            "volume24h": 547994.69
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "4esaTE47QecEPeHrJQyNDmP9Lmwy77CoYTkXB14j3Mqj",
+            "baseToken": "BTC",
+            "priceUsd": 76568.24,
+            "liquidityUsd": 762639309.33,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "9n5UmKnawqpQCcPGuxNbx3Rg7VB4VBRGxXSyZ2rubNz9",
+            "baseToken": "BTC",
+            "priceUsd": 66685.62,
+            "liquidityUsd": 599970570.93,
+            "volume24h": 347.28
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "9VysRemgzjgMFnVkpoazDHiCXSG4PS22QUnJqgMuY44b",
+            "baseToken": "BTC",
+            "priceUsd": 68971.13,
+            "liquidityUsd": 1372662192.25,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "6hrmy25ihXbG1sEyH5jELX7mPdvrBbfJMKaG5KBjXfdt",
+            "baseToken": "BTC",
+            "priceUsd": 95256.39,
+            "liquidityUsd": 9525639.85,
+            "volume24h": 3.99
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": 0,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 100019.529,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": -0.00001077,
+        "status": "Neutro",
+        "insight": "Funding: -0.0011%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": 0,
+        "vsETH7d": -1.8661037189621457,
+        "classBTC": "Underperform",
+        "classETH": "Underperform",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "genesisDate": "2009-01-03",
+        "ageMonths": 204,
+        "categoria": "Maduro (18m+)",
+        "insight": "Idade do projeto"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "confirmed",
+        "name": "Bitcoin",
+        "slug": "bitcoin",
+        "category": "Canonical Bridge",
+        "chains": [],
+        "tvl": 0,
+        "tvlChange1d": 0,
+        "tvlChange7d": 0,
+        "fees24h": 280538,
+        "fees30d": 6920459,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "DigiFinex"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "AlphaX"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitunix"
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitvavo"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "Hibt"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "OSL HK"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "Gemini"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Phemex"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit EU"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitrue"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "Zoomex"
+          }
+        },
+        {
+          "market": {
+            "name": "DigiFinex"
+          }
+        },
+        {
+          "market": {
+            "name": "BYDFi"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "Websea"
+          }
+        },
+        {
+          "market": {
+            "name": "HTX"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "Tapbit"
+          }
+        },
+        {
+          "market": {
+            "name": "BitKan"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitrue"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitbank"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Backpack Exchange "
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "BTSE"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "CEX.IO"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Dexalot"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Byte Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Pionex"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinEx"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitfinex"
+          }
+        },
+        {
+          "market": {
+            "name": "itBit"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitcointry"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinTR"
+          }
+        },
+        {
+          "market": {
+            "name": "Tapbit"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "Chainflip"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit EU"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitfinex"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "GMO Coin Japan"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        },
+        {
+          "market": {
+            "name": "bitcastle"
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance US"
+          }
+        }
+      ],
+      "devData": {
+        "forks": 36426,
+        "stars": 73168,
+        "subscribers": 3967,
+        "total_issues": 7743,
+        "closed_issues": 7380,
+        "pull_requests_merged": 11215,
+        "pull_request_contributors": 846,
+        "code_additions_deletions_4_weeks": {
+          "additions": 1570,
+          "deletions": -1948
+        },
+        "commit_count_4_weeks": 108,
+        "last_4_weeks_commit_activity_series": []
+      },
+      "timestamp": 1780604453229,
+      "team": {
+        "status": "anonima",
+        "members": [
+          "Satoshi Nakamoto"
+        ],
+        "transparencia": "Alta"
+      },
+      "vesting": {
+        "risco": "Baixo",
+        "descricao": "Bitcoin nao tem vesting. Emissao programada por mineracao e supply maximo conhecido.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [
+          "Seguranca do contrato nao foi confirmada no GoPlus."
+        ],
+        "oportunidades": [
+          "Fees/receita de protocolo aparecem em fonte publica.",
+          "Atividade recente de desenvolvimento no CoinGecko.",
+          "Narrativa de infraestrutura/L1/L2 pode capturar ciclo de longo prazo."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 18,
+        "unlock": 18,
+        "seguranca": 8,
+        "equipe": 2,
+        "comunidade": 2,
+        "desenvolvimento": 8,
+        "onchain": 2,
+        "utilidade": 6,
+        "total": 57,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "confirmed"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "estimated"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "confirmed"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel.",
+          "Atividade de desenvolvimento recente."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 5122
+  },
+  {
+    "coin": "ETH",
+    "status": "success",
+    "data": {
+      "token": "Ethereum",
+      "simbolo": "ETH",
+      "descricao": "Ethereum is a global, open-source platform for decentralized applications. In other words, it is a decentralized blockchain platform that enables developers to build and deploy smart contracts and applications without central authority control. Unlike Bitcoin, which primarily functions as digital currency, Ethereum operates as a programmable global computer where developers can create any type of decentralized service. \n\nThe platform hosts over $14 billion in DeFi applications with hundreds of t",
+      "setor": [
+        "Smart Contract Platform",
+        "Layer 1 (L1)",
+        "Ethereum Ecosystem"
+      ],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/279/small/ethereum.png?1696501628",
+      "website": "https://www.ethereum.org/",
+      "whitepaper": "https://ethereum.org/whitepaper/",
+      "blockchain": "",
+      "contrato": "",
+      "dataLancamento": "2015-07-30",
+      "preco": 1771.2,
+      "change24h": -1.79252,
+      "tokenomics": {
+        "circulatingSupply": 120684919.7706288,
+        "totalSupply": 120684919.7706288,
+        "maxSupply": null,
+        "marketCap": 213747834339,
+        "fdv": 213747834339,
+        "percentCirculating": 100,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 5904063.8100000005,
+        "volume24h": 27789668465,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "pancakeswap",
+            "chainId": "bsc",
+            "pairAddress": "0x9F599F3D64a9D99eA21e68127Bb6CE99f893DA61",
+            "baseToken": "ETH",
+            "priceUsd": 1773.84,
+            "liquidityUsd": 1401465.93,
+            "volume24h": 14616184.64
+          },
+          {
+            "dex": "uniswap",
+            "chainId": "ethereum",
+            "pairAddress": "0x2287a9620adcbf6250dc71be9ee9b2d3a1ec85a464fc6f5c06669e8d07b61bba",
+            "baseToken": "ETH",
+            "priceUsd": 1773.67,
+            "liquidityUsd": 1191256.76,
+            "volume24h": 15731001.16
+          },
+          {
+            "dex": "uniswap",
+            "chainId": "ethereum",
+            "pairAddress": "0x00b9edc1583bf6ef09ff3a09f6c23ecb57fd7d0bb75625717ec81eed181e22d7",
+            "baseToken": "ETH",
+            "priceUsd": 1771.89,
+            "liquidityUsd": 524310.64,
+            "volume24h": 4001440.01
+          },
+          {
+            "dex": "pancakeswap",
+            "chainId": "bsc",
+            "pairAddress": "0x531FEbfeb9a61D948c384ACFBe6dCc51057AEa7e",
+            "baseToken": "ETH",
+            "priceUsd": 1770.59,
+            "liquidityUsd": 1789670.91,
+            "volume24h": 458308.96
+          },
+          {
+            "dex": "ekubo",
+            "chainId": "starknet",
+            "pairAddress": "0x033068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb-0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7-170141183460469235273462165868118016-1000-0x0",
+            "baseToken": "ETH",
+            "priceUsd": 1771.4,
+            "liquidityUsd": 997359.57,
+            "volume24h": 3475524.15
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": 0,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 2264369.984,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": 0.00003946,
+        "status": "Neutro",
+        "insight": "Funding: 0.0039%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": 1.8661037189621457,
+        "vsETH7d": 0,
+        "classBTC": "Outperform",
+        "classETH": "Underperform",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "genesisDate": "2015-07-30",
+        "ageMonths": 132,
+        "categoria": "Maduro (18m+)",
+        "insight": "Idade do projeto"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "confirmed",
+        "name": "Ethereum Foundation",
+        "slug": "ethereum-foundation",
+        "category": "Foundation",
+        "chains": [],
+        "tvl": 0,
+        "tvlChange1d": 0,
+        "tvlChange7d": 0,
+        "fees24h": null,
+        "fees30d": null,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "BitMart"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "Ourbit"
+          }
+        },
+        {
+          "market": {
+            "name": "DigiFinex"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "WEEX"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "AlphaX"
+          }
+        },
+        {
+          "market": {
+            "name": "Pionex"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinW"
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitvavo"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitunix"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "GroveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Hibt"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "KCEX"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Hotcoin"
+          }
+        },
+        {
+          "market": {
+            "name": "Phemex"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit EU"
+          }
+        },
+        {
+          "market": {
+            "name": "Zoomex"
+          }
+        },
+        {
+          "market": {
+            "name": "WEEX"
+          }
+        },
+        {
+          "market": {
+            "name": "Websea"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "DigiFinex"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "GroveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "Gemini"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Dexalot"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinstore"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitbank"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Backpack Exchange "
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "BTSE"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "BYDFi"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitrue"
+          }
+        },
+        {
+          "market": {
+            "name": "Hotcoin"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Poloniex"
+          }
+        },
+        {
+          "market": {
+            "name": "OSL Global"
+          }
+        },
+        {
+          "market": {
+            "name": "Lighter (Spot)"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "Pionex"
+          }
+        },
+        {
+          "market": {
+            "name": "Azbit"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance US"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitfinex"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinEx"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "Dexalot"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "Yellow PRO"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitcointry"
+          }
+        },
+        {
+          "market": {
+            "name": "BitMart"
+          }
+        },
+        {
+          "market": {
+            "name": "Tapbit"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "OrangeX"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinW"
+          }
+        },
+        {
+          "market": {
+            "name": "CEX.IO"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        }
+      ],
+      "devData": {
+        "forks": 19618,
+        "stars": 44422,
+        "subscribers": 2195,
+        "total_issues": 7683,
+        "closed_issues": 7427,
+        "pull_requests_merged": 5779,
+        "pull_request_contributors": 906,
+        "code_additions_deletions_4_weeks": {
+          "additions": 23340,
+          "deletions": -2460
+        },
+        "commit_count_4_weeks": 41,
+        "last_4_weeks_commit_activity_series": []
+      },
+      "timestamp": 1780604457850,
+      "team": {
+        "status": "publica",
+        "members": [
+          "Vitalik Buterin",
+          "Joseph Lubin"
+        ],
+        "transparencia": "Alta"
+      },
+      "vesting": {
+        "risco": "Baixo",
+        "descricao": "Sem calendario dedicado gratuito. Proxy por supply circulante indica 100.0% do supply em circulacao.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [
+          "Seguranca do contrato nao foi confirmada no GoPlus."
+        ],
+        "oportunidades": [
+          "Atividade recente de desenvolvimento no CoinGecko.",
+          "Narrativa de infraestrutura/L1/L2 pode capturar ciclo de longo prazo."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 18,
+        "unlock": 18,
+        "seguranca": 8,
+        "equipe": 8,
+        "comunidade": 2,
+        "desenvolvimento": 8,
+        "onchain": 2,
+        "utilidade": 5,
+        "total": 61,
+        "nivel": "MEDIO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "confirmed"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "estimated"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "confirmed"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel.",
+          "Atividade de desenvolvimento recente."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 1609
+  },
+  {
+    "coin": "SOL",
+    "status": "success",
+    "data": {
+      "token": "Solana",
+      "simbolo": "SOL",
+      "descricao": "Solana is a high-performance Layer 1 blockchain designed for mass adoption by providing a fast, secure, and low-cost environment for decentralized applications. It distinguishes itself by scaling globally without the use of complex sharding or multiple layers, instead maintaining a single, unified ledger to avoid liquidity fragmentation. This architecture allows it to process thousands of transactions per second with sub-second finality, often at a cost of less than a penny per transaction.\n\nThe",
+      "setor": [
+        "Smart Contract Platform",
+        "Solana Ecosystem",
+        "Layer 1 (L1)"
+      ],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/4128/small/solana.png?1718769756",
+      "website": "https://solana.com/",
+      "whitepaper": "https://solana.com/solana-whitepaper.pdf",
+      "blockchain": "",
+      "contrato": "",
+      "dataLancamento": "desconhecido",
+      "preco": 68.89,
+      "change24h": -4.491,
+      "tokenomics": {
+        "circulatingSupply": 578560348.4614841,
+        "totalSupply": 627787092.3791658,
+        "maxSupply": null,
+        "marketCap": 39776720229,
+        "fdv": 43161118116,
+        "percentCirculating": 92.15868811014832,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 1795436278.05,
+        "volume24h": 5502280709,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "aerodrome",
+            "chainId": "base",
+            "pairAddress": "0x1131DB5977242a03eBeaD1aCD18F80A9A29e5922",
+            "baseToken": "SOL",
+            "priceUsd": 68.94,
+            "liquidityUsd": 240783.33,
+            "volume24h": 2970822.71
+          },
+          {
+            "dex": "aerodrome",
+            "chainId": "base",
+            "pairAddress": "0xb30540172F1B37d1eE1d109e49F883E935E69219",
+            "baseToken": "SOL",
+            "priceUsd": 68.84,
+            "liquidityUsd": 14130.22,
+            "volume24h": 41757.77
+          },
+          {
+            "dex": "uniswap",
+            "chainId": "base",
+            "pairAddress": "0x1cCA8388E671e83010843a1A0535B04F2D7E946B",
+            "baseToken": "SOL",
+            "priceUsd": 68.75,
+            "liquidityUsd": 31961.95,
+            "volume24h": 58907.19
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "BbvoZrqhgiAEh9pwU8HLtGLhAXw9ZZKXQDWgzRhAxwo4",
+            "baseToken": "SOL",
+            "priceUsd": 85.48,
+            "liquidityUsd": 1795109612.74,
+            "volume24h": 321.38
+          },
+          {
+            "dex": "pancakeswap",
+            "chainId": "base",
+            "pairAddress": "0x04d25d8f94A2018F8DdDe1E7941c625FA1a2c7cE",
+            "baseToken": "SOL",
+            "priceUsd": 68.91,
+            "liquidityUsd": 39789.81,
+            "volume24h": 4577.38
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": 3125,
+        "redditSubscribers": 0,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 10132118.8,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": -0.00006287,
+        "status": "Neutro",
+        "insight": "Funding: -0.0063%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": -2.4678419087180785,
+        "vsETH7d": -4.333945627680224,
+        "classBTC": "Underperform",
+        "classETH": "Underperform",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "symbol_name_match",
+        "name": "Solana Farm",
+        "slug": "solana-farm",
+        "category": "Dexs",
+        "chains": [
+          "Binance"
+        ],
+        "tvl": 189.80083419779848,
+        "tvlChange1d": -3.916022861167619,
+        "tvlChange7d": -7.198034213471857,
+        "fees24h": null,
+        "fees30d": null,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitvavo"
+          }
+        },
+        {
+          "market": {
+            "name": "Toobit"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "Ourbit"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "GroveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "DigiFinex"
+          }
+        },
+        {
+          "market": {
+            "name": "BitMart"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "Pionex"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitunix"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Zoomex"
+          }
+        },
+        {
+          "market": {
+            "name": "BitKan"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Hibt"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit EU"
+          }
+        },
+        {
+          "market": {
+            "name": "WEEX"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "Hotcoin"
+          }
+        },
+        {
+          "market": {
+            "name": "AlphaX"
+          }
+        },
+        {
+          "market": {
+            "name": "Phemex"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitbank"
+          }
+        },
+        {
+          "market": {
+            "name": "Azbit"
+          }
+        },
+        {
+          "market": {
+            "name": "Gemini"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Toobit"
+          }
+        },
+        {
+          "market": {
+            "name": "Backpack Exchange "
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "BTSE"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "OSL HK"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "Websea"
+          }
+        },
+        {
+          "market": {
+            "name": "KCEX"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance US"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Azbit"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinEx"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitfinex"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinW"
+          }
+        },
+        {
+          "market": {
+            "name": "BitMart"
+          }
+        },
+        {
+          "market": {
+            "name": "P2B"
+          }
+        },
+        {
+          "market": {
+            "name": "Deepcoin"
+          }
+        },
+        {
+          "market": {
+            "name": "GroveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "BYDFi"
+          }
+        },
+        {
+          "market": {
+            "name": "Bullish"
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "BitDelta"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Luno"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Indodax"
+          }
+        },
+        {
+          "market": {
+            "name": "TokoCrypto"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "OrangeX"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "SoDEX"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitrue"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "itBit"
+          }
+        }
+      ],
+      "devData": {
+        "forks": 3516,
+        "stars": 11071,
+        "subscribers": 276,
+        "total_issues": 5177,
+        "closed_issues": 4611,
+        "pull_requests_merged": 23614,
+        "pull_request_contributors": 411,
+        "code_additions_deletions_4_weeks": {
+          "additions": 10193,
+          "deletions": -5277
+        },
+        "commit_count_4_weeks": 171,
+        "last_4_weeks_commit_activity_series": []
+      },
+      "timestamp": 1780604466130,
+      "team": {
+        "status": "publica",
+        "members": [
+          "Anatoly Yakovenko",
+          "Raj Gokal"
+        ],
+        "transparencia": "Alta"
+      },
+      "vesting": {
+        "risco": "Baixo",
+        "descricao": "Sem calendario dedicado gratuito. Proxy por supply circulante indica 92.2% do supply em circulacao.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [
+          "Seguranca do contrato nao foi confirmada no GoPlus."
+        ],
+        "oportunidades": [
+          "TVL detectado na DefiLlama: $190.",
+          "Atividade recente de desenvolvimento no CoinGecko.",
+          "Narrativa de infraestrutura/L1/L2 pode capturar ciclo de longo prazo."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 18,
+        "unlock": 18,
+        "seguranca": 8,
+        "equipe": 8,
+        "comunidade": 2,
+        "desenvolvimento": 8,
+        "onchain": 2,
+        "utilidade": 5,
+        "total": 61,
+        "nivel": "MEDIO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "symbol_name_match"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "estimated"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "confirmed"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel.",
+          "Atividade de desenvolvimento recente."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 5308
+  },
+  {
+    "coin": "BNB",
+    "status": "success",
+    "data": {
+      "token": "BNB",
+      "simbolo": "BNB",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/825/thumb/bnb-icon2_2x.png",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 788552894.91,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "A2Lr6NGWLYWQzY8pkLt3Ycow1mEQpyFPcDPKNottUTZh",
+            "baseToken": "BNB",
+            "priceUsd": 660.61,
+            "liquidityUsd": 13872995.77,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "2CVhNsezh11H4W4UWqSGpUkXTbqQLuoZoz6WWMteRknr",
+            "baseToken": "BNB",
+            "priceUsd": 773.22,
+            "liquidityUsd": 34021839.67,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "Die8o8WkzdPw6vqQMQVKQdLHBPwte8gGGwxLYh9ARHR3",
+            "baseToken": "BNB",
+            "priceUsd": 721.67,
+            "liquidityUsd": 721465024.65,
+            "volume24h": 327.97
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "J1vf3fdkXneFrpA61TrodjZaPnd8NxEjzVjEqid9rLKm",
+            "baseToken": "BNB",
+            "priceUsd": 911.37,
+            "liquidityUsd": 18963538.96,
+            "volume24h": 4.01
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "FhpUGWtKk6iLW9maurhjVwkTLbhyt4oL1RB5DyFujK8D",
+            "baseToken": "BNB",
+            "priceUsd": 573.68,
+            "liquidityUsd": 229495.86,
+            "volume24h": 83313.83
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 603390.2,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": 0,
+        "status": "Neutro",
+        "insight": "Funding: 0.0000%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "confirmed",
+        "name": "Binance Smart Chain",
+        "slug": "binance-smart-chain",
+        "category": "Chain",
+        "chains": [],
+        "tvl": 0,
+        "tvlChange1d": 0,
+        "tvlChange7d": 0,
+        "fees24h": null,
+        "fees30d": null,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604470903,
+      "team": {
+        "status": "publica",
+        "members": [
+          "Binance ecosystem"
+        ],
+        "transparencia": "Media"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "Pode se beneficiar de ciclos de alta se provar utilidade e liquidez."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 8,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 5,
+        "total": 48,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "confirmed"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 1726
+  },
+  {
+    "coin": "LINK",
+    "status": "success",
+    "data": {
+      "token": "Chainlink",
+      "simbolo": "LINK",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/877/thumb/Chainlink_Logo_500.png",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 51164489.29,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "uniswap",
+            "chainId": "polygon",
+            "pairAddress": "0x94Ab9E4553fFb839431E37CC79ba8905f45BfBeA",
+            "baseToken": "LINK",
+            "priceUsd": 8.019,
+            "liquidityUsd": 216022.99,
+            "volume24h": 143068.91
+          },
+          {
+            "dex": "uniswap",
+            "chainId": "polygon",
+            "pairAddress": "0x79E4240E33C121402dfc9009dE266356c91f241d",
+            "baseToken": "LINK",
+            "priceUsd": 8.018,
+            "liquidityUsd": 316953.4,
+            "volume24h": 83686.43
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "DiyX6M5iFSdduyN7SXRBUwdVyoHaU3WfHefWNZ8z6abJ",
+            "baseToken": "LINK",
+            "priceUsd": 9.22,
+            "liquidityUsd": 4060996.54,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "8d17V2hHvzBzmBcTPBZvpHVFNbqnKYGKKdLhRaWJP1FC",
+            "baseToken": "LINK",
+            "priceUsd": 8.88,
+            "liquidityUsd": 977885.55,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "2RaP3HBKJV9GLYyzHLp5ZV4kTDp8SSD5VR1tC1SJGvae",
+            "baseToken": "LINK",
+            "priceUsd": 13.4,
+            "liquidityUsd": 45592630.81,
+            "volume24h": 83313.83
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 8646117.55,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": 0.0000726,
+        "status": "Neutro",
+        "insight": "Funding: 0.0073%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "symbol_name_match",
+        "name": "Chainlink Requests",
+        "slug": "chainlink-requests",
+        "category": "Oracle",
+        "chains": [],
+        "tvl": 0,
+        "tvlChange1d": 0,
+        "tvlChange7d": 0,
+        "fees24h": 5519,
+        "fees30d": 241631,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604478162,
+      "team": {
+        "status": "publica",
+        "members": [
+          "Sergey Nazarov",
+          "Steve Ellis"
+        ],
+        "transparencia": "Alta"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "Fees/receita de protocolo aparecem em fonte publica."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 8,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 6,
+        "total": 49,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "symbol_name_match"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 4248
+  },
+  {
+    "coin": "ARB",
+    "status": "success",
+    "data": {
+      "token": "Arbitrum",
+      "simbolo": "ARB",
+      "descricao": "Arbitrum is one of the leading Ethereum scaling solutions bringing cheap transactions to tens of thousands of users in an environment that feels very similar to Ethereum. It is an optimistic rollup and the leading L2 in terms of TVL. Some of the largest dApps live on Arbitrum include GMX, Radiant, Uniswap V3, and Gains Network.",
+      "setor": [
+        "Smart Contract Platform",
+        "Arbitrum Ecosystem",
+        "Ethereum Ecosystem"
+      ],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/16547/small/arb.jpg?1721358242",
+      "website": "https://arbitrum.io/",
+      "whitepaper": "",
+      "blockchain": "arbitrum one",
+      "contrato": "0xb50721bcf8d664c30412cfbc6cf7a15145234ad1",
+      "dataLancamento": "desconhecido",
+      "preco": 0.08962,
+      "change24h": -3.89442,
+      "tokenomics": {
+        "circulatingSupply": 6255821492,
+        "totalSupply": 10000000000,
+        "maxSupply": 10000000000,
+        "marketCap": 560887288,
+        "fdv": 896584547,
+        "percentCirculating": 62.55821492,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 9448551729.7,
+        "volume24h": 93920826,
+        "volumeFalsoDetectado": null,
+        "holders": 2346095,
+        "topHoldersConcentracao": 47.37001125341563,
+        "pares": [
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "BxtZYeamPcMEjdxGHwpJmszbSDscxQg8XCCLeMLXJZpa",
+            "baseToken": "ARB",
+            "priceUsd": 0.1003,
+            "liquidityUsd": 1104317.52,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "12pxRJTqT4yDbcmPAgoJpAxJGSQHxP4kFSMR8tm3XHJv",
+            "baseToken": "ARB",
+            "priceUsd": 0.4924,
+            "liquidityUsd": 2137991455.59,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "rVGdmByy1R4fHQdrwxtFrrq9ydUyNt2veSSztbpW2oA",
+            "baseToken": "ARB",
+            "priceUsd": 0.6491,
+            "liquidityUsd": 2818914958.33,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "orca",
+            "chainId": "solana",
+            "pairAddress": "2Hej86xYRreoz1YTJsoENLR135ftXNmvs3Bg6ABHdSTM",
+            "baseToken": "ARB",
+            "priceUsd": 0.4491,
+            "liquidityUsd": 2426112379.63,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "5hReJ1TFz4LKUcDm79ZUtiDimu678URXdAbTjdgTQk7k",
+            "baseToken": "ARB",
+            "priceUsd": 0.4754,
+            "liquidityUsd": 2064428618.63,
+            "volume24h": 3.99
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": 9662,
+        "redditSubscribers": 0,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 204711052.8,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": -0.00002391,
+        "status": "Neutro",
+        "insight": "Funding: -0.0024%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": {
+        "isHoneypot": false,
+        "buyTax": 0,
+        "sellTax": 0,
+        "cannotSellAll": false,
+        "isOpenSource": true,
+        "hasMint": false,
+        "isProxy": true,
+        "isBlacklisted": false,
+        "hiddenOwner": false,
+        "externalCall": false,
+        "holderCount": 2346095,
+        "top10HolderPercent": 47.37001125341563,
+        "topHolders": [
+          {
+            "address": "0xf3fc178157fb3c87548baa86f9d24ba38e649b58",
+            "tag": "",
+            "percent": 26.568589278055533,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0xf977814e90da44bfa03b6295a0616a897441acec",
+            "tag": "",
+            "percent": 6.400000654316723,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0xf7f468b184a48f6ca37eeffe12733ee1c16b6e26",
+            "tag": "",
+            "percent": 4.733180118591262,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0xcad7828a19b363a2b44717afb1786b5196974d8e",
+            "tag": "",
+            "percent": 2.1398210117801337,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0x15533b77981cda0f85c4f9a485237df4285d6844",
+            "tag": "",
+            "percent": 1.5478020990633254,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0xf5acf47847963bd0ae2b8e080729bf508b2482df",
+            "tag": "",
+            "percent": 1.379129480920295,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0x140e4d8d4229d5437efd6fc1beeb86cb2bcf9d98",
+            "tag": "",
+            "percent": 1.3774799999309424,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0x07455344be8db742627ae4514c1071e43a154ddb",
+            "tag": "",
+            "percent": 1.1702594575904375,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0x1190cea3e2c8727218768bfb990c3228aa06dfa9",
+            "tag": "",
+            "percent": 1.1290678455897178,
+            "isContract": false,
+            "isLocked": false
+          },
+          {
+            "address": "0x43684d03d81d3a4c70da68febdd61029d426f042",
+            "tag": "",
+            "percent": 0.9246813075772612,
+            "isContract": false,
+            "isLocked": false
+          }
+        ],
+        "lpHolderCount": 178,
+        "warningFlags": [
+          "PROXY_CONTRACT"
+        ],
+        "ownerAddress": "",
+        "ownershipRenounced": true,
+        "isScam": false
+      },
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "symbol_name_match",
+        "name": "Arbitrum Bridge",
+        "slug": "arbitrum-bridge",
+        "category": "Canonical Bridge",
+        "chains": [
+          "Ethereum"
+        ],
+        "tvl": 2833365464.184053,
+        "tvlChange1d": -3.0433848046326943,
+        "tvlChange7d": -9.286583405700128,
+        "fees24h": null,
+        "fees30d": null,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitvavo"
+          }
+        },
+        {
+          "market": {
+            "name": "Coinbase Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitget"
+          }
+        },
+        {
+          "market": {
+            "name": "KuCoin"
+          }
+        },
+        {
+          "market": {
+            "name": "LBank"
+          }
+        },
+        {
+          "market": {
+            "name": "Zoomex"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Ourbit"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V3 (Arbitrum One)"
+          }
+        },
+        {
+          "market": {
+            "name": "BitMart"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitstamp by Robinhood"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "XT.COM"
+          }
+        },
+        {
+          "market": {
+            "name": "Toobit"
+          }
+        },
+        {
+          "market": {
+            "name": "BitKan"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Pionex"
+          }
+        },
+        {
+          "market": {
+            "name": "DigiFinex"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinW"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitunix"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit"
+          }
+        },
+        {
+          "market": {
+            "name": "Phemex"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V3 (Arbitrum One)"
+          }
+        },
+        {
+          "market": {
+            "name": "Hotcoin"
+          }
+        },
+        {
+          "market": {
+            "name": "WEEX"
+          }
+        },
+        {
+          "market": {
+            "name": "BloFin"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "WEEX"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Kraken"
+          }
+        },
+        {
+          "market": {
+            "name": "Dexalot"
+          }
+        },
+        {
+          "market": {
+            "name": "SoDEX"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinUp.io"
+          }
+        },
+        {
+          "market": {
+            "name": "Bit2Me"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "BTSE"
+          }
+        },
+        {
+          "market": {
+            "name": "BYDFi"
+          }
+        },
+        {
+          "market": {
+            "name": "Deepcoin"
+          }
+        },
+        {
+          "market": {
+            "name": "XBO.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Websea"
+          }
+        },
+        {
+          "market": {
+            "name": "Tapbit"
+          }
+        },
+        {
+          "market": {
+            "name": "BtcTurk | Kripto"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "KCEX"
+          }
+        },
+        {
+          "market": {
+            "name": "HashKey Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Byte Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "HTX"
+          }
+        },
+        {
+          "market": {
+            "name": "Gate"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Camelot V3"
+          }
+        },
+        {
+          "market": {
+            "name": "BingX"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "Byte Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bybit EU"
+          }
+        },
+        {
+          "market": {
+            "name": "Biconomy.com"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V3 (Arbitrum One)"
+          }
+        },
+        {
+          "market": {
+            "name": "Camelot V3"
+          }
+        },
+        {
+          "market": {
+            "name": "OrangeX"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitazza"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V4 (Arbitrum)"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitso"
+          }
+        },
+        {
+          "market": {
+            "name": "BTCC"
+          }
+        },
+        {
+          "market": {
+            "name": "LeveX"
+          }
+        },
+        {
+          "market": {
+            "name": "Crypto.com Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitfinex"
+          }
+        },
+        {
+          "market": {
+            "name": "MEXC"
+          }
+        },
+        {
+          "market": {
+            "name": "Binance"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitcointry"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V3 (Arbitrum One)"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitfinex"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Byte Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinEx"
+          }
+        },
+        {
+          "market": {
+            "name": "PancakeSwap V3 (Arbitrum)"
+          }
+        },
+        {
+          "market": {
+            "name": "Nami Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "CoinTR"
+          }
+        },
+        {
+          "market": {
+            "name": "Bitrue"
+          }
+        },
+        {
+          "market": {
+            "name": "TokoCrypto"
+          }
+        },
+        {
+          "market": {
+            "name": "OKX"
+          }
+        },
+        {
+          "market": {
+            "name": "Niza.io"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "BtcTurk | Kripto"
+          }
+        },
+        {
+          "market": {
+            "name": "Nonkyc.io"
+          }
+        },
+        {
+          "market": {
+            "name": "Byte Exchange"
+          }
+        },
+        {
+          "market": {
+            "name": "Curve (Arbitrum)"
+          }
+        },
+        {
+          "market": {
+            "name": "BVOX"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V3 (Arbitrum One)"
+          }
+        },
+        {
+          "market": {
+            "name": "WhiteBIT"
+          }
+        },
+        {
+          "market": {
+            "name": "Poloniex"
+          }
+        },
+        {
+          "market": {
+            "name": "Uniswap V4 (Arbitrum)"
+          }
+        },
+        {
+          "market": {
+            "name": "Bittime"
+          }
+        }
+      ],
+      "devData": {
+        "forks": 127,
+        "stars": 100,
+        "subscribers": 18,
+        "total_issues": 0,
+        "closed_issues": 0,
+        "pull_requests_merged": 245,
+        "pull_request_contributors": 21,
+        "code_additions_deletions_4_weeks": {
+          "additions": 4,
+          "deletions": -2
+        },
+        "commit_count_4_weeks": 0,
+        "last_4_weeks_commit_activity_series": []
+      },
+      "timestamp": 1780604483968,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Medio",
+        "descricao": "Sem calendario dedicado gratuito. Proxy por supply circulante indica 62.6% do supply em circulacao.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "TVL detectado na DefiLlama: $2,833,365,464.",
+          "Narrativa de infraestrutura/L1/L2 pode capturar ciclo de longo prazo."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 14,
+        "unlock": 14,
+        "seguranca": 6,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 5,
+        "onchain": 7,
+        "utilidade": 7,
+        "total": 59,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "confirmed"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "confirmed"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "symbol_name_match"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "estimated"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "confirmed"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "confirmed"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel.",
+          "TVL mensuravel na DefiLlama: $2,833,365,464."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 2803
+  },
+  {
+    "coin": "OP",
+    "status": "success",
+    "data": {
+      "token": "Optimism",
+      "simbolo": "OP",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/25244/thumb/Token.png",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 8132455332.420001,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "uniswap",
+            "chainId": "optimism",
+            "pairAddress": "0xB533c12fB4e7b53b5524EAb9b47d93fF6C7A456F",
+            "baseToken": "OP",
+            "priceUsd": 0.1161,
+            "liquidityUsd": 212016.53,
+            "volume24h": 493410.07
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "7jfAozcU2qpR2DRMLLSD2NCHLT8nCQ4pKu3xoMfMSpjs",
+            "baseToken": "OP",
+            "priceUsd": 1.16,
+            "liquidityUsd": 5015017094.56,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "orca",
+            "chainId": "solana",
+            "pairAddress": "E7guSeZv9fzwG7HtMPo7nsapR12KAJaLsjUB8VZa2MVt",
+            "baseToken": "OP",
+            "priceUsd": 0.726,
+            "liquidityUsd": 3117200113.96,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "velodrome",
+            "chainId": "optimism",
+            "pairAddress": "0x069C637CC3Dc68AAb4cd785DF4Da7137c717CF3F",
+            "baseToken": "OP",
+            "priceUsd": 0.1162,
+            "liquidityUsd": 14049.06,
+            "volume24h": 455700.52
+          },
+          {
+            "dex": "velodrome",
+            "chainId": "optimism",
+            "pairAddress": "0x47029bc8f5CBe3b464004E87eF9c9419a48018cd",
+            "baseToken": "OP",
+            "priceUsd": 0.1159,
+            "liquidityUsd": 12058.31,
+            "volume24h": 10465.27
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 121550633.3,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": -0.00036622,
+        "status": "Neutro",
+        "insight": "Funding: -0.0366%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "symbol_name_match",
+        "name": "Optimism Bridge",
+        "slug": "optimism-bridge",
+        "category": "Canonical Bridge",
+        "chains": [
+          "Ethereum",
+          "Base",
+          "PGN"
+        ],
+        "tvl": 604060851.4451534,
+        "tvlChange1d": 0.8804152859103027,
+        "tvlChange7d": 18.86908647179446,
+        "fees24h": null,
+        "fees30d": null,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604489081,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "TVL detectado na DefiLlama: $604,060,851."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 5,
+        "onchain": 2,
+        "utilidade": 7,
+        "total": 51,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "symbol_name_match"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel.",
+          "TVL mensuravel na DefiLlama: $604,060,851."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 2105
+  },
+  {
+    "coin": "INJ",
+    "status": "success",
+    "data": {
+      "token": "Injective",
+      "simbolo": "INJ",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/12882/thumb/Other_200x200.png",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 1418537148.15,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "9CBaqeq9fWt6SKzgeXF9KtPRPbpLxbCmo5jqpLS12ABx",
+            "baseToken": "INJ",
+            "priceUsd": 14.34,
+            "liquidityUsd": 1418405823.91,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "helix",
+            "chainId": "injective",
+            "pairAddress": "0xa508cb32923323679f29a032c70342c147c17d0145625922b0ef22e955c844c0",
+            "baseToken": "INJ",
+            "priceUsd": 5.52,
+            "liquidityUsd": null,
+            "volume24h": 1022549.91
+          },
+          {
+            "dex": "orion",
+            "chainId": "bsc",
+            "pairAddress": "0x38c7CeF2507A2434C4f831e6f850151Db7e04233",
+            "baseToken": "INJ",
+            "priceUsd": 5.5,
+            "liquidityUsd": 116028.31,
+            "volume24h": 42219.01
+          },
+          {
+            "dex": "uniswap",
+            "chainId": "ethereum",
+            "pairAddress": "0x74bcfeec22d6f97263787cfea9f68bb7b0c6f728d0a7f13053916e28e97a0ca6",
+            "baseToken": "INJ",
+            "priceUsd": 6.42,
+            "liquidityUsd": 12954.64,
+            "volume24h": 29.5
+          },
+          {
+            "dex": "pancakeswap",
+            "chainId": "bsc",
+            "pairAddress": "0xD55d8c01C7E08162C65314990804a45Ceb8C5f5F",
+            "baseToken": "INJ",
+            "priceUsd": 5.5,
+            "liquidityUsd": 2341.29,
+            "volume24h": 4094.93
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 4295238.6,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": 0.00007438,
+        "status": "Neutro",
+        "insight": "Funding: 0.0074%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "symbol_name_match",
+        "name": "Injective",
+        "slug": "injective",
+        "category": "Chain",
+        "chains": [],
+        "tvl": 0,
+        "tvlChange1d": 0,
+        "tvlChange7d": 0,
+        "fees24h": 13799,
+        "fees30d": 332136,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604493935,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "Fees/receita de protocolo aparecem em fonte publica."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 6,
+        "total": 45,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "symbol_name_match"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 1845
+  },
+  {
+    "coin": "NEAR",
+    "status": "success",
+    "data": {
+      "token": "NEAR Protocol",
+      "simbolo": "NEAR",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/10365/thumb/near.jpg",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 2836886.6,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "FhdW3Y6Ea6hXKbkGkt5YSAVtDNd5qJ8USevMaPyEr45S",
+            "baseToken": "NEAR",
+            "priceUsd": 2.34,
+            "liquidityUsd": 798737.78,
+            "volume24h": 2473602.21
+          },
+          {
+            "dex": "pancakeswap",
+            "chainId": "bsc",
+            "pairAddress": "0xCe6326FC06c2F3967884e5578bB33D0f30b63a33",
+            "baseToken": "NEAR",
+            "priceUsd": 2.34,
+            "liquidityUsd": 38192.65,
+            "volume24h": 123164.58
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "gyYigqG8vdEMkDNTTVL6at2msbHdTDWyb6bccyR238U",
+            "baseToken": "NEAR",
+            "priceUsd": 2.33,
+            "liquidityUsd": 396074.05,
+            "volume24h": 291500.43
+          },
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "AuHsaRkwk9TVTZv7uF2VJfwwRPZRky7Ah2ktKnACPFW3",
+            "baseToken": "NEAR",
+            "priceUsd": 2.31,
+            "liquidityUsd": 225788.53,
+            "volume24h": 235812.05
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "GbPuaUAhXziWfNWvEabqfiP6DLbMoUKgQY7So4LDcdHV",
+            "baseToken": "NEAR",
+            "priceUsd": 1.44,
+            "liquidityUsd": 1378093.59,
+            "volume24h": 73114.34
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 49182704,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": -0.00001968,
+        "status": "Neutro",
+        "insight": "Funding: -0.0020%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "confirmed",
+        "name": "NEAR",
+        "slug": "near",
+        "category": "Canonical Bridge",
+        "chains": [],
+        "tvl": 0,
+        "tvlChange1d": 0,
+        "tvlChange7d": 0,
+        "fees24h": 3374,
+        "fees30d": 55042,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604499176,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "Fees/receita de protocolo aparecem em fonte publica."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 20,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 6,
+        "total": 43,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "confirmed"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas especulacao",
+        "maxPortfolioPct": 1,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 2236
+  },
+  {
+    "coin": "AVAX",
+    "status": "success",
+    "data": {
+      "token": "Avalanche",
+      "simbolo": "AVAX",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/12559/thumb/Avalanche_Circle_RedWhite_Trans.png",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 11866945.530000001,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "TU6cbbZGKHHuUNLYwWZLuQ99tPW2Nr6BAn3LCevtY29",
+            "baseToken": "AVAX",
+            "priceUsd": 7.74,
+            "liquidityUsd": 135893.43,
+            "volume24h": 41485.21
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "EPmFK1K5sMZZRX6jSxZVtYAB4wrnUzaL8Z3AUYzimpZ7",
+            "baseToken": "AVAX",
+            "priceUsd": 9.23,
+            "liquidityUsd": 3461925.25,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "FmKqkbmQQPzFsVhohkmTihajDFYErCvtPUxXyVp54ud9",
+            "baseToken": "AVAX",
+            "priceUsd": 9.68,
+            "liquidityUsd": 2432194.62,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "8Dqoqn4dwpau6nNg6r7TYVx8FfPELJrknCFZvxekfjhN",
+            "baseToken": "AVAX",
+            "priceUsd": 9.34,
+            "liquidityUsd": 1341684.66,
+            "volume24h": 83313.83
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "26ZphtWFEh9LEkrR8ZKWq1V9Sd27seZ8s6Q1NULVT7Ds",
+            "baseToken": "AVAX",
+            "priceUsd": 9.37,
+            "liquidityUsd": 4495247.57,
+            "volume24h": 83313.83
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 7950217,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": -0.00008512,
+        "status": "Neutro",
+        "insight": "Funding: -0.0085%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": true,
+        "source": "DefiLlama",
+        "confidence": "symbol_name_match",
+        "name": "Avalanche Core Bridge",
+        "slug": "avalanche-core-bridge",
+        "category": "Canonical Bridge",
+        "chains": [
+          "Ethereum",
+          "Bitcoin"
+        ],
+        "tvl": 121099491.73224922,
+        "tvlChange1d": -1.5337248363016585,
+        "tvlChange7d": -7.438224551544664,
+        "fees24h": null,
+        "fees30d": null,
+        "revenue24h": null,
+        "revenue30d": null
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604508490,
+      "team": {
+        "status": "publica",
+        "members": [
+          "Emin Gun Sirer",
+          "Kevin Sekniqi"
+        ],
+        "transparencia": "Alta"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Utilitario DeFi",
+        "estrategia": "Hold longo prazo",
+        "confiancaAnalise": "Media",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [],
+        "oportunidades": [
+          "TVL detectado na DefiLlama: $121,099,492."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "medium",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 8,
+        "comunidade": 2,
+        "desenvolvimento": 5,
+        "onchain": 2,
+        "utilidade": 7,
+        "total": 55,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "symbol_name_match"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "medium",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas posicao pequena",
+        "maxPortfolioPct": 2,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel.",
+          "TVL mensuravel na DefiLlama: $121,099,492."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 6307
+  },
+  {
+    "coin": "PEPE",
+    "status": "error",
+    "error": "Moeda \"PEPE\" nao encontrada no CoinGecko."
+  },
+  {
+    "coin": "FLOKI",
+    "status": "error",
+    "error": "Moeda \"FLOKI\" nao encontrada no CoinGecko."
+  },
+  {
+    "coin": "BONK",
+    "status": "success",
+    "data": {
+      "token": "Bonk",
+      "simbolo": "BONK",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/28600/thumb/bonk.jpg",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 2100983.27,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "3UwfrdLTpAjxTRni1boc5HUWe6hzc4HgE5yLdvEp2Noc",
+            "baseToken": "Bonk",
+            "priceUsd": 0.000004821,
+            "liquidityUsd": 159755.16,
+            "volume24h": 233634.91
+          },
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "31p1hptjhFo6ZD8oBqkfutNXQKGGPyi7YcEAfsyKW777",
+            "baseToken": "Bonk",
+            "priceUsd": 0.000004809,
+            "liquidityUsd": 160261.98,
+            "volume24h": 375846.83
+          },
+          {
+            "dex": "orca",
+            "chainId": "solana",
+            "pairAddress": "8QaXeHBrShJTdtN1rWCccBxpSVvKksQ2PCu5nufb2zbk",
+            "baseToken": "Bonk",
+            "priceUsd": 0.000004824,
+            "liquidityUsd": 47253.46,
+            "volume24h": 2969.91
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "G7mw1d83ismcQJKkzt62Ug4noXCjVhu3eV7U5EMgge6Z",
+            "baseToken": "Bonk",
+            "priceUsd": 0.000004825,
+            "liquidityUsd": 28233.11,
+            "volume24h": 5752.99
+          },
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "4XspUUYDz5EkNvNKy8BngHt6Tx4rTe6nJvbq7A9hUmR1",
+            "baseToken": "Bonk",
+            "priceUsd": 0.000006559,
+            "liquidityUsd": 1705479.56,
+            "volume24h": 83313.83
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": null,
+        "change24h": null,
+        "signal": "Desconhecido",
+        "insight": "Dados de futuros não disponíveis."
+      },
+      "fundingRate": {
+        "rate": null,
+        "status": "Desconhecido",
+        "insight": "N/A"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": false,
+        "source": "DefiLlama",
+        "confidence": "unavailable",
+        "note": "Protocolo nao encontrado na lista publica da DefiLlama."
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604518601,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Especulativo",
+        "estrategia": "Swing Trade",
+        "confiancaAnalise": "Baixa",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [
+          "Sem evidencia gratuita forte de desenvolvimento ou TVL de protocolo."
+        ],
+        "oportunidades": [
+          "Pode se beneficiar de ciclos de alta se provar utilidade e liquidez."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "low",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "defillama_protocol_metrics_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 20,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 5,
+        "total": 42,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "unavailable"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "unavailable"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "low",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas especulacao",
+        "maxPortfolioPct": 1,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 648
+  },
+  {
+    "coin": "WIF",
+    "status": "success",
+    "data": {
+      "token": "dogwifhat",
+      "simbolo": "WIF",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/33566/thumb/dogwifhat.jpg",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 3502.39,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "raydium",
+            "chainId": "solana",
+            "pairAddress": "2x1wn6pd6qAGNLSZgujZwUNF4bfDCvS7LmYsh6yDkLtZ",
+            "baseToken": "WIF",
+            "priceUsd": 0.006703,
+            "liquidityUsd": 3502.39,
+            "volume24h": 27.86
+          },
+          {
+            "dex": "pumpfun",
+            "chainId": "solana",
+            "pairAddress": "3f6DdGCvNgQTB8cXSdSJnGPYcDoJp5easU7xZP9Svnpt",
+            "baseToken": "WIF",
+            "priceUsd": 0.000004,
+            "liquidityUsd": null,
+            "volume24h": 4236.56
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": 83007675,
+        "change24h": null,
+        "signal": "Neutro",
+        "insight": ""
+      },
+      "fundingRate": {
+        "rate": 0.000043,
+        "status": "Neutro",
+        "insight": "Funding: 0.0043%"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": false,
+        "source": "DefiLlama",
+        "confidence": "unavailable",
+        "note": "Protocolo nao encontrado na lista publica da DefiLlama."
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604522204,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Especulativo",
+        "estrategia": "Swing Trade",
+        "confiancaAnalise": "Baixa",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [
+          "Liquidez publica fraca ou concentrada.",
+          "Sem evidencia gratuita forte de desenvolvimento ou TVL de protocolo."
+        ],
+        "oportunidades": [
+          "Pode se beneficiar de ciclos de alta se provar utilidade e liquidez."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "low",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "defillama_protocol_metrics_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 5,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 5,
+        "total": 36,
+        "nivel": "EXTREMO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "confirmed"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "unavailable"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "low",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas especulacao",
+        "maxPortfolioPct": 1,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 591
+  },
+  {
+    "coin": "MOG",
+    "status": "success",
+    "data": {
+      "token": "Mog Coin",
+      "simbolo": "MOG",
+      "descricao": "Sem descrição disponível em português.",
+      "setor": [],
+      "logoUrl": "https://coin-images.coingecko.com/coins/images/31059/thumb/MOG_LOGO_200x200.png",
+      "website": "desconhecido",
+      "whitepaper": "desconhecido",
+      "blockchain": "desconhecido",
+      "contrato": "desconhecido",
+      "dataLancamento": "desconhecido",
+      "preco": null,
+      "change24h": null,
+      "tokenomics": {
+        "circulatingSupply": null,
+        "totalSupply": null,
+        "maxSupply": null,
+        "marketCap": null,
+        "fdv": null,
+        "percentCirculating": null,
+        "distribuicao": null
+      },
+      "liquidity": {
+        "liquidezTotal": 56583714.97,
+        "volume24h": null,
+        "volumeFalsoDetectado": null,
+        "holders": null,
+        "topHoldersConcentracao": null,
+        "pares": [
+          {
+            "dex": "meteora",
+            "chainId": "solana",
+            "pairAddress": "FpjuufueLC2wn2Ya8aR5kN2iYW9p8rSDvAiDrBCY4haM",
+            "baseToken": "MOG",
+            "priceUsd": 0.0001368,
+            "liquidityUsd": 56583714.97,
+            "volume24h": 3.99
+          },
+          {
+            "dex": "pulsex",
+            "chainId": "pulsechain",
+            "pairAddress": "0x1B9331bc1fB7C58C4372C04b3328326A9e4D446E",
+            "baseToken": "MOG",
+            "priceUsd": null,
+            "liquidityUsd": null,
+            "volume24h": 0
+          }
+        ]
+      },
+      "community": {
+        "twitterFollowers": null,
+        "telegramMembers": null,
+        "redditSubscribers": null,
+        "scoreEngajamento": 4
+      },
+      "openInterest": {
+        "value": null,
+        "change24h": null,
+        "signal": "Desconhecido",
+        "insight": "Dados de futuros não disponíveis."
+      },
+      "fundingRate": {
+        "rate": null,
+        "status": "Desconhecido",
+        "insight": "N/A"
+      },
+      "marketSentiment": {
+        "label": "Neutro",
+        "score": 0,
+        "factores": []
+      },
+      "relativePerformance": {
+        "vsBTC7d": null,
+        "vsETH7d": null,
+        "classBTC": "Desconhecido",
+        "classETH": "Desconhecido",
+        "insight": "Comparativo 7d vs BTC/ETH"
+      },
+      "projectAge": {
+        "categoria": "Desconhecido",
+        "genesisDate": null,
+        "insight": "N/A"
+      },
+      "securityAudit": null,
+      "protocolMetrics": {
+        "matched": false,
+        "source": "DefiLlama",
+        "confidence": "unavailable",
+        "note": "Protocolo nao encontrado na lista publica da DefiLlama."
+      },
+      "unlockData": {
+        "source": "DropsTab",
+        "found": false,
+        "confidence": "unavailable",
+        "risk": "Desconhecido",
+        "note": "DROPSTAB_API_KEY nao configurada; unlock dedicado nao consultado."
+      },
+      "tickers": [],
+      "devData": null,
+      "timestamp": 1780604525855,
+      "team": {
+        "status": "desconhecido",
+        "members": [
+          "N/A"
+        ],
+        "transparencia": "Desconhecida"
+      },
+      "vesting": {
+        "risco": "Desconhecido",
+        "descricao": "Sem fonte dedicada gratuita para calendario de unlock. A avaliacao usa proxy de supply circulante/total, FDV e dados publicos disponiveis.",
+        "percentUnlock60dias": null
+      },
+      "conclusion": {
+        "tipoAtivo": "Especulativo",
+        "estrategia": "Swing Trade",
+        "confiancaAnalise": "Baixa",
+        "resumo": "Analise gratuita baseada em dados publicos de CoinGecko, DexScreener, DefiLlama, GoPlus e Binance publica. A tese depende de liquidez, utilidade, seguranca e continuidade do ecossistema.",
+        "riscos": [
+          "Sem evidencia gratuita forte de desenvolvimento ou TVL de protocolo."
+        ],
+        "oportunidades": [
+          "Pode se beneficiar de ciclos de alta se provar utilidade e liquidez."
+        ]
+      },
+      "analysisMode": "free_heuristic",
+      "sourceConfidence": "low",
+      "aiUsed": false,
+      "missingData": [
+        "coingecko_detail_unavailable",
+        "official_website_unverified",
+        "whitepaper_unavailable",
+        "token_allocation_unavailable",
+        "dropstab_unlock_schedule_unavailable",
+        "unlock_schedule_source_missing",
+        "native_or_no_contract_security_source",
+        "holders_count_unavailable",
+        "top_holders_concentration_unavailable",
+        "defillama_protocol_metrics_unavailable",
+        "github_developer_data_unavailable",
+        "community_metrics_sparse"
+      ],
+      "score": {
+        "liquidez": 25,
+        "tokenomics": 8,
+        "unlock": 6,
+        "seguranca": 8,
+        "equipe": 4,
+        "comunidade": 2,
+        "desenvolvimento": 2,
+        "onchain": 2,
+        "utilidade": 5,
+        "total": 44,
+        "nivel": "ALTO",
+        "weights": {
+          "utilidade": 0.15,
+          "tokenomics": 0.15,
+          "seguranca": 0.15,
+          "equipe": 0.1,
+          "liquidez": 0.1,
+          "comunidade": 0.1,
+          "desenvolvimento": 0.1,
+          "onchain": 0.1,
+          "potencial2027": 0.05
+        },
+        "blockers": [
+          "UNLOCK_SCHEDULE_UNKNOWN",
+          "HOLDERS_UNKNOWN"
+        ]
+      },
+      "sourceLedger": {
+        "identity": {
+          "source": "CoinGecko",
+          "confidence": "estimated"
+        },
+        "marketData": {
+          "source": "CoinGecko",
+          "confidence": "unavailable"
+        },
+        "dexLiquidity": {
+          "source": "DexScreener",
+          "confidence": "confirmed"
+        },
+        "derivatives": {
+          "source": "Binance Futures",
+          "confidence": "unavailable"
+        },
+        "contractSecurity": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "protocolMetrics": {
+          "source": "DefiLlama",
+          "confidence": "unavailable"
+        },
+        "team": {
+          "source": "Heuristica gratuita + CoinGecko",
+          "confidence": "estimated"
+        },
+        "vesting": {
+          "source": "Proxy gratuito por supply circulante",
+          "confidence": "unavailable"
+        },
+        "development": {
+          "source": "CoinGecko developer_data",
+          "confidence": "unavailable"
+        },
+        "holders": {
+          "source": "GoPlus Security",
+          "confidence": "unavailable"
+        },
+        "conclusion": {
+          "source": "Heuristica gratuita",
+          "confidence": "estimated"
+        }
+      },
+      "dataQuality": {
+        "level": "medium",
+        "label": "Media",
+        "confidence": "low",
+        "mode": "free_heuristic",
+        "criticalMissing": [
+          "holders_count_unavailable",
+          "top_holders_concentration_unavailable"
+        ],
+        "summary": "Analise util, mas com lacunas. Confira fontes oficiais antes de investir."
+      },
+      "holdAssessment": {
+        "recommendation": "Apenas especulacao",
+        "maxPortfolioPct": 1,
+        "horizon": "medio/longo prazo ate 2027",
+        "confidence": "Media",
+        "reasons": [
+          "Existe liquidez DEX mensuravel."
+        ],
+        "risks": [
+          "Cronograma de unlock/vesting nao foi verificado em fonte dedicada.",
+          "Concentracao de holders e baleias ainda nao foi medida."
+        ],
+        "conditionsToImprove": [
+          "Confirmar unlocks em fonte dedicada.",
+          "Validar holders e concentracao on-chain.",
+          "Confirmar produto/receita/TVL quando aplicavel.",
+          "Revisar links oficiais e equipe."
+        ]
+      }
+    },
+    "duration": 644
+  }
+]

@@ -6,14 +6,12 @@ import { toast } from "sonner";
 import { scanICOs, ICOAnalysisResult } from "@/lib/ico-analyzer";
 import { ICODetailView } from "./ICODetailView";
 import { useI18n } from "@/lib/i18n";
-import { useAuth } from "@/context/AuthContext";
 
 export function ICOScanner() {
   const [isScanning, setIsScanning] = useState(false);
   const [results, setResults] = useState<ICOAnalysisResult[] | null>(null);
   const [selectedICO, setSelectedICO] = useState<ICOAnalysisResult | null>(null);
   const { t } = useI18n();
-  const { user, setUser } = useAuth();
 
   const handleScan = useCallback(async () => {
     setIsScanning(true);
@@ -23,29 +21,13 @@ export function ICOScanner() {
       const resp = await scanICOs();
       setResults(resp);
 
-      // Deduct 30 credits locally if the user is not admin
-      const adminEmail = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
-      const userEmail = (user?.email || '').toLowerCase();
-      const isAdmin = userEmail === adminEmail;
-
-      if (user && !isAdmin) {
-        setUser((prev: any) => {
-          if (!prev) return null;
-          const currentBalance = prev.creditBalance ?? 0;
-          return {
-            ...prev,
-            creditBalance: Math.max(0, currentBalance - 30)
-          };
-        });
-      }
-
       toast.success(t("signals_found", { count: resp.length.toString() }));
     } catch (error: any) {
       toast.error(error.message || "Error scanning ICOs.");
     } finally {
       setIsScanning(false);
     }
-  }, [t, user, setUser]);
+  }, [t]);
 
   if (selectedICO) {
     return <ICODetailView ico={selectedICO} onBack={() => setSelectedICO(null)} />;
@@ -58,8 +40,8 @@ export function ICOScanner() {
           <h3 className="text-lg font-semibold text-foreground flex items-center gap-2 flex-wrap">
             <ShieldCheck size={20} className="text-primary" />
             {t("ico_scanner_title")}
-            <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">
-              30 Créditos
+            <span className="text-[8px] md:text-[9px] bg-primary/15 text-primary px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">
+              Dados publicos
             </span>
           </h3>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl">
@@ -102,10 +84,11 @@ export function ICOScanner() {
               <div 
                 key={ico.id} 
                 className={`glass-card p-5 cursor-pointer border-2 transition-all hover:bg-white/5 ${
-                  ico.verdict === "DADOS INCOMPLETOS" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "border-warning/30 hover:border-warning/60" :
-                  ico.verdict === "ALTO RISCO" || ico.verdict === "EVITAR" || ico.verdict === "RISCO CRÍTICO" ? "border-destructive/30 hover:border-destructive/60" :
+                  ico.verdict === "DADOS INCOMPLETOS" || ico.verdict === "AGUARDAR DADOS" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "border-warning/30 hover:border-warning/60" :
+                  ico.verdict === "ALTO RISCO" || ico.verdict === "EVITAR" || ico.verdict === "RISCO CRITICO" || ico.verdict === "RISCO CRÍTICO" ? "border-destructive/30 hover:border-destructive/60" :
                   ico.verdict === "CAUTELA" ? "border-warning/30 hover:border-warning/60" :
-                  ico.verdict === "OPORTUNIDADE" ? "border-accent/40 hover:border-accent/70" :
+                  ico.verdict === "OPORTUNIDADE" || ico.verdict === "POTENCIAL - VALIDAR" ? "border-accent/40 hover:border-accent/70" :
+                  ico.verdict === "MONITORAR" ? "border-primary/30 hover:border-primary/60" :
                   ico.verdict === "GEMA DETECTADA" ? "border-yellow-500/50 bg-yellow-500/5 shadow-[0_0_15px_rgba(234,179,8,0.2)]" :
                   "border-success/30 hover:border-success/60"
                 }`}
@@ -115,18 +98,16 @@ export function ICOScanner() {
                   <div>
                     <h5 className="font-bold text-lg text-foreground leading-tight">
                       {ico.name}
-                      {ico.verdict === "GEMA DETECTADA" && " 💎"}
                     </h5>
                     <span className="text-xs text-muted-foreground">{ico.symbol} • {ico.blockchain}</span>
                   </div>
                   <div className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${
-                    ico.verdict === "ENTRAR FORTE" ? "bg-success/20 text-success" :
-                    ico.verdict === "GEMA DETECTADA" ? "bg-yellow-500/20 text-yellow-500" :
-                    ico.verdict === "OPORTUNIDADE" ? "bg-accent/20 text-accent" :
-                    ico.verdict === "CAUTELA" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" ? "bg-warning/20 text-warning" :
+                    ico.verdict === "MONITORAR" ? "bg-primary/15 text-primary" :
+                    ico.verdict === "POTENCIAL - VALIDAR" || ico.verdict === "OPORTUNIDADE" ? "bg-accent/20 text-accent" :
+                    ico.verdict === "CAUTELA" || ico.verdict === "AGUARDAR DADOS" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" ? "bg-warning/20 text-warning" :
                     "bg-destructive/20 text-destructive"
                   }`}>
-                    {ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" ? t("scam_discarded") : ico.verdict}
+                    {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? t("scam_discarded") : ico.verdict}
                   </div>
                 </div>
 
@@ -135,6 +116,12 @@ export function ICOScanner() {
                     <span className="text-muted-foreground text-[11px] uppercase font-bold tracking-wider">{t("adjusted_score")}</span>
                     <span className="font-black text-foreground text-sm">{ico.score.toFixed(1)}<span className="text-[10px] text-muted-foreground font-normal">/10</span></span>
                   </div>
+
+                  {ico.scoreCapReasons?.length > 0 && (
+                    <div className="rounded-lg border border-warning/25 bg-warning/10 p-2 text-[11px] text-warning">
+                      <span className="font-bold uppercase">Nota travada:</span> {ico.scoreCapReasons[0]}
+                    </div>
+                  )}
                   
                   <div className="grid grid-cols-2 gap-2 text-[10px]">
                     <div className="bg-background/30 p-2 rounded-lg border border-border/30 flex flex-col justify-between">
@@ -169,7 +156,7 @@ export function ICOScanner() {
                   </div>
                 )}
                 
-                {ico.missingLinks.length === 0 && !ico.isScamSuspicion && (
+                {ico.missingLinks.length === 0 && !ico.isScamSuspicion && !ico.scoreCapReasons?.length && (
                   <div className="bg-success/10 border border-success/20 rounded p-2 text-xs text-success flex items-start gap-1.5 mt-2">
                     <ShieldCheck size={14} className="shrink-0 mt-0.5" />
                     <p>{t("security_checks_passed")}</p>

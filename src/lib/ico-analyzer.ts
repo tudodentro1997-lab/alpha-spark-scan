@@ -28,8 +28,20 @@ export type ICOMetrics = {
   securityAndAudit: number; // 0-10
 };
 
-export type ICOStatus = "PRÉ-ICO" | "ICO ATIVO" | "FINALIZADO";
-export type ICOVerdict = "GEMA DETECTADA" | "ENTRAR FORTE" | "OPORTUNIDADE" | "CAUTELA" | "ALTO RISCO" | "DADOS INCOMPLETOS" | "RISCO CRÍTICO";
+export type ICOStatus = "PRÉ-ICO" | "ICO ATIVO" | "FINALIZADO" | "DEX_NEW_LISTING" | "MARKET_TRENDING" | "AGUARDANDO_DADOS";
+export type ICOVerdict =
+  | "MONITORAR"
+  | "AGUARDAR DADOS"
+  | "POTENCIAL - VALIDAR"
+  | "EVITAR"
+  | "ALTO RISCO"
+  | "RISCO CRITICO"
+  | "RISCO CRÍTICO"
+  | "DADOS INCOMPLETOS"
+  | "CAUTELA"
+  | "OPORTUNIDADE"
+  | "GEMA DETECTADA"
+  | "ENTRAR FORTE";
 
 export interface ICOInstitutionalData {
   isSimulated: boolean;
@@ -223,11 +235,14 @@ export async function scanICOs(): Promise<ICOAnalysisResult[]> {
     return realData;
     
   } catch (error) {
-    console.error("⚠️ Fallback: Servidor Express não está rodando. Retornando dados simulados.", error);
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        resolve(mockICOs);
-      }, 1500);
-    });
+    console.error("Radar ICO falhou com dados reais. Mock bloqueado por seguranca.", error);
+    if (import.meta.env.DEV && import.meta.env.VITE_ENABLE_ICO_MOCKS === "true") {
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(mockICOs);
+        }, 1500);
+      });
+    }
+    throw new Error(error?.message || "Falha ao executar varredura com dados reais.");
   }
 }

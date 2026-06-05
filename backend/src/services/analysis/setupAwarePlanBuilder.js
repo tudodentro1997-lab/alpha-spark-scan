@@ -2,49 +2,55 @@ const VALID_SIGNALS = new Set(['LONG', 'SHORT']);
 
 const PROFILES = {
   REVERSAL: {
-    minStopPct: 0.0045,
+    minStopPct: 0.0060,
     maxStopPct: 0.020,
-    atrStop: 0.50,
+    atrStop: 0.70,
+    stopBufferAtr: 0.18,
     targetRs: [0.75, 1.25, 2.0],
     minFirstR: 0.7,
     label: 'reversao'
   },
   PULLBACK: {
-    minStopPct: 0.0105,
+    minStopPct: 0.0120,
     maxStopPct: 0.052,
-    atrStop: 1.35,
+    atrStop: 1.45,
+    stopBufferAtr: 0.25,
     targetRs: [0.95, 1.75, 2.7],
     minFirstR: 0.75,
     label: 'pullback'
   },
   CONTINUATION: {
-    minStopPct: 0.0100,
+    minStopPct: 0.0115,
     maxStopPct: 0.052,
-    atrStop: 1.30,
+    atrStop: 1.40,
+    stopBufferAtr: 0.25,
     targetRs: [0.95, 1.75, 2.8],
     minFirstR: 0.75,
     label: 'continuacao'
   },
   BREAKOUT: {
-    minStopPct: 0.0065,
+    minStopPct: 0.0080,
     maxStopPct: 0.034,
-    atrStop: 0.80,
+    atrStop: 0.95,
+    stopBufferAtr: 0.20,
     targetRs: [0.80, 1.45, 2.4],
     minFirstR: 0.65,
     label: 'rompimento'
   },
   SQUEEZE: {
-    minStopPct: 0.0065,
+    minStopPct: 0.0080,
     maxStopPct: 0.034,
-    atrStop: 0.85,
+    atrStop: 0.95,
+    stopBufferAtr: 0.20,
     targetRs: [0.80, 1.45, 2.4],
     minFirstR: 0.65,
     label: 'squeeze'
   },
   DEFAULT: {
-    minStopPct: 0.007,
+    minStopPct: 0.0080,
     maxStopPct: 0.038,
-    atrStop: 0.80,
+    atrStop: 0.95,
+    stopBufferAtr: 0.20,
     targetRs: [0.90, 1.6, 2.5],
     minFirstR: 0.75,
     label: 'setup'
@@ -111,7 +117,13 @@ export function classifySetupPlan({ directionalDecision = null, stages = {} } = 
   return 'DEFAULT';
 }
 
-function collectStopCandidates({ signal, entry, klines, stages, entryZone, stopZone }) {
+function withStopBuffer(signal, price, buffer) {
+  const value = num(price);
+  if (!Number.isFinite(value)) return null;
+  return isLong(signal) ? value - buffer : value + buffer;
+}
+
+function collectStopCandidates({ signal, entry, klines, stages, entryZone, stopZone, buffer = 0 }) {
   const stage1 = stages?.stage1 || {};
   const last8 = lastValidCandles(klines, 8);
   const last14 = lastValidCandles(klines, 14);
@@ -120,23 +132,23 @@ function collectStopCandidates({ signal, entry, klines, stages, entryZone, stopZ
 
   if (isLong(signal)) {
     candidates.push(
-      num(entryZone?.bottom),
-      num(stopZone?.bottom),
-      num(stage1.protectedLow),
-      candleExtreme(last8, 'low'),
-      candleExtreme(last14, 'low'),
-      candleExtreme(last24, 'low')
+      withStopBuffer(signal, entryZone?.bottom, buffer),
+      withStopBuffer(signal, stopZone?.bottom, buffer),
+      withStopBuffer(signal, stage1.protectedLow, buffer),
+      withStopBuffer(signal, candleExtreme(last8, 'low'), buffer),
+      withStopBuffer(signal, candleExtreme(last14, 'low'), buffer),
+      withStopBuffer(signal, candleExtreme(last24, 'low'), buffer)
     );
     return candidates.filter(value => Number.isFinite(value) && value < entry);
   }
 
   candidates.push(
-    num(entryZone?.top),
-    num(stopZone?.top),
-    num(stage1.protectedHigh),
-    candleExtreme(last8, 'high'),
-    candleExtreme(last14, 'high'),
-    candleExtreme(last24, 'high')
+    withStopBuffer(signal, entryZone?.top, buffer),
+    withStopBuffer(signal, stopZone?.top, buffer),
+    withStopBuffer(signal, stage1.protectedHigh, buffer),
+    withStopBuffer(signal, candleExtreme(last8, 'high'), buffer),
+    withStopBuffer(signal, candleExtreme(last14, 'high'), buffer),
+    withStopBuffer(signal, candleExtreme(last24, 'high'), buffer)
   );
   return candidates.filter(value => Number.isFinite(value) && value > entry);
 }
@@ -230,6 +242,43 @@ function normalizeTargets({ signal, entry, risk, profile, plan, warnings }) {
   };
 }
 
+function assessRiskPlanQuality({ setupClass, chosenStop, stopLoss, entry, risk, minRisk, maxRisk, targetPlan, warnings }) {
+  let score = 100;
+  const stopPct = entry > 0 ? risk / entry : 0;
+  const minRiskRatio = minRisk > 0 ? risk / minRisk : 1;
+  const maxRiskRatio = maxRisk > 0 ? risk / maxRisk : 1;
+  const targetRr = Number(targetPlan.targetRr || 0);
+
+  if (minRiskRatio < 0.95) score -= 28;
+  if (maxRiskRatio > 1.10) score -= 22;
+  if (targetRr < 0.75) score -= 24;
+  else if (targetRr < 0.95 && ['PULLBACK', 'CONTINUATION'].includes(setupClass)) score -= 12;
+  if (targetPlan.rebuilt) score -= 6;
+  if (chosenStop.source === 'setup_atr_fallback') score -= 14;
+  if (chosenStop.source === 'setup_risk_cap') score -= 10;
+  if (stopPct < 0.006 && setupClass !== 'REVERSAL') score -= 18;
+  if (stopPct < 0.0045) score -= 16;
+  if (warnings.includes('SETUP_AWARE_SL_RISK_CAPPED')) score -= 10;
+
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+  const label = clamped >= 80
+    ? 'strong'
+    : clamped >= 65
+      ? 'acceptable'
+      : clamped >= 50
+        ? 'fragile'
+        : 'poor';
+
+  return {
+    score: clamped,
+    label,
+    stopPct,
+    riskToMinRisk: Number(minRiskRatio.toFixed(2)),
+    riskToMaxRisk: Number(maxRiskRatio.toFixed(2)),
+    firstTargetR: Number(targetRr.toFixed(2))
+  };
+}
+
 export function refineSetupAwarePlan({
   signal,
   currentPrice,
@@ -251,12 +300,14 @@ export function refineSetupAwarePlan({
   const warnings = [];
   const minRisk = Math.max(num(atr, 0) * profile.atrStop, entry * profile.minStopPct);
   const maxRisk = Math.max(minRisk * 1.4, entry * profile.maxStopPct);
+  const stopBuffer = Math.max(num(atr, 0) * profile.stopBufferAtr, entry * 0.0015);
   const existingStop = num(plan.stopLoss);
-  const candidates = collectStopCandidates({ signal, entry, klines, stages, entryZone, stopZone });
+  const candidates = collectStopCandidates({ signal, entry, klines, stages, entryZone, stopZone, buffer: stopBuffer });
   const preserveStructuralStop = ['CONTINUATION', 'PULLBACK'].includes(setupClass)
     && existingStop > 0
     && stopOk(signal, entry, existingStop)
-    && Math.abs(entry - existingStop) >= minRisk * 0.95;
+    && Math.abs(entry - existingStop) >= minRisk * 0.95
+    && Math.abs(entry - existingStop) <= maxRisk * 1.15;
   const chosenStop = preserveStructuralStop
     ? { stop: existingStop, source: 'existing_structural_plan', adjusted: false }
     : chooseStop({
@@ -272,6 +323,17 @@ export function refineSetupAwarePlan({
   const stopLoss = chosenStop.stop;
   const risk = Math.abs(entry - stopLoss);
   const targetPlan = normalizeTargets({ signal, entry, risk, profile, plan, warnings });
+  const riskPlanQuality = assessRiskPlanQuality({
+    setupClass,
+    chosenStop,
+    stopLoss,
+    entry,
+    risk,
+    minRisk,
+    maxRisk,
+    targetPlan,
+    warnings
+  });
   const adjusted = chosenStop.adjusted || targetPlan.rebuilt;
   const valid = stopOk(signal, entry, stopLoss) && targetOk(signal, entry, targetPlan.takeProfit1) && risk > 0;
 
@@ -293,6 +355,7 @@ export function refineSetupAwarePlan({
     warnings,
     riskAmount: risk,
     riskRewardRatio: targetPlan.targetRr,
+    riskPlanQuality,
     tpSource,
     slAnchor: chosenStop.adjusted ? chosenStop.source : plan.slAnchor,
     slReason: chosenStop.adjusted

@@ -102,10 +102,11 @@ Links:
 ### 2026-06-05 - Risco de score inflado por indicadores correlacionados
 
 Severidade: MEDIO
-Status: ABERTO
+Status: EM TRATAMENTO
 Modulo: Motor de analise
 Descricao: Indicadores parecidos podem somar pontos repetidos para a mesma informacao de mercado.
 Impacto: Score alto sem vantagem real.
 Plano de correcao: Reestruturar score por familias independentes.
+Atualizacao 2026-06-05: Adicionada camada `riskPlanQuality`, `directionBias` e `tradeQuality` no Nexus para separar direcao provavel de trade executavel. Ainda precisa replay 90d completo para confirmar melhora estatistica.
 Links:
 - [[regras_nexus]]

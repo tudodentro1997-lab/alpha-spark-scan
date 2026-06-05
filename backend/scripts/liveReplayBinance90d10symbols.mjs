@@ -37,7 +37,12 @@ function parseArgs(argv) {
     productionJournalPath: null,
     productionToleranceMs: 10 * 60 * 1000,
     opportunityAudit: false,
-    targetAuditHorizonCandles: 288
+    targetAuditHorizonCandles: 288,
+    marketType: 'spot',
+    riskPct: 0.01,
+    maxSimultaneous: 3,
+    maxTradesPerDay: 5,
+    partialModel: 'principal'
   };
 
   for (const arg of argv) {
@@ -57,6 +62,11 @@ function parseArgs(argv) {
     else if (arg.startsWith('--production-tolerance-min=')) args.productionToleranceMs = Number(arg.split('=')[1]) * 60 * 1000;
     else if (arg === '--opportunity-audit') args.opportunityAudit = true;
     else if (arg.startsWith('--target-audit-horizon-candles=')) args.targetAuditHorizonCandles = Number(arg.split('=')[1]);
+    else if (arg.startsWith('--market=')) args.marketType = arg.split('=')[1];
+    else if (arg.startsWith('--risk-pct=')) args.riskPct = Number(arg.split('=')[1]);
+    else if (arg.startsWith('--max-simultaneous=')) args.maxSimultaneous = Number(arg.split('=')[1]);
+    else if (arg.startsWith('--max-trades-per-day=')) args.maxTradesPerDay = Number(arg.split('=')[1]);
+    else if (arg.startsWith('--partial-model=')) args.partialModel = arg.split('=')[1];
   }
 
   return args;
@@ -65,7 +75,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 
 console.log('[LIVE REPLAY 90D] Iniciando validacao 90 dias / 10 moedas.');
-console.log(`[LIVE REPLAY 90D] Dias=${args.days}, warmup=${args.warmupDays}, decisao=${args.decisionTimeframe}, sampleStep=${args.decisionSampleStep}, modos=${args.modes?.join(',') || 'todos'}, auditoria=${args.auditCompare ? 'sim' : 'nao'}, lifecycle=${args.lifecycleCompare ? 'sim' : 'nao'}`);
+console.log(`[LIVE REPLAY 90D] Dias=${args.days}, warmup=${args.warmupDays}, mercado=${args.marketType}, risco=${args.riskPct}, parciais=${args.partialModel}, decisao=${args.decisionTimeframe}, sampleStep=${args.decisionSampleStep}, modos=${args.modes?.join(',') || 'todos'}, auditoria=${args.auditCompare ? 'sim' : 'nao'}, lifecycle=${args.lifecycleCompare ? 'sim' : 'nao'}`);
 
 try {
   const { result, jsonPath, mdPath, auditMdPath } = await runLiveReplayBinance30d({
@@ -87,6 +97,11 @@ try {
     productionToleranceMs: args.productionToleranceMs,
     opportunityAudit: args.opportunityAudit,
     targetAuditHorizonCandles: args.targetAuditHorizonCandles,
+    marketType: args.marketType,
+    riskPct: args.riskPct,
+    maxSimultaneous: args.maxSimultaneous,
+    maxTradesPerDay: args.maxTradesPerDay,
+    partialModel: args.partialModel,
     progress: true,
     compactOutput: true
   });

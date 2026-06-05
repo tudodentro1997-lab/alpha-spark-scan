@@ -18,6 +18,71 @@ Links:
 - nome_da_nota_relacionada
 ```
 
+## 2026-06-05 - Separacao entre direcao e qualidade real do trade no Nexus
+
+Tipo: fix + refactor
+Modulo: Nexus / Motor de Analise / Score / Stop TP
+Arquivos alterados:
+- `backend/src/services/analysis/setupAwarePlanBuilder.js`
+- `backend/src/services/analysis/smartMoney.js`
+- `backend/src/services/analysis/scoreCalibration.js`
+- `backend/src/services/analysis/index.js`
+
+Resumo:
+- Fortalecido o plano por setup para stop/TP: stops recebem buffer tecnico por regime, nao ficam exatamente em fundo/topo obvio, e stops estruturais largos demais deixam de ser preservados cegamente.
+- Criada nota `riskPlanQuality` para avaliar se entrada, stop e alvo formam um trade bom, separada da direcao provavel.
+- Resultado de analise agora carrega `directionBias` e `tradeQuality`, permitindo dizer "direcao pode estar certa" sem chamar automaticamente de trade executavel.
+- Calibracao final de score passou a considerar `riskPlanQuality` e aplicar caps para `TRADE_QUALITY_POOR`/`TRADE_QUALITY_FRAGILE`.
+
+Validacao:
+- `node --check backend/src/services/analysis/setupAwarePlanBuilder.js`
+- `node --check backend/src/services/analysis/smartMoney.js`
+- `node --check backend/src/services/analysis/scoreCalibration.js`
+- `node --check backend/src/services/analysis/index.js`
+- Replay Spot curto 7d / 10 ativos / 1h / sample step 6 concluiu com `LOOKAHEAD=0`.
+- Replay Spot 90d completo / 10 ativos / 1h / sample step 1 concluiu com `LOOKAHEAD=0`; melhor modo atual ficou em 98,59 USDT, PF 0,77 e win rate 45,45%.
+
+Riscos restantes:
+- O replay 90d completo ainda nao provou edge lucrativo; melhoria de PF nao basta para liberar execucao automatica real.
+- CVD WS ainda reportou timeout de Mongo Settings durante replay, sem impedir a conclusao.
+
+Links:
+- [[regras_nexus]]
+- [[nexus_execucao]]
+- [[backtest]]
+
+## 2026-06-05 - Backtest realista Nexus 90d Spot com 100 USDT
+
+Tipo: audit + test
+Modulo: Nexus / Backtest / Replay
+Arquivos alterados:
+- `backend/src/backtest/liveReplayEngine.js`
+- `backend/scripts/liveReplayBinance90d10symbols.mjs`
+- `backend/scripts/generateNexusRealistic90dAudit.mjs`
+- `audit_results/nexus_backtest_90d_realistic_final_2026-06-05/`
+
+Resumo:
+- Parametrizado o live replay para mercado Spot, risco 1%, maximo de 3 trades simultaneos, limite de 5 trades por dia e parciais configuraveis.
+- Rodado replay 90 dias / 10 ativos / ciclo 1h / Spot / capital inicial 100 USDT.
+- Resultado do melhor modo: Conservador Atual com ciclo, 36 trades, win rate 47,22%, PF 0,72, saldo final 98,72 USDT, drawdown 2,36%, anti-lookahead PASS.
+- Gerados relatorios finais com os nomes solicitados pelo prompt.
+
+Validacao:
+- `node --check backend/src/backtest/liveReplayEngine.js`
+- `node --check backend/scripts/liveReplayBinance90d10symbols.mjs`
+- `node --check backend/scripts/generateNexusRealistic90dAudit.mjs`
+- `node --use-system-ca backend/scripts/liveReplayBinance90d10symbols.mjs --days=90 --warmup-days=30 --decision-timeframe=1h --decision-sample-step=1 --modes=conservative,hunter --lifecycle-compare --opportunity-audit --audit-compare --audit-sample=24 --market=spot --risk-pct=0.01 --max-simultaneous=3 --max-trades-per-day=5 --partial-model=principal`
+
+Riscos restantes:
+- Resultado reprovou execucao automatica por PF menor que 1,20 e saldo final abaixo de 100 USDT.
+- Comparacao de parciais foi pos-processada nas mesmas entradas; para teste perfeito, rodar replay completo por modelo de parcial.
+- CVD WS tentou iniciar e reportou timeout de Mongo Settings, mas o replay terminou com anti-lookahead PASS.
+
+Links:
+- [[backtest]]
+- [[regras_nexus]]
+- [[nexus_execucao]]
+
 ## 2026-06-05 - Auditoria Nexus fluxo de decisao e setups
 
 Tipo: audit

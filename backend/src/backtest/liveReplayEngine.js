@@ -25,6 +25,7 @@ const DEFAULT_SYMBOLS = [
 
 const TIMEFRAMES = ['5m', '15m', '1h', '4h', '1d'];
 const BINANCE_FAPI = 'https://fapi.binance.com/fapi/v1/klines';
+const BINANCE_SPOT_API = 'https://api.binance.com/api/v3/klines';
 const LIMIT = 1500;
 const PRODUCTION_ANALYSIS_LIMITS = Object.freeze({
   '5m': 50,
@@ -70,9 +71,10 @@ function cacheName(symbol, timeframe, start, end) {
   return `${symbol}_${timeframe}_${start}_${end}.json`;
 }
 
-async function fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cacheDir, refresh = false }) {
+async function fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cacheDir, refresh = false, marketType = 'futures' }) {
   ensureDir(cacheDir);
-  const cacheFile = path.join(cacheDir, cacheName(exchangeSymbol, timeframe, startTime, endTime));
+  const normalizedMarket = String(marketType || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
+  const cacheFile = path.join(cacheDir, cacheName(`${normalizedMarket}_${exchangeSymbol}`, timeframe, startTime, endTime));
   if (!refresh && fs.existsSync(cacheFile)) {
     return JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
   }
@@ -82,7 +84,7 @@ async function fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cach
   let failures = 0;
   while (cursor <= endTime) {
     try {
-      const response = await axios.get(BINANCE_FAPI, {
+      const response = await axios.get(normalizedMarket === 'spot' ? BINANCE_SPOT_API : BINANCE_FAPI, {
         params: {
           symbol: exchangeSymbol,
           interval: timeframe,
@@ -130,13 +132,13 @@ async function fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cach
   return unique;
 }
 
-async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, refresh }) {
+async function fetchSymbolMarket({ symbolConfig, startTime, endTime, cacheDir, refresh, marketType = 'futures' }) {
   let lastError = null;
   for (const exchangeSymbol of symbolConfig.alternatives) {
     try {
       const byTimeframe = {};
       for (const timeframe of TIMEFRAMES) {
-        byTimeframe[timeframe] = await fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cacheDir, refresh });
+        byTimeframe[timeframe] = await fetchKlines({ exchangeSymbol, timeframe, startTime, endTime, cacheDir, refresh, marketType });
         if (byTimeframe[timeframe].length < 20 && timeframe !== '1d') {
           throw new Error(`Historico curto para ${exchangeSymbol} ${timeframe}: ${byTimeframe[timeframe].length}`);
         }
@@ -563,7 +565,18 @@ function summarizeOpportunityAudit(rows = []) {
   };
 }
 
-function managementStrategyFor(setup, executionMode = 'FULL') {
+function partialWeightsFor(model = null) {
+  const normalized = String(model || '').toLowerCase();
+  if (normalized === 'principal' || normalized === 'main') return { tp1_weight: 0.50, tp2_weight: 0.25, tp3_weight: 0.25 };
+  if (normalized === 'conservador' || normalized === 'conservative') return { tp1_weight: 0.70, tp2_weight: 0.20, tp3_weight: 0.10 };
+  if (normalized === 'agressivo' || normalized === 'aggressive') return { tp1_weight: 0.33, tp2_weight: 0.33, tp3_weight: 0.34 };
+  return null;
+}
+
+function managementStrategyFor(setup, executionMode = 'FULL', partialModel = null) {
+  const promptWeights = partialWeightsFor(partialModel);
+  if (promptWeights) return promptWeights;
+
   const mode = String(executionMode || 'FULL').toUpperCase();
   const normalizedSetup = String(setup || '').toUpperCase();
   const isContinuation = /CONTINUATION|PULLBACK|BREAKOUT|BREAKDOWN/.test(normalizedSetup);
@@ -673,6 +686,15 @@ export async function runLiveReplayBinance30d(options = {}) {
   const root = options.root || process.cwd();
   const outputDir = options.outputDir || path.join(root, 'audit_results', 'live_replay_binance_30d');
   const cacheDir = path.join(outputDir, 'cache');
+  const marketType = String(options.marketType || options.market || 'futures').toLowerCase() === 'spot' ? 'spot' : 'futures';
+  const riskPct = Math.max(0.001, num(options.riskPct, 0.01));
+  const maxSimultaneous = Math.max(1, Math.round(num(options.maxSimultaneous, 3)));
+  const maxTradesPerDay = Math.max(1, Math.round(num(options.maxTradesPerDay, 5)));
+  const feeRate = num(options.feeRate, 0.001);
+  const defaultSlippage = num(options.defaultSlippage, 0.0005);
+  const highSlippageMin = num(options.highSlippageMin, 0.0010);
+  const highSlippageMax = num(options.highSlippageMax, 0.0025);
+  const partialModel = options.partialModel || 'principal';
   const analysisHistoryPolicy = {
     source: 'same_limits_as_live_scanner',
     fetchedCandlesPerTimeframe: PRODUCTION_ANALYSIS_LIMITS,
@@ -689,10 +711,11 @@ export async function runLiveReplayBinance30d(options = {}) {
     const market = await fetchSymbolMarket({
       symbolConfig,
       startTime: fetchStart,
-      endTime: fetchEnd,
-      cacheDir,
-      refresh: options.refresh === true
-    });
+        endTime: fetchEnd,
+        cacheDir,
+        refresh: options.refresh === true,
+        marketType
+      });
     markets[market.display] = market;
   }
 
@@ -711,7 +734,16 @@ export async function runLiveReplayBinance30d(options = {}) {
 
   for (const mode of modeDefinitions({ lifecycleCompare: options.lifecycleCompare === true })) {
     if (Array.isArray(options.modes) && !options.modes.some(key => mode.key === key || mode.key.startsWith(`${key}_`))) continue;
-    const simulator = new TradeSimulator({ initialCapital: 100, riskPct: 0.05, maxSimultaneous: 5 });
+    const simulator = new TradeSimulator({
+      initialCapital: 100,
+      riskPct,
+      maxSimultaneous,
+      maxTradesPerDay,
+      feeRate,
+      defaultSlippage,
+      highSlippageMin,
+      highSlippageMax
+    });
     const rejected = [];
     const decisions = [];
     const auditComparisons = [];
@@ -759,7 +791,7 @@ export async function runLiveReplayBinance30d(options = {}) {
         const btcBias = buildReplayBtcBias(btcMarket, decisionTime);
         let analysis;
         try {
-          analysis = await analyzeAsset(displaySymbol, replay.input, 'binance', 'futures', '15m', {
+          analysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, '15m', {
             ...mode.analysisOptions,
             btcBias
           });
@@ -777,7 +809,7 @@ export async function runLiveReplayBinance30d(options = {}) {
         // ── AUDIT COMPARE: Run manual mode (1h) analysis for comparison ──
         if (auditCompare && auditSampleInterval > 0 && decisionIndex % auditSampleInterval === 0) {
           try {
-            const manualAnalysis = await analyzeAsset(displaySymbol, replay.input, 'binance', 'futures', '1h', {
+            const manualAnalysis = await analyzeAsset(displaySymbol, replay.input, 'binance', marketType, '1h', {
               ...mode.analysisOptions,
               btcBias
             });
@@ -968,7 +1000,7 @@ export async function runLiveReplayBinance30d(options = {}) {
             setup,
             reason: record.reason,
             analysisCandlesMaxTimestamp: replay.analysisCandlesMaxTimestamp,
-            managementStrategy: managementStrategyFor(setup, executionMode),
+            managementStrategy: managementStrategyFor(setup, executionMode, partialModel),
             replayAudit: getAuditTrail()
           });
           if (!opened.opened) {
@@ -1100,6 +1132,19 @@ export async function runLiveReplayBinance30d(options = {}) {
     timeframes: TIMEFRAMES,
     decisionTimeframe: options.decisionTimeframe || '5m',
     decisionSampleStep,
+    marketType,
+    riskConfig: {
+      initialCapital: 100,
+      riskPct,
+      maxSimultaneous,
+      maxTradesPerDay,
+      feeRate,
+      defaultSlippage,
+      highSlippageMin,
+      highSlippageMax,
+      partialModel,
+      partialWeights: partialWeightsFor(partialModel) || 'regime_default'
+    },
     analysisHistoryPolicy,
     lookaheadFailures: totalLookaheadFailures,
     modes: modeResults,

@@ -11,10 +11,14 @@
             "id": "dc800706e2bcc281",
             "type": "leaf",
             "state": {
-              "type": "graph",
-              "state": {},
-              "icon": "lucide-git-fork",
-              "title": "Visualização em gráfico"
+              "type": "markdown",
+              "state": {
+                "file": "testes_pre_lancamento.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "testes_pre_lancamento"
             }
           }
         ]
@@ -90,6 +94,7 @@
             "state": {
               "type": "backlink",
               "state": {
+                "file": "testes_pre_lancamento.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -99,7 +104,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "Links inversos"
+              "title": "Links inversos para testes_pre_lancamento"
             }
           },
           {
@@ -179,12 +184,16 @@
   },
   "active": "dc800706e2bcc281",
   "lastOpenFiles": [
+    "bugs_abertos.md",
+    "nexus_execucao.md",
+    "mapa_mental.md",
+    "backtest.md",
+    "memoria_principal.md",
     "decisoes_importantes.md",
     "arquitetura_atual.md",
     "ico_scanner.md",
     "testes_pre_lancamento.md",
     "analise_manual.md",
-    "nexus_execucao.md",
     "banco_de_dados.md",
     "varredura_automatica.md"
   ]

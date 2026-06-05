@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "testes_pre_lancamento.md",
+                "file": "ico_scanner.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "testes_pre_lancamento"
+              "title": "ico_scanner"
             }
           }
         ]
@@ -94,7 +94,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "testes_pre_lancamento.md",
+                "file": "ico_scanner.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -104,7 +104,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "Links inversos para testes_pre_lancamento"
+              "title": "Links inversos para ico_scanner"
             }
           },
           {
@@ -184,6 +184,8 @@
   },
   "active": "dc800706e2bcc281",
   "lastOpenFiles": [
+    "decisoes_importantes.md",
+    "testes_pre_lancamento.md",
     "analise_manual.md",
     "nexus_execucao.md",
     "banco_de_dados.md",

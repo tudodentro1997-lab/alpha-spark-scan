@@ -1,5 +1,6 @@
 # Bugs Resolvidos
 
+<<<<<<< HEAD
 Modelo:
 
 ```md
@@ -59,3 +60,25 @@ Validacao:
 
 Links:
 - [[decisoes_importantes]]
+=======
+Este arquivo registra correções concluídas para evitar que o mesmo problema volte.
+
+## Modelo de registro
+
+```md
+## [RESOLVIDO] Título do problema
+
+- Data:
+- Módulo:
+- Gravidade:
+- Problema:
+- Correção aplicada:
+- Arquivos alterados:
+- Como foi testado:
+- Observações futuras:
+```
+
+---
+
+Nenhum bug resolvido registrado ainda nesta memória.
+>>>>>>> adb9527ec72965dde1598f5d04e3b36706d1f265

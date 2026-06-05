@@ -210,28 +210,31 @@ Links:
 - [[nexus_execucao]]
 - [[bugs_resolvidos]]
 
-## 2026-06-05 - Auditoria e melhorias profundas na aba Analise Fundamentalista
+## 2026-06-05 - Auditoria, Reestruturação e Conserto da Aba de Análise Fundamental
 
-Tipo: feature + fix + audit
-Modulo: Fundamental Analysis
+Tipo: feature + fix + refactor + audit
+Modulo: Fundamental Analysis (Aba Fundamentalista)
 Arquivos alterados:
 - `backend/src/services/fundamentalService.js`
 - `src/lib/fundamental-api.ts`
 - `src/components/FundamentalAnalysis.tsx`
-- `relatorio_auditoria_aba_analise.md`
-- `testes_moedas_fundamentalistas.csv`
-- `fontes_usadas.md`
-- `falhas_criticas.md`
-- `melhorias_priorizadas.md`
+- `src/lib/i18n.tsx`
 
 Resumo:
-- Melhorias na analise fundamentalista, score de L1s, fallback CoinGecko, holdAssessment, social links, flags de seguranca e classificacao.
+- Reestruturação completa do backend e frontend para separar três métricas fundamentais: Fundamental Score, Risk Score e Data Confidence Score.
+- Implementação de cap de Tokenomics (máximo 50/100) quando dados críticos (vesting, holders, supply) estiverem ausentes. Isenção aplicada para L1s nativas (whitelist).
+- Divisão e segregação de liquidez: CEX (Tier 1), DEX Nativa da blockchain principal, e Wrapped Tokens em outras redes.
+- Tradução de códigos técnicos (como `*_unavailable`) para mensagens limpas em português.
+- Adicionado Veredito Final simples e descrições personalizadas dos prós/contras das notas do projeto.
+- Benchmark do GitHub: commits nas últimas 4 semanas mapeados contra benchmarks de mercado.
+- Correção de erro de sintaxe e declarações de variáveis indefinidas no componente `FundamentalAnalysis.tsx`.
 
-Validacao:
-- Revisao de codigo e tipos.
+Validação:
+- Execução bem-sucedida do script de teste de auditoria no backend: `node backend/scripts/test_fundamental_audit.js`.
+- Verificação de tipos no frontend com sucesso via `npx tsc --noEmit`.
 
 Riscos restantes:
-- APIs pagas/opcionais ainda podem melhorar tokenomics e comparacao.
+- APIs públicas possuem limitações de dados (ex: CoinGecko sem chave paga pode dar rate limits).
 
 Links:
 - [[arquitetura_atual]]

@@ -1,5 +1,19 @@
 # Decisoes Importantes
 
+## 2026-06-08 - Filtragem de Sinais do Radar Nexus no Avaliador Periódico
+
+Contexto:
+- O `signal_journal.json` armazena tanto sinais executados/publicados quanto rejeições de pré-filtro (`_rejected`) e supressões por cooldown (`_cooldown`).
+- Misturar sinais que nunca entraram de fato no radar/Nexus nas avaliações periódicas distorce as métricas de eficácia (taxa de acerto, PnL médio, eficácia de blockers).
+
+Decisão:
+- Restringir a avaliação periódica e a geração de relatórios diários apenas aos sinais que de fato entraram no radar/Nexus.
+- Filtrar e ignorar entradas cujo `decisionStatus === 'REJECTED'` ou cuja propriedade `source` termine com `_rejected` ou `_cooldown`.
+
+Consequências:
+- Métricas e estatísticas de relatórios 100% alinhadas com o desempenho real das oportunidades publicadas/monitoradas no Radar.
+- Redução na carga de processamento e requisições à API da Exchange, evitando avaliar logs de pré-filtro ou duplicados.
+
 ## 2026-06-08 - Avaliador periódico do Radar e compartilhamento do evaluateFrozenPlan
 
 Contexto:

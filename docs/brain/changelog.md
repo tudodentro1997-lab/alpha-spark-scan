@@ -2,6 +2,24 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
+## 2026-06-08 - Filtragem de Sinais do Radar Nexus no Avaliador Periódico
+
+Tipo: fix + refactor
+Modulo: Radar / Avaliador Periódico
+Arquivos alterados:
+- `backend/src/services/periodicEvaluator.js`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/changelog.md`
+Resumo:
+- Adicionado filtro dinâmico na seleção de sinais pendentes para avaliação periódica: apenas sinais que de fato entraram no radar/Nexus (excluindo rejeições de pré-filtro `_rejected` e supressões de cooldown `_cooldown`) serão avaliados.
+- Atualizada a compilação do relatório diário do avaliador para usar o mesmo filtro, garantindo que as estatísticas gerais de taxa de vitória, PnL e acurácia dos blockers meçam estritamente as oportunidades válidas monitoradas no radar.
+Validacao:
+- Rodada verificação manual via script `run_periodic_evaluator_once.js`.
+- Verificados testes unitários via `node --test backend/src/tests/periodicEvaluator.test.js`.
+Links:
+- [[regras_nexus]]
+- [[decisoes_importantes]]
+
 ## 2026-06-08 - Avaliador periódico do Radar, congelamento e unificação de avaliação
 
 Tipo: feature + refactor + test

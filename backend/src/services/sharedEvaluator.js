@@ -32,6 +32,36 @@ export function mapRouteToGroup(routeKey, setupType) {
   return 'trend';
 }
 
+export function classifyTradeType(signal = {}) {
+  const decision = signal.features?.decision || {};
+  const marketRegime = signal.features?.marketRegime || {};
+  const lifecycle = signal.features?.movementLifecycle || {};
+  const entryTiming = signal.features?.entryTiming || {};
+  const text = [
+    decision.setupType,
+    decision.rawSetupType,
+    decision.tradeContext?.tradeType,
+    signal.setupType,
+    signal.rawSetupType,
+    signal.tradeContext?.tradeType,
+    signal.routeKey,
+    signal.route,
+    signal.routeLabel,
+    signal.dominantRegime,
+    marketRegime.dominantRegime,
+    lifecycle.phase,
+    entryTiming.phase
+  ].filter(Boolean).join(' ').toUpperCase();
+
+  if (/PULLBACK|REJECTION|RETEST/.test(text)) return 'pullback';
+  if (/REVERSAL|REVERSE|CHOCH/.test(text)) return 'reversal';
+  if (/BREAKOUT|BREAKDOWN|ROMPIMENTO/.test(text)) return 'breakout';
+  if (/SQUEEZE|COMPRESSION|COMPRESSAO/.test(text)) return 'squeeze';
+  if (/RANGE|LATERAL/.test(text)) return 'range';
+  if (/CONTINUATION|TREND|CONTINUACAO|TENDENCIA|BOS/.test(text)) return 'continuation';
+  return 'unclassified';
+}
+
 export function evaluateFrozenPlan({
   side,
   entry,

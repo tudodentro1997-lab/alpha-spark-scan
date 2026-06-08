@@ -27,6 +27,8 @@ interface CoinDetailViewProps {
   onSimulate?: () => void;
 }
 
+const safeArray = (value: any) => Array.isArray(value) ? value : [];
+
 export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDetailViewProps) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
@@ -166,8 +168,8 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     };
   };
 
-  const asset = rawAsset.isMultiTimeframe 
-    ? (rawAsset.analyses[activeTF] || rawAsset.analyses["1h"] || Object.values(rawAsset.analyses)[0]) 
+  const asset = rawAsset.isMultiTimeframe
+    ? (rawAsset.analyses?.[activeTF] || rawAsset.analyses?.["1h"] || Object.values(rawAsset.analyses || {})[0] || rawAsset)
     : rawAsset;
 
   // Derive the trading symbol (clean RAW format for charts ex: BTCUSDT)
@@ -198,8 +200,24 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const marketRegime = asset.marketRegime;
   const scannerEquivalence = asset.scannerEquivalence;
   const hybridTrigger = asset.hybridTrigger;
-  const chartPatterns = asset.detectedPatterns || asset.patterns || [];
-  const candlestickPatterns = asset.detectedCandlesticks || asset.candlestickPatterns || [];
+  const chartPatterns = safeArray(asset.detectedPatterns || asset.patterns);
+  const candlestickPatterns = safeArray(asset.detectedCandlesticks || asset.candlestickPatterns);
+  const cockpitAlerts = safeArray(asset.cockpit?.alerts);
+  const cockpitScoreBreakdown = safeArray(asset.cockpit?.scoreBreakdown);
+  const signalJustificationIndicators = safeArray(asset.signalJustification?.indicators);
+  const signalJustificationFilteredReasons = safeArray(asset.signalJustification?.filteredReasons);
+  const decisionFilterReasons = safeArray(asset.decisionFilter?.reasons);
+  const detailedIndicatorExplanations = safeArray(asset.detailedAnalysis?.indicatorExplanations);
+  const trapItems = safeArray(asset.traps);
+  const confirmedMovementDetails = safeArray(asset.confirmedMovement?.detalhes);
+  const preMovementDetails = safeArray(asset.preMovimento?.detalhes);
+  const indicatorItems = safeArray(asset.indicators);
+  const supportItems = safeArray(asset.supports);
+  const resistanceItems = safeArray(asset.resistances);
+  const stepByStepItems = safeArray(asset.stepByStep);
+  const smartMoneyOrderBlocks = safeArray(asset.smartMoneyData?.orderBlocks);
+  const smartMoneyFvgs = safeArray(asset.smartMoneyData?.fvgs);
+  const smartMoneyLiquidityZones = safeArray(asset.smartMoneyData?.liquidityZones);
   const technicalPatterns = [
     ...chartPatterns.map((pattern: any) => ({ ...pattern, patternFamily: pattern.family || "chart" })),
     ...candlestickPatterns.map((pattern: any) => ({ ...pattern, patternFamily: "candlestick" })),
@@ -647,7 +665,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
                         <div className="space-y-2 pt-2">
-                          {asset.cockpit.alerts.map((alert, idx) => (
+                          {cockpitAlerts.map((alert, idx) => (
                             <div key={idx} className={cn(
                               "p-3 rounded-xl border text-[11px] font-bold leading-tight",
                               alert.type === 'danger' ? "bg-destructive/10 border-destructive/20 text-destructive" :
@@ -1012,11 +1030,11 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
 
           {/* Indicadores Confirmados */}
-          {asset.signalJustification.indicators.length > 0 && (
+          {signalJustificationIndicators.length > 0 && (
             <div className="mb-3">
               <p className="text-[10px] uppercase font-semibold text-muted-foreground mb-2 tracking-wider">{t('confirmed_indicators')}</p>
               <div className="space-y-1.5">
-                {asset.signalJustification.indicators.map((ind, i) => (
+                {signalJustificationIndicators.map((ind, i) => (
                   <div key={i} className="flex items-start gap-2">
                     <CheckCircle2 size={13} className="text-success shrink-0 mt-0.5" />
                     <p className="text-xs text-foreground/80">{ind}</p>
@@ -1027,11 +1045,11 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           )}
 
           {/* Razões de Filtro (se houver) */}
-          {asset.signalJustification.filteredReasons && asset.signalJustification.filteredReasons.length > 0 && (
+          {signalJustificationFilteredReasons.length > 0 && (
             <div className="mb-3 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
               <p className="text-[10px] uppercase font-semibold text-destructive mb-1.5 tracking-wider">⚠️ {t('applied_filters')}</p>
               <div className="space-y-1">
-                {asset.signalJustification.filteredReasons.map((r, i) => (
+                {signalJustificationFilteredReasons.map((r, i) => (
                   <div key={i} className="flex items-start gap-2">
                     <XCircle size={12} className="text-destructive shrink-0 mt-0.5" />
                     <p className="text-xs text-muted-foreground">{r}</p>
@@ -1066,7 +1084,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
         </div>
         <ul className="space-y-2">
-          {asset.decisionFilter.reasons.map((r, i) => (
+          {decisionFilterReasons.map((r, i) => (
             <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
               {asset.decisionFilter.action === "Entrar" ? <CheckCircle2 size={16} className="text-success shrink-0 mt-0.5" /> :
                asset.decisionFilter.action === "Esperar" ? <Clock size={16} className="text-warning shrink-0 mt-0.5" /> :
@@ -1459,7 +1477,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                               <h3 className="font-black text-sm uppercase tracking-widest text-white">⚠️ Alertas de Risco</h3>
                             </div>
                             <div className="space-y-2.5">
-                              {asset.cockpit.alerts.map((alert, i) => (
+                              {cockpitAlerts.map((alert, i) => (
                                 <div key={i} className={cn(
                                   "flex items-center gap-3 p-3 rounded-2xl border transition-all",
                                   alert.type === 'RISK' ? 'bg-destructive/10 border-destructive/20 text-destructive' :
@@ -1536,7 +1554,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                             </div>
                           </div>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                            {asset.cockpit.scoreBreakdown.map((item, i) => (
+                            {cockpitScoreBreakdown.map((item, i) => (
                               <div key={i} className="p-4 rounded-2xl bg-black/60 border border-white/5 flex flex-col items-center gap-2 group hover:border-primary/40 transition-all">
                                 <span className="text-[10px] font-black text-white/20 uppercase tracking-tight text-center">{item.label}</span>
                                 <span className={cn(
@@ -1622,14 +1640,14 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                         </div>
 
                         {/* 📊 DETALHAMENTO TÉCNICO (INDICADORES) */}
-                        {asset.detailedAnalysis.indicatorExplanations && asset.detailedAnalysis.indicatorExplanations.length > 0 && (
+                        {detailedIndicatorExplanations.length > 0 && (
                           <div className="px-8 pb-8">
                             <div className="p-6 rounded-2xl bg-white/5 border border-white/10">
                               <h4 className="text-[11px] font-black text-white/60 uppercase tracking-widest mb-4 flex items-center gap-2">
                                  <Compass size={14} className="text-primary" /> Detalhamento Técnico dos Indicadores
                               </h4>
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                                {asset.detailedAnalysis.indicatorExplanations.map((exp, i) => (
+                            {detailedIndicatorExplanations.map((exp, i) => (
                                   <div key={i} className="flex gap-3">
                                     <div className="w-1.5 h-1.5 rounded-full bg-primary shrink-0 mt-1.5" />
                                     <p className="text-[11px] font-bold text-white/50 leading-relaxed italic">{exp}</p>
@@ -1668,7 +1686,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                   <h3 className="font-black text-white uppercase tracking-widest">Alertas & Filtros</h3>
                 </div>
                 <div className="space-y-3">
-                  {asset.cockpit.alerts.map((alert, idx) => (
+                  {cockpitAlerts.map((alert, idx) => (
                     <div key={idx} className={cn(
                       "p-3 rounded-xl border flex items-start gap-3",
                       alert.type === 'danger' ? "bg-destructive/10 border-destructive/20 text-destructive" :
@@ -1678,7 +1696,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       <p className="text-[11px] font-bold leading-tight">{alert.message}</p>
                     </div>
                   ))}
-                  {asset.cockpit.alerts.length === 0 && (
+                  {cockpitAlerts.length === 0 && (
                     <div className="p-8 text-center bg-white/5 rounded-2xl border border-dashed border-white/10">
                       <Shield size={24} className="mx-auto mb-2 text-success opacity-50" />
                       <p className="text-xs text-white/40 font-bold uppercase">Nenhum Impedimento Detectado</p>
@@ -1699,7 +1717,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                     <h3 className="font-black text-white uppercase tracking-widest">Confirmações Chave</h3>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    {asset.cockpit.scoreBreakdown.map((item, idx) => (
+                    {cockpitScoreBreakdown.map((item, idx) => (
                       <div key={idx} className="p-3 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between">
                         <span className="text-[10px] text-white/40 font-bold uppercase">{item.label}</span>
                         <span className={cn(
@@ -1920,8 +1938,8 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
                   <Box size={10} className="text-primary" /> OBs
                 </p>
-                {asset.smartMoneyData?.orderBlocks?.length > 0 ? (
-                  asset.smartMoneyData.orderBlocks.slice(0, 3).map((ob: any, i: number) => (
+                {smartMoneyOrderBlocks.length > 0 ? (
+                  smartMoneyOrderBlocks.slice(0, 3).map((ob: any, i: number) => (
                     <div key={i} className={cn(
                       "flex items-center justify-between px-2 py-1.5 rounded-lg border",
                       ob.type === 'bullish'
@@ -1944,8 +1962,8 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
                   <Activity size={10} className="text-accent" /> FVGs
                 </p>
-                {asset.smartMoneyData?.fvgs?.length > 0 ? (
-                  asset.smartMoneyData.fvgs.slice(0, 4).map((fvg: any, i: number) => (
+                {smartMoneyFvgs.length > 0 ? (
+                  smartMoneyFvgs.slice(0, 4).map((fvg: any, i: number) => (
                     <div key={i} className={cn(
                       "px-2 py-1.5 rounded-lg border",
                       fvg.type === 'bullish'
@@ -1963,8 +1981,8 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 ) : (
                   <p className="text-[9px] text-white/20 italic pt-1">{t('no_liquidity_gaps')}</p>
                 )}
-                {(asset.smartMoneyData?.fvgs?.length ?? 0) > 4 && (
-                  <p className="text-[9px] text-white/20 text-center">+{asset.smartMoneyData.fvgs.length - 4} mais</p>
+                {smartMoneyFvgs.length > 4 && (
+                  <p className="text-[9px] text-white/20 text-center">+{smartMoneyFvgs.length - 4} mais</p>
                 )}
               </div>
 
@@ -1973,9 +1991,9 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 <p className="text-[9px] font-black text-white/30 uppercase tracking-widest flex items-center gap-1">
                   <Zap size={10} className="text-yellow-400" /> Liquidez
                 </p>
-                {(asset.smartMoneyData?.liquidityZones?.length ?? 0) > 0 ? (
+                {smartMoneyLiquidityZones.length > 0 ? (
                   <div className="space-y-1.5">
-                    {asset.smartMoneyData.liquidityZones
+                    {smartMoneyLiquidityZones
                       .filter((z: any) => parseFloat(z.price) > asset.price)
                       .sort((a: any, b: any) => parseFloat(a.price) - parseFloat(b.price))
                       .slice(0, 3)
@@ -1986,7 +2004,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                         </div>
                       ))}
                     <div className="border-t border-white/10 my-1" />
-                    {asset.smartMoneyData.liquidityZones
+                    {smartMoneyLiquidityZones
                       .filter((z: any) => parseFloat(z.price) < asset.price)
                       .sort((a: any, b: any) => parseFloat(b.price) - parseFloat(a.price))
                       .slice(0, 3)
@@ -2119,7 +2137,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             {t('trap_detection')}
           </h3>
           <div className="space-y-2">
-            {asset.traps.map((trap, i) => (
+            {trapItems.map((trap, i) => (
               <div key={i} className="flex items-start gap-2 p-3 rounded-lg bg-warning/5">
                 <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
                 <div>
@@ -2230,7 +2248,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
           <p className="text-xs text-muted-foreground mb-2">{asset.confirmedMovement.status}</p>
           <div className="space-y-1">
-            {asset.confirmedMovement.detalhes.map((d, i) => (
+            {confirmedMovementDetails.map((d, i) => (
               <div key={i} className="flex items-start gap-2">
                 <TrendingUp size={12} className="text-success shrink-0 mt-0.5" />
                 <p className="text-xs text-muted-foreground">{d}</p>
@@ -2268,7 +2286,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
           <p className="text-xs text-muted-foreground mb-2">{asset.preMovimento.status}</p>
           <div className="space-y-1">
-            {asset.preMovimento.detalhes.map((d, i) => (
+            {preMovementDetails.map((d, i) => (
               <div key={i} className="flex items-start gap-2">
                 <Zap size={12} className="text-primary shrink-0 mt-0.5" />
                 <p className="text-xs text-muted-foreground">{d}</p>
@@ -2324,7 +2342,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
       {/* 4️⃣ INDICADORES */}
       <CollapsibleSection title="Indicadores Técnicos" icon={<Activity size={18} className="text-primary" />} isOpen={expandedSections.has("indicators")} onToggle={() => toggle("indicators")}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {asset.indicators.map((ind) => (
+          {indicatorItems.map((ind) => (
             <div key={ind.name} className="p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-colors border border-transparent hover:border-primary/20 group">
               <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-2">
@@ -2474,7 +2492,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         <div className="grid grid-cols-2 gap-4">
           <div>
             <h4 className="text-xs font-medium text-success mb-2">Suportes</h4>
-            {asset.supports.map((s, i) => (
+            {supportItems.map((s, i) => (
               <div key={i} className="flex items-center justify-between p-2 rounded bg-success/10 mb-1">
                 <span className="text-xs text-muted-foreground">S{i + 1}</span>
                 <span className="text-sm font-medium number-mono text-success">{formatCurrency(s)}</span>
@@ -2483,7 +2501,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
           <div>
             <h4 className="text-xs font-medium text-destructive mb-2">Resistências</h4>
-            {asset.resistances.map((r, i) => (
+            {resistanceItems.map((r, i) => (
               <div key={i} className="flex items-center justify-between p-2 rounded bg-destructive/10 mb-1">
                 <span className="text-xs text-muted-foreground">R{i + 1}</span>
                 <span className="text-sm font-medium number-mono text-destructive">{formatCurrency(r)}</span>
@@ -2661,7 +2679,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           Passo a Passo para o Usuário
         </h3>
         <div className="space-y-2">
-          {asset.stepByStep.map((step, i) => (
+          {stepByStepItems.map((step, i) => (
             <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/20">
               <BookOpen size={14} className="text-primary shrink-0 mt-0.5" />
               <p className="text-sm text-muted-foreground">{step}</p>

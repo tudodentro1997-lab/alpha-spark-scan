@@ -3,6 +3,7 @@ import { getAIWeights, evaluateActiveTrades, registerTrade, TradeType } from "./
 import { fetchUniversalTicker, fetchUniversalKlines, ExchangeName } from "./exchange-api";
 import { getApiBaseUrl } from "./exchange-hub-api";
 import type { SignalJustification } from "./crypto-data";
+import { formatAssetPrice } from "./price-format";
 
 const BINANCE_SPOT = "https://api.binance.com";
 const BINANCE_FUTURES = "https://fapi.binance.com";
@@ -1131,7 +1132,7 @@ function detectPatterns(klines: KlineData[], rsi: number, macd: { histogram: num
 }
 
 function fp(price: number): string {
-  return price >= 1 ? `$${price.toFixed(2)}` : `$${price.toFixed(6)}`;
+  return formatAssetPrice(price, { currency: true });
 }
 
 function identifySetup(

@@ -719,9 +719,38 @@ export const getScan = async (req, res) => {
     const market = normalizeMarketForUser(req, req.query.market || 'spot');
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
     const scanResult = await runRotatingScanner({
-      market, mode, executeNexus: false, source: 'rest_scan', scanScope: 'full', respectFocus: false, refreshUniverse: true, forceRestart: true
+      market,
+      mode,
+      executeNexus: false,
+      source: 'rest_scan',
+      scanScope: req.query.scope === 'rotation' ? 'rotation' : 'fast_discovery',
+      respectFocus: false,
+      refreshUniverse: true,
+      forceRestart: false,
+      isolated: true
     });
-    sendSuccess(res, scanResult?.results || []);
+    sendSuccess(res, {
+      results: scanResult?.results || [],
+      stats: {
+        analyzed: Number(scanResult?.analyzed || 0),
+        total: Number(scanResult?.universe || scanResult?.routeSize || scanResult?.analyzed || 0),
+        routeSize: Number(scanResult?.routeSize || scanResult?.analyzed || 0),
+        universe: Number(scanResult?.universe || 0),
+        candidates: Number(scanResult?.candidates || 0),
+        finalists: Number(scanResult?.finalists || 0),
+        signals: Number(scanResult?.signals || 0),
+        executable: Number(scanResult?.executable || 0),
+        displayed: Number(scanResult?.displayed || scanResult?.results?.length || 0),
+        radarOnly: scanResult?.radarOnly === true,
+        radarCandidates: Number(scanResult?.radarCandidates || 0),
+        avgQuality: 0,
+        progressPercent: 100,
+        running: scanResult?.running === true
+      },
+      detail: scanResult?.detail || 'Varredura concluida.',
+      executableSymbols: scanResult?.executableSymbols || [],
+      eliteSymbols: scanResult?.eliteSymbols || []
+    });
   } catch (error) {
     sendError(res, error);
   }

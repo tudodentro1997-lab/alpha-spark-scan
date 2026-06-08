@@ -48,6 +48,7 @@ import { TradeSignal } from '../engines/SignalEngine';
 import { Kline, calculateVWAPArray, calculateBollingerBandsArrays, detectFVGs, FVG, calculateVolumeProfile, VolumeProfileResult } from '../engines/utils';
 import { cn } from '../lib/utils';
 import { fetchChartLayout, saveChartLayout } from '../lib/exchange-hub-api';
+import { formatAssetPrice, getChartPriceFormat } from '../lib/price-format';
 
 type Market = 'spot' | 'futures';
 type DrawingTool =
@@ -195,10 +196,7 @@ function id() {
 }
 
 function formatPrice(value: number) {
-  if (!Number.isFinite(value)) return '-';
-  if (Math.abs(value) >= 1000) return value.toFixed(2);
-  if (Math.abs(value) >= 1) return value.toFixed(4);
-  return value.toFixed(6);
+  return formatAssetPrice(value, { empty: '-' });
 }
 
 function formatDeltaPercent(start: number, end: number) {
@@ -487,6 +485,18 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
   const handleSetData = (candles: Kline[], emas: any, indicatorSet: any) => {
     if (!candlestickSeriesRef.current || !volumeSeriesRef.current) return;
+    const priceFormat = getChartPriceFormat(candles[candles.length - 1]?.close);
+    [
+      candlestickSeriesRef.current,
+      ema9SeriesRef.current,
+      ema21SeriesRef.current,
+      ema50SeriesRef.current,
+      ema200SeriesRef.current,
+      vwapSeriesRef.current,
+      bbUpperSeriesRef.current,
+      bbLowerSeriesRef.current,
+      bbBasisSeriesRef.current,
+    ].forEach((series) => series?.applyOptions({ priceFormat }));
     candlestickSeriesRef.current.setData(candles.map((candle) => ({
       time: (candle.time / 1000) as Time,
       open: candle.open,

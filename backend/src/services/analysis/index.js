@@ -23,6 +23,7 @@ import { calibrateFinalScore } from './scoreCalibration.js';
 import { analyzeMarketRegime } from './marketRegimeEngine.js';
 import { classifyTradeContext } from './tradeContextClassifier.js';
 import { detectEarlyMove } from './earlyMoveEngine.js';
+import { formatRawPrice } from '../../utils/formatter.js';
 import { analyzeMovementLifecycle } from './movementLifecycleEngine.js';
 import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entryTimingEngine.js';
 import logger from '../../utils/logger.js';
@@ -791,11 +792,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     // Precisão dinâmica: moedas abaixo de $1 precisam de mais casas decimais
     const priceStr = (p) => {
       if (!p || isNaN(p)) return '—';
-      if (p < 0.0001) return p.toFixed(8);
-      if (p < 0.01) return p.toFixed(6);
-      if (p < 1) return p.toFixed(5);
-      if (p < 10) return p.toFixed(4);
-      return p.toFixed(2);
+      return formatRawPrice(Number(p));
     };
     const formatZoneForUi = (zone) => zone ? ({
       id: zone.id,
@@ -1372,7 +1369,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       marketScenario: {
         trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',
         situation: stage1_exec.choch ? 'Reversao estrutural (CHoCH)' : stage1_exec.bos ? 'Rompimento estrutural (BOS)' : stage1_exec.phase === 'pullback' ? 'Pullback estrutural protegido' : 'Consolidacao / sem rompimento',
-        description: `Estrutura SMC (${execTF.toUpperCase()}): ${stage1_exec.trend}. 4H: ${stage1_4h.trend}. 1D: ${stage1_1d.trend}. Alvo TP2 institucional: ${(aiResult.takeProfit2 || 0).toFixed(2)}.`,
+        description: `Estrutura SMC (${execTF.toUpperCase()}): ${stage1_exec.trend}. 4H: ${stage1_4h.trend}. 1D: ${stage1_1d.trend}. Alvo TP2 institucional: ${priceStr(aiResult.takeProfit2 || 0)}.`,
       },
 
       tradeStrategy: {
@@ -1452,20 +1449,20 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           top: ob.top,
           bottom: ob.bottom,
           midpoint: ob.midpoint,
-          price: ob.midpoint.toFixed(2),
-          range: `${ob.bottom.toFixed(2)} — ${ob.top.toFixed(2)}`,
+          price: priceStr(ob.midpoint),
+          range: `${priceStr(ob.bottom)} — ${priceStr(ob.top)}`,
           strength: ob.volume_score > 1.5 ? 'Forte' : 'Moderada',
           status: ob.status || ob.lifecycle?.status || 'active',
           lifecycle: ob.lifecycle || null,
         })),
         fvgs: stage3.fairValueGaps.map(fvg => ({
           type: fvg.type,
-          gap: `${fvg.bottom.toFixed(2)} — ${fvg.top.toFixed(2)}`,
+          gap: `${priceStr(fvg.bottom)} — ${priceStr(fvg.top)}`,
           status: fvg.status || fvg.lifecycle?.status || 'active',
           lifecycle: fvg.lifecycle || null,
         })),
         liquidityZones: stage2_exec.liquidityZones.map(liq => ({
-          price: liq.price.toFixed(2), type: liq.type,
+          price: priceStr(liq.price), type: liq.type,
         })),
         liquiditySweeps: (stage2_exec.sweeps || []).map(sweep => ({
           type: sweep.type,

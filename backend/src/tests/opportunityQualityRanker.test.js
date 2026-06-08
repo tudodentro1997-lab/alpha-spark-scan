@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { rankOpportunityQuality } from '../services/scanner/opportunityQualityRanker.js';
+import {
+  evaluateQualityExecutionGate,
+  rankOpportunityQuality
+} from '../services/scanner/opportunityQualityRanker.js';
 
 function baseAnalysis(overrides = {}) {
   return {
@@ -110,5 +113,42 @@ describe('opportunityQualityRanker', () => {
 
     assert.equal(quality.executionAllowed, false);
     assert.ok(quality.hardBlockers.some(reason => /Mercado lateral/.test(reason)));
+  });
+
+  it('permite scout reduzido em SETUP_BOM sem afrouxar entrada FULL', () => {
+    const quality = {
+      stage: 'SETUP_BOM',
+      executionAllowed: false,
+      rr: 1.2,
+      levels: { entry: 10, stopLoss: 9.5, takeProfit1: 10.6 },
+      hardBlockers: [],
+      softBlockers: ['Timing pede tamanho menor ou mais confirmacao.']
+    };
+
+    assert.equal(evaluateQualityExecutionGate(quality, 'FULL').allowed, false);
+    assert.equal(evaluateQualityExecutionGate(quality, 'SCOUT').allowed, true);
+  });
+
+  it('mantem scout bloqueado com hard blocker, protecao invalida ou RR abaixo de 1', () => {
+    const baseQuality = {
+      stage: 'SETUP_BOM',
+      executionAllowed: false,
+      rr: 1.2,
+      levels: { entry: 10, stopLoss: 9.5, takeProfit1: 10.6 },
+      hardBlockers: []
+    };
+
+    assert.equal(evaluateQualityExecutionGate({
+      ...baseQuality,
+      hardBlockers: ['Entrada atrasada.']
+    }, 'SCOUT').allowed, false);
+    assert.equal(evaluateQualityExecutionGate({
+      ...baseQuality,
+      levels: { entry: 10, stopLoss: 0, takeProfit1: 10.6 }
+    }, 'SCOUT').allowed, false);
+    assert.equal(evaluateQualityExecutionGate({
+      ...baseQuality,
+      rr: 0.95
+    }, 'SCOUT').allowed, false);
   });
 });

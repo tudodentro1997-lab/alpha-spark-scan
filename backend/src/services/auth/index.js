@@ -4,6 +4,8 @@ import nodemailer from 'nodemailer';
 import { User } from '../../models/User.js';
 import { config } from '../../config/env.js';
 import logger from '../../utils/logger.js';
+import { CreditTransaction } from '../../models/CreditTransaction.js';
+import { FEATURE_COSTS, PLAN_LIMITS } from '../../config/saasRules.js';
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
@@ -14,6 +16,72 @@ const transporter = nodemailer.createTransport({
 });
 
 class AuthService {
+  async getProfile(authUser) {
+    const user = await User.findOne({ email: authUser?.email });
+    if (!user) throw new Error('Usuario nao encontrado.');
+
+    const { saasManager } = await import('../saasManager.js');
+    const balance = await saasManager.getBalance(user._id);
+
+    return {
+      id: user._id,
+      email: user.email,
+      name: user.name,
+      photo: user.photo,
+      plano: user.plano,
+      creditBalance: balance.total,
+      onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
+    };
+  }
+
+  async updateOnboarding(authUser, preferences = {}) {
+    const user = await User.findOne({ email: authUser?.email });
+    if (!user) throw new Error('Usuario nao encontrado.');
+
+    user.settings = {
+      ...(user.settings || {}),
+      onboardingCompleted: true,
+      onboardingCompletedAt: new Date(),
+      onboardingPreferences: preferences || {}
+    };
+    await user.save();
+
+    return {
+      onboardingCompleted: true,
+      onboardingCompletedAt: user.settings.onboardingCompletedAt,
+      onboardingPreferences: user.settings.onboardingPreferences
+    };
+  }
+
+  async getWallet(authUser, limit = 30) {
+    const user = await User.findOne({ email: authUser?.email });
+    if (!user) throw new Error('Usuario nao encontrado.');
+
+    const { saasManager } = await import('../saasManager.js');
+    const balance = await saasManager.getBalance(user._id);
+    const transactions = await CreditTransaction.find({ userId: user._id })
+      .sort({ createdAt: -1 })
+      .limit(Math.max(1, Math.min(Number(limit) || 30, 100)))
+      .lean();
+    const planKey = String(user.plano || 'free').toUpperCase();
+
+    return {
+      isAdmin: Boolean(authUser?.isAdmin),
+      plan: user.plano || 'free',
+      planLimits: PLAN_LIMITS[planKey] || PLAN_LIMITS.FREE,
+      balance,
+      featureCosts: FEATURE_COSTS,
+      transactions: transactions.map((transaction) => ({
+        id: transaction._id,
+        type: transaction.type,
+        amount: transaction.amount,
+        featureUsed: transaction.featureUsed || null,
+        referenceId: transaction.referenceId || null,
+        createdAt: transaction.createdAt
+      }))
+    };
+  }
+
   async register(email, password, name) {
     const existing = await User.findOne({ email });
     if (existing) throw new Error('E-mail já cadastrado.');
@@ -80,7 +148,8 @@ class AuthService {
         email: user.email, 
         name: user.name, 
         plano: user.plano, 
-        creditBalance 
+        creditBalance,
+        onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       } 
     };
   }
@@ -162,7 +231,8 @@ class AuthService {
         name: user.name,
         plano: user.plano,
         photo: user.photo,
-        creditBalance
+        creditBalance,
+        onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       } 
     };
   }
@@ -210,7 +280,16 @@ class AuthService {
     }
     const creditBalance = wallet.monthlyCredits + wallet.purchasedCredits;
 
-    return { tokens, user: { email: user.email, name: user.name, plano: user.plano, creditBalance } };
+    return {
+      tokens,
+      user: {
+        email: user.email,
+        name: user.name,
+        plano: user.plano,
+        creditBalance,
+        onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
+      }
+    };
   }
 
   async forgotPassword(email) {

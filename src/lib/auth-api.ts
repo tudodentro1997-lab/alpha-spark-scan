@@ -91,6 +91,36 @@ export const authApi = {
         return { success: true, ...data };
     },
 
+    async getMe() {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        const data = await handleAuthResponse(response);
+        return data?.user;
+    },
+
+    async getWallet(limit = 30) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/wallet?limit=${limit}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        return handleAuthResponse(response);
+    },
+
+    async completeOnboarding(preferences = {}) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me/onboarding`, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ preferences })
+        });
+        return handleAuthResponse(response);
+    },
+
     async forgotPassword(email) {
         const response = await fetch(`${API_BASE_URL}/forgot-password`, {
             method: 'POST',

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { auth } from "@/lib/firebase";
 import { 
   onAuthStateChanged, 
@@ -18,7 +18,9 @@ interface AuthContextValue {
   user: PublicUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  setUser: (user: PublicUser | null) => void;
+  isAdmin: boolean;
+  setUser: Dispatch<SetStateAction<PublicUser | null>>;
+  refreshProfile: () => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, pass: string) => Promise<{ requireOTP: boolean }>;
   registerWithEmail: (name: string, email: string, pass: string) => Promise<void>;
@@ -51,6 +53,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return saved ? JSON.parse(saved) : null;
   });
   const [isLoading, setIsLoading] = useState(true);
+  const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com';
+  const isAdmin = user?.email === adminEmail;
+
+  const refreshProfile = async () => {
+    if (!user) return;
+    try {
+      const profile = await authApi.getMe();
+      if (!profile) return;
+      setUser((current) => current ? {
+        ...current,
+        ...profile,
+        plano: isAdmin ? "ultra" : (profile.plano || current.plano)
+      } : current);
+    } catch (error) {
+      console.warn("Nao foi possivel atualizar o saldo de creditos.", error);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -187,7 +206,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     isLoading,
     isAuthenticated: !!user,
+    isAdmin,
     setUser,
+    refreshProfile,
     loginWithGoogle,
     loginWithEmail,
     registerWithEmail,

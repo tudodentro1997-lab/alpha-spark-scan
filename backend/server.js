@@ -41,7 +41,7 @@ const startServer = async () => {
         ...scanOptions,
         executeNexus: scanOptions.executeNexus === true,
         source: 'ws_scan',
-        scanScope: 'full',
+        scanScope: scanOptions.scanScope || 'fast_discovery',
         respectFocus: false,
         refreshUniverse: true,
         forceRestart: true

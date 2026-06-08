@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, RefreshCw, ShieldCheck, TrendingUp } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { authFetch, getApiBaseUrl } from '../lib/exchange-hub-api';
+import { formatAssetPrice } from '../lib/price-format';
 
 interface MonitorSignal {
   key: string;
@@ -72,9 +73,7 @@ const barColor = (score: number) => {
 const formatPrice = (value?: number) => {
   const n = Number(value || 0);
   if (!Number.isFinite(n) || n === 0) return '--';
-  if (n >= 100) return n.toFixed(2);
-  if (n >= 1) return n.toFixed(4);
-  return n.toFixed(6);
+  return formatAssetPrice(n);
 };
 
 const normalizeBase = (symbol?: string) => (

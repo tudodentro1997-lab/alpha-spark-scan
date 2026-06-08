@@ -8,6 +8,38 @@ Nota de planos, assinatura e creditos.
 - Publico deve ver apenas recursos liberados para seu plano.
 - Nao mostrar execucao real publica se ainda estiver em breve.
 - Se um recurso custa creditos, isso precisa estar visivel na UI.
+- O saldo exibido deve ser atualizado depois de cada recurso pago.
+- Varredura publica deve usar a rota HTTP autenticada com `requireCredits`.
+- O comando de varredura por WebSocket permanece exclusivo do admin.
+
+## Custos atuais
+
+| Recurso | Custo |
+| --- | ---: |
+| Analise grafica manual | 10 |
+| Analise fundamentalista individual | 15 |
+| Sinal por print | 15 |
+| Varredura grafica global | 20 |
+| Varredura fundamentalista de hold | 25 |
+| Scanner de ICO | 30 |
+
+Fonte de verdade do backend: `backend/src/config/saasRules.js`.
+Espelho visual centralizado: `src/lib/feature-costs.ts`.
+
+## Atualizacao de saldo
+
+- `GET /api/auth/me` retorna o perfil e o saldo atual.
+- `GET /api/auth/wallet` retorna plano, composicao do saldo, custos e historico recente da propria conta.
+- `AuthContext.refreshProfile()` sincroniza o saldo apos uma acao paga.
+- Admin recebe a indicacao `Incluido para admin` em vez de um custo enganoso.
+
+## Interface Meu Plano
+
+- Clicar no badge do plano abre `AccountPlanModal`.
+- No desktop, clicar no saldo tambem abre o modal.
+- O modal mostra plano atual, saldo do plano, creditos comprados, concessao diaria, custos e historico.
+- O historico nunca pode retornar transacoes de outro usuario.
+- Novas concessoes diarias sao registradas no ledger como `daily_grant`.
 
 Links:
 - [[auth_login]]

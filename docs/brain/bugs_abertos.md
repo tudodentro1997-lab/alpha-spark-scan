@@ -63,6 +63,30 @@ Impacto: Pode dificultar validacao completa do executor.
 Plano de correcao: Isolar mocks do ExchangeRegistry ou inicializar registry nos testes legados.
 Links:
 - [[regras_nexus]]
+
+### 2026-06-07 - Trigger Engine frequentemente perde ciclos por sobreposicao
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Nexus / Radar / Scheduler
+Descricao: O Trigger Engine de Futures e Spot frequentemente ainda esta executando quando o proximo ciclo inicia, gerando `Ciclo trigger ignorado`.
+Impacto: Reduz a frequencia efetiva de reavaliacao e pode perder gatilhos rapidos.
+Plano de correcao: Medir tempo por ativo e etapa, limitar trabalho duplicado, reutilizar candles em cache e separar prioridades Futures/Spot.
+Links:
+- [[nexus_execucao]]
+- [[varredura_automatica]]
+
+### 2026-06-07 - Rate limit recorrente na Bybit reduz cobertura do Radar
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Dados / Nexus / Radar
+Descricao: Chamadas OHLCV da Bybit Futures atingem `Too many visits`, abrem o circuit breaker e deixam ativos sem candles suficientes.
+Impacto: Parte dos ativos nao chega ao motor de analise e o Trigger Engine gasta tempo em chamadas que falham.
+Plano de correcao: Aplicar rate limiter por exchange, cache compartilhado de OHLCV e backoff mais longo com exclusao temporaria da fila.
+Links:
+- [[api_exchanges]]
+- [[nexus_execucao]]
 - [[backtest]]
 
 ### 2026-06-05 - Risco de motores paralelos divergentes

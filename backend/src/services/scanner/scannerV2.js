@@ -17,7 +17,7 @@ import { translateDecisionReason } from './reasonTranslator.js';
 
 let isScanning = false;
 let isStopRequested = false;
-let rotationEngine = null;
+let currentRotationEngine = null;
 const rotationEnginesByMarket = new Map();
 let lastScanResults = [];
 
@@ -105,6 +105,111 @@ function capAndPrioritizeCandidates(candidates = [], options = {}) {
     .slice(0, maxCandidates);
 }
 
+function normalizeRadarDirection(analysis = {}) {
+  const values = [
+    analysis.rawSignal,
+    analysis.signal,
+    analysis.marketRegime?.direction,
+    analysis.preMovimento?.direcaoProvavel,
+    analysis.confirmedMovement?.direcao,
+    analysis.tradeContext?.direction,
+    analysis.marketRegime?.dominantRegime
+  ];
+
+  for (const value of values) {
+    const text = String(value || '').toUpperCase();
+    if (text.includes('SHORT') || text.includes('BEAR')) return 'SHORT';
+    if (text.includes('LONG') || text.includes('BULL')) return 'LONG';
+  }
+
+  return null;
+}
+
+function getRadarBlockReason(analysis = {}) {
+  return analysis.noTradeReason ||
+    analysis.executionBlockers?.[0] ||
+    analysis.guardReason ||
+    analysis.marketRegime?.executionPolicy?.hardBlockers?.[0] ||
+    analysis.marketRegime?.executionPolicy?.softBlockers?.[0] ||
+    analysis.scoreCalibration?.caps?.[0]?.reason ||
+    analysis.setupQuality ||
+    'AWAITING_TRIGGER_CONFIRMATION';
+}
+
+function isRadarDisplayCandidate(analysis = {}) {
+  const direction = normalizeRadarDirection(analysis);
+  if (!direction) return false;
+
+  const score = Number(analysis.confidenceScore || 0);
+  const reason = String(getRadarBlockReason(analysis) || '').toUpperCase();
+  const stage = String(analysis.signalStage || '').toUpperCase();
+  const action = String(analysis.marketRegime?.action || '').toUpperCase();
+  const scout = analysis.prefilterScoutCandidate === true ||
+    analysis.prefilterMomentumCandidate === true ||
+    analysis.discoveryLane === 'FAST_DISCOVERY';
+
+  const isHardRange = reason.includes('RANGE_DEAD') ||
+    reason.includes('RANGING_STRUCTURE') ||
+    reason.includes('CHOP');
+
+  if (isHardRange && !scout && score < 55) return false;
+
+  return scout ||
+    score >= 38 ||
+    ['WATCHING', 'SETUP'].includes(stage) ||
+    action.includes('WATCH') ||
+    action.includes('WAIT');
+}
+
+function buildRadarDisplayCandidate(analysis = {}) {
+  const direction = normalizeRadarDirection(analysis) || 'LONG';
+  const reason = getRadarBlockReason(analysis);
+  const warnings = new Set([
+    ...(analysis.executionWarnings || []),
+    'RADAR_ONLY_NOT_ENTRY_READY'
+  ]);
+  const blockers = new Set([
+    ...(analysis.executionBlockers || []),
+    reason
+  ].filter(Boolean));
+
+  return {
+    ...analysis,
+    rawSignal: direction,
+    signal: 'Aguardar',
+    signalStage: 'WATCHING',
+    scanClassification: analysis.scanClassification || 'PRE_MOVIMENTO',
+    setupQuality: analysis.setupQuality || 'RADAR_OBSERVATION',
+    isExecutable: false,
+    blockedByGuard: true,
+    guardReason: reason,
+    noTradeReason: reason,
+    executionWarnings: [...warnings],
+    executionBlockers: [...blockers],
+    radarOnly: true,
+    signalReason: analysis.signalReason || `Radar ${direction}: ${translateDecisionReason(reason) || reason}`,
+    finalConclusion: analysis.finalConclusion ||
+      `Ativo em observacao. Direcao provavel ${direction}, mas ainda falta gatilho operacional.`,
+    preMovimento: {
+      ...(analysis.preMovimento || {}),
+      ativo: true,
+      direcaoProvavel: direction,
+      status: 'RADAR_OBSERVATION',
+      score: Math.max(Number(analysis.preMovimento?.score || 0), Number(analysis.confidenceScore || 0))
+    }
+  };
+}
+
+function rankRadarDisplayCandidate(analysis = {}) {
+  const score = Number(analysis.confidenceScore || 0);
+  const scoutBonus = analysis.prefilterScoutCandidate || analysis.prefilterMomentumCandidate ? 18 : 0;
+  const discoveryBonus = analysis.discoveryLane === 'FAST_DISCOVERY' ? 14 : 0;
+  const stage = String(analysis.signalStage || '').toUpperCase();
+  const stageBonus = stage === 'SETUP' ? 10 : stage === 'WATCHING' ? 6 : 0;
+  const volume = Math.log10(Math.max(Number(analysis.asset?.volume24h || analysis.ticker?.quoteVolume || 1), 1));
+  return score + scoutBonus + discoveryBonus + stageBonus + volume;
+}
+
 async function waitForScannerIdle(timeoutMs = 30000) {
   const start = Date.now();
   while (isScanning && Date.now() - start < timeoutMs) {
@@ -127,11 +232,11 @@ export function getScannerStatus() {
     stopRequested: isStopRequested,
     lastSignals: lastScanResults.length,
     executableSignals: lastScanResults.filter(signal => signal.isExecutable === true).length,
-    rotation: rotationEngine ? {
-      mode: rotationEngine._mode || null,
-      market: rotationEngine._market || null,
-      createdAt: rotationEngine._createdAt || null,
-      universe: Array.isArray(rotationEngine.masterList) ? rotationEngine.masterList.length : 0
+    rotation: currentRotationEngine ? {
+      mode: currentRotationEngine._mode || null,
+      market: currentRotationEngine._market || null,
+      createdAt: currentRotationEngine._createdAt || null,
+      universe: Array.isArray(currentRotationEngine.masterList) ? currentRotationEngine.masterList.length : 0
     } : null,
     markets: [...rotationEnginesByMarket.entries()].map(([market, engine]) => ({
       market,
@@ -151,7 +256,9 @@ export function stopRotatingScanner() {
  * Motor de Varredura V2 - Rotativo e Ultrarrápido
  */
 export async function runRotatingScanner(options = {}) {
-  if (isScanning) {
+  const isolatedScan = options.isolated === true;
+
+  if (!isolatedScan && isScanning) {
     if (options.forceRestart === true) {
       logger.warn('[SCAN-V2] Varredura em curso. Solicitacao manual vai interromper o ciclo anterior.');
       isStopRequested = true;
@@ -191,9 +298,12 @@ export async function runRotatingScanner(options = {}) {
     }
   }
 
-  isScanning = true;
-  isStopRequested = false;
-  lastScanResults = [];
+  if (!isolatedScan) {
+    isScanning = true;
+    isStopRequested = false;
+    lastScanResults = [];
+  }
+  const scanResults = isolatedScan ? [] : lastScanResults;
   const marketType = options.market || 'spot'; // Alterado para Spot
   const mode = options.mode || 'safe';
   const shouldExecuteNexus = options.executeNexus === false
@@ -204,11 +314,15 @@ export async function runRotatingScanner(options = {}) {
   const fullScan = scanScope === 'full';
   const fastDiscovery = options.fastDiscovery === true || scanScope === 'fast_discovery';
   const respectFocus = options.respectFocus !== false;
-  rotationEngine = rotationEnginesByMarket.get(marketType) || null;
+  let rotationEngine = isolatedScan ? null : (rotationEnginesByMarket.get(marketType) || null);
+  if (!isolatedScan) currentRotationEngine = rotationEngine;
+  const broadcastScan = (type, payload, channel = 'scans') => {
+    if (!isolatedScan) webSocketService.broadcast(type, payload, channel);
+  };
 
   try {
     logger.info(`🚀 [SCAN-V2] Iniciando ciclo rotativo (${marketType.toUpperCase()})...`);
-    webSocketService.broadcast('SCAN_UPDATE', { status: 'RADAR', detail: 'Iniciando Triagem Alpha V2...' }, 'scans');
+    broadcastScan('SCAN_UPDATE', { status: 'RADAR', detail: 'Iniciando Triagem Alpha V2...' }, 'scans');
 
     const exchangeReady = await exchange.initExchange();
     if (!exchangeReady) {
@@ -225,7 +339,7 @@ export async function runRotatingScanner(options = {}) {
         throw new Error(`Mercados ${marketType.toUpperCase()} da Binance nao foram carregados. A varredura foi abortada para nao gerar falso "concluido".`);
       }
     }
-    
+
     // 1. CARREGAR CONFIGURAÇÕES DE MODO DE VARREDURA
     const scanSettings = await Settings.findOne({ key: 'scan_config' }) || { value: { mode: 'GLOBAL', focusedAssets: [] } };
     const scanMode = scanSettings.value.mode || 'GLOBAL';
@@ -251,16 +365,19 @@ export async function runRotatingScanner(options = {}) {
       );
       const combinedList = overviewLists.flat();
       const filteredList = combinedList.filter(item => focusedAssets.includes(item.base));
-      
+
       // Se não houver rotationEngine ou se mudamos para FOCUS, criamos um engine fixo
       if (!rotationEngine || rotationEngine._mode !== 'FOCUS') {
         rotationEngine = new RotationEngine(filteredList, { batchSize: 10 }); // Mantendo foco em apenas 10 moedas conforme solicitado
         rotationEngine._mode = 'FOCUS';
         rotationEngine._createdAt = Date.now();
         rotationEngine._market = marketType;
-        rotationEnginesByMarket.set(marketType, rotationEngine);
+        if (!isolatedScan) {
+          rotationEnginesByMarket.set(marketType, rotationEngine);
+          currentRotationEngine = rotationEngine;
+        }
       }
-    } 
+    }
     // ✅ MODO GLOBAL: Rotação normal do mercado
     else if (!rotationEngine || rotationExpired || marketChanged || emptyRotation || forceRefreshUniverse || rotationEngine._mode === 'FOCUS') {
       if (rotationExpired) logger.info('🔄 [SCAN-V2] TTL expirado — renovando lista de ativos...');
@@ -291,12 +408,15 @@ export async function runRotatingScanner(options = {}) {
       if (masterList.length === 0) {
         throw new Error(`Nenhum ativo carregado para ${marketType}. Verifique conexao com exchange/mercados CCXT.`);
       }
-      
+
       rotationEngine = new RotationEngine(masterList, { batchSize: GLOBAL_ROTATION_BATCH_SIZE });
       rotationEngine._mode = 'GLOBAL';
       rotationEngine._createdAt = Date.now();
       rotationEngine._market = marketType;
-      rotationEnginesByMarket.set(marketType, rotationEngine);
+      if (!isolatedScan) {
+        rotationEnginesByMarket.set(marketType, rotationEngine);
+        currentRotationEngine = rotationEngine;
+      }
       logger.info(`🌐 [SCAN-V2] Motor de Rotação GLOBAL inicializado com ${masterList.length} ativos.`);
     }
 
@@ -332,7 +452,7 @@ export async function runRotatingScanner(options = {}) {
       logger.info(`[SCAN-V2] Descoberta rapida selecionou ${batch.length}/${rotationEngine.masterList.length} ativos com movimento nascendo.`);
     }
     const scanLabel = fastDiscovery ? 'Descoberta rapida' : fullScan ? 'Full scan' : 'Rota';
-    webSocketService.broadcast('SCAN_UPDATE', {
+    broadcastScan('SCAN_UPDATE', {
       status: 'PROGRESSO',
       detail: `${scanLabel} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}${hotMoverLane.length ? `, incluindo ${hotMoverLane.length} moedas em movimento forte.` : ''}.`,
       stats: {
@@ -348,7 +468,7 @@ export async function runRotatingScanner(options = {}) {
         progressPercent: 2
       }
     }, 'scans');
-    
+
     // 3. Estágio 0: Pré-Filtro de Ticker (Volume)
     const isFocusMode = respectFocus && scanMode === 'FOCUS';
     const rawCandidates = batch.filter(asset => {
@@ -371,7 +491,7 @@ export async function runRotatingScanner(options = {}) {
     logger.info(`🔍 [SCAN-V2] Analisando ${candidates.length} candidatos (${isFocusMode ? 'Modo Foco' : 'Modo Global'}).`);
 
     // 4. Estágio 1: Batch Fetch 1H e Filtro de Estrutura
-    webSocketService.broadcast('SCAN_UPDATE', {
+    broadcastScan('SCAN_UPDATE', {
       status: 'PROGRESSO',
       detail: `Filtro de liquidez: ${candidates.length}/${batch.length} ativos seguem para leitura 1H.`,
       stats: {
@@ -483,8 +603,8 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
-    webSocketService.broadcast('SCAN_UPDATE', { 
-      status: 'INDICADORES', 
+    broadcastScan('SCAN_UPDATE', {
+      status: 'INDICADORES',
       detail: `${passedStage1.length} estruturas institucionais validadas de ${candidates.length} candidatos.`,
       stats: {
         analyzed: batch.length,
@@ -505,25 +625,26 @@ export async function runRotatingScanner(options = {}) {
     const publishedSignals = [];
     const executableSignals = [];
     const executionDecisions = [];
+    const radarDisplayCandidates = [];
     const chunkSize = 3; // Lotes de 3 moedas para paralelismo sem Rate Limit
     let deepAnalyzed = 0;
-    
+
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
-      if (isStopRequested) {
+      if (!isolatedScan && isStopRequested) {
         const detail = 'Varredura interrompida pelo usuario.';
         logger.warn(`🛑 [SCAN-V2] ${detail}`);
-        webSocketService.broadcast('SCAN_COMPLETE', {
+        broadcastScan('SCAN_COMPLETE', {
           analyzed: candidates.length,
           signals: publishedSignals.length,
           executable: executableSignals.length,
           detail,
-          results: lastScanResults
+          results: scanResults
         }, 'scans');
-        return { analyzed: candidates.length, signals: publishedSignals.length, executable: executableSignals.length, results: lastScanResults, detail };
+        return { analyzed: candidates.length, signals: publishedSignals.length, executable: executableSignals.length, results: scanResults, detail };
       }
 
       const chunk = passedStage1.slice(i, i + chunkSize);
-      
+
       await Promise.all(chunk.map(async (finalist) => {
         try {
           const symbolFormatted = exchange.normalizeSymbol(finalist.asset.base, marketType);
@@ -548,15 +669,15 @@ export async function runRotatingScanner(options = {}) {
           }
 
           const analysisData = {
-            ticker: { 
-              lastPrice: ticker.last, 
-              priceChangePercent: ticker.percentage, 
-              quoteVolume: ticker.quoteVolume || finalist.asset.volume24h 
+            ticker: {
+              lastPrice: ticker.last,
+              priceChangePercent: ticker.percentage,
+              quoteVolume: ticker.quoteVolume || finalist.asset.volume24h
             },
-            klines5m: k5m, 
-            klines15m: k15m, 
-            klines1h: finalist.klines1h, 
-            klines4h: k4h, 
+            klines5m: k5m,
+            klines15m: k15m,
+            klines1h: finalist.klines1h,
+            klines4h: k4h,
             klines1d: k1d,
             klines1w: k1w,
             derivatives
@@ -564,10 +685,10 @@ export async function runRotatingScanner(options = {}) {
 
           // Emitir log detalhado para o terminal premium
           const structureLabel = finalist.structure?.type || 'Estrutura';
-          webSocketService.broadcast('SCAN_UPDATE', { 
-            status: 'DADOS', 
+          broadcastScan('SCAN_UPDATE', {
+            status: 'DADOS',
             symbol: finalist.asset.base,
-            detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.` 
+            detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.`
           }, 'scans');
 
           const targetTimeframe = finalist.fastExecutionTimeframe || 'multi';
@@ -599,7 +720,7 @@ export async function runRotatingScanner(options = {}) {
               finalist.prefilterScoutReason || 'PREFILTER_SCOUT_CANDIDATE'
             ];
           }
-          
+
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
           const publishableStages = fullScan || fastDiscovery
             ? ['WATCHING', 'SETUP', 'ENTRY', 'EXECUTABLE']
@@ -627,7 +748,7 @@ export async function runRotatingScanner(options = {}) {
                   executionOutcome: 'EXECUTABLE_SUPPRESSED_BY_COOLDOWN',
                   executionReason: cooldown.reason
                 });
-                webSocketService.broadcast('SCAN_UPDATE', {
+                broadcastScan('SCAN_UPDATE', {
                   status: 'EXECUTABLE',
                   symbol: finalist.asset.base,
                   detail: `Entrada pronta repetida: ${finalist.asset.base} - ${translateDecisionReason(cooldown.reason)} Mantida no diagnostico, fora da lista principal para evitar duplicidade.`,
@@ -665,14 +786,14 @@ export async function runRotatingScanner(options = {}) {
             }
             const quality = analysis.confidenceScore;
             publishedSignals.push(analysis);
-            lastScanResults.push(analysis);
-            if (lastScanResults.length > 50) lastScanResults.shift();
+            scanResults.push(analysis);
+            if (scanResults.length > 50) scanResults.shift();
             if (shouldQueueForNexus) executableSignals.push(analysis);
             const avgQuality = publishedSignals.length > 0
               ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
               : quality;
-            
-            webSocketService.broadcast('SCAN_UPDATE', { 
+
+            broadcastScan('SCAN_UPDATE', {
               status: shouldQueueForNexus ? 'ALPHA' : analysis.signalStage,
               detail: shouldQueueForNexus
                 ? `Entrada liberada: ${finalist.asset.base} - Score ${quality} (Nexus liberada)`
@@ -694,9 +815,12 @@ export async function runRotatingScanner(options = {}) {
                   : 95
               }
             }, 'scans');
-            
-            webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
+
+            broadcastScan('SCAN_RESULT', analysis, 'scans');
           } else {
+            if (isRadarDisplayCandidate(analysis)) {
+              radarDisplayCandidates.push(buildRadarDisplayCandidate(analysis));
+            }
             const shouldAuditRejected = analysis.confidenceScore >= 50
               || analysis.blockedByGuard
               || (analysis.executionBlockers || []).length > 0;
@@ -714,9 +838,9 @@ export async function runRotatingScanner(options = {}) {
                   'NO_PUBLISHABLE_SETUP'
               });
             }
-            webSocketService.broadcast('SCAN_UPDATE', { 
-              status: 'DADOS', 
-              detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.` 
+            broadcastScan('SCAN_UPDATE', {
+              status: 'DADOS',
+              detail: `Setup em ${finalist.asset.base} rejeitado por ausência de volume/confluência.`
             }, 'scans');
           }
         } catch (err) {
@@ -726,7 +850,7 @@ export async function runRotatingScanner(options = {}) {
           const avgQuality = publishedSignals.length > 0
             ? publishedSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / publishedSignals.length
             : 0;
-          webSocketService.broadcast('SCAN_UPDATE', {
+          broadcastScan('SCAN_UPDATE', {
             status: 'PROGRESSO',
             detail: `Analise profunda: ${deepAnalyzed}/${passedStage1.length} finalistas (${candidates.length} candidatos de ${batch.length} ativos).`,
             stats: {
@@ -789,10 +913,10 @@ export async function runRotatingScanner(options = {}) {
     } else if (shouldExecuteNexus && elite.length > 0) {
       if (isBotActive) {
         const { binanceExecutor } = await import('../binanceExecutor.js');
-        
+
         // ── SELEÇÃO DOS MELHORES (TOP SELECTION) ──────────────
         const maxSimultaneous = parseInt(riskConfig.maxConcurrentTrades || '3');
-        
+
         // --- 🛡️ MAPA DE SETORES E POSIÇÕES ATIVAS (P0 PRIORIDADE) ---
         const sectorMap = {
           'MEMES': ['PEPE', 'FLOKI', 'SHIB', 'DOGE', 'WIF', 'BONK', 'BOME', 'PEOPLE'],
@@ -800,7 +924,7 @@ export async function runRotatingScanner(options = {}) {
           'L1_L2': ['SOL', 'AVAX', 'ADA', 'MATIC', 'ARB', 'OP', 'SUI', 'APT', 'INJ', 'FTM'],
           'DEFI': ['LINK', 'UNI', 'AAVE', 'CRV', 'MKR', 'SNX']
         };
-        
+
         function getSector(sym) {
           if (!sym) return 'GENERAL';
           const clean = sym.toUpperCase().split('/')[0].replace(/[^A-Z0-9]/g, '');
@@ -827,7 +951,7 @@ export async function runRotatingScanner(options = {}) {
         }
 
         const slotsAvailable = Math.max(0, maxSimultaneous - activeCount);
-        
+
         if (slotsAvailable === 0) {
           logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
           for (const signal of elite) {
@@ -848,10 +972,10 @@ export async function runRotatingScanner(options = {}) {
           // --- 🛡️ FILTRO DE DESCORRELAÇÃO DE SETORES ---
           const selected = [];
           const currentSectors = new Set(activeSectors);
-          
+
           for (const signal of elite) {
             if (selected.length >= slotsAvailable) break;
-            
+
             const sigSector = getSector(signal.symbol);
             if (sigSector !== 'GENERAL' && currentSectors.has(sigSector)) {
               logger.info(`🛡️ [CORRELATION GUARD] Sinal Elite ignorado para ${signal.symbol} (Setor ${sigSector} já possui posição ativa).`);
@@ -868,13 +992,13 @@ export async function runRotatingScanner(options = {}) {
               });
               continue;
             }
-            
+
             selected.push(signal);
             if (sigSector !== 'GENERAL') currentSectors.add(sigSector);
           }
-          
+
           logger.info(`🤖 [NEXUS] Selecionados ${selected.length} sinais descorrelacionados de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
-          
+
           for (const signal of selected) {
             logger.info(`🤖 [NEXUS] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
             // Nota: executeTrade já faz uma verificação interna final de segurança
@@ -934,6 +1058,15 @@ export async function runRotatingScanner(options = {}) {
     const detail = `Ciclo concluído. ${publishedSignals.length} setups publicados, ${executableSignals.length} executaveis. Proxima rota em breve.`;
     logger.info(`✅ [SCAN-V2] ${detail}`);
 
+    const sortedRadarCandidates = [...radarDisplayCandidates]
+      .sort((a, b) => rankRadarDisplayCandidate(b) - rankRadarDisplayCandidate(a))
+      .slice(0, 12);
+    const displayResults = scanResults.length > 0 ? scanResults : sortedRadarCandidates;
+    const radarOnly = scanResults.length === 0 && displayResults.length > 0;
+    const finalDetail = radarOnly
+      ? `Ciclo concluido. Nenhuma entrada pronta, ${displayResults.length} ativos em observacao no radar.`
+      : detail;
+
     const result = {
       analyzed: batch.length,
       candidates: candidates.length,
@@ -942,24 +1075,29 @@ export async function runRotatingScanner(options = {}) {
       scanScope,
       signals: publishedSignals.length,
       executable: executableSignals.length,
-      detail,
-      results: lastScanResults,
+      displayed: displayResults.length,
+      radarOnly,
+      radarCandidates: radarDisplayCandidates.length,
+      detail: finalDetail,
+      results: displayResults,
       executableSymbols: summarizeSignals(executableSignals),
       eliteSymbols: summarizeSignals(elite),
       executionDecisions,
       elite
     };
 
-    webSocketService.broadcast('SCAN_COMPLETE', result, 'scans');
+    broadcastScan('SCAN_COMPLETE', result, 'scans');
     return result;
 
   } catch (err) {
     logger.error(`❌ [SCAN-V2] Erro fatal: ${err.message}`);
-    webSocketService.broadcast('SCAN_UPDATE', { status: 'ERRO', detail: err.message || 'Erro interno no Scanner V2.' }, 'scans');
+    broadcastScan('SCAN_UPDATE', { status: 'ERRO', detail: err.message || 'Erro interno no Scanner V2.' }, 'scans');
     throw err;
   } finally {
-    isScanning = false;
-    isStopRequested = false;
+    if (!isolatedScan) {
+      isScanning = false;
+      isStopRequested = false;
+    }
   }
 }
 
@@ -1005,16 +1143,16 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
   try {
     const symbolFormatted = exchange.normalizeSymbol(symbol, 'futures');
     const marketType = 'futures';
-    
+
     // 1. Verificar se o bot ou a execucao e permitida
     const botStatus = await Settings.findOne({ key: 'bot_active' });
     const isBotActive = botStatus && botStatus.value === true;
-    
+
     // 2. Carregar configuracoes do scan
     const scanSettings = await Settings.findOne({ key: 'scan_config' }) || { value: { mode: 'GLOBAL', focusedAssets: [] } };
     const scanMode = scanSettings.value.mode || 'GLOBAL';
     const focusedAssets = scanSettings.value.focusedAssets || [];
-    
+
     const base = symbol.split('/')[0].replace(':USDT', '');
     const isFocused = scanMode === 'FOCUS' && focusedAssets.includes(base);
 
@@ -1047,15 +1185,15 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     }
 
     const analysisData = {
-      ticker: { 
-        lastPrice: ticker.last, 
-        priceChangePercent: ticker.percentage, 
-        quoteVolume: ticker.quoteVolume || ticker.baseVolume || 0 
+      ticker: {
+        lastPrice: ticker.last,
+        priceChangePercent: ticker.percentage,
+        quoteVolume: ticker.quoteVolume || ticker.baseVolume || 0
       },
-      klines5m: k5m, 
-      klines15m: k15m, 
-      klines1h: k1h, 
-      klines4h: k4h, 
+      klines5m: k5m,
+      klines15m: k15m,
+      klines1h: k1h,
+      klines4h: k4h,
       klines1d: k1d,
       klines1w: k1w,
       derivatives
@@ -1085,10 +1223,10 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
 
       markSignalPublished(analysis);
       recordSignal(analysis, { source: 'websocket_realtime_scan', decisionStatus: shouldQueueForNexus ? 'EXECUTABLE' : 'PUBLISHED' });
-      
+
       const quality = analysis.confidenceScore;
       logger.info(`🎯 [REAL-TIME SCAN] Setup detectado em ${symbolFormatted} | Direcao: ${analysis.rawSignal} | Score: ${quality}`);
-      
+
       // Emitir via WebSocket para UI
       webSocketService.broadcast('SCAN_RESULT', analysis, 'scans');
 

@@ -19,6 +19,7 @@ import {
 import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { humanizeDecisionReason, humanizeWatcherState } from '@/lib/decision-reasons';
 import { cn } from '@/lib/utils';
+import { formatAssetPrice } from '@/lib/price-format';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
 
@@ -1098,9 +1099,7 @@ function minutesSince(value?: string) {
 function formatLevel(value?: number | null) {
   const number = Number(value || 0);
   if (!Number.isFinite(number) || number === 0) return '--';
-  if (number >= 100) return number.toFixed(2);
-  if (number >= 1) return number.toFixed(4);
-  return number.toFixed(6);
+  return formatAssetPrice(number);
 }
 
 function formatDiagnosticTime(value?: number) {

@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { FeatureCostBadge } from "@/components/FeatureCostBadge";
+import { useAuth } from "@/context/AuthContext";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const BG    = "#0d1117";
@@ -134,7 +136,7 @@ function SourceTrustPanel({ result }: { result: FundamentalResult }) {
             Uso informativo. Nao e recomendacao financeira. Dados ausentes reduzem automaticamente a confianca e o score de hold.
           </p>
         </div>
-        <div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-3">
+        <div className="grid flex-1 grid-cols-1 xs:grid-cols-2 gap-2 md:grid-cols-3">
           {entries.slice(0, 9).map(([key, value]) => (
             <div key={key} className="rounded-lg border border-white/10 bg-black/15 px-3 py-2">
               <p className="m-0 text-[9px] font-black uppercase text-white/35">{labelMap[key] || key}</p>
@@ -167,6 +169,7 @@ export function FundamentalAnalysis() {
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
   const { t, locale } = useI18n();
+  const { refreshProfile } = useAuth();
 
   const runAnalysis = async (symbol: string) => {
     const target = String(symbol || "").trim();
@@ -185,6 +188,7 @@ export function FundamentalAnalysis() {
     const timer = setInterval(() => { si = Math.min(si + 1, steps.length - 1); setProgress(steps[si]); }, 1800);
     try {
       const data = await analyzeFundamentals(target);
+      void refreshProfile();
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("not_found"));
@@ -198,6 +202,7 @@ export function FundamentalAnalysis() {
     setError(null);
     try {
       const data = await scanFundamentalHoldOpportunities(12);
+      void refreshProfile();
       setHoldScan(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha na varredura fundamentalista.");
@@ -832,7 +837,7 @@ function SearchBar({ query, setQuery, onSearch, isLoading }: { query: string; se
         />
       </div>
       <button onClick={onSearch} disabled={isLoading || !query.trim()} style={{ padding: "13px 22px", borderRadius: "10px", background: isLoading ? BORDER : "linear-gradient(135deg, #1f6feb, #7c3aed)", border: "none", cursor: isLoading ? "not-allowed" : "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", gap: "8px", whiteSpace: "nowrap" }}>
-        {isLoading ? <><RefreshCw size={14} style={{ animation: "spin 0.8s linear infinite" }} /> {t("scanning")}</> : <><Search size={14} /> {t("analyze")}</>}
+        {isLoading ? <><RefreshCw size={14} style={{ animation: "spin 0.8s linear infinite" }} /> {t("scanning")}</> : <><Search size={14} /> {t("analyze")} <FeatureCostBadge feature="fundamentalAnalysis" className="bg-black/20 text-white" /></>}
       </button>
     </div>
   );
@@ -887,7 +892,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
           disabled={isScanning}
           className="h-11 rounded-xl border border-cyan-400/30 bg-cyan-400/15 px-5 text-[11px] font-black uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isScanning ? 'Varrendo fundamentos...' : 'Varrer oportunidades de hold'}
+          {isScanning ? 'Varrendo fundamentos...' : <span className="flex items-center gap-2">Varrer oportunidades de hold <FeatureCostBadge feature="fundamentalHoldScan" /></span>}
         </button>
       </div>
 

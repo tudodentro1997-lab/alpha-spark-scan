@@ -3,18 +3,35 @@ import { mockSentiment, normalizeCryptoAsset } from "./crypto-data";
 import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
-  // 1. Prioridade absoluta: Variável de Ambiente
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  // VITE_API_URL local nao deve vencer host de tunel/LAN.
   
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
-  const protocol = typeof window !== 'undefined' ? window.location.protocol : '';
+  const tunnelHost = (
+    host.includes('.lhr.life') ||
+    host.includes('.loca.lt') ||
+    host.includes('ngrok') ||
+    host.includes('xgrok')
+  );
   
-  // FORÇAR LOCALHOST DURANTE TESTES LOCAIS (mesmo em IP de rede local)
-  if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.')) {
+  // FORÇAR LOCALHOST DURANTE TESTES LOCAIS (mesmo em IP de rede local ou túneis de dev)
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.startsWith('192.168.') ||
+    tunnelHost
+  ) {
+    // Para túneis HTTP/HTTPS de dev, usar caminhos relativos para passar pelo proxy do Vite
+    if (
+      tunnelHost
+    ) {
+      return '/api';
+    }
     return `http://${host}:3001/api`;
   }
 
   // URL OFICIAL DE PRODUÇÃO (Render)
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+
   return "https://alpha-spark-scan-1.onrender.com/api"; 
 };
 
@@ -44,8 +61,17 @@ export const authFetch = (input: RequestInfo | URL, init: RequestInit = {}) => (
 
 export const getWsUrl = () => {
   const apiBase = getApiBaseUrl();
-  const baseUrl = apiBase.replace(/\/api$/, '');
   
+  // Se for caminho relativo, construir URL absoluta baseada na origem da página para evitar erro do construtor WebSocket
+  if (apiBase === '/api') {
+    const protocol = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const host = typeof window !== 'undefined' ? window.location.host : '';
+    const wsUrl = `${protocol}://${host}/api/ws`;
+    const token = getStoredAuthToken();
+    return token ? `${wsUrl}?token=${encodeURIComponent(token)}` : wsUrl;
+  }
+
+  const baseUrl = apiBase.replace(/\/api$/, '');
   // Garantir protocolo seguro (wss://) se o backend usar https
   const protocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
   const wsUrl = baseUrl.replace(/^https?/, protocol) + '/ws';
@@ -182,21 +208,50 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
 /**
  * Fetch market scanning results from HUB (Backend)
  */
-export async function fetchMarketScan(marketType: 'spot' | 'futures' = 'futures', mode: 'safe' | 'aggressive' = 'safe') {
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 300_000);
+export async function fetchMarketScan(
+  marketType: 'spot' | 'futures' = 'futures',
+  mode: 'safe' | 'aggressive' = 'safe',
+  options: { signal?: AbortSignal } = {}
+) {
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  const timeoutId = setTimeout(() => controller.abort(), 300_000);
 
+  if (options.signal?.aborted) {
+    controller.abort();
+  } else if (options.signal) {
+    options.signal.addEventListener('abort', abortFromCaller, { once: true });
+  }
+
+  try {
     const response = await authFetch(`${getApiBaseUrl()}/market/scan?market=${marketType}&mode=${mode}`, {
       signal: controller.signal,
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
-    clearTimeout(timeoutId);
     const data = await handleResponse(response);
-    return Array.isArray(data) ? data.map(normalizeCryptoAsset) : [];
+    const rawResults = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+    const normalizedResults = rawResults.map(normalizeCryptoAsset);
+    const stats = Array.isArray(data) ? null : data?.stats;
+
+    if (stats) {
+      Object.defineProperty(normalizedResults, '__scanStats', {
+        value: stats,
+        enumerable: false,
+        configurable: true
+      });
+    }
+
+    return normalizedResults;
   } catch (error) {
-    console.error("⚠️ Erro ao realizar varredura no Hub:", error);
+    if ((error as any)?.name !== 'AbortError') {
+      console.error("Erro ao realizar varredura no Hub:", error);
+    }
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
+    if (options.signal) {
+      options.signal.removeEventListener('abort', abortFromCaller);
+    }
   }
 }
 

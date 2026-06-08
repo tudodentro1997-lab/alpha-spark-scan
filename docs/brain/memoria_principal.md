@@ -29,9 +29,11 @@ Em 2026-06-05, o arquivo legado `CEREBRO_ALPHA_SPARK.md` foi migrado para este s
 - O brain tinha conflitos Git em 2026-06-05 e foi consolidado antes da auditoria Nexus.
 - Ao auditar Nexus, verificar risco de motores paralelos e lookahead.
 - Preservar separacao admin Futures versus publico Spot.
+- Em 2026-06-08, foi criada [[handoff_troca_conta_2026_06_08]] para continuidade em caso de troca de conta ChatGPT/Codex.
 
 ## Notas Conectadas
 
+- [[handoff_troca_conta_2026_06_08]]
 - [[regras_para_ia]]
 - [[arquitetura_atual]]
 - [[regras_nexus]]

@@ -26,6 +26,8 @@ export interface User {
   plano: "free" | "plus" | "pro" | "ultra" | "premium";       // Future: monetização
   analisesHoje: number;             // Future: rate limiting
   ultimaAnalise: string | null;     // Future: rate limiting
+  creditBalance?: number;
+  onboardingCompleted?: boolean;
 }
 
 export type PublicUser = Omit<User, "senhaHash" | "salt">;

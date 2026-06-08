@@ -278,6 +278,39 @@ export function rankOpportunityQuality({ analysis = {}, executionPlan = {}, symb
   };
 }
 
+export function evaluateQualityExecutionGate(opportunityQuality = {}, executionMode = 'FULL') {
+  const mode = String(executionMode || 'FULL').toUpperCase();
+  if (mode !== 'SCOUT') {
+    return {
+      allowed: opportunityQuality?.executionAllowed === true,
+      mode: 'FULL',
+      reason: opportunityQuality?.executionAllowed === true
+        ? 'QUALITY_FULL_ALLOWED'
+        : 'QUALITY_FULL_REQUIRES_STRONG_SIGNAL'
+    };
+  }
+
+  const stage = String(opportunityQuality?.stage || '').toUpperCase();
+  const hardBlockers = Array.isArray(opportunityQuality?.hardBlockers)
+    ? opportunityQuality.hardBlockers
+    : [];
+  const levels = opportunityQuality?.levels || {};
+  const hasValidLevels = num(levels.entry) > 0 &&
+    num(levels.stopLoss) > 0 &&
+    num(levels.takeProfit1) > 0;
+  const rr = num(opportunityQuality?.rr);
+  const allowed = hardBlockers.length === 0 &&
+    hasValidLevels &&
+    rr >= 1 &&
+    (stage === 'SETUP_BOM' || stage === 'SINAL_FORTE');
+
+  return {
+    allowed,
+    mode: 'SCOUT',
+    reason: allowed ? 'QUALITY_SCOUT_ALLOWED' : 'QUALITY_SCOUT_REQUIREMENTS_NOT_MET'
+  };
+}
+
 export function buildOpportunityQualityFields(quality = {}) {
   return {
     qualityScore: num(quality.score),

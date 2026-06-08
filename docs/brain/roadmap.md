@@ -7,6 +7,7 @@
 - Completar executor Spot publico isolado por usuario antes de compra/venda real.
 - Melhorar pre-lancamento Play Store.
 - Auditar Nexus por fluxo de decisao e classificacao de setups.
+- Evoluir onboarding com tour contextual por modulo e exemplos reais de uso.
 
 ## Medio Prazo
 

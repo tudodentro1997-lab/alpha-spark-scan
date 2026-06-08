@@ -1,3 +1,5 @@
+import { formatRawPrice } from '../../utils/formatter.js';
+
 /**
  * Visual trade-plan renderer.
  * Levels are summarized in a dedicated side panel so price labels never hide
@@ -25,9 +27,7 @@ function validPrice(value) {
 
 function formatPrice(value) {
   if (!value) return 'A DEFINIR';
-  if (value < 1) return value.toFixed(6);
-  if (value < 100) return value.toFixed(3);
-  return value.toFixed(2);
+  return formatRawPrice(value);
 }
 
 function limitText(value, maxLength) {

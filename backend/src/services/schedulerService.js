@@ -234,12 +234,12 @@ class SchedulerService {
       this.publicSpotRadarTriggerTimer = setInterval(async () => {
         try {
           const { radarService } = await import('./scanner/radarService.js');
-          await radarService.scanRadar({ phase: 'trigger', market: 'spot' });
+          await radarService.scanRadar({ phase: 'trigger', market: 'spot', maxAssets: 3 });
         } catch (e) {
           logger.error(`[PUBLIC-SPOT] Erro no Trigger Engine Spot: ${e.message}`);
         }
-      }, this.triggerEngineIntervalMs + 15000);
-      logger.info('[SCHEDULER] Trigger Engine Spot publico iniciado (sem execucao real).');
+      }, Math.max(this.triggerEngineIntervalMs * 5, 5 * 60 * 1000));
+      logger.info('[SCHEDULER] Trigger Engine Spot publico iniciado (5m, maximo 3 ativos, sem execucao real).');
     }
 
     if (!this.tradeMonitorTimer) {

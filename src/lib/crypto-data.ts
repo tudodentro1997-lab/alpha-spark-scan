@@ -1,3 +1,5 @@
+import { formatAssetPrice } from "./price-format";
+
 export type Signal = "Long" | "Short" | "Aguardar";
 export type RiskLevel = "Baixo" | "Médio" | "Alto";
 
@@ -466,6 +468,8 @@ export const DEFAULT_ASSET: CryptoAsset = {
 
 export const mockCryptoAssets: CryptoAsset[] = [];
 
+const ensureArray = (value: any) => Array.isArray(value) ? value : [];
+
 function generateSparkline(base: number, trend: "up" | "down" | "flat", points = 24): number[] {
   return new Array(points).fill(base);
 }
@@ -497,8 +501,7 @@ export function formatCurrency(value: number): string {
   if (value >= 1_000_000_000_000) return `$${(value / 1_000_000_000_000).toFixed(2)}T`;
   if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
   if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1) return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  return `$${value.toFixed(6)}`;
+  return formatAssetPrice(value, { currency: true });
 }
 
 export function formatCompact(value: number): string {
@@ -528,6 +531,55 @@ export function getSignalBgClass(signal: Signal): string {
 export function normalizeCryptoAsset(data: any): CryptoAsset {
   if (!data) return DEFAULT_ASSET;
   const base = { ...DEFAULT_ASSET, ...data };
+  base.signalJustification = {
+    ...DEFAULT_ASSET.signalJustification,
+    ...(data.signalJustification || {}),
+    indicators: ensureArray(data.signalJustification?.indicators || DEFAULT_ASSET.signalJustification.indicators),
+    filteredReasons: ensureArray(data.signalJustification?.filteredReasons)
+  };
+  base.decisionFilter = {
+    ...DEFAULT_ASSET.decisionFilter,
+    ...(data.decisionFilter || {}),
+    reasons: ensureArray(data.decisionFilter?.reasons || DEFAULT_ASSET.decisionFilter.reasons)
+  };
+  base.detailedAnalysis = {
+    ...DEFAULT_ASSET.detailedAnalysis,
+    ...(data.detailedAnalysis || {}),
+    indicatorExplanations: ensureArray(data.detailedAnalysis?.indicatorExplanations)
+  };
+  base.preMovimento = {
+    ...DEFAULT_ASSET.preMovimento,
+    ...(data.preMovimento || {}),
+    detalhes: ensureArray(data.preMovimento?.detalhes || DEFAULT_ASSET.preMovimento.detalhes)
+  };
+  base.confirmedMovement = {
+    ...DEFAULT_ASSET.confirmedMovement,
+    ...(data.confirmedMovement || {}),
+    detalhes: ensureArray(data.confirmedMovement?.detalhes || DEFAULT_ASSET.confirmedMovement.detalhes)
+  };
+  base.traps = ensureArray(data.traps || DEFAULT_ASSET.traps);
+  base.indicators = ensureArray(data.indicators || DEFAULT_ASSET.indicators);
+  base.patterns = ensureArray(data.patterns || DEFAULT_ASSET.patterns);
+  base.detectedCandlesticks = ensureArray(data.detectedCandlesticks || DEFAULT_ASSET.detectedCandlesticks);
+  base.supports = ensureArray(data.supports || DEFAULT_ASSET.supports);
+  base.resistances = ensureArray(data.resistances || DEFAULT_ASSET.resistances);
+  base.stepByStep = ensureArray(data.stepByStep || DEFAULT_ASSET.stepByStep);
+  base.detectedPatterns = ensureArray(data.detectedPatterns || DEFAULT_ASSET.detectedPatterns);
+  if (data.cockpit) {
+    base.cockpit = {
+      ...data.cockpit,
+      alerts: ensureArray(data.cockpit.alerts),
+      scoreBreakdown: ensureArray(data.cockpit.scoreBreakdown)
+    };
+  }
+  if (data.smartMoneyData) {
+    base.smartMoneyData = {
+      ...data.smartMoneyData,
+      orderBlocks: ensureArray(data.smartMoneyData.orderBlocks),
+      fvgs: ensureArray(data.smartMoneyData.fvgs),
+      liquidityZones: ensureArray(data.smartMoneyData.liquidityZones)
+    };
+  }
   if (data.marketType) base.marketType = data.marketType;
   base.price = typeof data.price === 'number' ? data.price : parseFloat(data.price || 0);
   base.entryPrice = typeof data.entryPrice === 'number' ? data.entryPrice : parseFloat(data.entryPrice || 0);

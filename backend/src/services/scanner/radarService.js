@@ -10,7 +10,11 @@ import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from './hybridTr
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
 import { applyRegimeExecutionPlanToSignal } from './regimeExecutionPlanBuilder.js';
 import { promoteReversalFormationForRadar } from './radarPromotions.js';
-import { buildOpportunityQualityFields, rankOpportunityQuality } from './opportunityQualityRanker.js';
+import {
+  buildOpportunityQualityFields,
+  evaluateQualityExecutionGate,
+  rankOpportunityQuality
+} from './opportunityQualityRanker.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
 
 const DEFAULT_MAX_RADAR_SLOTS = 25;
@@ -287,7 +291,10 @@ export class RadarService {
       if (phase === WATCHER_PHASE) {
         await pruneExcessRadarSlots(queryFilter);
       }
-      const maxTriggerAssets = getMaxTriggerAssets();
+      const configuredMaxAssets = Number(options.maxAssets);
+      const maxTriggerAssets = phase === TRIGGER_PHASE && Number.isFinite(configuredMaxAssets) && configuredMaxAssets > 0
+        ? Math.min(getMaxTriggerAssets(), Math.round(configuredMaxAssets))
+        : getMaxTriggerAssets();
       const activeRadar = phase === TRIGGER_PHASE
         ? await getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets)
         : await getWatcherRadarEntries(queryFilter);
@@ -462,7 +469,11 @@ export class RadarService {
         };
         const triggerQualitySnapshot = buildQualitySnapshot(result, executionPlanPatch.plan || executionPlan, symbol, marketType);
         result.opportunityQuality = triggerQualitySnapshot.quality;
-        if (!triggerQualitySnapshot.quality.executionAllowed) {
+        const triggerQualityGate = evaluateQualityExecutionGate(
+          triggerQualitySnapshot.quality,
+          hybridDecision.executionMode
+        );
+        if (!triggerQualityGate.allowed) {
           recordSignal(result, {
             source: 'radar_trigger_quality_gate',
             decisionStatus: 'EXECUTION_BLOCKED',
@@ -949,7 +960,11 @@ export class RadarService {
         };
         const triggerQualitySnapshot = buildQualitySnapshot(result, executionPlanPatch.plan || executionPlan, symbol, marketType);
         result.opportunityQuality = triggerQualitySnapshot.quality;
-        if (!triggerQualitySnapshot.quality.executionAllowed) {
+        const triggerQualityGate = evaluateQualityExecutionGate(
+          triggerQualitySnapshot.quality,
+          hybridDecision.executionMode
+        );
+        if (!triggerQualityGate.allowed) {
           recordSignal(result, {
             source: 'radar_trigger_quality_gate',
             decisionStatus: 'EXECUTION_BLOCKED',
@@ -1547,6 +1562,25 @@ function buildQualityData(data = {}, executionPlan = {}, handoff = {}, opportuni
 
 function applyQualityToPlan(executionPlan = {}, opportunityQuality = {}) {
   if (!opportunityQuality || opportunityQuality.executionAllowed) return executionPlan;
+  const scoutGate = evaluateQualityExecutionGate(opportunityQuality, 'SCOUT');
+  const planIsScout = executionPlan.scoutReady === true || executionPlan.executionMode === 'SCOUT';
+  if (planIsScout && scoutGate.allowed) {
+    return {
+      ...executionPlan,
+      readyToExecute: false,
+      scoutReady: true,
+      state: executionPlan.state || 'SCOUT_READY',
+      executionMode: 'SCOUT',
+      positionSizeMultiplier: Number(executionPlan.positionSizeMultiplier || executionPlan.scout?.sizeMultiplier || DEFAULT_SCOUT_SIZE_MULTIPLIER),
+      checks: {
+        ...(executionPlan.checks || {}),
+        opportunityQualityGate: true,
+        opportunityQualityGateMode: 'SCOUT',
+        opportunityQualityStage: opportunityQuality.stage,
+        opportunityQualityScore: opportunityQuality.score
+      }
+    };
+  }
   return {
     ...executionPlan,
     readyToExecute: false,

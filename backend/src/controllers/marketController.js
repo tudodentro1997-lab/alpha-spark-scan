@@ -17,6 +17,12 @@ import { limitConcurrency } from '../utils/concurrency.js';
 import { isAdminUser } from '../middlewares/auth.js';
 import logger from '../utils/logger.js';
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const RADAR_REPORTS_DIR = path.resolve(__dirname, '../../data/reports');
 
 const normalizeAnalysisTimeframe = (value = '1h') => {
   const tf = String(value || '1h').trim().toLowerCase();
@@ -685,6 +691,62 @@ export const getSignalMetricsController = async (req, res) => {
     sendSuccess(res, getSignalMetrics({ symbol }));
   } catch (error) {
     sendError(res, error);
+  }
+};
+
+export const getRadarAuditReport = async (req, res) => {
+  try {
+    const requestedDate = String(req.query.date || '').trim();
+    if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+      return sendError(res, 'Data invalida. Use YYYY-MM-DD.', 400);
+    }
+
+    if (!fs.existsSync(RADAR_REPORTS_DIR)) {
+      return sendSuccess(res, {
+        available: false,
+        reportDate: null,
+        generatedAt: null,
+        sourceFile: null,
+        availableReports: [],
+        data: null
+      });
+    }
+
+    const reportFiles = fs.readdirSync(RADAR_REPORTS_DIR)
+      .filter(file => /^radar_report_\d{4}-\d{2}-\d{2}\.json$/.test(file))
+      .sort()
+      .reverse();
+
+    const selectedFile = requestedDate
+      ? `radar_report_${requestedDate}.json`
+      : reportFiles[0];
+
+    if (!selectedFile || !reportFiles.includes(selectedFile)) {
+      return sendSuccess(res, {
+        available: false,
+        reportDate: requestedDate || null,
+        generatedAt: null,
+        sourceFile: null,
+        availableReports: reportFiles.map(file => file.replace(/^radar_report_(.+)\.json$/, '$1')).slice(0, 30),
+        data: null
+      });
+    }
+
+    const reportPath = path.join(RADAR_REPORTS_DIR, selectedFile);
+    const raw = fs.readFileSync(reportPath, 'utf8');
+    const data = JSON.parse(raw);
+    const stat = fs.statSync(reportPath);
+
+    sendSuccess(res, {
+      available: true,
+      reportDate: selectedFile.replace(/^radar_report_(.+)\.json$/, '$1'),
+      generatedAt: stat.mtime.toISOString(),
+      sourceFile: selectedFile,
+      availableReports: reportFiles.map(file => file.replace(/^radar_report_(.+)\.json$/, '$1')).slice(0, 30),
+      data
+    });
+  } catch (error) {
+    sendError(res, error, 500);
   }
 };
 

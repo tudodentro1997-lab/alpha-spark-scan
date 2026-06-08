@@ -13,6 +13,7 @@ Arquivos alterados:
 Resumo:
 - Adicionado filtro dinâmico na seleção de sinais pendentes para avaliação periódica: apenas sinais que de fato entraram no radar/Nexus (excluindo rejeições de pré-filtro `_rejected` e supressões de cooldown `_cooldown`) serão avaliados.
 - Atualizada a compilação do relatório diário do avaliador para usar o mesmo filtro, garantindo que as estatísticas gerais de taxa de vitória, PnL e acurácia dos blockers meçam estritamente as oportunidades válidas monitoradas no radar.
+- A compilacao de estatisticas passou a tratar registros antigos sem `outcome` como pendentes, evitando inflar sinais fechados em journals legados.
 Validacao:
 - Rodada verificação manual via script `run_periodic_evaluator_once.js`.
 - Verificados testes unitários via `node --test backend/src/tests/periodicEvaluator.test.js`.
@@ -47,6 +48,32 @@ Validacao:
 - Executada verificação manual via script `run_periodic_evaluator_once.js`.
 Riscos restantes:
 - A leitura sequencial de sinais no journal pode ter latência se houver um volume extremamente alto de sinais pendentes; mitigado por um limite prudente de requisições e processamento sequencial com delay.
+Links:
+- [[regras_nexus]]
+- [[backtest]]
+- [[decisoes_importantes]]
+
+## 2026-06-08 - Aba de auditoria do Radar/Nexus no frontend
+
+Tipo: feature
+Modulo: Radar / Nexus / Frontend / API
+Arquivos alterados:
+- `backend/src/controllers/marketController.js`
+- `backend/src/routes/marketRoutes.js`
+- `src/components/RadarAuditPanel.tsx`
+- `src/pages/Index.tsx`
+- `docs/brain/changelog.md`
+- `docs/brain/decisoes_importantes.md`
+Resumo:
+- Criada rota autenticada `/api/market/radar-audit` para ler o ultimo `radar_report_YYYY-MM-DD.json` em `backend/data/reports`.
+- Adicionada subaba `Auditoria` dentro do NEXUS para o usuario acompanhar total de sinais, pendentes, resolvidos, win rate, TP1 parcial, MFE/MAE e cortes por estagio, rota, score e ativo.
+- A tela reaproveita os relatorios gerados pelo avaliador periodico, sem recalcular resultado no frontend.
+- Percentuais ausentes no painel agora renderizam como `--`, evitando exibicao visual `--%` em estados sem dados.
+Validacao:
+- `node --check backend/src/controllers/marketController.js`
+- `node --check backend/src/routes/marketRoutes.js`
+- `node --test backend/src/tests/periodicEvaluator.test.js`
+- `npm.cmd run build`
 Links:
 - [[regras_nexus]]
 - [[backtest]]
@@ -723,3 +750,29 @@ Links:
 - [[nexus_execucao]]
 - [[regras_nexus]]
 - [[bugs_resolvidos]]
+
+## 2026-06-08 - Auditoria periodica conta TP1 + SL como win parcial
+
+Tipo: fix + refactor
+Modulo: Radar / Avaliador Periodico / Relatorios
+Arquivos alterados:
+- `backend/src/services/sharedEvaluator.js`
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/tests/periodicEvaluator.test.js`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/changelog.md`
+Resumo:
+- A classificacao do avaliador periodico passou a reconhecer `WIN_TP1_THEN_SL` e demais resultados `WIN_*_THEN_SL` como vitorias para o win rate, mas com separacao explicita de vitorias parciais.
+- O relatorio diario agora expoe `partialWins`, `tp1ThenSl` e `tp1Hits`, deixando claro quando houve parcial lucrativa seguida de stop.
+- Extraida classificacao compartilhada de resultado congelado para evitar divergencia entre backtest e auditoria.
+Validacao:
+- `node --check backend/src/services/sharedEvaluator.js`
+- `node --check backend/src/services/periodicEvaluator.js`
+- `node --test backend/src/tests/periodicEvaluator.test.js`
+Riscos restantes:
+- O avaliador ainda precisa de protecao extra contra gravacao concorrente do journal durante batches longos.
+- A janela 15m ainda deve garantir que o candle usado esteja fechado antes da medicao.
+Links:
+- [[regras_nexus]]
+- [[backtest]]
+- [[decisoes_importantes]]

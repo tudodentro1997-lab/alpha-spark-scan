@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { exchange } from './exchange.js';
 import { getJournalRecords, saveJournalRecords } from './signalJournal.js';
-import { evaluateFrozenPlan, mapRouteToGroup, num } from './sharedEvaluator.js';
+import { classifyFrozenPlanResult, evaluateFrozenPlan, mapRouteToGroup, num } from './sharedEvaluator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -78,9 +78,17 @@ async function evaluateSignal(signal) {
       futureCandles: windowCandles,
       maxCandles: windowCandles.length
     });
+    const outcomeClass = classifyFrozenPlanResult(outcome.result);
 
     windowEvaluations[`${H}h`] = {
       result: outcome.result,
+      resultClass: outcomeClass.result,
+      isWin: outcomeClass.isWin,
+      isLoss: outcomeClass.isLoss,
+      partialWin: outcomeClass.partialWin,
+      tp1ThenSl: outcomeClass.tp1ThenSl,
+      hasTp1: outcomeClass.hasTp1,
+      sameCandleLoss: outcomeClass.sameCandleLoss,
       targetHit: outcome.targetHit,
       targetLevel: outcome.targetLevel,
       stopHit: outcome.stopHit,
@@ -93,11 +101,16 @@ async function evaluateSignal(signal) {
   }
 
   const eval72h = windowEvaluations['72h'];
+  const eval72hClass = classifyFrozenPlanResult(eval72h.result);
   const updatedAudit = { ...(signal.opportunityAudit || {}) };
   updatedAudit.mfeR = eval72h.maxFavorableR;
   updatedAudit.maeR = -Math.abs(eval72h.maxAdverseR); // Keep negative as convention
   updatedAudit.lastAuditAt = Date.now();
   updatedAudit.lastAuditPrice = futureCandles[futureCandles.length - 1].close;
+  updatedAudit.tp1Hit = eval72hClass.hasTp1;
+  updatedAudit.tp1ThenSl = eval72hClass.tp1ThenSl;
+  updatedAudit.partialWin = eval72hClass.partialWin;
+  updatedAudit.finalOutcome = eval72h.result;
 
   // Opportunity checks
   const isWatchingOrBlocked = ['WATCHING', 'GUARD_BLOCKED', 'BLOCKED'].includes(signal.stage || signal.signalStage) ||
@@ -145,6 +158,9 @@ function analyzeGroups(signals) {
     resolved: 0,
     wins: 0,
     losses: 0,
+    partialWins: 0,
+    tp1ThenSl: 0,
+    tp1Hits: 0,
     winRate: 0,
     totalPnLR: 0,
     avgMfeR: 0,
@@ -159,16 +175,26 @@ function analyzeGroups(signals) {
     const s = statsTemplate();
     s.total = list.length;
     for (const item of list) {
-      const isPending = item.outcome === 'PENDING';
+      const isPending = item.outcome === 'PENDING' || !item.outcome;
       if (isPending) {
         s.pending++;
       } else {
         s.resolved++;
         s.totalPnLR += Number(item.pnl || 0);
-        if (['WIN', 'TP'].some(w => String(item.outcome).toUpperCase().startsWith(w))) {
+        const outcomeMeta = classifyFrozenPlanResult(item.outcome);
+        if (outcomeMeta.isWin) {
           s.wins++;
-        } else if (['LOSS', 'SL'].some(l => String(item.outcome).toUpperCase().startsWith(l))) {
+        } else if (outcomeMeta.isLoss) {
           s.losses++;
+        }
+        if (outcomeMeta.partialWin) {
+          s.partialWins++;
+        }
+        if (outcomeMeta.tp1ThenSl) {
+          s.tp1ThenSl++;
+        }
+        if (outcomeMeta.hasTp1) {
+          s.tp1Hits++;
         }
       }
       
@@ -313,6 +339,7 @@ function analyzeGroups(signals) {
 function buildMarkdownReportText(dateStr, data) {
   let md = `# Relatório de Desempenho do Radar — ${dateStr}\n\n`;
   md += `*Gerado em: ${new Date().toLocaleString()}*\n\n`;
+  md += `*Win Rate considera TP1 + SL como acerto parcial.*\n\n`;
 
   // Overall Summary
   md += `## Resumo Geral\n\n`;
@@ -323,6 +350,9 @@ function buildMarkdownReportText(dateStr, data) {
   md += `| **Sinais Fechados** | ${data.overall.resolved} |\n`;
   md += `| **Vitórias (Wins)** | ${data.overall.wins} |\n`;
   md += `| **Derrotas (Losses)** | ${data.overall.losses} |\n`;
+  md += `| **Vitórias Parciais (TPx + SL)** | ${data.overall.partialWins} |\n`;
+  md += `| **TP1 + SL** | ${data.overall.tp1ThenSl} |\n`;
+  md += `| **Acertos com TP1** | ${data.overall.tp1Hits} |\n`;
   md += `| **Win Rate** | ${data.overall.winRate}% |\n`;
   md += `| **Total PnL (R)** | ${data.overall.totalPnLR}R |\n`;
   md += `| **Média MFE (R)** | ${data.overall.avgMfeR}R |\n`;

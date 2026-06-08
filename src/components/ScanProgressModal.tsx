@@ -127,7 +127,7 @@ export const ScanProgressModal = React.forwardRef<HTMLDivElement, ScanProgressMo
 
                 <div className={`group p-3 border rounded-2xl transition-all duration-500 ${foundCount > 0 ? 'bg-primary/5 border-primary/30 shadow-[0_0_20px_rgba(0,255,156,0.05)]' : 'bg-slate-900/40 border-slate-800/60'}`}>
                   <p className="text-[9px] uppercase font-black text-slate-500 tracking-widest mb-1 flex items-center gap-2">
-                    <TrendingUp size={10} className={foundCount > 0 ? 'text-primary' : ''} /> Sinais
+                    <TrendingUp size={10} className={foundCount > 0 ? 'text-primary' : ''} /> Resultados
                   </p>
                   <span className={`text-xl font-mono font-black transition-colors ${foundCount > 0 ? 'text-primary text-glow' : 'text-white'}`}>
                     {foundCount}

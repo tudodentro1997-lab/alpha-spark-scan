@@ -83,3 +83,30 @@ export const logout = async (req, res) => {
     sendError(res, error, 400);
   }
 };
+
+export const getMe = async (req, res) => {
+  try {
+    const user = await authService.getProfile(req.user);
+    sendSuccess(res, { user });
+  } catch (error) {
+    sendError(res, error, 404);
+  }
+};
+
+export const getWallet = async (req, res) => {
+  try {
+    const wallet = await authService.getWallet(req.user, req.query.limit);
+    sendSuccess(res, wallet);
+  } catch (error) {
+    sendError(res, error, 404);
+  }
+};
+
+export const updateOnboarding = async (req, res) => {
+  try {
+    const result = await authService.updateOnboarding(req.user, req.body?.preferences || {});
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};

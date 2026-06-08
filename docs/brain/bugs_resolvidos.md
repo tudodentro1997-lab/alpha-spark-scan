@@ -1,5 +1,214 @@
 # Bugs Resolvidos
 
+## 2026-06-08 - Detalhe da moeda quebrava ao abrir resultado parcial do Radar
+
+Severidade: ALTO
+Modulo: Frontend / Radar / Detalhe da moeda
+Arquivos:
+- `src/components/CoinDetailView.tsx`
+- `src/lib/crypto-data.ts`
+
+Causa:
+- Alguns resultados do Radar/Autoscan podem chegar como observacao parcial, sem todos os arrays de uma analise manual completa.
+- `CoinDetailView` chamava `.map()` diretamente em campos como alertas, score breakdown, indicadores, motivos filtrados e listas tecnicas.
+- `normalizeCryptoAsset` fazia merge raso; um objeto parcial de `signalJustification`, `decisionFilter` ou `detailedAnalysis` substituia o default inteiro.
+
+Correcao:
+- Adicionados arrays seguros no `CoinDetailView`.
+- Substituidos `.map()` sensiveis por listas normalizadas.
+- `normalizeCryptoAsset` agora faz merge profundo de blocos parciais e preserva arrays default.
+
+Validacao:
+- `npm.cmd run build`
+
+Links:
+- [[varredura_automatica]]
+- [[changelog]]
+
+## 2026-06-07 - Autoscan HTTP ficava preso em 88 por varredura completa bloqueante
+
+Severidade: ALTO
+Modulo: Autoscan / Scanner / Frontend
+Arquivos:
+- `backend/src/controllers/marketController.js`
+- `backend/server.js`
+- `src/pages/Index.tsx`
+
+Causa:
+- O frontend simulava progresso local ate 88% enquanto aguardava a resposta HTTP.
+- A rota HTTP chamava `runRotatingScanner` com `scanScope: full`, que pode demorar muito porque roda uma varredura profunda completa antes de responder.
+- Como HTTP nao emite `SCAN_UPDATE`, o usuario via a tela parada em 88%.
+
+Correcao:
+- `/api/market/scan` passou a usar `fast_discovery` por padrao.
+- Admin com WebSocket conectado volta a usar `START_SCAN` via WS para receber progresso real.
+- O backend WS passou a respeitar `scanScope` recebido em vez de forçar sempre `full`.
+- Publico continua HTTP autenticado porque `START_SCAN`/`STOP_SCAN` sao comandos admin-only.
+
+Validacao:
+- `node --check backend/src/controllers/marketController.js`
+- `node --check backend/server.js`
+- `npm.cmd run build`
+
+Links:
+- [[varredura_automatica]]
+- [[regras_nexus]]
+
+## 2026-06-07 - Autoscan publico parecia vazio quando havia candidatos em observacao
+
+Severidade: ALTO
+Modulo: Autoscan / Radar / Produto
+Arquivos:
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/controllers/marketController.js`
+- `src/pages/Index.tsx`
+- `src/components/ScanProgressModal.tsx`
+
+Causa:
+- O scanner adicionava analises ao radar interno, mas a rota de varredura da tela so retornava `publishedSignals`.
+- Quando nenhum ativo virava entrada pronta, o usuario recebia experiencia de "nenhuma oportunidade", mesmo existindo candidatos com direcao provavel e gatilho pendente.
+- A interface chamava tudo de "sinal", confundindo entrada pronta com radar/observacao.
+
+Correcao:
+- Criado fallback de candidatos `radarOnly` no scanner.
+- Se `scanResults` estiver vazio, a resposta retorna ate 12 melhores candidatos de observacao ranqueados por score, scout, discovery lane, stage e volume.
+- Candidatos de observacao voltam com `signalStage: WATCHING`, `signal: Aguardar`, `isExecutable: false` e `RADAR_ONLY_NOT_ENTRY_READY`.
+- `/api/market/scan` agora expõe `displayed`, `radarOnly` e `radarCandidates`.
+- Frontend troca o texto para `Resultados do Radar` e informa `ativos em observacao`.
+
+Validacao:
+- `node --check backend/src/services/scanner/scannerV2.js`
+- `node --check backend/src/controllers/marketController.js`
+- `npm.cmd run build`
+- `git diff --check`
+
+Links:
+- [[varredura_automatica]]
+- [[regras_nexus]]
+
+## 2026-06-07 - Autoscan de uma conta bloqueava por varredura de outra conta
+
+Severidade: ALTO
+Modulo: Autoscan / Scanner / SaaS
+Arquivos:
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/controllers/marketController.js`
+- `src/pages/Index.tsx`
+
+Causa:
+- A rota HTTP do Autoscan reutilizava o scanner rotativo global.
+- Quando o scanner operacional ou outra chamada estava ativa, a resposta podia ser `running: true` com ultimos resultados, exibindo `0 sinais`.
+- Isso fazia contas diferentes parecerem dependentes da mesma varredura.
+
+Correcao:
+- Adicionado modo `isolated` ao `runRotatingScanner`.
+- `/api/market/scan` usa `isolated: true`.
+- Resultados e rotacao do scan HTTP ficam locais da requisicao.
+- Scan isolado nao usa `isScanning` global e nao emite progresso no WebSocket global.
+
+Validacao:
+- `node --check backend/src/services/scanner/scannerV2.js`
+- `node --check backend/src/controllers/marketController.js`
+- `npm.cmd run build`
+
+Links:
+- [[varredura_automatica]]
+- [[regras_nexus]]
+
+## 2026-06-07 - Onboarding aparecia novamente em logins posteriores
+
+Severidade: MEDIO
+Modulo: Auth / Onboarding / Produto
+Arquivos:
+- `backend/src/models/User.js`
+- `backend/src/services/auth/index.js`
+- `backend/src/controllers/authController.js`
+- `backend/src/routes/authRoutes.js`
+- `src/lib/auth-api.ts`
+- `src/lib/auth.ts`
+- `src/pages/Index.tsx`
+
+Causa:
+- O onboarding dependia principalmente de `localStorage`.
+- Em novo navegador, limpeza de storage ou sincronizacao de perfil, o app podia abrir o guia novamente.
+
+Correcao:
+- Criado `settings.onboardingCompleted` no usuario.
+- Criada rota `PATCH /api/auth/me/onboarding`.
+- Concluir ou pular o onboarding grava no backend e atualiza o estado local.
+
+Validacao:
+- `node --check backend/src/services/auth/index.js`
+- `node --check backend/src/controllers/authController.js`
+- `npm.cmd run build`
+
+Links:
+- [[auth_login]]
+
+## 2026-06-07 - Cancelamento do Autoscan disparava erro admin e resultado falso 0 analisados
+
+Severidade: ALTO
+Modulo: Autoscan / Frontend / Scanner
+Arquivos:
+- `backend/src/controllers/marketController.js`
+- `src/lib/exchange-hub-api.ts`
+- `src/pages/Index.tsx`
+
+Causa:
+- O Autoscan da tela misturava varredura de usuario com comando operacional por WebSocket.
+- `STOP_SCAN` e comando operacional, portanto o backend podia responder com erro de permissao quando usado fora desse contexto.
+- A rota HTTP retornava somente o array de sinais; quando nao havia sinal aprovado, a modal nao recebia estatisticas e exibia `0 analisados`.
+
+Correcao:
+- O botao de Autoscan da tela usa HTTP autenticado para qualquer conta.
+- Cancelamento HTTP aborta a requisicao local e nao envia comando operacional.
+- `forceRestart` no scan HTTP ficou desativado para a rota de usuario nao interromper varredura operacional.
+- `/api/market/scan` retorna estatisticas reais do scanner junto com os resultados.
+- A modal publica mostra progresso local e log final com ativos avaliados, candidatos, finalistas e sinais.
+
+Validacao:
+- `node --check backend/src/controllers/marketController.js`
+- `npm.cmd run build`
+- `git diff --check` nos arquivos alterados.
+
+Links:
+- [[varredura_automatica]]
+- [[regras_nexus]]
+- [[planos_e_creditos]]
+
+## 2026-06-07 - Usuario publico conectado ao WebSocket nao iniciava varredura cobrada
+
+Severidade: ALTO
+Modulo: Varredura publica / SaaS / Creditos
+Arquivos:
+- `src/pages/Index.tsx`
+- `src/components/FeatureCostBadge.tsx`
+- `src/lib/feature-costs.ts`
+- `src/context/AuthContext.tsx`
+- `backend/src/routes/authRoutes.js`
+- `backend/src/controllers/authController.js`
+- `backend/src/services/auth/index.js`
+
+Causa:
+- A interface priorizava `START_SCAN` sempre que o WebSocket estava conectado.
+- O backend corretamente restringe esse comando ao admin.
+- Para usuario publico, a funcao retornava antes de executar a rota HTTP autenticada e cobrada.
+- A interface tambem mostrava custos para admin e nao sincronizava saldo apos uso.
+
+Correcao:
+- Somente admin usa `START_SCAN` por WebSocket.
+- Publico usa `/api/market/scan`, protegido por autenticacao e creditos.
+- Custos foram centralizados e saldo passa a ser sincronizado por `/api/auth/me`.
+
+Validacao:
+- Build de producao concluido.
+- Arquivos backend passaram em `node --check`.
+
+Links:
+- [[planos_e_creditos]]
+- [[varredura_automatica]]
+- [[auth_login]]
+
 Modelo:
 
 ```md
@@ -14,6 +223,27 @@ Validacao:
 Links:
 - nome_da_nota_relacionada
 ```
+
+## 2026-06-05 - Tunel HTTP herdava API localhost do ambiente local
+
+Severidade: MEDIO
+Modulo: Frontend / Infraestrutura / Dev
+Arquivos:
+- `src/lib/exchange-hub-api.ts`
+
+Causa:
+- `VITE_API_URL=http://localhost:3001/api` tinha prioridade antes da deteccao de host de tunel. Ao abrir o app pelo celular, o navegador tentava chamar `localhost` no proprio celular em vez do backend no PC.
+
+Correcao:
+- Hosts de tunel/LAN passaram a ser resolvidos antes do override por `VITE_API_URL`.
+- Hosts de tunel usam `/api` para passar pelo proxy do Vite.
+- Adicionado suporte explicito a hosts contendo `xgrok`.
+
+Validacao:
+- `npx.cmd tsc --noEmit`
+
+Links:
+- [[infraestrutura]]
 
 ## 2026-06-05 - TEST automatico do Nexus apenas logava simulacao
 
@@ -38,4 +268,81 @@ Validacao:
 Links:
 - [[regras_nexus]]
 - [[nexus_execucao]]
+
+## 2026-06-07 - Trigger Spot publico sufocava reavaliacao Futures admin
+
+Severidade: CRITICO
+Modulo: Nexus / Radar / Scheduler
+Arquivos:
+- `backend/src/services/scanner/radarService.js`
+- `backend/src/services/schedulerService.js`
+
+Causa:
+- Spot e Futures compartilham o lock do Trigger Engine para evitar sobrecarga.
+- O Spot publico rodava a cada aproximadamente 75 segundos, analisava 10 ativos e frequentemente ocupava o lock quando o ciclo Futures iniciava.
+- Como Spot publico nao executa ordem real, esse custo prejudicava justamente o fluxo Futures admin executavel.
+
+Correcao:
+- Spot publico agora reavalia no maximo 3 ativos a cada 5 minutos.
+- Futures admin permanece em ciclo de 60 segundos e ate 10 ativos.
+
+Validacao:
+- Apos reinicio, o log confirmou novo ciclo Futures com 10 ativos e nova configuracao Spot.
+
+Links:
+- [[nexus_execucao]]
+- [[regras_nexus]]
 - [[backtest]]
+
+## 2026-06-06 - Entrada, stop e alvos de memecoins perdiam digitos
+
+Severidade: ALTO
+Modulo: Analise grafica / Radar / Live Pro
+Arquivos:
+- `src/lib/price-format.ts`
+- `src/components/TradingChart.tsx`
+- `src/modules/ChartRenderer.tsx`
+- `backend/src/services/analysis/patternChartRenderer.js`
+- `backend/src/services/analysis/visualReplayGenerator.js`
+
+Causa:
+- Formatadores locais usavam no maximo seis casas decimais e os graficos nao configuravam `minMove` dinamico.
+- Um preco como BONK `0.00004196` era exibido como `0.000042` ou aproximadamente `0.00004`.
+
+Correcao:
+- Criada precisao dinamica compartilhada no frontend e backend.
+- Eixos, cards, Radar, monitor e imagens geradas agora preservam os digitos relevantes.
+
+Validacao:
+- Teste automatizado confirma exibicao de `0.00004196`, `0.00004082` e `0.00004310`.
+- Build de producao concluido.
+
+Links:
+- [[analise_manual]]
+- [[varredura_automatica]]
+
+## 2026-06-07 - Quality Gate impedia scouts de chegar ao Hybrid Trigger
+
+Severidade: CRITICO
+Modulo: Nexus / Radar / Execucao
+Arquivos:
+- `backend/src/services/scanner/opportunityQualityRanker.js`
+- `backend/src/services/scanner/radarService.js`
+- `backend/src/tests/opportunityQualityRanker.test.js`
+
+Causa:
+- O Execution Watcher criava planos `SCOUT`, mas `applyQualityToPlan()` removia `scoutReady` e convertia o plano para `WATCH` sempre que a qualidade nao era `SINAL_FORTE`.
+- O Hybrid Trigger exige `scoutReady` para confirmar uma entrada pequena. O plano era anulado antes de chegar nessa etapa.
+- Depois da confirmacao, o Radar aplicava novamente a regra estrita de entrada `FULL`, bloqueando tambem scouts confirmados.
+
+Correcao:
+- Criado gate de qualidade separado por modo.
+- `FULL` permanece estrito.
+- `SCOUT` exige `SETUP_BOM+`, zero hard blockers, niveis validos e RR minimo de `1.0`.
+
+Validacao:
+- 40 testes de Quality Ranker, Execution Watcher e Hybrid Trigger passaram.
+
+Links:
+- [[regras_nexus]]
+- [[nexus_execucao]]

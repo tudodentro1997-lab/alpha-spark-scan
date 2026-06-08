@@ -6,12 +6,15 @@ import { toast } from "sonner";
 import { scanICOs, ICOAnalysisResult } from "@/lib/ico-analyzer";
 import { ICODetailView } from "./ICODetailView";
 import { useI18n } from "@/lib/i18n";
+import { FeatureCostBadge } from "./FeatureCostBadge";
+import { useAuth } from "@/context/AuthContext";
 
 export function ICOScanner() {
   const [isScanning, setIsScanning] = useState(false);
   const [results, setResults] = useState<ICOAnalysisResult[] | null>(null);
   const [selectedICO, setSelectedICO] = useState<ICOAnalysisResult | null>(null);
   const { t } = useI18n();
+  const { refreshProfile } = useAuth();
 
   const handleScan = useCallback(async () => {
     setIsScanning(true);
@@ -19,6 +22,7 @@ export function ICOScanner() {
     setSelectedICO(null);
     try {
       const resp = await scanICOs();
+      void refreshProfile();
       setResults(resp);
 
       toast.success(t("signals_found", { count: resp.length.toString() }));
@@ -27,7 +31,7 @@ export function ICOScanner() {
     } finally {
       setIsScanning(false);
     }
-  }, [t]);
+  }, [t, refreshProfile]);
 
   if (selectedICO) {
     return <ICODetailView ico={selectedICO} onBack={() => setSelectedICO(null)} />;
@@ -63,6 +67,7 @@ export function ICOScanner() {
             <span className="flex items-center gap-2">
               <Search size={18} />
               {t("find_icos")}
+              <FeatureCostBadge feature="icoScan" className="bg-black/20 text-white" />
             </span>
           )}
         </Button>

@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { analyzeChartScreenshot, type ChartScreenshotAnalysis } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
+import { FeatureCostBadge } from "@/components/FeatureCostBadge";
+import { useAuth } from "@/context/AuthContext";
 
 const TIMEFRAMES = ["5m", "15m", "1h", "4h", "1d"];
 
@@ -71,6 +73,7 @@ const ListBlock = ({ title, items }: { title: string; items?: unknown[] }) => {
 };
 
 export const ChartScreenshotSignal = () => {
+  const { refreshProfile } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [symbol, setSymbol] = useState("");
@@ -114,6 +117,7 @@ export const ChartScreenshotSignal = () => {
         notes: notes.trim(),
         market: "futures"
       });
+      void refreshProfile();
       setResult(analysis);
       if (analysis.available === false) {
         toast.info("Analise visual retornou em modo seguro.");
@@ -144,7 +148,7 @@ export const ChartScreenshotSignal = () => {
                 <h3 className="text-[11px] font-black uppercase tracking-[0.18em] text-white md:text-[12px]">
                   Sinal por Print
                 </h3>
-                <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">15 Créditos</span>
+                <FeatureCostBadge feature="screenshotSignal" />
               </div>
               <p className="mt-0.5 text-[9px] font-bold text-[#9CA3D4]/70 md:text-[10px]">
                 Envie uma captura do grafico para receber uma leitura operacional

@@ -15,7 +15,10 @@ const userSchema = new mongoose.Schema({
   lastLogin: { type: Date, default: Date.now },
   settings: {
     theme: { type: String, default: 'dark' },
-    notifications: { type: Boolean, default: true }
+    notifications: { type: Boolean, default: true },
+    onboardingCompleted: { type: Boolean, default: false },
+    onboardingCompletedAt: { type: Date },
+    onboardingPreferences: { type: mongoose.Schema.Types.Mixed }
   }
 });
 

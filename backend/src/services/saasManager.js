@@ -38,6 +38,18 @@ class SaasManager {
       wallet.lastDailyReset = now;
       await wallet.save();
 
+      try {
+        await CreditTransaction.create({
+          userId,
+          type: 'daily_grant',
+          amount: totalGrant,
+          featureUsed: 'daily_credit_grant',
+          referenceId: `daily-${today.toISOString().slice(0, 10)}`
+        });
+      } catch (ledgerError) {
+        logger.warn(`[SAAS] Saldo diario concedido, mas ledger falhou para ${userId}: ${ledgerError.message}`);
+      }
+
       logger.info(`[SAAS] +${totalGrant} créditos diários concedidos a ${userId} (${daysPassed} dia(s) x ${dailyGrant}/dia). Saldo: ${wallet.monthlyCredits + wallet.purchasedCredits}`);
     }
 

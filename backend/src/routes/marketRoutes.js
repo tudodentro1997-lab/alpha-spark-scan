@@ -19,7 +19,7 @@ router.get('/scan-icos', requireAuth, requireCredits('scan_icos'), apiLimiter, m
 router.get('/price/:symbol', apiLimiter, marketController.getPrice);
 router.get('/candles/:symbol', apiLimiter, marketController.getCandles);
 router.get('/exchange-info', apiLimiter, marketController.getExchangeInfo);
-// Varredura Automática (Custo: 25 créditos)
+// Varredura Automatica (Custo: 20 creditos)
 router.get('/scan', requireAuth, requireCredits('scan_simples'), apiLimiter, marketController.getScan);
 router.get('/news', apiLimiter, marketController.getNews);
 router.get('/fundamental', requireAuth, requireCredits('analise_fundamental'), apiLimiter, marketController.getFundamentalAnalysis);

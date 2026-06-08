@@ -60,3 +60,33 @@ test('generateVisualReplaySvg lists the plan levels in a readable side panel', (
   assert.match(svg, /RISCO \/ RETORNO DO ALVO 1/);
   assert.doesNotMatch(svg, /url\(#shadow\)/);
 });
+
+test('visual renderers preserve significant digits for low-price assets', () => {
+  const scale = 0.0000004;
+  const candles = buildCandles().map((candle) => ({
+    ...candle,
+    open: candle.open * scale,
+    high: candle.high * scale,
+    low: candle.low * scale,
+    close: candle.close * scale,
+  }));
+  const entry = 0.00004196;
+
+  const replay = generateVisualReplaySvg({
+    symbol: 'BONK',
+    timeframe: '15M',
+    signal: 'LONG',
+    entry,
+    stopLoss: 0.00004082,
+    takeProfit1: 0.00004310,
+    takeProfit2: 0.00004424,
+    takeProfit3: 0.00004538,
+    score: 78,
+    scenario: 'Teste de precisao para ativo de baixo preco.',
+    klines: candles,
+  });
+
+  assert.match(replay, /0\.00004196/);
+  assert.match(replay, /0\.00004082/);
+  assert.match(replay, /0\.00004310/);
+});

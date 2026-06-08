@@ -21,7 +21,7 @@ import {
   Globe, Info, MessageSquare, Newspaper, 
   Maximize2, ChevronRight, Menu, X, Filter,
   ArrowRight, Download, Share2, Eye, EyeOff,
-  RefreshCw, Bell, Radar, Loader2, ShieldCheck
+  Bell, Radar, Loader2, ShieldCheck
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,10 @@ import useEmblaCarousel from 'embla-carousel-react';
 import { cn } from "@/lib/utils";
 import { MarketTicker } from "@/components/MarketTicker";
 import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
+import { FeatureCostBadge } from "@/components/FeatureCostBadge";
+import { AccountPlanModal } from "@/components/AccountPlanModal";
+import { OnboardingModal } from "@/components/OnboardingModal";
+import { authApi } from "@/lib/auth-api";
 
 const PublicNexusComingSoon = () => (
   <div className="py-16 text-center rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/5 via-white/[0.02] to-cyan-400/5 px-6">
@@ -64,8 +68,7 @@ const PublicNexusComingSoon = () => (
 );
 
 const Index = () => {
-  const { user, isAuthenticated, logout, setUser } = useAuth();
-  const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
+  const { user, isAuthenticated, logout, setUser, isAdmin, refreshProfile } = useAuth();
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState("overview");
@@ -94,11 +97,42 @@ const Index = () => {
 
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [isPricingOpen, setIsPricingOpen] = useState(false);
+  const [isAccountPlanOpen, setIsAccountPlanOpen] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isBotActive, setIsBotActive] = useState(false);
+
+  const onboardingKey = `alpha_spark_onboarding_v1_${user?.email || 'anonymous'}`;
 
   useEffect(() => {
     setMarketType(isAdmin ? 'futures' : 'spot');
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.email) return;
+    if ((user as any)?.onboardingCompleted) {
+      localStorage.setItem(onboardingKey, 'done');
+      return;
+    }
+    if (localStorage.getItem(onboardingKey) === 'done') return;
+    const timer = window.setTimeout(() => setIsOnboardingOpen(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, user?.email, onboardingKey]);
+
+  const closeOnboarding = useCallback((preferences: Record<string, any> = {}) => {
+    localStorage.setItem(onboardingKey, 'done');
+    setUser((current: any) => current ? { ...current, onboardingCompleted: true } : current);
+    authApi.completeOnboarding(preferences).catch((error) => {
+      console.warn("Nao foi possivel salvar onboarding no backend.", error);
+    });
+    setIsOnboardingOpen(false);
+  }, [onboardingKey, setUser]);
+
+  const completeOnboarding = useCallback((result: { tab: string; marketType: 'spot' | 'futures'; scanMode: 'safe' | 'aggressive' }) => {
+    setActiveTab(result.tab);
+    setMarketType(isAdmin ? result.marketType : 'spot');
+    setScanMode(result.scanMode);
+    closeOnboarding(result);
+  }, [closeOnboarding, isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -152,6 +186,9 @@ const Index = () => {
     }
   }, []);
   const aiBrainRef = useRef<any>(null);
+  const scanTransportRef = useRef<'ws' | 'http' | null>(null);
+  const httpScanAbortRef = useRef<AbortController | null>(null);
+  const httpScanCancelledRef = useRef(false);
   const isMobile = useIsMobile();
 
   // Carousel for mobile swipe between assets
@@ -303,6 +340,13 @@ const Index = () => {
 
   // ===== VARREDURA AUTOMÁTICA =====
   const handleScan = useCallback(async () => {
+    if (httpScanAbortRef.current) {
+      httpScanCancelledRef.current = true;
+      httpScanAbortRef.current.abort();
+    }
+    scanTransportRef.current = null;
+    httpScanCancelledRef.current = false;
+    httpScanAbortRef.current = null;
     setScanResults([]);
     setScanLogs([]);
     setScanProgress(0);
@@ -310,44 +354,148 @@ const Index = () => {
     setIsScanModalOpen(true);
     setIsScanning(true);
 
-    // Tenta via WebSocket primeiro (tempo real)
-    if (isLive) {
+    if (isAdmin && isLive) {
+      scanTransportRef.current = 'ws';
+      setScanLogs([{
+        id: '1',
+        type: 'INFO',
+        message: `Iniciando varredura ${marketType.toUpperCase()} via WebSocket em tempo real...`,
+        timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+        stats: { analyzed: 0, total: 0, signals: 0, avgQuality: 0 }
+      }]);
       sendWS({ type: 'SUBSCRIBE', data: { channel: 'scans' } });
-      sendWS({ type: 'START_SCAN', data: { options: { market: marketType, mode: scanMode } } });
-      return; // WebSocket cuida do progresso
+      sendWS({
+        type: 'START_SCAN',
+        data: {
+          options: {
+            market: marketType,
+            mode: scanMode,
+            scanScope: 'fast_discovery',
+            executeNexus: false
+          }
+        }
+      });
+      return;
     }
 
-    // Fallback HTTP: chama /api/market/scan diretamente
+    // Usuario publico usa HTTP autenticado. WebSocket de controle e restrito ao admin.
+    scanTransportRef.current = 'http';
+    const controller = new AbortController();
+    httpScanAbortRef.current = controller;
+    const initialMessage = `Iniciando varredura ${marketType.toUpperCase()} via API Binance...`;
     setScanLogs([{
       id: '1',
       type: 'INFO',
-      message: 'WebSocket indisponível. Iniciando varredura via HTTP...',
+      message: initialMessage,
       timestamp: new Date().toLocaleTimeString([], { hour12: false }),
-      stats: null
+      stats: { analyzed: 0, total: 0, signals: 0, avgQuality: 0 }
     }]);
+
+    let tick = 0;
+    const progressTimer = window.setInterval(() => {
+      tick += 1;
+      setScanProgress(prev => Math.min(88, prev + (prev < 35 ? 7 : prev < 65 ? 4 : 2)));
+      if ([2, 5, 9, 14, 20].includes(tick)) {
+        setScanLogs(prev => [
+          ...prev,
+          {
+            id: Math.random().toString(36).substring(7),
+            type: 'HTTP',
+            message: 'Hub ainda processando a varredura. A resposta final traz os sinais e estatisticas.',
+            timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+            stats: prev.slice().reverse().find((log: any) => log.stats)?.stats || null
+          }
+        ].slice(-50));
+      }
+    }, 1500);
 
     try {
       setScanProgress(10);
-      const results = await fetchMarketScan(marketType, scanMode);
+      const results = await fetchMarketScan(marketType, scanMode, { signal: controller.signal });
+      const scanStats = (results as any).__scanStats || {};
+      const finalStats = {
+        analyzed: Number(scanStats.analyzed || 0),
+        total: Number(scanStats.total || scanStats.routeSize || scanStats.universe || scanStats.analyzed || 0),
+        routeSize: Number(scanStats.routeSize || 0),
+        universe: Number(scanStats.universe || 0),
+        candidates: Number(scanStats.candidates || 0),
+        finalists: Number(scanStats.finalists || 0),
+        signals: Number(scanStats.signals ?? results.length ?? 0),
+        executable: Number(scanStats.executable || 0),
+        displayed: Number(scanStats.displayed || results.length || 0),
+        radarOnly: Boolean(scanStats.radarOnly),
+        radarCandidates: Number(scanStats.radarCandidates || 0),
+        avgQuality: results.length > 0
+          ? Math.round(results.reduce((sum: number, item: any) => sum + Number(item.confidenceScore || 0), 0) / results.length)
+          : 0
+      };
+      void refreshProfile();
       setScanProgress(100);
+      setScanLogs(prev => [
+        ...prev,
+        {
+          id: Math.random().toString(36).substring(7),
+          type: 'CONCLUIDO',
+          message: scanStats.running === true
+            ? `Ja existe uma varredura em andamento. Exibindo ${finalStats.displayed || results.length || 0} resultados recentes disponiveis.`
+            : finalStats.radarOnly
+            ? `Varredura concluida: nenhuma entrada pronta, ${finalStats.displayed} ativos ficaram em observacao no radar.`
+            : finalStats.signals > 0
+            ? `Varredura concluida: ${finalStats.signals} sinais encontrados.`
+            : `Varredura concluida: ${finalStats.analyzed || finalStats.total || 0} ativos avaliados e nenhum sinal aprovado pelos filtros.`,
+          timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+          stats: finalStats
+        }
+      ].slice(-50));
       if (results && results.length > 0) {
         setScanResults(results);
-        toast.success(`Varredura concluída: ${results.length} ativos encontrados.`);
+        if (scanStats.radarOnly) {
+          toast.success(`Radar atualizado: ${results.length} ativos em observacao.`);
+        } else {
+          toast.success(`Varredura concluída: ${results.length} ativos encontrados.`);
+        }
       } else {
         toast.info("Varredura concluída. Nenhum ativo passou pelos filtros institucionais no momento.");
       }
     } catch (err: any) {
-      toast.error(`Falha na varredura: ${err.message || "Erro de conexão com o Hub"}`);
+      if (err?.name === 'AbortError') {
+        const message = httpScanCancelledRef.current
+          ? 'Varredura cancelada pelo usuario.'
+          : 'Tempo limite da varredura atingido. Tente novamente em alguns segundos.';
+        setScanLogs(prev => [
+          ...prev,
+          {
+            id: Math.random().toString(36).substring(7),
+            type: 'CANCELADO',
+            message,
+            timestamp: new Date().toLocaleTimeString([], { hour12: false }),
+            stats: prev.slice().reverse().find((log: any) => log.stats)?.stats || null
+          }
+        ].slice(-50));
+        if (!httpScanCancelledRef.current) toast.error(message);
+      } else {
+        toast.error(`Falha na varredura: ${err.message || "Erro de conexao com o Hub"}`);
+      }
     } finally {
+      window.clearInterval(progressTimer);
+      if (httpScanAbortRef.current === controller) {
+        httpScanAbortRef.current = null;
+      }
+      scanTransportRef.current = null;
       setIsScanning(false);
     }
-  }, [isLive, marketType, scanMode, sendWS]);
+  }, [marketType, scanMode, refreshProfile, isAdmin, isLive, sendWS]);
 
   const handleCancelScan = useCallback(() => {
-    if (isLive) sendWS({ type: 'STOP_SCAN' });
+    if (scanTransportRef.current === 'http') {
+      httpScanCancelledRef.current = true;
+      httpScanAbortRef.current?.abort();
+    } else if (scanTransportRef.current === 'ws' && isAdmin) {
+      sendWS({ type: 'STOP_SCAN' });
+    }
     setIsScanning(false);
     setIsScanModalOpen(false);
-  }, [isLive, sendWS]);
+  }, [isAdmin, sendWS]);
 
   // ===== BUSCA MANUAL =====
   // Função para disparar análise manual de qualquer lugar (ex: lista de ganhadores)
@@ -365,6 +513,7 @@ const Index = () => {
     setPendingManualResult(null);
     try {
       const found = await fetchAssetAnalysis(cleanSymbol, marketType, options);
+      void refreshProfile();
       if (found) {
         setPendingManualResult(found);
         // ✅ FIX: informar usuário quando análise retorna mas sem sinal de entrada
@@ -393,7 +542,7 @@ const Index = () => {
     } finally {
       setIsSearching(false);
     }
-  }, [marketType]);
+  }, [marketType, refreshProfile]);
 
   const handleSearch = useCallback(() => {
     if (!searchQuery.trim()) return;
@@ -475,13 +624,13 @@ const Index = () => {
               </div>
             </div>
             <div className="space-y-0.5 md:space-y-1">
-              <h1 className="text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
+              <h1 className="text-[11px] xs:text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
                  Alpha Spark <span className="bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] bg-clip-text text-transparent italic">Scan</span>
               </h1>
               <div className="flex items-center gap-2">
                  <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-[#4F46E5]/10 border border-[#4F46E5]/20">
                     <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
-                    <span className={`text-[9px] md:text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
+                    <span className={`text-[8px] md:text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
                       {isLive ? t("ai_active_status") : t("http_mode")}
                     </span>
                  </div>
@@ -494,7 +643,7 @@ const Index = () => {
 
           {/* Action Right Section */}
           <div className="flex items-center gap-2 md:gap-5">
-               <div className="flex items-center gap-1.5 md:gap-2 pr-2 md:pr-5 md:border-r md:border-[#4F46E5]/15">
+               <div className="flex items-center gap-1.5 md:gap-2 pr-0 sm:pr-5 border-0 sm:border-r border-[#4F46E5]/15">
                   {isAuthenticated && (
                     <>
                       {/* Badge do plano atual */}
@@ -515,19 +664,19 @@ const Index = () => {
                           'ULTRA': <Crown size={12} />,
                         };
                         return (
-                          <div className={`flex items-center gap-1 px-2 md:px-2.5 py-0.5 md:py-1 rounded-full border ${planStyles[plano] || planStyles['FREE']}`}>
+                          <button title="Meu plano" onClick={() => setIsAccountPlanOpen(true)} className={`flex items-center gap-1 px-2 md:px-2.5 py-0.5 md:py-1 rounded-full border transition hover:brightness-125 ${planStyles[plano] || planStyles['FREE']}`}>
                             {planIcons[plano]}
                             <span className="text-[9px] md:text-[10px] font-black uppercase tracking-widest">{plano}</span>
-                          </div>
+                          </button>
                         );
                       })()}
-                      <button title="Upgrade" onClick={() => setIsPricingOpen(true)} className="flex items-center gap-1 md:gap-2 mr-1 md:mr-2 px-2 md:px-3 py-1 md:py-1.5 rounded-full bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/30 hover:border-amber-400 transition-colors group">
+                      <button title="Upgrade" onClick={() => setIsPricingOpen(true)} className="hidden sm:flex items-center gap-1 md:gap-2 mr-1 md:mr-2 px-2 md:px-3 py-1 md:py-1.5 rounded-full bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/30 hover:border-amber-400 transition-colors group">
                         <Crown size={14} className="text-amber-400 group-hover:scale-110 transition-transform" />
                         <span className="text-[10px] md:text-[11px] font-black text-amber-400">UPGRADE</span>
                       </button>
-                      <button onClick={() => setIsPricingOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#00D1FF]/10 to-[#4F46E5]/10 border border-[#00D1FF]/30 hover:border-[#00D1FF] transition-colors group">
+                      <button title="Meu plano e creditos" onClick={() => setIsAccountPlanOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#00D1FF]/10 to-[#4F46E5]/10 border border-[#00D1FF]/30 hover:border-[#00D1FF] transition-colors group">
                          <Zap size={14} className="text-[#00D1FF] group-hover:scale-110 transition-transform" />
-                         <span className="text-[11px] font-black text-white">{user?.creditBalance ?? 0} <span className="text-[#9CA3D4]">SPARK CREDITS</span></span>
+                         <span className="text-[11px] font-black text-white">{isAdmin ? "INCLUIDO" : (user?.creditBalance ?? 0)} <span className="text-[#9CA3D4]">{isAdmin ? "ADMIN" : "SPARK CREDITS"}</span></span>
                       </button>
                     </>
                   )}
@@ -535,11 +684,11 @@ const Index = () => {
                     <LanguageSelector />
                   )}
                   
-                  <button className="p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white">
-                     <RefreshCw size={isMobile ? 16 : 18} />
+                  <button title="Guia rapido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white">
+                     <Info size={16} />
                   </button>
-                  <button className="p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white relative">
-                     <Bell size={isMobile ? 16 : 18} />
+                  <button className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white relative">
+                     <Bell size={16} />
                      <div className="absolute top-1.5 md:top-2 right-1.5 md:right-2 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0a0a1a] animate-pulse" />
                   </button>
                </div>
@@ -635,7 +784,7 @@ const Index = () => {
                             <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Autoscan Global</h3>
                             <div className="flex items-center gap-2 mt-0.5">
                               <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Varredura institucional em tempo real</p>
-                              <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">20 Créditos</span>
+                              <FeatureCostBadge feature="globalScan" />
                             </div>
                           </div>
                         </div>
@@ -666,7 +815,7 @@ const Index = () => {
                           <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Busca Manual</h3>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Análise pontual de qualquer ativo</p>
-                            <span className="text-[8px] md:text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-sm font-black uppercase whitespace-nowrap">10 Créditos</span>
+                            <FeatureCostBadge feature="manualAnalysis" />
                           </div>
                         </div>
                       </div>
@@ -713,7 +862,7 @@ const Index = () => {
                          <Zap size={13} className="text-primary" />
                        </div>
                        <h3 className="text-[11px] md:text-[13px] font-black text-white uppercase tracking-[0.2em]">
-                         {scanResults.length} Sinais Encontrados
+                         {scanResults.length} Resultados do Radar
                        </h3>
                      </div>
                      <div className="h-px flex-1 bg-gradient-to-r from-[#4F46E5]/40 to-transparent" />
@@ -816,6 +965,17 @@ const Index = () => {
       <AIBrain asset={scanResults?.[0] ?? undefined} />
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
       {isPricingOpen && <PricingModal onClose={() => setIsPricingOpen(false)} currentPlan={(user as any)?.plano?.toUpperCase() || 'FREE'} />}
+      <AccountPlanModal
+        open={isAccountPlanOpen}
+        onClose={() => setIsAccountPlanOpen(false)}
+        onOpenPricing={() => setIsPricingOpen(true)}
+      />
+      <OnboardingModal
+        open={isOnboardingOpen}
+        isAdmin={isAdmin}
+        onClose={closeOnboarding}
+        onComplete={completeOnboarding}
+      />
       
       <ScanProgressModal 
         isOpen={isScanModalOpen}

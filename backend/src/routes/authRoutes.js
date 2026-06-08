@@ -1,6 +1,7 @@
 import express from 'express';
 import * as authController from '../controllers/authController.js';
 import { authLimiter } from '../middlewares/rateLimiter.js';
+import { requireAuth } from '../middlewares/auth.js';
 
 const router = express.Router();
 
@@ -12,5 +13,8 @@ router.post('/forgot-password', authLimiter, authController.forgotPassword);
 router.post('/reset-password', authLimiter, authController.resetPassword);
 router.post('/google', authLimiter, authController.googleLogin);
 router.post('/logout', authController.logout);
+router.get('/me', requireAuth, authController.getMe);
+router.patch('/me/onboarding', requireAuth, authController.updateOnboarding);
+router.get('/wallet', requireAuth, authController.getWallet);
 
 export default router;

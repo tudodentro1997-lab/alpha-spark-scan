@@ -8,6 +8,7 @@ Centro do grafo:
 
 - [[regras_para_ia]]
 - [[prompt_mestre_para_ia]]
+- [[handoff_troca_conta_2026_06_08]]
 - [[decisoes_importantes]]
 - [[changelog]]
 - [[bugs_abertos]]

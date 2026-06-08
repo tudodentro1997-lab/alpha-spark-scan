@@ -1,3 +1,5 @@
+import { formatRawPrice } from '../../utils/formatter.js';
+
 /**
  * Renders a detected pattern over the exact candles used by the detector.
  * The side panel is deliberately separated from the chart so labels do not
@@ -24,9 +26,7 @@ function escapeSvg(value) {
 
 function formatPrice(value) {
   if (!isFiniteNumber(value)) return '--';
-  if (Math.abs(value) < 1) return value.toFixed(6);
-  if (Math.abs(value) < 100) return value.toFixed(3);
-  return value.toFixed(2);
+  return formatRawPrice(value);
 }
 
 function formatPatternName(name) {

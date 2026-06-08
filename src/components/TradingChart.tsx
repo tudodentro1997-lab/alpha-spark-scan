@@ -15,6 +15,7 @@ import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import { formatAssetPrice, getChartPriceFormat } from "@/lib/price-format";
 import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2, TrendingUp, TrendingDown } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -76,10 +77,7 @@ const CHART_THEME = {
 };
 
 function formatPrice(n: number | null | undefined): string {
-  if (n == null) return "—";
-  if (n >= 1000) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  if (n >= 1) return n.toFixed(4);
-  return n.toFixed(6);
+  return formatAssetPrice(n, { empty: "—" });
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
@@ -513,6 +511,19 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   useEffect(() => {
     if (!candleSeriesRef.current || chartData.isLoading || chartData.candles.length === 0) return;
+    const referencePrice = chartData.lastPrice ?? chartData.candles[chartData.candles.length - 1]?.close ?? initialPrice;
+    const priceFormat = getChartPriceFormat(referencePrice);
+    [
+      candleSeriesRef.current,
+      ema14Ref.current,
+      ema24Ref.current,
+      ema100Ref.current,
+      ema200Ref.current,
+      bbUpperRef.current,
+      bbLowerRef.current,
+      bbMiddleRef.current,
+      vwapRef.current,
+    ].forEach((series) => series?.applyOptions({ priceFormat }));
 
     const toCandle = (c: OHLCBar): CandlestickData => ({
       time: c.time as any,
@@ -1342,10 +1353,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           {currentIndValues ? (
             <>
               <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
-                <span className="text-[9px] font-bold text-[#facc15]">EMA14: {Number(currentIndValues.ema14?.value || 0).toFixed(2)}</span>
-                <span className="text-[9px] font-bold text-[#fb923c]">EMA24: {Number(currentIndValues.ema24?.value || 0).toFixed(2)}</span>
-                <span className="text-[9px] font-bold text-[#3b82f6]">EMA100: {Number(currentIndValues.ema100?.value || 0).toFixed(2)}</span>
-                <span className="text-[9px] font-bold text-[#ef4444]">EMA200: {Number(currentIndValues.ema200?.value || 0).toFixed(2)}</span>
+                <span className="text-[9px] font-bold text-[#facc15]">EMA14: {formatPrice(Number(currentIndValues.ema14?.value || 0))}</span>
+                <span className="text-[9px] font-bold text-[#fb923c]">EMA24: {formatPrice(Number(currentIndValues.ema24?.value || 0))}</span>
+                <span className="text-[9px] font-bold text-[#3b82f6]">EMA100: {formatPrice(Number(currentIndValues.ema100?.value || 0))}</span>
+                <span className="text-[9px] font-bold text-[#ef4444]">EMA200: {formatPrice(Number(currentIndValues.ema200?.value || 0))}</span>
               </div>
               <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
                 <span className="text-[9px] font-bold text-[#a855f7]">RSI: {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>

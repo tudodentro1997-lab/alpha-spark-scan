@@ -21,6 +21,7 @@ class SchedulerService {
     this.positionReconcilerTimer = null;
     this.overviewTimer = null;
     this.adaptiveBrainTimer = null;
+    this.periodicEvaluatorTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.publicSpotScanIntervalMinutes = 15;
@@ -71,6 +72,7 @@ class SchedulerService {
     if (this.positionReconcilerTimer) { clearInterval(this.positionReconcilerTimer); this.positionReconcilerTimer = null; }
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
     if (this.adaptiveBrainTimer) { clearInterval(this.adaptiveBrainTimer); this.adaptiveBrainTimer = null; }
+    if (this.periodicEvaluatorTimer) { clearInterval(this.periodicEvaluatorTimer); this.periodicEvaluatorTimer = null; }
   }
 
   start() {
@@ -340,6 +342,18 @@ class SchedulerService {
       }, 24 * 60 * 60 * 1000); // 24 horas
       logger.info('🧠 [SCHEDULER] Otimização adaptativa IA iniciada (24h).');
     }
+
+    if (!this.periodicEvaluatorTimer) {
+      this.periodicEvaluatorTimer = setInterval(async () => {
+        try {
+          const { runPeriodicEvaluation } = await import('./periodicEvaluator.js');
+          await runPeriodicEvaluation();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no periodicEvaluator: ${e.message}`);
+        }
+      }, 15 * 60 * 1000); // 15 minutos
+      logger.info('🔍 [SCHEDULER] Periodic Evaluator iniciado (15m).');
+    }
   }
 
   async updateInterval(minutes) {
@@ -376,7 +390,8 @@ class SchedulerService {
         tradeMonitor: Boolean(this.tradeMonitorTimer),
         positionReconciler: Boolean(this.positionReconcilerTimer),
         overview: Boolean(this.overviewTimer),
-        adaptiveBrain: Boolean(this.adaptiveBrainTimer)
+        adaptiveBrain: Boolean(this.adaptiveBrainTimer),
+        periodicEvaluator: Boolean(this.periodicEvaluatorTimer)
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,

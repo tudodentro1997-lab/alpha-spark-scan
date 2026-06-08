@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { translateDecisionReason, translateRegime, translateReasonList } from './scanner/reasonTranslator.js';
+import { mapRouteToGroup } from './sharedEvaluator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -324,6 +325,10 @@ export function buildSignalRecord(analysis, meta = {}) {
     signalStage: analysis?.signalStage || 'NEUTRAL',
     isExecutable: analysis?.isExecutable === true,
     score,
+    priceSeen: detectionPrice,
+    stage: analysis?.signalStage || meta.opportunityStage || 'WATCHING',
+    route: mapRouteToGroup(analysis?.executionPlan?.route?.key || analysis?.setupType, analysis?.setupType),
+    blockers: analysis?.executionBlockers || [],
     genericScore,
     routeScore: Number.isFinite(routeScore) ? routeScore : null,
     routeKey: analysis?.executionPlan?.route?.key || null,
@@ -986,4 +991,12 @@ export function getOperationDiagnostics({ hours = 3, sampleLimit = 5000 } = {}) 
 export function getJournalPath() {
   ensureDataFile();
   return JOURNAL_PATH;
+}
+
+export function getJournalRecords() {
+  return readJournal();
+}
+
+export function saveJournalRecords(records) {
+  writeJournal(records);
 }

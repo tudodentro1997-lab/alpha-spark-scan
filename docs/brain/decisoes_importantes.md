@@ -1,5 +1,21 @@
 # Decisoes Importantes
 
+## 2026-06-08 - Avaliador periódico do Radar e compartilhamento do evaluateFrozenPlan
+
+Contexto:
+- Sinais em observação (WATCHING/BLOCKED) e planos operacionais precisam de validação honesta contínua pós-publicação para calibrar o Nexus.
+- Duplicar a lógica de medição de stop, alvo, MFE, MAE e same-candle entre o replay histórico e a verificação ao vivo gera risco de motores paralelos divergentes.
+
+Decisão:
+- Extração do core do avaliador do backtest (`evaluateFrozenPlan`) para um serviço compartilhado `sharedEvaluator.js`.
+- Criação de um job periódico executado a cada 15 minutos (`runPeriodicEvaluation`) que busca candles de 15m reais via CCXT e resolve/avalia sinais pendentes no `signal_journal.json` em janelas de 1h, 4h, 24h e 72h.
+- Geração automática de relatórios diários JSON e Markdown com métricas agrupadas por score, estágio, rota, blocker, ativo e timeframe.
+
+Consequências:
+- Unificação das regras de medição de replay e ao vivo.
+- Obtenção de métricas reais de eficácia de blockers (ex: qual blocker evitou loss e qual custou gain).
+- Facilidade de calibração do Nexus com base em dados de mercado reais pós-sinal.
+
 ## 2026-06-07 - Autoscan deve mostrar radar de observacao alem de entradas prontas
 
 Contexto:

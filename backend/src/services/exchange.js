@@ -373,11 +373,11 @@ class ExchangeService {
     if (!symbol) throw new Error("Símbolo inválido");
   }
 
-  async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance", marketType = 'spot') {
+  async fetchOHLCV(symbol, timeframe = '1h', limit = 100, exchangeName = "binance", marketType = 'spot', since = undefined) {
     try {
       return await this.limiter.execute(exchangeName, marketType, async () => {
         const client = this.getClient(exchangeName, marketType);
-        const candles = await client.fetchOHLCV(symbol, timeframe, undefined, limit);
+        const candles = await client.fetchOHLCV(symbol, timeframe, since, limit);
         return candles.map(c => ({
           time: c[0],
           openTime: c[0],

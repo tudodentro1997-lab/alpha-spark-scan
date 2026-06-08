@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
+
+test('mapRouteToGroup correctly categorizes setups', () => {
+  assert.strictEqual(mapRouteToGroup('TREND_CONTINUATION', 'pullback'), 'trend');
+  assert.strictEqual(mapRouteToGroup('BREAKOUT_CONFIRMED', 'breakout'), 'breakout');
+  assert.strictEqual(mapRouteToGroup('REVERSAL_LONG', 'reversal'), 'reversal');
+  assert.strictEqual(mapRouteToGroup('SQUEEZE_ALERT', 'squeeze'), 'squeeze');
+  assert.strictEqual(mapRouteToGroup('', ''), 'trend');
+});
+
+test('evaluateFrozenPlan handles LONG wins and losses correctly', () => {
+  const takeProfits = [110, 120, 130];
+  
+  // Case 1: LONG Target Hit
+  const futureCandles1 = [
+    { openTime: 1000, open: 100, high: 105, low: 98, close: 102 },
+    { openTime: 2000, open: 102, high: 115, low: 101, close: 112 },
+    { openTime: 3000, open: 112, high: 125, low: 110, close: 122 }
+  ];
+  
+  const outcome1 = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 90,
+    takeProfits,
+    futureCandles: futureCandles1,
+    maxCandles: 10
+  });
+  
+  assert.strictEqual(outcome1.targetHit, true);
+  assert.strictEqual(outcome1.stopHit, false);
+  assert.strictEqual(outcome1.targetLevel, 'TP2');
+  assert.strictEqual(outcome1.result, 'WIN_TP2_EXPIRED');
+  assert.strictEqual(outcome1.candlesToResult, 3);
+  assert.ok(outcome1.maxFavorableR >= 2.0); // (125-100)/10 = 2.5
+  assert.ok(outcome1.maxAdverseR <= 0.2); // (100-98)/10 = 0.2
+
+  // Case 2: LONG Stop Loss Hit
+  const futureCandles2 = [
+    { openTime: 1000, open: 100, high: 103, low: 95, close: 96 },
+    { openTime: 2000, open: 96, high: 97, low: 88, close: 89 }
+  ];
+  
+  const outcome2 = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 90,
+    takeProfits,
+    futureCandles: futureCandles2,
+    maxCandles: 10
+  });
+  
+  assert.strictEqual(outcome2.targetHit, false);
+  assert.strictEqual(outcome2.stopHit, true);
+  assert.strictEqual(outcome2.result, 'LOSS_SL');
+  assert.strictEqual(outcome2.candlesToResult, 2);
+  assert.strictEqual(outcome2.pnlR, -1);
+});
+
+test('evaluateFrozenPlan handles same-candle TP/SL as SL (conservative rule)', () => {
+  const takeProfits = [110, 120];
+  const futureCandles = [
+    { openTime: 1000, open: 100, high: 115, low: 85, close: 95 }
+  ];
+  
+  const outcome = evaluateFrozenPlan({
+    side: 'LONG',
+    entry: 100,
+    stopLoss: 90,
+    takeProfits,
+    futureCandles,
+    maxCandles: 10
+  });
+  
+  assert.strictEqual(outcome.stopHit, true);
+  assert.strictEqual(outcome.result, 'LOSS_SL_SAME_CANDLE');
+  assert.strictEqual(outcome.pnlR, -1);
+});

@@ -1,0 +1,131 @@
+export function num(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function normalizeReplaySignal(signal = '') {
+  const raw = String(signal || '').toUpperCase();
+  if (raw.includes('LONG')) return 'LONG';
+  if (raw.includes('SHORT')) return 'SHORT';
+  return 'NO_TRADE';
+}
+
+export function mapRouteToGroup(routeKey, setupType) {
+  const text = [routeKey, setupType].filter(Boolean).join(' ').toLowerCase();
+  if (text.includes('squeeze')) return 'squeeze';
+  if (text.includes('reversal') || text.includes('reverse')) return 'reversal';
+  if (text.includes('breakout') || text.includes('breakdown')) return 'breakout';
+  return 'trend';
+}
+
+export function evaluateFrozenPlan({
+  side,
+  entry,
+  stopLoss,
+  takeProfits = [],
+  futureCandles = [],
+  maxCandles = 288
+} = {}) {
+  const direction = normalizeReplaySignal(side);
+  const frozenEntry = num(entry);
+  const stop = num(stopLoss);
+  const targets = (takeProfits || []).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, 3);
+  const invalid = [];
+  if (direction !== 'LONG' && direction !== 'SHORT') invalid.push('SEM_DIRECAO');
+  if (!(frozenEntry > 0)) invalid.push('SEM_ENTRADA');
+  if (!(stop > 0)) invalid.push('SEM_STOP');
+  if (!targets.length) invalid.push('SEM_TP');
+  if (direction === 'LONG' && stop >= frozenEntry) invalid.push('STOP_INVALIDO_LONG');
+  if (direction === 'SHORT' && stop <= frozenEntry) invalid.push('STOP_INVALIDO_SHORT');
+  if (invalid.length) {
+    return {
+      result: 'INVALID_PROTECTION',
+      targetHit: false,
+      targetLevel: '',
+      stopHit: false,
+      candlesToResult: '',
+      pnlR: 0,
+      maxFavorableR: 0,
+      maxAdverseR: 0,
+      invalidReason: invalid.join('|')
+    };
+  }
+
+  const risk = Math.abs(frozenEntry - stop);
+  let maxFavorableR = 0;
+  let maxAdverseR = 0;
+  let highestTarget = 0;
+  const horizon = futureCandles.slice(0, Math.max(1, Math.round(num(maxCandles, 288))));
+
+  for (let i = 0; i < horizon.length; i += 1) {
+    const candle = horizon[i];
+    const high = num(candle.high);
+    const low = num(candle.low);
+    const favorable = direction === 'LONG' ? high - frozenEntry : frozenEntry - low;
+    const adverse = direction === 'LONG' ? frozenEntry - low : high - frozenEntry;
+    maxFavorableR = Math.max(maxFavorableR, favorable / risk);
+    maxAdverseR = Math.max(maxAdverseR, adverse / risk);
+
+    const stopHit = direction === 'LONG' ? low <= stop : high >= stop;
+    let targetHitThisCandle = false;
+    for (let targetIndex = highestTarget; targetIndex < targets.length; targetIndex += 1) {
+      const target = targets[targetIndex];
+      const hit = direction === 'LONG' ? high >= target : low <= target;
+      if (!hit) break;
+      highestTarget = targetIndex + 1;
+      targetHitThisCandle = true;
+    }
+
+    if (stopHit && targetHitThisCandle) {
+      return {
+        result: 'LOSS_SL_SAME_CANDLE',
+        targetHit: false,
+        targetLevel: '',
+        stopHit: true,
+        candlesToResult: i + 1,
+        pnlR: -1,
+        maxFavorableR,
+        maxAdverseR,
+        invalidReason: ''
+      };
+    }
+    if (stopHit) {
+      return {
+        result: highestTarget > 0 ? `WIN_TP${highestTarget}_THEN_SL` : 'LOSS_SL',
+        targetHit: highestTarget > 0,
+        targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
+        stopHit: true,
+        candlesToResult: i + 1,
+        pnlR: highestTarget > 0 ? Math.max(0.1, maxFavorableR) : -1,
+        maxFavorableR,
+        maxAdverseR,
+        invalidReason: ''
+      };
+    }
+    if (highestTarget >= targets.length) {
+      return {
+        result: `WIN_TP${highestTarget}`,
+        targetHit: true,
+        targetLevel: `TP${highestTarget}`,
+        stopHit: false,
+        candlesToResult: i + 1,
+        pnlR: Math.max(maxFavorableR, highestTarget),
+        maxFavorableR,
+        maxAdverseR,
+        invalidReason: ''
+      };
+    }
+  }
+
+  return {
+    result: highestTarget > 0 ? `WIN_TP${highestTarget}_EXPIRED` : 'EXPIRED',
+    targetHit: highestTarget > 0,
+    targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
+    stopHit: false,
+    candlesToResult: horizon.length,
+    pnlR: maxFavorableR >= 0.5 ? maxFavorableR : 0,
+    maxFavorableR,
+    maxAdverseR,
+    invalidReason: ''
+  };
+}

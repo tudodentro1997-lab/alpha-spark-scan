@@ -138,3 +138,31 @@ Links:
 - [[regras_nexus]]
 - [[nexus_execucao]]
 - [[bugs_resolvidos]]
+
+## 2026-06-08 - TP1 + SL conta como acerto parcial na auditoria do Radar
+
+Contexto:
+- O avaliador periodico audita oportunidades publicadas pelo Radar/Nexus em Spot e Futures.
+- Em setups com parcial, bater `TP1` e depois voltar ao stop representa acerto de leitura, mas com devolucao de parte do ganho.
+
+Decisao:
+- `WIN_TP1_THEN_SL` e outros resultados `WIN_*_THEN_SL` permanecem como vitorias no win rate.
+- O relatorio passa a separar `partialWins` e `tp1ThenSl` para mostrar a qualidade da gestao sem transformar esse caso em loss puro.
+
+Consequencias:
+- O win rate continua refletindo acerto direcional e de oportunidade.
+- A auditoria passa a distinguir ganho parcial de ganho total.
+
+## 2026-06-08 - Auditoria do Radar exposta por relatorio persistido
+
+Contexto:
+- A aba NEXUS precisa permitir que o usuario veja sozinho quais oportunidades publicadas pelo Radar bateram TP, stop ou seguem pendentes.
+- O avaliador periodico ja grava `radar_report_YYYY-MM-DD.json` em `backend/data/reports`.
+
+Decisao:
+- A UI deve consumir uma rota autenticada que retorna o ultimo relatorio persistido, sem recalcular candles ou resultados no frontend.
+- O frontend mostra metricas agregadas e cortes do relatorio: geral, por estagio, rota, score e ativo.
+
+Consequencias:
+- A tela fica alinhada com a fonte oficial de auditoria do backend.
+- A classificacao final continua dependendo da janela maxima de 72h do avaliador periodico.

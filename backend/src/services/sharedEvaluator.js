@@ -10,6 +10,20 @@ export function normalizeReplaySignal(signal = '') {
   return 'NO_TRADE';
 }
 
+export function classifyFrozenPlanResult(result = '') {
+  const normalized = String(result || '').toUpperCase();
+  return {
+    result: normalized,
+    isWin: normalized.startsWith('WIN') || normalized.startsWith('TP'),
+    isLoss: normalized.startsWith('LOSS') || normalized.startsWith('SL'),
+    hasTp1: normalized.includes('TP1'),
+    tp1ThenSl: normalized === 'WIN_TP1_THEN_SL',
+    partialWin: normalized.includes('THEN_SL'),
+    sameCandleLoss: normalized === 'LOSS_SL_SAME_CANDLE',
+    expired: normalized.includes('EXPIRED')
+  };
+}
+
 export function mapRouteToGroup(routeKey, setupType) {
   const text = [routeKey, setupType].filter(Boolean).join(' ').toLowerCase();
   if (text.includes('squeeze')) return 'squeeze';

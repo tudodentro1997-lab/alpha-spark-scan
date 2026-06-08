@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
+import { classifyFrozenPlanResult, evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
 
 test('mapRouteToGroup correctly categorizes setups', () => {
   assert.strictEqual(mapRouteToGroup('TREND_CONTINUATION', 'pullback'), 'trend');
@@ -77,4 +77,14 @@ test('evaluateFrozenPlan handles same-candle TP/SL as SL (conservative rule)', (
   assert.strictEqual(outcome.stopHit, true);
   assert.strictEqual(outcome.result, 'LOSS_SL_SAME_CANDLE');
   assert.strictEqual(outcome.pnlR, -1);
+});
+
+test('classifyFrozenPlanResult counts TP1 then SL as partial win', () => {
+  const classification = classifyFrozenPlanResult('WIN_TP1_THEN_SL');
+
+  assert.strictEqual(classification.isWin, true);
+  assert.strictEqual(classification.isLoss, false);
+  assert.strictEqual(classification.partialWin, true);
+  assert.strictEqual(classification.tp1ThenSl, true);
+  assert.strictEqual(classification.hasTp1, true);
 });

@@ -14,6 +14,7 @@ import { AuthModal, LoginWall, UpgradeWall, PlanBadge, UpgradeModal } from "@/co
 import { LanguageSelector } from "@/components/LanguageSelector";
 import { PricingModal } from "@/components/PricingModal";
 import { RadarPanel } from "@/components/RadarPanel";
+import { RadarAuditPanel } from "@/components/RadarAuditPanel";
 import { 
   Zap, Brain, Shield, Star, Crown, Settings, 
   TrendingUp, TrendingDown, Clock, Search, 
@@ -901,15 +902,18 @@ const Index = () => {
                 )}
 
                 <div className="flex justify-center">
-                  <Tabs defaultValue="monitor" className="w-full max-w-4xl">
+                  <Tabs defaultValue="monitor" className="w-full max-w-6xl">
                     <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
                       <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
-                      <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-3" : "grid-cols-2")}>
+                      <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-4" : "grid-cols-3")}>
                         <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                           <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                         </TabsTrigger>
                         <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                           <Radar size={14} /> Alpha Radar
+                        </TabsTrigger>
+                        <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <BarChart3 size={14} /> Auditoria
                         </TabsTrigger>
                         {isAdmin && (
                           <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
@@ -925,6 +929,9 @@ const Index = () => {
                       </TabsContent>
                       <TabsContent value="radar">
                         <RadarPanel onAnalyzeAsset={triggerManualAnalysis} maxCoins={!isAdmin && user?.plano === 'pro' ? 5 : undefined} />
+                      </TabsContent>
+                      <TabsContent value="audit">
+                        <RadarAuditPanel />
                       </TabsContent>
                       {isAdmin && (
                         <TabsContent value="history">

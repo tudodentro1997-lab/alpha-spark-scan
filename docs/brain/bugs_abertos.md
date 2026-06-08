@@ -134,3 +134,26 @@ Plano de correcao: Reestruturar score por familias independentes.
 Atualizacao 2026-06-05: Adicionada camada `riskPlanQuality`, `directionBias` e `tradeQuality` no Nexus para separar direcao provavel de trade executavel. Ainda precisa replay 90d completo para confirmar melhora estatistica.
 Links:
 - [[regras_nexus]]
+### 2026-06-08 - Avaliador periodico pode sobrescrever sinais novos durante batch longo
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Radar / Avaliador Periodico / Journal
+Descricao: O job periodico carrega o journal inteiro, processa um lote e salva o array inteiro ao final. Se o Radar gravar novos sinais durante a rodada, esses registros podem ser perdidos ao sobrescrever a versao antiga do arquivo.
+Impacto: Pode apagar oportunidades novas e distorcer o historico do Radar.
+Plano de correcao: Recarregar o journal antes de gravar, fazer merge por `id` ou criar atualizacao atomica por registro.
+Links:
+- [[varredura_automatica]]
+- [[backtest]]
+
+### 2026-06-08 - Avaliador periodico precisa garantir candle fechado na janela de 15m
+
+Severidade: MEDIO
+Status: ABERTO
+Modulo: Radar / Avaliador Periodico / Backtest
+Descricao: A medicao atual usa candles de 15m a partir do timestamp do sinal, mas ainda precisa garantir explicitamente que o candle em formacao nao entre na janela de avaliacao.
+Impacto: Pode contaminar a medicao com candle ainda aberto e quebrar a regra conservadora do projeto.
+Plano de correcao: Filtrar apenas candles totalmente fechados antes de calcular TP/SL e MFE/MAE.
+Links:
+- [[regras_nexus]]
+- [[backtest]]

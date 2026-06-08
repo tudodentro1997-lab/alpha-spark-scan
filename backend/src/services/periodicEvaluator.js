@@ -402,7 +402,13 @@ export async function runPeriodicEvaluation() {
 
   try {
     const records = getJournalRecords();
-    const pending = records.filter(r => r.outcome === 'PENDING' || !r.outcome);
+    const pending = records.filter(r => {
+      const isPending = r.outcome === 'PENDING' || !r.outcome;
+      if (!isPending) return false;
+      const isRejected = r.decisionStatus === 'REJECTED' || (r.source && String(r.source).endsWith('_rejected'));
+      const isCooldown = r.source && String(r.source).endsWith('_cooldown');
+      return !isRejected && !isCooldown;
+    });
 
     if (pending.length === 0) {
       logger.info('[PERIODIC EVALUATOR] Nenhum sinal pendente para avaliar.');
@@ -442,16 +448,23 @@ export async function runPeriodicEvaluation() {
     const todayStr = new Date().toISOString().split('T')[0];
     ensureReportsDir();
 
+    // Filter records to analyze only signals that actually entered the Radar/Nexus
+    const radarRecords = records.filter(r => {
+      const isRejected = r.decisionStatus === 'REJECTED' || (r.source && String(r.source).endsWith('_rejected'));
+      const isCooldown = r.source && String(r.source).endsWith('_cooldown');
+      return !isRejected && !isCooldown;
+    });
+
     // Group signals that belong to today (by date detected)
-    const todaySignals = records.filter(r => {
+    const todaySignals = radarRecords.filter(r => {
       const recordDate = new Date(r.timestamp).toISOString().split('T')[0];
       return recordDate === todayStr;
     });
 
-    if (records.length > 0) {
+    if (radarRecords.length > 0) {
       // Generate daily report based on today's signals
       // Fallback: If no signals occurred today, generate based on all records to keep it informative
-      const signalsToReport = todaySignals.length > 0 ? todaySignals : records;
+      const signalsToReport = todaySignals.length > 0 ? todaySignals : radarRecords;
       const dateLabel = todaySignals.length > 0 ? todayStr : 'Historico Geral';
 
       logger.info(`[PERIODIC EVALUATOR] Gerando relatorio para: ${dateLabel} (${signalsToReport.length} sinais)`);

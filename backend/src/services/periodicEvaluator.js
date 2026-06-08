@@ -4,12 +4,45 @@ import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { exchange } from './exchange.js';
 import { getJournalRecords, saveJournalRecords } from './signalJournal.js';
-import { classifyFrozenPlanResult, evaluateFrozenPlan, mapRouteToGroup, num } from './sharedEvaluator.js';
+import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup, num } from './sharedEvaluator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../../data');
 const REPORTS_DIR = path.join(DATA_DIR, 'reports');
+const TRADE_TYPE_LABELS = {
+  pullback: 'Pullback',
+  continuation: 'Continuacao de tendencia',
+  reversal: 'Reversao',
+  breakout: 'Rompimento',
+  squeeze: 'Compressao',
+  range: 'Lateralizacao',
+  unclassified: 'Sem classificacao'
+};
+const ROUTE_LABELS = {
+  trend: 'Continuacao de tendencia',
+  breakout: 'Rompimento',
+  reversal: 'Reversao',
+  squeeze: 'Compressao',
+  others: 'Sem classificacao'
+};
+const STAGE_LABELS = {
+  WATCHING: 'Em observacao',
+  SETUP: 'Tese formada',
+  ENTRY: 'Ponto de entrada',
+  EXECUTABLE: 'Pronto para entrada',
+  BLOCKED: 'Bloqueado',
+  NEUTRAL: 'Sem direcao',
+  others: 'Sem etapa definida'
+};
+const SCORE_LABELS = {
+  '0-65': 'Score ate 65',
+  '65-75': 'Score 65 a 75',
+  '75-85': 'Score 75 a 85',
+  '85-95': 'Score 85 a 95',
+  '95+': 'Score acima de 95',
+  others: 'Sem faixa definida'
+};
 
 function ensureReportsDir() {
   if (!fs.existsSync(REPORTS_DIR)) {
@@ -151,7 +184,7 @@ async function evaluateSignal(signal) {
 /**
  * Group and calculate stats for a list of signals
  */
-function analyzeGroups(signals) {
+export function analyzeGroups(signals) {
   const statsTemplate = () => ({
     total: 0,
     pending: 0,
@@ -253,6 +286,17 @@ function analyzeGroups(signals) {
     'others': []
   };
 
+  // Group by user-facing trade type
+  const byTradeType = {
+    pullback: [],
+    continuation: [],
+    reversal: [],
+    breakout: [],
+    squeeze: [],
+    range: [],
+    unclassified: []
+  };
+
   // Group by Blocker
   const byBlocker = {};
 
@@ -283,6 +327,11 @@ function analyzeGroups(signals) {
     if (byRoute[routeGroup]) byRoute[routeGroup].push(signal);
     else byRoute['others'].push(signal);
 
+    // Trade type
+    const tradeType = classifyTradeType(signal);
+    if (byTradeType[tradeType]) byTradeType[tradeType].push(signal);
+    else byTradeType.unclassified.push(signal);
+
     // Blockers
     const blockers = signal.blockers || signal.executionBlockers || [];
     for (const blocker of blockers) {
@@ -306,6 +355,7 @@ function analyzeGroups(signals) {
     byScore: {},
     byStage: {},
     byRoute: {},
+    byTradeType: {},
     byBlocker: {},
     byAsset: {},
     byTimeframe: {}
@@ -319,6 +369,9 @@ function analyzeGroups(signals) {
   }
   for (const [k, v] of Object.entries(byRoute)) {
     if (v.length > 0) result.byRoute[k] = compileStats(v);
+  }
+  for (const [k, v] of Object.entries(byTradeType)) {
+    if (v.length > 0) result.byTradeType[k] = compileStats(v);
   }
   for (const [k, v] of Object.entries(byBlocker)) {
     result.byBlocker[k] = compileStats(v);
@@ -336,7 +389,7 @@ function analyzeGroups(signals) {
 /**
  * Generate a Markdown representation of the reports
  */
-function buildMarkdownReportText(dateStr, data) {
+export function buildMarkdownReportText(dateStr, data) {
   let md = `# Relatório de Desempenho do Radar — ${dateStr}\n\n`;
   md += `*Gerado em: ${new Date().toLocaleString()}*\n\n`;
   md += `*Win Rate considera TP1 + SL como acerto parcial.*\n\n`;
@@ -365,7 +418,16 @@ function buildMarkdownReportText(dateStr, data) {
   md += `| Faixa | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
   md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [bucket, stats] of Object.entries(data.byScore)) {
-    md += `| **${bucket}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${SCORE_LABELS[bucket] || bucket}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+  }
+  md += `\n`;
+
+  // By Trade Type
+  md += `## Por Tipo de Trade\n\n`;
+  md += `| Tipo | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
+  md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
+  for (const [tradeType, stats] of Object.entries(data.byTradeType || {})) {
+    md += `| **${TRADE_TYPE_LABELS[tradeType] || tradeType}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 
@@ -374,7 +436,7 @@ function buildMarkdownReportText(dateStr, data) {
   md += `| Estágio | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
   md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [stage, stats] of Object.entries(data.byStage)) {
-    md += `| **${stage}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${STAGE_LABELS[stage] || stage}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 
@@ -383,7 +445,7 @@ function buildMarkdownReportText(dateStr, data) {
   md += `| Rota | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
   md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [route, stats] of Object.entries(data.byRoute)) {
-    md += `| **${route}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${ROUTE_LABELS[route] || route}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 

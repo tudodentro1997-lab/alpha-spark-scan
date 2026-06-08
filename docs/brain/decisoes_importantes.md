@@ -1,5 +1,20 @@
 # Decisoes Importantes
 
+## 2026-06-08 - Auditoria Nexus prioriza tipo de trade em linguagem de usuario
+
+Contexto:
+- A aba de auditoria mostrava chaves tecnicas como `SETUP`, `others` e rotas agregadas como `trend`.
+- Para usuario final, esses nomes confundem e escondem a diferenca entre pullback, continuacao, reversao e rompimento.
+
+Decisao:
+- O relatorio passa a gerar `byTradeType` como corte principal da auditoria.
+- A interface deve mostrar primeiro os tipos Pullback, Continuacao, Reversao, Rompimento, Compressao e Lateralizacao.
+- Chaves tecnicas de estagio e score continuam existindo no backend, mas devem aparecer traduzidas na interface.
+
+Consequencias:
+- O usuario entende melhor que tipo de oportunidade o Radar encontrou.
+- Pullback nao fica misturado automaticamente com continuacao apenas porque ambos usam a rota tecnica de tendencia.
+
 ## 2026-06-08 - Filtragem de Sinais do Radar Nexus no Avaliador Periódico
 
 Contexto:

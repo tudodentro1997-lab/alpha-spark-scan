@@ -38,6 +38,7 @@ type AuditReport = {
   byScore?: Record<string, AuditStats>;
   byStage?: Record<string, AuditStats>;
   byRoute?: Record<string, AuditStats>;
+  byTradeType?: Record<string, AuditStats>;
   byBlocker?: Record<string, AuditStats>;
   byAsset?: Record<string, AuditStats>;
   byTimeframe?: Record<string, AuditStats>;
@@ -52,6 +53,14 @@ type RadarAuditPayload = {
   data: AuditReport | null;
 };
 
+type AuditTable = {
+  title: string;
+  icon: React.ElementType;
+  entries: Array<[string, AuditStats]>;
+  limit?: number;
+  labelHeader: string;
+};
+
 const fmtNumber = (value?: number, digits = 0) => (
   typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '--'
 );
@@ -63,6 +72,57 @@ const fmtR = (value?: number) => (typeof value === 'number' && Number.isFinite(v
 
 const sortStatsEntries = (entries: Array<[string, AuditStats]>) => (
   [...entries].sort((a, b) => (b[1]?.total || 0) - (a[1]?.total || 0))
+);
+
+const TRADE_TYPE_LABELS: Record<string, string> = {
+  pullback: 'Pullback',
+  continuation: 'Continuacao',
+  reversal: 'Reversao',
+  breakout: 'Rompimento',
+  squeeze: 'Compressao',
+  range: 'Lateralizacao',
+  unclassified: 'Sem classificacao',
+};
+
+const ROUTE_LABELS: Record<string, string> = {
+  trend: 'Continuacao',
+  breakout: 'Rompimento',
+  reversal: 'Reversao',
+  squeeze: 'Compressao',
+  range: 'Lateralizacao',
+  others: 'Sem classificacao',
+};
+
+const STAGE_LABELS: Record<string, string> = {
+  WATCHING: 'Em observacao',
+  SETUP: 'Tese formada',
+  ENTRY: 'Ponto de entrada',
+  EXECUTABLE: 'Pronto para entrada',
+  BLOCKED: 'Bloqueado',
+  NEUTRAL: 'Sem direcao',
+  others: 'Sem etapa definida',
+};
+
+const SCORE_LABELS: Record<string, string> = {
+  '0-65': 'Score ate 65',
+  '65-75': 'Score 65 a 75',
+  '75-85': 'Score 75 a 85',
+  '85-95': 'Score 85 a 95',
+  '95+': 'Score acima de 95',
+  others: 'Sem faixa definida',
+};
+
+const humanizeKey = (value: string) => (
+  value
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, char => char.toUpperCase())
+);
+
+const labelEntries = (
+  entries: Array<[string, AuditStats]>,
+  labels: Record<string, string>
+): Array<[string, AuditStats]> => (
+  entries.map(([key, stats]) => [labels[key] || humanizeKey(key), stats])
 );
 
 const StatCard = ({
@@ -103,11 +163,13 @@ const StatsTable = ({
   icon: Icon,
   entries,
   limit = 8,
+  labelHeader = 'Grupo',
 }: {
   title: string;
   icon: React.ElementType;
   entries: Array<[string, AuditStats]>;
   limit?: number;
+  labelHeader?: string;
 }) => {
   const visible = sortStatsEntries(entries).slice(0, limit);
 
@@ -122,14 +184,14 @@ const StatsTable = ({
         <p className="py-6 text-center text-sm text-white/35">Sem dados neste corte.</p>
       ) : (
         <div className="space-y-2">
-          <div className="grid grid-cols-[minmax(0,1fr)_64px_64px_72px] gap-2 px-2 text-[10px] font-black uppercase tracking-widest text-white/35">
-            <span>Grupo</span>
+          <div className="grid grid-cols-[minmax(0,1fr)_56px_64px_72px] gap-2 px-2 text-[10px] font-black uppercase tracking-widest text-white/35">
+            <span>{labelHeader}</span>
             <span className="text-right">Total</span>
-            <span className="text-right">Fim</span>
-            <span className="text-right">WR</span>
+            <span className="text-right">Fech.</span>
+            <span className="text-right">Acerto</span>
           </div>
           {visible.map(([key, stats]) => (
-            <div key={key} className="grid grid-cols-[minmax(0,1fr)_64px_64px_72px] items-center gap-2 rounded-lg border border-white/5 bg-black/20 px-2 py-2 text-sm">
+            <div key={key} className="grid grid-cols-[minmax(0,1fr)_56px_64px_72px] items-center gap-2 rounded-lg border border-white/5 bg-black/20 px-2 py-2 text-sm">
               <span className="truncate font-bold text-white/80">{key}</span>
               <span className="text-right font-mono text-white/70">{fmtNumber(stats.total)}</span>
               <span className="text-right font-mono text-white/70">{fmtNumber(stats.resolved)}</span>
@@ -177,12 +239,20 @@ export const RadarAuditPanel = () => {
     ? new Date(audit.generatedAt).toLocaleString('pt-BR')
     : '--';
 
-  const tables = useMemo(() => ([
-    { title: 'Por estagio', icon: Target, entries: Object.entries(report?.byStage || {}) },
-    { title: 'Por rota', icon: TrendingUp, entries: Object.entries(report?.byRoute || {}) },
-    { title: 'Por score', icon: BarChart3, entries: Object.entries(report?.byScore || {}) },
-    { title: 'Ativos', icon: Database, entries: Object.entries(report?.byAsset || {}), limit: 10 },
-  ]), [report]);
+  const tables = useMemo<AuditTable[]>(() => {
+    const tradeTypeEntries = Object.entries(report?.byTradeType || {});
+    const routeFallbackEntries = Object.entries(report?.byRoute || {});
+    const primaryTradeEntries = tradeTypeEntries.length > 0
+      ? labelEntries(tradeTypeEntries, TRADE_TYPE_LABELS)
+      : labelEntries(routeFallbackEntries, ROUTE_LABELS);
+
+    return [
+      { title: 'Tipo de trade', icon: TrendingUp, entries: primaryTradeEntries, labelHeader: 'Tipo' },
+      { title: 'Momento do sinal', icon: Target, entries: labelEntries(Object.entries(report?.byStage || {}), STAGE_LABELS), labelHeader: 'Momento' },
+      { title: 'Faixa de qualidade', icon: BarChart3, entries: labelEntries(Object.entries(report?.byScore || {}), SCORE_LABELS), labelHeader: 'Faixa' },
+      { title: 'Ativos monitorados', icon: Database, entries: Object.entries(report?.byAsset || {}), limit: 10, labelHeader: 'Ativo' },
+    ];
+  }, [report]);
 
   if (loading && !audit) {
     return (
@@ -218,7 +288,7 @@ export const RadarAuditPanel = () => {
             <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
               <ShieldCheck size={20} />
             </div>
-            <span className="text-[10px] font-black uppercase tracking-[0.28em] text-primary">Radar Audit</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.28em] text-primary">Radar Nexus</span>
           </div>
           <h2 className="text-3xl font-black uppercase tracking-tight text-white">Auditoria do Nexus</h2>
           <p className="mt-2 text-xs font-bold uppercase tracking-widest text-white/35">
@@ -239,16 +309,16 @@ export const RadarAuditPanel = () => {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Sinais" value={fmtNumber(overall.total)} detail={`${fmtNumber(overall.pending)} pendentes`} icon={Database} tone="cyan" />
-        <StatCard label="Fechados" value={fmtNumber(overall.resolved)} detail={`${fmtNumber(overall.wins)} W / ${fmtNumber(overall.losses)} L`} icon={Activity} tone="neutral" />
-        <StatCard label="Win rate" value={fmtPct(overall.winRate)} detail="TP1 + SL entra parcial" icon={Percent} tone={(overall.winRate || 0) >= 50 ? 'green' : 'amber'} />
-        <StatCard label="TP1 parcial" value={fmtNumber(overall.tp1ThenSl ?? overall.partialWins ?? 0)} detail={`${fmtNumber(overall.tp1Hits ?? 0)} tocaram TP1`} icon={Target} tone="green" />
-        <StatCard label="MFE medio" value={fmtR(overall.avgMfeR)} detail={`MAE ${fmtR(overall.avgMaeR)}`} icon={TrendingUp} tone="cyan" />
-        <StatCard label="Perdidas" value={fmtNumber(overall.missedOpportunities)} detail={`${fmtNumber(overall.correctlyAvoided)} bloqueios ok`} icon={AlertTriangle} tone="amber" />
+        <StatCard label="Finalizados" value={fmtNumber(overall.resolved)} detail={`${fmtNumber(overall.wins)} acertos / ${fmtNumber(overall.losses)} stops`} icon={Activity} tone="neutral" />
+        <StatCard label="Taxa de acerto" value={fmtPct(overall.winRate)} detail="TP1 + stop conta parcial" icon={Percent} tone={(overall.winRate || 0) >= 50 ? 'green' : 'amber'} />
+        <StatCard label="Parcial TP1" value={fmtNumber(overall.tp1ThenSl ?? overall.partialWins ?? 0)} detail={`${fmtNumber(overall.tp1Hits ?? 0)} tocaram TP1`} icon={Target} tone="green" />
+        <StatCard label="Media MFE" value={fmtR(overall.avgMfeR)} detail={`MAE ${fmtR(overall.avgMaeR)}`} icon={TrendingUp} tone="cyan" />
+        <StatCard label="Oportunidades" value={fmtNumber(overall.missedOpportunities)} detail={`${fmtNumber(overall.correctlyAvoided)} bloqueios certos`} icon={AlertTriangle} tone="amber" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {tables.map(item => (
-          <StatsTable key={item.title} title={item.title} icon={item.icon} entries={item.entries} limit={item.limit} />
+          <StatsTable key={item.title} title={item.title} icon={item.icon} entries={item.entries} limit={item.limit} labelHeader={item.labelHeader} />
         ))}
       </div>
 

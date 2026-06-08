@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { classifyFrozenPlanResult, evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
+import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
 
 test('mapRouteToGroup correctly categorizes setups', () => {
   assert.strictEqual(mapRouteToGroup('TREND_CONTINUATION', 'pullback'), 'trend');
@@ -87,4 +87,25 @@ test('classifyFrozenPlanResult counts TP1 then SL as partial win', () => {
   assert.strictEqual(classification.partialWin, true);
   assert.strictEqual(classification.tp1ThenSl, true);
   assert.strictEqual(classification.hasTp1, true);
+});
+
+test('classifyTradeType separates pullback from continuation route', () => {
+  assert.strictEqual(classifyTradeType({
+    routeKey: 'TREND',
+    features: {
+      decision: {
+        setupType: 'PULLBACK_LONG',
+        tradeContext: { tradeType: 'PULLBACK_LONG' }
+      }
+    }
+  }), 'pullback');
+
+  assert.strictEqual(classifyTradeType({
+    routeKey: 'TREND',
+    features: {
+      decision: {
+        setupType: 'LONG_CONTINUATION'
+      }
+    }
+  }), 'continuation');
 });

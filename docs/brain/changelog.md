@@ -2,6 +2,37 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
+## 2026-06-08 - Auditoria Nexus em portugues por tipo de trade
+
+Tipo: UX + feature
+Modulo: Radar / Nexus / Auditoria
+Arquivos alterados:
+- `src/components/RadarAuditPanel.tsx`
+- `backend/src/services/sharedEvaluator.js`
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/tests/periodicEvaluator.test.js`
+- `backend/data/reports/radar_report_2026-06-08.json`
+- `backend/data/reports/radar_report_2026-06-08.md`
+- `docs/brain/changelog.md`
+- `docs/brain/decisoes_importantes.md`
+Resumo:
+- A aba de auditoria passou a priorizar o corte `Tipo de trade`, exibindo Pullback, Continuacao, Reversao, Rompimento, Compressao e Lateralizacao em vez de chaves tecnicas como `trend`, `SETUP` ou `others`.
+- O relatorio backend agora gera `byTradeType`, separando pullback de continuacao mesmo quando ambos pertencem a rota tecnica de tendencia.
+- Tabelas e cards do painel receberam rotulos em portugues e nomes mais claros para usuario final: Momento do sinal, Faixa de qualidade, Finalizados, Taxa de acerto e Oportunidades.
+- O relatorio de 2026-06-08 foi regenerado localmente a partir do journal para ja incluir `byTradeType`.
+Validacao:
+- `node --check backend/src/services/periodicEvaluator.js`
+- `node --check backend/src/services/sharedEvaluator.js`
+- `node --test backend/src/tests/periodicEvaluator.test.js`
+- `node -e` para validar `byTradeType` no JSON do relatorio
+- `npx.cmd tsc --noEmit`
+- `git diff --check`
+- `npm.cmd run build`
+Links:
+- [[regras_nexus]]
+- [[backtest]]
+- [[decisoes_importantes]]
+
 ## 2026-06-08 - Filtragem de Sinais do Radar Nexus no Avaliador Periódico
 
 Tipo: fix + refactor

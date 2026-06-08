@@ -2,6 +2,39 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
+## 2026-06-08 - Avaliador periódico do Radar, congelamento e unificação de avaliação
+
+Tipo: feature + refactor + test
+Modulo: Radar / Backtest / Avaliador Periódico
+Arquivos alterados:
+- `backend/src/services/sharedEvaluator.js` [NEW]
+- `backend/src/services/periodicEvaluator.js` [NEW]
+- `backend/scripts/run_periodic_evaluator_once.js` [NEW]
+- `backend/src/tests/periodicEvaluator.test.js` [NEW]
+- `backend/src/backtest/liveReplayEngine.js`
+- `backend/src/services/exchange.js`
+- `backend/src/services/signalJournal.js`
+- `backend/src/services/schedulerService.js`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/changelog.md`
+Resumo:
+- Extraído o core do algoritmo de avaliação de planos congelados (`evaluateFrozenPlan`) de `liveReplayEngine.js` para `sharedEvaluator.js`.
+- Adicionado suporte a parâmetro `since` em `exchange.fetchOHLCV` para buscar candles históricos a partir de momentos específicos no tempo.
+- Atualizado `buildSignalRecord` em `signalJournal.js` para registrar explicitamente `priceSeen`, `stage`, `route` (mapeada para os grupos do Radar) e `blockers`.
+- Criado o background service `periodicEvaluator.js` que roda a cada 15 minutos, processa todos os sinais pendentes no journal, mede MFE/MAE/TP/SL em janelas fixas (1h, 4h, 24h, 72h) e gera relatórios Markdown e JSON diários.
+- Registrado o timer do avaliador periódico no `SchedulerService` para execução autônoma em background.
+Validacao:
+- Escritos testes unitários automatizados cobrindo o mapeamento de rotas e o motor de avaliação em `backend/src/tests/periodicEvaluator.test.js` (passou com 100% de sucesso).
+- Executadas com sucesso as suítes de teste legadas de `signalJournal` e `tradeSimulator`.
+- Executada verificação manual via script `run_periodic_evaluator_once.js`.
+Riscos restantes:
+- A leitura sequencial de sinais no journal pode ter latência se houver um volume extremamente alto de sinais pendentes; mitigado por um limite prudente de requisições e processamento sequencial com delay.
+Links:
+- [[regras_nexus]]
+- [[backtest]]
+- [[decisoes_importantes]]
+- [[changelog]]
+
 ## 2026-06-08 - Handoff para troca de conta ChatGPT/Codex
 
 Tipo: docs

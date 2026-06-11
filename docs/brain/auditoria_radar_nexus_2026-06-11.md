@@ -37,6 +37,7 @@ Por isso, a melhoria estrutural aprovada e criar a `RadarDecisionTrace`, uma tri
 A correcao deve comecar por uma base estrutural:
 
 - criar e persistir `RadarDecisionTrace`;
+- montar a trace explicitamente no service, com contexto completo, e nao por middleware generico do model;
 - separar identidade por `symbol + marketType`;
 - reavaliar `WAIT_PULLBACK` corretamente;
 - registrar skips e duracao do trigger;
@@ -53,8 +54,8 @@ Primeira mudanca salva:
 - `backend/src/models/Radar.js` ganhou `decisionTrace`;
 - `symbol` deixou de ser unico isolado;
 - foi criado indice unico composto `{ symbol: 1, marketType: 1 }`;
-- writes do modelo passam a anexar `decisionTrace` tambem em `data.decisionTrace`;
-- updates com filtro por `symbol` podem receber `marketType` inferido quando a propria atualizacao contem esse mercado.
+- foi criado `backend/src/services/scanner/radarDecisionTrace.js` para montar a trace de forma explicita;
+- a trace nao deve ser gerada automaticamente em updates parciais do model.
 
 ## Riscos residuais
 

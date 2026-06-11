@@ -77,6 +77,10 @@ radarSchema.pre(['updateOne', 'findOneAndUpdate', 'updateMany'], function attach
 
   const snapshot = extractUpdateSnapshot(update);
   const filter = this.getFilter() || {};
+  if (this.op === 'updateMany' && !snapshot.symbol && !filter.symbol && !filter._id) {
+    return next();
+  }
+
   const inferredMarketType = normalizeMarketType(
     snapshot.marketType ||
     snapshot.data?.marketType ||
@@ -153,11 +157,19 @@ function applyTraceToUpdate(update, trace) {
     return;
   }
 
-  update.decisionTrace = trace;
-  update.data = {
-    ...(update.data || {}),
-    decisionTrace: trace
-  };
+  const setUpdate = { ...update, decisionTrace: trace };
+  if (setUpdate.data && typeof setUpdate.data === 'object' && !Array.isArray(setUpdate.data)) {
+    setUpdate.data = {
+      ...setUpdate.data,
+      decisionTrace: trace
+    };
+  } else {
+    delete setUpdate.data;
+    setUpdate['data.decisionTrace'] = trace;
+  }
+
+  for (const key of Object.keys(update)) delete update[key];
+  update.$set = setUpdate;
 }
 
 function buildRadarDecisionTrace(snapshot = {}) {

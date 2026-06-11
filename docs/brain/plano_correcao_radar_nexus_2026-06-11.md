@@ -20,6 +20,17 @@ A trace deve responder, por ativo:
 - se o usuario pode receber ou executar aquele mercado;
 - qual foi o resultado final entregue ao painel.
 
+## Decisao de engenharia
+
+A trace nao deve ser gerada automaticamente por middleware generico do model, porque muitos updates do radar sao parciais. Um update parcial poderia sobrescrever a trace com informacao incompleta.
+
+A regra correta e:
+
+- o model armazena `decisionTrace`;
+- `radarDecisionTrace.js` monta a trace;
+- `radarService.js` chama o builder quando tiver o snapshot completo da decisao;
+- updates tecnicos ou parciais nao devem rebaixar a trace existente.
+
 ## Ordem recomendada
 
 ### 0. Base estrutural: `RadarDecisionTrace`
@@ -29,6 +40,7 @@ Status: iniciado na branch `codex/radar-decision-trace`.
 Arquivos principais:
 
 - `backend/src/models/Radar.js`
+- `backend/src/services/scanner/radarDecisionTrace.js`
 - `backend/src/services/scanner/radarService.js`
 - `src/components/RadarPanel.tsx`
 
@@ -99,9 +111,9 @@ Branch: `codex/radar-decision-trace`
 
 Mudanca feita:
 
-- `backend/src/models/Radar.js` agora tem `decisionTrace` e `data.decisionTrace`;
+- `backend/src/models/Radar.js` agora tem `decisionTrace`;
 - a identidade do radar foi preparada para `symbol + marketType`;
-- writes do modelo passam a gerar a trace automaticamente;
+- `backend/src/services/scanner/radarDecisionTrace.js` monta a trace de forma explicita;
 - foi salvo este plano no `docs/brain`.
 
 ## Proximo passo tecnico
@@ -109,6 +121,7 @@ Mudanca feita:
 A proxima mudanca deve ser em `backend/src/services/scanner/radarService.js`:
 
 1. trocar buscas por `symbol` isolado por filtros com `marketType` ou `_id`;
-2. ajustar `removeAsset(symbol, marketType)`;
-3. incluir pullbacks em espera na rechecagem do watcher;
-4. registrar metricas de ciclo do trigger.
+2. chamar `attachRadarDecisionTrace` somente nos pontos com snapshot completo;
+3. ajustar `removeAsset(symbol, marketType)`;
+4. incluir pullbacks em espera na rechecagem do watcher;
+5. registrar metricas de ciclo do trigger.

@@ -81,22 +81,21 @@ radarSchema.pre(['updateOne', 'findOneAndUpdate', 'updateMany'], function attach
     return next();
   }
 
-  const inferredMarketType = normalizeMarketType(
-    snapshot.marketType ||
+  const explicitMarketType = snapshot.marketType ||
     snapshot.data?.marketType ||
     filter.marketType ||
     filter['data.marketType'] ||
-    'futures'
-  );
+    null;
+  const traceMarketType = normalizeMarketType(explicitMarketType || 'futures');
 
-  if (filter.symbol && !filter.marketType && !filter._id && inferredMarketType) {
-    this.setQuery({ ...filter, marketType: inferredMarketType });
+  if (filter.symbol && !filter.marketType && !filter._id && explicitMarketType) {
+    this.setQuery({ ...filter, marketType: normalizeMarketType(explicitMarketType) });
   }
 
   const trace = buildRadarDecisionTrace({
     ...snapshot,
     symbol: snapshot.symbol || filter.symbol,
-    marketType: inferredMarketType
+    marketType: traceMarketType
   });
 
   applyTraceToUpdate(update, trace);

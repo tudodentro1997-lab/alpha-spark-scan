@@ -733,7 +733,7 @@ const Index = () => {
                     { id: 'live', label: "LIVE PRO", icon: Zap },
                     { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
                     { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
-                    { id: 'news', label: "NOTÍCIAS", icon: Newspaper },
+                    { id: 'news', label: "ALPHA NEWS", icon: Newspaper },
                   ].map((tab) => (
                     <TabsTrigger 
                       key={tab.id}

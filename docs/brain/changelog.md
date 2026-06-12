@@ -1,6 +1,228 @@
-# Changelog
+﻿# Changelog
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
+
+## 2026-06-12 - Verificacao operacional da execucao Nexus
+
+Tipo: auditoria operacional
+Modulo: Nexus / Radar / Executor / Journal / Reconciler
+Arquivos alterados:
+- `docs/brain/verificacao_execucao_nexus_2026_06_12.md`
+- `docs/brain/nexus_execucao.md`
+- `docs/brain/bugs_abertos.md`
+- `docs/brain/mapa_mental.md`
+- `docs/brain/changelog.md`
+Resumo:
+- Confirmado que o Nexus REAL Futures esta ativo e abriu quatro trades automaticos SCOUT entre 2026-06-11 e 2026-06-12: STG, NAORIS, NOT e COAI.
+- Separadas tentativas de execucao de ordens realmente abertas.
+- Identificado que bloqueios do executor nao entram no journal e que a retencao de 5.000 registros cobriu menos de nove horas.
+- Registrado risco critico do reconciler nao conseguir confirmar Stops fisicos.
+- Confirmado que rate limit/circuit breaker e ciclos sobrepostos reduzem cobertura do Radar.
+Validacao:
+- Consulta Mongo de Settings, Trade e Radar.
+- Leitura dos logs combinados/de erro, signal journal e servicos reais de Radar, executor, risk guard e journal.
+- Confirmacao de COAI automatico REAL aberto em 2026-06-12 19:24 UTC.
+Riscos restantes:
+- Protecao fisica precisa ser confirmada de forma auditavel.
+- Auditoria ainda nao explica todas as recusas do executor.
+Links:
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[nexus_execucao]]
+- [[bugs_abertos]]
+
+## 2026-06-10 - Auditoria do Radar separa PnL realizado de MFE potencial
+
+Tipo: bugfix + auditoria
+Modulo: Radar Nexus / Avaliador Periodico / Auditoria
+Arquivos alterados:
+- `backend/src/services/sharedEvaluator.js`
+- `backend/src/services/periodicEvaluator.js`
+- `src/components/RadarAuditPanel.tsx`
+- `backend/data/reports/radar_report_2026-06-10.json`
+- `backend/data/reports/radar_report_2026-06-10.md`
+- `docs/brain/changelog.md`
+- `docs/brain/varredura_automatica.md`
+- `docs/brain/backtest.md`
+- `docs/brain/bugs_resolvidos.md`
+Resumo:
+- `EXPIRED` sem TP deixou de contabilizar MFE como lucro realizado.
+- O avaliador passou a armazenar `realizedPnlR` e `potentialPnlR` nas janelas.
+- A agregacao passou a recalcular PnL realizado de forma conservadora para proteger relatorios antigos com `pnl` inflado.
+- A auditoria agora separa `totalPnLR` realizado de `totalPotentialR`/MFE potencial.
+- Criado corte `bySourceGroup` para separar Radar Nexus, analise manual, varredura, fast discovery, spot publico e scheduler.
+- A tela de auditoria passou a mostrar PnL real e MFE potencial por origem/tipo/score.
+Resultado observado apos regenerar o relatorio de 2026-06-10:
+- Geral: 338 sinais, 19 fechados, PnL realizado -9.9441R, MFE potencial 161.6202R.
+- Radar Nexus: 300 sinais, 18 fechados, 3 wins, 15 losses, PnL realizado -8.9441R, MFE potencial 147.5598R.
+Validacao:
+- `node --check backend/src/services/sharedEvaluator.js`
+- `node --check backend/src/services/periodicEvaluator.js`
+- `npm.cmd run build`
+- Regeneracao local do relatorio sem chamar Binance, usando `signal_journal.json`.
+Links:
+- [[varredura_automatica]]
+- [[backtest]]
+- [[regras_nexus]]
+
+## 2026-06-10 - AGENTS reforca leitura por modulo e higiene de trabalho
+
+Tipo: docs + governanca de IA
+Modulo: Brain / AGENTS
+Arquivos alterados:
+- `AGENTS.md`
+- `docs/brain/changelog.md`
+Resumo:
+- `docs/brain/motor_de_analise.md` entrou na leitura minima obrigatoria.
+- Adicionada lista de leitura complementar obrigatoria por tipo de tarefa: Live Pro, Alpha News, Radar, analise manual, Nexus execucao, planos, auth, banco, exchanges, seguranca, ICO e infraestrutura.
+- Adicionada regra para criar nota especifica quando um modulo ainda nao tiver memoria propria.
+- Adicionadas regras de higiene: preservar mudancas do usuario, evitar mexer fora do escopo, nao misturar modulos sem necessidade, auditar com arquivos reais e validar build/UI quando aplicavel.
+Validacao:
+- Revisao documental do `AGENTS.md`.
+Links:
+- [[regras_para_ia]]
+- [[mapa_mental]]
+- [[motor_de_analise]]
+
+## 2026-06-10 - Criada nota central do Motor de Analise
+
+Tipo: docs + governanca tecnica
+Modulo: Motor de Analise / Nexus / Varredura / Analise Manual
+Arquivos alterados:
+- `docs/brain/motor_de_analise.md`
+- `docs/brain/mapa_mental.md`
+- `docs/brain/README.md`
+- `docs/brain/regras_para_ia.md`
+- `docs/brain/prompt_mestre_para_ia.md`
+- `docs/brain/memoria_principal.md`
+- `AGENTS.md`
+- `docs/brain/changelog.md`
+Resumo:
+- Criada a nota [[motor_de_analise]] para centralizar regras de leitura grafica: reversao, continuacao, pullback, breakout, breakdown, squeeze, range morto, manipulacao/fakeout, long/short e Spot/Futures.
+- A nota registra que a fonte de verdade atual e `backend/src/services/analysis/index.js`.
+- O mapa mental e as regras de IA passaram a apontar para [[motor_de_analise]] quando a tarefa envolver regimes, score tecnico, leitura grafica ou decisao LONG/SHORT.
+Validacao:
+- Revisao documental dos links Obsidian e regras afetadas.
+Links:
+- [[motor_de_analise]]
+- [[regras_nexus]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[backtest]]
+
+## 2026-06-10 - Brain passa a organizar historico por modulo
+
+Tipo: docs + governanca de IA
+Modulo: Brain / Memoria tecnica
+Arquivos alterados:
+- `AGENTS.md`
+- `docs/brain/README.md`
+- `docs/brain/regras_para_ia.md`
+- `docs/brain/prompt_mestre_para_ia.md`
+- `docs/brain/mapa_mental.md`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/changelog.md`
+- `docs/brain/live_pro.md`
+- `docs/brain/alpha_news.md`
+Resumo:
+- Criadas notas especificas [[live_pro]] e [[alpha_news]] para evitar misturar historico de modulo em [[decisoes_importantes]].
+- Atualizadas regras para exigir que toda mudanca relevante atualize a nota especifica do modulo afetado.
+- [[decisoes_importantes]] ficou reservado para decisoes estruturais, juridicas, produto, risco ou arquitetura.
+- [[changelog]] continua como indice cronologico geral, mas nao substitui a memoria por modulo.
+Validacao:
+- Revisao documental dos links Obsidian e regras afetadas.
+Links:
+- [[mapa_mental]]
+- [[regras_para_ia]]
+- [[decisoes_importantes]]
+- [[live_pro]]
+- [[alpha_news]]
+
+## 2026-06-10 - Live Pro melhora UX das ferramentas de desenho
+
+Tipo: UX + frontend
+Modulo: Live Pro / Grafico Avancado
+Arquivos alterados:
+- `src/modules/ChartRenderer.tsx`
+- `docs/brain/changelog.md`
+- `docs/brain/live_pro.md`
+Resumo:
+- A barra de ferramentas do Live Pro passou a usar comportamento mais direto: clique/tap seleciona a ferramenta e permite desenhar imediatamente.
+- Segurar a ferramenta por cerca de 3 segundos abre um popover compacto de configuracao de padrao, sem cobrir o grafico.
+- O popover permite ajustar cor, espessura, opacidade e estilo de linha por ferramenta, persistindo preferencias no `localStorage`.
+- O editor de desenho selecionado foi reduzido para uma barra compacta flutuante, com cor, espessura, linha cheia/tracejada/pontilhada, opacidade, lock, duplicar e apagar.
+- A scrollbar visual da barra de ferramentas foi ocultada para evitar aspecto de navegador e deixar a area mais limpa.
+Validacao:
+- `npm.cmd run build`
+Riscos restantes:
+- A navegacao local pelo navegador embutido foi bloqueada por `ERR_BLOCKED_BY_CLIENT`, entao a validacao visual interativa precisa ser conferida manualmente no app local.
+- O desenho no canvas ainda usa principalmente eventos de mouse; a selecao/long-press das ferramentas ja usa pointer events, mas uma melhoria futura deve unificar desenho touch completo.
+Links:
+- [[arquitetura_atual]]
+- [[live_pro]]
+
+## 2026-06-10 - Aba Noticias vira Alpha News com fontes ampliadas e rastreabilidade
+
+Tipo: feature + UX + arquitetura de dados
+Modulo: Alpha News / Noticias
+Arquivos alterados:
+- `backend/src/services/newsService.js`
+- `backend/src/models/News.js`
+- `src/lib/news-api.ts`
+- `src/components/NewsMonitor.tsx`
+- `src/pages/Index.tsx`
+- `docs/brain/changelog.md`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/alpha_news.md`
+Resumo:
+- A aba `NOTICIAS` foi renomeada para `ALPHA NEWS`.
+- O servico de noticias passou a agregar mais fontes gratuitas: CryptoCompare, CoinDesk, CoinTelegraph, The Block, Decrypt, Bitcoin Magazine, CryptoSlate, Bitcoin.com News, Binance Blog, Coinbase Blog e Kraken Blog.
+- Criado modelo Mongo `News` para persistencia opcional das noticias normalizadas quando o banco estiver conectado.
+- Adicionados metadados de rastreabilidade: URL canonica, fonte, tier da fonte, data publicada, data coletada, ativos relacionados, status de confirmacao, score de confianca, flags de risco, campos `isMock`, `isTranslated` e `isAiSummarized`.
+- O `_confirmedBy` deixou de ser apenas contador simples e passou a carregar lista de fontes distintas detectadas pelo dedupe.
+- A UI passou a mostrar cards com resumo Alpha News em portugues, confianca, confirmacao, impacto, sentimento, ativos citados e fontes ativas.
+- Alertas de noticia deixaram de sugerir LONG/SHORT diretamente e passaram a usar `CAUTELA`, evitando transformar noticia em recomendacao operacional.
+Validacao:
+- `node --check backend/src/services/newsService.js`
+- `node --check backend/src/models/News.js`
+- `npx.cmd tsc --noEmit`
+- `npm.cmd run build`
+Riscos restantes:
+- As fontes gratuitas podem falhar ou mudar URL de RSS; falhas viram warning e nao derrubam a aba.
+- O resumo PT-BR e conservador/extrativo, sem API paga de traducao ou LLM.
+- A confirmacao multi-fonte ainda usa similaridade de texto/titulo; melhoraria com cluster semantico no futuro.
+Links:
+- [[decisoes_importantes]]
+- [[arquitetura_atual]]
+- [[alpha_news]]
+
+## 2026-06-09 - Nexus ganha gate de dados e estados de oportunidade por estagio
+
+Tipo: fix + arquitetura de analise
+Modulo: Nexus / Motor de Analise / Varredura Automatica
+Arquivos alterados:
+- `backend/src/services/analysis/index.js`
+- `docs/brain/changelog.md`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/regras_nexus.md`
+- `docs/brain/nexus_execucao.md`
+Resumo:
+- Corrigido o BTC Guard para calcular variacao 24h usando candles fechados de BTC, evitando oscilacao por candle em formacao.
+- Removido fallback silencioso de diario como semanal: candle semanal insuficiente agora fica marcado como indisponivel.
+- Adicionado `dataQualityGate` para medir quantidade minima de candles por timeframe e impedir `EXECUTABLE` quando faltar contexto macro 4H/1D ou candles do timeframe de execucao.
+- Adicionado `triggerTF` separado de `executionTF` no modo `multi`: contexto/SL/TP seguem no timeframe principal, enquanto o timing pode usar 15m/5m para detectar entrada atrasada ou scout.
+- Adicionado `opportunityState` com estados como `SCOUT_READY`, `REVERSAL_SCOUT`, `ENTRY_READY`, `FULL_EXECUTABLE`, `DATA_BLOCKED` e `NO_OPPORTUNITY`.
+- Ajustado `decisionFilter.action` para nao exibir `Entrar` genericamente em setups que ainda sao scout, gatilho proximo ou observacao.
+- O pre-filtro anti-FOMO deixou de bloquear automaticamente movimentos acima de 10% quando ADX e volume indicam trend day ainda em expansao.
+Validacao:
+- `node --check backend/src/services/analysis/index.js`
+Riscos restantes:
+- Os novos estados ainda precisam ser medidos em replay/paper antes de qualquer add-on real.
+- A execucao real nao foi liberada nem alterada nesta mudanca.
+Links:
+- [[regras_nexus]]
+- [[nexus_execucao]]
+- [[backtest]]
+- [[decisoes_importantes]]
 
 ## 2026-06-08 - Auditoria Nexus em portugues por tipo de trade
 
@@ -33,29 +255,29 @@ Links:
 - [[backtest]]
 - [[decisoes_importantes]]
 
-## 2026-06-08 - Filtragem de Sinais do Radar Nexus no Avaliador Periódico
+## 2026-06-08 - Filtragem de Sinais do Radar Nexus no Avaliador PeriÃ³dico
 
 Tipo: fix + refactor
-Modulo: Radar / Avaliador Periódico
+Modulo: Radar / Avaliador PeriÃ³dico
 Arquivos alterados:
 - `backend/src/services/periodicEvaluator.js`
 - `docs/brain/decisoes_importantes.md`
 - `docs/brain/changelog.md`
 Resumo:
-- Adicionado filtro dinâmico na seleção de sinais pendentes para avaliação periódica: apenas sinais que de fato entraram no radar/Nexus (excluindo rejeições de pré-filtro `_rejected` e supressões de cooldown `_cooldown`) serão avaliados.
-- Atualizada a compilação do relatório diário do avaliador para usar o mesmo filtro, garantindo que as estatísticas gerais de taxa de vitória, PnL e acurácia dos blockers meçam estritamente as oportunidades válidas monitoradas no radar.
+- Adicionado filtro dinÃ¢mico na seleÃ§Ã£o de sinais pendentes para avaliaÃ§Ã£o periÃ³dica: apenas sinais que de fato entraram no radar/Nexus (excluindo rejeiÃ§Ãµes de prÃ©-filtro `_rejected` e supressÃµes de cooldown `_cooldown`) serÃ£o avaliados.
+- Atualizada a compilaÃ§Ã£o do relatÃ³rio diÃ¡rio do avaliador para usar o mesmo filtro, garantindo que as estatÃ­sticas gerais de taxa de vitÃ³ria, PnL e acurÃ¡cia dos blockers meÃ§am estritamente as oportunidades vÃ¡lidas monitoradas no radar.
 - A compilacao de estatisticas passou a tratar registros antigos sem `outcome` como pendentes, evitando inflar sinais fechados em journals legados.
 Validacao:
-- Rodada verificação manual via script `run_periodic_evaluator_once.js`.
-- Verificados testes unitários via `node --test backend/src/tests/periodicEvaluator.test.js`.
+- Rodada verificaÃ§Ã£o manual via script `run_periodic_evaluator_once.js`.
+- Verificados testes unitÃ¡rios via `node --test backend/src/tests/periodicEvaluator.test.js`.
 Links:
 - [[regras_nexus]]
 - [[decisoes_importantes]]
 
-## 2026-06-08 - Avaliador periódico do Radar, congelamento e unificação de avaliação
+## 2026-06-08 - Avaliador periÃ³dico do Radar, congelamento e unificaÃ§Ã£o de avaliaÃ§Ã£o
 
 Tipo: feature + refactor + test
-Modulo: Radar / Backtest / Avaliador Periódico
+Modulo: Radar / Backtest / Avaliador PeriÃ³dico
 Arquivos alterados:
 - `backend/src/services/sharedEvaluator.js` [NEW]
 - `backend/src/services/periodicEvaluator.js` [NEW]
@@ -68,17 +290,17 @@ Arquivos alterados:
 - `docs/brain/decisoes_importantes.md`
 - `docs/brain/changelog.md`
 Resumo:
-- Extraído o core do algoritmo de avaliação de planos congelados (`evaluateFrozenPlan`) de `liveReplayEngine.js` para `sharedEvaluator.js`.
-- Adicionado suporte a parâmetro `since` em `exchange.fetchOHLCV` para buscar candles históricos a partir de momentos específicos no tempo.
+- ExtraÃ­do o core do algoritmo de avaliaÃ§Ã£o de planos congelados (`evaluateFrozenPlan`) de `liveReplayEngine.js` para `sharedEvaluator.js`.
+- Adicionado suporte a parÃ¢metro `since` em `exchange.fetchOHLCV` para buscar candles histÃ³ricos a partir de momentos especÃ­ficos no tempo.
 - Atualizado `buildSignalRecord` em `signalJournal.js` para registrar explicitamente `priceSeen`, `stage`, `route` (mapeada para os grupos do Radar) e `blockers`.
-- Criado o background service `periodicEvaluator.js` que roda a cada 15 minutos, processa todos os sinais pendentes no journal, mede MFE/MAE/TP/SL em janelas fixas (1h, 4h, 24h, 72h) e gera relatórios Markdown e JSON diários.
-- Registrado o timer do avaliador periódico no `SchedulerService` para execução autônoma em background.
+- Criado o background service `periodicEvaluator.js` que roda a cada 15 minutos, processa todos os sinais pendentes no journal, mede MFE/MAE/TP/SL em janelas fixas (1h, 4h, 24h, 72h) e gera relatÃ³rios Markdown e JSON diÃ¡rios.
+- Registrado o timer do avaliador periÃ³dico no `SchedulerService` para execuÃ§Ã£o autÃ´noma em background.
 Validacao:
-- Escritos testes unitários automatizados cobrindo o mapeamento de rotas e o motor de avaliação em `backend/src/tests/periodicEvaluator.test.js` (passou com 100% de sucesso).
-- Executadas com sucesso as suítes de teste legadas de `signalJournal` e `tradeSimulator`.
-- Executada verificação manual via script `run_periodic_evaluator_once.js`.
+- Escritos testes unitÃ¡rios automatizados cobrindo o mapeamento de rotas e o motor de avaliaÃ§Ã£o em `backend/src/tests/periodicEvaluator.test.js` (passou com 100% de sucesso).
+- Executadas com sucesso as suÃ­tes de teste legadas de `signalJournal` e `tradeSimulator`.
+- Executada verificaÃ§Ã£o manual via script `run_periodic_evaluator_once.js`.
 Riscos restantes:
-- A leitura sequencial de sinais no journal pode ter latência se houver um volume extremamente alto de sinais pendentes; mitigado por um limite prudente de requisições e processamento sequencial com delay.
+- A leitura sequencial de sinais no journal pode ter latÃªncia se houver um volume extremamente alto de sinais pendentes; mitigado por um limite prudente de requisiÃ§Ãµes e processamento sequencial com delay.
 Links:
 - [[regras_nexus]]
 - [[backtest]]
@@ -177,7 +399,7 @@ Resumo:
 - O problema era operacional: `/api/market/scan` usava `scanScope: full`, ficava sem progresso real no frontend e parecia travado em 88%.
 - A rota HTTP publica passou a usar `fast_discovery` por padrao para finalizar em tempo aceitavel.
 - Admin com WebSocket ativo voltou a iniciar Autoscan via WS em tempo real.
-- O callback WS do backend respeita `scanScope` recebido e nao força sempre `full`.
+- O callback WS do backend respeita `scanScope` recebido e nao forÃ§a sempre `full`.
 Validacao:
 - `node --check backend/src/controllers/marketController.js`
 - `node --check backend/server.js`
@@ -400,8 +622,8 @@ Arquivos alterados:
 - `src/pages/Index.tsx`
 - `src/components/FundamentalAnalysis.tsx`
 Resumo:
-- Otimizado o cabeçalho no mobile (`src/pages/Index.tsx`) ocultando botões secundários (como Upgrade, Refresh e Notificações) em telas móveis estreitas (abaixo de 640px) e reduzindo a fonte do título para evitar estouro horizontal.
-- Ajustada a responsividade da seção de fontes de dados na Aba Fundamentalista (`src/components/FundamentalAnalysis.tsx`), configurando o grid para empilhar em 1 coluna em celulares muito pequenos (abaixo de 480px) para evitar corte de textos.
+- Otimizado o cabeÃ§alho no mobile (`src/pages/Index.tsx`) ocultando botÃµes secundÃ¡rios (como Upgrade, Refresh e NotificaÃ§Ãµes) em telas mÃ³veis estreitas (abaixo de 640px) e reduzindo a fonte do tÃ­tulo para evitar estouro horizontal.
+- Ajustada a responsividade da seÃ§Ã£o de fontes de dados na Aba Fundamentalista (`src/components/FundamentalAnalysis.tsx`), configurando o grid para empilhar em 1 coluna em celulares muito pequenos (abaixo de 480px) para evitar corte de textos.
 Validacao:
 - Executada checagem de tipos com `npx tsc --noEmit`.
 Riscos restantes:
@@ -433,11 +655,11 @@ Modulo: Frontend / Infraestrutura / Dev
 Arquivos alterados:
 - `src/lib/exchange-hub-api.ts`
 Resumo:
-- Adicionado suporte geral para qualquer domínio contendo 'ngrok' na detecção de túnel de desenvolvimento (como `.ngrok-free.dev`, `.ngrok-free.app`, `.ngrok.io`, `.ngrok.app`), garantindo que qualquer link gerado pelo ngrok seja mapeado como rota de desenvolvimento local (usando proxy relativo `/api`) em vez de cair na Render.
+- Adicionado suporte geral para qualquer domÃ­nio contendo 'ngrok' na detecÃ§Ã£o de tÃºnel de desenvolvimento (como `.ngrok-free.dev`, `.ngrok-free.app`, `.ngrok.io`, `.ngrok.app`), garantindo que qualquer link gerado pelo ngrok seja mapeado como rota de desenvolvimento local (usando proxy relativo `/api`) em vez de cair na Render.
 Validacao:
 - Executada checagem de tipos com `npx tsc --noEmit`.
 Riscos restantes:
-- Nenhum. Lógica de produção inalterada.
+- Nenhum. LÃ³gica de produÃ§Ã£o inalterada.
 Links:
 - [[infraestrutura]]
 
@@ -449,14 +671,14 @@ Arquivos alterados:
 - `vite.config.ts`
 - `src/lib/exchange-hub-api.ts`
 Resumo:
-- Adicionado proxy para `/ws` (WebSockets) nas configurações de desenvolvimento do Vite (`vite.config.ts`), encaminhando conexões do túnel para o backend local.
+- Adicionado proxy para `/ws` (WebSockets) nas configuraÃ§Ãµes de desenvolvimento do Vite (`vite.config.ts`), encaminhando conexÃµes do tÃºnel para o backend local.
 - Alterado o target do proxy do Vite de `localhost:3001` para `127.0.0.1:3001` para contornar problemas de DNS/IPv6 locais no Windows.
-- Atualizada a detecção do host do backend local no `src/lib/exchange-hub-api.ts` para capturar domínios de túnel de desenvolvimento (`.lhr.life`, `.loca.lt`, `.ngrok-free.app`) e retornar rotas relativas (`/api`), fazendo com que o frontend consuma o backend local em vez do servidor de produção na Render.
-- Refatorado o método `getWsUrl()` para construir dinamicamente URLs absolutas de WebSocket baseadas no host e protocolo atual da página quando o backend usa caminhos relativos, evitando o erro de sintaxe do construtor de WebSocket no navegador.
+- Atualizada a detecÃ§Ã£o do host do backend local no `src/lib/exchange-hub-api.ts` para capturar domÃ­nios de tÃºnel de desenvolvimento (`.lhr.life`, `.loca.lt`, `.ngrok-free.app`) e retornar rotas relativas (`/api`), fazendo com que o frontend consuma o backend local em vez do servidor de produÃ§Ã£o na Render.
+- Refatorado o mÃ©todo `getWsUrl()` para construir dinamicamente URLs absolutas de WebSocket baseadas no host e protocolo atual da pÃ¡gina quando o backend usa caminhos relativos, evitando o erro de sintaxe do construtor de WebSocket no navegador.
 Validacao:
 - Executada checagem de tipos com `npx tsc --noEmit`.
 Riscos restantes:
-- Nenhum. A lógica de produção continua inalterada e apontando para a Render.
+- Nenhum. A lÃ³gica de produÃ§Ã£o continua inalterada e apontando para a Render.
 Links:
 - [[infraestrutura]]
 - [[varredura_automatica]]
@@ -668,7 +890,7 @@ Links:
 - [[nexus_execucao]]
 - [[bugs_resolvidos]]
 
-## 2026-06-05 - Auditoria, Reestruturação e Conserto da Aba de Análise Fundamental
+## 2026-06-05 - Auditoria, ReestruturaÃ§Ã£o e Conserto da Aba de AnÃ¡lise Fundamental
 
 Tipo: feature + fix + refactor + audit
 Modulo: Fundamental Analysis (Aba Fundamentalista)
@@ -679,20 +901,20 @@ Arquivos alterados:
 - `src/lib/i18n.tsx`
 
 Resumo:
-- Reestruturação completa do backend e frontend para separar três métricas fundamentais: Fundamental Score, Risk Score e Data Confidence Score.
-- Implementação de cap de Tokenomics (máximo 50/100) quando dados críticos (vesting, holders, supply) estiverem ausentes. Isenção aplicada para L1s nativas (whitelist).
-- Divisão e segregação de liquidez: CEX (Tier 1), DEX Nativa da blockchain principal, e Wrapped Tokens em outras redes.
-- Tradução de códigos técnicos (como `*_unavailable`) para mensagens limpas em português.
-- Adicionado Veredito Final simples e descrições personalizadas dos prós/contras das notas do projeto.
-- Benchmark do GitHub: commits nas últimas 4 semanas mapeados contra benchmarks de mercado.
-- Correção de erro de sintaxe e declarações de variáveis indefinidas no componente `FundamentalAnalysis.tsx`.
+- ReestruturaÃ§Ã£o completa do backend e frontend para separar trÃªs mÃ©tricas fundamentais: Fundamental Score, Risk Score e Data Confidence Score.
+- ImplementaÃ§Ã£o de cap de Tokenomics (mÃ¡ximo 50/100) quando dados crÃ­ticos (vesting, holders, supply) estiverem ausentes. IsenÃ§Ã£o aplicada para L1s nativas (whitelist).
+- DivisÃ£o e segregaÃ§Ã£o de liquidez: CEX (Tier 1), DEX Nativa da blockchain principal, e Wrapped Tokens em outras redes.
+- TraduÃ§Ã£o de cÃ³digos tÃ©cnicos (como `*_unavailable`) para mensagens limpas em portuguÃªs.
+- Adicionado Veredito Final simples e descriÃ§Ãµes personalizadas dos prÃ³s/contras das notas do projeto.
+- Benchmark do GitHub: commits nas Ãºltimas 4 semanas mapeados contra benchmarks de mercado.
+- CorreÃ§Ã£o de erro de sintaxe e declaraÃ§Ãµes de variÃ¡veis indefinidas no componente `FundamentalAnalysis.tsx`.
 
-Validação:
-- Execução bem-sucedida do script de teste de auditoria no backend: `node backend/scripts/test_fundamental_audit.js`.
-- Verificação de tipos no frontend com sucesso via `npx tsc --noEmit`.
+ValidaÃ§Ã£o:
+- ExecuÃ§Ã£o bem-sucedida do script de teste de auditoria no backend: `node backend/scripts/test_fundamental_audit.js`.
+- VerificaÃ§Ã£o de tipos no frontend com sucesso via `npx tsc --noEmit`.
 
 Riscos restantes:
-- APIs públicas possuem limitações de dados (ex: CoinGecko sem chave paga pode dar rate limits).
+- APIs pÃºblicas possuem limitaÃ§Ãµes de dados (ex: CoinGecko sem chave paga pode dar rate limits).
 
 Links:
 - [[arquitetura_atual]]
@@ -807,3 +1029,119 @@ Links:
 - [[regras_nexus]]
 - [[backtest]]
 - [[decisoes_importantes]]
+# 2026-06-09 - Auditoria do Radar com resumo operacional por janela
+
+Tipo: melhoria UX + auditoria
+Modulo: Radar / Auditoria Periodica / Painel Nexus
+Arquivos alterados:
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/controllers/marketController.js`
+- `src/components/RadarAuditPanel.tsx`
+
+Resumo:
+- A auditoria do Radar passou a gerar `timeWindows` com recortes de Ultima 1h, Ultimas 4h, Ultimas 24h e Hoje.
+- Cada janela mostra sinais gerados, pendentes, fechados, sinais que pegaram TP, sinais que pegaram stop, win rate, PnL em R e veredito `LUCRO/PREJUIZO/NEUTRO`.
+- O painel `RadarAuditPanel` ganhou a secao "O que aconteceu agora" para responder diretamente se os sinais recentes teriam ficado no lucro ou prejuizo.
+- A rota `/api/market/radar-audit` enriquece relatorios antigos sem `timeWindows` usando o `signal_journal`, evitando painel vazio ate o proximo job periodico.
+
+Validacao:
+- `node --check backend/src/services/periodicEvaluator.js`
+- `node --test backend/src/tests/periodicEvaluator.test.js`
+- `npm.cmd run build`
+
+Riscos restantes:
+- O recorte usa o timestamp do sinal no journal; sinais muito recentes podem ficar pendentes ate haver candles suficientes para fechar TP/SL.
+- `TP1 + SL` continua contado como acerto parcial para leitura de oportunidade, mas o painel separa stops finais via `stopHits`.
+
+Links:
+- [[backtest]]
+- [[regras_nexus]]
+- [[varredura_automatica]]
+
+# 2026-06-09 - Correcao de contradicao na auditoria do Radar
+
+Tipo: bugfix UX + consistencia de auditoria
+Modulo: Radar / Auditoria Periodica / Painel Nexus
+Arquivos alterados:
+- `backend/src/controllers/marketController.js`
+- `backend/src/services/periodicEvaluator.js`
+- `src/components/RadarAuditPanel.tsx`
+
+Resumo:
+- Corrigida contradicao em que o painel mostrava `overall` vindo do relatorio salvo e janelas 1h/4h/24h recalculadas pelo `signal_journal` ao vivo.
+- A rota `/api/market/radar-audit` nao mistura mais fontes. Relatorios antigos sem `timeWindows` sao marcados como `legacy-radar-report` e `timeWindowsAvailable=false`.
+- A tela agora mostra aviso quando o relatorio antigo nao tem janelas salvas, em vez de exibir numeros de outra fonte.
+- A metrica visual mudou de `Stop` generico para `Loss final`, deixando `stop tocado` como detalhe separado. Isso evita confusao quando um sinal toca TP1 e depois tambem toca SL.
+- Novos relatorios gerados pelo avaliador recebem `reportVersion=radar-audit-v2-time-windows` e `timeWindowsAvailable=true`.
+
+Decisao tecnica:
+- Auditoria salva deve ser internamente consistente. Se precisar mostrar journal ao vivo no futuro, criar uma secao separada e rotulada como "Resumo ao vivo", sem comparar diretamente com o relatorio fechado.
+
+Validacao:
+- `node --check backend/src/controllers/marketController.js`
+- `node --check backend/src/services/periodicEvaluator.js`
+- `node --test backend/src/tests/periodicEvaluator.test.js`
+- `npm.cmd run build`
+
+Links:
+- [[backtest]]
+- [[regras_nexus]]
+- [[varredura_automatica]]
+
+# 2026-06-09 - Mapeamento do motor legado `server/AnalysisEngine`
+
+Tipo: documentacao tecnica + arquitetura
+Modulo: Analise / Arquitetura / Motores legados
+Arquivos alterados:
+- `server/utils/AnalysisEngine.js`
+- `docs/brain/arquitetura_atual.md`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/changelog.md`
+
+Resumo:
+- Confirmado que `package.json` raiz executa `backend/server.js` em `npm start`.
+- Confirmado que `render.yaml` usa `startCommand: npm start`, logo producao tambem sobe `backend/server.js`.
+- Confirmado que o motor oficial atual e `backend/src/services/analysis/index.js`.
+- `server/utils/AnalysisEngine.js` pertence ao fluxo legado `server/routes/market.js` e recebeu aviso no cabecalho para nao ser tratado como fonte oficial do Nexus.
+
+Validacao:
+- Verificacao de `package.json`, `render.yaml`, `backend/server.js`, `server/routes/market.js` e referencias por `rg`.
+
+Riscos restantes:
+- A pasta `server/` ainda existe fisicamente. Antes de remover, validar se nao ha deploy externo, teste manual ou ferramenta antiga chamando esse caminho.
+
+Links:
+- [[arquitetura_atual]]
+- [[decisoes_importantes]]
+- [[regras_nexus]]
+
+## 2026-06-11 - Auditoria estrutural do Radar Nexus e plano RadarDecisionTrace
+
+Tipo: auditoria + decisao tecnica
+Modulo: Radar Nexus / Varredura Automatica / Nexus Execucao
+Arquivos alterados:
+- `docs/brain/auditoria_radar_nexus_2026_06_11.md`
+- `docs/brain/plano_correcao_radar_nexus_2026_06_11.md`
+- `docs/brain/varredura_automatica.md`
+- `docs/brain/nexus_execucao.md`
+- `docs/brain/bugs_abertos.md`
+- `docs/brain/decisoes_importantes.md`
+- `docs/brain/mapa_mental.md`
+- `docs/brain/changelog.md`
+Resumo:
+- Auditado o fluxo do Radar Nexus desde analise ate entrega ao usuario.
+- Identificado risco de mistura Spot/Futures por `symbol` isolado.
+- Identificado risco de `WAIT_PULLBACK` perder reavaliacao.
+- Identificado risco de trigger pular ciclos e de erro de exchange pausar fase inteira.
+- Aprovada direcao `RadarDecisionTrace` explicita para explicar watch/scout/full/bloqueado.
+- Decidido que a trace nao deve ser gerada por middleware generico do model; deve ser montada no service quando houver contexto completo.
+Validacao:
+- Leitura do `AGENTS.md` e do brain local: [[README]], [[mapa_mental]], [[memoria_principal]], [[regras_para_ia]], [[arquitetura_atual]], [[motor_de_analise]], [[regras_nexus]], [[backtest]], [[varredura_automatica]], [[nexus_execucao]], [[bugs_abertos]], [[decisoes_importantes]], [[changelog]].
+- Auditoria estatica. Sem testes automatizados nesta etapa.
+Links:
+- [[auditoria_radar_nexus_2026_06_11]]
+- [[plano_correcao_radar_nexus_2026_06_11]]
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+- [[regras_nexus]]
+

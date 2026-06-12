@@ -96,6 +96,11 @@ export function evaluateFrozenPlan({
   }
 
   const risk = Math.abs(frozenEntry - stop);
+  const targetRewardR = (targetIndex) => {
+    const target = targets[targetIndex];
+    if (!(target > 0) || !(risk > 0)) return targetIndex + 1;
+    return Math.abs(target - frozenEntry) / risk;
+  };
   let maxFavorableR = 0;
   let maxAdverseR = 0;
   let highestTarget = 0;
@@ -128,6 +133,7 @@ export function evaluateFrozenPlan({
         stopHit: true,
         candlesToResult: i + 1,
         pnlR: -1,
+        potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
         invalidReason: ''
@@ -140,7 +146,8 @@ export function evaluateFrozenPlan({
         targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
         stopHit: true,
         candlesToResult: i + 1,
-        pnlR: highestTarget > 0 ? Math.max(0.1, maxFavorableR) : -1,
+        pnlR: highestTarget > 0 ? Number(targetRewardR(highestTarget - 1).toFixed(4)) : -1,
+        potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
         invalidReason: ''
@@ -153,7 +160,8 @@ export function evaluateFrozenPlan({
         targetLevel: `TP${highestTarget}`,
         stopHit: false,
         candlesToResult: i + 1,
-        pnlR: Math.max(maxFavorableR, highestTarget),
+        pnlR: Number(targetRewardR(highestTarget - 1).toFixed(4)),
+        potentialPnlR: maxFavorableR,
         maxFavorableR,
         maxAdverseR,
         invalidReason: ''
@@ -167,7 +175,8 @@ export function evaluateFrozenPlan({
     targetLevel: highestTarget > 0 ? `TP${highestTarget}` : '',
     stopHit: false,
     candlesToResult: horizon.length,
-    pnlR: maxFavorableR >= 0.5 ? maxFavorableR : 0,
+    pnlR: highestTarget > 0 ? Number(targetRewardR(highestTarget - 1).toFixed(4)) : 0,
+    potentialPnlR: maxFavorableR,
     maxFavorableR,
     maxAdverseR,
     invalidReason: ''

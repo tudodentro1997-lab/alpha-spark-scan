@@ -736,6 +736,8 @@ export const getRadarAuditReport = async (req, res) => {
     const raw = fs.readFileSync(reportPath, 'utf8');
     const data = JSON.parse(raw);
     const stat = fs.statSync(reportPath);
+    data.reportVersion = data.reportVersion || 'legacy-radar-report';
+    data.timeWindowsAvailable = Boolean(data.timeWindows && Object.keys(data.timeWindows).length > 0);
 
     sendSuccess(res, {
       available: true,

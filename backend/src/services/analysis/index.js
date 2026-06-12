@@ -47,13 +47,15 @@ async function getBTCBias(options = {}) {
       exchangeService.fetchOHLCV('BTC/USDT', '1h', 60, 'binance', 'spot'),
       exchangeService.fetchOHLCV('BTC/USDT', '4h', 60, 'binance', 'spot'),
     ]);
-    const struct1h = smartMoney.detectStructure(klines1h.slice(0, -1), '1h');
-    const struct4h = smartMoney.detectStructure(klines4h.slice(0, -1), '4h');
+    const closedBtc1h = safeSlice(klines1h);
+    const closedBtc4h = safeSlice(klines4h);
+    const struct1h = smartMoney.detectStructure(closedBtc1h, '1h');
+    const struct4h = smartMoney.detectStructure(closedBtc4h, '4h');
     
     let btcChange24h = 0;
-    if (klines1h.length >= 25) {
-      const currentBTCPrice = klines1h[klines1h.length - 1].close;
-      const prev24hBTCPrice = klines1h[klines1h.length - 25].close;
+    if (closedBtc1h.length >= 25) {
+      const currentBTCPrice = closedBtc1h[closedBtc1h.length - 1].close;
+      const prev24hBTCPrice = closedBtc1h[closedBtc1h.length - 25].close;
       if (prev24hBTCPrice > 0) {
         btcChange24h = ((currentBTCPrice - prev24hBTCPrice) / prev24hBTCPrice) * 100;
       }
@@ -75,6 +77,134 @@ async function getBTCBias(options = {}) {
 // ─── Helpers ─────────────────────────────────────────────────
 function safeSlice(arr) {
   return Array.isArray(arr) && arr.length > 1 ? arr.slice(0, -1) : [];
+}
+
+const DATA_QUALITY_MIN_CANDLES = {
+  '5m': 30,
+  '15m': 30,
+  '1h': 30,
+  '4h': 30,
+  '1d': 30,
+  '1w': 12,
+};
+
+function buildDataQualityGate({
+  selectedTimeframe = '1h',
+  executionTimeframe = '1h',
+  closed5m = [],
+  closed15m = [],
+  closed1h = [],
+  closed4h = [],
+  closed1d = [],
+  closed1w = [],
+} = {}) {
+  const candlesByTf = {
+    '5m': closed5m,
+    '15m': closed15m,
+    '1h': closed1h,
+    '4h': closed4h,
+    '1d': closed1d,
+    '1w': closed1w,
+  };
+  const timeframes = Object.entries(candlesByTf).reduce((acc, [tf, candles]) => {
+    const count = Array.isArray(candles) ? candles.length : 0;
+    const minimum = DATA_QUALITY_MIN_CANDLES[tf] || 30;
+    acc[tf] = {
+      available: count >= minimum,
+      count,
+      minimum,
+      role: tf === executionTimeframe
+        ? 'execution'
+        : ['4h', '1d'].includes(tf)
+          ? 'macro_context'
+          : tf === '1w'
+            ? 'macro_optional'
+            : 'trigger_context'
+    };
+    return acc;
+  }, {});
+
+  const required = new Set([executionTimeframe, '4h', '1d']);
+  if (selectedTimeframe === 'multi') {
+    required.add('15m');
+    required.add('5m');
+  }
+
+  const insufficientRequired = [...required]
+    .filter(tf => timeframes[tf] && !timeframes[tf].available);
+  const warnings = [];
+  const hardBlockers = [];
+
+  if (timeframes[executionTimeframe] && !timeframes[executionTimeframe].available) {
+    hardBlockers.push('EXECUTION_TF_DATA_INSUFFICIENT');
+  }
+  const htfMissing = ['4h', '1d'].filter(tf => timeframes[tf] && !timeframes[tf].available);
+  if (htfMissing.length > 0) {
+    hardBlockers.push('HTF_DATA_INSUFFICIENT');
+    warnings.push(`Contexto macro incompleto: ${htfMissing.join(', ')}`);
+  }
+  if (!timeframes['1w']?.available) {
+    warnings.push('Sem candle semanal suficiente; semanal marcado como indisponivel.');
+  }
+
+  const qualityScore = Math.max(
+    0,
+    Math.round(100 - insufficientRequired.length * 18 - (warnings.length ? Math.min(12, warnings.length * 4) : 0))
+  );
+
+  return {
+    version: 'data-quality-v1',
+    selectedTimeframe,
+    executionTimeframe,
+    timeframes,
+    required: [...required],
+    insufficientRequired,
+    qualityScore,
+    executionAllowed: hardBlockers.length === 0,
+    hardBlockers: [...new Set(hardBlockers)],
+    warnings: [...new Set(warnings)]
+  };
+}
+
+function resolveOpportunityState({
+  signalStage = 'NEUTRAL',
+  hasDirectionalIntent = false,
+  isExecutable = false,
+  blockedByGuard = false,
+  dataQualityGate = null,
+  entryTiming = {},
+  marketRegime = {},
+  riskAdjustment = {},
+  tradeContext = {},
+  executionBlockers = []
+} = {}) {
+  if (!hasDirectionalIntent) return 'NO_OPPORTUNITY';
+  if (blockedByGuard) return 'GUARD_BLOCKED';
+  if (dataQualityGate?.executionAllowed === false) return 'DATA_BLOCKED';
+  if (isExecutable) return 'FULL_EXECUTABLE';
+  if (riskAdjustment?.executionModeOverride === 'SCOUT') return 'SCOUT_READY';
+  if (entryTiming?.action === 'SCOUT_ALLOWED' || entryTiming?.action === 'SCOUT_ONLY') return 'SCOUT_READY';
+  if (marketRegime?.action === 'WATCH_REVERSAL_FORMING' || /REVERSAL/i.test(String(tradeContext?.tradeType || ''))) {
+    return executionBlockers.includes('REVERSAL_FORMING_WAIT_FIRST_REACTION')
+      ? 'REVERSAL_SCOUT'
+      : 'REVERSAL_WATCH';
+  }
+  if (signalStage === 'ENTRY') return 'ENTRY_READY';
+  if (signalStage === 'SETUP') return 'SETUP_READY';
+  if (signalStage === 'WATCHING') return 'WATCHING';
+  if (signalStage === 'BLOCKED') return 'BLOCKED';
+  return 'WATCHING';
+}
+
+function getDecisionActionLabel({ signalStage, opportunityState, isActiveSignal }) {
+  if (!isActiveSignal) return 'Esperar';
+  if (opportunityState === 'FULL_EXECUTABLE' || signalStage === 'EXECUTABLE') return 'Entrada liberada';
+  if (opportunityState === 'SCOUT_READY') return 'Scout pronto';
+  if (opportunityState === 'REVERSAL_SCOUT') return 'Reversao em scout';
+  if (opportunityState === 'ENTRY_READY' || signalStage === 'ENTRY') return 'Gatilho proximo';
+  if (opportunityState === 'DATA_BLOCKED') return 'Aguardar dados';
+  if (opportunityState === 'GUARD_BLOCKED') return 'Nao executar';
+  return 'Observar';
 }
 
 const FALLBACK_STAGE2 = (price, mult = 1.05) => ({
@@ -359,7 +489,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const closed1h = safeSlice(klines1h);
     const closed4h = safeSlice(klines4h);
     const closed1d = safeSlice(klines1d);
-    const closed1w = safeSlice(klines1w?.length ? klines1w : klines1d);
+    const closed1w = safeSlice(klines1w);
 
     // CVD live nunca deve contaminar replay historico/backtest.
     if (!backtestMode) {
@@ -367,18 +497,38 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
 
     // ── Execution TF (SL + entry): always 1h for multi ───────
+    const closedByTimeframe = { '5m': closed5m, '15m': closed15m, '1h': closed1h, '4h': closed4h, '1d': closed1d, '1w': closed1w };
     let execTF, execKlines;
     if (isMulti) {
       execTF = '1h'; execKlines = closed1h;
     } else {
       execTF = normalizedTargetTimeframe;
-      const map = { '5m': closed5m, '15m': closed15m, '1h': closed1h, '4h': closed4h, '1d': closed1d, '1w': closed1w };
-      execKlines = map[normalizedTargetTimeframe] || closed1h;
+      execKlines = closedByTimeframe[normalizedTargetTimeframe] || closed1h;
     }
+    const requestedTriggerTF = SUPPORTED_EXECUTION_TIMEFRAMES.includes(options.triggerTimeframe)
+      ? options.triggerTimeframe
+      : null;
+    const triggerTF = requestedTriggerTF && requestedTriggerTF !== 'multi'
+      ? requestedTriggerTF
+      : isMulti
+        ? (closed15m.length >= 30 ? '15m' : closed5m.length >= 30 ? '5m' : execTF)
+        : execTF;
+    const triggerKlines = closedByTimeframe[triggerTF] || execKlines;
 
     if (!execKlines || execKlines.length < 20) {
       throw new Error(`Dados insuficientes para análise em ${execTF}. Mínimo de 20 velas fechadas necessárias.`);
     }
+
+    const dataQualityGate = buildDataQualityGate({
+      selectedTimeframe: normalizedTargetTimeframe,
+      executionTimeframe: execTF,
+      closed5m,
+      closed15m,
+      closed1h,
+      closed4h,
+      closed1d,
+      closed1w,
+    });
 
     const closedExecutionPrice = execKlines?.[execKlines.length - 1]?.close || tickerPrice || 0;
     const currentPrice = closedExecutionPrice;
@@ -399,7 +549,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         '1h': { raw: klines1h, closed: closed1h },
         '4h': { raw: klines4h, closed: closed4h },
         '1d': { raw: klines1d, closed: closed1d },
-        '1w': { raw: klines1w?.length ? klines1w : klines1d, closed: closed1w }
+        '1w': { raw: klines1w, closed: closed1w }
       }
     });
     const marketSnapshot = {
@@ -598,6 +748,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       adx: adxData,
       atr: atrArray?.[atrArray.length - 1] || 0,
       multiTimeframeComposite,
+      dataQualityGate,
       klines1d: closed1d
     };
 
@@ -721,6 +872,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       riskPlanQuality: Number(aiResult.tradeQuality?.riskPlanQuality?.score || 0),
       orderBookSoftAdjustment: Number((orderBookSoftAdjustment * 10).toFixed(1)),
       dataIntegrity: null,
+      dataQuality: Number(dataQualityGate?.qualityScore || 0),
       smcLifecycleQuality: null,
       finalConfidence: null
     };
@@ -970,7 +1122,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const entryTiming = hasDirectionalIntent
       ? classifyEntryTiming({
           signal: aiResult.signal,
-          klines: execKlines,
+          klines: triggerKlines,
           stages,
           currentPrice,
           plannedEntry: aiResult.plannedEntry || aiResult.entry,
@@ -1043,6 +1195,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const executionBlockers = [
       ...(aiResult.executionBlocked ? [aiResult.executionBlocker || 'EXECUTION_BLOCKED'] : []),
       ...(blockedByGuard ? [guardReason || 'RISK_GUARD_BLOCKED'] : []),
+      ...(dataQualityGate?.executionAllowed === false ? (dataQualityGate.hardBlockers || ['DATA_QUALITY_BLOCKED']) : []),
       ...(lateEntryResult.blocked ? [lateEntryResult.reason] : []),
       ...(entryTiming.blocked ? (entryTiming.blockers || ['ENTRY_TOO_LATE_WAIT_PULLBACK']) : []),
       ...regimeExecutionBlockers,
@@ -1121,8 +1274,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const entryThreshold = Math.max(60, requiredMinScore - 5);
     // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
     // para que o usuário entenda que o score é técnico mas a execução está pausada
+    const dataExecutionBlocked = dataQualityGate?.executionAllowed === false && hasDirectionalIntent;
     const signalStage = blockedByGuard && hasDirectionalIntent
       ? 'GUARD_BLOCKED'
+      : dataExecutionBlocked
+        ? 'BLOCKED'
       : isExecutable
         ? 'EXECUTABLE'
         : hasDirectionalIntent && score100 >= entryThreshold
@@ -1134,6 +1290,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
               : 'NEUTRAL';
     const setupQuality = signalStage === 'GUARD_BLOCKED'
       ? `Score tecnico ${score100}/100 valido, mas execucao pausada: ${guardReason || 'guarda de risco ativo'}`
+      : dataExecutionBlocked
+        ? `Score tecnico ${score100}/100 em observacao, mas execucao pausada por dados insuficientes: ${(dataQualityGate.hardBlockers || []).join(', ')}`
       : reducedToScoutOnly
         ? `Entrada cheia reduzida para scout pequeno: ${riskAdjustment.reasons.join(', ')}`
       : signalStage === 'ENTRY'
@@ -1145,6 +1303,23 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
             : signalStage === 'WATCHING'
               ? 'Pre-movimento em observacao'
               : 'Sem vantagem clara';
+    const opportunityState = resolveOpportunityState({
+      signalStage,
+      hasDirectionalIntent,
+      isExecutable,
+      blockedByGuard,
+      dataQualityGate,
+      entryTiming,
+      marketRegime,
+      riskAdjustment,
+      tradeContext,
+      executionBlockers
+    });
+    const decisionAction = getDecisionActionLabel({
+      signalStage,
+      opportunityState,
+      isActiveSignal
+    });
 
     // Volume Momentum proxy. CVD real exige trades/aggressor side.
     let volumeMomentum = 0;
@@ -1208,6 +1383,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       requestedTimeframe: selectedTimeframe,
       selectedTimeframe,
       executionTF: execTF,
+      triggerTF,
+      contextTF: execTF,
       timeframeConsensus: multiTimeframeComposite.consensus,
       multiTimeframeComposite,
       manualMultiTimeframe: multiTimeframeComposite,
@@ -1216,7 +1393,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       movementLifecycle,
       marketSnapshot,
       antiRepaintLedger,
+      dataQualityGate,
       signalStage,
+      opportunityState,
       setupQuality,
       scoreBucket: getScoreBucket(score100),
       isExecutable,
@@ -1224,6 +1403,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       executionWarnings: [...new Set([
         ...(aiResult.executionWarnings || []),
         ...(riskAdjustment.reasons || []),
+        ...(dataQualityGate?.warnings || []),
         ...(lateEntryResult.isWarning ? [lateEntryResult.reason] : []),
         ...((executionQuality.warnings || []).filter(Boolean)),
         ...((entryTiming.warnings || []).filter(Boolean))
@@ -1263,7 +1443,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         description: isActiveSignal ? `Setup detectado com R:R de ${aiResult.riskRewardRatio.toFixed(2)}.` : 'O mercado não apresenta uma estrutura de alta convicção no momento.'
       },
       decisionFilter: {
-        action: blockedByGuard ? 'Nao executar' : isActiveSignal ? 'Entrar' : 'Esperar',
+        action: decisionAction,
         reasons: isActiveSignal ? [
           ...(blockedByGuard ? [`Execucao bloqueada: ${guardReason || 'guarda de risco ativo'}`] : []),
           `Score de Confiança: ${score100}/100`,
@@ -1640,6 +1820,13 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   const structure = smartMoney.detectStructure(closedKlines, '1h');
   const lastCandle = closedKlines[closedKlines.length - 1];
   const avgRange = closedKlines.slice(-10).reduce((sum, k) => sum + (k.high - k.low), 0) / 10;
+  const adxData = indicators.calcADX(closedKlines);
+  const adxValue = Number(adxData?.value ?? adxData?.adx ?? 0);
+  const last20Volumes = closedKlines.slice(-20).map(k => Number(k.volume || 0)).filter(Number.isFinite);
+  const last6Volumes = closedKlines.slice(-6).map(k => Number(k.volume || 0)).filter(Number.isFinite);
+  const avgVol20 = last20Volumes.length ? last20Volumes.reduce((sum, value) => sum + value, 0) / last20Volumes.length : 0;
+  const avgVol6 = last6Volumes.length ? last6Volumes.reduce((sum, value) => sum + value, 0) / last6Volumes.length : 0;
+  const trendStillExpanding = adxValue >= 25 && avgVol20 > 0 && avgVol6 >= avgVol20 * 1.05;
 
   if (mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005) {
     return { pass: false, reason: 'Mercado lateral com volatilidade perigosa (Chop severo)' };
@@ -1650,11 +1837,11 @@ export function stageOneQuickScan(asset, klines, options = {}) {
   const low20 = Math.min(...closedKlines.slice(-20).map(k => k.low));
   const high20 = Math.max(...closedKlines.slice(-20).map(k => k.high));
   const maxExpansion = (high20 - low20) / low20 * 100;
-  if (structure.trend === 'bullish' && maxExpansion > 10.0) {
+  if (structure.trend === 'bullish' && maxExpansion > 10.0 && !trendStillExpanding) {
     return { pass: false, reason: 'Movimento de alta exaurido (Anti-FOMO Long)' };
   }
 
-  if (structure.trend === 'bearish' && maxExpansion > 10.0) {
+  if (structure.trend === 'bearish' && maxExpansion > 10.0 && !trendStillExpanding) {
     return { pass: false, reason: 'Queda excessiva já precificada (Anti-FOMO Short — risco de Short Squeeze)' };
   }
 

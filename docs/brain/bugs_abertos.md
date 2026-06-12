@@ -157,3 +157,107 @@ Plano de correcao: Filtrar apenas candles totalmente fechados antes de calcular 
 Links:
 - [[regras_nexus]]
 - [[backtest]]
+
+### 2026-06-11 - Radar pode misturar Spot e Futures por identidade baseada so em symbol
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Nexus / Radar / Banco de dados
+Arquivo(s): `backend/src/models/Radar.js`, `backend/src/services/scanner/radarService.js`, `backend/src/routes/radarRoutes.js`
+Descricao: O radar usava `symbol` como chave unica isolada, mas Spot e Futures podem compartilhar o mesmo simbolo normalizado.
+Impacto: Um sinal Futures pode sobrescrever Spot ou vice-versa, afetando entrega ao usuario e permissao de mercado.
+Plano de correcao: Usar identidade `{ symbol, marketType }` ou `_id` em buscas, updates, deletes e upserts; remover indice unico antigo de `symbol` no Mongo.
+Links:
+- [[auditoria_radar_nexus_2026_06_11]]
+- [[plano_correcao_radar_nexus_2026_06_11]]
+- [[varredura_automatica]]
+
+### 2026-06-11 - WAIT_PULLBACK pode perder reavaliacao regular
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Nexus / Radar / Trigger
+Arquivo(s): `backend/src/services/scanner/radarService.js`
+Descricao: Entradas em `WAIT_PULLBACK` podem ficar fora da fila regular do watcher e depender de trigger limitado.
+Impacto: O Radar pode perder o momento em que o pullback vira `IDEAL_PULLBACK_ENTRY`.
+Plano de correcao: Criar faixa de rechecagem para pullbacks em espera e promover prioridade quando o timing virar entrada.
+Links:
+- [[auditoria_radar_nexus_2026_06_11]]
+- [[varredura_automatica]]
+
+### 2026-06-11 - Falta trilha unica de decisao do Radar ate o painel
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Nexus / Radar / Painel
+Arquivo(s): `backend/src/services/scanner/radarService.js`, `src/components/RadarPanel.tsx`
+Descricao: A decisao passa por varias camadas, mas o usuario nao recebe uma explicacao unica de watch/scout/full/bloqueado.
+Impacto: Dificulta auditar erros de analise, trigger, quality gate, permissao e entrega ao usuario.
+Plano de correcao: Implementar `RadarDecisionTrace` explicita no service e expor resumo/diagnostico no painel.
+Links:
+- [[plano_correcao_radar_nexus_2026_06_11]]
+- [[nexus_execucao]]
+
+### 2026-06-11 - Erro temporario de exchange pode pausar fase inteira do Radar
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Nexus / Radar / Exchange
+Arquivo(s): `backend/src/services/scanner/radarService.js`
+Descricao: Backoff temporario de exchange pode interromper o ciclo da fase em vez de pular apenas o ativo com falha.
+Impacto: Ativos saudaveis deixam de ser reavaliados e gatilhos rapidos podem ser perdidos.
+Plano de correcao: Aplicar backoff por simbolo/endpoint quando possivel e continuar processando demais ativos.
+Links:
+- [[api_exchanges]]
+- [[varredura_automatica]]
+
+### 2026-06-12 - Bloqueios do executor nao entram no signal journal
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Nexus / Radar / Auditoria
+Arquivo(s): `backend/src/services/scanner/radarService.js`, `backend/src/services/signalJournal.js`
+Descricao: Quando o Radar chega ao executor, mas `executeTrade()` retorna `success: false`, o motivo fica no documento Radar/log, mas nao e registrado no `signal_journal`. O mesmo ocorre para limite simultaneo e bot inativo.
+Impacto: O usuario e a auditoria podem concluir que nenhum gatilho chegou ao executor, sem enxergar bloqueio horario, pausa de scout, `LATE_EXECUTION`, limite cheio ou Nexus desligado.
+Plano de correcao: Registrar toda tentativa de execucao com estado `EXECUTION_BLOCKED`, codigo estruturado, motivo, horario de retomada quando houver e origem.
+Links:
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[nexus_execucao]]
+
+### 2026-06-12 - Signal journal perde historico de execucao em poucas horas
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Nexus / Radar / Journal
+Arquivo(s): `backend/src/services/signalJournal.js`
+Descricao: O journal preserva apenas os ultimos 5.000 registros. Na medicao de 2026-06-12, isso representava cerca de 8,96 horas e 558 registros por hora.
+Impacto: Trades reais saem rapidamente da auditoria corrente e geram falsa percepcao de que o Nexus nao executou.
+Plano de correcao: Persistir eventos de decisao/execucao no Mongo e separar retencao de diagnostico detalhado da retencao de eventos operacionais.
+Links:
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[nexus_execucao]]
+
+### 2026-06-12 - Reconciler nao confirma Stop Loss fisico
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Nexus / Executor / Reconciler
+Descricao: O reconciler repetiu `Nenhum Stop Loss confirmado` para STG, NOT e COAI depois da criacao das entradas. NOT posteriormente fechou por SL, indicando que a consulta de confirmacao pode nao enxergar a classe correta de ordem.
+Impacto: O sistema nao consegue provar se uma posicao REAL esta protegida e bloqueia recriacao por receio de duplicar ordem.
+Plano de correcao: Auditar endpoint/tipo de ordem usado para Stops Futures, reconciliar por order id/clientOrderId e criar estado explicito `PROTECTION_UNVERIFIED` com alerta operacional.
+Links:
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[nexus_execucao]]
+
+### 2026-06-12 - Radar repete tentativas durante bloqueios com horario conhecido
+
+Severidade: MEDIO
+Status: ABERTO
+Modulo: Nexus / Radar / Executor
+Arquivo(s): `backend/src/services/scanner/radarService.js`, `backend/src/services/binanceExecutor.js`, `backend/src/services/riskGuard.js`
+Descricao: ZBT foi reenviado durante bloqueio horario e ARC/COAI durante pausa de scout, mesmo quando o horario de retomada era conhecido.
+Impacto: Gera ruido, trabalho repetido e pressao adicional sobre scanner/exchange.
+Plano de correcao: Aplicar cooldown por motivo ate o horario de retomada, mantendo retry curto apenas para bloqueios realmente transitorios.
+Links:
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[varredura_automatica]]

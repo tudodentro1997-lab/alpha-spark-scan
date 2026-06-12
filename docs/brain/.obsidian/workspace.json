@@ -74,7 +74,8 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300
+    "width": 200,
+    "collapsed": true
   },
   "right": {
     "id": "09b994e530e961b0",
@@ -179,7 +180,17 @@
   },
   "active": "dc800706e2bcc281",
   "lastOpenFiles": [
+    "2026-06-10.md",
+    "Sem título 1.canvas",
+    "Sem título.canvas",
+    "changelog.md",
+    "motor_de_analise.md",
     "decisoes_importantes.md",
+    "live_pro.md",
+    "alpha_news.md",
+    "banco_de_dados.md",
+    "varredura_automatica.md",
+    "memoria_principal.md",
     "planos_e_creditos.md",
     "handoff_troca_conta_2026_06_08.md",
     "regras_para_ia.md",
@@ -190,11 +201,8 @@
     "bugs_abertos.md",
     "mapa_mental.md",
     "backtest.md",
-    "memoria_principal.md",
     "arquitetura_atual.md",
     "ico_scanner.md",
-    "analise_manual.md",
-    "banco_de_dados.md",
-    "varredura_automatica.md"
+    "analise_manual.md"
   ]
 }

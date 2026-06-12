@@ -43,6 +43,17 @@ const SCORE_LABELS = {
   '95+': 'Score acima de 95',
   others: 'Sem faixa definida'
 };
+const SOURCE_GROUP_LABELS = {
+  radar: 'Radar Nexus',
+  manual: 'Analise manual',
+  scan: 'Varredura automatica',
+  fast_discovery: 'Descoberta rapida',
+  public_spot: 'Spot publico',
+  scheduler: 'Scheduler operacional',
+  realtime: 'Tempo real/WebSocket',
+  execution: 'Execucao Nexus',
+  other: 'Outros'
+};
 
 function ensureReportsDir() {
   if (!fs.existsSync(REPORTS_DIR)) {
@@ -60,6 +71,67 @@ function getScoreBucket(score = 0) {
   if (s >= 75) return '75-85';
   if (s >= 65) return '65-75';
   return '0-65';
+}
+
+function signalTimestamp(signal = {}) {
+  const raw = Number(signal.timestamp ?? signal.createdAtMs ?? signal.timestampMs ?? 0);
+  if (Number.isFinite(raw) && raw > 0) return raw;
+  const parsed = Date.parse(signal.createdAt || signal.generatedAt || signal.time || '');
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function verdictFromPnL(totalPnLR = 0) {
+  const pnl = Number(totalPnLR) || 0;
+  if (pnl > 0.0001) return 'LUCRO';
+  if (pnl < -0.0001) return 'PREJUIZO';
+  return 'NEUTRO';
+}
+
+function classifySourceGroup(signal = {}) {
+  const source = String(signal.source || '').toLowerCase();
+  const status = String(signal.decisionStatus || '').toLowerCase();
+  if (source.startsWith('radar_')) return 'radar';
+  if (source.startsWith('manual_')) return 'manual';
+  if (source.includes('public_spot')) return 'public_spot';
+  if (source.includes('fast_discovery')) return 'fast_discovery';
+  if (source.includes('scheduler')) return 'scheduler';
+  if (source.includes('websocket') || source.includes('realtime')) return 'realtime';
+  if (source.includes('executed') || status === 'executed') return 'execution';
+  if (source.includes('scan') || source.includes('scanner')) return 'scan';
+  return 'other';
+}
+
+function getTargetRewardR(signal = {}, targetLevel = '') {
+  const match = String(targetLevel || signal.outcome || '').toUpperCase().match(/TP([123])/);
+  if (!match) return null;
+  const targetIndex = Number(match[1]);
+  const entry = Number(signal.entry || 0);
+  const stopLoss = Number(signal.stopLoss || 0);
+  const target = Number(signal[`takeProfit${targetIndex}`] || 0);
+  const risk = Math.abs(entry - stopLoss);
+  if (entry > 0 && stopLoss > 0 && target > 0 && risk > 0) {
+    return Number((Math.abs(target - entry) / risk).toFixed(4));
+  }
+  return targetIndex;
+}
+
+function resolveRealizedPnlR(signal = {}) {
+  const outcome = String(signal.outcome || '').toUpperCase();
+  if (!outcome || outcome === 'PENDING') return 0;
+  if (outcome.includes('INVALID_PROTECTION')) return 0;
+  if (outcome.includes('LOSS') || outcome.includes('SL_SAME_CANDLE')) {
+    if (outcome.includes('TP')) {
+      const targetR = getTargetRewardR(signal, outcome);
+      return Number((targetR ?? 0).toFixed(4));
+    }
+    return -1;
+  }
+  if (outcome.includes('TP')) {
+    const targetR = getTargetRewardR(signal, outcome);
+    return Number((targetR ?? Number(signal.pnl || 0)).toFixed(4));
+  }
+  if (outcome.includes('EXPIRED')) return 0;
+  return Number(Number(signal.pnl || 0).toFixed(4));
 }
 
 /**
@@ -127,6 +199,8 @@ async function evaluateSignal(signal) {
       stopHit: outcome.stopHit,
       candlesToResult: outcome.candlesToResult,
       pnlR: Number(num(outcome.pnlR).toFixed(4)),
+      realizedPnlR: Number(num(outcome.pnlR).toFixed(4)),
+      potentialPnlR: Number(num(outcome.potentialPnlR ?? outcome.maxFavorableR).toFixed(4)),
       maxFavorableR: Number(num(outcome.maxFavorableR).toFixed(4)),
       maxAdverseR: Number(num(outcome.maxAdverseR).toFixed(4)),
       invalidReason: outcome.invalidReason
@@ -144,6 +218,8 @@ async function evaluateSignal(signal) {
   updatedAudit.tp1ThenSl = eval72hClass.tp1ThenSl;
   updatedAudit.partialWin = eval72hClass.partialWin;
   updatedAudit.finalOutcome = eval72h.result;
+  updatedAudit.realizedPnlR = eval72h.realizedPnlR;
+  updatedAudit.potentialPnlR = eval72h.potentialPnlR;
 
   // Opportunity checks
   const isWatchingOrBlocked = ['WATCHING', 'GUARD_BLOCKED', 'BLOCKED'].includes(signal.stage || signal.signalStage) ||
@@ -173,9 +249,11 @@ async function evaluateSignal(signal) {
 
   if (isTerminal) {
     updatedSignal.outcome = eval72h.result;
-    updatedSignal.pnl = eval72h.pnlR;
+    updatedSignal.pnl = eval72h.realizedPnlR;
+    updatedSignal.realizedPnlR = eval72h.realizedPnlR;
+    updatedSignal.potentialPnlR = eval72h.potentialPnlR;
     updatedSignal.resolvedAt = Date.now();
-    logger.info(`[PERIODIC EVALUATOR] Sinal fechado para ${symbol}: ${eval72h.result} (PnL: ${eval72h.pnlR}R)`);
+    logger.info(`[PERIODIC EVALUATOR] Sinal fechado para ${symbol}: ${eval72h.result} (PnL realizado: ${eval72h.realizedPnlR}R | MFE: ${eval72h.maxFavorableR}R)`);
   }
 
   return updatedSignal;
@@ -194,8 +272,18 @@ export function analyzeGroups(signals) {
     partialWins: 0,
     tp1ThenSl: 0,
     tp1Hits: 0,
+    tp2Hits: 0,
+    tp3Hits: 0,
+    takeProfitHits: 0,
+    stopHits: 0,
+    pureStopHits: 0,
+    expiredWithoutTarget: 0,
+    expiredWithTarget: 0,
+    sameCandleLosses: 0,
     winRate: 0,
     totalPnLR: 0,
+    totalPotentialR: 0,
+    verdict: 'NEUTRO',
     avgMfeR: 0,
     avgMaeR: 0,
     missedOpportunities: 0,
@@ -213,7 +301,7 @@ export function analyzeGroups(signals) {
         s.pending++;
       } else {
         s.resolved++;
-        s.totalPnLR += Number(item.pnl || 0);
+        s.totalPnLR += resolveRealizedPnlR(item);
         const outcomeMeta = classifyFrozenPlanResult(item.outcome);
         if (outcomeMeta.isWin) {
           s.wins++;
@@ -228,6 +316,28 @@ export function analyzeGroups(signals) {
         }
         if (outcomeMeta.hasTp1) {
           s.tp1Hits++;
+          s.takeProfitHits++;
+        }
+        if (outcomeMeta.result.includes('TP2') || outcomeMeta.result.includes('TP3')) {
+          s.tp2Hits++;
+        }
+        if (outcomeMeta.result.includes('TP3')) {
+          s.tp3Hits++;
+        }
+        if (outcomeMeta.result.includes('SL')) {
+          s.stopHits++;
+        }
+        if (outcomeMeta.isLoss) {
+          s.pureStopHits++;
+        }
+        if (outcomeMeta.expired && !outcomeMeta.hasTp1) {
+          s.expiredWithoutTarget++;
+        }
+        if (outcomeMeta.expired && outcomeMeta.hasTp1) {
+          s.expiredWithTarget++;
+        }
+        if (outcomeMeta.sameCandleLoss) {
+          s.sameCandleLosses++;
         }
       }
       
@@ -235,6 +345,7 @@ export function analyzeGroups(signals) {
       const mae = Number(item.mae ?? item.opportunityAudit?.maeR ?? 0);
       s.sumMfe += mfe;
       s.sumMae += mae;
+      s.totalPotentialR += Math.max(0, mfe);
 
       if (item.missedOpportunity === true || item.opportunityAudit?.missedOpportunity === true) {
         s.missedOpportunities++;
@@ -248,6 +359,8 @@ export function analyzeGroups(signals) {
       s.winRate = Number(((s.wins / s.resolved) * 100).toFixed(2));
       s.totalPnLR = Number(s.totalPnLR.toFixed(4));
     }
+    s.totalPotentialR = Number(s.totalPotentialR.toFixed(4));
+    s.verdict = verdictFromPnL(s.totalPnLR);
     if (s.total > 0) {
       s.avgMfeR = Number((s.sumMfe / s.total).toFixed(4));
       s.avgMaeR = Number((s.sumMae / s.total).toFixed(4));
@@ -305,6 +418,17 @@ export function analyzeGroups(signals) {
 
   // Group by Timeframe
   const byTimeframe = {};
+  const bySourceGroup = {
+    radar: [],
+    manual: [],
+    scan: [],
+    fast_discovery: [],
+    public_spot: [],
+    scheduler: [],
+    realtime: [],
+    execution: [],
+    other: []
+  };
 
   for (const signal of signals) {
     // Score
@@ -348,17 +472,26 @@ export function analyzeGroups(signals) {
     const tf = signal.executionTF || '15m';
     if (!byTimeframe[tf]) byTimeframe[tf] = [];
     byTimeframe[tf].push(signal);
+
+    // Source group
+    const sourceGroup = classifySourceGroup(signal);
+    if (!bySourceGroup[sourceGroup]) bySourceGroup[sourceGroup] = [];
+    bySourceGroup[sourceGroup].push(signal);
   }
 
   const result = {
+    reportVersion: 'radar-audit-v2-time-windows',
+    timeWindowsAvailable: true,
     overall: compileStats(signals),
+    timeWindows: {},
     byScore: {},
     byStage: {},
     byRoute: {},
     byTradeType: {},
     byBlocker: {},
     byAsset: {},
-    byTimeframe: {}
+    byTimeframe: {},
+    bySourceGroup: {}
   };
 
   for (const [k, v] of Object.entries(byScore)) {
@@ -382,6 +515,40 @@ export function analyzeGroups(signals) {
   for (const [k, v] of Object.entries(byTimeframe)) {
     result.byTimeframe[k] = compileStats(v);
   }
+  for (const [k, v] of Object.entries(bySourceGroup)) {
+    if (v.length > 0) result.bySourceGroup[k] = compileStats(v);
+  }
+
+  const now = Date.now();
+  const windowDefs = [
+    ['last1h', 'Ultima 1h', 1],
+    ['last4h', 'Ultimas 4h', 4],
+    ['last24h', 'Ultimas 24h', 24]
+  ];
+  for (const [key, label, hours] of windowDefs) {
+    const since = now - hours * 60 * 60 * 1000;
+    const list = signals.filter(signal => signalTimestamp(signal) >= since && signalTimestamp(signal) <= now);
+    result.timeWindows[key] = {
+      label,
+      since,
+      until: now,
+      ...compileStats(list)
+    };
+  }
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(todayStart);
+  todayEnd.setDate(todayEnd.getDate() + 1);
+  const todayList = signals.filter(signal => {
+    const timestamp = signalTimestamp(signal);
+    return timestamp >= todayStart.getTime() && timestamp < todayEnd.getTime();
+  });
+  result.timeWindows.today = {
+    label: 'Hoje',
+    since: todayStart.getTime(),
+    until: now,
+    ...compileStats(todayList)
+  };
 
   return result;
 }
@@ -392,7 +559,15 @@ export function analyzeGroups(signals) {
 export function buildMarkdownReportText(dateStr, data) {
   let md = `# Relatório de Desempenho do Radar — ${dateStr}\n\n`;
   md += `*Gerado em: ${new Date().toLocaleString()}*\n\n`;
-  md += `*Win Rate considera TP1 + SL como acerto parcial.*\n\n`;
+  md += `*Win Rate considera TP1 + SL como acerto parcial. PnL (R) e veredito usam somente PnL realizado/conservador; MFE fica separado como potencial, nao como lucro.*\n\n`;
+
+  md += `## Resumo Operacional por Janela\n\n`;
+  md += `| Janela | Sinais gerados | Pendentes | Fechados | Tocaram TP | Loss final | Expirou sem alvo | Tocaram Stop | Win Rate | PnL realizado (R) | MFE potencial (R) | Veredito |\n`;
+  md += `| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n`;
+  for (const stats of Object.values(data.timeWindows || {})) {
+    md += `| **${stats.label || 'Janela'}** | ${stats.total} | ${stats.pending} | ${stats.resolved} | ${stats.takeProfitHits} | ${stats.pureStopHits} | ${stats.expiredWithoutTarget || 0} | ${stats.stopHits} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R | ${stats.verdict} |\n`;
+  }
+  md += `\n`;
 
   // Overall Summary
   md += `## Resumo Geral\n\n`;
@@ -406,46 +581,62 @@ export function buildMarkdownReportText(dateStr, data) {
   md += `| **Vitórias Parciais (TPx + SL)** | ${data.overall.partialWins} |\n`;
   md += `| **TP1 + SL** | ${data.overall.tp1ThenSl} |\n`;
   md += `| **Acertos com TP1** | ${data.overall.tp1Hits} |\n`;
+  md += `| **Acertos com TP2** | ${data.overall.tp2Hits} |\n`;
+  md += `| **Acertos com TP3** | ${data.overall.tp3Hits} |\n`;
+  md += `| **Loss final** | ${data.overall.pureStopHits} |\n`;
+  md += `| **Tocaram Stop (inclui parcial TP + SL)** | ${data.overall.stopHits} |\n`;
   md += `| **Win Rate** | ${data.overall.winRate}% |\n`;
-  md += `| **Total PnL (R)** | ${data.overall.totalPnLR}R |\n`;
+  md += `| **Total PnL Realizado (R)** | ${data.overall.totalPnLR}R |\n`;
+  md += `| **MFE Potencial Total (R)** | ${data.overall.totalPotentialR || 0}R |\n`;
+  md += `| **Veredito** | ${data.overall.verdict} |\n`;
   md += `| **Média MFE (R)** | ${data.overall.avgMfeR}R |\n`;
   md += `| **Média MAE (R)** | ${data.overall.avgMaeR}R |\n`;
+  md += `| **Expirou sem alvo** | ${data.overall.expiredWithoutTarget || 0} |\n`;
   md += `| **Oportunidades Perdidas (+1R)** | ${data.overall.missedOpportunities} |\n`;
   md += `| **Bloqueios Corretos (-1R)** | ${data.overall.correctlyAvoided} |\n\n`;
 
   // By Score
+  md += `## Por Origem do Sinal\n\n`;
+  md += `| Origem | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) |\n`;
+  md += `| --- | --- | --- | --- | --- | --- |\n`;
+  for (const [sourceGroup, stats] of Object.entries(data.bySourceGroup || {})) {
+    md += `| **${SOURCE_GROUP_LABELS[sourceGroup] || sourceGroup}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R |\n`;
+  }
+  md += `\n`;
+
+  // By Score
   md += `## Por Score\n\n`;
-  md += `| Faixa | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
-  md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
+  md += `| Faixa | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
+  md += `| --- | --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [bucket, stats] of Object.entries(data.byScore)) {
-    md += `| **${SCORE_LABELS[bucket] || bucket}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${SCORE_LABELS[bucket] || bucket}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 
   // By Trade Type
   md += `## Por Tipo de Trade\n\n`;
-  md += `| Tipo | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
-  md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
+  md += `| Tipo | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
+  md += `| --- | --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [tradeType, stats] of Object.entries(data.byTradeType || {})) {
-    md += `| **${TRADE_TYPE_LABELS[tradeType] || tradeType}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${TRADE_TYPE_LABELS[tradeType] || tradeType}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 
   // By Stage
   md += `## Por Estágio\n\n`;
-  md += `| Estágio | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
-  md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
+  md += `| Estágio | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
+  md += `| --- | --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [stage, stats] of Object.entries(data.byStage)) {
-    md += `| **${STAGE_LABELS[stage] || stage}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${STAGE_LABELS[stage] || stage}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 
   // By Route
   md += `## Por Rota\n\n`;
-  md += `| Rota | Total | Fechados | Win Rate | PnL (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
-  md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
+  md += `| Rota | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |\n`;
+  md += `| --- | --- | --- | --- | --- | --- | --- | --- |\n`;
   for (const [route, stats] of Object.entries(data.byRoute)) {
-    md += `| **${ROUTE_LABELS[route] || route}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
+    md += `| **${ROUTE_LABELS[route] || route}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R | ${stats.missedOpportunities} | ${stats.correctlyAvoided} |\n`;
   }
   md += `\n`;
 
@@ -464,22 +655,22 @@ export function buildMarkdownReportText(dateStr, data) {
 
   // By Asset (Top 15)
   md += `## Por Ativo (Top 15 por Volume de Sinais)\n\n`;
-  md += `| Ativo | Total | Fechados | Win Rate | PnL (R) | Média MFE | Média MAE |\n`;
+  md += `| Ativo | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Média MFE | Média MAE |\n`;
   md += `| --- | --- | --- | --- | --- | --- | --- |\n`;
   const sortedAssets = Object.entries(data.byAsset)
     .sort((a, b) => b[1].total - a[1].total)
     .slice(0, 15);
   for (const [asset, stats] of sortedAssets) {
-    md += `| **${asset}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.avgMfeR}R | ${stats.avgMaeR}R |\n`;
+    md += `| **${asset}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R | ${stats.avgMfeR}R | ${stats.avgMaeR}R |\n`;
   }
   md += `\n`;
 
   // By Timeframe
   md += `## Por Timeframe\n\n`;
-  md += `| Timeframe | Total | Fechados | Win Rate | PnL (R) |\n`;
-  md += `| --- | --- | --- | --- | --- |\n`;
+  md += `| Timeframe | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) |\n`;
+  md += `| --- | --- | --- | --- | --- | --- |\n`;
   for (const [tf, stats] of Object.entries(data.byTimeframe)) {
-    md += `| **${tf}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R |\n`;
+    md += `| **${tf}** | ${stats.total} | ${stats.resolved} | ${stats.winRate}% | ${stats.totalPnLR}R | ${stats.totalPotentialR || 0}R |\n`;
   }
   md += `\n`;
 

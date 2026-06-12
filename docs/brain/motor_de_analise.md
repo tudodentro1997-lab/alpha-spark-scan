@@ -1,0 +1,258 @@
+# Motor de Analise
+
+Nota central do motor tecnico de analise grafica do Alpha Spark Scan / Nexus.
+
+## Objetivo
+
+Registrar como o motor deve identificar leituras de mercado, regimes, direcao, score, entrada, stop e alvos para evitar regras espalhadas, motores paralelos e confusao entre analise manual, varredura automatica, Radar, backtest e Nexus.
+
+## Fonte de verdade atual
+
+- Motor oficial do backend atual: `backend/src/services/analysis/index.js`.
+- Nao usar `server/utils/AnalysisEngine.js` para auditar o Nexus atual; ele pertence a arvore legada `server/`.
+- `src/lib/trading-brain.ts` pode ajudar UI/explicacao, mas nao substitui o motor oficial.
+
+Links:
+- [[arquitetura_atual]]
+- [[regras_nexus]]
+- [[analise_manual]]
+- [[varredura_automatica]]
+- [[backtest]]
+
+## Regras universais
+
+- Nao usar candle futuro.
+- Nao usar candle aberto como confirmacao definitiva.
+- Separar contexto macro de gatilho operacional.
+- Separar direcao provavel de trade executavel.
+- Nao usar um filtro global unico para todos os regimes.
+- Cada regime precisa ter score/filtro proprio.
+- Se faltar dados 4H/1D ou candles suficientes no timeframe de execucao, marcar bloqueio por dados e nao liberar execucao cheia.
+- Uma leitura pode virar observacao/scout sem virar entrada executavel.
+- Spot publico nao deve gerar short automatico executavel.
+- Admin pode manter Futures com LONG e SHORT.
+
+## Regimes que o motor deve diferenciar
+
+- `LONG_CONTINUATION`
+- `SHORT_CONTINUATION`
+- `PULLBACK_LONG`
+- `PULLBACK_SHORT`
+- `REVERSAL_LONG`
+- `REVERSAL_SHORT`
+- `BREAKOUT_LONG`
+- `BREAKDOWN_SHORT`
+- `SQUEEZE_LONG`
+- `SQUEEZE_SHORT`
+- `RANGE_DEAD`
+- `FAKEOUT`
+- `MANIPULATION`
+- `NO_TRADE`
+
+## Continuidade LONG
+
+O motor deve procurar:
+
+- tendencia de alta previa;
+- HH/HL;
+- BOS bullish;
+- pullback saudavel;
+- preco acima ou recuperando EMAs/VWAP;
+- volume retornando;
+- momentum ainda saudavel;
+- ausencia de exaustao forte;
+- entrada perto de base/reteste, nao perseguindo candle esticado.
+
+Nao deve:
+
+- comprar topo apenas porque o candle rompeu;
+- exigir confirmacao tarde demais se o setup ja esta em `SCOUT_READY`;
+- bloquear compressao boa por falta de volume antes da expansao.
+
+## Continuidade SHORT
+
+O motor deve procurar:
+
+- tendencia de baixa previa;
+- LH/LL;
+- BOS bearish;
+- pullback ate resistencia/EMA/VWAP;
+- rejeicao vendedora;
+- volume vendedor retornando;
+- momentum bearish ainda saudavel;
+- ausencia de exaustao de queda.
+
+Nao deve:
+
+- chamar continuacao de queda de `REVERSAL_SHORT`;
+- vender fundo esticado sem pullback/reteste;
+- confundir repique fraco contra tendencia com reversao real.
+
+## Pullback LONG
+
+Pullback LONG nao e contra a tendencia principal; e compra na correcao dentro de tendencia de alta.
+
+O motor deve validar:
+
+- tendencia maior bullish;
+- correcao ate zona tecnica;
+- perda de forca vendedora;
+- defesa de suporte, EMA, VWAP, OB ou FVG;
+- retomada com candle/fluxo favoravel;
+- stop abaixo da estrutura do pullback, nao stop aleatorio curto.
+
+## Pullback SHORT
+
+Pullback SHORT nao e contra a tendencia principal; e venda no repique dentro de tendencia de baixa.
+
+O motor deve validar:
+
+- tendencia maior bearish;
+- repique ate zona tecnica;
+- perda de forca compradora;
+- rejeicao em resistencia, EMA, VWAP, OB ou FVG;
+- retomada vendedora;
+- stop acima da estrutura do pullback.
+
+## Reversao LONG
+
+O motor deve procurar:
+
+- queda previa clara;
+- exaustao vendedora;
+- sweep de fundo / equal lows;
+- recuperacao do nivel perdido;
+- CHOCH bullish;
+- BOS inicial bullish quando possivel;
+- divergencia RSI/MACD quando disponivel;
+- pavio inferior/absorção;
+- reclaim VWAP/EMA;
+- volume climax ou absorcao.
+
+Nao deve:
+
+- comprar faca caindo sem reclaim/CHOCH;
+- confundir pullback curto de tendencia de baixa com reversao macro;
+- exigir volume alto cedo demais antes da absorcao confirmar.
+
+## Reversao SHORT
+
+O motor deve procurar:
+
+- alta previa clara;
+- exaustao compradora;
+- sweep de topo / equal highs;
+- perda do nivel recuperado;
+- CHOCH bearish;
+- BOS inicial bearish quando possivel;
+- divergencia RSI/MACD quando disponivel;
+- pavio superior/rejeicao;
+- perda VWAP/EMA;
+- volume climax comprador ou absorcao vendedora.
+
+Nao deve:
+
+- shortar tendencia forte apenas por RSI alto;
+- confundir pullback normal de alta com reversao real;
+- vender fundo depois que a queda ja aconteceu.
+
+## Breakout LONG
+
+O motor deve validar:
+
+- fechamento acima de resistencia/range;
+- aceite acima do nivel ou reteste;
+- candle de deslocamento;
+- volume/fluxo coerente;
+- ausencia de fakeout evidente;
+- RR ainda valido.
+
+Se o rompimento ja andou demais, classificar como `ENTRY_LATE` ou `WAIT_PULLBACK`.
+
+## Breakdown SHORT
+
+O motor deve validar:
+
+- fechamento abaixo de suporte/range;
+- aceite abaixo do nivel ou reteste;
+- candle bearish de deslocamento;
+- volume/fluxo coerente;
+- ausencia de sweep/fakeout evidente;
+- RR ainda valido.
+
+Se o breakdown ja andou demais, classificar como `ENTRY_LATE` ou `WAIT_PULLBACK`.
+
+## Squeeze LONG / SHORT
+
+Squeeze deve ser tratado como pre-movimento/observacao forte ate confirmar expansao.
+
+O motor deve procurar:
+
+- ATR comprimido;
+- Bollinger/Keltner comprimidos quando disponivel;
+- range estreitando;
+- volume seco organizado;
+- preco pressionando uma borda;
+- equal highs/lows proximos;
+- gatilho futuro claro.
+
+Nao deve exigir volume alto antes da expansao. Volume alto entra como confirmacao posterior.
+
+## Range morto
+
+Range morto deve ser bloqueado quando houver:
+
+- ADX baixo;
+- sem pressao direcional;
+- candles aleatorios;
+- volume inconsistente;
+- sem borda pressionada;
+- sem gatilho claro.
+
+Range morto nao e igual a squeeze bom.
+
+## Manipulacao / fakeout
+
+O motor deve identificar:
+
+- sweep acima/abaixo do range;
+- pavio grande com fechamento de volta para dentro;
+- rompimento sem volume/aceite;
+- OI/funding suspeitos quando disponiveis;
+- candle climatico seguido de rejeicao.
+
+Fakeout deve reduzir score ou exigir confirmacao extra.
+
+## Timeframes
+
+- 1D: contexto macro.
+- 4H: tendencia/contexto forte.
+- 1H: setup principal.
+- 15m: confirmacao/timing curto.
+- 5m/1m: micro trigger, apenas com cuidado por ruido.
+
+Regra:
+
+- Timeframe menor pode antecipar scout, mas nao deve sozinho invalidar contexto maior.
+- 1m e muito ruidoso; usar como gatilho, nao como tese.
+
+## Spot vs Futures
+
+- Spot publico: somente LONG executavel. SHORT publico pode existir como alerta de risco/quebrada de estrutura, mas nao como ordem automatica.
+- Futures admin: LONG e SHORT podem ser executaveis se passarem pelo funil de risco.
+- Analise grafica pode mostrar direcao SHORT mesmo em spot, mas a UI deve explicar que para publico isso significa evitar compra, realizar lucro, proteger posicao ou aguardar.
+
+## Registro de mudancas do modulo
+
+### 2026-06-10 - Criada nota central do motor de analise
+
+Resumo:
+- As regras de reversao, continuacao, pullback, breakout, squeeze, range, fakeout, timeframes e Spot/Futures foram centralizadas nesta nota.
+- Antes disso, as regras estavam espalhadas em [[regras_nexus]], [[varredura_automatica]], [[analise_manual]], [[backtest]] e [[arquitetura_atual]].
+
+Links:
+- [[changelog]]
+- [[regras_nexus]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[backtest]]

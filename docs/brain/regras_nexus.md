@@ -41,6 +41,9 @@ Se houver logica diferente, documentar em [[decisoes_importantes]].
 - Reversao, continuacao, pullback, breakout e squeeze devem ter filtros proprios.
 - Score nao pode inflar por indicadores correlacionados.
 - Score deve separar blocos: tendencia, momentum, volume, estrutura, liquidez, risco e timing.
+- `SCOUT_READY` ou `REVERSAL_SCOUT` nao significam entrada cheia; sao estados para observar forte, paper/teste ou tamanho reduzido sob regra explicita.
+- `FULL_EXECUTABLE` so pode existir com dados suficientes, plano de risco valido, alvo/stop coerentes e sem hard blockers.
+- Se faltar 4H/1D ou candles suficientes no timeframe de execucao, o motor deve marcar `DATA_BLOCKED`/bloqueio por dados e nao liberar execucao cheia.
 
 ## Tipos de Sinal Esperados
 
@@ -66,6 +69,16 @@ Uma entrada forte deve combinar:
 - risco-retorno aceitavel;
 - liquidez suficiente;
 - ausencia de sinal contrario forte em timeframe maior.
+
+## Estados Operacionais Esperados
+
+- `WATCHING`: oportunidade fraca ou contexto em observacao.
+- `SETUP_READY`: setup tecnico existe, mas ainda precisa gatilho.
+- `SCOUT_READY`: oportunidade cedo com risco reduzido, ainda sem entrada cheia.
+- `REVERSAL_SCOUT`: reversao em formacao; exige cautela e validacao posterior.
+- `ENTRY_READY`: gatilho proximo, mas ainda nao necessariamente executavel.
+- `FULL_EXECUTABLE`: entrada cheia liberada pelo funil de qualidade e risco.
+- `DATA_BLOCKED`: leitura existe, mas execucao bloqueada por dados insuficientes.
 
 ## Execucao
 

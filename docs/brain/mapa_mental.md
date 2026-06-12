@@ -27,6 +27,7 @@ Centro do grafo:
 ## Nexus
 
 - [[regras_nexus]]
+- [[motor_de_analise]]
 - [[nexus_execucao]]
 - [[varredura_automatica]]
 - [[analise_manual]]
@@ -34,6 +35,8 @@ Centro do grafo:
 
 ## Produto
 
+- [[live_pro]]
+- [[alpha_news]]
 - [[ico_scanner]]
 - [[planos_e_creditos]]
 - [[testes_pre_lancamento]]
@@ -43,6 +46,7 @@ Centro do grafo:
 - [[changelog]]
 - [[bugs_abertos]]
 - [[bugs_resolvidos]]
+- [[verificacao_execucao_nexus_2026_06_12]]
 
 ## Regras de Graph View
 

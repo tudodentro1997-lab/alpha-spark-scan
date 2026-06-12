@@ -23,6 +23,30 @@ export interface NewsItem {
   keywords: string[];
   alert: NewsAlert | null;
   _confirmedBy: number;       // how many sources reported same event
+  sourceTier?: "official" | "tier1" | "tier2";
+  sourceHomepage?: string;
+  canonicalUrl?: string;
+  titleOriginal?: string;
+  titlePtBr?: string;
+  summaryOriginal?: string;
+  summaryPtBr?: string;
+  sourceUrl?: string;
+  fetchedAt?: string;
+  languageOriginal?: string;
+  relatedAssets?: string[];
+  impactLevel?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  confirmationStatus?: "primary_source" | "multi_source_confirmed" | "single_source" | "unconfirmed" | "rumor";
+  confidenceScore?: number;
+  confirmedBy?: Array<{
+    sourceName: string;
+    source: string;
+    url: string;
+    publishedAt: string;
+  }>;
+  riskFlags?: string[];
+  isTranslated?: boolean;
+  isAiSummarized?: boolean;
+  isMock?: boolean;
 }
 
 export interface NewsAlert {

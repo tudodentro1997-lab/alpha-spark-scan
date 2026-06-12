@@ -1,5 +1,101 @@
 # Decisoes Importantes
 
+## 2026-06-10 - Brain deve registrar mudancas por modulo, nao misturar tudo em decisoes
+
+Contexto:
+- O usuario apontou que quase todas as mudancas estavam indo para `decisoes_importantes.md`, misturando assuntos e dificultando a leitura do cerebro.
+- O brain ja tinha notas para alguns modulos, mas faltavam notas especificas para Live Pro e Alpha News.
+- `decisoes_importantes.md` estava sendo usado de forma parecida com changelog, o que nao escala.
+
+Decisao:
+- Toda mudanca relevante deve atualizar a nota especifica do modulo afetado.
+- `changelog.md` continua como indice cronologico geral.
+- `decisoes_importantes.md` fica reservado para decisoes estruturais, juridicas, produto, risco ou arquitetura.
+- Mudancas comuns de UI, texto, ajuste fino, bugfix local ou melhoria isolada nao devem ser registradas em `decisoes_importantes.md`, salvo quando mudarem uma regra futura do projeto.
+
+Consequencias:
+- O brain passa a ficar mais navegavel no Obsidian.
+- Cada IA deve consultar a nota do modulo antes de mexer nele.
+- Auditorias futuras conseguem separar historico de Live Pro, Alpha News, Nexus, backtest, planos e demais areas sem garimpar um arquivo unico gigante.
+
+Links:
+- [[mapa_mental]]
+- [[regras_para_ia]]
+- [[changelog]]
+- [[live_pro]]
+- [[alpha_news]]
+
+## 2026-06-10 - Alpha News deve ser informativa, auditavel e nao recomendacao direta de trade
+
+Contexto:
+- A auditoria da aba de noticias mostrou que o fluxo antigo buscava noticias reais, mas tinha confirmacao fraca, pouco contexto para usuario e sugeria LONG/SHORT por palavra-chave.
+- O objetivo do produto e ter uma central de noticias confiavel, com fonte, link, impacto, resumo e cautela, sem confundir noticia com sinal executavel.
+
+Decisao:
+- Renomear a aba para Alpha News.
+- Priorizar fontes gratuitas e oficiais quando possivel.
+- Exibir confianca, confirmacao, fonte, ativos relacionados e flags de risco.
+- Nao usar noticia isolada como recomendacao operacional; alertas de noticia devem orientar cautela e contexto.
+- Persistir noticias normalizadas no Mongo quando disponivel para permitir auditoria futura.
+
+Consequencias:
+- O usuario entende melhor a origem e qualidade da noticia.
+- O app reduz risco de parecer que recomenda trade baseado apenas em manchete.
+- Uma integracao futura com API paga/LLM pode substituir o resumo conservador, mas deve manter os campos de auditoria.
+
+Links:
+- [[arquitetura_atual]]
+- [[changelog]]
+
+## 2026-06-09 - Nexus deve destravar oportunidade por estagio, nao por afrouxamento geral
+
+Contexto:
+- O usuario questionou se o Nexus estava medroso e perdia movimentos rapidos, mas tambem demonstrou preocupacao com entradas atrasadas, stops curtos e losses por ruido.
+- A auditoria do motor oficial `backend/src/services/analysis/index.js` mostrou que o sistema ja detecta `earlyMove`, `movementLifecycle`, scout e entrada reduzida, mas a execucao cheia continua travada por score, alvo estrutural, timing, guardas e blockers.
+- Pesquisa externa sobre multi-timeframe, pyramiding/scaling e stops por volatilidade reforcou que a melhora correta e entrar por estagio com risco menor, nao simplesmente reduzir filtros globais.
+
+Decisao:
+- Nao afrouxar score geral do Nexus.
+- Separar a leitura em estados de oportunidade: `WATCHING`, `SCOUT_READY`, `REVERSAL_SCOUT`, `ENTRY_READY`, `FULL_EXECUTABLE`, `DATA_BLOCKED`.
+- Usar timeframe maior para tese/contexto e timeframe menor para timing, preservando candle fechado.
+- Impedir execucao cheia quando faltar contexto 4H/1D ou candles suficientes no timeframe de execucao.
+- Add-on real em producao continua proibido ate validacao em replay/paper e travas por ativo/risco.
+
+Consequencias:
+- O Radar pode mostrar oportunidades cedo sem dizer que sao entrada cheia.
+- O backtest/paper pode medir separadamente scouts, entradas prontas e executaveis.
+- A execucao real continua protegida contra overtrade e contra dados incompletos.
+
+Links:
+- [[regras_nexus]]
+- [[nexus_execucao]]
+- [[backtest]]
+- [[varredura_automatica]]
+
+## 2026-06-09 - `server/` marcado como legado e fora do fluxo oficial
+
+Contexto:
+- Foi auditada a funcao de `server/utils/AnalysisEngine.js` e surgiu a duvida se esse arquivo ainda era o motor principal do Alpha Spark/Nexus.
+- O `package.json` raiz usa `npm start -> backend/server.js`.
+- O `render.yaml` usa `startCommand: npm start`, portanto producao tambem sobe `backend/server.js`.
+- O backend atual registra rotas em `backend/src/app.js` e usa `backend/src/services/analysis/index.js` como motor de analise principal.
+- O arquivo `server/utils/AnalysisEngine.js` e importado apenas por `server/routes/market.js`, dentro da arvore antiga `server/`.
+
+Decisao:
+- A fonte oficial de verdade para analise manual, varredura automatica, Radar e Nexus e `backend/src/services/analysis/index.js`.
+- A pasta `server/` fica classificada como legado, sem apagar arquivos neste momento.
+- `server/utils/AnalysisEngine.js` recebeu aviso no cabecalho para nao ser tratado como motor Nexus oficial.
+
+Consequencias:
+- Auditorias futuras nao devem usar `server/utils/AnalysisEngine.js` para avaliar o Nexus atual, salvo se o servidor legado for explicitamente reativado.
+- Antes de remover fisicamente a pasta `server/`, verificar se nao ha scripts antigos, testes manuais ou deploys externos usando esse caminho.
+
+Links:
+- [[arquitetura_atual]]
+- [[regras_nexus]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+
 ## 2026-06-08 - Auditoria Nexus prioriza tipo de trade em linguagem de usuario
 
 Contexto:
@@ -181,3 +277,27 @@ Decisao:
 Consequencias:
 - A tela fica alinhada com a fonte oficial de auditoria do backend.
 - A classificacao final continua dependendo da janela maxima de 72h do avaliador periodico.
+
+## 2026-06-11 - RadarDecisionTrace deve ser explicita e nao middleware generico
+
+Contexto:
+- A auditoria do Radar Nexus mostrou que a decisao passa por analise, pre-filtro, score, quality gate, watcher, trigger, execution plan, permissao de usuario e painel.
+- Gerar a trace automaticamente no model parece conveniente, mas muitos updates sao parciais e poderiam sobrescrever a ultima trace completa com informacao incompleta.
+
+Decisao:
+- Criar `RadarDecisionTrace` como contrato central de auditoria do sinal.
+- `Radar` model deve armazenar `decisionTrace`.
+- A montagem da trace deve ser feita por helper explicito chamado pelo `radarService.js` nos pontos com snapshot completo.
+- Updates parciais nao devem degradar uma trace completa existente.
+
+Consequencias:
+- O Radar passa a poder explicar por que um ativo esta em watch, scout, full, pullback aguardando, bloqueado ou expirado.
+- O painel pode exibir diagnostico sem recomputar logica de negocio.
+- A separacao Spot/Futures deve fazer parte da identidade da trace e do registro.
+
+Links:
+- [[auditoria_radar_nexus_2026_06_11]]
+- [[plano_correcao_radar_nexus_2026_06_11]]
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+- [[regras_nexus]]

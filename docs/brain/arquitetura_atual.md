@@ -73,6 +73,18 @@ Se houver mais de um motor, registrar:
 - diferenca entre eles;
 - fonte de verdade.
 
+Fonte de verdade atual:
+
+- `backend/src/services/analysis/index.js` e o motor oficial usado pelo backend atual para analise manual, varredura automatica, Radar e Nexus.
+- `server/utils/AnalysisEngine.js` pertence a arvore legada `server/` e nao deve ser usado para auditar o Nexus atual.
+- `src/lib/trading-brain.ts` e auxiliar de UI/explicacao, nao substitui o motor oficial.
+
+Entrada de producao:
+
+- `package.json` raiz: `npm start` executa `backend/server.js`.
+- `render.yaml`: `startCommand: npm start`, portanto tambem sobe `backend/server.js`.
+- `server/index.js` e `server/routes/*` ficam classificados como legado ate decisao explicita de remocao.
+
 ### Backtest
 
 O backtest precisa usar a mesma logica do motor real ou deixar explicito que e simulacao experimental.

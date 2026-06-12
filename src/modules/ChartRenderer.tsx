@@ -83,9 +83,19 @@ interface Drawing {
   color: string;
   width: number;
   dashed: boolean;
+  lineStyle?: LineStyleOption;
   opacity: number;
   text?: string;
   locked?: boolean;
+}
+
+type LineStyleOption = 'solid' | 'dashed' | 'dotted';
+
+interface ToolStylePreference {
+  color: string;
+  width: number;
+  lineStyle: LineStyleOption;
+  opacity: number;
 }
 
 interface IndicatorVisibility {
@@ -170,6 +180,43 @@ const TOOL_SECTIONS: Array<{ title: string; accent: string; tools: Array<{ tool:
 ];
 
 const COLOR_OPTIONS = ['#00D4A1', '#38BDF8', '#FACC15', '#FB7185', '#F97316', '#F8FAFC'];
+const TOOL_STYLE_STORAGE_KEY = 'alpha_live_pro_tool_preferences:v1';
+const DEFAULT_TOOL_STYLE: ToolStylePreference = { color: '#00D4A1', width: 2, lineStyle: 'solid', opacity: 0.16 };
+const DEFAULT_TOOL_STYLES: Partial<Record<DrawingTool, ToolStylePreference>> = {
+  trendline: { color: '#00D4A1', width: 2, lineStyle: 'dashed', opacity: 0.16 },
+  ray: { color: '#38BDF8', width: 2, lineStyle: 'dashed', opacity: 0.16 },
+  extendedline: { color: '#38BDF8', width: 2, lineStyle: 'dashed', opacity: 0.16 },
+  hline: { color: '#FACC15', width: 2, lineStyle: 'solid', opacity: 0.16 },
+  channel: { color: '#38BDF8', width: 2, lineStyle: 'dashed', opacity: 0.14 },
+  support: { color: '#00D4A1', width: 2, lineStyle: 'solid', opacity: 0.18 },
+  resistance: { color: '#FB7185', width: 2, lineStyle: 'solid', opacity: 0.18 },
+  fibonacci: { color: '#FACC15', width: 1, lineStyle: 'dotted', opacity: 0.12 },
+  fibextension: { color: '#FACC15', width: 1, lineStyle: 'dotted', opacity: 0.12 },
+  measure: { color: '#FACC15', width: 2, lineStyle: 'dashed', opacity: 0.12 },
+  short: { color: '#FB7185', width: 2, lineStyle: 'solid', opacity: 0.16 },
+  long: { color: '#00D4A1', width: 2, lineStyle: 'solid', opacity: 0.16 },
+  arrow: { color: '#FACC15', width: 2, lineStyle: 'solid', opacity: 0.16 },
+  brush: { color: '#F8FAFC', width: 2, lineStyle: 'solid', opacity: 0.16 },
+  text: { color: '#F8FAFC', width: 2, lineStyle: 'solid', opacity: 0.16 },
+};
+
+function getDefaultToolStyle(tool: DrawingTool): ToolStylePreference {
+  return { ...DEFAULT_TOOL_STYLE, ...(DEFAULT_TOOL_STYLES[tool] || {}) };
+}
+
+function strokeDasharrayFor(lineStyle?: LineStyleOption, dashed?: boolean) {
+  if (lineStyle === 'dotted') return '2 5';
+  if (lineStyle === 'dashed' || dashed) return '6 4';
+  return undefined;
+}
+
+function clampPopoverPosition(x: number, y: number) {
+  if (typeof window === 'undefined') return { x, y };
+  return {
+    x: Math.max(12, Math.min(x + 10, window.innerWidth - 292)),
+    y: Math.max(12, Math.min(y + 10, window.innerHeight - 330)),
+  };
+}
 const TOOL_HINTS: Record<DrawingTool, string> = {
   cursor: 'Selecione, mova e ajuste desenhos.',
   trendline: 'Arraste entre dois pontos da tendencia.',
@@ -245,6 +292,16 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const nexusPriceLinesRef = useRef<any[]>([]);
 
   const [activeTool, setActiveTool] = useState<DrawingTool>('cursor');
+  const [toolSettingsPopover, setToolSettingsPopover] = useState<{ tool: DrawingTool; x: number; y: number } | null>(null);
+  const [toolPreferences, setToolPreferences] = useState<Record<string, ToolStylePreference>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(TOOL_STYLE_STORAGE_KEY) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
@@ -257,6 +314,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [, setViewportRevision] = useState(0);
 
   const loadedSymbol = useRef('');
+  const toolHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   const vpData = useMemo(() => {
     if (!indicatorVisibility?.vp || historicalData.length === 0) return null;
@@ -293,6 +351,33 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const officialPatterns = officialAnalysis?.detectedPatterns || officialAnalysis?.patterns || [];
   const activeToolLabel = TOOL_SECTIONS.flatMap((section) => section.tools).find((item) => item.tool === activeTool)?.label || 'Selecionar';
   const activeToolHint = TOOL_HINTS[activeTool] || TOOL_HINTS.cursor;
+  const openToolSettings = useCallback((tool: DrawingTool, x: number, y: number) => {
+    setActiveTool(tool);
+    setToolSettingsPopover({ tool, ...clampPopoverPosition(x, y) });
+  }, []);
+  const cancelToolHold = useCallback(() => {
+    if (toolHoldTimerRef.current) {
+      clearTimeout(toolHoldTimerRef.current);
+      toolHoldTimerRef.current = null;
+    }
+  }, []);
+  const getToolStyle = useCallback((tool: DrawingTool): ToolStylePreference => ({
+    ...getDefaultToolStyle(tool),
+    ...(toolPreferences[tool] || {}),
+  }), [toolPreferences]);
+  const updateToolPreference = useCallback((tool: DrawingTool, changes: Partial<ToolStylePreference>) => {
+    setToolPreferences((current) => {
+      const nextStyle = { ...getDefaultToolStyle(tool), ...(current[tool] || {}), ...changes };
+      return { ...current, [tool]: nextStyle };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(TOOL_STYLE_STORAGE_KEY, JSON.stringify(toolPreferences));
+  }, [toolPreferences]);
+
+  useEffect(() => () => cancelToolHold(), [cancelToolHold]);
 
   useEffect(() => {
     let active = true;
@@ -595,16 +680,19 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
   const beginDrawing = (event: React.MouseEvent) => {
     if (activeTool === 'cursor') return;
+    cancelToolHold();
     const point = pointFromMouseEvent(event);
     if (!point) return;
+    const style = getToolStyle(activeTool);
     const drawing: Drawing = {
       id: id(),
       type: activeTool,
       points: activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline' ? [point] : [point, point],
-      color: activeTool === 'resistance' || activeTool === 'short' ? '#FB7185' : activeTool === 'fibonacci' || activeTool === 'fibextension' || activeTool === 'measure' ? '#FACC15' : '#00D4A1',
-      width: 2,
-      dashed: activeTool === 'trendline' || activeTool === 'ray' || activeTool === 'extendedline' || activeTool === 'channel' || activeTool === 'measure',
-      opacity: 0.16,
+      color: style.color,
+      width: style.width,
+      dashed: style.lineStyle !== 'solid',
+      lineStyle: style.lineStyle,
+      opacity: style.opacity,
       text: activeTool === 'text' ? 'Anotacao' : undefined,
     };
     setDrawings((current) => [...current, drawing]);
@@ -715,6 +803,24 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     };
     setDrawings((current) => [...current, copy]);
     setSelectedDrawingId(copy.id);
+  };
+
+  const handleToolPointerDown = (event: React.PointerEvent<HTMLButtonElement>, tool: DrawingTool) => {
+    setActiveTool(tool);
+    setToolSettingsPopover(null);
+    cancelToolHold();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    toolHoldTimerRef.current = setTimeout(() => {
+      toolHoldTimerRef.current = null;
+      openToolSettings(tool, startX, startY);
+    }, 3000);
+  };
+
+  const handleToolClick = (event: React.MouseEvent<HTMLButtonElement>, tool: DrawingTool) => {
+    event.preventDefault();
+    cancelToolHold();
+    setActiveTool(tool);
   };
 
   const toCoordinates = (drawing: Drawing) => {
@@ -879,7 +985,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     const coordinates = toCoordinates(drawing);
     if (!coordinates.length) return null;
     const selected = drawing.id === selectedDrawingId;
-    const strokeDasharray = drawing.dashed ? '6 4' : undefined;
+    const strokeDasharray = strokeDasharrayFor(drawing.lineStyle, drawing.dashed);
     const eventProps = {
       onMouseDown: (event: React.MouseEvent) => beginEditing(event, drawing),
       style: { pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : 'move' } as any,
@@ -1095,7 +1201,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
             <div className="mt-2 text-center text-[8px] font-black uppercase tracking-[0.18em] text-white/35">Ferramentas</div>
           </div>
 
-          <div className="live-pro-tool-scroll flex-1 overflow-y-auto px-2.5 py-3">
+          <div className="live-pro-tool-scroll flex-1 overflow-y-auto px-2.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {TOOL_SECTIONS.map((section) => (
               <section key={section.title} className="mb-3 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                 <div className="mb-2 flex items-center gap-2">
@@ -1111,7 +1217,17 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                         key={tool}
                         title={label}
                         aria-label={label}
-                        onClick={() => setActiveTool(tool)}
+                        onPointerDown={(event) => handleToolPointerDown(event, tool)}
+                        onPointerUp={cancelToolHold}
+                        onPointerLeave={cancelToolHold}
+                        onPointerCancel={cancelToolHold}
+                        onPointerMove={cancelToolHold}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          cancelToolHold();
+                          openToolSettings(tool, event.clientX, event.clientY);
+                        }}
+                        onClick={(event) => handleToolClick(event, tool)}
                         className={cn(
                           'relative flex h-9 w-full items-center justify-center rounded-xl border transition-all',
                           isActive
@@ -1136,6 +1252,98 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
             </div>
           </div>
         </aside>
+
+        {toolSettingsPopover && (() => {
+          const style = getToolStyle(toolSettingsPopover.tool);
+          const toolLabel = TOOL_SECTIONS.flatMap((section) => section.tools).find((item) => item.tool === toolSettingsPopover.tool)?.label || 'Ferramenta';
+          return (
+            <div
+              className="fixed z-[10001] w-[268px] rounded-2xl border border-white/12 bg-[#070B10]/96 p-3 shadow-[0_24px_80px_rgba(0,0,0,0.58)] backdrop-blur-xl"
+              style={{ left: toolSettingsPopover.x, top: toolSettingsPopover.y }}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[8px] font-black uppercase tracking-[0.18em] text-primary">Padrao da ferramenta</div>
+                  <div className="mt-1 text-[12px] font-black text-white">{toolLabel}</div>
+                </div>
+                <button
+                  onClick={() => setToolSettingsPopover(null)}
+                  className="rounded-lg border border-white/10 px-2 py-1 text-[10px] font-black text-white/50 hover:bg-white/5 hover:text-white"
+                >
+                  OK
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <div className="mb-1.5 text-[9px] font-black uppercase tracking-wider text-white/40">Cor</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COLOR_OPTIONS.map((color) => (
+                      <button
+                        key={color}
+                        onClick={() => updateToolPreference(toolSettingsPopover.tool, { color })}
+                        className={cn('h-7 w-7 rounded-full border-2 transition-transform hover:scale-105', style.color === color ? 'border-white' : 'border-white/10')}
+                        style={{ backgroundColor: color }}
+                        aria-label={`Cor ${color}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="mb-1.5 text-[9px] font-black uppercase tracking-wider text-white/40">Espessura</div>
+                    <div className="flex gap-1">
+                      {[1, 2, 3, 4].map((width) => (
+                        <button
+                          key={width}
+                          onClick={() => updateToolPreference(toolSettingsPopover.tool, { width })}
+                          className={cn('h-8 flex-1 rounded-lg border text-[11px] font-black', style.width === width ? 'border-primary bg-primary/15 text-primary' : 'border-white/10 text-white/45 hover:bg-white/5')}
+                        >
+                          {width}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="mb-1.5 text-[9px] font-black uppercase tracking-wider text-white/40">Opacidade</div>
+                    <div className="flex gap-1">
+                      {[0.1, 0.18, 0.3].map((opacity) => (
+                        <button
+                          key={opacity}
+                          onClick={() => updateToolPreference(toolSettingsPopover.tool, { opacity })}
+                          className={cn('h-8 flex-1 rounded-lg border text-[10px] font-black', Math.abs(style.opacity - opacity) < 0.01 ? 'border-primary bg-primary/15 text-primary' : 'border-white/10 text-white/45 hover:bg-white/5')}
+                        >
+                          {Math.round(opacity * 100)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-[9px] font-black uppercase tracking-wider text-white/40">Linha</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['solid', 'dashed', 'dotted'] as LineStyleOption[]).map((lineStyle) => (
+                      <button
+                        key={lineStyle}
+                        onClick={() => updateToolPreference(toolSettingsPopover.tool, { lineStyle })}
+                        className={cn('rounded-lg border px-2 py-2 text-[10px] font-black uppercase', style.lineStyle === lineStyle ? 'border-primary bg-primary/15 text-primary' : 'border-white/10 text-white/45 hover:bg-white/5')}
+                      >
+                        {lineStyle === 'solid' ? 'Cheia' : lineStyle === 'dashed' ? 'Tracej.' : 'Pontos'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <p className="mt-3 rounded-xl bg-white/[0.035] px-3 py-2 text-[10px] leading-relaxed text-white/42">
+                Clique na ferramenta para usar. Segure por 3s para ajustar esse padrao.
+              </p>
+            </div>
+          );
+        })()}
 
         <main
           className="flex-1 relative"
@@ -1166,13 +1374,13 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           </div>
 
           {selectedDrawing && (
-            <div className="absolute top-16 left-3 z-50 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2 rounded-md border border-white/10 bg-[#090D12]/95 p-2 shadow-xl">
-              <span className="px-2 text-[9px] font-black uppercase tracking-wider text-white/50">{selectedDrawing.type}</span>
+            <div className="absolute bottom-[88px] left-1/2 z-50 flex max-w-[calc(100%-28px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/12 bg-[#070B10]/94 p-2 shadow-[0_18px_70px_rgba(0,0,0,0.48)] backdrop-blur-xl">
+              <span className="rounded-lg bg-white/[0.045] px-2 py-1 text-[8px] font-black uppercase tracking-wider text-white/50">{selectedDrawing.type}</span>
               {COLOR_OPTIONS.map((color) => (
                 <button
                   key={color}
                   onClick={() => updateSelected({ color })}
-                  className={cn('h-5 w-5 rounded-full border-2', selectedDrawing.color === color ? 'border-white' : 'border-transparent')}
+                  className={cn('h-6 w-6 rounded-full border-2 transition-transform hover:scale-105', selectedDrawing.color === color ? 'border-white' : 'border-transparent')}
                   style={{ backgroundColor: color }}
                   title="Alterar cor"
                 />
@@ -1181,23 +1389,26 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                 <button
                   key={lineWidth}
                   onClick={() => updateSelected({ width: lineWidth })}
-                  className={cn('h-7 w-7 rounded text-[10px] font-bold', selectedDrawing.width === lineWidth ? 'bg-white/15 text-white' : 'text-white/45')}
+                  className={cn('h-7 w-7 rounded-lg border text-[10px] font-bold', selectedDrawing.width === lineWidth ? 'border-primary bg-primary/15 text-primary' : 'border-white/10 text-white/45 hover:bg-white/5')}
                   title={`Espessura ${lineWidth}`}
                 >
                   {lineWidth}
                 </button>
               ))}
-              <button
-                onClick={() => updateSelected({ dashed: !selectedDrawing.dashed })}
-                className={cn('rounded px-2 py-1 text-[10px] font-bold', selectedDrawing.dashed ? 'bg-primary/15 text-primary' : 'text-white/45')}
-              >
-                Tracejada
-              </button>
+              {(['solid', 'dashed', 'dotted'] as LineStyleOption[]).map((lineStyle) => (
+                <button
+                  key={lineStyle}
+                  onClick={() => updateSelected({ lineStyle, dashed: lineStyle !== 'solid' })}
+                  className={cn('rounded-lg border px-2 py-1.5 text-[9px] font-black uppercase', (selectedDrawing.lineStyle || (selectedDrawing.dashed ? 'dashed' : 'solid')) === lineStyle ? 'border-primary bg-primary/15 text-primary' : 'border-white/10 text-white/45 hover:bg-white/5')}
+                >
+                  {lineStyle === 'solid' ? 'Cheia' : lineStyle === 'dashed' ? 'Tracej.' : 'Pontos'}
+                </button>
+              ))}
               {[0.1, 0.18, 0.3].map((opacity) => (
                 <button
                   key={opacity}
                   onClick={() => updateSelected({ opacity })}
-                  className={cn('rounded px-2 py-1 text-[10px] font-bold', Math.abs(selectedDrawing.opacity - opacity) < 0.01 ? 'bg-primary/15 text-primary' : 'text-white/45')}
+                  className={cn('rounded-lg border px-2 py-1.5 text-[9px] font-black', Math.abs(selectedDrawing.opacity - opacity) < 0.01 ? 'border-primary bg-primary/15 text-primary' : 'border-white/10 text-white/45 hover:bg-white/5')}
                   title={`Opacidade ${Math.round(opacity * 100)}%`}
                 >
                   {Math.round(opacity * 100)}%
@@ -1216,6 +1427,13 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               </button>
               <button title="Duplicar desenho" onClick={duplicateSelected} className="p-1.5 text-white/55 hover:text-white">
                 <Copy size={14} />
+              </button>
+              <button
+                title="Fechar painel"
+                onClick={() => setSelectedDrawingId(null)}
+                className="rounded-lg border border-white/10 px-2 py-1.5 text-[9px] font-black text-white/45 hover:bg-white/5 hover:text-white"
+              >
+                OK
               </button>
               <button
                 title="Excluir desenho"

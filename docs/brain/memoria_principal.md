@@ -11,6 +11,7 @@ Esta e a memoria operacional principal do Alpha Spark Scan.
 - Analise Hold/Fundamentalista ja foi validada pelo usuario; nao mexer sem pedido explicito.
 - Modo TEST do Nexus automatico deve simular o funil real e nunca enviar ordem real.
 - Mudancas em execucao, risco, stop, TP, monitor, exchange ou backtest exigem validacao objetiva.
+- Mudancas comuns devem ser registradas na nota especifica do modulo; [[decisoes_importantes]] nao deve virar changelog geral.
 
 ## Fluxo Obrigatorio
 
@@ -36,6 +37,7 @@ Em 2026-06-05, o arquivo legado `CEREBRO_ALPHA_SPARK.md` foi migrado para este s
 - [[handoff_troca_conta_2026_06_08]]
 - [[regras_para_ia]]
 - [[arquitetura_atual]]
+- [[motor_de_analise]]
 - [[regras_nexus]]
 - [[nexus_execucao]]
 - [[backtest]]
@@ -44,3 +46,5 @@ Em 2026-06-05, o arquivo legado `CEREBRO_ALPHA_SPARK.md` foi migrado para este s
 - [[decisoes_importantes]]
 - [[changelog]]
 - [[roadmap]]
+- [[live_pro]]
+- [[alpha_news]]

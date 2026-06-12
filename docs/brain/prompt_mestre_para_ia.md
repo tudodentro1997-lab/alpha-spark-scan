@@ -15,9 +15,22 @@ Antes de alterar qualquer coisa:
 
 Depois da alteracao:
 1. Atualize docs/brain/changelog.md.
-2. Atualize bugs_abertos.md ou bugs_resolvidos.md se houver bug.
-3. Atualize decisoes_importantes.md se houver decisao estrutural.
-4. Use links Obsidian para notas reais, por exemplo [[memoria_principal]].
+2. Atualize a nota especifica do modulo afetado em docs/brain/.
+3. Atualize bugs_abertos.md ou bugs_resolvidos.md se houver bug.
+4. Atualize decisoes_importantes.md somente se houver decisao estrutural, juridica, produto, risco ou arquitetura.
+5. Use links Obsidian para notas reais, por exemplo [[memoria_principal]].
+
+Nao jogue toda mudanca em decisoes_importantes.md.
+Use notas de modulo:
+- [[live_pro]]
+- [[alpha_news]]
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[regras_nexus]]
+- [[nexus_execucao]]
+- [[backtest]]
+- [[planos_e_creditos]]
 
 Nao use candle futuro.
 Nao exponha secrets.

@@ -1,5 +1,36 @@
 # Bugs Resolvidos
 
+## 2026-06-10 - Auditoria do Radar contava MFE como lucro em sinais expirados
+
+Severidade: ALTO
+Modulo: Radar Nexus / Avaliador Periodico / Backtest
+Arquivos:
+- `backend/src/services/sharedEvaluator.js`
+- `backend/src/services/periodicEvaluator.js`
+- `src/components/RadarAuditPanel.tsx`
+
+Causa:
+- `evaluateFrozenPlan` retornava `pnlR = maxFavorableR` para sinais `EXPIRED` quando o preco andava pelo menos 0.5R a favor.
+- Isso misturava MFE/potencial com lucro realizado.
+- Relatorios podiam parecer menos ruins ou ate positivos mesmo sem TP/saida realizada.
+
+Correcao:
+- `EXPIRED` sem TP agora vale `0R` realizado.
+- `potentialPnlR`/MFE fica separado.
+- Agregacao do relatorio recalcula PnL realizado de forma conservadora para proteger dados antigos.
+- Painel de auditoria mostra PnL real separado de MFE potencial e adiciona corte por origem do sinal.
+
+Validacao:
+- `node --check backend/src/services/sharedEvaluator.js`
+- `node --check backend/src/services/periodicEvaluator.js`
+- `npm.cmd run build`
+- Relatorio de 2026-06-10 regenerado a partir do `signal_journal.json`.
+
+Links:
+- [[varredura_automatica]]
+- [[backtest]]
+- [[regras_nexus]]
+
 ## 2026-06-08 - Detalhe da moeda quebrava ao abrir resultado parcial do Radar
 
 Severidade: ALTO

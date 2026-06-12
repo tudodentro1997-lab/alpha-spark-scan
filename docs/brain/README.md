@@ -16,15 +16,37 @@ Antes de alterar qualquer coisa:
 Depois de alterar:
 
 1. Atualize [[changelog]].
-2. Atualize [[bugs_abertos]] ou [[bugs_resolvidos]] se houver bug.
-3. Atualize [[decisoes_importantes]] se a mudanca envolver arquitetura, produto, risco, execucao ou regra juridica.
-4. Atualize [[mapa_mental]] se criar nova nota.
+2. Atualize a nota especifica do modulo afetado.
+3. Atualize [[bugs_abertos]] ou [[bugs_resolvidos]] se houver bug.
+4. Atualize [[decisoes_importantes]] apenas se a mudanca criar uma decisao estrutural, juridica, de produto, risco ou arquitetura.
+5. Atualize [[mapa_mental]] se criar nova nota.
+
+## Regra de Organizacao
+
+`[[changelog]]` e o indice cronologico geral.
+
+As notas de modulo sao a fonte de memoria por funcao. Nao concentre mudancas comuns em [[decisoes_importantes]].
+
+Use assim:
+
+- Live Pro / grafico avancado: [[live_pro]]
+- Alpha News / noticias: [[alpha_news]]
+- Motor de analise / regimes / leitura grafica: [[motor_de_analise]]
+- Varredura automatica / Radar: [[varredura_automatica]]
+- Analise manual: [[analise_manual]]
+- Nexus execucao: [[nexus_execucao]]
+- Backtest / replay: [[backtest]]
+- Planos / creditos: [[planos_e_creditos]]
+- Auth / login: [[auth_login]]
+- ICO scanner: [[ico_scanner]]
+- Seguranca: [[seguranca]]
 
 ## Notas Centrais
 
 - [[memoria_principal]]
 - [[regras_para_ia]]
 - [[arquitetura_atual]]
+- [[motor_de_analise]]
 - [[regras_nexus]]
 - [[nexus_execucao]]
 - [[backtest]]
@@ -39,6 +61,8 @@ Depois de alterar:
 
 - [[varredura_automatica]]
 - [[analise_manual]]
+- [[live_pro]]
+- [[alpha_news]]
 - [[ico_scanner]]
 - [[planos_e_creditos]]
 - [[infraestrutura]]

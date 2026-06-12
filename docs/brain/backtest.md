@@ -28,6 +28,7 @@ Validar se analise manual, varredura automatica e Nexus conseguem identificar mo
 - max drawdown;
 - stops;
 - TPs;
+- PnL realizado separado de MFE potencial;
 - desempenho por setup;
 - desempenho por timeframe;
 - desempenho por ativo;
@@ -71,3 +72,17 @@ Confirmar se o motor usado no backtest e o mesmo usado no app ao vivo.
 - Os relatorios estao em `audit_results/nexus_backtest_90d_realistic_final_2026-06-05/`.
 
 Melhor um backtest honesto com resultado mediano do que um backtest bonito e falso.
+
+## Correcoes Registradas
+
+### 2026-06-10 - Avaliador compartilhado deixa de contar MFE como lucro em expirados
+
+- `backend/src/services/sharedEvaluator.js` foi ajustado para que `EXPIRED` sem TP retorne `pnlR = 0`.
+- `potentialPnlR` preserva o maior movimento favoravel observado, mas nao entra no PnL realizado.
+- Em sinais com TP tocado, o PnL realizado passa a usar o alvo atingido em R, nao o maior MFE posterior.
+- O avaliador periodico do Radar recalcula agregados de forma conservadora para nao confiar em `pnl` legado inflado.
+- Esta regra deve ser mantida em qualquer backtest/replay futuro: MFE mede oportunidade/potencial, nao lucro.
+
+Links:
+- [[varredura_automatica]]
+- [[regras_nexus]]

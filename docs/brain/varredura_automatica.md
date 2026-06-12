@@ -33,8 +33,35 @@ Encontrar oportunidades de grafico antes ou no inicio do movimento.
 - Medir stops.
 - Medir oportunidades grandes perdidas.
 - Medir score alto versus score baixo.
+- Separar PnL realizado de MFE potencial. MFE nao e lucro realizado.
+- `EXPIRED` sem TP deve valer 0R realizado, mesmo que tenha andado 0.5R ou mais a favor.
+- Relatorios do Radar devem separar origem do sinal: Radar Nexus, analise manual, varredura automatica, fast discovery, spot publico, scheduler e execucao.
+
+## Correcoes Registradas
+
+### 2026-06-10 - Auditoria do Radar corrigida para PnL conservador
+
+- `backend/src/services/sharedEvaluator.js` passou a retornar `pnlR` conservador/realizado e `potentialPnlR` separado.
+- `backend/src/services/periodicEvaluator.js` passou a recalcular PnL realizado nos agregados, protegendo relatorios antigos com `pnl` inflado por MFE.
+- `src/components/RadarAuditPanel.tsx` passou a exibir `PnL real` e `MFE potencial`.
+- Resultado regenerado do dia 2026-06-10 mostrou Radar Nexus com 300 sinais, 18 fechados, 3 wins, 15 losses, `-8.9441R` realizado e `147.5598R` de MFE potencial.
+- Leitura correta: o Radar encontrou muito movimento potencial, mas a realizacao por alvo/stop ainda esta ruim.
 
 Links:
 - [[regras_nexus]]
 - [[nexus_execucao]]
 - [[backtest]]
+
+### 2026-06-11 - Auditoria estrutural do Radar Nexus
+
+- Auditoria registrada em [[auditoria_radar_nexus_2026_06_11]].
+- Plano registrado em [[plano_correcao_radar_nexus_2026_06_11]].
+- Falhas principais: identidade `symbol` sem `marketType`, `WAIT_PULLBACK` sem rechecagem garantida, trigger com ciclos pulados, backoff de exchange por fase inteira, RR ruim ocupando slot e painel com baixa explicabilidade.
+- Direcao aprovada: `RadarDecisionTrace` explicita, montada pelo service com contexto completo.
+- Nao gerar trace automaticamente por middleware generico do model.
+
+Links:
+- [[regras_nexus]]
+- [[nexus_execucao]]
+- [[bugs_abertos]]
+- [[decisoes_importantes]]

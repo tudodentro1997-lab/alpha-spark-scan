@@ -1,6 +1,14 @@
 /**
  * Alpha Spark Analysis Engine (Node.js version)
  * Ported directly from binance-api.ts to ensure identical institutional-grade analysis.
+ *
+ * LEGACY NOTICE:
+ * This file belongs to the old `server/` tree. The production app starts from
+ * `backend/server.js`, and the active Nexus/manual/radar analysis engine is
+ * `backend/src/services/analysis/index.js`.
+ *
+ * Do not treat this module as the source of truth for Nexus behavior unless the
+ * legacy `server/` entrypoint is explicitly reactivated.
  */
 
 // ---- Technical Analysis Functions ----

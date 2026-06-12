@@ -13,11 +13,27 @@ Leitura minima obrigatoria:
 3. `docs/brain/memoria_principal.md`
 4. `docs/brain/regras_para_ia.md`
 5. `docs/brain/arquitetura_atual.md`
-6. `docs/brain/regras_nexus.md`
-7. `docs/brain/backtest.md`
-8. `docs/brain/bugs_abertos.md`
-9. `docs/brain/changelog.md`
-10. `docs/brain/decisoes_importantes.md`
+6. `docs/brain/motor_de_analise.md`
+7. `docs/brain/regras_nexus.md`
+8. `docs/brain/backtest.md`
+9. `docs/brain/bugs_abertos.md`
+10. `docs/brain/changelog.md`
+11. `docs/brain/decisoes_importantes.md`
+
+Leitura complementar obrigatoria conforme a tarefa:
+
+- Live Pro / grafico avancado: `docs/brain/live_pro.md`.
+- Alpha News / noticias: `docs/brain/alpha_news.md`.
+- Varredura automatica / Radar: `docs/brain/varredura_automatica.md`.
+- Analise manual: `docs/brain/analise_manual.md`.
+- Nexus execucao / TEST / REAL / monitor: `docs/brain/nexus_execucao.md`.
+- Planos / creditos / assinatura: `docs/brain/planos_e_creditos.md`.
+- Login / cadastro / usuario: `docs/brain/auth_login.md`.
+- Banco / modelos / persistencia: `docs/brain/banco_de_dados.md`.
+- Exchanges / APIs / candles / conexoes: `docs/brain/api_exchanges.md`.
+- Seguranca / secrets / API keys: `docs/brain/seguranca.md`.
+- ICO scanner: `docs/brain/ico_scanner.md`.
+- Infraestrutura / deploy / Play Store: `docs/brain/infraestrutura.md` e `docs/brain/testes_pre_lancamento.md`.
 
 ## Fluxo Obrigatorio
 
@@ -34,11 +50,40 @@ Se o usuario pedir commit:
 Depois de qualquer alteracao relevante:
 
 - Atualize `docs/brain/changelog.md`.
+- Atualize sempre a nota especifica do modulo afetado em `docs/brain/` antes de usar arquivos gerais.
+- Se a nota especifica do modulo ainda nao existir, crie a nota em `docs/brain/`, conecte em `docs/brain/mapa_mental.md` e registre em `docs/brain/changelog.md`.
 - Atualize `docs/brain/bugs_abertos.md` quando encontrar bug ainda nao resolvido.
 - Atualize `docs/brain/bugs_resolvidos.md` quando corrigir bug.
-- Atualize `docs/brain/decisoes_importantes.md` quando tomar decisao tecnica, juridica, produto ou arquitetura.
+- Atualize `docs/brain/decisoes_importantes.md` somente quando tomar decisao tecnica estrutural, juridica, produto, risco ou arquitetura que mude regra futura do projeto. Nao use este arquivo como changelog comum.
 - Atualize `docs/brain/mapa_mental.md` se criar novo arquivo em `docs/brain/`.
 - Use links Obsidian no formato `[[arquivo]]` ao conectar notas reais.
+
+## Organizacao Obrigatoria da Memoria
+
+- Cada funcao/modulo do Alpha Spark Scan e Nexus deve ter sua propria nota quando tiver regras ou historico relevante.
+- Mudanca de Live Pro vai em [[live_pro]].
+- Mudanca de Alpha News vai em [[alpha_news]].
+- Mudanca de varredura/radar vai em [[varredura_automatica]].
+- Mudanca de analise manual vai em [[analise_manual]].
+- Mudanca de motor de analise, regimes, score tecnico, leitura grafica, reversao, pullback, continuacao, squeeze, breakout ou long/short vai em [[motor_de_analise]].
+- Mudanca de Nexus/execucao vai em [[regras_nexus]] ou [[nexus_execucao]].
+- Mudanca de backtest/replay vai em [[backtest]].
+- Mudanca de planos/creditos vai em [[planos_e_creditos]].
+- Mudanca de login/auth vai em [[auth_login]].
+- Mudanca de banco vai em [[banco_de_dados]].
+- Mudanca de seguranca/API keys vai em [[seguranca]].
+- Mudanca de exchanges/fontes de mercado vai em [[api_exchanges]].
+- Mudanca de ICO scanner vai em [[ico_scanner]].
+- Mudanca de infraestrutura, deploy, Android ou Play Store vai em [[infraestrutura]] ou [[testes_pre_lancamento]].
+
+## Higiene de Trabalho
+
+- Antes de editar, verifique o escopo e evite tocar em modulos fora do pedido.
+- Se houver alteracoes do usuario no worktree, preserve-as e trabalhe em cima delas sem reverter.
+- Nao misture mudanca de produto, motor, UX e infraestrutura no mesmo patch se nao for necessario para resolver a tarefa.
+- Quando a tarefa envolver auditoria, cite arquivos/funcoes reais e nao invente implementacao.
+- Quando a tarefa envolver backtest ou replay, registre periodo, ativos, parametros e regra anti-lookahead.
+- Quando a tarefa envolver UI, valide pelo menos build; se possivel, valide visualmente no navegador local.
 
 ## Proibicoes Criticas
 

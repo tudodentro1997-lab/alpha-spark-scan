@@ -9,6 +9,7 @@ Nota de execucao do Nexus.
 - Publico deve ser Spot.
 - Execucao Spot publica real ainda nao deve ser liberada sem executor isolado.
 - Desde 2026-06-05, o Nexus separa `directionBias` de `tradeQuality`: acertar direcao nao significa liberar execucao se entrada, stop e alvo forem fracos.
+- Desde 2026-06-09, o motor oficial tambem expõe `opportunityState` para separar `SCOUT_READY`, `REVERSAL_SCOUT`, `ENTRY_READY`, `FULL_EXECUTABLE` e `DATA_BLOCKED`.
 
 ## Funil Esperado
 
@@ -27,6 +28,8 @@ Sinal aprovado -> Risk Guard -> sizing -> ordem -> protecao -> trade no banco ->
   - `FULL` exige `SINAL_FORTE` e `executionAllowed`.
   - `SCOUT` confirmado pode passar com `SETUP_BOM+`, zero hard blockers, entrada/stop/alvo validos e RR minimo de `1.0`.
 - O Quality Gate nao pode apagar `scoutReady` antes do Hybrid Trigger quando os requisitos de scout seguro forem atendidos.
+- `SCOUT_READY` deve ser tratado como estado de risco reduzido/paper ate que exista validacao estatistica.
+- Add-on real em producao continua bloqueado ate replay/paper comprovar edge e existir trava por ativo, risco total, duplicidade e perda de estrutura.
 - O Trigger Engine Futures admin tem prioridade operacional:
   - Futures: ciclo de 60 segundos, ate 10 ativos prioritarios.
   - Spot publico sem execucao real: ciclo de 5 minutos, ate 3 ativos.
@@ -37,3 +40,31 @@ Links:
 - [[backtest]]
 - [[bugs_abertos]]
 - [[bugs_resolvidos]]
+
+## 2026-06-11 - RadarDecisionTrace para entrega auditavel
+
+- O Radar Nexus precisa entregar uma trilha unica de decisao por ativo.
+- `SCOUT_READY`, `WATCH`, `WAIT_PULLBACK`, `FULL_READY`, `BLOCKED` e `EXPIRED` devem ser explicaveis ao usuario.
+- A trace deve carregar rota, scores, thresholds, RR, blockers, frescor da analise e restricao Spot/Futures.
+- A trace deve ser montada explicitamente no service, nao por middleware generico do model.
+
+Links:
+- [[auditoria_radar_nexus_2026_06_11]]
+- [[plano_correcao_radar_nexus_2026_06_11]]
+- [[varredura_automatica]]
+
+## 2026-06-12 - Verificacao operacional de entradas reais
+
+- O Nexus REAL Futures foi confirmado ativo e executando.
+- Entre 2026-06-11 e 2026-06-12, foram confirmadas entradas automaticas SCOUT em STG, NAORIS, NOT e COAI.
+- Mensagem `Executando trade automatica` representa tentativa; a ordem so deve ser considerada aberta depois de `execution.success` e persistencia do trade.
+- Bloqueios corretos observados: janela de risco `11:00 - 13:00 UTC`, pausa de 4h apos dois scouts perdedores, Quality Gate e `LATE_EXECUTION`.
+- Falha de observabilidade: recusas do executor, limite simultaneo e bot inativo nao entram no `signal_journal`.
+- O journal de 5.000 registros reteve menos de nove horas no volume observado.
+- O reconciler repetiu que nao conseguia confirmar Stops fisicos, inclusive em trades que depois fecharam por SL.
+- A prioridade e corrigir confirmacao de protecao e trilha de execucao antes de afrouxar filtros.
+
+Links:
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[varredura_automatica]]
+- [[bugs_abertos]]

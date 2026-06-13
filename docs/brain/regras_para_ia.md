@@ -2,6 +2,13 @@
 
 Toda IA deve obedecer ao `AGENTS.md` e a este arquivo.
 
+## Uso Do Codex No Projeto
+
+- Abrir a sessao do Codex na raiz do repositorio `alpha-spark-scan`, onde estao `.git`, `AGENTS.md` e `docs/brain/`.
+- Usar `$nexus-health-check` para diagnosticar atividade, bloqueios, journal, logs, Stops, rate limit e circuit breaker sem alterar producao.
+- Usar `$nexus-backtest-audit` para executar ou revisar replay/backtest com baseline, metricas minimas e verificacao anti-lookahead.
+- As skills locais ficam em `.agents/skills/` e devem preservar as regras deste brain.
+
 ## Antes de Alterar
 
 - Ler [[memoria_principal]].

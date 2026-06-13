@@ -5,6 +5,10 @@ const CHART_SCREENSHOT_VERSION = 'chart-screenshot-analysis-v1';
 const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const VALID_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const UNCONFIRMED_VISUAL_MESSAGE = 'Não consigo confirmar esse dado pela imagem.';
+const VALID_VISUAL_DECISIONS = new Set(['COMPRAR', 'VENDER', 'AGUARDAR', 'EVITAR']);
+const VALID_VISUAL_BIASES = new Set(['ALTA', 'BAIXA', 'NEUTRO']);
+const VALID_VISUAL_TIMEFRAMES = new Set(['5m', '15m', '1h', '4h', '1d', '1w', 'multi']);
 
 const clampScore = (value, fallback = 0) => {
   const numeric = Number(value);
@@ -39,6 +43,62 @@ const asChecklist = (value) => {
     }))
     .filter(item => item.label)
     .slice(0, 8);
+};
+
+const asBoolean = (value) => value === true;
+
+const normalizeVisibility = (value = {}) => ({
+  chartReadable: asBoolean(value?.chartReadable),
+  candlesVisible: asBoolean(value?.candlesVisible),
+  priceScaleVisible: asBoolean(value?.priceScaleVisible),
+  symbolVisible: asBoolean(value?.symbolVisible),
+  timeframeVisible: asBoolean(value?.timeframeVisible),
+  volumeVisible: asBoolean(value?.volumeVisible),
+  rsiVisible: asBoolean(value?.rsiVisible),
+  macdVisible: asBoolean(value?.macdVisible),
+  otherIndicatorsVisible: asBoolean(value?.otherIndicatorsVisible)
+});
+
+const removeUnsupportedMetricClaims = (items, visibility) => {
+  const blockedPatterns = [
+    !visibility.volumeVisible && /\bvolume\b/i,
+    !visibility.rsiVisible && /\brsi\b/i,
+    !visibility.macdVisible && /\bmacd\b/i,
+    !visibility.otherIndicatorsVisible && /\b(?:adx|ema|vwap|bollinger|stochastic|sma)\b|estoc[aá]stico|m[eé]dia\s+m[oó]vel/i
+  ].filter(Boolean);
+
+  return asTextList(items).filter(item => !blockedPatterns.some(pattern => pattern.test(item)));
+};
+
+const sanitizeTextClaim = (value, visibility, fallback) => {
+  const [sanitized] = removeUnsupportedMetricClaims([asText(value, fallback)], visibility);
+  return sanitized || fallback;
+};
+
+const sanitizeOptionalClaim = (value, visibility) => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const sanitized = sanitizeTextClaim(value, visibility, '');
+  return sanitized || null;
+};
+
+const sanitizeChecklist = (value, visibility) => asChecklist(value).map(item => {
+  const label = item.label.toLowerCase();
+  const unsupported =
+    (!visibility.volumeVisible && label.includes('volume')) ||
+    (!visibility.rsiVisible && label.includes('rsi')) ||
+    (!visibility.macdVisible && label.includes('macd')) ||
+    (!visibility.otherIndicatorsVisible && /\b(?:adx|ema|vwap|bollinger|stochastic|sma)\b|estoc[aá]stico|m[eé]dia\s+m[oó]vel/i.test(label));
+  return unsupported ? { ...item, status: 'incerto' } : item;
+});
+
+const normalizeAllowedValue = (value, allowed, fallback) => {
+  const normalized = asText(value, fallback).toUpperCase();
+  return allowed.has(normalized) ? normalized : fallback;
+};
+
+const normalizeVisualTimeframe = (value, fallback = 'NAO_INFORMADO') => {
+  const normalized = asText(value, fallback).toLowerCase();
+  return VALID_VISUAL_TIMEFRAMES.has(normalized) ? normalized : fallback;
 };
 
 const parseChartImagePayload = (image) => {
@@ -92,36 +152,104 @@ const extractJsonPayload = (text) => {
   }
 };
 
-const normalizeChartScreenshotAnalysis = (parsed, meta = {}) => {
+export const normalizeChartScreenshotAnalysis = (parsed, meta = {}) => {
   const fallbackWarnings = [
     'Analise feita somente pelo print. Confirme no grafico ao vivo antes de operar.',
-    'Se preco, escala ou candles estiverem pouco visiveis, trate os niveis como aproximados.'
+    'Sem escala e candles legiveis, niveis operacionais sao removidos da resposta.'
+  ];
+  const visibility = normalizeVisibility(parsed?.visibility);
+  const canReadStructure = visibility.chartReadable && visibility.candlesVisible;
+  const canConfirmLevels = canReadStructure && visibility.priceScaleVisible;
+  const unconfirmed = [];
+
+  if (!visibility.chartReadable) unconfirmed.push('Qualidade geral do grafico');
+  if (!visibility.candlesVisible) unconfirmed.push('Candles e estrutura');
+  if (!visibility.priceScaleVisible) unconfirmed.push('Preco, entrada, stop, alvos e risco/retorno');
+  if (!visibility.volumeVisible) unconfirmed.push('Volume');
+  if (!visibility.rsiVisible) unconfirmed.push('RSI');
+  if (!visibility.macdVisible) unconfirmed.push('MACD');
+  if (!visibility.otherIndicatorsVisible) unconfirmed.push('Outros indicadores');
+  if (!visibility.symbolVisible && meta.symbol && meta.symbol !== 'NAO_INFORMADO') {
+    unconfirmed.push('Ativo no print; foi usado o ativo informado pelo usuario');
+  }
+  if (!visibility.timeframeVisible && meta.timeframe && meta.timeframe !== 'NAO_INFORMADO') {
+    unconfirmed.push('Timeframe no print; foi usado o timeframe informado pelo usuario');
+  }
+
+  const rawDecision = asText(parsed?.decision, '').toUpperCase();
+  const rawBias = asText(parsed?.bias, '').toUpperCase();
+  const parsedDecision = normalizeAllowedValue(rawDecision, VALID_VISUAL_DECISIONS, 'AGUARDAR');
+  const parsedBias = normalizeAllowedValue(rawBias, VALID_VISUAL_BIASES, 'NEUTRO');
+  const invalidContractValue =
+    (rawDecision && !VALID_VISUAL_DECISIONS.has(rawDecision)) ||
+    (rawBias && !VALID_VISUAL_BIASES.has(rawBias));
+  const directionConflict =
+    invalidContractValue ||
+    (parsedDecision === 'COMPRAR' && parsedBias !== 'ALTA') ||
+    (parsedDecision === 'VENDER' && parsedBias !== 'BAIXA');
+  const canConfirmTradePlan = canConfirmLevels && !directionConflict;
+  const safeDecision = canConfirmLevels && !directionConflict ? parsedDecision : 'AGUARDAR';
+  const safeBias = canReadStructure && !directionConflict ? parsedBias : 'NEUTRO';
+  const parsedConfidence = clampScore(parsed?.confidence, 0);
+  const safeConfidence = canConfirmLevels && !directionConflict ? parsedConfidence : Math.min(parsedConfidence, 35);
+  const conflictWarning = directionConflict
+    ? ['Contrato visual invalido ou direcao conflitante. A leitura foi rebaixada para AGUARDAR.']
+    : [];
+  const visibilityWarnings = unconfirmed.length > 0
+    ? [`${UNCONFIRMED_VISUAL_MESSAGE} Dados nao confirmados: ${unconfirmed.join(', ')}.`]
+    : [];
+  const needsConfirmation = [
+    ...unconfirmed.map(item => `Confirmar no grafico/API: ${item}`),
+    ...removeUnsupportedMetricClaims(parsed?.needsConfirmation, visibility)
   ];
 
   return {
     version: CHART_SCREENSHOT_VERSION,
     source: meta.source || 'gemini_vision',
     available: meta.available !== false,
-    symbol: asText(parsed?.symbol, meta.symbol || 'NAO_INFORMADO'),
-    timeframe: asText(parsed?.timeframe, meta.timeframe || '1h'),
-    decision: asText(parsed?.decision, 'AGUARDAR').toUpperCase(),
-    bias: asText(parsed?.bias, 'NEUTRO').toUpperCase(),
-    confidence: clampScore(parsed?.confidence, 0),
-    regime: asText(parsed?.regime, 'Contexto indefinido'),
-    setup: asText(parsed?.setup, 'Sem setup claro'),
-    bestPath: asText(parsed?.bestPath, 'Aguardar confirmacao melhor'),
-    entryStyle: asText(parsed?.entryStyle, 'Sem entrada agora'),
-    entryZone: parsed?.entryZone ?? null,
-    stopLoss: parsed?.stopLoss ?? null,
-    takeProfits: Array.isArray(parsed?.takeProfits) ? parsed.takeProfits.slice(0, 4) : [],
-    riskReward: parsed?.riskReward ?? null,
-    invalidation: asText(parsed?.invalidation, 'Sem invalidacao clara no print'),
-    supportResistance: Array.isArray(parsed?.supportResistance) ? parsed.supportResistance.slice(0, 8) : [],
-    needsConfirmation: asTextList(parsed?.needsConfirmation),
-    warnings: [...new Set([...asTextList(parsed?.warnings), ...fallbackWarnings])].slice(0, 6),
-    observations: asTextList(parsed?.observations),
-    checklist: asChecklist(parsed?.checklist),
-    summary: asText(parsed?.summary, 'Leitura concluida. Use como apoio visual, nao como ordem automatica.'),
+    symbol: visibility.symbolVisible
+      ? asText(parsed?.symbol, meta.symbol || 'NAO_INFORMADO')
+      : asText(meta.symbol, 'NAO_INFORMADO'),
+    timeframe: visibility.timeframeVisible
+      ? normalizeVisualTimeframe(parsed?.timeframe, normalizeVisualTimeframe(meta.timeframe))
+      : normalizeVisualTimeframe(meta.timeframe),
+    decision: safeDecision,
+    bias: safeBias,
+    confidence: safeConfidence,
+    regime: canReadStructure
+      ? sanitizeTextClaim(parsed?.regime, visibility, 'Contexto indefinido')
+      : 'Contexto indefinido',
+    setup: canReadStructure
+      ? sanitizeTextClaim(parsed?.setup, visibility, 'Sem setup claro')
+      : 'Sem setup confirmavel pela imagem',
+    bestPath: canReadStructure
+      ? sanitizeTextClaim(parsed?.bestPath, visibility, 'Aguardar confirmacao melhor')
+      : 'Aguardar confirmacao melhor',
+    entryStyle: canConfirmTradePlan
+      ? sanitizeTextClaim(parsed?.entryStyle, visibility, 'Sem entrada agora')
+      : 'Sem entrada agora',
+    entryZone: canConfirmTradePlan ? sanitizeOptionalClaim(parsed?.entryZone, visibility) : null,
+    stopLoss: canConfirmTradePlan ? sanitizeOptionalClaim(parsed?.stopLoss, visibility) : null,
+    takeProfits: canConfirmTradePlan ? removeUnsupportedMetricClaims(parsed?.takeProfits, visibility).slice(0, 4) : [],
+    riskReward: canConfirmTradePlan ? sanitizeOptionalClaim(parsed?.riskReward, visibility) : null,
+    invalidation: canConfirmTradePlan
+      ? sanitizeTextClaim(parsed?.invalidation, visibility, 'Sem invalidacao clara no print')
+      : 'Sem invalidacao confirmavel pela imagem',
+    supportResistance: canConfirmTradePlan ? removeUnsupportedMetricClaims(parsed?.supportResistance, visibility) : [],
+    needsConfirmation: [...new Set(needsConfirmation)].slice(0, 8),
+    warnings: [...new Set([
+      ...conflictWarning,
+      ...visibilityWarnings,
+      ...removeUnsupportedMetricClaims(parsed?.warnings, visibility),
+      ...fallbackWarnings
+    ])].slice(0, 8),
+    observations: canReadStructure ? removeUnsupportedMetricClaims(parsed?.observations, visibility) : [],
+    checklist: sanitizeChecklist(parsed?.checklist, visibility),
+    summary: canReadStructure
+      ? sanitizeTextClaim(parsed?.summary, visibility, 'Leitura visual parcial. Confirme no grafico/API.')
+      : UNCONFIRMED_VISUAL_MESSAGE,
+    visibility,
+    unconfirmed,
     createdAt: new Date().toISOString()
   };
 };
@@ -213,13 +341,16 @@ Contexto informado pelo usuario:
 
 Regras obrigatorias:
 1. Responda em portugues do Brasil, simples e direto.
-2. Nao invente preco, ativo ou timeframe se nao estiver claro. Use "aproximado" quando necessario.
+2. Nao invente preco, ativo, timeframe, indicador ou volume se nao estiver visivel.
 3. Separe padrao bonito de setup realmente operavel.
 4. Candlestick nao e gatilho isolado. Avalie contexto, tendencia, volume, rompimento, reteste e risco.
 5. Se o movimento ja estiver esticado, marque isso claramente.
 6. Se nao houver entrada boa, a decisao deve ser AGUARDAR ou EVITAR.
 7. Nao prometa lucro e nao trate a analise como ordem automatica.
 8. Devolva somente JSON valido, sem markdown.
+9. Preencha "visibility" com false quando houver qualquer duvida. Campo ausente sera tratado como false.
+10. Quando um dado nao estiver visivel, use null/lista vazia e inclua exatamente: "${UNCONFIRMED_VISUAL_MESSAGE}"
+11. So devolva COMPRAR ou VENDER quando candles e escala de preco estiverem claramente legiveis.
 
 Formato JSON obrigatorio:
 {
@@ -238,6 +369,17 @@ Formato JSON obrigatorio:
   "riskReward": "relacao risco/retorno aproximada, ou null",
   "invalidation": "o que invalida a ideia",
   "supportResistance": ["suporte/resistencia relevante"],
+  "visibility": {
+    "chartReadable": true,
+    "candlesVisible": true,
+    "priceScaleVisible": true,
+    "symbolVisible": true,
+    "timeframeVisible": true,
+    "volumeVisible": false,
+    "rsiVisible": false,
+    "macdVisible": false,
+    "otherIndicatorsVisible": false
+  },
   "needsConfirmation": ["o que falta para entrar com mais seguranca"],
   "warnings": ["alertas importantes"],
   "observations": ["leituras importantes do print"],

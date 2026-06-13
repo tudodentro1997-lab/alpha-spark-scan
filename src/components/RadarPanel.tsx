@@ -151,6 +151,9 @@ interface ExecutionPlan {
     keyLevel?: number | null;
     invalidation?: number | null;
     currentPrice?: number | null;
+    entry?: number | null;
+    stopLoss?: number | null;
+    takeProfit1?: number | null;
   };
   checks?: {
     volumeConfirmed?: boolean;
@@ -176,6 +179,16 @@ interface ExecutionPlan {
     lifecycleState?: string;
     tradable?: boolean;
   } | null;
+}
+
+interface TradeGuidance {
+  actionLabel: string;
+  actionTone: 'green' | 'amber' | 'cyan';
+  setup: string;
+  entry: string;
+  stop: string;
+  exit: string;
+  waitFor: string;
 }
 
 interface RadarPanelProps {
@@ -516,6 +529,7 @@ function RadarOpportunityCard({
   const status = getAttentionStatus(presentation);
   const stages = buildProgressStages(state);
   const reasons = getWaitingReasons(asset, plan);
+  const tradeGuidance = buildTradeGuidance(asset, presentation, reasons);
 
   return (
     <article
@@ -606,6 +620,8 @@ function RadarOpportunityCard({
             </p>
           ) : null}
         </div>
+
+        <TradeGuidancePanel guidance={tradeGuidance} />
 
         <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-4 border-t border-white/10 pt-4">
           <div>
@@ -744,6 +760,38 @@ function RadarDatum({
   );
 }
 
+function TradeGuidancePanel({ guidance }: { guidance: TradeGuidance }) {
+  return (
+    <div className="mt-4 rounded-md border border-cyan-300/20 bg-cyan-300/[0.045] p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[10px] font-black uppercase tracking-widest text-cyan-200">Plano para um trade bom</p>
+        <span className={cn('rounded border px-2 py-1 text-[9px] font-black uppercase tracking-wider', guidanceActionTone(guidance.actionTone))}>
+          {guidance.actionLabel}
+        </span>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <TradeGuidanceItem label="Setup ideal" value={guidance.setup} />
+        <TradeGuidanceItem label="Entrada" value={guidance.entry} />
+        <TradeGuidanceItem label="Stop / invalidacao" value={guidance.stop} />
+        <TradeGuidanceItem label="Saida / primeiro alvo" value={guidance.exit} />
+      </div>
+      <div className="mt-3 border-t border-cyan-300/15 pt-3">
+        <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Espere isto antes do trade</p>
+        <p className="mt-1 text-[10px] leading-relaxed text-white/65">{guidance.waitFor}</p>
+      </div>
+    </div>
+  );
+}
+
+function TradeGuidanceItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-[8px] font-black uppercase tracking-wider text-white/35">{label}</p>
+      <p className="mt-1 text-[10px] leading-relaxed text-white/70">{value}</p>
+    </div>
+  );
+}
+
 function EmptyRadar({ diagnostics }: { diagnostics: any }) {
   return (
     <div className="rounded-lg border border-white/10 bg-white/[0.025] p-12 text-center">
@@ -820,7 +868,19 @@ function getRadarPresentation(asset: RadarAsset) {
 function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingPresentation {
   const timing = asset.entryTiming || plan?.entryTiming || asset.data?.executionPlan?.entryTiming || {};
   const explicit = plan?.entryTimingPresentation || timing.presentation || asset.data?.executionPlan?.entryTimingPresentation || null;
-  if (explicit?.tag || explicit?.label) return explicit;
+  if (explicit?.tag || explicit?.label) {
+    if (String(explicit.tag || '').toUpperCase() === 'EARLY_CONTINUATION_SCOUT') {
+      const scoutReady = plan?.scoutReady === true || plan?.state === 'SCOUT_READY';
+      return {
+        ...explicit,
+        label: scoutReady ? 'Scout pronto: entrada pequena' : 'Scout em formacao',
+        nextAction: scoutReady
+          ? 'Entrada pequena liberada somente enquanto o micro gatilho permanecer valido.'
+          : 'Ainda nao entrar. O movimento esta nascendo e precisa confirmar o micro gatilho.',
+      };
+    }
+    return explicit;
+  }
 
   const phase = String(timing.phase || plan?.checks?.entryTimingPhase || '').toUpperCase();
   const action = String(timing.action || plan?.checks?.entryTimingAction || '').toUpperCase();
@@ -840,11 +900,11 @@ function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingP
   if (/EARLY_CONTINUATION_SCOUT/.test(text)) {
     return {
       tag: 'EARLY_CONTINUATION_SCOUT',
-      label: 'Scout inicial',
+      label: 'Scout em formacao',
       radarTone: 'amber',
       priority: 84,
       shouldHighlight: true,
-      nextAction: 'Movimento nascendo. Entrada pequena somente com micro gatilho.'
+      nextAction: 'Ainda nao entrar. O movimento esta nascendo e precisa confirmar o micro gatilho.'
     };
   }
   if (/WAIT_PULLBACK|CONTINUATION_EXTENDED|TOO_LATE/.test(text)) {
@@ -933,7 +993,10 @@ function getCardTone(view: ReturnType<typeof getRadarPresentation>) {
 function getAttentionStatus(view: ReturnType<typeof getRadarPresentation>) {
   const timingTag = String(view.timingPresentation?.tag || '').toUpperCase();
   if (timingTag === 'PULLBACK_READY') return { label: 'Pullback pronto', tone: 'border-success/30 bg-success/10 text-success' };
-  if (timingTag === 'EARLY_CONTINUATION_SCOUT') return { label: 'Scout inicial', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  if (timingTag === 'EARLY_CONTINUATION_SCOUT' && (view.state === 'SCOUT_READY' || view.plan?.scoutReady === true)) {
+    return { label: 'Scout pronto', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
+  }
+  if (timingTag === 'EARLY_CONTINUATION_SCOUT') return { label: 'Aguardar micro gatilho', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (timingTag === 'CONTINUATION_EXTENDED') return { label: 'Esticada', tone: 'border-destructive/30 bg-destructive/10 text-destructive' };
   if (timingTag === 'WAIT_PULLBACK') return { label: 'Esperar pullback', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
   if (timingTag === 'REVERSAL_FORMING') return { label: 'Reversao formando', tone: 'border-amber-300/30 bg-amber-300/10 text-amber-300' };
@@ -1015,6 +1078,66 @@ function getWaitingReasons(asset: RadarAsset, plan?: ExecutionPlan) {
     .map((item) => typeof item === 'string' ? toUserText(item) : toUserText(item.label || item.code || item.reason || ''))
     .filter(Boolean)
     .slice(0, 2);
+}
+
+function buildTradeGuidance(
+  asset: RadarAsset,
+  view: ReturnType<typeof getRadarPresentation>,
+  reasons: string[]
+): TradeGuidance {
+  const plan = view.plan;
+  const direction = plan?.direction || asset.signal;
+  const directionLabel = direction === 'SHORT' ? 'para venda' : direction === 'LONG' ? 'para compra' : 'com direcao confirmada';
+  const routeWatchFor = plan?.route?.watchFor || plan?.checks?.routeWatchFor || view.currentRoute.watchFor;
+  const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
+  const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
+  const entry = plan?.levels?.entry;
+  const stopLoss = plan?.levels?.stopLoss;
+  const takeProfit1 = plan?.levels?.takeProfit1;
+  const sizeMultiplier = Number(plan?.positionSizeMultiplier ?? asset.positionSizeMultiplier ?? 0);
+  const patternSuffix = plan?.pattern?.name ? ` com ${plan.pattern.name}` : '';
+  const waitDetails = [
+    `Confirmar ${routeWatchFor}.`,
+    ...reasons.map((reason) => `${reason}${/[.!?]$/.test(reason) ? '' : '.'}`),
+  ].join(' ');
+
+  let actionLabel = 'Ainda nao entrar';
+  let actionTone: TradeGuidance['actionTone'] = 'cyan';
+  if (view.state === 'READY_TO_EXECUTE' || plan?.readyToExecute === true) {
+    actionLabel = 'Plano pronto';
+    actionTone = 'green';
+  } else if (view.state === 'SCOUT_READY' || plan?.scoutReady === true) {
+    actionLabel = sizeMultiplier > 0
+      ? `Entrada pequena: ${Math.round(sizeMultiplier * 100)}%`
+      : 'Entrada pequena apenas';
+    actionTone = 'amber';
+  }
+
+  return {
+    actionLabel,
+    actionTone,
+    setup: `${view.currentRoute.title} ${directionLabel}${patternSuffix}.`,
+    entry: entry
+      ? `Entrada planejada em ${formatLevel(entry)}, somente depois da confirmacao do gatilho.`
+      : keyLevel
+        ? `Esperar confirmacao no nivel ${formatLevel(keyLevel)}; nao antecipar a entrada.`
+        : 'Preco de entrada ainda nao confirmado; aguardar o Nexus definir o gatilho.',
+    stop: stopLoss
+      ? `Stop tecnico em ${formatLevel(stopLoss)}${invalidation && invalidation !== stopLoss ? `; tese invalida em ${formatLevel(invalidation)}` : ''}.`
+      : invalidation
+        ? `Tese invalida em ${formatLevel(invalidation)}; aguardar stop tecnico antes de entrar.`
+        : 'Stop ainda nao confirmado; nao entrar sem invalidacao objetiva.',
+    exit: takeProfit1
+      ? `Primeira saida em ${formatLevel(takeProfit1)}; depois proteger a posicao conforme nova confirmacao.`
+      : 'Primeiro alvo ainda nao confirmado; aguardar alvo estrutural e RR valido.',
+    waitFor: waitDetails,
+  };
+}
+
+function guidanceActionTone(tone: TradeGuidance['actionTone']) {
+  if (tone === 'green') return 'border-success/30 bg-success/10 text-success';
+  if (tone === 'amber') return 'border-amber-300/30 bg-amber-300/10 text-amber-200';
+  return 'border-cyan-300/30 bg-cyan-300/10 text-cyan-200';
 }
 
 function buildMovement(asset: RadarAsset) {

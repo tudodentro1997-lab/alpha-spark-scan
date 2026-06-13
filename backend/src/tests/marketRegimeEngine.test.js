@@ -415,6 +415,34 @@ test('scanner ticker prefilter lets hot movers below normal volume reach momentu
   assert.match(ticker.reason, /Movimento forte/);
 });
 
+test('scanner ticker prefilter rejects high spread even when volume is strong', () => {
+  const result = tickerPrefilter({
+    volume24h: 25_000_000,
+    change24h: 5,
+    bid: 99,
+    ask: 101
+  });
+
+  assert.strictEqual(result.pass, false);
+  assert.strictEqual(result.hardBlocker, 'SPREAD_TOO_WIDE');
+  assert.match(result.reason, /Spread alto/);
+});
+
+test('scanner ticker prefilter honors an explicit zero spread ceiling', () => {
+  const result = tickerPrefilter({
+    volume24h: 25_000_000,
+    change24h: 1,
+    bid: 99.99,
+    ask: 100.01
+  }, {
+    maxSpreadPct: 0
+  });
+
+  assert.strictEqual(result.pass, false);
+  assert.strictEqual(result.maxSpreadPct, 0);
+  assert.strictEqual(result.hardBlocker, 'SPREAD_TOO_WIDE');
+});
+
 test('scanner fast discovery lowers ticker thresholds without changing normal scanner', () => {
   const earlyMover = { base: 'EARLY', volume24h: 900000, change24h: 1.6 };
 

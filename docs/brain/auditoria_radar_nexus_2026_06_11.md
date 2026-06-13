@@ -1,4 +1,4 @@
-﻿# Auditoria Radar Nexus 2026 06 11
+# Auditoria Radar Nexus 2026 06 11
 
 Links principais: [[memoria_principal]], [[regras_para_ia]], [[regras_nexus]], [[varredura_automatica]], [[nexus_execucao]], [[bugs_abertos]], [[decisoes_importantes]], [[changelog]]
 

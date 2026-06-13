@@ -39,6 +39,23 @@ Encontrar oportunidades de grafico antes ou no inicio do movimento.
 
 ## Correcoes Registradas
 
+### 2026-06-13 - Plano operacional explicito no Alpha Radar
+
+- Cada card passou a responder cinco perguntas: qual e o setup ideal, onde a entrada foi planejada, onde a tese invalida, qual e a primeira saida e o que falta confirmar.
+- O painel usa apenas `executionPlan.levels.entry`, `stopLoss`, `takeProfit1`, `keyLevel` e `invalidation` calculados pelo motor.
+- Quando um nivel nao existe, a interface deve informar que ele ainda nao foi confirmado; nunca deve inventar preco para completar o card.
+- `SCOUT_CANDIDATE` e movimento inicial devem mostrar `Ainda nao entrar`.
+- `SCOUT_READY` pode mostrar entrada pequena e o percentual reduzido quando disponivel.
+- A explicacao de interface nao substitui a `RadarDecisionTrace` auditavel ainda pendente no service.
+
+### 2026-06-12 - Filtro de spread e auditoria completa da aba de Sinais
+
+- `fetchMarketOverview` passou a propagar bid, ask e spread quando a exchange fornece os dados.
+- O prefilter passou a rejeitar spread acima de 0,6% no modo normal e 0,9% no fast discovery.
+- Rejeicao por spread virou hard blocker e nao pode ser reintroduzida pelo fallback de cobertura do full scan.
+- Permanecem abertos: profundidade minima de book, idade de listagem, blacklist de stablecoins/tokens alavancados e politica por classe de ativo.
+- Auditoria completa: [[auditoria_sinais_2026_06_12]].
+
 ### 2026-06-10 - Auditoria do Radar corrigida para PnL conservador
 
 - `backend/src/services/sharedEvaluator.js` passou a retornar `pnlR` conservador/realizado e `potentialPnlR` separado.

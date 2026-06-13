@@ -599,14 +599,26 @@ class ExchangeService {
         const maxHotMovers = 180;
         const eligible = tickerList
           .filter(t => (t.symbol.includes('/USDT') || t.symbol.endsWith('USDT')) && (t.quoteVolume || 0) >= minVolume)
-          .map(t => ({
-            symbol: t.symbol,
-            base: t.symbol.includes('/') ? t.symbol.split('/')[0] : t.symbol.replace('USDT', ''),
-            price: t.last,
-            change24h: t.percentage,
-            volume24h: t.quoteVolume || 0,
-            source: exchangeName
-          }));
+          .map(t => {
+            const bid = Number(t.bid || 0);
+            const ask = Number(t.ask || 0);
+            const midpoint = bid > 0 && ask > 0 ? (bid + ask) / 2 : 0;
+            const spreadPct = midpoint > 0 && ask >= bid
+              ? ((ask - bid) / midpoint) * 100
+              : null;
+
+            return {
+              symbol: t.symbol,
+              base: t.symbol.includes('/') ? t.symbol.split('/')[0] : t.symbol.replace('USDT', ''),
+              price: t.last,
+              bid: bid || null,
+              ask: ask || null,
+              spreadPct: Number.isFinite(spreadPct) ? spreadPct : null,
+              change24h: t.percentage,
+              volume24h: t.quoteVolume || 0,
+              source: exchangeName
+            };
+          });
 
         const selected = new Map();
         const add = item => {

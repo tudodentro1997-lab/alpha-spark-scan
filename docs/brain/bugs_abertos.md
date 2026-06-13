@@ -22,6 +22,41 @@ Links:
 
 ## Lista Atual
 
+### 2026-06-12 - Aba de Sinais ainda nao prova edge financeiro
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Sinais / Nexus / Backtest
+Descricao: O motor tecnico encontra movimentos e possui regras reais, mas os replays 90d existentes continuam com retorno, Profit Factor e expectancy negativos.
+Impacto: Nao e seguro prometer lucro ou liberar execucao automatica como estrategia validada.
+Plano de correcao: Validar score, entrada, stop e TP por regime em walk-forward fora da amostra e somente aprovar execucao apos edge liquido consistente.
+Links:
+- [[auditoria_sinais_2026_06_12]]
+- [[backtest]]
+
+### 2026-06-12 - Analise por print sem baseline real de acuracia
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Sinais / Print / Gemini
+Descricao: O fallback seguro foi provado, mas o ambiente auditado nao possui `GEMINI_API_KEY`; nao foi possivel medir classificacao de tendencia, range, falso rompimento e pullback.
+Impacto: A seguranca contra alucinacao melhorou, mas a qualidade visual do modelo permanece nao comprovada.
+Plano de correcao: Rodar fixtures rotulados e amostra real com Gemini configurado, medir matriz de confusao, niveis inventados e taxa de `AGUARDAR`.
+Links:
+- [[auditoria_sinais_2026_06_12]]
+
+### 2026-06-12 - Universo do scanner nao possui protecoes completas por ativo
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Varredura automatica
+Descricao: Nao existe filtro central comprovado para idade de listagem, stablecoins, tokens alavancados, profundidade minima de book ou politica por classe de ativo.
+Impacto: Ativos estruturalmente inadequados podem consumir analise ou chegar ao Radar, principalmente quando o full scan usa fallback.
+Plano de correcao: Criar politica de universo versionada com blacklist, idade minima, profundidade, spread obrigatorio e perfil de risco por classe.
+Links:
+- [[varredura_automatica]]
+- [[auditoria_sinais_2026_06_12]]
+
 ### 2026-06-05 - Relatorios antigos do backtest Nexus contradizem metricas reais
 
 Severidade: CRITICO
@@ -132,8 +167,10 @@ Descricao: Indicadores parecidos podem somar pontos repetidos para a mesma infor
 Impacto: Score alto sem vantagem real.
 Plano de correcao: Reestruturar score por familias independentes.
 Atualizacao 2026-06-05: Adicionada camada `riskPlanQuality`, `directionBias` e `tradeQuality` no Nexus para separar direcao provavel de trade executavel. Ainda precisa replay 90d completo para confirmar melhora estatistica.
+Atualizacao 2026-06-12: Os coeficientes do score direcional somam 110%. A tentativa de normalizar foi revertida na revisao adversarial porque alteraria thresholds operacionais sem replay A/B. Antes de mudar, comparar distribuicao de score, quantidade de sinais, PF, expectancy e drawdown fora da amostra.
 Links:
 - [[regras_nexus]]
+- [[auditoria_sinais_2026_06_12]]
 ### 2026-06-08 - Avaliador periodico pode sobrescrever sinais novos durante batch longo
 
 Severidade: ALTO
@@ -194,6 +231,7 @@ Arquivo(s): `backend/src/services/scanner/radarService.js`, `src/components/Rada
 Descricao: A decisao passa por varias camadas, mas o usuario nao recebe uma explicacao unica de watch/scout/full/bloqueado.
 Impacto: Dificulta auditar erros de analise, trigger, quality gate, permissao e entrega ao usuario.
 Plano de correcao: Implementar `RadarDecisionTrace` explicita no service e expor resumo/diagnostico no painel.
+Progresso em 2026-06-13: O painel passou a expor plano operacional com setup, entrada, stop/invalidation, primeira saida e confirmacao pendente usando `executionPlan`. A trace persistida e a explicacao completa de quality gate/permissao/entrega continuam abertas.
 Links:
 - [[plano_correcao_radar_nexus_2026_06_11]]
 - [[nexus_execucao]]

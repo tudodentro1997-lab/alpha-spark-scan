@@ -18,6 +18,14 @@ Links:
 - [[analise_manual]]
 - [[varredura_automatica]]
 - [[backtest]]
+- [[auditoria_sinais_2026_06_12]]
+
+## Auditoria 2026-06-12
+
+- Os coeficientes direcionais somam 110%. A normalizacao operacional foi deliberadamente adiada porque mudaria o sarrafo sem replay comparativo; tratar como risco aberto de calibracao.
+- `riskPlanQuality` ausente deixou de ser convertido em nota zero e de penalizar RR indevidamente.
+- O modo print passou a remover niveis e indicadores que nao estejam confirmaveis pela imagem.
+- Veredito atual: motor valido para radar/analise com ajustes, ainda sem edge financeiro provado para execucao automatica.
 
 ## Regras universais
 

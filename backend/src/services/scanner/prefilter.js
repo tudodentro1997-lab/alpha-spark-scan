@@ -233,12 +233,37 @@ export function tickerPrefilter(asset, options = {}) {
   if (options.isFocused) return { pass: true };
   
   const fastDiscovery = options.fastDiscovery === true;
+  const defaultMaxSpreadPct = fastDiscovery ? 0.9 : 0.6;
+  const configuredMaxSpreadPct = Number(options.maxSpreadPct ?? defaultMaxSpreadPct);
+  const maxSpreadPct = Number.isFinite(configuredMaxSpreadPct) && configuredMaxSpreadPct >= 0
+    ? configuredMaxSpreadPct
+    : defaultMaxSpreadPct;
   const minVolume = Number(options.minVolume || (fastDiscovery ? 1000000 : 5000000));
   const compressionWatchVolume = Number(options.compressionWatchVolume || (fastDiscovery ? 750000 : 1500000));
   const hotMoverVolume = Number(options.hotMoverVolume || (fastDiscovery ? 750000 : 1000000));
   const hotMoverChangePct = Number(options.hotMoverChangePct || (fastDiscovery ? 1.2 : 4.0));
   const volume = parseFloat(asset.volume24h || 0);
   const absChange = Math.abs(Number(asset.change24h || 0));
+  const explicitSpreadPct = asset.spreadPct === null || asset.spreadPct === undefined
+    ? null
+    : Number(asset.spreadPct);
+  const bid = Number(asset.bid || 0);
+  const ask = Number(asset.ask || 0);
+  const midpoint = bid > 0 && ask > 0 ? (bid + ask) / 2 : 0;
+  const computedSpreadPct = midpoint > 0 && ask >= bid ? ((ask - bid) / midpoint) * 100 : null;
+  const spreadPct = Number.isFinite(explicitSpreadPct) && explicitSpreadPct >= 0
+    ? explicitSpreadPct
+    : computedSpreadPct;
+
+  if (Number.isFinite(spreadPct) && spreadPct > maxSpreadPct) {
+    return {
+      pass: false,
+      reason: `Spread alto (${spreadPct.toFixed(2)}%)`,
+      hardBlocker: 'SPREAD_TOO_WIDE',
+      spreadPct,
+      maxSpreadPct
+    };
+  }
 
   if (volume >= hotMoverVolume && absChange >= hotMoverChangePct) {
     return {

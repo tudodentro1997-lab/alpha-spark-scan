@@ -341,6 +341,18 @@ export interface ChartScreenshotAnalysis {
   observations: string[];
   checklist: Array<{ label: string; status: string }>;
   summary: string;
+  visibility?: {
+    chartReadable: boolean;
+    candlesVisible: boolean;
+    priceScaleVisible: boolean;
+    symbolVisible: boolean;
+    timeframeVisible: boolean;
+    volumeVisible: boolean;
+    rsiVisible: boolean;
+    macdVisible: boolean;
+    otherIndicatorsVisible: boolean;
+  };
+  unconfirmed?: string[];
   createdAt: string;
   apiValidation?: {
     version: string;

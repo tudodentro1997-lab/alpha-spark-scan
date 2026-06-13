@@ -968,8 +968,9 @@ export function assessExecutionQuality({
     warnings.push('STOP_TOO_TIGHT_FOR_FUTURES_NOISE');
   }
   if ((executionWarnings || []).includes('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT')) riskRewardScore -= 5;
-  const riskPlanScore = Number(riskPlanQuality?.score ?? null);
-  if (Number.isFinite(riskPlanScore)) {
+  const riskPlanScoreRaw = riskPlanQuality?.score;
+  const riskPlanScore = Number(riskPlanScoreRaw);
+  if (riskPlanScoreRaw !== null && riskPlanScoreRaw !== undefined && Number.isFinite(riskPlanScore)) {
     if (riskPlanScore < 45) {
       riskRewardScore -= 24;
       warnings.push('RISK_PLAN_QUALITY_POOR');

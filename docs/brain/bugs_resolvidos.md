@@ -1,5 +1,41 @@
 # Bugs Resolvidos
 
+## 2026-06-12 - RR, spread, print e modal manual corrigidos na auditoria de Sinais
+
+Severidade: ALTO
+Modulo: Motor de analise / Scanner / Print / Analise manual
+Arquivos:
+- `backend/src/services/analysis/smartMoney.js`
+- `backend/src/services/analysis/geminiService.js`
+- `backend/src/services/exchange.js`
+- `backend/src/services/scanner/prefilter.js`
+- `src/components/ManualAnalysisModal.tsx`
+
+Causa:
+- Plano de risco ausente era convertido em zero e penalizava RR.
+- A resposta visual nao possuia contrato estrito de visibilidade.
+- Scanner nao rejeitava spread alto.
+- Modal manual mostrava confianca, tempos e `op/s` fabricados.
+
+Correcao:
+- Ausencia de `riskPlanQuality` diferenciada de nota zero.
+- Print remove niveis e indicadores nao confirmados, ignora ativo/timeframe inventados e rebaixa contratos/direcoes conflitantes para `AGUARDAR`.
+- Spread propagado pela exchange, filtrado no prefilter e impedido de retornar pelo fallback do full scan.
+- Modal manual rotula progresso como ilustrativo, mostra estado real dos dados e encerra quando a resposta real chega.
+- A normalizacao dos coeficientes direcionais foi revertida por falta de replay A/B e registrada como risco aberto.
+
+Validacao:
+- `npm.cmd test`: 5/5 frontend e 207/207 backend.
+- Testes focados de print/scanner: executados com sucesso.
+- `npm.cmd run build`.
+- Cinco fixtures visuais reproduziveis.
+
+Links:
+- [[auditoria_sinais_2026_06_12]]
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+
 ## 2026-06-10 - Auditoria do Radar contava MFE como lucro em sinais expirados
 
 Severidade: ALTO

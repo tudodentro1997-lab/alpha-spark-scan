@@ -34,11 +34,9 @@ const PIPELINE_STEPS = [
   { id: 10, title: "Gerando setup", icon: Zap, module: "Execution" },
 ];
 
-export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete, isDataLoaded = true, speed = 'normal' }) => {
+export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen, symbol, onComplete, isDataLoaded = false, speed = 'normal' }) => {
   const [currentStep, setCurrentStep] = useState(0);
   const [stepProgress, setStepProgress] = useState(0);
-  const [completedStepsTime, setCompletedStepsTime] = useState<Record<number, number>>({});
-  const [confidence, setConfidence] = useState(45.0);
   const [elapsedTime, setElapsedTime] = useState(0);
 
   const onCompleteRef = React.useRef(onComplete);
@@ -60,8 +58,6 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
   useEffect(() => {
     if (!isOpen) {
       setCurrentStep(0);
-      setCompletedStepsTime({});
-      setConfidence(45.0);
       setStepProgress(0);
       return;
     }
@@ -74,9 +70,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
         setCurrentStep(i);
         setStepProgress(0);
 
-        const stepDuration = speed === 'fast'
-          ? 90 + Math.random() * 80
-          : 500 + Math.random() * 500;
+        const stepDuration = speed === 'fast' ? 120 : 700;
         const startTime = Date.now();
 
         const progressInterval = setInterval(() => {
@@ -91,8 +85,11 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
 
         if (isCancelled) break;
 
-        setCompletedStepsTime(prev => ({ ...prev, [i]: (stepDuration / 1000) }));
-        setConfidence(prev => Math.min(99.9, prev + (Math.random() * 4.5)));
+        if (isDataLoadedRef.current) {
+          setCurrentStep(PIPELINE_STEPS.length);
+          setStepProgress(100);
+          break;
+        }
 
         if (i === PIPELINE_STEPS.length - 1) {
           while (!isDataLoadedRef.current && !isCancelled) {
@@ -102,7 +99,8 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
       }
 
       if (!isCancelled) {
-        setTimeout(() => onCompleteRef.current(), speed === 'fast' ? 150 : 600);
+        await new Promise(resolve => setTimeout(resolve, speed === 'fast' ? 150 : 600));
+        if (!isCancelled) onCompleteRef.current();
       }
     };
 
@@ -145,10 +143,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
     <Dialog open={isOpen} onOpenChange={(open) => !open && onComplete()}>
       <DialogContent
         className="max-w-md p-0 overflow-hidden rounded-2xl border-0 bg-transparent shadow-none"
-        aria-describedby="manual-analysis-description"
       >
         <DialogTitle className="sr-only">Análise Profunda Institucional</DialogTitle>
-        <DialogDescription id="manual-analysis-description" className="sr-only">
+        <DialogDescription className="sr-only">
           O motor Nexus está realizando uma varredura institucional no ativo.
         </DialogDescription>
 
@@ -198,7 +195,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center">
                       <span className="text-xl font-bold text-white font-mono tabular-nums">{totalProgress}<span className="text-xs text-slate-400">%</span></span>
-                      <span className="text-[8px] text-[#00D1FF] font-mono tracking-[0.2em] uppercase">scan</span>
+                      <span className="text-[8px] text-[#00D1FF] font-mono tracking-[0.2em] uppercase">visual</span>
                     </div>
                     {/* orbital dot */}
                     <div className="absolute inset-0 animate-[spin_3s_linear_infinite]">
@@ -221,7 +218,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                           <span className="absolute inset-0 rounded-full bg-[#00FF9C] animate-ping opacity-75" />
                           <span className="relative w-1.5 h-1.5 rounded-full bg-[#00FF9C]" />
                         </span>
-                        <span className="text-[9px] font-bold text-[#00FF9C] tracking-widest">LIVE</span>
+                        <span className="text-[9px] font-bold text-[#00FF9C] tracking-widest">SOLICITACAO</span>
                       </div>
                     </div>
                     <p className="text-[10px] text-slate-400 font-mono flex items-center gap-1 truncate">
@@ -229,7 +226,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                       <span className="text-[#00D1FF] animate-pulse">›</span>
                       <span className="truncate">
                         {currentStep < PIPELINE_STEPS.length
-                          ? `executando ${PIPELINE_STEPS[currentStep].module.toLowerCase()}...`
+                          ? `fluxo previsto: ${PIPELINE_STEPS[currentStep].module.toLowerCase()}`
                           : "análise finalizada"}
                       </span>
                     </p>
@@ -240,15 +237,18 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
               {/* METRICS */}
               <div className="grid grid-cols-3 gap-2">
                 <MetricCard label="Tempo" value={formatTime(elapsedTime)} />
-                <MetricCard label="Etapas" value={`${Math.min(currentStep, 10)}/10`} />
-                <MetricCard label="Confiança" value={`${confidence.toFixed(1)}%`} highlight />
+                <MetricCard label="Fluxo visual" value={`${Math.min(currentStep, 10)}/10`} />
+                <MetricCard label="Dados reais" value={isDataLoaded ? "PRONTOS" : "COLETANDO"} highlight />
               </div>
+              <p className="text-[9px] text-slate-500 font-mono">
+                Progresso ilustrativo. O servidor retorna apenas o resultado final da analise.
+              </p>
 
               {/* PIPELINE */}
               <div className="relative">
                 <div className="flex items-center justify-between mb-2 px-0.5">
-                  <span className="text-[9px] text-slate-500 font-mono tracking-[0.2em] uppercase">Pipeline Neural</span>
-                  <span className="text-[9px] text-[#4F46E5] font-mono tracking-wider">10 módulos</span>
+                  <span className="text-[9px] text-slate-500 font-mono tracking-[0.2em] uppercase">Etapas previstas</span>
+                  <span className="text-[9px] text-[#4F46E5] font-mono tracking-wider">fluxo ilustrativo</span>
                 </div>
 
                 <div className="relative space-y-1 max-h-[260px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-[#4F46E5]/30">
@@ -299,7 +299,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                             <span className={`text-[9px] font-mono tabular-nums shrink-0 ${
                               isActive ? 'text-[#00D1FF]' : isCompleted ? 'text-slate-500' : 'text-slate-700'
                             }`}>
-                              {isCompleted ? `${completedStepsTime[idx]?.toFixed(1)}s` : isActive ? `${Math.floor(stepProgress)}%` : '—'}
+                              {isCompleted ? 'ok' : isActive ? 'processando' : '—'}
                             </span>
                           </div>
                           {isActive && (
@@ -323,11 +323,11 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
               <div className="pt-3 border-t border-white/5 flex justify-between items-center text-[9px] font-mono text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <div className="w-1.5 h-1.5 rounded-full bg-[#00FF9C] animate-pulse shadow-[0_0_6px_#00FF9C]" />
-                  <span className="tracking-wider">API ONLINE</span>
+                  <span className="tracking-wider">{isDataLoaded ? "RESPOSTA RECEBIDA" : "REQUISICAO ATIVA"}</span>
                 </div>
                 <div className="flex items-center gap-1 text-[#00D1FF]">
                   <Zap className="w-3 h-3" />
-                  <span className="tabular-nums">{((currentStep / Math.max(1, elapsedTime)) * 10).toFixed(1)} op/s</span>
+                  <span>{isDataLoaded ? "RESULTADO RECEBIDO" : "SERVIDOR PROCESSANDO"}</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <Cpu className="w-3 h-3 text-[#4F46E5]" />

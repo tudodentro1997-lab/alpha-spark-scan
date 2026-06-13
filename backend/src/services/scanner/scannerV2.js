@@ -514,7 +514,11 @@ export async function runRotatingScanner(options = {}) {
       if (candidates.length < minCandidateFloor) {
         const selected = new Set(candidates.map(asset => asset.base));
         const fallbackCandidates = batch
-          .filter(asset => !selected.has(asset.base))
+          .filter(asset => {
+            if (selected.has(asset.base)) return false;
+            const safetyScreen = tickerPrefilter(asset, { isFocused: false, fastDiscovery });
+            return !safetyScreen.hardBlocker;
+          })
           .sort((a, b) => Number(b.volume24h || 0) - Number(a.volume24h || 0))
           .slice(0, minCandidateFloor - candidates.length);
         candidates.push(...fallbackCandidates);

@@ -47,6 +47,8 @@ Centro do grafo:
 - [[bugs_abertos]]
 - [[bugs_resolvidos]]
 - [[verificacao_execucao_nexus_2026_06_12]]
+- [[auditoria_sinais_2026_06_12]]
+- [[auditoria_sinais_2026_06_13]]
 
 ## Regras de Graph View
 

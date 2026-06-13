@@ -2,6 +2,121 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
+## 2026-06-13 - Auditoria adversarial completa da aba Sinais
+
+Tipo: auditoria + replay + validacao pre-lancamento
+Modulo: Varredura automatica / Analise manual / Screenshot / Score / Risco / Replay
+Arquivo criado:
+- `docs/brain/auditoria_sinais_2026_06_13.md`
+
+Resumo:
+- Reauditados os tres modos e o motor central, incluindo indicadores, estrutura, score, entrada, stop, alvos, anti-repaint, clareza e consistencia.
+- Replay Futures 30d / 10 ativos foi positivo no curto prazo, mas replay Futures 90d / 10 ativos reprovou os modos Conservador e Hunter com PF 0,67 e 0,72.
+- Identificado que o DNA do ativo exclui motivos contendo `Stop Loss`, podendo enviesar win rate/fakeout e reduzir o sarrafo.
+- Identificado que o autoaprendizado ajusta e valida pesos em janelas sobrepostas, sem holdout temporal real.
+- Identificado stop reajustado para preservar R:R matematico, pesos de score somando 110%, ranker historico nao versionado e paridade incompleta entre replay e producao.
+- A comparacao Nexus versus Manual teve 74,62% de acordo geral, mas apenas 12,91% quando ao menos um modo apresentou direcao.
+- Screenshot permaneceu seguro no fallback, mas a acuracia visual nao foi comprovada por ausencia de `GEMINI_API_KEY`.
+
+Validacao:
+- `npm.cmd test`: 7/7 frontend e 207/207 backend.
+- `npm.cmd run build`.
+- Replays 30d e 90d com `LOOKAHEAD=0`.
+- Cinco fixtures de screenshot executados em fallback seguro.
+
+Veredito:
+- Reprovado para lancamento publico como motor de sinais confiavel.
+- Reprovado para execucao automatica real.
+- Parcial apenas como radar beta/assistente de pesquisa com avisos claros.
+
+Links:
+- [[auditoria_sinais_2026_06_13]]
+- [[bugs_abertos]]
+- [[backtest]]
+
+## 2026-06-13 - Radar explica setup, entrada, stop, saida e confirmacao pendente
+
+Tipo: UX + explicabilidade + testes
+Modulo: Radar Nexus / Painel
+Arquivos alterados:
+- `src/components/RadarPanel.tsx`
+- `src/components/RadarPanel.test.tsx`
+- `docs/brain/varredura_automatica.md`
+- `docs/brain/nexus_execucao.md`
+- `docs/brain/bugs_abertos.md`
+- `docs/brain/changelog.md`
+
+Resumo:
+- O card do Alpha Radar passou a exibir um bloco `Plano para um trade bom`.
+- O bloco separa setup ideal, entrada condicionada, stop/invalidation, primeira saida e o que precisa confirmar antes do trade.
+- Entrada, stop e TP usam somente niveis oficiais de `executionPlan.levels`; quando faltam, o painel informa que o nivel ainda nao foi confirmado.
+- `Scout inicial` deixou de ser apresentado como mensagem ambigua. O painel diferencia `Scout em formacao`, `Ainda nao entrar` e scout pronto para entrada pequena.
+- A mudanca nao alterou score, estrategia, Quality Gate, Trigger ou execucao.
+
+Validacao:
+- Cinco testes de `RadarPanel` passaram no Vitest, incluindo scout em formacao e scout pronto para entrada reduzida.
+- `npm.cmd test`: 7/7 frontend e 207/207 backend.
+- `npm.cmd run build`.
+- Verificacao visual local foi limitada pela tela de autenticacao; nenhuma credencial foi usada.
+
+Risco restante:
+- A `RadarDecisionTrace` persistida no service continua aberta; esta entrega melhora o resumo operacional da interface usando o `executionPlan` atual.
+
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+- [[bugs_abertos]]
+
+## 2026-06-13 - Skills locais do Codex para diagnostico e backtest Nexus
+
+Tipo: ferramenta de IA + documentacao
+Modulo: Governanca de IA / Nexus / Backtest
+Arquivos alterados:
+- `.agents/skills/nexus-health-check/`
+- `.agents/skills/nexus-backtest-audit/`
+- `docs/brain/regras_para_ia.md`
+- `docs/brain/changelog.md`
+
+Resumo:
+- Criada skill `$nexus-health-check` para diagnostico operacional somente leitura usando logs, `signal_journal` e relatorios locais.
+- O coletor da skill resume retencao do journal, estados dominantes, recusas, rate limits, circuit breakers, ciclos ignorados e alertas de Stop sem acessar exchange ou enviar ordens.
+- Criada skill `$nexus-backtest-audit` para padronizar replay 30d/90d, baseline, metricas minimas, comparacao e verificacao anti-lookahead.
+- Registrado que sessoes do Codex devem ser abertas na raiz do repositorio para carregar `AGENTS.md`, brain e skills locais.
+
+Validacao:
+- Coletor Node executado em modo somente leitura contra o repositorio real.
+- Estrutura e metadados das duas skills revisados.
+- O validador oficial `quick_validate.py` nao executou porque o ambiente nao possui o modulo Python `yaml`.
+
+Links:
+- [[regras_para_ia]]
+- [[nexus_execucao]]
+- [[backtest]]
+
+## 2026-06-12 - Auditoria completa e correcoes da aba de Sinais
+
+Tipo: auditoria + bugfix + testes
+Modulo: Varredura automatica / Analise manual / Print / Motor de analise
+Resumo:
+- Auditados os tres modos, universo, timeframes, indicadores, padroes, entrada, stop, TP, score e consistencia.
+- Corrigida penalidade de RR aplicada quando o plano de risco estava ausente.
+- Adicionado filtro de spread ao scanner e bloqueado o retorno de spread inseguro pelo fallback do full scan.
+- Adicionada sanitizacao estrita da analise por print para impedir niveis/indicadores nao confirmados, ativo/timeframe inventados e direcao conflitante.
+- Removidas metricas fabricadas do modal manual; animacao passou a ser explicitamente ilustrativa e encerra quando a resposta real chega.
+- A normalizacao dos coeficientes direcionais foi revertida na revisao adversarial; alterar score sem replay A/B seria uma mudanca de estrategia nao comprovada.
+- Criados cinco fixtures visuais reproduziveis e testes focados.
+Validacao:
+- `npm.cmd test`: 5/5 frontend e 207/207 backend.
+- Testes focados de print/scanner passaram.
+- `npm.cmd run build`.
+Riscos restantes:
+- Execucao automatica continua sem edge financeiro provado.
+- Acuracia visual do Gemini nao foi medida porque o ambiente nao possui chave.
+Links:
+- [[auditoria_sinais_2026_06_12]]
+- [[bugs_abertos]]
+- [[bugs_resolvidos]]
+
 ## 2026-06-12 - Verificacao operacional da execucao Nexus
 
 Tipo: auditoria operacional

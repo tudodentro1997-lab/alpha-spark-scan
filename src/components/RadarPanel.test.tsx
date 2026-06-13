@@ -33,8 +33,60 @@ const radarPayload = {
   ],
 };
 
+const scoutFormationPayload = {
+  assets: [
+    {
+      _id: "radar-btc",
+      symbol: "BTC/USDT:USDT",
+      base: "BTC",
+      signal: "LONG",
+      reason: "SCOUT_CANDIDATE_WATCH",
+      score100: 82,
+      routeScore: 84,
+      firstDetectedPrice: 100,
+      lastObservedPrice: 101,
+      timeframe: "15m",
+      watcherState: "SCOUT_CANDIDATE",
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      executionPlan: {
+        state: "SCOUT_CANDIDATE",
+        direction: "LONG",
+        entryTimingPresentation: {
+          tag: "EARLY_CONTINUATION_SCOUT",
+          label: "Scout inicial",
+          radarTone: "amber",
+          shouldHighlight: true,
+          nextAction: "Movimento nascendo.",
+        },
+        route: {
+          key: "TREND",
+          watchFor: "pullback saudavel, retomada da direcao e volume",
+        },
+        levels: {
+          currentPrice: 101,
+          keyLevel: 100.8,
+          invalidation: 98.5,
+          entry: 101,
+          stopLoss: 98,
+          takeProfit1: 106,
+        },
+        checks: {
+          rr: 1.67,
+          rrOk: true,
+          volumeConfirmed: false,
+        },
+        reasons: ["WAIT_VOLUME"],
+      },
+    },
+  ],
+};
+
 describe("RadarPanel", () => {
+  let activePayload = radarPayload;
+
   beforeEach(() => {
+    activePayload = radarPayload;
     global.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "DELETE") {
         return { ok: true, text: async () => "{}" } as Response;
@@ -42,7 +94,7 @@ describe("RadarPanel", () => {
 
       return {
         ok: true,
-        text: async () => JSON.stringify(radarPayload),
+        text: async () => JSON.stringify(activePayload),
       } as Response;
     });
   });
@@ -97,5 +149,48 @@ describe("RadarPanel", () => {
     expect(screen.getByText("Compressao antes da explosao")).toBeInTheDocument();
     expect(screen.getByText("Pre-explosao em vigilancia")).toBeInTheDocument();
     expect(screen.getByText("+1.32%")).toBeInTheDocument();
+  });
+
+  it("explains the complete plan and makes clear that a scout in formation is not an entry", async () => {
+    activePayload = scoutFormationPayload;
+
+    render(<RadarPanel />);
+
+    await screen.findByText("BTC");
+
+    expect(screen.getByText("Plano para um trade bom")).toBeInTheDocument();
+    expect(screen.getByText("Ainda nao entrar")).toBeInTheDocument();
+    expect(screen.getByText("Aguardar micro gatilho")).toBeInTheDocument();
+    expect(screen.queryByText("Scout inicial")).not.toBeInTheDocument();
+    expect(screen.getByText("Scout em formacao")).toBeInTheDocument();
+    expect(screen.getByText(/Entrada planejada em 101\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Stop tecnico em 98\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Primeira saida em 106\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Confirmar pullback saudavel, retomada da direcao e volume/)).toBeInTheDocument();
+  });
+
+  it("separates a scout ready for reduced entry from a scout still in formation", async () => {
+    const asset = scoutFormationPayload.assets[0];
+    activePayload = {
+      assets: [{
+        ...asset,
+        watcherState: "SCOUT_READY",
+        executionPlan: {
+          ...asset.executionPlan,
+          state: "SCOUT_READY",
+          scoutReady: true,
+          positionSizeMultiplier: 0.3,
+        },
+      }],
+    };
+
+    render(<RadarPanel />);
+
+    await screen.findByText("BTC");
+
+    expect(screen.getAllByText("Scout pronto")).toHaveLength(2);
+    expect(screen.getByText("Scout pronto: entrada pequena")).toBeInTheDocument();
+    expect(screen.getByText("Entrada pequena: 30%")).toBeInTheDocument();
+    expect(screen.queryByText("Ainda nao entrar")).not.toBeInTheDocument();
   });
 });

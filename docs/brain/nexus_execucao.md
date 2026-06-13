@@ -68,3 +68,18 @@ Links:
 - [[verificacao_execucao_nexus_2026_06_12]]
 - [[varredura_automatica]]
 - [[bugs_abertos]]
+
+## 2026-06-13 - Contrato de apresentacao do plano no Alpha Radar
+
+- O painel deve separar autorizacao atual do plano tecnico:
+  - `SCOUT_CANDIDATE`, watch e movimento em formacao: `Ainda nao entrar`.
+  - `SCOUT_READY`: entrada pequena apenas, com multiplicador quando disponivel.
+  - `READY_TO_EXECUTE`: plano pronto, sem transformar isso em garantia de resultado.
+- Entrada, stop e primeira saida exibidos ao usuario devem vir de `executionPlan.levels`.
+- `keyLevel` e `invalidation` podem orientar espera e cancelamento da tese, mas nao devem ser apresentados como ordem confirmada quando entrada/stop ainda nao existem.
+- Nivel ausente deve permanecer explicitamente pendente; a interface nao pode fabricar alvo ou stop.
+- O usuario deve receber tambem a confirmacao que falta, combinando rota esperada e blockers traduzidos.
+
+Links:
+- [[varredura_automatica]]
+- [[bugs_abertos]]

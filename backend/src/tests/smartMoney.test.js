@@ -551,6 +551,21 @@ test('assessExecutionQuality separates late timing from risk reward quality', ()
   assert.ok(quality.timingScore < 65);
   assert.ok(quality.riskRewardScore >= 70);
   assert.ok(quality.warnings.includes('ENTRY_FAR_FROM_ORDER_BLOCK'));
+
+  const explicitlyPoorPlan = assessExecutionQuality({
+    signal: 'LONG',
+    klines,
+    stages,
+    currentPrice,
+    riskRewardRatio: 3,
+    stopLoss: currentPrice * 0.98,
+    tpSource: 'Mathematical RR 3:1',
+    hasStructuralTP1: false,
+    riskPlanQuality: { score: 0 }
+  });
+
+  assert.ok(explicitlyPoorPlan.riskRewardScore < quality.riskRewardScore);
+  assert.ok(explicitlyPoorPlan.warnings.includes('RISK_PLAN_QUALITY_POOR'));
 });
 
 test('classifyEntryTiming permits early continuation scout but blocks chasing late continuation', () => {

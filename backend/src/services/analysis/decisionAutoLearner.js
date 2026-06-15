@@ -9,9 +9,18 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../../../data');
 const JOURNAL_PATH = path.join(DATA_DIR, 'signal_journal.json');
+const DAY_MS = 24 * 60 * 60 * 1000;
+const AUTO_LEARNER_POLICY_VERSION = 'chronological-holdout-v1';
+const TRAINING_DAYS = 30;
+const VALIDATION_DAYS = 15;
+const MIN_SANDBOX_OUTCOMES = 10;
+
+export function isAutoLearnerOperationallyAllowed(env = process.env) {
+  return env?.DECISION_AUTO_LEARNER_ENABLED === 'true';
+}
 
 const FACTORY_WEIGHTS = {
-  enabled: true,
+  enabled: false,
   familyMultipliers: {
     structure: 1.0,
     location: 1.0,
@@ -30,7 +39,10 @@ const FACTORY_WEIGHTS = {
     lastOptimizationAt: null,
     sandboxWinRate: 0,
     sandboxProfitFactor: 0,
-    sandboxTotalTrades: 0
+    sandboxTotalTrades: 0,
+    validationPolicyVersion: null,
+    trainingWindow: null,
+    validationWindow: null
   }
 };
 
@@ -48,7 +60,27 @@ const MIN_ADAPTIVE_OUTCOMES = 30;
 
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
-class DecisionAutoLearnerService {
+export function buildOptimizationWindows(now = Date.now(), {
+  trainingDays = TRAINING_DAYS,
+  validationDays = VALIDATION_DAYS
+} = {}) {
+  const validationEnd = Number(now);
+  const validationStart = validationEnd - (validationDays * DAY_MS);
+  const trainingEnd = validationStart;
+  const trainingStart = trainingEnd - (trainingDays * DAY_MS);
+  return {
+    training: { start: trainingStart, end: trainingEnd },
+    validation: { start: validationStart, end: validationEnd },
+    overlapMs: Math.max(0, Math.min(trainingEnd, validationEnd) - Math.max(trainingStart, validationStart))
+  };
+}
+
+function timestampInWindow(timestamp, window) {
+  const value = Number(timestamp instanceof Date ? timestamp.getTime() : timestamp);
+  return Number.isFinite(value) && value >= window.start && value < window.end;
+}
+
+export class DecisionAutoLearnerService {
   constructor() {
     this.activeWeights = JSON.parse(JSON.stringify(FACTORY_WEIGHTS));
     this.initialized = false;
@@ -72,11 +104,13 @@ class DecisionAutoLearnerService {
     this.initialized = true;
   }
 
-  sanitizeWeights(weights) {
+  sanitizeWeights(weights, {
+    operationallyAllowed = isAutoLearnerOperationallyAllowed()
+  } = {}) {
     const sanitized = JSON.parse(JSON.stringify(FACTORY_WEIGHTS));
     if (!weights || typeof weights !== 'object') return sanitized;
 
-    sanitized.enabled = weights.enabled !== false;
+    const requestedEnabled = weights.enabled === true;
     
     if (weights.familyMultipliers && typeof weights.familyMultipliers === 'object') {
       for (const key of Object.keys(sanitized.familyMultipliers)) {
@@ -104,10 +138,16 @@ class DecisionAutoLearnerService {
         lastOptimizationAt: weights.metrics.lastOptimizationAt || null,
         sandboxWinRate: typeof weights.metrics.sandboxWinRate === 'number' ? weights.metrics.sandboxWinRate : 0,
         sandboxProfitFactor: typeof weights.metrics.sandboxProfitFactor === 'number' ? weights.metrics.sandboxProfitFactor : 0,
-        sandboxTotalTrades: typeof weights.metrics.sandboxTotalTrades === 'number' ? weights.metrics.sandboxTotalTrades : 0
+        sandboxTotalTrades: typeof weights.metrics.sandboxTotalTrades === 'number' ? weights.metrics.sandboxTotalTrades : 0,
+        validationPolicyVersion: weights.metrics.validationPolicyVersion || null,
+        trainingWindow: weights.metrics.trainingWindow || null,
+        validationWindow: weights.metrics.validationWindow || null
       };
     }
 
+    sanitized.enabled = operationallyAllowed &&
+      requestedEnabled &&
+      sanitized.metrics.validationPolicyVersion === AUTO_LEARNER_POLICY_VERSION;
     return sanitized;
   }
 
@@ -138,13 +178,22 @@ class DecisionAutoLearnerService {
 
   async setEnabled(enabled) {
     await this.init();
-    this.activeWeights.enabled = !!enabled;
+    const operationallyAllowed = isAutoLearnerOperationallyAllowed();
+    const canEnable = operationallyAllowed &&
+      this.activeWeights.metrics?.validationPolicyVersion === AUTO_LEARNER_POLICY_VERSION;
+    this.activeWeights.enabled = !!enabled && canEnable;
     await Settings.updateOne(
       { key: 'adaptive_weights' },
-      { $set: { 'value.enabled': !!enabled, updatedAt: new Date() } },
+      { $set: { 'value.enabled': this.activeWeights.enabled, updatedAt: new Date() } },
       { upsert: true }
     );
-    logger.info(`[AUTO LEARNER] Modo autoaprendizado ${enabled ? 'HABILITADO' : 'DESABILITADO'}.`);
+    if (enabled && !operationallyAllowed) {
+      logger.warn('[AUTO LEARNER] Ativacao rejeitada: DECISION_AUTO_LEARNER_ENABLED nao esta explicitamente habilitado.');
+    } else if (enabled && !canEnable) {
+      logger.warn('[AUTO LEARNER] Ativacao rejeitada: pesos ainda nao possuem validacao cronologica atual.');
+    } else {
+      logger.info(`[AUTO LEARNER] Modo autoaprendizado ${this.activeWeights.enabled ? 'HABILITADO' : 'DESABILITADO'}.`);
+    }
     return this.activeWeights;
   }
 
@@ -172,15 +221,29 @@ class DecisionAutoLearnerService {
     logger.info('[AUTO LEARNER] Iniciando ciclo diário de sintonização adaptativa...');
 
     const now = Date.now();
-    const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+    const windows = buildOptimizationWindows(now);
+    if (windows.overlapMs !== 0) {
+      throw new Error('Janelas de treino e validacao do Auto Learner estao sobrepostas.');
+    }
     
-    // Obter sinais e trades reais dos últimos 30 dias
-    const journalRecords = this.readJournalRecords().filter(r => r.timestamp >= thirtyDaysAgo);
+    // Carregar treino e holdout, mantendo as janelas cronologicamente isoladas.
+    const journalRecords = this.readJournalRecords().filter(r =>
+      timestampInWindow(r.timestamp, {
+        start: windows.training.start,
+        end: windows.validation.end
+      })
+    );
+    const trainingJournalRecords = journalRecords.filter(r =>
+      timestampInWindow(r.timestamp, windows.training)
+    );
     let closedTrades = [];
     try {
       closedTrades = await Trade.find({
         status: 'CLOSED',
-        timestamp: { $gte: new Date(thirtyDaysAgo) },
+        timestamp: {
+          $gte: new Date(windows.training.start),
+          $lt: new Date(windows.training.end)
+        },
         isManual: { $ne: true },
         orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
       }).lean();
@@ -192,7 +255,7 @@ class DecisionAutoLearnerService {
     const validOutcomes = [];
     
     // 1. Processar registros do Journal
-    for (const record of journalRecords) {
+    for (const record of trainingJournalRecords) {
       const outcome = String(record.outcome || '').toUpperCase();
       const isTerminal = ['WIN', 'TP', 'LOSS', 'SL', 'PROFIT'].includes(outcome);
       const hasPnl = typeof record.pnl === 'number' && Number.isFinite(record.pnl);
@@ -200,6 +263,7 @@ class DecisionAutoLearnerService {
         validOutcomes.push({
           symbol: record.symbol,
           direction: record.direction,
+          timestamp: Number(record.timestamp),
           pnl: hasPnl ? record.pnl : (['WIN', 'TP', 'PROFIT'].includes(outcome) ? 1.0 : -1.0),
           scoreFamilies: record.features.scoreFamilies,
           scoreComponents: record.features.scoreComponents || {},
@@ -211,21 +275,25 @@ class DecisionAutoLearnerService {
 
     // 2. Mesclar com Trades do MongoDB se não estiverem duplicados
     for (const trade of closedTrades) {
-      const alreadyHas = validOutcomes.some(o => 
-        o.symbol === trade.symbol && 
-        Math.abs(o.pnl - trade.pnl) < 0.001
+      const tradeTimestamp = trade.timestamp instanceof Date ? trade.timestamp.getTime() : Number(trade.timestamp);
+      const alreadyHas = validOutcomes.some(o =>
+        o.symbol === trade.symbol &&
+        Number.isFinite(tradeTimestamp) &&
+        Math.abs(Number(o.timestamp) - tradeTimestamp) < 5 * 60 * 1000
       );
       if (!alreadyHas && trade.score && trade.tradeContext) {
         // Tenta achar um registro correspondente no journal para pegar a assinatura de famílias
-        const matchingJournal = journalRecords.find(jr => 
-          jr.symbol === trade.symbol && 
-          Math.abs(jr.timestamp - trade.timestamp.getTime()) < 5 * 60 * 1000
+        const matchingJournal = trainingJournalRecords.find(jr =>
+          jr.symbol === trade.symbol &&
+          Number.isFinite(tradeTimestamp) &&
+          Math.abs(jr.timestamp - tradeTimestamp) < 5 * 60 * 1000
         );
 
         if (matchingJournal && matchingJournal.features && matchingJournal.features.scoreFamilies) {
           validOutcomes.push({
             symbol: trade.symbol,
             direction: trade.type,
+            timestamp: tradeTimestamp,
             pnl: trade.pnl,
             scoreFamilies: matchingJournal.features.scoreFamilies,
             scoreComponents: matchingJournal.features.scoreComponents || {},
@@ -237,10 +305,10 @@ class DecisionAutoLearnerService {
     }
 
     if (validOutcomes.length < MIN_ADAPTIVE_OUTCOMES) {
-      logger.info(`[AUTO LEARNER] Amostra insuficiente nos ultimos 30 dias (${validOutcomes.length}/${MIN_ADAPTIVE_OUTCOMES}). Calibragem mantida segura.`);
+      logger.info(`[AUTO LEARNER] Amostra insuficiente na janela de treino (${validOutcomes.length}/${MIN_ADAPTIVE_OUTCOMES}). Calibragem mantida segura.`);
       return {
         success: false,
-        reason: `Amostra insuficiente de trades finalizados nos ultimos 30 dias (${validOutcomes.length}/${MIN_ADAPTIVE_OUTCOMES}).`,
+        reason: `Amostra insuficiente na janela de treino (${validOutcomes.length}/${MIN_ADAPTIVE_OUTCOMES}).`,
         activeWeights: this.activeWeights
       };
     }
@@ -295,18 +363,27 @@ class DecisionAutoLearnerService {
       familyCaps: proposedCaps
     };
 
-    const sandboxResult = this.runSandboxBacktest(proposedWeights, journalRecords);
+    const sandboxResult = this.runSandboxBacktest(proposedWeights, journalRecords, windows.validation);
 
     // ── Camada de Blindagem 4: Sandbox de Sanidade Silenciosa ──
     const activeSandbox = this.runSandboxBacktest({
       familyMultipliers: currentMults,
       familyCaps: this.activeWeights.familyCaps
-    }, journalRecords);
+    }, journalRecords, windows.validation);
 
     const activePF = activeSandbox.profitFactor || 1.0;
     const proposedPF = sandboxResult.profitFactor || 0.0;
 
     logger.info(`[AUTO LEARNER] Sandbox Replay finalizado. PF Atual: ${activePF.toFixed(2)} | PF Proposto: ${proposedPF.toFixed(2)}.`);
+
+    if (sandboxResult.totalTrades < MIN_SANDBOX_OUTCOMES) {
+      logger.warn(`[AUTO LEARNER] Otimizacao rejeitada: holdout com apenas ${sandboxResult.totalTrades}/${MIN_SANDBOX_OUTCOMES} resultados.`);
+      return {
+        success: false,
+        reason: `Holdout cronologico insuficiente (${sandboxResult.totalTrades}/${MIN_SANDBOX_OUTCOMES}).`,
+        activeWeights: this.activeWeights
+      };
+    }
 
     if (proposedPF < 1.2 || proposedPF < activePF) {
       logger.warn(`[AUTO LEARNER] Otimização Proposta rejeitada na Sandbox. PF Proposto (${proposedPF.toFixed(2)}) abaixo do limiar (1.2) ou menor que o Atual (${activePF.toFixed(2)}).`);
@@ -324,7 +401,16 @@ class DecisionAutoLearnerService {
       lastOptimizationAt: new Date(),
       sandboxWinRate: Number(sandboxResult.winRate.toFixed(1)),
       sandboxProfitFactor: Number(proposedPF.toFixed(2)),
-      sandboxTotalTrades: sandboxResult.totalTrades
+      sandboxTotalTrades: sandboxResult.totalTrades,
+      validationPolicyVersion: AUTO_LEARNER_POLICY_VERSION,
+      trainingWindow: {
+        start: new Date(windows.training.start),
+        end: new Date(windows.training.end)
+      },
+      validationWindow: {
+        start: new Date(windows.validation.start),
+        end: new Date(windows.validation.end)
+      }
     };
 
     await Settings.updateOne(
@@ -340,13 +426,13 @@ class DecisionAutoLearnerService {
     };
   }
 
-  runSandboxBacktest(proposedWeights, journalRecords = null) {
+  runSandboxBacktest(proposedWeights, journalRecords = null, validationWindow = null) {
     const records = journalRecords || this.readJournalRecords();
-    const fifteenDaysAgo = Date.now() - 15 * 24 * 60 * 60 * 1000;
+    const window = validationWindow || buildOptimizationWindows(Date.now()).validation;
     
     // Filtrar sinais operados de fato nos últimos 15 dias que possuem desfecho
     const testSample = records.filter(r => 
-      r.timestamp >= fifteenDaysAgo &&
+      timestampInWindow(r.timestamp, window) &&
       ['WIN', 'TP', 'LOSS', 'SL', 'PROFIT'].includes(String(r.outcome || '').toUpperCase()) &&
       typeof r.pnl === 'number' &&
       r.features && 

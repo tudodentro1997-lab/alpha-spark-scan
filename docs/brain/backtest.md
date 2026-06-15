@@ -49,6 +49,8 @@ Usar pelo menos 10 moedas e testar:
 - falso positivo;
 - oportunidades perdidas.
 
+Validacao final deve usar `decisionSampleStep=1`. Valores maiores podem ser usados apenas para diagnostico preliminar e precisam ser rotulados como aproximacao.
+
 ### Walk-forward
 
 Separar periodo de calibracao e periodo fora da amostra quando houver otimizacao.
@@ -86,3 +88,37 @@ Melhor um backtest honesto com resultado mediano do que um backtest bonito e fal
 Links:
 - [[varredura_automatica]]
 - [[regras_nexus]]
+
+### 2026-06-14 - Guardrails aprovados, edge de 90 dias reprovado
+
+- Replay Futures com 10 simbolos, decisao em 5m e `sampleStep=3` manteve `LOOKAHEAD=0`.
+- Em 30 dias, o modo atual teve PF 1,73 no Conservador e 1,60 no Hunter.
+- Em 90 dias, o mesmo motor caiu para PF 0,55 no Conservador e 0,59 no Hunter.
+- O score v2 permaneceu sombra porque melhorou o Conservador, mas piorou o Hunter no teste comparativo de 30 dias.
+- Resultado: correcoes de seguranca aprovadas; execucao automatica real reprovada.
+- Revisao posterior confirmou que `sampleStep=3` era diagnostico preliminar, nao validacao final.
+- A validacao corrigida usou `sampleStep=1` e bloqueios horarios compartilhados com producao.
+- Resultado corrigido: Conservador PF 0,55 e Hunter PF 0,67; ambos continuam reprovados.
+- Todos os trades foram scouts; scanner, entrada FULL, Asset DNA e auto learner ainda exigem validacoes proprias.
+
+Relatorio:
+- [[calibracao_motor_sinais_2026_06_14]]
+
+### 2026-06-14 - Triagem walk-forward de politicas SCOUT
+
+- Criado `backend/scripts/auditScoutPolicyWalkForward.mjs` com core testavel em `backend/src/backtest/scoutPolicyWalkForward.js`.
+- Metodologia: quatro folds cronologicos, cada um com 30 dias de treino e 15 dias de holdout, passo de 15 dias.
+- Integridade exigida pelo auditor: `LOOKAHEAD=0` e `decisionSampleStep=1`.
+- Politicas testadas: baseline, somente alvo estrutural, sem continuacao crua, sem override de rejeicao, somente pullback/reteste e pullback/reteste com alvo estrutural.
+- Todas as politicas foram reprovadas na triagem.
+- Melhor recorte observado: `pullback_retest_only` no Hunter, PF 1,01 e PnL +0,0481 nos holdouts; resultado insuficiente e instavel.
+- A triagem usa trades congelados e nao mede trades substitutos, capacidade liberada ou mudancas futuras do Risk Guard. Mesmo um candidato aprovado ainda exigiria replay completo end-to-end.
+
+Comando reproduzivel:
+
+```powershell
+node backend/scripts/auditScoutPolicyWalkForward.mjs --input=audit_results/live_replay_binance_30d/live_replay_binance_30d_2026-06-14T13-37-31-919Z.json
+```
+
+Relatorio:
+- `audit_results/live_replay_binance_30d/scout_policy_walk_forward_2026-06-14T19-03-55-949Z.md`

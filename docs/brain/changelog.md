@@ -2,6 +2,120 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
+## 2026-06-15 - Hold Scan vira radar dinamico de projetos menores
+
+Tipo: feature de descoberta + seguranca + UX + testes
+Modulo: Analise Fundamentalista / Hold Scan
+
+Resumo:
+- O modo padrao deixou de depender de lista fixa de moedas conhecidas.
+- Criada pre-selecao dinamica de projetos entre aproximadamente US$ 25 milhoes e US$ 3 bilhoes de market cap.
+- A pre-selecao usa volume, turnover, supply, anti-FOMO e evidencia de TVL no DefiLlama.
+- Stablecoins, wrapped/staked, tokens alavancados, ouro tokenizado e memecoins conhecidas sao excluidos.
+- A interface separa radar inicial `preScreened` de descobertas realmente auditadas.
+- Ate 6 projetos recebem auditoria profunda por rodada para reduzir falhas do CoinGecko publico.
+- Descoberta auditada exige fundamento, risco, confianca, identidade e ausencia de blockers criticos.
+
+Validacao:
+- Radar real retornou 12 projetos menores, incluindo CVX, RUNE, LDO, JST, POL, EIGEN, STRK e PENDLE.
+- Auditoria profunda concluiu 5/6 e promoveu LDO como descoberta auditada; EIGEN falhou por rate limit e nao foi promovido.
+- Testes focados: 16/16.
+- Suite completa: frontend 7/7 e backend 241/241.
+- TypeScript e build de producao aprovados.
+
+Links:
+- [[analise_fundamentalista]]
+- [[bugs_resolvidos]]
+- [[bugs_abertos]]
+
+## 2026-06-15 - Varredura fundamentalista separa aprovados de projetos para aprofundar
+
+Tipo: correcao de produto + UX + testes
+Modulo: Analise Fundamentalista / Hold Scan
+
+Resumo:
+- Corrigido o universo inicial que analisava discovery primeiro e deixava BTC, ETH, SOL, BNB e AVAX fora da rodada padrao.
+- A rodada inicial passou a usar universo balanceado com projetos core, estabelecidos e discovery.
+- Mantido o filtro conservador para `RESEARCH_CANDIDATE` e `OBSERVE`.
+- Criada `researchWatchlist` separada para projetos relevantes ainda nao aprovados por falta de dados, revisao ou risco alto.
+- Contratos criticos, `AVOID` e risco extremo continuam fora do radar de pesquisa.
+- A interface passou a separar aprovados, projetos para aprofundar, fora do radar e cobertura real.
+
+Validacao:
+- Testes focados fundamentalistas/creditos: 14/14.
+- Suite completa: frontend 7/7 e backend 239/239.
+- TypeScript `--noEmit` aprovado.
+- Build de producao aprovado.
+- Varredura real v3: 5 aprovados, 1 para aprofundar e cobertura parcial 6/12 por rate limit do CoinGecko.
+
+Links:
+- [[analise_fundamentalista]]
+- [[bugs_resolvidos]]
+- [[bugs_abertos]]
+
+## 2026-06-14 - Guardrails da analise Fundamentalista
+
+Tipo: seguranca de dados + politica de elegibilidade + UX + testes
+Modulo: Analise Fundamentalista / Hold Scan / Creditos
+
+Resumo:
+- Criada identidade canonica por CoinGecko ID, blockchain e contrato.
+- Simbolos ambiguos deixam de ser resolvidos silenciosamente.
+- Liquidez DexScreener somente entra quando contrato e rede correspondem.
+- Hold Assessment passou a bloquear risco extremo, dados insuficientes e identidade limitada.
+- Removidos percentuais fixos de carteira, bonus discovery e fator especulativo `potencial2027`.
+- IA ficou limitada a explicacao sanitizada.
+- Varredura registra cobertura parcial, exclui nao elegiveis e falha quando a maioria das fontes nao responde.
+- Rotas fundamentalistas estornam creditos quando terminam em erro HTTP.
+- UI deixou de afirmar website/contrato verificados alem da evidencia disponivel.
+
+Validacao:
+- Testes focados: 12/12.
+- Suite completa: frontend 7/7 e backend 237/237.
+- TypeScript `--noEmit` aprovado.
+- Build de producao aprovado.
+- Testes reais: `CAT`/`PAY` recusados; `simon-s-cat`, `paypal-usd`, BTC, LINK e PEPE analisados com nova politica.
+- Varredura real v2 retornou apenas candidatos elegiveis e informou cobertura parcial.
+
+Links:
+- [[analise_fundamentalista]]
+- [[planos_e_creditos]]
+- [[api_exchanges]]
+
+## 2026-06-14 - Triagem walk-forward reprova todas as politicas SCOUT testadas
+
+Tipo: ferramenta de auditoria + walk-forward
+Modulo: Backtest / Nexus / Politica SCOUT
+Arquivos alterados:
+- `backend/src/backtest/scoutPolicyWalkForward.js`
+- `backend/scripts/auditScoutPolicyWalkForward.mjs`
+- `backend/src/tests/scoutPolicyWalkForward.test.js`
+- `package.json`
+- `docs/brain/backtest.md`
+- `docs/brain/calibracao_motor_sinais_2026_06_14.md`
+- `docs/brain/bugs_abertos.md`
+- `docs/brain/changelog.md`
+
+Resumo:
+- Criada triagem offline de politicas SCOUT com quatro folds cronologicos: 30 dias de treino e 15 dias de holdout, passo de 15 dias.
+- O auditor recusa replay com lookahead ou `decisionSampleStep` diferente de 1.
+- Foram comparados baseline, alvo estrutural, exclusao de continuacao crua, exclusao de override de rejeicao, somente pullback/reteste e pullback/reteste com alvo estrutural.
+- Nenhuma politica passou os criterios de estabilidade e resultado liquido fora da amostra.
+- O melhor recorte foi `pullback_retest_only` no Hunter, com PF 1,01 e PnL +0,0481 nos holdouts, mas falhou margem minima e estabilidade entre folds.
+- Nenhuma regra de producao foi alterada.
+
+Validacao:
+- Testes focados do auditor: 4/4.
+- Suite completa: frontend 7/7 e backend 225/225.
+- Build de producao aprovado.
+- Replay fonte com `LOOKAHEAD=0` e `decisionSampleStep=1`.
+- Relatorio: `audit_results/live_replay_binance_30d/scout_policy_walk_forward_2026-06-14T19-03-55-949Z.md`.
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]
+- [[bugs_abertos]]
+
 ## 2026-06-13 - Auditoria adversarial completa da aba Sinais
 
 Tipo: auditoria + replay + validacao pre-lancamento
@@ -1259,4 +1373,31 @@ Links:
 - [[varredura_automatica]]
 - [[nexus_execucao]]
 - [[regras_nexus]]
+
+## 2026-06-14 - Guardrails do motor e validacao de calibracao
+
+Tipo: seguranca logica + calibracao + backtest
+Modulo: Analise / Scanner / Score / Auto learner
+
+Resumo:
+- Asset DNA deixou de relaxar threshold e passou a considerar stops.
+- Auto learner passou a exigir holdout cronologico sem sobreposicao, inicia desligado e exige opt-in operacional explicito.
+- Stops/alvos sem base tecnica passaram a bloquear execucao.
+- Full scan deixou de publicar `WATCHING`, forcar quantidade e ignorar cooldown.
+- Score v2 foi criado como candidato sombra e nao foi ativado.
+- Testes passaram, mas replay de 90 dias reprovou edge nos dois modos.
+
+Validacao:
+- Frontend 7/7.
+- Backend 221/221.
+- Build aprovado.
+- Replay 30d e 90d com `LOOKAHEAD=0`.
+- Replay corrigido para compartilhar bloqueios horarios com producao.
+- Validacao final repetida com `sampleStep=1`: Conservador PF 0,55 e Hunter PF 0,67.
+- Plano alternativo de scout agora registra motivo efetivo e preserva o blocker original em `executionOverride`.
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]
+- [[bugs_abertos]]
 

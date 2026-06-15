@@ -2,6 +2,60 @@ import { Trade } from '../../models/Trade.js';
 import { AssetDna } from '../../models/AssetDna.js';
 import logger from '../../utils/logger.js';
 
+const MIN_DNA_RISK_SAMPLE = 10;
+
+function normalizeCloseReason(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+export function isStopLossOutcome(trade = {}) {
+  if (trade?.monitor?.slHit === true) return true;
+  const reason = normalizeCloseReason(trade?.closeReason);
+  if (!reason || reason.includes('FALHA NO STOP LOSS')) return false;
+  return reason === 'STOP' ||
+    reason === 'STOP_LOSS' ||
+    reason === 'SL' ||
+    /\bSTOP[\s_-]*LOSS(?:\s+ATINGIDO)?\b/.test(reason);
+}
+
+export function resolveAssetDnaThreshold({
+  profile = null,
+  userMinScore = 85
+} = {}) {
+  const requiredBase = Number.isFinite(Number(userMinScore)) ? Number(userMinScore) : 85;
+  const totalTrades = Number(profile?.totalTrades || 0);
+  const winrate = Number(profile?.winrate || 0);
+  const fakeoutRatio = Number(profile?.fakeoutRatio || 0);
+  let requiredMinScore = requiredBase;
+  let reason = null;
+
+  // DNA can make the gate safer, never easier. Positive history remains
+  // diagnostic until it proves value in chronological out-of-sample tests.
+  if (totalTrades >= MIN_DNA_RISK_SAMPLE && fakeoutRatio > 0.35) {
+    requiredMinScore = Math.max(requiredMinScore, 90);
+    reason = `DNA: Fakeout ratio elevado (${(fakeoutRatio * 100).toFixed(0)}%). Sarrafo elevado para ${requiredMinScore}.`;
+  } else if (totalTrades >= MIN_DNA_RISK_SAMPLE && winrate < 40) {
+    requiredMinScore = Math.max(requiredMinScore, 88);
+    reason = `DNA: Winrate historico baixo (${winrate.toFixed(1)}%). Sarrafo elevado para ${requiredMinScore}.`;
+  } else if (totalTrades > 0 && totalTrades < MIN_DNA_RISK_SAMPLE) {
+    reason = `DNA: Amostra insuficiente (${totalTrades}/${MIN_DNA_RISK_SAMPLE}). Sarrafo nao foi reduzido.`;
+  } else if (totalTrades >= MIN_DNA_RISK_SAMPLE && winrate >= 60 && fakeoutRatio <= 0.15) {
+    reason = `DNA: Historico positivo (${winrate.toFixed(1)}%), mantido apenas como evidencia; sarrafo nao foi reduzido.`;
+  }
+
+  return {
+    requiredMinScore,
+    reason,
+    sampleSize: totalTrades,
+    minimumRiskSample: MIN_DNA_RISK_SAMPLE,
+    canRelaxThreshold: false
+  };
+}
+
 /**
  * Retorna o perfil de DNA da moeda persistido ou cria um novo com valores padrão.
  */
@@ -66,8 +120,7 @@ export async function calibrateAssetDna(symbol) {
     const closedTrades = await Trade.find({
       symbol: cleanSymbol,
       status: 'CLOSED',
-      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' },
-      closeReason: { $not: /Stop Loss/i }
+      orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
     });
     
     if (closedTrades.length === 0) {
@@ -97,7 +150,7 @@ export async function calibrateAssetDna(symbol) {
       } else {
         lossTrades++;
         totalLossPnl += pnl;
-        if (t.closeReason === 'STOP_LOSS' || t.closeReason === 'STOP' || t.monitor?.slHit === true) {
+        if (isStopLossOutcome(t)) {
           fakeoutTrades++;
         }
       }

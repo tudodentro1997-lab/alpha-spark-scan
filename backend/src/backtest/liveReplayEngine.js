@@ -14,6 +14,7 @@ import { compareAnalyses, evaluateComparisonOutcome, aggregateComparisons } from
 import { buildDecisionAuditTrail, buildAuditTrailSummary, compactAuditTrail } from './replayAuditTrail.js';
 import { compareReplayWithProduction } from './productionReplayComparator.js';
 import { analyzeMovementCapture, compareMovementCapture } from './movementCaptureAnalyzer.js';
+import { PRODUCTION_BLOCKED_ENTRY_UTC_HOURS } from '../services/operationalRiskPolicy.js';
 
 const DEFAULT_SYMBOLS = [
   { display: 'BTC/USDT', alternatives: ['BTCUSDT'] },
@@ -619,6 +620,7 @@ export async function runLiveReplayBinance30d(options = {}) {
       riskPct,
       maxSimultaneous,
       maxTradesPerDay,
+      blockedUtcHours: PRODUCTION_BLOCKED_ENTRY_UTC_HOURS,
       feeRate,
       defaultSlippage,
       highSlippageMin,
@@ -1018,6 +1020,7 @@ export async function runLiveReplayBinance30d(options = {}) {
       riskPct,
       maxSimultaneous,
       maxTradesPerDay,
+      blockedUtcHours: PRODUCTION_BLOCKED_ENTRY_UTC_HOURS,
       feeRate,
       defaultSlippage,
       highSlippageMin,

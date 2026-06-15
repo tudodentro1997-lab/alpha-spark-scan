@@ -337,6 +337,19 @@ export function applyRegimeExecutionPlanToSignal({
     };
   }
 
+  const originalReason = analysis.reason || analysis.signalReason || null;
+  const originalExecutionBlockers = Array.isArray(analysis.executionBlockers)
+    ? [...analysis.executionBlockers]
+    : [];
+  const executionMode = String(hybridTrigger.executionMode || executionPlan.executionMode || '').toUpperCase();
+  const targetOnlyScoutPlan = executionMode === 'SCOUT' && [
+    originalReason,
+    ...originalExecutionBlockers
+  ].some(reason => /TARGET_ZONE_RR_TOO_LOW|TP1_MATHEMATICAL_NOT_EXECUTABLE|NO_QUALIFIED_TARGET|NO_STRUCTURAL_LIQUIDITY_TARGET/i.test(String(reason || '')));
+  const effectiveReason = targetOnlyScoutPlan
+    ? 'SCOUT_REGIME_TARGET_PLAN'
+    : originalReason || plan.reason;
+
   const tradeStrategy = {
     ...(analysis.tradeStrategy || {}),
     entry: plan.entry,
@@ -370,10 +383,22 @@ export function applyRegimeExecutionPlanToSignal({
       tradeStrategy,
       hybridTrigger,
       executionPlan,
+      reason: effectiveReason,
+      signalReason: effectiveReason,
+      executionOverride: targetOnlyScoutPlan
+        ? {
+            type: 'SCOUT_REGIME_TARGET_PLAN',
+            originalReason,
+            originalExecutionBlockers,
+            executionMode,
+            justification: plan.reason
+          }
+        : analysis.executionOverride,
       executionWarnings: [
         ...new Set([
           ...(analysis.executionWarnings || []),
-          'REGIME_EXECUTION_PLAN_BUILT'
+          'REGIME_EXECUTION_PLAN_BUILT',
+          ...(targetOnlyScoutPlan ? ['SCOUT_TARGET_BLOCKER_PRESERVED_AS_AUDIT_CONTEXT'] : [])
         ])
       ]
     }

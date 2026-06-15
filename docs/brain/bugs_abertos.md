@@ -299,3 +299,55 @@ Plano de correcao: Aplicar cooldown por motivo ate o horario de retomada, manten
 Links:
 - [[verificacao_execucao_nexus_2026_06_12]]
 - [[varredura_automatica]]
+
+### 2026-06-14 - Motor nao sustenta edge no replay de 90 dias
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Analise / Score / Nexus / Backtest
+Descricao: Apos guardrails de stop, alvo, Asset DNA, publicacao e auto learner, o replay Futures de 90 dias terminou com PF 0,55 no Conservador e 0,59 no Hunter.
+Impacto: O recorte lucrativo de 30 dias nao generaliza; liberar execucao automatica real tende a perder capital.
+Plano de correcao: Decompor resultados por regime, setup, ativo, lado, horario, timing e motivo de saida; calibrar em treino e aprovar somente em holdout/walk-forward.
+Atualizacao 2026-06-14: A triagem walk-forward de seis politicas SCOUT reprovou todas as variantes. O melhor recorte, somente pullback/reteste no Hunter, ficou em PF 1,01 e PnL +0,0481 nos holdouts, sem margem ou estabilidade suficientes. O proximo diagnostico deve focar gatilho de entrada por regime/timing, nao apenas bloqueio de categorias.
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]
+
+### 2026-06-14 - Fundamental Score ainda nao possui calibracao historica
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Analise Fundamentalista
+Descricao: Os guardrails impedem recomendacoes perigosas, mas os pesos do Fundamental Score continuam heuristicas sem validacao contra snapshots historicos e resultados futuros.
+Impacto: O score serve para triagem comparativa, mas nao prova capacidade de prever sobrevivencia, drawdown ou retorno relativo ao BTC.
+Plano de correcao: Criar dataset temporal versionado, separar treino/holdout e medir calibracao, falsos positivos, drawdown e sobrevivencia em 30/90/180 dias.
+Links:
+- [[analise_fundamentalista]]
+- [[backtest]]
+
+### 2026-06-14 - CoinGecko publico limita cobertura da varredura fundamentalista
+
+Severidade: MEDIO
+Status: ABERTO
+Modulo: Analise Fundamentalista / APIs
+Descricao: A varredura real recebeu rate limit do CoinGecko mesmo com retry controlado, resultando em cobertura parcial.
+Impacto: Algumas rodadas podem analisar menos ativos que o solicitado.
+Atualizacao 2026-06-15: A varredura v3 balanceada analisou com sucesso 6/12 ativos antes do rate limit. A interface informa a cobertura e ainda retornou 5 aprovados e 1 projeto para aprofundar.
+Atualizacao 2026-06-15 (discovery v4): O radar inicial usa uma unica consulta de mercado + DefiLlama e exibe ate 12 pre-selecionados. A auditoria profunda foi limitada a 6 por rodada; validacao real concluiu 5/6. O rate limit ainda pode impedir parte das auditorias profundas.
+Plano de correcao: Avaliar plano/API key oficial, fila compartilhada, cache persistente e controle de concorrencia por usuario. Manter cobertura parcial explicita e estorno quando a maioria falhar.
+Links:
+- [[analise_fundamentalista]]
+- [[api_exchanges]]
+- [[regras_nexus]]
+
+### 2026-06-14 - Replay de execucao cobre apenas scouts e nao valida todo o funil
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Backtest / Scanner / Nexus
+Descricao: A validacao de 90 dias analisou dez simbolos, mas todos os 107/112 trades executados foram `SCOUT`, somente quatro ativos tiveram trades fechados, e o replay ignora Asset DNA, auto learner e selecao inicial do scanner.
+Impacto: O replay e util para diagnosticar a politica de scout, mas nao prova qualidade da varredura, entrada FULL ou calibracao adaptativa.
+Plano de correcao: Criar suites separadas de paridade para scanner, FULL, scout e modulos adaptativos; exigir cobertura minima por rota e ativo no relatorio.
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]

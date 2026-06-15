@@ -1,11 +1,12 @@
 import { saasManager } from '../services/saasManager.js';
 import { User } from '../models/User.js';
+import crypto from 'node:crypto';
 
 /**
  * Middleware that consumes Spark Credits before allowing the route to execute.
  * @param {string} featureName - The name of the feature to consume credits for (e.g., 'scan_simples').
  */
-export const requireCredits = (featureName) => {
+export const requireCredits = (featureName, options = {}) => {
   return async (req, res, next) => {
     try {
       if (!req.user || !req.user.uid) {
@@ -30,7 +31,17 @@ export const requireCredits = (featureName) => {
       }
 
       // 3. Consome créditos
-      await saasManager.consumeCredits(user._id, featureName);
+      const referenceId = crypto.randomUUID();
+      const usage = await saasManager.consumeCredits(user._id, featureName, referenceId);
+
+      if (options.refundOnFailure === true && usage?.cost > 0) {
+        res.once('finish', () => {
+          if (res.statusCode < 400) return;
+          void saasManager
+            .refundCredits(user._id, usage, `${featureName}_failed_http_${res.statusCode}`)
+            .catch((refundError) => console.error('[CREDIT MIDDLEWARE] Falha no estorno:', refundError));
+        });
+      }
       
       next();
     } catch (error) {

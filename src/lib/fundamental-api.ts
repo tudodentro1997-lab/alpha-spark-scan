@@ -203,6 +203,7 @@ export interface FundamentalScore {
   fundamentalScore: number;
   riskScore: number;
   dataConfidenceScore: number;
+  calibrationStatus?: "heuristic_unvalidated" | "validated";
   nivel: "BAIXO" | "MEDIO" | "ALTO" | "EXTREMO";
   blockers?: string[];
   explanations?: {
@@ -213,9 +214,10 @@ export interface FundamentalScore {
 }
 
 export interface FundamentalDataQuality {
-  level: "high" | "medium" | "low";
+  level: "high" | "medium" | "low" | "insufficient";
   label: string;
   confidence: string;
+  dataConfidenceScore?: number;
   mode: string;
   criticalMissing: string[];
   summary: string;
@@ -223,12 +225,26 @@ export interface FundamentalDataQuality {
 
 export interface HoldAssessment {
   recommendation: string;
-  maxPortfolioPct: number;
+  eligibility?: "AVOID" | "INSUFFICIENT_DATA" | "HIGH_RISK_OBSERVE" | "RESEARCH_CANDIDATE" | "OBSERVE" | "NOT_ELIGIBLE";
+  maxPortfolioPct: number | null;
   horizon: string;
   confidence: string;
   reasons: string[];
   risks: string[];
   conditionsToImprove: string[];
+}
+
+export interface CanonicalAssetIdentity {
+  coinGeckoId: string | null;
+  symbol: string;
+  name: string | null;
+  resolution: string;
+  assetPlatformId: string | null;
+  primaryPlatform: string | null;
+  primaryContract: { platform: string; address: string; normalizedAddress: string } | null;
+  contracts: Array<{ platform: string; address: string; normalizedAddress: string }>;
+  nativeChain: string | null;
+  status: "confirmed" | "limited";
 }
 
 export interface ProtocolMetrics {
@@ -307,38 +323,96 @@ export interface FundamentalResult {
   analysisMode?: string;
   sourceConfidence?: string;
   aiUsed?: boolean;
+  canonicalIdentity?: CanonicalAssetIdentity;
   timestamp: number;
+}
+
+export interface FundamentalScanItem {
+  symbol: string;
+  token: string;
+  price: number | null;
+  marketCap: number | null;
+  categories: string[];
+  score: number;
+  riskScore: number;
+  dataConfidenceScore: number;
+  riskLevel: string;
+  recommendation: string;
+  eligibility?: HoldAssessment["eligibility"];
+  maxPortfolioPct: number | null;
+  confidence: string;
+  discoveryTier?: "core" | "established" | "discovery";
+  identityStatus?: "confirmed" | "limited";
+  discoveryPrefilter?: {
+    marketCapRank?: number;
+    turnover?: number;
+    circulatingRatio?: number | null;
+    change7d?: number;
+    change30d?: number;
+    prefilterScore?: number;
+    discoveryTvl?: number;
+  } | null;
+  discovery?: {
+    eligible: boolean;
+    discoveryScore: number;
+    expansionStage: "MICRO_CAP" | "EMERGING" | "GROWTH";
+    discoveryStatus: "PROMISING_RESEARCH" | "EARLY_RESEARCH";
+    thesis: string[];
+    risks: string[];
+  };
+  researchStatus?: "HIGH_RISK" | "NEEDS_DATA" | "NEEDS_REVIEW";
+  researchNote?: string;
+  dataQuality?: FundamentalDataQuality;
+  protocolMetrics?: ProtocolMetrics;
+  unlockData?: UnlockData;
+  holders?: number | null;
+  topHoldersConcentration?: number | null;
+  blockers: string[];
+  reasons: string[];
+  risks: string[];
+  missingData: string[];
+  website: string;
+  logoUrl: string;
 }
 
 export interface FundamentalScanResult {
   version: string;
+  scanMode?: "dynamic_discovery" | "custom" | "curated_discovery_fallback";
+  status?: "complete" | "partial";
   scanned: number;
+  successful?: number;
+  preScreenedReturned?: number;
   returned: number;
+  researchReturned?: number;
+  discoveryReturned?: number;
   generatedAt: string;
   universe: string[];
-  results: Array<{
+  preScreened?: Array<{
+    coinGeckoId: string;
     symbol: string;
     token: string;
-    price: number | null;
-    marketCap: number | null;
-    categories: string[];
-    score: number;
-    riskLevel: string;
+    marketCap: number;
+    volume24h: number;
+    marketCapRank: number;
+    turnover: number;
+    circulatingRatio: number | null;
+    change7d: number;
+    change30d: number;
+    protocolTvl: number;
+    prefilterScore: number;
+    expansionStage: "MICRO_CAP" | "EMERGING" | "GROWTH";
+    status: "PRE_SCREENED";
+    note: string;
+  }>;
+  results: FundamentalScanItem[];
+  discoveries?: FundamentalScanItem[];
+  researchWatchlist?: FundamentalScanItem[];
+  excluded?: Array<{
+    symbol: string;
+    eligibility?: HoldAssessment["eligibility"];
     recommendation: string;
-    maxPortfolioPct: number;
-    confidence: string;
-    discoveryTier?: "blue_chip" | "discovery";
-    dataQuality?: FundamentalDataQuality;
-    protocolMetrics?: ProtocolMetrics;
-    unlockData?: UnlockData;
-    holders?: number | null;
-    topHoldersConcentration?: number | null;
-    blockers: string[];
-    reasons: string[];
-    risks: string[];
-    missingData: string[];
-    website: string;
-    logoUrl: string;
+    riskScore: number;
+    dataConfidenceScore: number;
   }>;
   errors: Array<{ symbol: string; error: string }>;
   warnings: string[];
@@ -505,6 +579,9 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
   }
 
   const detail = beData;
+  if (!detail.score || !detail.dataQuality || !detail.holdAssessment || !detail.conclusion) {
+    throw new Error("A analise fundamentalista retornou um contrato incompleto. Nenhuma recomendacao foi exibida.");
+  }
   const tokenomics: TokenomicsData = detail.tokenomics;
   const liquidity: LiquidityData = detail.liquidity;
   const community: CommunityData = detail.community;
@@ -537,7 +614,7 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     descricao: detail.vestingDescr || "Dados via Hub",
   };
 
-  const score = detail.score || calcScore(detail, liquidity.pares || []);
+  const score = detail.score;
   
   const partial = {
     token: detail.token, 
@@ -566,11 +643,12 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     analysisMode: detail.analysisMode,
     sourceConfidence: detail.sourceConfidence,
     aiUsed: detail.aiUsed === true,
+    canonicalIdentity: detail.canonicalIdentity,
     exchangeFlow: { estimatedFlow: "Neutro" as const, insight: "Consulte o Hub" },
     riskReward: deriveRiskReward(score, tokenomics.marketCap, detail.change24h, notaUtilidade, exchangeListings),
   };
 
-  const conclusion = detail.conclusion || buildAdvancedConclusion(partial);
+  const conclusion = detail.conclusion;
   return { ...partial, conclusion, timestamp: Date.now() } as FundamentalResult;
 }
 

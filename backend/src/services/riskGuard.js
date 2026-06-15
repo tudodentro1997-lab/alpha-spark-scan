@@ -15,6 +15,7 @@
 import logger from '../utils/logger.js';
 import { telegramService } from './telegramService.js';
 import { Trade } from '../models/Trade.js';
+import { getEntryTimeRiskBlock } from './operationalRiskPolicy.js';
 
 import { Settings } from '../models/Settings.js';
 
@@ -214,14 +215,8 @@ export function canTrade(context = {}) {
 
   // 4. Filtro Horário de Risco (Bloqueia entradas diretas em horas sistematicamente perdedoras de produção)
   if (process.env.NODE_ENV !== 'test') {
-    const now = new Date();
-    const utcHour = now.getUTCHours();
-    if (utcHour === 11 || utcHour === 12) {
-      return { allowed: false, reason: `⏳ Bloqueio Horário de Risco (11:00 - 13:00 UTC). Evitando ruído institucional de abertura pré-NY.` };
-    }
-    if (utcHour === 23) {
-      return { allowed: false, reason: `⏳ Bloqueio Horário de Risco (23:00 - 24:00 UTC). Evitando baixa liquidez na virada diária.` };
-    }
+    const timeBlock = getEntryTimeRiskBlock();
+    if (timeBlock) return { allowed: false, reason: timeBlock.reason, code: timeBlock.code };
   }
 
   return { allowed: true, reason: 'OK' };

@@ -904,13 +904,17 @@ export const getNews = async (req, res) => {
 export const getFundamentalAnalysis = async (req, res) => {
   try {
     const { symbol } = req.query;
-    if (!symbol || !String(symbol).trim()) {
+    const normalizedSymbol = String(symbol || '').trim();
+    if (!normalizedSymbol) {
       return sendError(res, 'Symbol e obrigatorio para analise fundamentalista.', 400);
     }
-    const analysis = await fundamentalService.analyze(symbol);
+    if (normalizedSymbol.length > 80 || !/^[a-zA-Z0-9 ._:-]+$/.test(normalizedSymbol)) {
+      return sendError(res, 'Identificador de ativo invalido.', 400);
+    }
+    const analysis = await fundamentalService.analyze(normalizedSymbol);
     sendSuccess(res, analysis);
   } catch (error) {
-    sendError(res, error);
+    sendError(res, error, error.statusCode || 500);
   }
 };
 
@@ -921,7 +925,7 @@ export const getFundamentalScan = async (req, res) => {
     const rawUniverse = String(req.query.symbols || '')
       .split(',')
       .map((item) => item.trim())
-      .filter(Boolean);
+      .filter((item) => item && item.length <= 80 && /^[a-zA-Z0-9 ._:-]+$/.test(item));
     const scan = await fundamentalService.scanHoldOpportunities({
       limit,
       maxUniverse,
@@ -929,6 +933,6 @@ export const getFundamentalScan = async (req, res) => {
     });
     sendSuccess(res, scan);
   } catch (error) {
-    sendError(res, error);
+    sendError(res, error, error.statusCode || 500);
   }
 };

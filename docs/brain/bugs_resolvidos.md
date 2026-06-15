@@ -1,5 +1,81 @@
 # Bugs Resolvidos
 
+## 2026-06-15 - Hold Scan nao cumpria funcao de descobrir projetos menores
+
+Severidade: ALTO
+Modulo: Analise Fundamentalista / Hold Scan
+
+Causa:
+- O universo era fixo e retornava principalmente projetos ja conhecidos.
+- O ranking conservador de hold era usado como unica entrega, ocultando o funil de descoberta.
+- Auditar muitos ativos profundamente em sequencia esgotava o limite publico do CoinGecko.
+
+Correcao:
+- Criado universo dinamico de discovery com pre-filtro de market cap, volume, turnover, supply, anti-FOMO e TVL.
+- Criado radar inicial `preScreened` separado das descobertas auditadas.
+- Auditoria profunda limitada a ate 6 projetos por rodada, com ritmo controlado e CoinGecko ID reutilizado.
+- Stablecoins, wrapped/staked, tokens alavancados, ouro tokenizado e memes conhecidos sao excluidos antes da auditoria.
+
+Validacao:
+- Radar real trouxe 12 projetos menores; auditoria profunda concluiu 5/6 e promoveu LDO.
+- Testes focados 16/16; suite completa frontend 7/7 e backend 241/241.
+
+Links:
+- [[analise_fundamentalista]]
+- [[changelog]]
+
+## 2026-06-15 - Varredura fundamentalista podia mostrar zero e esconder projetos relevantes
+
+Severidade: ALTO
+Modulo: Analise Fundamentalista / Hold Scan
+
+Causa:
+- A rodada padrao analisava apenas os primeiros 12 ativos de uma lista iniciada por projetos discovery.
+- Projetos core como BTC, ETH, SOL, BNB e AVAX ficavam fora da rodada.
+- Todo ativo ainda nao aprovado pelo filtro conservador desaparecia da interface, mesmo quando era relevante para pesquisa.
+
+Correcao:
+- Universo inicial reorganizado de forma balanceada.
+- Criada `researchWatchlist` para exibir separadamente projetos relevantes ainda nao aprovados.
+- `AVOID`, contrato critico e risco extremo continuam excluidos.
+- Interface passou a explicar que zero aprovados nao equivale a zero moedas boas.
+
+Validacao:
+- Varredura real v3 retornou 5 aprovados e 1 projeto para aprofundar.
+- Testes focados 14/14; suite completa frontend 7/7 e backend 239/239.
+
+Links:
+- [[analise_fundamentalista]]
+- [[changelog]]
+
+## 2026-06-14 - Fundamentalista misturava tokens e ignorava risco/confianca
+
+Severidade: CRITICO
+Modulo: Analise Fundamentalista / Hold Scan / Creditos
+
+Causa:
+- CoinGecko e DexScreener eram consultados por simbolo sem correspondencia obrigatoria de contrato.
+- Hold Assessment usava principalmente Fundamental Score e percentuais fixos de carteira.
+- Qualidade visual podia permanecer media com Data Confidence muito baixa.
+
+Correcao:
+- Simbolos ambiguos sao recusados; CoinGecko ID explicito permite desambiguacao.
+- Pares DEX exigem contrato e blockchain correspondentes.
+- Risk Score extremo, dados insuficientes e identidade limitada bloqueiam elegibilidade.
+- Percentuais de carteira foram removidos.
+- Ranking nao usa bonus discovery e exclui ativos nao elegiveis.
+- Falhas HTTP fundamentalistas estornam creditos.
+
+Validacao:
+- Testes focados de identidade, politica, ranking, IA e estorno passaram.
+- `CAT` e `PAY` foram recusados como ambiguos.
+- `simon-s-cat` usou somente o contrato BSC canonico no teste real.
+- Suite completa (frontend 7/7 e backend 237/237), TypeScript e build aprovados.
+
+Links:
+- [[analise_fundamentalista]]
+- [[planos_e_creditos]]
+
 ## 2026-06-12 - RR, spread, print e modal manual corrigidos na auditoria de Sinais
 
 Severidade: ALTO
@@ -335,6 +411,57 @@ Validacao:
 Links:
 - [[regras_nexus]]
 - [[nexus_execucao]]
+
+## 2026-06-14 - Motor fabricava qualidade por relaxamento e fallbacks
+
+Severidade: CRITICO
+Modulo: Analise / Scanner / Score / Auto learner
+
+Causa:
+- Asset DNA podia reduzir threshold com amostra pequena.
+- Stop/alvo matematicos podiam parecer tecnicos.
+- Full scan podia forcar cobertura e ignorar cooldown.
+- Auto learner nao exigia holdout cronologico isolado.
+
+Correcao:
+- DNA nunca reduz o minimo configurado e inclui stops no historico.
+- Stop sem nivel tecnico e alvo sem estrutura bloqueiam execucao.
+- `WATCHING` nao e publicado e full scan respeita cooldown.
+- Auto learner inicia desligado e exige politica `chronological-holdout-v1`.
+
+Validacao:
+- Backend 221/221 testes.
+- Frontend 7/7 testes.
+- Build aprovado.
+- Replays com `LOOKAHEAD=0`.
+- Edge de 90 dias continua reprovado e permanece em [[bugs_abertos]].
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+
+## 2026-06-14 - Replay nao aplicava os bloqueios horarios de producao
+
+Severidade: ALTO
+Modulo: Backtest / Risk Guard
+
+Causa:
+- O Risk Guard bloqueava 11:00-13:00 UTC e 23:00-24:00 UTC em producao.
+- O TradeSimulator nao aplicava essa politica durante o replay.
+
+Correcao:
+- Criada politica horaria compartilhada em `operationalRiskPolicy.js`.
+- Risk Guard e TradeSimulator usam a mesma fonte.
+- O relatorio de replay registra `blockedUtcHours`.
+
+Validacao:
+- Testes focados de Risk Guard e TradeSimulator passaram.
+- Replay 90d com `sampleStep=1` registrou os bloqueios e manteve `LOOKAHEAD=0`.
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]
 
 ## 2026-06-07 - Trigger Spot publico sufocava reavaliacao Futures admin
 

@@ -37,6 +37,7 @@ Centro do grafo:
 
 - [[live_pro]]
 - [[alpha_news]]
+- [[analise_fundamentalista]]
 - [[ico_scanner]]
 - [[planos_e_creditos]]
 - [[testes_pre_lancamento]]

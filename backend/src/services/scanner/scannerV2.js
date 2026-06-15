@@ -14,6 +14,7 @@ import { canPublishSignal, markSignalPublished } from './signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
 import { radarService } from './radarService.js';
 import { translateDecisionReason } from './reasonTranslator.js';
+import { canBypassScannerCooldown, shouldPublishScannerSetup } from './scannerQualityPolicy.js';
 
 let isScanning = false;
 let isStopRequested = false;
@@ -508,24 +509,6 @@ export async function runRotatingScanner(options = {}) {
       }
     }, 'scans');
 
-    const liquidCandidateCount = candidates.length;
-    if (fullScan) {
-      const minCandidateFloor = Math.min(Number(options.minCandidateFloor || 80), batch.length);
-      if (candidates.length < minCandidateFloor) {
-        const selected = new Set(candidates.map(asset => asset.base));
-        const fallbackCandidates = batch
-          .filter(asset => {
-            if (selected.has(asset.base)) return false;
-            const safetyScreen = tickerPrefilter(asset, { isFocused: false, fastDiscovery });
-            return !safetyScreen.hardBlocker;
-          })
-          .sort((a, b) => Number(b.volume24h || 0) - Number(a.volume24h || 0))
-          .slice(0, minCandidateFloor - candidates.length);
-        candidates.push(...fallbackCandidates);
-        logger.warn(`[SCAN-V2] Fallback de liquidez: ${liquidCandidateCount} passaram no filtro principal; adicionando ${fallbackCandidates.length} ativos mais liquidos para analise minima.`);
-      }
-    }
-
     const hotCandidates = candidates.filter(asset => isHotMover(asset, fastDiscovery
       ? { minAbsChange: FAST_DISCOVERY_MIN_ABS_CHANGE, minVolume: FAST_DISCOVERY_MIN_VOLUME }
       : {}
@@ -574,37 +557,8 @@ export async function runRotatingScanner(options = {}) {
     }
 
     logger.info(`🎯 [SCAN-V2] ${passedStage1.length} ativos passaram na triagem estrutural.`);
-    if (fullScan) {
-      const successfulH1 = h1Data.filter(item => item.success);
-      if (successfulH1.length === 0) {
-        throw new Error(`Nenhum candle 1H retornou para ${marketType}. A varredura nao pode ser considerada concluida.`);
-      }
-      const minDeepAnalysis = Math.min(Number(options.minDeepAnalysis || 40), successfulH1.length);
-      if (passedStage1.length < minDeepAnalysis) {
-        const selected = new Set(passedStage1.map(item => item.asset.base));
-        const fallbackFinalists = successfulH1
-          .filter(item => !selected.has(item.asset.base))
-          .sort((a, b) => Number(b.asset.volume24h || 0) - Number(a.asset.volume24h || 0))
-          .slice(0, minDeepAnalysis - passedStage1.length)
-          .map(item => ({
-            asset: item.asset,
-            klines1h: item.klines,
-            structure: { type: 'LiquidityFallback', trend: 'unfiltered' },
-            isFocused: false,
-            prefilterFallback: true,
-            fastMomentumCandidate: false,
-            fastExecutionTimeframe: null,
-            fastMomentum: null,
-            prefilterScoutCandidate: false,
-            prefilterScoutReason: null,
-            prefilterReversalCandidate: false,
-            prefilterTurningPoint: null,
-            prefilterMomentumCandidate: false,
-            prefilterMomentum: null
-          }));
-        passedStage1.push(...fallbackFinalists);
-        logger.warn(`[SCAN-V2] Fallback estrutural: adicionando ${fallbackFinalists.length} ativos liquidos para analise profunda minima (${passedStage1.length}/${minDeepAnalysis}).`);
-      }
+    if (fullScan && candidates.length > 0 && h1Data.every(item => !item.success)) {
+      throw new Error(`Nenhum candle 1H retornou para ${marketType}. A varredura nao pode ser considerada concluida.`);
     }
 
     broadcastScan('SCAN_UPDATE', {
@@ -726,11 +680,7 @@ export async function runRotatingScanner(options = {}) {
           }
 
           const isDirectionalSignal = analysis.rawSignal === 'LONG' || analysis.rawSignal === 'SHORT';
-          const publishableStages = fullScan || fastDiscovery
-            ? ['WATCHING', 'SETUP', 'ENTRY', 'EXECUTABLE']
-            : ['SETUP', 'ENTRY', 'EXECUTABLE'];
-          const shouldPublishSetup = publishableStages.includes(analysis.signalStage)
-            && analysis.rawSignal !== 'NO_TRADE';
+          const shouldPublishSetup = shouldPublishScannerSetup(analysis);
           const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
           // Hybrid Radar: todo setup direcional promissor vira candidato para o Trigger Engine.
@@ -738,7 +688,7 @@ export async function runRotatingScanner(options = {}) {
 
           if (shouldPublishSetup) {
             const cooldown = canPublishSignal(analysis);
-            const publishDespiteCooldown = fullScan && !cooldown.allowed;
+            const publishDespiteCooldown = canBypassScannerCooldown();
             if (!cooldown.allowed && !publishDespiteCooldown) {
               if (shouldQueueForNexus) {
                 executableSignals.push(analysis);

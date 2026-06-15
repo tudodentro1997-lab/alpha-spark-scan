@@ -83,3 +83,14 @@ Links:
 Links:
 - [[varredura_automatica]]
 - [[bugs_abertos]]
+
+## 2026-06-14 - Configuracao apos validacao
+
+- Replay Futures de 90 dias reprovou execucao automatica: PF 0,55 no Conservador e 0,59 no Hunter.
+- Score v2 e auto learner devem permanecer desligados.
+- Guardrails de stop, alvo, Asset DNA, cooldown e publicacao permanecem ativos.
+- O Nexus pode continuar em observacao/paper, mas nao esta aprovado para dinheiro real.
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]

@@ -1,4 +1,5 @@
 import { validateTradeNoLookahead } from './noLookaheadValidator.js';
+import { getEntryTimeRiskBlock } from '../services/operationalRiskPolicy.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -36,6 +37,9 @@ export class TradeSimulator {
     this.riskPct = num(options.riskPct, 0.01);
     this.maxSimultaneous = Math.max(1, Math.round(num(options.maxSimultaneous, 2)));
     this.maxTradesPerDay = Math.max(1, Math.round(num(options.maxTradesPerDay, 5)));
+    this.blockedUtcHours = Array.isArray(options.blockedUtcHours)
+      ? [...new Set(options.blockedUtcHours.map(hour => Number(hour)).filter(hour => Number.isInteger(hour) && hour >= 0 && hour <= 23))]
+      : [];
     this.dailyStopPct = num(options.dailyStopPct, 0.03);
     this.dailyProfitProtectPct = num(options.dailyProfitProtectPct, 0.05);
     this.cooldownAfterLosses = Math.max(1, Math.round(num(options.cooldownAfterLosses, 2)));
@@ -63,6 +67,7 @@ export class TradeSimulator {
       riskPct: this.riskPct,
       maxSimultaneous: this.maxSimultaneous,
       maxTradesPerDay: this.maxTradesPerDay,
+      blockedUtcHours: this.blockedUtcHours,
       dailyStopPct: this.dailyStopPct,
       dailyProfitProtectPct: this.dailyProfitProtectPct,
       cooldownAfterLosses: this.cooldownAfterLosses,
@@ -108,6 +113,10 @@ export class TradeSimulator {
 
   canOpen({ symbol, timestamp, btcUnstable = false } = {}) {
     const daily = this.getDailyState(timestamp);
+    const timeBlock = getEntryTimeRiskBlock(timestamp, { blockedUtcHours: this.blockedUtcHours });
+    if (timeBlock) {
+      return { allowed: false, reason: timeBlock.code };
+    }
     if (btcUnstable && symbol !== 'BTC/USDT') {
       return { allowed: false, reason: 'BTC_EXTREMAMENTE_INSTAVEL' };
     }

@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { analyzeFundamentals, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalResult, FundamentalScanResult } from "@/lib/fundamental-api";
 import {
   Search, TrendingUp, TrendingDown, Shield, Users, Coins,
   BarChart3, Globe, FileText, Lock, Activity, ExternalLink,
   RefreshCw, Zap, AlertTriangle, CheckCircle2, XCircle,
   ArrowUpRight, ArrowDownRight, Minus, Code2, GitCommit,
-  Building2, Clock, Target, DollarSign, Flame, HelpCircle
+  Building2, Clock, Target, DollarSign, Flame, HelpCircle, ArrowLeft
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -166,15 +166,28 @@ export function FundamentalAnalysis() {
   const [result, setResult] = useState<FundamentalResult | null>(null);
   const [holdScan, setHoldScan] = useState<FundamentalScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scanAuditError, setScanAuditError] = useState<string | null>(null);
+  const [activeAuditTarget, setActiveAuditTarget] = useState<string | null>(null);
+  const [isAuditFromScan, setIsAuditFromScan] = useState(false);
+  const [canReturnToScan, setCanReturnToScan] = useState(false);
   const [progress, setProgress] = useState("");
+  const scanScrollPositionRef = useRef(0);
   const { t, locale } = useI18n();
   const { refreshProfile } = useAuth();
 
-  const runAnalysis = async (symbol: string) => {
+  const runAnalysis = async (symbol: string, preserveScan = false) => {
     const target = String(symbol || "").trim();
     if (!target) return;
-    setQuery(target.toUpperCase());
-    setIsLoading(true); setError(null); setResult(null);
+    setQuery(preserveScan ? target : target.toUpperCase());
+    setIsLoading(true);
+    setError(null);
+    setScanAuditError(null);
+    setActiveAuditTarget(preserveScan ? target : null);
+    setIsAuditFromScan(preserveScan);
+    if (!preserveScan) {
+      setCanReturnToScan(false);
+      setResult(null);
+    }
     const steps = [
       t("searching_coingecko"),
       t("consulting_binance"),
@@ -189,16 +202,27 @@ export function FundamentalAnalysis() {
       const data = await analyzeFundamentals(target);
       void refreshProfile();
       setResult(data);
+      setCanReturnToScan(preserveScan && Boolean(holdScan));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("not_found"));
+      const message = err instanceof Error ? err.message : t("not_found");
+      if (preserveScan) {
+        setScanAuditError(`Nao foi possivel concluir a auditoria de ${target.toUpperCase()}: ${message}`);
+      } else {
+        setError(message);
+      }
     } finally {
-      clearInterval(timer); setIsLoading(false); setProgress("");
+      clearInterval(timer);
+      setIsLoading(false);
+      setProgress("");
+      setActiveAuditTarget(null);
+      setIsAuditFromScan(false);
     }
   };
 
   const handleHoldScan = async () => {
     setIsHoldScanning(true);
     setError(null);
+    setScanAuditError(null);
     try {
       const data = await scanFundamentalHoldOpportunities(12);
       void refreshProfile();
@@ -211,14 +235,28 @@ export function FundamentalAnalysis() {
   };
 
   const handleSearch = async () => runAnalysis(query);
+  const handleScanAudit = async (symbol: string) => {
+    scanScrollPositionRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+    await runAnalysis(symbol, true);
+  };
+  const handleBackToScan = () => {
+    setResult(null);
+    setError(null);
+    setScanAuditError(null);
+    setCanReturnToScan(false);
+    setQuery("");
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: scanScrollPositionRef.current, behavior: 'smooth' });
+    });
+  };
 
-  if (!result && !isLoading && !error) return <EmptyState query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} onHoldScan={handleHoldScan} isHoldScanning={isHoldScanning} holdScan={holdScan} onSelectSymbol={runAnalysis} />;
-  if (isLoading) return <LoadingView progress={progress} />;
+  if (!result && isLoading && !isAuditFromScan) return <LoadingView progress={progress} />;
+  if (!result && !error) return <EmptyState query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} onHoldScan={handleHoldScan} isHoldScanning={isHoldScanning} holdScan={holdScan} onSelectSymbol={handleScanAudit} activeAuditTarget={activeAuditTarget} auditProgress={progress} auditError={scanAuditError} />;
   if (error) return (
     <div>
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
 
-      <HoldScanPanel onScan={handleHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={runAnalysis} />
+      <HoldScanPanel onScan={handleHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={handleScanAudit} activeAuditTarget={activeAuditTarget} auditProgress={progress} auditError={scanAuditError} />
 
       {result?.dataQuality && (
         <div className="mb-5 rounded-xl border p-4" style={{ background: result.dataQuality.level === 'low' ? '#ef535010' : '#f7c94810', borderColor: result.dataQuality.level === 'low' ? '#ef535040' : '#f7c94840' }}>
@@ -268,6 +306,10 @@ export function FundamentalAnalysis() {
   
   const sentCol = sentimentColor(result.marketSentiment?.label || "Neutro");
   const nivelCol = nivelColor(result.score?.nivel || "MEDIO");
+  const holdTimingColor = result.holdTiming?.status === 'ACCUMULATION_WATCH' ? '#26a69a'
+    : result.holdTiming?.status === 'WAIT_PULLBACK' ? '#f7c948'
+      : result.holdTiming?.status === 'WAIT_STABILIZATION' || result.holdTiming?.status === 'NOT_APPLICABLE' ? '#ef5350'
+        : '#4a90e2';
 
   return (
     <div style={{ fontFamily: "'Inter', sans-serif", color: TEXT, maxWidth: "1000px", margin: "0 auto", paddingBottom: "80px" }}>
@@ -276,6 +318,16 @@ export function FundamentalAnalysis() {
         input::placeholder { color: #444c56; }
         .section-header { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
       `}</style>
+
+      {canReturnToScan && holdScan && (
+        <button
+          type="button"
+          onClick={handleBackToScan}
+          className="mb-4 inline-flex items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-cyan-100 transition hover:bg-cyan-300/20"
+        >
+          <ArrowLeft size={15} /> Voltar para moedas encontradas
+        </button>
+      )}
 
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
 
@@ -769,6 +821,21 @@ export function FundamentalAnalysis() {
             </div>
           </div>
 
+          {result.holdTiming && (
+            <div className="mb-5 rounded-xl border p-4" style={{ background: `${holdTimingColor}0d`, borderColor: `${holdTimingColor}35` }}>
+              <div className="flex items-start gap-3">
+                <Clock size={17} style={{ color: holdTimingColor, flexShrink: 0, marginTop: 2 }} />
+                <div className="flex-1">
+                  <p className="m-0 text-[10px] font-black uppercase tracking-widest" style={{ color: holdTimingColor }}>Momento de entrada para hold</p>
+                  <p className="m-0 mt-1 text-sm font-extrabold text-white">{result.holdTiming.label}</p>
+                  <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/55">{result.holdTiming.message}</p>
+                  <p className="m-0 mt-2 text-[11px] font-bold leading-relaxed" style={{ color: holdTimingColor }}>{result.holdTiming.action}</p>
+                  <p className="m-0 mt-2 text-[9px] leading-relaxed text-white/30">{result.holdTiming.disclaimer}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3 border-t border-border/40">
             {/* Motivos para hold */}
             {result.holdAssessment.reasons.length > 0 && (
@@ -866,12 +933,14 @@ function CoinAvatar({ symbol, logoUrl, size = "sm" }: { symbol: string; logoUrl?
   );
 }
 
-function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: () => void; isScanning: boolean; scan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void }) {
+function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTarget, auditProgress, auditError }: { onScan: () => void; isScanning: boolean; scan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void; activeAuditTarget?: string | null; auditProgress?: string; auditError?: string | null }) {
   const top = scan?.results || [];
   const discoveries = scan?.discoveries || [];
   const preScreened = scan?.preScreened || [];
   const research = scan?.researchWatchlist || [];
   const qualityColor = (level?: string) => level === 'high' ? '#26a69a' : level === 'medium' ? '#f7c948' : '#ef5350';
+  const auditTargetFor = (item: { coinGeckoId?: string; symbol: string }) => item.coinGeckoId || item.symbol;
+  const isAuditing = (target: string) => activeAuditTarget === target;
 
   return (
     <div className="mb-6 rounded-2xl border border-cyan-400/20 bg-gradient-to-br from-cyan-400/8 via-white/[0.02] to-purple-500/8 p-4 md:p-5 shadow-[0_18px_60px_rgba(0,0,0,0.22)]">
@@ -890,10 +959,10 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
         </div>
         <button
           onClick={onScan}
-          disabled={isScanning}
+          disabled={isScanning || Boolean(activeAuditTarget)}
           className="h-11 rounded-xl border border-cyan-400/30 bg-cyan-400/15 px-5 text-[11px] font-black uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isScanning ? 'Buscando descobertas...' : <span className="flex items-center gap-2">Buscar projetos promissores <FeatureCostBadge feature="fundamentalHoldScan" /></span>}
+          {isScanning ? 'Buscando descobertas...' : activeAuditTarget ? 'Aguarde a auditoria atual' : <span className="flex items-center gap-2">Buscar projetos promissores <FeatureCostBadge feature="fundamentalHoldScan" /></span>}
         </button>
       </div>
 
@@ -903,6 +972,26 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
           {scan.warnings.slice(0, 3).map((warning) => (
             <p key={warning} className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{warning}</p>
           ))}
+        </div>
+      )}
+
+      {activeAuditTarget && (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-blue-400/25 bg-blue-400/8 p-3">
+          <RefreshCw size={15} className="mt-0.5 shrink-0 animate-spin text-blue-300" />
+          <div>
+            <p className="m-0 text-[10px] font-black uppercase tracking-widest text-blue-300">Auditando {activeAuditTarget.toUpperCase()}</p>
+            <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{auditProgress || 'Consultando fontes e validando riscos...'}</p>
+          </div>
+        </div>
+      )}
+
+      {auditError && (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/8 p-3">
+          <XCircle size={15} className="mt-0.5 shrink-0 text-destructive" />
+          <div>
+            <p className="m-0 text-[10px] font-black uppercase tracking-widest text-destructive">Auditoria nao concluida</p>
+            <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{auditError}</p>
+          </div>
         </div>
       )}
 
@@ -952,9 +1041,10 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                   <button
                     type="button"
                     onClick={() => onSelectSymbol?.(item.coinGeckoId)}
-                    className="shrink-0 rounded-md border border-cyan-300/20 bg-cyan-300/10 px-2 py-1 text-[8px] font-black uppercase text-cyan-100 hover:bg-cyan-300/20"
+                    disabled={Boolean(activeAuditTarget)}
+                    className="shrink-0 rounded-md border border-cyan-300/20 bg-cyan-300/10 px-2 py-1 text-[8px] font-black uppercase text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Auditar
+                    {isAuditing(item.coinGeckoId) ? 'Auditando...' : 'Auditar'}
                   </button>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-1.5 text-[9px] text-white/45">
@@ -998,10 +1088,11 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                   </div>
                   <button
                     type="button"
-                    onClick={() => onSelectSymbol?.(item.symbol)}
-                    className="shrink-0 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-success hover:bg-success/20"
+                    onClick={() => onSelectSymbol?.(auditTargetFor(item))}
+                    disabled={Boolean(activeAuditTarget)}
+                    className="shrink-0 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-success hover:bg-success/20 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Auditar
+                    {isAuditing(auditTargetFor(item)) ? 'Auditando...' : 'Auditar'}
                   </button>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -1019,6 +1110,11 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                   </div>
                 </div>
                 <div className="mt-3 space-y-2">
+                  {item.holdTiming && (
+                    <p className="m-0 rounded-lg border border-cyan-300/10 bg-cyan-300/5 p-2 text-[11px] leading-relaxed text-white/55">
+                      <span className="font-bold text-cyan-200">Momento de entrada: </span>{item.holdTiming.label}
+                    </p>
+                  )}
                   <p className="m-0 rounded-lg border border-success/10 bg-success/5 p-2 text-[11px] leading-relaxed text-white/55">
                     <span className="font-bold text-success">Tese observada: </span>{item.discovery?.thesis?.[0] || item.reasons?.[0] || 'Exige pesquisa adicional.'}
                   </p>
@@ -1052,14 +1148,14 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
               key={`${item.symbol}-${index}`}
               role={onSelectSymbol ? "button" : undefined}
               tabIndex={onSelectSymbol ? 0 : undefined}
-              onClick={() => onSelectSymbol?.(item.symbol)}
+              onClick={() => !activeAuditTarget && onSelectSymbol?.(auditTargetFor(item))}
               onKeyDown={(event) => {
-                if ((event.key === "Enter" || event.key === " ") && onSelectSymbol) {
+                if ((event.key === "Enter" || event.key === " ") && onSelectSymbol && !activeAuditTarget) {
                   event.preventDefault();
-                  onSelectSymbol(item.symbol);
+                  onSelectSymbol(auditTargetFor(item));
                 }
               }}
-              className="rounded-xl border border-white/10 bg-black/20 p-3 transition hover:border-cyan-300/35 hover:bg-cyan-300/[0.04] cursor-pointer"
+              className={`rounded-xl border border-white/10 bg-black/20 p-3 transition hover:border-cyan-300/35 hover:bg-cyan-300/[0.04] ${activeAuditTarget ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}
             >
               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -1083,6 +1179,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                       </span>
                     </div>
                     <p className="m-0 mt-1 text-[11px] text-white/45">{item.recommendation}</p>
+                    {item.holdTiming && <p className="m-0 mt-1 text-[10px] font-bold text-cyan-200/75">Momento: {item.holdTiming.label}</p>}
                   </div>
                 </div>
                 <div className="grid grid-cols-4 gap-2 text-right md:min-w-[320px]">
@@ -1109,11 +1206,12 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onSelectSymbol?.(item.symbol);
+                    onSelectSymbol?.(auditTargetFor(item));
                   }}
-                  className="rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-100 hover:bg-cyan-300/20"
+                  disabled={Boolean(activeAuditTarget)}
+                  className="rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Abrir analise completa
+                  {isAuditing(auditTargetFor(item)) ? 'Abrindo analise...' : 'Abrir analise completa'}
                 </button>
               </div>
               <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-[10px] text-white/45">
@@ -1156,14 +1254,16 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                         </span>
                       </div>
                       <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{item.researchNote || item.recommendation}</p>
+                      {item.holdTiming && <p className="m-0 mt-1 text-[10px] font-bold text-amber-200/80">Momento: {item.holdTiming.label}</p>}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => onSelectSymbol?.(item.symbol)}
-                    className="shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-amber-100 hover:bg-amber-300/20"
+                    onClick={() => onSelectSymbol?.(auditTargetFor(item))}
+                    disabled={Boolean(activeAuditTarget)}
+                    className="shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-amber-100 hover:bg-amber-300/20 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Analisar
+                    {isAuditing(auditTargetFor(item)) ? 'Analisando...' : 'Analisar'}
                   </button>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -1190,7 +1290,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
         <div className="mt-5 rounded-xl border border-amber-400/20 bg-amber-400/8 p-4">
           <p className="m-0 text-xs font-bold text-amber-200">Nenhum ativo foi aprovado pelo filtro conservador nesta rodada.</p>
           <p className="m-0 mt-1 text-[11px] text-white/45">
-            Isso nao significa que nao existam moedas boas. Projetos relevantes para aprofundar: {research.length}. Fora do radar por risco extremo, baixa qualidade ou score fraco: {scan.excluded?.length || 0}.
+            Isso nao significa que nao existam moedas boas. Projetos relevantes para aprofundar: {research.length}. Fora do radar por risco muito elevado, baixa qualidade ou score fraco: {scan.excluded?.length || 0}.
           </p>
         </div>
       )}
@@ -1198,7 +1298,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
   );
 }
 
-function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldScanning, holdScan, onSelectSymbol }: { query: string; setQuery: (v: string) => void; onSearch: () => void; isLoading: boolean; onHoldScan: () => void; isHoldScanning: boolean; holdScan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void }) {
+function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldScanning, holdScan, onSelectSymbol, activeAuditTarget, auditProgress, auditError }: { query: string; setQuery: (v: string) => void; onSearch: () => void; isLoading: boolean; onHoldScan: () => void; isHoldScanning: boolean; holdScan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void; activeAuditTarget?: string | null; auditProgress?: string; auditError?: string | null }) {
   const { t } = useI18n();
   const examples = ["BTC", "ETH", "SOL", "ARB", "PEPE", "ONDO", "WLD"];
   return (
@@ -1208,7 +1308,7 @@ function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldSc
         <p style={{ margin: 0, fontSize: "13px", color: MUTED }}>{t("real_data_desc")}</p>
       </div>
       <SearchBar query={query} setQuery={setQuery} onSearch={onSearch} isLoading={isLoading} />
-      <HoldScanPanel onScan={onHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={onSelectSymbol} />
+      <HoldScanPanel onScan={onHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={onSelectSymbol} activeAuditTarget={activeAuditTarget} auditProgress={auditProgress} auditError={auditError} />
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "32px" }}>
         {examples.map((s) => (
           <button key={s} onClick={() => setQuery(s)}

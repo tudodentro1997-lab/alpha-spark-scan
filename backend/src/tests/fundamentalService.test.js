@@ -96,7 +96,7 @@ describe('fundamentalService safety policy', () => {
     assert.equal(quality.label, 'Insuficiente');
   });
 
-  it('impede elegibilidade com risco extremo mesmo quando fundamento e alto', () => {
+  it('bloqueia elegibilidade com risco muito elevado sem mensagem contraditoria', () => {
     const assessment = fundamentalService.buildHoldAssessment({
       canonicalIdentity: { status: 'confirmed' },
       score: {
@@ -109,7 +109,8 @@ describe('fundamentalService safety policy', () => {
     });
 
     assert.equal(assessment.eligibility, 'AVOID');
-    assert.match(assessment.recommendation, /risco extremo/i);
+    assert.match(assessment.recommendation, /tese de hold nao confirmada/i);
+    assert.doesNotMatch(assessment.recommendation, /nao elegivel|risco extremo/i);
     assert.equal(assessment.maxPortfolioPct, null);
   });
 
@@ -127,6 +128,58 @@ describe('fundamentalService safety policy', () => {
 
     assert.equal(assessment.eligibility, 'INSUFFICIENT_DATA');
     assert.match(assessment.recommendation, /dados insuficientes/i);
+  });
+
+  it('separa qualidade fundamental de momento de entrada esticado', () => {
+    const timing = fundamentalService.buildHoldTiming({
+      change24h: 4,
+      change7d: 22,
+      change30d: 45,
+      score: { blockers: [] },
+      holdAssessment: { eligibility: 'RESEARCH_CANDIDATE' },
+    });
+
+    assert.equal(timing.status, 'WAIT_PULLBACK');
+    assert.match(timing.label, /correcao|reteste/i);
+  });
+
+  it('nao chama queda livre de oportunidade de compra', () => {
+    const timing = fundamentalService.buildHoldTiming({
+      change24h: -12,
+      change7d: -28,
+      change30d: -35,
+      score: { blockers: [] },
+      holdAssessment: { eligibility: 'OBSERVE' },
+    });
+
+    assert.equal(timing.status, 'WAIT_STABILIZATION');
+    assert.match(timing.action, /estabilizacao/i);
+  });
+
+  it('marca correcao estabilizada apenas como observacao de acumulacao', () => {
+    const timing = fundamentalService.buildHoldTiming({
+      change24h: -2,
+      change7d: -8,
+      change30d: -25,
+      score: { blockers: [] },
+      holdAssessment: { eligibility: 'OBSERVE' },
+    });
+
+    assert.equal(timing.status, 'ACCUMULATION_WATCH');
+    assert.match(timing.message, /nao confirma fundo/i);
+  });
+
+  it('nao oferece timing de compra quando a tese fundamental esta bloqueada', () => {
+    const timing = fundamentalService.buildHoldTiming({
+      change24h: -30,
+      change7d: -40,
+      change30d: -60,
+      score: { blockers: ['CONTRACT_HIGH_RISK'] },
+      holdAssessment: { eligibility: 'AVOID' },
+    });
+
+    assert.equal(timing.status, 'NOT_APPLICABLE');
+    assert.match(timing.action, /nao planejar entrada/i);
   });
 
   it('limita a IA a explicacoes textuais sanitizadas', () => {
@@ -252,7 +305,7 @@ describe('fundamentalService safety policy', () => {
         setor: [],
         website: 'https://example.com',
         logoUrl: '',
-        canonicalIdentity: { status: 'confirmed' },
+        canonicalIdentity: { status: 'confirmed', coinGeckoId: symbol },
         tokenomics: { marketCap: 1_000_000_000 },
         liquidity: {},
         score: {
@@ -286,6 +339,7 @@ describe('fundamentalService safety policy', () => {
       assert.equal(scan.scanned, 6);
       assert.equal(scan.researchReturned, 6);
       assert.equal(scan.excluded.length, 0);
+      assert.equal(scan.researchWatchlist[0].coinGeckoId, 'project-1');
       assert.deepEqual(analyzedSymbols.slice(0, 3), ['project-1', 'project-2', 'project-3']);
     } finally {
       fundamentalService.analyze = originalAnalyze;

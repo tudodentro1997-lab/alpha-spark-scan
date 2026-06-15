@@ -234,6 +234,19 @@ export interface HoldAssessment {
   conditionsToImprove: string[];
 }
 
+export interface HoldTiming {
+  status: "NOT_APPLICABLE" | "INSUFFICIENT_CONTEXT" | "WAIT_STABILIZATION" | "WAIT_PULLBACK" | "ACCUMULATION_WATCH" | "NEUTRAL_ENTRY";
+  label: string;
+  message: string;
+  action: string;
+  change24h: number | null;
+  change7d: number | null;
+  change30d: number | null;
+  athChangePct: number | null;
+  confidence: string;
+  disclaimer: string;
+}
+
 export interface CanonicalAssetIdentity {
   coinGeckoId: string | null;
   symbol: string;
@@ -287,6 +300,9 @@ export interface FundamentalResult {
   notaUtilidade: number;
   preco: number | null;
   change24h: number | null;
+  change7d?: number | null;
+  change30d?: number | null;
+  athChangePct?: number | null;
   logoUrl: string;
   website: string;
   whitepaper: string;
@@ -315,6 +331,7 @@ export interface FundamentalResult {
   missingData?: string[];
   dataQuality?: FundamentalDataQuality;
   holdAssessment?: HoldAssessment;
+  holdTiming?: HoldTiming;
   protocolMetrics?: ProtocolMetrics;
   unlockData?: UnlockData;
   socialLinks?: SocialLinks;
@@ -328,6 +345,7 @@ export interface FundamentalResult {
 }
 
 export interface FundamentalScanItem {
+  coinGeckoId?: string;
   symbol: string;
   token: string;
   price: number | null;
@@ -338,6 +356,7 @@ export interface FundamentalScanItem {
   dataConfidenceScore: number;
   riskLevel: string;
   recommendation: string;
+  holdTiming?: HoldTiming;
   eligibility?: HoldAssessment["eligibility"];
   maxPortfolioPct: number | null;
   confidence: string;
@@ -624,6 +643,9 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     notaUtilidade,
     preco: detail.preco, 
     change24h: detail.change24h,
+    change7d: detail.change7d,
+    change30d: detail.change30d,
+    athChangePct: detail.athChangePct,
     logoUrl: detail.logoUrl,
     website: detail.website,
     whitepaper: detail.whitepaper,
@@ -638,6 +660,7 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     missingData: detail.missingData || [],
     dataQuality: detail.dataQuality,
     holdAssessment: detail.holdAssessment,
+    holdTiming: detail.holdTiming,
     protocolMetrics: detail.protocolMetrics,
     unlockData: detail.unlockData,
     analysisMode: detail.analysisMode,

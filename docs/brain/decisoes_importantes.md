@@ -414,3 +414,25 @@ Consequencias:
 Links:
 - [[calibracao_motor_sinais_2026_06_14]]
 - [[backtest]]
+## 2026-06-15 - Fundamento e momento de entrada sao decisoes separadas
+
+Contexto:
+- Uma moeda encontrada pelo radar podia abrir com a mensagem `Nao elegivel: risco extremo`, parecendo contradizer a propria descoberta.
+- O usuario nao conseguia distinguir projeto interessante para hold de preco interessante para comprar agora.
+- Falhas ou ambiguidades ao clicar em `Auditar` devolviam a interface para a lista sem explicar o ocorrido.
+
+Decisao:
+- Preservar os bloqueios de risco, mas usar linguagem que explique que a tese ainda nao foi confirmada.
+- Criar `holdTiming` separado da elegibilidade fundamental, com estados para esperar correcao, esperar estabilizacao, observar acumulacao e contexto neutro.
+- Nunca tratar queda isolada como confirmacao de compra ou fundo.
+- Reabrir resultados auditados pelo CoinGecko ID canonico e manter o radar visivel durante carregamento/erro.
+
+Consequencias:
+- Um projeto pode ser bom para pesquisa de hold e ainda estar caro, esticado ou em queda perigosa.
+- O usuario recebe orientacao pratica sem transformar heuristica de preco em sinal automatico.
+- O botao `Auditar` passa a mostrar progresso e falha contextual em vez de aparentar retorno silencioso.
+
+Links:
+- [[analise_fundamentalista]]
+- [[bugs_resolvidos]]
+- [[changelog]]

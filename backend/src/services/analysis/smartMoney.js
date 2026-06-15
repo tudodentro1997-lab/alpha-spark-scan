@@ -1317,14 +1317,10 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   // Proteção contra Stop Loss muito longo (> 5%)
   const slPercent = Math.abs(currentPrice - stopLoss) / currentPrice;
   if (slPercent > 0.05) {
-    if (stopZone) {
-      executionBlocked = true;
-      executionBlocker = 'STRUCTURAL_STOP_TOO_WIDE';
-      reason = 'STRUCTURAL_STOP_TOO_WIDE';
-    } else {
-      stopLoss = signal === 'LONG' ? currentPrice * 0.95 : currentPrice * 1.05;
-      slAnchor = 'risk_cap_5pct';
-    }
+    executionBlocked = true;
+    executionBlocker = 'STRUCTURAL_STOP_TOO_WIDE';
+    reason = 'STRUCTURAL_STOP_TOO_WIDE';
+    executionWarnings.push('TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED');
   }
 
   let riskAmount = Math.abs(currentPrice - stopLoss);
@@ -1465,19 +1461,15 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       executionWarnings.push('TP1_MATHEMATICAL_CAPPED_BY_ADR_80PCT');
       if (!options.backtestMode) logger.info(`🛡️ [ADR GUARD] TP1 Matemático excedia 80% do ADR. Ajustado para o teto realizável de ${(maxAdrDistance / currentPrice * 100).toFixed(2)}%.`);
 
-      // ✅ FIX: Ajusta o SL dinamicamente para manter o R:R em 3:1, respeitando distância mínima contra ruído de futuros (0.4%)
-      const targetRR = 3.0;
-      const idealRisk = maxAdrDistance / targetRR;
-      const minRisk = currentPrice * 0.004; // Piso de 0.4% contra ruído
-      const finalRisk = Math.max(idealRisk, minRisk);
-      
-      stopLoss = signal === 'LONG' ? currentPrice - finalRisk : currentPrice + finalRisk;
-      slAnchor = 'adr_adjusted_sl';
-      
-      // Reajustar extensões TP2/TP3 baseadas no novo riskAmount
-      const adjustedRiskAmount = finalRisk;
-      if (!structuralTP2) tp2 = signal === 'LONG' ? tp1 + (adjustedRiskAmount * 1.5) : tp1 - (adjustedRiskAmount * 1.5);
-      if (!structuralTP3) tp3 = signal === 'LONG' ? tp2 + (adjustedRiskAmount * 1.5) : tp2 - (adjustedRiskAmount * 1.5);
+      executionWarnings.push('TECHNICAL_STOP_PRESERVED_AFTER_ADR_TARGET_CAP');
+      const cappedTargetRr = riskAmount > 0 ? maxAdrDistance / riskAmount : 0;
+      if (cappedTargetRr < minFlexibleRR) {
+        executionBlocked = true;
+        executionBlocker = 'ADR_CAPPED_TARGET_RR_TOO_LOW';
+        reason = 'ADR_CAPPED_TARGET_RR_TOO_LOW';
+      }
+      // Preserve the technical stop and the remaining targets. Capping TP1
+      // must not manufacture a better RR by moving the invalidation.
     }
   }
 
@@ -1494,7 +1486,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralContinuationOk =
     stage1.trend !== 'ranging' &&
     (stage1.bos || stage1.choch || stages?.stage1_4h?.trend === stage1.trend);
-  const setupAwareTargetBlockers = ['TARGET_ZONE_RR_TOO_LOW', 'TP1_MATHEMATICAL_NOT_EXECUTABLE', 'NO_STRUCTURAL_LIQUIDITY_TARGET'];
+  const setupAwareTargetBlockers = ['TARGET_ZONE_RR_TOO_LOW', 'TP1_MATHEMATICAL_NOT_EXECUTABLE', 'NO_STRUCTURAL_LIQUIDITY_TARGET', 'ADR_CAPPED_TARGET_RR_TOO_LOW'];
 
   const setupAwarePlan = refineSetupAwarePlan({
     signal,
@@ -1592,17 +1584,17 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralTpSources = ['Structural Liquidity', 'Structural Liquidity Pool', 'Operational Zone'];
   const hasStructuralTP1 = structuralTpSources.includes(tpSource) && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
-  const hasQualifiedTarget = hasStructuralTP1 || qualifiedMathematicalTP || setupAwareTargetOk;
+  const hasQualifiedTarget = hasStructuralTP1;
   const targetExecutionBlocked = !hasQualifiedTarget;
-  if (targetExecutionBlocked) {
+  if (targetExecutionBlocked && !nonTargetExecutionBlocked) {
     executionBlocked = true;
     executionBlocker = tpSource === 'Mathematical RR 3:1'
       ? 'TP1_MATHEMATICAL_NOT_EXECUTABLE'
       : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
     reason = executionBlocker;
   } else if (qualifiedMathematicalTP) {
-    executionWarnings.push('TP1_MATHEMATICAL_ALLOWED_WITH_STRONG_FLOW');
-    reason = 'QUALIFIED_MATHEMATICAL_TP1_STRONG_FLOW';
+    executionWarnings.push('TP1_MATHEMATICAL_DIAGNOSTIC_ONLY');
+    reason = 'TP1_MATHEMATICAL_NOT_EXECUTABLE';
   } else if (setupAwareTargetOk) {
     executionWarnings.push('SETUP_AWARE_PLAN_ALLOWED');
     reason = `SETUP_AWARE_${setupAwarePlan.setupClass}_PLAN`;
@@ -1662,7 +1654,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     entryZone,
     stopZone,
     targetZones: targetZones.slice(0, 3),
-    hasStructuralTP: hasQualifiedTarget,
+    hasStructuralTP: hasStructuralTP1,
     hasStructuralTP1,
     hasAnyStructuralTP,
     hasHigherStructuralTarget: hasHigherStructuralTargetBeyondMin,

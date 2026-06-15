@@ -99,6 +99,14 @@ Uma entrada forte deve combinar:
 - Validar setup olhando resultado futuro.
 - Alterar Nexus sem atualizar [[changelog]] e nota relacionada.
 
+## Configuracao Obrigatoria Atual
+
+- Manter score v2 desligado; ele permanece apenas candidato sombra.
+- Manter `DECISION_AUTO_LEARNER_ENABLED` ausente ou `false`; validacao cronologica e opt-in explicito sao obrigatorios para ativacao.
+- Nao liberar execucao automatica real enquanto o replay de 90 dias tiver profit factor abaixo de 1.
+- Nao afrouxar threshold para compensar reducao de quantidade causada pelos guardrails.
+- Tratar resultado lucrativo de 30 dias como insuficiente quando nao se sustenta em 90 dias.
+
 ## Notas Relacionadas
 
 - [[nexus_execucao]]
@@ -107,3 +115,4 @@ Uma entrada forte deve combinar:
 - [[analise_manual]]
 - [[bugs_abertos]]
 - [[decisoes_importantes]]
+- [[calibracao_motor_sinais_2026_06_14]]

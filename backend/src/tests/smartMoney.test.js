@@ -378,7 +378,7 @@ test('getAiSignal keeps moderately extended OB entries as warning, not full blin
     liquidityZones: []
   };
   const stages = {
-    stage1: { trend: 'bullish' },
+    stage1: { trend: 'bullish', protectedLow: currentPrice * 0.98 },
     stage1_4h: { trend: 'bullish' },
     stage3: {
       orderBlocks: [{ type: 'bullish', bottom: currentPrice - 3, top: currentPrice - 0.7, midpoint: currentPrice - 1.2 }],
@@ -404,7 +404,7 @@ test('getAiSignal uses farther structural liquidity instead of forcing mathemati
   const klines = makeKlines();
   const currentPrice = klines[klines.length - 1].close;
   const stages = {
-    stage1: { trend: 'bullish' },
+    stage1: { trend: 'bullish', protectedLow: currentPrice * 0.98 },
     stage1_4h: { trend: 'bullish' },
     stage3: {
       orderBlocks: [{ type: 'bullish', bottom: currentPrice - 3, top: currentPrice - 0.7, midpoint: currentPrice - 1.2 }],
@@ -429,11 +429,11 @@ test('getAiSignal uses farther structural liquidity instead of forcing mathemati
   assert.strictEqual(result.hasAnyStructuralTP, true);
 });
 
-test('getAiSignal allows qualified mathematical TP1 when farther structural targets and flow confirm', () => {
+test('getAiSignal keeps qualified mathematical TP1 diagnostic-only without structural target', () => {
   const klines = makeKlines();
   const currentPrice = klines[klines.length - 1].close;
   const stages = {
-    stage1: { trend: 'bullish', bos: true },
+    stage1: { trend: 'bullish', bos: true, protectedLow: currentPrice * 0.98 },
     stage1_4h: { trend: 'bullish' },
     stage3: {
       orderBlocks: [{ type: 'bullish', bottom: currentPrice - 3, top: currentPrice - 0.7, midpoint: currentPrice - 1.2 }],
@@ -454,12 +454,60 @@ test('getAiSignal allows qualified mathematical TP1 when farther structural targ
   );
 
   assert.strictEqual(result.signal, 'LONG');
-  assert.strictEqual(result.executionBlocked, false);
+  assert.strictEqual(result.executionBlocked, true);
+  assert.strictEqual(result.executionBlocker, 'TP1_MATHEMATICAL_NOT_EXECUTABLE');
   assert.strictEqual(result.tpSource, 'Mathematical RR 3:1');
   assert.strictEqual(result.hasStructuralTP1, false);
-  assert.strictEqual(result.hasStructuralTP, true);
+  assert.strictEqual(result.hasStructuralTP, false);
   assert.strictEqual(result.qualifiedMathematicalTP, true);
-  assert.ok(result.executionWarnings.includes('TP1_MATHEMATICAL_ALLOWED_WITH_STRONG_FLOW'));
+});
+
+test('getAiSignal preserves a wide technical stop and blocks execution instead of risk-capping it', () => {
+  const klines = makeKlines();
+  const currentPrice = klines[klines.length - 1].close;
+  const protectedLow = currentPrice * 0.90;
+  const structuralLiquidity = {
+    internal: { highs: [currentPrice * 1.20], lows: [protectedLow] },
+    liquidityZones: []
+  };
+  const stages = {
+    stage1: { trend: 'bullish', bos: true, protectedLow },
+    stage1_4h: { trend: 'bullish' },
+    stage3: { orderBlocks: [], fairValueGaps: [] },
+    zoneMap: {
+      currentPrice,
+      supports: [],
+      resistances: [{
+        role: 'resistance',
+        source: 'swing_cluster',
+        timeframe: '1h',
+        bottom: currentPrice * 1.12,
+        top: currentPrice * 1.13,
+        midpoint: currentPrice * 1.125,
+        score: 90,
+        touches: 3
+      }],
+      liquidityAbove: [],
+      liquidityBelow: []
+    },
+    institutionalFlow: { score: 8 },
+    adx: { value: 30 }
+  };
+
+  const result = getAiSignal(
+    klines,
+    structuralLiquidity,
+    structuralLiquidity,
+    structuralLiquidity,
+    { rawScore: 9, confidence: 'high' },
+    stages
+  );
+
+  assert.equal(result.executionBlocked, true);
+  assert.equal(result.executionBlocker, 'STRUCTURAL_STOP_TOO_WIDE');
+  assert.ok(Math.abs(currentPrice - result.stopLoss) / currentPrice > 0.05);
+  assert.notEqual(result.slAnchor, 'risk_cap_5pct');
+  assert.ok(result.executionWarnings.includes('TECHNICAL_STOP_PRESERVED_NOT_RISK_CAPPED'));
 });
 
 test('calcVWAP uses openTime candles from live exchange and resets by day', () => {
@@ -837,4 +885,34 @@ test('calibrateFinalScore uses regime-specific edge instead of only generic dire
 
   assert.ok(strongRegime.components.regimeSpecificEdge > weakRegime.components.regimeSpecificEdge);
   assert.ok(strongRegime.finalConfidence > weakRegime.finalConfidence);
+});
+
+test('score calibration exposes a normalized v2 shadow candidate limited by weak execution blocks', () => {
+  const result = calibrateFinalScore({
+    baseScore: 95,
+    technicalConfluence: 95,
+    directionalEdge: 92,
+    signal: 'LONG',
+    stages: {
+      stage3: { orderBlocks: [], fairValueGaps: [] },
+      institutionalFlow: { score: 8 },
+      stage4: { volumeSpike: true, oiConfirmation: 'OI_EXPANDING' }
+    },
+    executionQuality: {
+      timingScore: 35,
+      riskRewardScore: 92,
+      label: 'poor_timing'
+    },
+    antiRepaintLedger: { warnings: [], verdict: { lookaheadProtected: true } },
+    aiResult: {
+      tradeQuality: { riskPlanQuality: { score: 90 } },
+      hasStructuralTP: true
+    },
+    hasStructuralTarget: true
+  });
+
+  assert.equal(result.operationalVersion, 'v1');
+  assert.equal(result.shadowCandidate.weightsSum, 1);
+  assert.ok(result.shadowCandidate.finalConfidence <= 55);
+  assert.ok(result.shadowCandidate.caps.some(cap => cap.reason === 'CRITICAL_WEAK_BLOCK'));
 });

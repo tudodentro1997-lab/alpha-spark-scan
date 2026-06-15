@@ -264,3 +264,13 @@ Links:
 - [[varredura_automatica]]
 - [[analise_manual]]
 - [[backtest]]
+
+### 2026-06-14 - Guardrails de score, stop, alvo e aprendizado
+
+- Asset DNA pode elevar o threshold por risco historico, mas nunca reduzir o minimo configurado.
+- Stop loss deve entrar na leitura historica do ativo.
+- Auto learner so pode alterar pesos depois de validacao cronologica isolada.
+- Stop tecnico nao pode ser movido para fabricar risco aceitavel.
+- Alvo matematico sem nivel estrutural nao qualifica execucao.
+- Score v2 separado por blocos permanece candidato sombra ate provar melhora consistente.
+- Replay de 90 dias reprovou edge; ver [[calibracao_motor_sinais_2026_06_14]].

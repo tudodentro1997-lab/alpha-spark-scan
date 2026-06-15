@@ -222,6 +222,77 @@ function applyCaps(score, {
   };
 }
 
+const SCORE_V2_WEIGHTS = Object.freeze({
+  technicalQuality: 0.35,
+  timingQuality: 0.22,
+  riskQuality: 0.23,
+  flowQuality: 0.12,
+  dataIntegrity: 0.08
+});
+
+export function buildScoreCalibrationCandidate({
+  technicalConfluence = 0,
+  directionalEdge = 0,
+  regimeSpecificEdge = 0,
+  smcLifecycleQuality = 0,
+  executionQuality = {},
+  riskPlanQuality = 0,
+  flowConfirmation = 0,
+  dataIntegrity = 0,
+  capContext = {}
+} = {}) {
+  const technicalQuality = round1(
+    (clamp(technicalConfluence) * 0.35) +
+    (clamp(directionalEdge) * 0.30) +
+    (clamp(regimeSpecificEdge) * 0.25) +
+    (clamp(smcLifecycleQuality) * 0.10)
+  );
+  const timingQuality = round1(executionQuality?.timingScore || 0);
+  const rrQuality = clamp(executionQuality?.riskRewardScore || 0);
+  const riskQuality = round1((rrQuality * 0.50) + (clamp(riskPlanQuality) * 0.50));
+  const flowQuality = round1(flowConfirmation);
+  const integrityQuality = round1(dataIntegrity);
+  const blocks = {
+    technicalQuality,
+    timingQuality,
+    riskQuality,
+    flowQuality,
+    dataIntegrity: integrityQuality
+  };
+  const preCapScore = Object.entries(SCORE_V2_WEIGHTS).reduce(
+    (sum, [key, weight]) => sum + (blocks[key] * weight),
+    0
+  );
+  const capped = applyCaps(preCapScore, capContext);
+  const weakestRequiredBlock = Math.min(timingQuality, riskQuality, integrityQuality);
+  let weakestBlockCap = 100;
+  let weakestBlockReason = null;
+  if (weakestRequiredBlock < 45) {
+    weakestBlockCap = 55;
+    weakestBlockReason = 'CRITICAL_WEAK_BLOCK';
+  } else if (weakestRequiredBlock < 60) {
+    weakestBlockCap = 68;
+    weakestBlockReason = 'WEAK_EXECUTION_BLOCK';
+  } else if (flowQuality < 25) {
+    weakestBlockCap = 74;
+    weakestBlockReason = 'FLOW_NOT_CONFIRMED';
+  }
+
+  return {
+    version: 'score-calibration-v2-shadow',
+    operational: false,
+    preCapScore: Math.round(clamp(preCapScore)),
+    finalConfidence: Math.min(capped.score, weakestBlockCap),
+    blocks,
+    caps: [
+      ...capped.caps,
+      ...(weakestBlockReason ? [{ cap: weakestBlockCap, reason: weakestBlockReason }] : [])
+    ],
+    weights: SCORE_V2_WEIGHTS,
+    weightsSum: Number(Object.values(SCORE_V2_WEIGHTS).reduce((sum, value) => sum + value, 0).toFixed(4))
+  };
+}
+
 export function calibrateFinalScore({
   baseScore = 0,
   technicalConfluence = 0,
@@ -275,13 +346,40 @@ export function calibrateFinalScore({
     riskPlanQuality,
     aiResult
   });
+  const capContext = {
+    signal,
+    stages,
+    executionQuality,
+    executionBlockers,
+    hasStructuralTarget,
+    hardBlockers,
+    dataIntegrity,
+    smcLifecycleQuality,
+    flowConfirmation,
+    riskPlanQuality,
+    aiResult
+  };
+  const shadowCandidate = buildScoreCalibrationCandidate({
+    technicalConfluence,
+    directionalEdge,
+    regimeSpecificEdge,
+    smcLifecycleQuality,
+    executionQuality,
+    riskPlanQuality,
+    flowConfirmation,
+    dataIntegrity,
+    capContext
+  });
+  const useV2 = process.env.SCORE_CALIBRATION_V2_ENABLED === 'true';
 
   return {
-    version: 'score-calibration-v1',
+    version: useV2 ? 'score-calibration-v2' : 'score-calibration-v1',
+    operationalVersion: useV2 ? 'v2' : 'v1',
     baseScore: Math.round(clamp(baseScore)),
     preCapScore: Math.round(clamp(preCapScore)),
-    finalConfidence: capped.score,
-    caps: capped.caps,
+    finalConfidence: useV2 ? shadowCandidate.finalConfidence : capped.score,
+    caps: useV2 ? shadowCandidate.caps : capped.caps,
+    shadowCandidate,
     components: {
       flowConfirmation,
       dataIntegrity,

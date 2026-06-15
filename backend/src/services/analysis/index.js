@@ -29,7 +29,7 @@ import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entry
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
 import { detectLateEntryBlocker } from './lateEntryBlocker.js';
-import { getAssetDnaProfile } from './assetDnaProfile.js';
+import { getAssetDnaProfile, resolveAssetDnaThreshold } from './assetDnaProfile.js';
 import { generateVisualReplaySvg } from './visualReplayGenerator.js';
 import { decisionAutoLearner } from './decisionAutoLearner.js';
 
@@ -1238,29 +1238,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     // 🧬 DNA da Moeda: Calibração Dinâmica do Sarrafo Técnico
     const dnaProfile = options.skipDnaProfile === true ? null : await getAssetDnaProfile(baseSymbol);
-    let requiredMinScore = userMinScore;
-    let dnaAdjustedReason = null;
+    const dnaThreshold = resolveAssetDnaThreshold({
+      profile: dnaProfile,
+      userMinScore
+    });
+    const requiredMinScore = dnaThreshold.requiredMinScore;
+    const dnaAdjustedReason = dnaThreshold.reason;
 
-    if (dnaProfile && dnaProfile.totalTrades >= 3) {
-      if (dnaProfile.winrate >= 60.0 && dnaProfile.fakeoutRatio <= 0.15) {
-        requiredMinScore = 75;
-        dnaAdjustedReason = `DNA: Alta assertividade histórica (${dnaProfile.winrate.toFixed(1)}%) e baixo índice de fakeouts (${(dnaProfile.fakeoutRatio * 100).toFixed(0)}%). Sarrafo flexibilizado para 75.`;
-      } else if (dnaProfile.fakeoutRatio > 0.35) {
-        requiredMinScore = Math.max(requiredMinScore, 90);
-        dnaAdjustedReason = `DNA: Fakeout ratio elevado (${(dnaProfile.fakeoutRatio * 100).toFixed(0)}%). Sarrafo elevado para 90.`;
-      } else if (dnaProfile.winrate < 40.0) {
-        requiredMinScore = Math.max(requiredMinScore, 88);
-        dnaAdjustedReason = `DNA: Winrate histórico baixo (${dnaProfile.winrate.toFixed(1)}%). Sarrafo elevado para 88.`;
-      }
-    } else {
-      // Ativos jovens ou não comprovados: manter o sarrafo rigoroso em no mínimo 85
-      if (requiredMinScore < 85 && options.operationalMode !== 'HUNTER_STANDARD') {
-        requiredMinScore = 85;
-        dnaAdjustedReason = 'DNA: Ativo jovem/sem histórico comprovado. Sarrafo mantido rigoroso em 85.';
-      }
-    }
-
-    // Se o score 100 não atinge o sarrafo inflado/ajustado pelo DNA, geramos um blocker
+    // Se o score 100 não atinge o sarrafo inflado pelo DNA, geramos um blocker.
     if (dnaAdjustedReason && score100 < requiredMinScore && score100 >= userMinScore) {
       executionBlockers.push('DNA_BARRIER_HIGH_RISK_ASSET_FILTER');
     }

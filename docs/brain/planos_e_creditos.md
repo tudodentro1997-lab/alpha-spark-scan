@@ -40,6 +40,8 @@ Espelho visual centralizado: `src/lib/feature-costs.ts`.
 - O modal mostra plano atual, saldo do plano, creditos comprados, concessao diaria, custos e historico.
 - O historico nunca pode retornar transacoes de outro usuario.
 - Novas concessoes diarias sao registradas no ledger como `daily_grant`.
+- Analise e varredura fundamentalista usam estorno automatico quando a rota termina com erro HTTP.
+- Varredura fundamentalista com maioria das fontes indisponiveis retorna erro para nao cobrar por cobertura insuficiente.
 
 Links:
 - [[auth_login]]

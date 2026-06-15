@@ -1,0 +1,314 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { fundamentalService } from '../services/fundamentalService.js';
+
+describe('fundamentalService safety policy', () => {
+  it('recusa simbolo ambiguo em vez de escolher o primeiro resultado', async () => {
+    const originalFetchJson = fundamentalService.fetchJson;
+    fundamentalService.coinSearchCache.delete('cat');
+    fundamentalService.fetchJson = async () => ({
+      coins: [
+        { id: 'cat-one', symbol: 'cat', name: 'Cat One' },
+        { id: 'cat-two', symbol: 'cat', name: 'Cat Two' },
+      ],
+    });
+
+    try {
+      await assert.rejects(
+        () => fundamentalService.findCoinId('CAT'),
+        (error) => error?.code === 'AMBIGUOUS_ASSET' && error?.statusCode === 409,
+      );
+    } finally {
+      fundamentalService.fetchJson = originalFetchJson;
+      fundamentalService.coinSearchCache.delete('cat');
+    }
+  });
+
+  it('aceita CoinGecko ID explicito para desambiguar o ativo', async () => {
+    const originalFetchCoinDetail = fundamentalService.fetchCoinDetail;
+    fundamentalService.coinSearchCache.delete('simon-s-cat');
+    fundamentalService.fetchCoinDetail = async () => ({
+      id: 'simon-s-cat',
+      symbol: 'cat',
+      name: "Simon's Cat",
+      market_cap_rank: 1000,
+    });
+
+    try {
+      const resolved = await fundamentalService.findCoinId('simon-s-cat');
+      assert.equal(resolved.id, 'simon-s-cat');
+      assert.equal(resolved.resolution, 'coingecko_explicit_id');
+    } finally {
+      fundamentalService.fetchCoinDetail = originalFetchCoinDetail;
+      fundamentalService.coinSearchCache.delete('simon-s-cat');
+    }
+  });
+
+  it('aceita par DEX apenas quando contrato e blockchain correspondem', () => {
+    const identity = {
+      symbol: 'CAT',
+      contracts: [{
+        platform: 'binance-smart-chain',
+        normalizedAddress: '0xabcdef',
+      }],
+    };
+
+    assert.equal(fundamentalService.isDexPairCanonical({
+      chainId: 'bsc',
+      baseToken: { symbol: 'CAT', address: '0xABCDEF' },
+    }, identity), true);
+
+    assert.equal(fundamentalService.isDexPairCanonical({
+      chainId: 'solana',
+      baseToken: { symbol: 'CAT', address: '0xABCDEF' },
+    }, identity), false);
+
+    assert.equal(fundamentalService.isDexPairCanonical({
+      chainId: 'bsc',
+      baseToken: { symbol: 'CAT', address: '0xother' },
+    }, identity), false);
+
+    assert.equal(fundamentalService.isDexPairCanonical({
+      chainId: 'solana',
+      baseToken: { symbol: 'SOLX', address: 'AbCdEf' },
+    }, {
+      symbol: 'SOLX',
+      contracts: [{ platform: 'solana', normalizedAddress: 'AbCdEf' }],
+    }), true);
+
+    assert.equal(fundamentalService.isDexPairCanonical({
+      chainId: 'solana',
+      baseToken: { symbol: 'SOLX', address: 'abcdef' },
+    }, {
+      symbol: 'SOLX',
+      contracts: [{ platform: 'solana', normalizedAddress: 'AbCdEf' }],
+    }), false);
+  });
+
+  it('classifica confianca muito baixa como dados insuficientes', () => {
+    const quality = fundamentalService.buildDataQuality(
+      { analysisMode: 'free_heuristic', sourceConfidence: 'low' },
+      ['whitepaper_unavailable', 'token_allocation_unavailable'],
+      { dataConfidenceScore: 10 },
+    );
+
+    assert.equal(quality.level, 'insufficient');
+    assert.equal(quality.label, 'Insuficiente');
+  });
+
+  it('impede elegibilidade com risco extremo mesmo quando fundamento e alto', () => {
+    const assessment = fundamentalService.buildHoldAssessment({
+      canonicalIdentity: { status: 'confirmed' },
+      score: {
+        total: 90,
+        riskScore: 99,
+        dataConfidenceScore: 90,
+        blockers: [],
+      },
+      dataQuality: { level: 'high' },
+    });
+
+    assert.equal(assessment.eligibility, 'AVOID');
+    assert.match(assessment.recommendation, /risco extremo/i);
+    assert.equal(assessment.maxPortfolioPct, null);
+  });
+
+  it('impede elegibilidade quando os dados sao insuficientes', () => {
+    const assessment = fundamentalService.buildHoldAssessment({
+      canonicalIdentity: { status: 'confirmed' },
+      score: {
+        total: 90,
+        riskScore: 10,
+        dataConfidenceScore: 30,
+        blockers: [],
+      },
+      dataQuality: { level: 'insufficient' },
+    });
+
+    assert.equal(assessment.eligibility, 'INSUFFICIENT_DATA');
+    assert.match(assessment.recommendation, /dados insuficientes/i);
+  });
+
+  it('limita a IA a explicacoes textuais sanitizadas', () => {
+    const explanation = fundamentalService.validateAiExplanation({
+      conclusion: {
+        resumo: 'Resumo valido',
+        riscos: ['Risco 1', 123, 'Risco 2'],
+        oportunidades: ['Oportunidade 1'],
+      },
+      team: { status: 'publica' },
+    });
+
+    assert.deepEqual(explanation, {
+      resumo: 'Resumo valido',
+      riscos: ['Risco 1', 'Risco 2'],
+      oportunidades: ['Oportunidade 1'],
+    });
+    assert.equal(fundamentalService.validateAiExplanation({ conclusion: {} }), null);
+  });
+
+  it('calcula idade do projeto considerando mes e dia', () => {
+    const now = new Date();
+    const oneMonthAgo = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+    const age = fundamentalService.deriveProjectAge(oneMonthAgo.toISOString());
+    assert.equal(age.ageMonths, 1);
+    assert.equal(fundamentalService.deriveProjectAge('data-invalida').categoria, 'Desconhecido');
+  });
+
+  it('ranking exclui nao elegiveis e penaliza risco e falta de dados', () => {
+    const ranked = fundamentalService.rankHoldCandidates([
+      { symbol: 'RISKY', eligibility: 'AVOID', score: 99, riskScore: 99, dataConfidenceScore: 90, blockers: [] },
+      { symbol: 'WEAK_DATA', eligibility: 'OBSERVE', score: 90, riskScore: 20, dataConfidenceScore: 50, blockers: [] },
+      { symbol: 'BALANCED', eligibility: 'RESEARCH_CANDIDATE', score: 75, riskScore: 20, dataConfidenceScore: 90, blockers: [] },
+    ], 10);
+
+    assert.deepEqual(ranked.map((item) => item.symbol), ['BALANCED', 'WEAK_DATA']);
+  });
+
+  it('mantem projetos relevantes em watchlist de pesquisa sem promover risco extremo', () => {
+    const approved = [
+      { symbol: 'APPROVED', eligibility: 'OBSERVE', score: 70, riskScore: 30, dataConfidenceScore: 80, blockers: [] },
+    ];
+    const research = fundamentalService.rankResearchWatchlist([
+      ...approved,
+      { symbol: 'LINK', eligibility: 'INSUFFICIENT_DATA', score: 64, riskScore: 35, dataConfidenceScore: 45, blockers: [] },
+      { symbol: 'GROWTH', eligibility: 'HIGH_RISK_OBSERVE', score: 72, riskScore: 55, dataConfidenceScore: 75, blockers: [] },
+      { symbol: 'EXTREME', eligibility: 'AVOID', score: 90, riskScore: 90, dataConfidenceScore: 90, blockers: [] },
+      { symbol: 'SCAM', eligibility: 'HIGH_RISK_OBSERVE', score: 95, riskScore: 60, dataConfidenceScore: 90, blockers: ['CONTRACT_HIGH_RISK'] },
+      { symbol: 'WEAK', eligibility: 'NOT_ELIGIBLE', score: 30, riskScore: 30, dataConfidenceScore: 80, blockers: [] },
+    ], approved, 10);
+
+    assert.deepEqual(research.map((item) => item.symbol), ['GROWTH', 'LINK']);
+    assert.equal(research[0].researchStatus, 'HIGH_RISK');
+    assert.equal(research[1].researchStatus, 'NEEDS_DATA');
+  });
+
+  it('seleciona universo dinamico menor com liquidez e sem ativos esticados ou artificiais', () => {
+    const selected = fundamentalService.selectDiscoveryMarketCandidates([
+      { id: 'good-project', symbol: 'good', name: 'Good Project', market_cap: 250_000_000, total_volume: 20_000_000, market_cap_rank: 180, circulating_supply: 80, total_supply: 100, price_change_percentage_7d_in_currency: 5, price_change_percentage_30d_in_currency: 20 },
+      { id: 'already-pumped', symbol: 'pump', name: 'Pumped Project', market_cap: 200_000_000, total_volume: 25_000_000, market_cap_rank: 190, circulating_supply: 80, total_supply: 100, price_change_percentage_7d_in_currency: 50, price_change_percentage_30d_in_currency: 120 },
+      { id: 'usd-stable', symbol: 'usdx', name: 'USD Stable Token', market_cap: 300_000_000, total_volume: 20_000_000, market_cap_rank: 170, circulating_supply: 100, total_supply: 100, price_change_percentage_7d_in_currency: 0, price_change_percentage_30d_in_currency: 0 },
+      { id: 'illiquid', symbol: 'ill', name: 'Illiquid Project', market_cap: 100_000_000, total_volume: 100_000, market_cap_rank: 220, circulating_supply: 80, total_supply: 100, price_change_percentage_7d_in_currency: 1, price_change_percentage_30d_in_currency: 2 },
+    ], 10);
+
+    assert.deepEqual(selected.map((item) => item.symbol), ['GOOD']);
+    assert.equal(selected[0].prefilterScore > 0, true);
+  });
+
+  it('ranqueia descoberta menor por fundamento sem promover contrato critico', () => {
+    const discoveries = fundamentalService.rankDiscoveryCandidates([
+      {
+        symbol: 'SMALL',
+        marketCap: 250_000_000,
+        score: 72,
+        riskScore: 35,
+        dataConfidenceScore: 80,
+        identityStatus: 'confirmed',
+        eligibility: 'OBSERVE',
+        blockers: [],
+        protocolMetrics: { tvl: 50_000_000, revenue30d: 100_000 },
+        devCommits4w: 30,
+        discoveryPrefilter: { change30d: 20, circulatingRatio: 0.8 },
+        risks: [],
+      },
+      {
+        symbol: 'SCAM',
+        marketCap: 100_000_000,
+        score: 90,
+        riskScore: 40,
+        dataConfidenceScore: 90,
+        identityStatus: 'confirmed',
+        eligibility: 'OBSERVE',
+        blockers: ['CONTRACT_HIGH_RISK'],
+      },
+    ], 10);
+
+    assert.deepEqual(discoveries.map((item) => item.symbol), ['SMALL']);
+    assert.equal(discoveries[0].discovery.expansionStage, 'EMERGING');
+    assert.equal(discoveries[0].discovery.discoveryScore >= 65, true);
+  });
+
+  it('usa universo dinamico de descoberta e retorna watchlist quando nao ha aprovados', async () => {
+    const originalAnalyze = fundamentalService.analyze;
+    const originalFetchDiscovery = fundamentalService.fetchDiscoveryMarketUniverse;
+    const analyzedSymbols = [];
+    fundamentalService.holdScanCache.clear();
+    fundamentalService.fetchDiscoveryMarketUniverse = async () => Array.from({ length: 12 }, (_, index) => ({
+      id: `project-${index + 1}`,
+      symbol: `P${index + 1}`,
+      marketCapRank: 100 + index,
+      turnover: 0.05,
+      circulatingRatio: 0.8,
+      change7d: 5,
+      change30d: 10,
+      prefilterScore: 80,
+    }));
+    fundamentalService.analyze = async (symbol) => {
+      analyzedSymbols.push(symbol);
+      return {
+        simbolo: symbol.toUpperCase(),
+        token: symbol,
+        preco: 1,
+        setor: [],
+        website: 'https://example.com',
+        logoUrl: '',
+        canonicalIdentity: { status: 'confirmed' },
+        tokenomics: { marketCap: 1_000_000_000 },
+        liquidity: {},
+        score: {
+          total: 65,
+          riskScore: 55,
+          dataConfidenceScore: 70,
+          nivel: 'ALTO',
+          blockers: [],
+        },
+        holdAssessment: {
+          recommendation: 'Alto risco: apenas observar',
+          eligibility: 'HIGH_RISK_OBSERVE',
+          maxPortfolioPct: null,
+          confidence: 'Media',
+          reasons: ['Projeto relevante.'],
+          risks: ['Risco elevado.'],
+        },
+        dataQuality: { level: 'medium', label: 'Media' },
+        protocolMetrics: {},
+        unlockData: {},
+        missingData: [],
+      };
+    };
+
+    try {
+      const scan = await fundamentalService.scanHoldOpportunities({ limit: 12, discoveryPacingMs: 0 });
+      assert.equal(scan.version, 'fundamental-hold-scan-v4-discovery');
+      assert.equal(scan.scanMode, 'dynamic_discovery');
+      assert.equal(scan.returned, 0);
+      assert.equal(scan.preScreenedReturned, 12);
+      assert.equal(scan.scanned, 6);
+      assert.equal(scan.researchReturned, 6);
+      assert.equal(scan.excluded.length, 0);
+      assert.deepEqual(analyzedSymbols.slice(0, 3), ['project-1', 'project-2', 'project-3']);
+    } finally {
+      fundamentalService.analyze = originalAnalyze;
+      fundamentalService.fetchDiscoveryMarketUniverse = originalFetchDiscovery;
+      fundamentalService.holdScanCache.clear();
+    }
+  });
+
+  it('falha a varredura quando a cobertura das fontes e insuficiente', async () => {
+    const originalAnalyze = fundamentalService.analyze;
+    fundamentalService.holdScanCache.clear();
+    fundamentalService.analyze = async () => {
+      throw new Error('fonte indisponivel');
+    };
+
+    try {
+      await assert.rejects(
+        () => fundamentalService.scanHoldOpportunities({ symbols: ['AAA', 'BBB', 'CCC'], limit: 3 }),
+        (error) => error?.code === 'FUNDAMENTAL_SCAN_INSUFFICIENT_COVERAGE' && error?.statusCode === 503,
+      );
+    } finally {
+      fundamentalService.analyze = originalAnalyze;
+      fundamentalService.holdScanCache.clear();
+    }
+  });
+});

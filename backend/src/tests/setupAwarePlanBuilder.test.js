@@ -177,3 +177,30 @@ test('refineSetupAwarePlan keeps an already valid structural plan untouched', ()
   assert.equal(result.takeProfit1, 104);
   assert.equal(result.targetQuality, 'existing');
 });
+
+test('refineSetupAwarePlan rejects a setup when every technical stop is too wide', () => {
+  const entry = 100;
+  const distantCandles = makeTrendCandles(40, 76, 0.05);
+  const result = refineSetupAwarePlan({
+    signal: 'LONG',
+    currentPrice: entry,
+    atr: 1,
+    klines: distantCandles,
+    stages: { stage1: { trend: 'bullish', bos: true, protectedLow: 75 } },
+    directionalDecision: { setupType: 'CONTINUATION', signal: 'LONG' },
+    plan: {
+      entry,
+      stopLoss: null,
+      takeProfit1: null,
+      takeProfit2: null,
+      takeProfit3: null,
+      tpSource: null,
+      slAnchor: 'protected_structure'
+    }
+  });
+
+  assert.equal(result.valid, false);
+  assert.equal(result.executionBlocker, 'STRUCTURAL_STOP_TOO_WIDE');
+  assert.equal(result.stopLoss, null);
+  assert.ok(result.warnings.includes('STRUCTURAL_STOP_TOO_WIDE'));
+});

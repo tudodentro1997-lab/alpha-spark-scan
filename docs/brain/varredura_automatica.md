@@ -39,6 +39,14 @@ Encontrar oportunidades de grafico antes ou no inicio do movimento.
 
 ## Correcoes Registradas
 
+### 2026-06-14 - Full scan deixa de publicar por quantidade
+
+- Removidos fallbacks que forcavam cobertura minima de candidatos e analises profundas.
+- `WATCHING` permanece observacao e nao entra na lista de sinais aprovados.
+- Full scan respeita cooldown.
+- Stop/alvo sem base tecnica bloqueiam a publicacao executavel.
+- A qualidade logica melhorou, mas o replay de 90 dias continua sem edge: [[calibracao_motor_sinais_2026_06_14]].
+
 ### 2026-06-13 - Plano operacional explicito no Alpha Radar
 
 - Cada card passou a responder cinco perguntas: qual e o setup ideal, onde a entrada foi planejada, onde a tese invalida, qual e a primeira saida e o que falta confirmar.

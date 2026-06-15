@@ -170,19 +170,21 @@ function chooseStop({ signal, entry, existingStop, candidates, minRisk, maxRisk,
   }
 
   if (ranked.length > 0) {
-    warnings.push('SETUP_AWARE_SL_RISK_CAPPED');
+    warnings.push('STRUCTURAL_STOP_TOO_WIDE');
     return {
-      stop: isLong(signal) ? entry - maxRisk : entry + maxRisk,
-      source: 'setup_risk_cap',
-      adjusted: true
+      stop: null,
+      source: 'structural_stop_too_wide',
+      blocker: 'STRUCTURAL_STOP_TOO_WIDE',
+      adjusted: false
     };
   }
 
-  warnings.push('SETUP_AWARE_SL_ATR_FALLBACK');
+  warnings.push('NO_TECHNICAL_STOP');
   return {
-    stop: isLong(signal) ? entry - minRisk : entry + minRisk,
-    source: 'setup_atr_fallback',
-    adjusted: true
+    stop: null,
+    source: 'no_technical_stop',
+    blocker: 'NO_TECHNICAL_STOP',
+    adjusted: false
   };
 }
 
@@ -319,6 +321,26 @@ export function refineSetupAwarePlan({
       maxRisk,
       warnings
     });
+
+  if (!stopOk(signal, entry, chosenStop.stop)) {
+    return {
+      ...plan,
+      entry,
+      adjusted: false,
+      valid: false,
+      setupClass,
+      profile: profile.label,
+      warnings,
+      executionBlocker: chosenStop.blocker || 'NO_TECHNICAL_STOP',
+      riskPlanQuality: {
+        score: 0,
+        label: 'poor',
+        firstTargetR: 0
+      },
+      targetQuality: 'unavailable',
+      targetMinRMet: false
+    };
+  }
 
   const stopLoss = chosenStop.stop;
   const risk = Math.abs(entry - stopLoss);

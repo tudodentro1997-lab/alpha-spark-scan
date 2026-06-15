@@ -35,6 +35,26 @@ test('TradeSimulator legacy management closes the whole position at TP3', () => 
   assert.strictEqual(sim.closedTrades[0].closeReason, 'TP3');
 });
 
+test('TradeSimulator mirrors configured production UTC entry blocks', () => {
+  const sim = new TradeSimulator({
+    initialCapital: 100,
+    blockedUtcHours: [11, 12, 23]
+  });
+
+  assert.strictEqual(sim.canOpen({
+    symbol: 'BTC/USDT',
+    timestamp: Date.UTC(2026, 5, 14, 11, 30)
+  }).reason, 'RISK_BLOCKED_UTC_11_13');
+  assert.strictEqual(sim.canOpen({
+    symbol: 'BTC/USDT',
+    timestamp: Date.UTC(2026, 5, 14, 23, 30)
+  }).reason, 'RISK_BLOCKED_UTC_23_24');
+  assert.strictEqual(sim.canOpen({
+    symbol: 'BTC/USDT',
+    timestamp: Date.UTC(2026, 5, 14, 15, 30)
+  }).allowed, true);
+});
+
 test('TradeSimulator runner keeps a remainder after TP3 and trails only on later candle', () => {
   const sim = simulator();
   sim.openTrade({

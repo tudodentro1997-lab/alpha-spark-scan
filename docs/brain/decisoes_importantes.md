@@ -301,3 +301,116 @@ Links:
 - [[varredura_automatica]]
 - [[nexus_execucao]]
 - [[regras_nexus]]
+
+## 2026-06-14 - Seguranca logica nao equivale a edge comprovado
+
+Contexto:
+- Guardrails removeram relaxamento de threshold, stop/alvo fabricados, publicacao forcada e aprendizado sem holdout.
+- O replay de 30 dias foi lucrativo, mas o replay de 90 dias terminou com PF abaixo de 1 nos dois modos.
+
+Decisao:
+- Manter guardrails ativos.
+- Manter score v2 e auto learner desligados.
+- Nao liberar execucao automatica real.
+- Exigir validacao cronologica e fora da amostra antes de qualquer ativacao de calibracao.
+
+Consequencias:
+- O Radar pode entregar observacao e diagnostico sem transformar quantidade em sinal.
+- Melhorias futuras devem ser aprovadas por generalizacao, nao pelo melhor recorte.
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]
+
+## 2026-06-14 - Fundamentalista exige identidade canonica e elegibilidade conservadora
+
+Contexto:
+- A auditoria provou que buscas por simbolo podiam misturar identidade e liquidez de tokens diferentes.
+- Fundamental Score alto podia gerar recomendacao positiva mesmo com Risk Score extremo ou Data Confidence insuficiente.
+- Percentuais fixos de carteira eram exibidos sem conhecer o perfil do usuario.
+
+Decisao:
+- Identidade canonica por CoinGecko ID, blockchain e contrato passa a ser pre-condicao.
+- Liquidez DEX sem correspondencia de contrato/rede e descartada.
+- Fundamental Score, Risk Score, Data Confidence e qualidade controlam juntos a elegibilidade.
+- Remover percentuais de carteira e linguagem de recomendacao de compra.
+- IA fica limitada a explicacao; nao decide score ou elegibilidade.
+- Score permanece rotulado como heuristico nao validado.
+
+Consequencias:
+- Simbolos ambiguos sao recusados e exigem CoinGecko ID explicito.
+- A varredura pode retornar zero oportunidades e deve informar cobertura parcial.
+- Falhas HTTP das rotas fundamentalistas estornam creditos.
+
+Links:
+- [[analise_fundamentalista]]
+- [[planos_e_creditos]]
+- [[api_exchanges]]
+- [[regras_nexus]]
+
+## 2026-06-15 - Hold Scan separa aprovacao conservadora de relevancia para pesquisa
+
+Contexto:
+- A varredura podia retornar zero porque mostrava somente ativos aprovados para estudo de hold.
+- Projetos relevantes desapareciam quando ainda tinham risco moderado/alto ou dados pendentes.
+- O universo inicial deixava projetos core fora da rodada padrao.
+
+Decisao:
+- Manter o filtro conservador de aprovacao sem reduzir thresholds.
+- Exibir projetos relevantes ainda nao aprovados em `researchWatchlist` separada e claramente rotulada.
+- Nunca colocar `AVOID`, contrato critico ou risco extremo na watchlist de pesquisa.
+- Usar universo inicial balanceado com core, estabelecidos e discovery.
+
+Consequencias:
+- Zero aprovados continua sendo um resultado valido, mas nao esconde projetos relevantes.
+- A interface diferencia projeto bom para aprofundar de ativo aprovado pelo filtro de hold.
+- O scanner preserva seguranca sem parecer vazio ou quebrado.
+
+Links:
+- [[analise_fundamentalista]]
+- [[changelog]]
+- [[bugs_resolvidos]]
+
+## 2026-06-15 - Descoberta fundamentalista usa funil de duas etapas
+
+Contexto:
+- O usuario espera que a varredura encontre projetos menores com fundamentos, nao apenas moedas ja conhecidas.
+- Auditar profundamente dezenas de moedas por rodada ultrapassa o limite da API publica do CoinGecko.
+- Market cap pequeno isolado nao prova qualidade e aumenta risco de promover microcaps perigosas.
+
+Decisao:
+- O Hold Scan padrao usa pre-selecao dinamica de projetos menores e auditoria profunda separada.
+- `preScreened` e apenas radar inicial; nao equivale a aprovacao fundamental.
+- `discoveries` exige auditoria profunda, identidade confirmada, fundamento minimo, risco aceitavel, dados suficientes e nenhum blocker critico.
+- Porte pequeno gera somente contexto de expansao, nunca aprovacao sozinho.
+- Nenhuma descoberta pode ser apresentada como ativo que certamente vai explodir.
+
+Consequencias:
+- O produto entrega descoberta real sem esconder limitacoes das fontes.
+- O usuario consegue ver mais projetos menores, mas distingue claramente pre-selecao de auditoria aprovada.
+- Rate limit reduz cobertura profunda da rodada, nao a visibilidade do radar inicial.
+
+Links:
+- [[analise_fundamentalista]]
+- [[bugs_abertos]]
+- [[changelog]]
+
+## 2026-06-14 - Paridade do replay vem antes de calibracao
+
+Contexto:
+- O primeiro replay de 90 dias usou `sampleStep=3` e nao reproduzia os bloqueios horarios do Risk Guard.
+- A politica de scout executou todos os trades, enquanto scanner, FULL, Asset DNA e auto learner ficaram fora da medicao.
+
+Decisao:
+- Validacao final de execucao deve usar `sampleStep=1`.
+- Risk Guard e replay devem compartilhar a mesma politica horaria.
+- Resultado de uma rota nao pode ser apresentado como validacao de todo o funil.
+- Nao bloquear setups ou ajustar thresholds usando o mesmo periodo que revelou a hipotese; exigir holdout/walk-forward.
+
+Consequencias:
+- Replays rapidos continuam permitidos para diagnostico, mas devem ser rotulados como preliminares.
+- A proxima calibracao deve testar variantes de scout em janelas cronologicas isoladas.
+
+Links:
+- [[calibracao_motor_sinais_2026_06_14]]
+- [[backtest]]

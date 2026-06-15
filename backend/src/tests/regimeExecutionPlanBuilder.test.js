@@ -75,6 +75,35 @@ test('applyRegimeExecutionPlanToSignal turns an approved hybrid scout into an ex
   assert.equal(patched.signal.tradeStrategy.tpSource, 'Regime Execution Plan');
 });
 
+test('applyRegimeExecutionPlanToSignal records an explicit scout target override without hiding the original blocker', () => {
+  const patched = applyRegimeExecutionPlanToSignal({
+    analysis: {
+      symbol: 'BTC/USDT',
+      rawSignal: 'LONG',
+      analysisPrice: 100,
+      reason: 'TP1_MATHEMATICAL_NOT_EXECUTABLE',
+      executionBlockers: ['TP1_MATHEMATICAL_NOT_EXECUTABLE'],
+      tradeStrategy: { takeProfit: 103, stopLoss: 98, hasStructuralTarget: false },
+      marketRegime: { dominantRegime: 'TREND' }
+    },
+    executionPlan: {
+      direction: 'LONG',
+      executionMode: 'SCOUT',
+      levels: { currentPrice: 100, invalidation: 98.6 },
+      scout: { ready: true, allowMathematicalTarget: true },
+      route: { key: 'TREND' }
+    },
+    hybridTrigger: { signal: 'LONG', executionMode: 'SCOUT', scoutReady: true },
+    klines5m: trendCandles()
+  });
+
+  assert.equal(patched.applied, true);
+  assert.equal(patched.signal.reason, 'SCOUT_REGIME_TARGET_PLAN');
+  assert.equal(patched.signal.executionOverride.originalReason, 'TP1_MATHEMATICAL_NOT_EXECUTABLE');
+  assert.deepEqual(patched.signal.executionOverride.originalExecutionBlockers, ['TP1_MATHEMATICAL_NOT_EXECUTABLE']);
+  assert.ok(patched.signal.executionBlockers.includes('TP1_MATHEMATICAL_NOT_EXECUTABLE'));
+});
+
 test('buildRegimeExecutionPlan refuses a stop that is too close for trend continuation', () => {
   const plan = buildRegimeExecutionPlan({
     analysis: {

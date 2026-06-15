@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useState } from "react";
 import { analyzeFundamentals, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalResult, FundamentalScanResult } from "@/lib/fundamental-api";
 import {
@@ -184,8 +183,8 @@ export function FundamentalAnalysis() {
       t("running_motor"),
     ];
     let si = 0;
-    setProgress(steps[0]);
-    const timer = setInterval(() => { si = Math.min(si + 1, steps.length - 1); setProgress(steps[si]); }, 1800);
+    setProgress(`${steps[0]} (progresso estimado)`);
+    const timer = setInterval(() => { si = Math.min(si + 1, steps.length - 1); setProgress(`${steps[si]} (progresso estimado)`); }, 1800);
     try {
       const data = await analyzeFundamentals(target);
       void refreshProfile();
@@ -408,6 +407,9 @@ export function FundamentalAnalysis() {
             </p>
           </div>
         </div>
+        <p className="m-0 mt-3 text-[10px] leading-relaxed text-white/35">
+          Scores heurísticos ainda não validados como previsão de retorno. Use-os para comparar evidências, risco e cobertura de dados.
+        </p>
       </div>
 
       {/* ── Pontos Positivos & Negativos ─────────────────────────────────────────── */}
@@ -475,7 +477,7 @@ export function FundamentalAnalysis() {
           <InfoRow label="Blockchain Primária" value={result.blockchain} t={t} />
           <InfoRow label="Data de Lançamento" value={result.dataLancamento} t={t} />
           <InfoRow label="Idade do Projeto" value={result.projectAge.ageMonths !== null ? `${result.projectAge.ageMonths} meses (${result.projectAge.categoria})` : null} t={t} />
-          <InfoRow label="Website Oficial" value={result.website !== "desconhecido" ? "Verificado" : null} t={t} highlight={result.website !== "desconhecido" ? "#26a69a" : undefined} />
+          <InfoRow label="Website informado pelo CoinGecko" value={result.website !== "desconhecido" ? "Disponivel" : null} t={t} />
           
           <div className="mt-4 border-t border-border/50 pt-3">
             <span className="text-[10px] font-black uppercase text-muted-foreground tracking-wider block mb-2">Equipe e Transparência</span>
@@ -507,12 +509,12 @@ export function FundamentalAnalysis() {
         <Section title={t("market_liquidity") || "Mercado & Liquidez"} icon={<BarChart3 size={13} color="#26a69a" />}>
           <InfoRow label="Volume 24h Global (CEX+DEX)" value={formatUSD(result.liquidity.volume24h)} t={t} />
           {result.liquidity.volumeMcapRatio != null && (
-            <InfoRow label="Vol/MCap Ratio" value={`${result.liquidity.volumeMcapRatio}x`} highlight={result.liquidity.volumeFalsoDetectado ? "#ef5350" : undefined} t={t} tooltip="Ratio acima de 1.5x pode indicar wash trading (volume artificial)." />
+            <InfoRow label="Vol/MCap Ratio" value={`${result.liquidity.volumeMcapRatio}x`} highlight={result.liquidity.volumeFalsoDetectado ? "#ef5350" : undefined} t={t} tooltip="Ratio acima de 1.5x indica turnover atipico e exige verificacao adicional." />
           )}
           {result.liquidity.volumeFalsoDetectado && (
             <div className="flex items-center gap-1.5 p-2 bg-destructive/10 rounded-lg mt-1 mb-2 border border-destructive/25 text-[10px] text-destructive font-bold">
               <AlertTriangle size={12} className="shrink-0" />
-              <span>Aviso: Volume/MarketCap muito elevado sugere trade artificial.</span>
+              <span>Aviso: Volume/MarketCap muito elevado; confirme a origem e a qualidade do volume.</span>
             </div>
           )}
 
@@ -620,7 +622,7 @@ export function FundamentalAnalysis() {
               ) : (
                 <div className="p-2.5 bg-success/10 border border-success/30 rounded-lg mb-3 flex items-center gap-2">
                   <CheckCircle2 size={13} className="text-success shrink-0" />
-                  <span className="text-[11px] font-bold text-success">Auditoria Básica: Contrato sem travas críticas de venda.</span>
+                  <span className="text-[11px] font-bold text-success">Auditoria básica: a fonte consultada não detectou travas críticas de venda.</span>
                 </div>
               )}
 
@@ -718,7 +720,7 @@ export function FundamentalAnalysis() {
             ) : (
               <div className="flex gap-2 items-start text-xs text-success leading-normal p-2.5 bg-success/5 border border-success/15 rounded-lg">
                 <CheckCircle2 size={13} className="shrink-0" />
-                <span>Dados 100% preenchidos. Nenhuma lacuna crítica de dados reportada pelas APIs.</span>
+                <span>Nenhuma lacuna foi reportada pelo contrato atual da API. Ainda confirme as fontes oficiais.</span>
               </div>
             )}
           </div>
@@ -730,7 +732,7 @@ export function FundamentalAnalysis() {
       </div>
       </TooltipProvider>
 
-      {/* ── Bloco 9: Hold Assessment (Recomendação de Portfólio) ─────────────────── */}
+      {/* ── Bloco 9: Hold Assessment (Elegibilidade para estudo) ─────────────────── */}
       {result.holdAssessment && (
         <div className="rounded-xl border p-6 mt-6 shadow-xl relative overflow-hidden" style={{
           background: `linear-gradient(180deg, #1f6feb08, rgba(22, 27, 34, 0.4))`,
@@ -741,22 +743,18 @@ export function FundamentalAnalysis() {
           <div className="flex justify-between items-start flex-wrap gap-4 mb-5">
             <div className="flex-1 min-w-[280px]">
               <p className="m-0 mb-3 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 text-blue-400">
-                <Target size={14} /> RECOMENDAÇÃO DE COMPRA/HOLD (MÉTODO HOLD-GUARD)
+                <Target size={14} /> ELEGIBILIDADE PARA ESTUDO DE HOLD
               </p>
               <p className="m-0 text-lg font-extrabold" style={{
-                color: result.holdAssessment.recommendation.includes('Evitar') ? '#ef5350'
-                  : result.holdAssessment.recommendation.includes('Boa') ? '#26a69a'
-                  : result.holdAssessment.recommendation.includes('especula') ? '#ff9800'
+                color: result.holdAssessment.eligibility === 'AVOID' || result.holdAssessment.eligibility === 'NOT_ELIGIBLE' ? '#ef5350'
+                  : result.holdAssessment.eligibility === 'RESEARCH_CANDIDATE' ? '#26a69a'
+                  : result.holdAssessment.eligibility === 'HIGH_RISK_OBSERVE' || result.holdAssessment.eligibility === 'INSUFFICIENT_DATA' ? '#ff9800'
                   : '#f7c948'
               }}>
                 {result.holdAssessment.recommendation}
               </p>
             </div>
             <div className="flex gap-3 shrink-0 flex-wrap">
-              <div className="text-center rounded-lg p-3 min-w-[100px]" style={{ background: '#1f6feb10', border: '1px solid #1f6feb30' }}>
-                <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">Máx. Portfólio</p>
-                <p className="m-0 text-2xl font-black text-blue-400">{result.holdAssessment.maxPortfolioPct}%</p>
-              </div>
               <div className="text-center rounded-lg p-3 min-w-[100px]" style={{ background: '#7c3aed10', border: '1px solid #7c3aed30' }}>
                 <p className="m-0 mb-1 text-[9px] text-muted-foreground uppercase font-bold">Horizonte</p>
                 <p className="m-0 text-[11px] font-bold text-purple-400">{result.holdAssessment.horizon}</p>
@@ -870,6 +868,9 @@ function CoinAvatar({ symbol, logoUrl, size = "sm" }: { symbol: string; logoUrl?
 
 function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: () => void; isScanning: boolean; scan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void }) {
   const top = scan?.results || [];
+  const discoveries = scan?.discoveries || [];
+  const preScreened = scan?.preScreened || [];
+  const research = scan?.researchWatchlist || [];
   const qualityColor = (level?: string) => level === 'high' ? '#26a69a' : level === 'medium' ? '#f7c948' : '#ef5350';
 
   return (
@@ -881,9 +882,9 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
           </div>
           <div>
             <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Varredura fundamentalista de hold</p>
-            <h3 className="m-0 mt-1 text-lg font-black text-white">Encontrar melhores moedas para segurar</h3>
+            <h3 className="m-0 mt-1 text-lg font-black text-white">Descobrir projetos menores com fundamentos</h3>
             <p className="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-white/50">
-              Analisa fundamentos, liquidez, tokenomics, seguranca, equipe, comunidade, desenvolvimento e lacunas de dados. Nao executa ordem e nao usa o radar grafico.
+              Busca dinamicamente projetos fora dos gigantes, filtra liquidez e excesso de alta, e depois audita fundamentos e riscos. Nao promete que o ativo vai subir.
             </p>
           </div>
         </div>
@@ -892,21 +893,158 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
           disabled={isScanning}
           className="h-11 rounded-xl border border-cyan-400/30 bg-cyan-400/15 px-5 text-[11px] font-black uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isScanning ? 'Varrendo fundamentos...' : <span className="flex items-center gap-2">Varrer oportunidades de hold <FeatureCostBadge feature="fundamentalHoldScan" /></span>}
+          {isScanning ? 'Buscando descobertas...' : <span className="flex items-center gap-2">Buscar projetos promissores <FeatureCostBadge feature="fundamentalHoldScan" /></span>}
         </button>
       </div>
 
       {scan?.warnings?.length > 0 && (
         <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/8 p-3">
           <p className="m-0 text-[10px] font-bold uppercase tracking-widest text-amber-300">Avisos da varredura</p>
-          <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{scan.warnings[0]}</p>
+          {scan.warnings.slice(0, 3).map((warning) => (
+            <p key={warning} className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{warning}</p>
+          ))}
+        </div>
+      )}
+
+      {scan && (
+        <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+          <div className="rounded-xl border border-success/20 bg-success/5 p-3">
+            <p className="m-0 text-[9px] font-black uppercase tracking-widest text-success">Radar inicial</p>
+            <p className="m-0 mt-1 text-xl font-black text-white">{preScreened.length}</p>
+          </div>
+          <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
+            <p className="m-0 text-[9px] font-black uppercase tracking-widest text-amber-300">Auditadas</p>
+            <p className="m-0 mt-1 text-xl font-black text-white">{discoveries.length}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+            <p className="m-0 text-[9px] font-black uppercase tracking-widest text-white/40">Aprovados hold</p>
+            <p className="m-0 mt-1 text-xl font-black text-white">{top.length}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+            <p className="m-0 text-[9px] font-black uppercase tracking-widest text-white/40">Cobertura</p>
+            <p className="m-0 mt-1 text-xl font-black text-white">{scan.successful ?? scan.scanned}/{scan.scanned}</p>
+          </div>
+        </div>
+      )}
+
+      {preScreened.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-3">
+            <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-cyan-200">Radar inicial de projetos menores: {preScreened.length}</p>
+            <p className="m-0 mt-1 text-[11px] text-white/45">
+              Pre-selecionados por porte, liquidez, turnover, anti-FOMO e evidencia publica de produto. Ainda nao passaram por toda a auditoria fundamental.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {preScreened.map((item, index) => (
+              <div key={`pre-${item.coinGeckoId}-${index}`} className="rounded-xl border border-cyan-300/15 bg-cyan-300/[0.03] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-black text-white">{item.symbol}</span>
+                      <span className="text-[9px] text-white/35">{item.token}</span>
+                      <span className="rounded-md border border-cyan-300/20 bg-cyan-300/10 px-1.5 py-0.5 text-[8px] font-black uppercase text-cyan-100">
+                        {item.expansionStage === 'MICRO_CAP' ? 'Microcap' : item.expansionStage === 'EMERGING' ? 'Emergente' : 'Crescimento'}
+                      </span>
+                    </div>
+                    <p className="m-0 mt-1 text-[9px] uppercase tracking-wider text-white/30">Rank de mercado #{item.marketCapRank}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSymbol?.(item.coinGeckoId)}
+                    className="shrink-0 rounded-md border border-cyan-300/20 bg-cyan-300/10 px-2 py-1 text-[8px] font-black uppercase text-cyan-100 hover:bg-cyan-300/20"
+                  >
+                    Auditar
+                  </button>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-1.5 text-[9px] text-white/45">
+                  <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">MCap: {formatUSD(item.marketCap)}</span>
+                  <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">TVL: {formatUSD(item.protocolTvl)}</span>
+                  <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">Volume: {formatUSD(item.volume24h)}</span>
+                  <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">30d: {item.change30d >= 0 ? '+' : ''}{item.change30d.toFixed(1)}%</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {discoveries.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-3">
+            <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-success">Descobertas promissoras para pesquisa: {discoveries.length}</p>
+            <p className="m-0 mt-1 text-[11px] text-white/45">
+              Projetos menores com evidencia fundamental e risco ainda aceitavel para aprofundar. Isto nao significa previsao de explosao ou recomendacao de compra.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {discoveries.map((item, index) => (
+              <div key={`discovery-${item.symbol}-${index}`} className="rounded-xl border border-success/20 bg-success/[0.04] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <CoinAvatar symbol={item.symbol} logoUrl={item.logoUrl} />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-black text-white">{item.symbol}</span>
+                        <span className="text-[10px] text-white/35">{item.token}</span>
+                        <span className="rounded-md border border-success/25 bg-success/10 px-2 py-0.5 text-[9px] font-black uppercase text-success">
+                          {item.discovery?.expansionStage === 'MICRO_CAP' ? 'Microcap' : item.discovery?.expansionStage === 'EMERGING' ? 'Emergente' : 'Crescimento'}
+                        </span>
+                      </div>
+                      <p className="m-0 mt-1 text-[10px] font-bold uppercase tracking-wider text-success/80">
+                        Nota de descoberta heuristica: {item.discovery?.discoveryScore ?? 0}/100
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSymbol?.(item.symbol)}
+                    className="shrink-0 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-success hover:bg-success/20"
+                  >
+                    Auditar
+                  </button>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
+                    <p className="m-0 text-[8px] uppercase text-white/30">Market cap</p>
+                    <p className="m-0 text-xs font-black text-white">{formatUSD(item.marketCap)}</p>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
+                    <p className="m-0 text-[8px] uppercase text-white/30">Fundamento</p>
+                    <p className="m-0 text-xs font-black text-white">{item.score}/100</p>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
+                    <p className="m-0 text-[8px] uppercase text-white/30">Risco</p>
+                    <p className="m-0 text-xs font-black text-orange-300">{item.riskScore}/100</p>
+                  </div>
+                </div>
+                <div className="mt-3 space-y-2">
+                  <p className="m-0 rounded-lg border border-success/10 bg-success/5 p-2 text-[11px] leading-relaxed text-white/55">
+                    <span className="font-bold text-success">Tese observada: </span>{item.discovery?.thesis?.[0] || item.reasons?.[0] || 'Exige pesquisa adicional.'}
+                  </p>
+                  <p className="m-0 rounded-lg border border-destructive/10 bg-destructive/5 p-2 text-[11px] leading-relaxed text-white/55">
+                    <span className="font-bold text-destructive">Principal risco: </span>{item.discovery?.risks?.[0] || item.risks?.[0] || 'Risco ainda precisa ser auditado.'}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {scan && discoveries.length === 0 && (
+        <div className="mt-5 rounded-xl border border-amber-400/20 bg-amber-400/8 p-4">
+          <p className="m-0 text-xs font-bold text-amber-200">Nenhuma descoberta menor passou pelos filtros de fundamento e risco nesta rodada.</p>
+          <p className="m-0 mt-1 text-[11px] text-white/45">
+            O scanner encontrou {scan.successful ?? 0} projetos analisaveis, mas nao promoveu microcaps fracas, iliquidas, excessivamente esticadas ou com dados insuficientes.
+          </p>
         </div>
       )}
 
       {top.length > 0 && (
         <div className="mt-5 grid grid-cols-1 gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-white/45">Top {top.length} candidatos</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-200">Tambem aprovados pelo filtro conservador: {top.length}</span>
             <span className="text-[10px] font-bold text-white/35">Escaneadas: {scan.scanned}</span>
           </div>
           {top.map((item, index) => (
@@ -934,25 +1072,35 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
                       {item.discoveryTier === 'discovery' && (
                         <span className="rounded-md border border-cyan-300/25 bg-cyan-300/10 px-2 py-0.5 text-[9px] font-black uppercase text-cyan-200">Descoberta</span>
                       )}
+                      {item.discoveryTier === 'core' && (
+                        <span className="rounded-md border border-success/25 bg-success/10 px-2 py-0.5 text-[9px] font-black uppercase text-success">Core</span>
+                      )}
+                      {item.discoveryTier === 'established' && (
+                        <span className="rounded-md border border-blue-300/25 bg-blue-300/10 px-2 py-0.5 text-[9px] font-black uppercase text-blue-200">Estabelecido</span>
+                      )}
                       <span className="rounded-md border px-2 py-0.5 text-[9px] font-black uppercase" style={{ color: qualityColor(item.dataQuality?.level), borderColor: `${qualityColor(item.dataQuality?.level)}55`, background: `${qualityColor(item.dataQuality?.level)}12` }}>
                         Dados {item.dataQuality?.label || 'N/A'}
                       </span>
                     </div>
-                    <p className="m-0 mt-1 text-[11px] text-white/45">{item.recommendation} · max {item.maxPortfolioPct}% carteira</p>
+                    <p className="m-0 mt-1 text-[11px] text-white/45">{item.recommendation}</p>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-right md:min-w-[260px]">
+                <div className="grid grid-cols-4 gap-2 text-right md:min-w-[320px]">
                   <div>
                     <p className="m-0 text-[9px] uppercase text-white/30">Score</p>
                     <p className="m-0 text-base font-black text-white">{item.score}</p>
                   </div>
                   <div>
-                    <p className="m-0 text-[9px] uppercase text-white/30">MCap</p>
-                    <p className="m-0 text-xs font-bold text-white/70">{formatUSD(item.marketCap)}</p>
+                    <p className="m-0 text-[9px] uppercase text-white/30">Risco</p>
+                    <p className="m-0 text-xs font-bold text-orange-300">{item.riskScore}/100</p>
                   </div>
                   <div>
-                    <p className="m-0 text-[9px] uppercase text-white/30">Conf.</p>
-                    <p className="m-0 text-xs font-bold" style={{ color: qualityColor(item.dataQuality?.level) }}>{item.confidence}</p>
+                    <p className="m-0 text-[9px] uppercase text-white/30">Dados</p>
+                    <p className="m-0 text-xs font-bold" style={{ color: qualityColor(item.dataQuality?.level) }}>{item.dataConfidenceScore}/100</p>
+                  </div>
+                  <div>
+                    <p className="m-0 text-[9px] uppercase text-white/30">MCap</p>
+                    <p className="m-0 text-xs font-bold text-white/70">{formatUSD(item.marketCap)}</p>
                   </div>
                 </div>
               </div>
@@ -984,6 +1132,66 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol }: { onScan: (
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {research.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-3">
+            <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">Projetos relevantes para aprofundar: {research.length}</p>
+            <p className="m-0 mt-1 text-[11px] text-white/45">Sao moedas relevantes do universo analisado, mas nao foram aprovadas como hold pelo filtro conservador.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {research.map((item, index) => (
+              <div key={`research-${item.symbol}-${index}`} className="rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <CoinAvatar symbol={item.symbol} logoUrl={item.logoUrl} />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-black text-white">{item.symbol}</span>
+                        <span className="text-[10px] text-white/35">{item.token}</span>
+                        <span className="rounded-md border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[9px] font-black uppercase text-amber-200">
+                          {item.researchStatus === 'HIGH_RISK' ? 'Risco alto' : item.researchStatus === 'NEEDS_DATA' ? 'Faltam dados' : 'Revisar'}
+                        </span>
+                      </div>
+                      <p className="m-0 mt-1 text-[11px] leading-relaxed text-white/50">{item.researchNote || item.recommendation}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSymbol?.(item.symbol)}
+                    className="shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-amber-100 hover:bg-amber-300/20"
+                  >
+                    Analisar
+                  </button>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
+                    <p className="m-0 text-[8px] uppercase text-white/30">Fundamento</p>
+                    <p className="m-0 text-xs font-black text-white">{item.score}/100</p>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
+                    <p className="m-0 text-[8px] uppercase text-white/30">Risco</p>
+                    <p className="m-0 text-xs font-black text-orange-300">{item.riskScore}/100</p>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
+                    <p className="m-0 text-[8px] uppercase text-white/30">Dados</p>
+                    <p className="m-0 text-xs font-black" style={{ color: qualityColor(item.dataQuality?.level) }}>{item.dataConfidenceScore}/100</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {scan && top.length === 0 && (
+        <div className="mt-5 rounded-xl border border-amber-400/20 bg-amber-400/8 p-4">
+          <p className="m-0 text-xs font-bold text-amber-200">Nenhum ativo foi aprovado pelo filtro conservador nesta rodada.</p>
+          <p className="m-0 mt-1 text-[11px] text-white/45">
+            Isso nao significa que nao existam moedas boas. Projetos relevantes para aprofundar: {research.length}. Fora do radar por risco extremo, baixa qualidade ou score fraco: {scan.excluded?.length || 0}.
+          </p>
         </div>
       )}
     </div>

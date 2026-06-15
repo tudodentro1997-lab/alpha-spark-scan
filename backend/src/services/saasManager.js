@@ -67,7 +67,7 @@ class SaasManager {
     }
 
     // Se custo zero, apenas permite
-    if (cost === 0) return true;
+    if (cost === 0) return { cost: 0, deductMonthly: 0, deductPurchased: 0, referenceId };
 
     // Carrega a carteira, cria se não existir (para retrocompatibilidade)
     let wallet = await UserCredit.findOne({ userId });
@@ -113,6 +113,31 @@ class SaasManager {
     });
 
     logger.info(`[SAAS] Usuário ${userId} consumiu ${cost} créditos em ${featureName}. Saldo restante: ${wallet.monthlyCredits + wallet.purchasedCredits}`);
+    return { cost, deductMonthly, deductPurchased, referenceId };
+  }
+
+  async refundCredits(userId, usage, reason = 'feature_failed') {
+    if (!usage?.cost || usage.cost <= 0) return false;
+    const refundReference = usage.referenceId ? `refund-${usage.referenceId}` : null;
+    if (refundReference) {
+      const existing = await CreditTransaction.findOne({ type: 'adjustment', referenceId: refundReference });
+      if (existing) return false;
+    }
+
+    const wallet = await UserCredit.findOne({ userId });
+    if (!wallet) return false;
+    wallet.monthlyCredits += Number(usage.deductMonthly || 0);
+    wallet.purchasedCredits += Number(usage.deductPurchased || 0);
+    await wallet.save();
+
+    await CreditTransaction.create({
+      userId,
+      type: 'adjustment',
+      amount: usage.cost,
+      featureUsed: reason,
+      referenceId: refundReference
+    });
+    logger.info(`[SAAS] Estorno de ${usage.cost} creditos para ${userId}: ${reason}`);
     return true;
   }
 

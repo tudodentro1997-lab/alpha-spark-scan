@@ -800,9 +800,12 @@ router.post('/adaptive-brain/toggle', requireAdmin, async (req, res) => {
     const { enabled } = req.body;
     const { decisionAutoLearner } = await import('../services/analysis/decisionAutoLearner.js');
     const weights = await decisionAutoLearner.setEnabled(enabled);
+    const activationApplied = !enabled || weights.enabled === true;
     res.json({
-      success: true,
-      message: `Cérebro adaptativo ${enabled ? 'ativado' : 'desativado'} com sucesso!`,
+      success: activationApplied,
+      message: activationApplied
+        ? `Cérebro adaptativo ${weights.enabled ? 'ativado' : 'desativado'}.`
+        : 'Ativacao bloqueada pela politica operacional.',
       status: weights
     });
   } catch (err) {

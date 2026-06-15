@@ -1,6 +1,25 @@
-﻿# Changelog
+# Changelog
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
+
+## 2026-06-15 - Redução de ruído visual no gráfico padrão de moedas
+
+Tipo: refatoração de UX + bugfix
+Modulo: Live Pro / Gráficos
+Arquivos alterados:
+- `src/components/TradingChart.tsx`
+
+Resumo:
+- Removidos overlays visuais poluentes e redundantes: "ZONA COMPRA" (cockpit), "ZONA VENDA" (cockpit), "ENTRADA ALPHA" (cockpit) e "POC INST" (institutional POC).
+- O padrão dos seletores de Liquidez (LIQ) e Estrutura (BOS) foi alterado para desativado (`false`) ao carregar o gráfico, de forma a manter a tela limpa por padrão.
+- Linha de entrada principal foi renomeada de "ENTRADA PLANEJADA" para "ENTRADA IDEAL".
+- Corrigido bug de rótulo "Liq undefined" quando zonas de liquidez estavam ativas. Agora exibe dinamicamente "Liq BSL" ou "Liq SSL" de acordo com a zona.
+
+Validacao:
+- `npm run build` bem-sucedido.
+
+Links:
+- [[live_pro]]
 
 ## 2026-06-15 - Hold Scan vira radar dinamico de projetos menores
 
@@ -1440,3 +1459,22 @@ Validacao:
 Links:
 - [[analise_fundamentalista]]
 - [[bugs_resolvidos]]
+## 2026-06-15 - Minha lista de hold por usuario
+
+Tipo: funcionalidade
+Modulo: Analise Fundamentalista / Hold Scan
+
+Resumo:
+- Criada lista pessoal persistente de hold isolada pelo `uid`.
+- Adicionadas rotas autenticadas para listar, salvar e remover ativos sem consumo de creditos.
+- A interface permite salvar/remover moedas encontradas e projetos auditados.
+- A lista mostra snapshot de preco, score, risco e timing do momento em que o ativo foi salvo.
+- O radar fundamental permanece compartilhado e cacheado.
+
+Validacao:
+- Testes de isolamento por usuario: 4/4.
+- TypeScript aprovado.
+
+Links:
+- [[analise_fundamentalista]]
+- [[decisoes_importantes]]

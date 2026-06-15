@@ -40,6 +40,24 @@ Transformar o grafico avancado em uma tela profissional de leitura visual, com c
 
 ## Registro de alteracoes do modulo
 
+### 2026-06-15 - Redução de ruído visual no gráfico padrão de moedas
+
+Arquivos:
+- `src/components/TradingChart.tsx`
+
+Resumo:
+- Removidos overlays visuais poluentes que não correspondiam à entrada/saída principal: "ZONA COMPRA" e "ZONA VENDA" do cockpit, "ENTRADA ALPHA" do cockpit e "POC INST".
+- Alterado o padrão dos seletores de Liquidez (LIQ) e Estrutura (BOS) para desativado (`false`) ao abrir o gráfico pela primeira vez, reduzindo a poluição inicial da tela.
+- Renomeada a linha de entrada principal de "ENTRADA PLANEJADA" para "ENTRADA IDEAL" conforme solicitado.
+- Corrigido o bug que gerava o rótulo "Liq undefined" nas zonas de liquidez. Agora exibe "Liq BSL" ou "Liq SSL" de forma dinâmica conforme o tipo.
+
+Validacao:
+- `npm run build` executado com sucesso.
+
+Links:
+- [[arquitetura_atual]]
+- [[changelog]]
+
 ### 2026-06-10 - Ferramentas de desenho ficaram menos invasivas
 
 Arquivos:

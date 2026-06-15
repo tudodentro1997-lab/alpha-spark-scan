@@ -95,10 +95,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [showBB, setShowBB] = useLocalStorage("chart_show_bb", false);
   const [showVWAP, setShowVWAP] = useLocalStorage("chart_show_vwap", false);
   const [showLiquidations, setShowLiquidations] = useLocalStorage("chart_show_liquidations", false);
-  const [showLiquidity, setShowLiquidity] = useLocalStorage("chart_show_liquidity", true);
+  const [showLiquidity, setShowLiquidity] = useLocalStorage("chart_show_liquidity", false);
   const [showOrderBlocks, setShowOrderBlocks] = useLocalStorage("chart_show_ob", false);
   const [showFVG, setShowFVG] = useLocalStorage("chart_show_fvg", false);
-  const [showStructure, setShowStructure] = useLocalStorage("chart_show_structure", true);
+  const [showStructure, setShowStructure] = useLocalStorage("chart_show_structure", false);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
@@ -680,13 +680,15 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       zones.forEach((z: any) => {
         const price = numericPrice(z.price);
         if (price == null) return;
+        const isBsl = z.type?.includes('BSL');
+        const isHighStr = z.points >= 3 || z.strength === 'HIGH';
         const pl = candleSeriesRef.current?.createPriceLine({
           price,
-          color: z.type === 'high_liq' ? "rgba(239, 83, 80, 0.5)" : "rgba(33, 150, 243, 0.5)",
-          lineWidth: z.strength === 'HIGH' ? 2 : 1,
+          color: isBsl ? "rgba(239, 83, 80, 0.5)" : "rgba(33, 150, 243, 0.5)",
+          lineWidth: isHighStr ? 2 : 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: `Liq ${z.strength}`
+          title: isBsl ? "Liq BSL" : "Liq SSL"
         });
         if (pl) liqSeriesRefs.current.push(pl);
       });
@@ -793,7 +795,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         lineWidth: 2,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
-        title: "ENTRADA PLANEJADA",
+        title: "ENTRADA IDEAL",
       });
     }
 
@@ -841,60 +843,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       });
     }
 
-    // ── Cockpit Zones & Entry ──
-    if (analysis?.cockpit) {
-      const { zones, tradePlan } = analysis.cockpit;
-
-      // Buy Zone (using midpoint)
-      if (zones.buyZone.range) {
-        const parts = zones.buyZone.range.split(' – ').map((p: string) => parseFloat(p.replace(/[^0-9.]/g, '')));
-        if (parts.length === 2) {
-          const mid = (parts[0] + parts[1]) / 2;
-          cockpitBuyZoneRef.current = candleSeriesRef.current.createPriceLine({
-            price: mid,
-            color: "rgba(34, 197, 94, 0.4)",
-            lineWidth: 10, // Thick to simulate a zone
-            lineStyle: LineStyle.Solid,
-            axisLabelVisible: true,
-            title: "ZONA COMPRA",
-          });
-        }
-      }
-
-      // Sell Zone (using midpoint)
-      if (zones.sellZone.range) {
-        const parts = zones.sellZone.range.split(' – ').map((p: string) => parseFloat(p.replace(/[^0-9.]/g, '')));
-        if (parts.length === 2) {
-          const mid = (parts[0] + parts[1]) / 2;
-          cockpitSellZoneRef.current = candleSeriesRef.current.createPriceLine({
-            price: mid,
-            color: "rgba(239, 68, 68, 0.4)",
-            lineWidth: 10,
-            lineStyle: LineStyle.Solid,
-            axisLabelVisible: true,
-            title: "ZONA VENDA",
-          });
-        }
-      }
-
-      // Ideal Entry Marker
-      if (tradePlan.idealEntry) {
-        const entryPriceVal = parseFloat(tradePlan.idealEntry.replace(/[^0-9.]/g, ''));
-        if (entryPriceVal > 0) {
-          cockpitEntryMarkerRef.current = candleSeriesRef.current.createPriceLine({
-            price: entryPriceVal,
-            color: "#00ff9c",
-            lineWidth: 2,
-            lineStyle: LineStyle.Solid,
-            axisLabelVisible: true,
-            title: "ENTRADA ALPHA",
-          });
-        }
-      }
-    }
+    // ── Cockpit Zones & Entry (Removed to keep chart clean) ──
   }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis]);
 
-  // ── POC Visualization ──────────────────────────────────────────────────
+  // ── POC Visualization (Removed to keep chart clean) ───────────────────
   useEffect(() => {
     if (!candleSeriesRef.current) return;
 
@@ -902,18 +854,6 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     if (pocLineRef.current) {
       candleSeriesRef.current.removePriceLine(pocLineRef.current);
       pocLineRef.current = null;
-    }
-
-    if (analysis?.volumeProfile?.poc) {
-      const pocPrice = analysis.volumeProfile.poc;
-      pocLineRef.current = candleSeriesRef.current.createPriceLine({
-        price: pocPrice,
-        color: "#ab47bc", // Purple for Institutional POC
-        lineWidth: 2,
-        lineStyle: LineStyle.Solid,
-        axisLabelVisible: true,
-        title: "POC INST",
-      });
     }
   }, [analysis]);
 

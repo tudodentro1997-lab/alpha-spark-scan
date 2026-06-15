@@ -437,6 +437,24 @@ export interface FundamentalScanResult {
   warnings: string[];
 }
 
+export interface PersonalHoldAsset {
+  _id: string;
+  coinGeckoId: string;
+  symbol: string;
+  token: string;
+  logoUrl: string;
+  website: string;
+  priceWhenAdded: number | null;
+  scoreWhenAdded: number | null;
+  riskScoreWhenAdded: number | null;
+  recommendationWhenAdded: string;
+  timingWhenAdded?: { status?: string; label?: string };
+  source: "fundamental_scan" | "fundamental_analysis" | "manual";
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // Helpers
 
 function deriveExchangeListings(tickers: any[]): ExchangeListingData {
@@ -682,6 +700,52 @@ export async function scanFundamentalHoldOpportunities(limit = 12): Promise<Fund
     throw new Error("Falha ao executar varredura fundamentalista de hold.");
   }
   return data;
+}
+
+async function holdListRequest<T>(path = "", init: RequestInit = {}): Promise<T> {
+  const response = await authFetch(`${getApiBaseUrl()}/hold-list${path}`, {
+    ...init,
+    headers: {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      ...(init.headers || {})
+    }
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.success === false) {
+    throw new Error(payload?.message || payload?.error || 'Falha ao atualizar sua lista de hold.');
+  }
+  return payload.data as T;
+}
+
+export async function listPersonalHoldAssets(): Promise<PersonalHoldAsset[]> {
+  return holdListRequest<PersonalHoldAsset[]>();
+}
+
+export async function savePersonalHoldAsset(asset: {
+  coinGeckoId: string;
+  symbol: string;
+  token: string;
+  logoUrl?: string;
+  website?: string;
+  price?: number | null;
+  score?: number | null;
+  riskScore?: number | null;
+  recommendation?: string;
+  holdTiming?: Pick<HoldTiming, "status" | "label">;
+  source?: PersonalHoldAsset["source"];
+  note?: string;
+}): Promise<PersonalHoldAsset> {
+  return holdListRequest<PersonalHoldAsset>("", {
+    method: 'POST',
+    body: JSON.stringify(asset)
+  });
+}
+
+export async function removePersonalHoldAsset(coinGeckoId: string): Promise<PersonalHoldAsset> {
+  return holdListRequest<PersonalHoldAsset>(`/${encodeURIComponent(coinGeckoId)}`, {
+    method: 'DELETE'
+  });
 }
 
 

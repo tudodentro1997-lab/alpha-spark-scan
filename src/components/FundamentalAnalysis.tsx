@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { analyzeFundamentals, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalResult, FundamentalScanResult } from "@/lib/fundamental-api";
+import { useEffect, useRef, useState } from "react";
+import { analyzeFundamentals, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalResult, FundamentalScanItem, FundamentalScanResult, listPersonalHoldAssets, PersonalHoldAsset, removePersonalHoldAsset, savePersonalHoldAsset } from "@/lib/fundamental-api";
 import {
   Search, TrendingUp, TrendingDown, Shield, Users, Coins,
   BarChart3, Globe, FileText, Lock, Activity, ExternalLink,
@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { FeatureCostBadge } from "@/components/FeatureCostBadge";
 import { useAuth } from "@/context/AuthContext";
+import { toast } from "sonner";
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const BG    = "#0d1117";
@@ -32,6 +33,20 @@ const sentimentColor = (l: string) =>
 
 const perfColor = (cls: string) =>
   cls.includes("Outperform") ? "#26a69a" : cls.includes("Underperform") ? "#ef5350" : "#f7c948";
+
+type HoldAssetInput = {
+  coinGeckoId: string;
+  symbol: string;
+  token: string;
+  logoUrl?: string;
+  website?: string;
+  price?: number | null;
+  score?: number | null;
+  riskScore?: number | null;
+  recommendation?: string;
+  holdTiming?: { status: string; label: string };
+  source: PersonalHoldAsset["source"];
+};
 
 // ─── Shared micro-components ──────────────────────────────────────────────────
 
@@ -170,10 +185,50 @@ export function FundamentalAnalysis() {
   const [activeAuditTarget, setActiveAuditTarget] = useState<string | null>(null);
   const [isAuditFromScan, setIsAuditFromScan] = useState(false);
   const [canReturnToScan, setCanReturnToScan] = useState(false);
+  const [personalHoldAssets, setPersonalHoldAssets] = useState<PersonalHoldAsset[]>([]);
+  const [isHoldListLoading, setIsHoldListLoading] = useState(true);
+  const [holdMutationTarget, setHoldMutationTarget] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
   const scanScrollPositionRef = useRef(0);
   const { t, locale } = useI18n();
   const { refreshProfile } = useAuth();
+
+  useEffect(() => {
+    let active = true;
+    listPersonalHoldAssets()
+      .then((assets) => {
+        if (active) setPersonalHoldAssets(assets);
+      })
+      .catch((err) => {
+        if (active) toast.error(err instanceof Error ? err.message : "Falha ao carregar sua lista de hold.");
+      })
+      .finally(() => {
+        if (active) setIsHoldListLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const savedHoldIds = new Set(personalHoldAssets.map((asset) => asset.coinGeckoId));
+
+  const togglePersonalHold = async (asset: HoldAssetInput) => {
+    if (!asset.coinGeckoId || holdMutationTarget) return;
+    setHoldMutationTarget(asset.coinGeckoId);
+    try {
+      if (savedHoldIds.has(asset.coinGeckoId)) {
+        await removePersonalHoldAsset(asset.coinGeckoId);
+        setPersonalHoldAssets((current) => current.filter((item) => item.coinGeckoId !== asset.coinGeckoId));
+        toast.success(`${asset.symbol} removida da sua lista de hold.`);
+      } else {
+        const saved = await savePersonalHoldAsset(asset);
+        setPersonalHoldAssets((current) => [saved, ...current.filter((item) => item.coinGeckoId !== saved.coinGeckoId)]);
+        toast.success(`${asset.symbol} adicionada à sua lista de hold.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Falha ao atualizar sua lista de hold.");
+    } finally {
+      setHoldMutationTarget(null);
+    }
+  };
 
   const runAnalysis = async (symbol: string, preserveScan = false) => {
     const target = String(symbol || "").trim();
@@ -251,12 +306,13 @@ export function FundamentalAnalysis() {
   };
 
   if (!result && isLoading && !isAuditFromScan) return <LoadingView progress={progress} />;
-  if (!result && !error) return <EmptyState query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} onHoldScan={handleHoldScan} isHoldScanning={isHoldScanning} holdScan={holdScan} onSelectSymbol={handleScanAudit} activeAuditTarget={activeAuditTarget} auditProgress={progress} auditError={scanAuditError} />;
+  if (!result && !error) return <EmptyState query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} onHoldScan={handleHoldScan} isHoldScanning={isHoldScanning} holdScan={holdScan} onSelectSymbol={handleScanAudit} activeAuditTarget={activeAuditTarget} auditProgress={progress} auditError={scanAuditError} personalHoldAssets={personalHoldAssets} isHoldListLoading={isHoldListLoading} savedHoldIds={savedHoldIds} holdMutationTarget={holdMutationTarget} onToggleHold={togglePersonalHold} />;
   if (error) return (
     <div>
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
 
-      <HoldScanPanel onScan={handleHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={handleScanAudit} activeAuditTarget={activeAuditTarget} auditProgress={progress} auditError={scanAuditError} />
+      <PersonalHoldListPanel assets={personalHoldAssets} isLoading={isHoldListLoading} onSelectSymbol={handleScanAudit} onRemove={(asset) => togglePersonalHold({ coinGeckoId: asset.coinGeckoId, symbol: asset.symbol, token: asset.token, source: asset.source })} mutationTarget={holdMutationTarget} />
+      <HoldScanPanel onScan={handleHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={handleScanAudit} activeAuditTarget={activeAuditTarget} auditProgress={progress} auditError={scanAuditError} savedHoldIds={savedHoldIds} holdMutationTarget={holdMutationTarget} onToggleHold={togglePersonalHold} />
 
       {result?.dataQuality && (
         <div className="mb-5 rounded-xl border p-4" style={{ background: result.dataQuality.level === 'low' ? '#ef535010' : '#f7c94810', borderColor: result.dataQuality.level === 'low' ? '#ef535040' : '#f7c94840' }}>
@@ -319,15 +375,40 @@ export function FundamentalAnalysis() {
         .section-header { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
       `}</style>
 
-      {canReturnToScan && holdScan && (
-        <button
-          type="button"
-          onClick={handleBackToScan}
-          className="mb-4 inline-flex items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-cyan-100 transition hover:bg-cyan-300/20"
-        >
-          <ArrowLeft size={15} /> Voltar para moedas encontradas
-        </button>
-      )}
+      <div className="mb-4 flex flex-wrap gap-2">
+        {canReturnToScan && holdScan && (
+          <button
+            type="button"
+            onClick={handleBackToScan}
+            className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-cyan-100 transition hover:bg-cyan-300/20"
+          >
+            <ArrowLeft size={15} /> Voltar para moedas encontradas
+          </button>
+        )}
+        {result.canonicalIdentity?.coinGeckoId && (
+          <button
+            type="button"
+            disabled={Boolean(holdMutationTarget)}
+            onClick={() => togglePersonalHold({
+              coinGeckoId: result.canonicalIdentity!.coinGeckoId!,
+              symbol: result.simbolo,
+              token: result.token,
+              logoUrl: result.logoUrl,
+              website: result.website,
+              price: result.preco,
+              score: result.score?.total,
+              riskScore: result.score?.riskScore,
+              recommendation: result.holdAssessment?.recommendation,
+              holdTiming: result.holdTiming ? { status: result.holdTiming.status, label: result.holdTiming.label } : undefined,
+              source: 'fundamental_analysis'
+            })}
+            className="inline-flex items-center gap-2 rounded-xl border border-purple-300/25 bg-purple-300/10 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-purple-100 transition hover:bg-purple-300/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Coins size={15} />
+            {savedHoldIds.has(result.canonicalIdentity.coinGeckoId) ? 'Remover da minha lista' : 'Adicionar à minha lista'}
+          </button>
+        )}
+      </div>
 
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
 
@@ -933,7 +1014,76 @@ function CoinAvatar({ symbol, logoUrl, size = "sm" }: { symbol: string; logoUrl?
   );
 }
 
-function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTarget, auditProgress, auditError }: { onScan: () => void; isScanning: boolean; scan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void; activeAuditTarget?: string | null; auditProgress?: string; auditError?: string | null }) {
+function PersonalHoldListPanel({ assets, isLoading, onSelectSymbol, onRemove, mutationTarget }: { assets: PersonalHoldAsset[]; isLoading: boolean; onSelectSymbol?: (symbol: string) => void; onRemove?: (asset: PersonalHoldAsset) => void; mutationTarget?: string | null }) {
+  return (
+    <div className="mb-6 rounded-2xl border border-purple-400/20 bg-gradient-to-br from-purple-400/8 via-white/[0.02] to-cyan-500/8 p-4 md:p-5">
+      <div className="flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-400/30 bg-purple-400/10">
+          <Coins size={18} className="text-purple-200" />
+        </div>
+        <div>
+          <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-purple-200">Minha lista de hold</p>
+          <p className="m-0 mt-1 text-xs leading-relaxed text-white/45">Lista pessoal salva na sua conta. O radar de descobertas continua compartilhado.</p>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <p className="m-0 mt-4 text-[11px] text-white/45">Carregando sua lista...</p>
+      ) : assets.length === 0 ? (
+        <p className="m-0 mt-4 rounded-xl border border-white/10 bg-black/10 p-3 text-[11px] text-white/45">
+          Sua lista ainda está vazia. Adicione projetos encontrados no radar ou depois de uma auditoria completa.
+        </p>
+      ) : (
+        <div className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
+          {assets.map((asset) => (
+            <div key={asset.coinGeckoId} className="rounded-xl border border-purple-300/15 bg-purple-300/[0.04] p-3">
+              <div className="flex items-start justify-between gap-3">
+                <button type="button" onClick={() => onSelectSymbol?.(asset.coinGeckoId)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <CoinAvatar symbol={asset.symbol} logoUrl={asset.logoUrl} />
+                  <div className="min-w-0">
+                    <p className="m-0 truncate text-sm font-black text-white">{asset.symbol} <span className="text-[10px] font-normal text-white/35">{asset.token}</span></p>
+                    <p className="m-0 mt-1 truncate text-[10px] text-purple-100/65">{asset.timingWhenAdded?.label || asset.recommendationWhenAdded || 'Aguardando nova auditoria.'}</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(mutationTarget)}
+                  onClick={() => onRemove?.(asset)}
+                  className="shrink-0 rounded-md border border-destructive/20 bg-destructive/10 px-2 py-1 text-[8px] font-black uppercase text-destructive hover:bg-destructive/20 disabled:opacity-50"
+                >
+                  {mutationTarget === asset.coinGeckoId ? 'Removendo...' : 'Remover'}
+                </button>
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
+                <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1 text-[9px] text-white/45">Preço: {formatUSD(asset.priceWhenAdded)}</span>
+                <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1 text-[9px] text-white/45">Score: {asset.scoreWhenAdded ?? 'N/A'}</span>
+                <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1 text-[9px] text-white/45">Risco: {asset.riskScoreWhenAdded ?? 'N/A'}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HoldListButton({ asset, saved, mutationTarget, onToggle, compact = false }: { asset: HoldAssetInput; saved: boolean; mutationTarget?: string | null; onToggle?: (asset: HoldAssetInput) => void; compact?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={Boolean(mutationTarget)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle?.(asset);
+      }}
+      className={`${compact ? 'px-2 py-1 text-[8px]' : 'px-2.5 py-1.5 text-[9px]'} shrink-0 rounded-md border border-purple-300/20 bg-purple-300/10 font-black uppercase text-purple-100 hover:bg-purple-300/20 disabled:cursor-not-allowed disabled:opacity-50`}
+    >
+      {mutationTarget === asset.coinGeckoId ? 'Salvando...' : saved ? 'Remover hold' : 'Salvar hold'}
+    </button>
+  );
+}
+
+function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTarget, auditProgress, auditError, savedHoldIds = new Set(), holdMutationTarget, onToggleHold }: { onScan: () => void; isScanning: boolean; scan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void; activeAuditTarget?: string | null; auditProgress?: string; auditError?: string | null; savedHoldIds?: Set<string>; holdMutationTarget?: string | null; onToggleHold?: (asset: HoldAssetInput) => void }) {
   const top = scan?.results || [];
   const discoveries = scan?.discoveries || [];
   const preScreened = scan?.preScreened || [];
@@ -941,6 +1091,19 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
   const qualityColor = (level?: string) => level === 'high' ? '#26a69a' : level === 'medium' ? '#f7c948' : '#ef5350';
   const auditTargetFor = (item: { coinGeckoId?: string; symbol: string }) => item.coinGeckoId || item.symbol;
   const isAuditing = (target: string) => activeAuditTarget === target;
+  const scanHoldInput = (item: FundamentalScanItem): HoldAssetInput => ({
+    coinGeckoId: auditTargetFor(item),
+    symbol: item.symbol,
+    token: item.token,
+    logoUrl: item.logoUrl,
+    website: item.website,
+    price: item.price,
+    score: item.score,
+    riskScore: item.riskScore,
+    recommendation: item.recommendation,
+    holdTiming: item.holdTiming ? { status: item.holdTiming.status, label: item.holdTiming.label } : undefined,
+    source: 'fundamental_scan'
+  });
 
   return (
     <div className="mb-6 rounded-2xl border border-cyan-400/20 bg-gradient-to-br from-cyan-400/8 via-white/[0.02] to-purple-500/8 p-4 md:p-5 shadow-[0_18px_60px_rgba(0,0,0,0.22)]">
@@ -1038,14 +1201,17 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                     </div>
                     <p className="m-0 mt-1 text-[9px] uppercase tracking-wider text-white/30">Rank de mercado #{item.marketCapRank}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectSymbol?.(item.coinGeckoId)}
-                    disabled={Boolean(activeAuditTarget)}
-                    className="shrink-0 rounded-md border border-cyan-300/20 bg-cyan-300/10 px-2 py-1 text-[8px] font-black uppercase text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isAuditing(item.coinGeckoId) ? 'Auditando...' : 'Auditar'}
-                  </button>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectSymbol?.(item.coinGeckoId)}
+                      disabled={Boolean(activeAuditTarget)}
+                      className="rounded-md border border-cyan-300/20 bg-cyan-300/10 px-2 py-1 text-[8px] font-black uppercase text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isAuditing(item.coinGeckoId) ? 'Auditando...' : 'Auditar'}
+                    </button>
+                    <HoldListButton compact saved={savedHoldIds.has(item.coinGeckoId)} mutationTarget={holdMutationTarget} onToggle={onToggleHold} asset={{ coinGeckoId: item.coinGeckoId, symbol: item.symbol, token: item.token, price: null, score: item.prefilterScore, riskScore: null, recommendation: item.note, source: 'fundamental_scan' }} />
+                  </div>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-1.5 text-[9px] text-white/45">
                   <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">MCap: {formatUSD(item.marketCap)}</span>
@@ -1086,14 +1252,17 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectSymbol?.(auditTargetFor(item))}
-                    disabled={Boolean(activeAuditTarget)}
-                    className="shrink-0 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-success hover:bg-success/20 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isAuditing(auditTargetFor(item)) ? 'Auditando...' : 'Auditar'}
-                  </button>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectSymbol?.(auditTargetFor(item))}
+                      disabled={Boolean(activeAuditTarget)}
+                      className="rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-success hover:bg-success/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isAuditing(auditTargetFor(item)) ? 'Auditando...' : 'Auditar'}
+                    </button>
+                    <HoldListButton saved={savedHoldIds.has(auditTargetFor(item))} mutationTarget={holdMutationTarget} onToggle={onToggleHold} asset={scanHoldInput(item)} />
+                  </div>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
@@ -1202,6 +1371,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                 </div>
               </div>
               <div className="mt-3 flex justify-end">
+                <HoldListButton saved={savedHoldIds.has(auditTargetFor(item))} mutationTarget={holdMutationTarget} onToggle={onToggleHold} asset={scanHoldInput(item)} />
                 <button
                   type="button"
                   onClick={(event) => {
@@ -1209,7 +1379,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                     onSelectSymbol?.(auditTargetFor(item));
                   }}
                   disabled={Boolean(activeAuditTarget)}
-                  className="rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="ml-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isAuditing(auditTargetFor(item)) ? 'Abrindo analise...' : 'Abrir analise completa'}
                 </button>
@@ -1257,14 +1427,17 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                       {item.holdTiming && <p className="m-0 mt-1 text-[10px] font-bold text-amber-200/80">Momento: {item.holdTiming.label}</p>}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectSymbol?.(auditTargetFor(item))}
-                    disabled={Boolean(activeAuditTarget)}
-                    className="shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-amber-100 hover:bg-amber-300/20 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isAuditing(auditTargetFor(item)) ? 'Analisando...' : 'Analisar'}
-                  </button>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectSymbol?.(auditTargetFor(item))}
+                      disabled={Boolean(activeAuditTarget)}
+                      className="rounded-lg border border-amber-300/20 bg-amber-300/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-amber-100 hover:bg-amber-300/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isAuditing(auditTargetFor(item)) ? 'Analisando...' : 'Analisar'}
+                    </button>
+                    <HoldListButton saved={savedHoldIds.has(auditTargetFor(item))} mutationTarget={holdMutationTarget} onToggle={onToggleHold} asset={scanHoldInput(item)} />
+                  </div>
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-lg border border-white/10 bg-black/15 px-2 py-1.5">
@@ -1298,7 +1471,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
   );
 }
 
-function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldScanning, holdScan, onSelectSymbol, activeAuditTarget, auditProgress, auditError }: { query: string; setQuery: (v: string) => void; onSearch: () => void; isLoading: boolean; onHoldScan: () => void; isHoldScanning: boolean; holdScan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void; activeAuditTarget?: string | null; auditProgress?: string; auditError?: string | null }) {
+function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldScanning, holdScan, onSelectSymbol, activeAuditTarget, auditProgress, auditError, personalHoldAssets, isHoldListLoading, savedHoldIds, holdMutationTarget, onToggleHold }: { query: string; setQuery: (v: string) => void; onSearch: () => void; isLoading: boolean; onHoldScan: () => void; isHoldScanning: boolean; holdScan: FundamentalScanResult | null; onSelectSymbol?: (symbol: string) => void; activeAuditTarget?: string | null; auditProgress?: string; auditError?: string | null; personalHoldAssets: PersonalHoldAsset[]; isHoldListLoading: boolean; savedHoldIds: Set<string>; holdMutationTarget?: string | null; onToggleHold?: (asset: HoldAssetInput) => void }) {
   const { t } = useI18n();
   const examples = ["BTC", "ETH", "SOL", "ARB", "PEPE", "ONDO", "WLD"];
   return (
@@ -1308,7 +1481,8 @@ function EmptyState({ query, setQuery, onSearch, isLoading, onHoldScan, isHoldSc
         <p style={{ margin: 0, fontSize: "13px", color: MUTED }}>{t("real_data_desc")}</p>
       </div>
       <SearchBar query={query} setQuery={setQuery} onSearch={onSearch} isLoading={isLoading} />
-      <HoldScanPanel onScan={onHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={onSelectSymbol} activeAuditTarget={activeAuditTarget} auditProgress={auditProgress} auditError={auditError} />
+      <PersonalHoldListPanel assets={personalHoldAssets} isLoading={isHoldListLoading} onSelectSymbol={onSelectSymbol} onRemove={(asset) => onToggleHold?.({ coinGeckoId: asset.coinGeckoId, symbol: asset.symbol, token: asset.token, source: asset.source })} mutationTarget={holdMutationTarget} />
+      <HoldScanPanel onScan={onHoldScan} isScanning={isHoldScanning} scan={holdScan} onSelectSymbol={onSelectSymbol} activeAuditTarget={activeAuditTarget} auditProgress={auditProgress} auditError={auditError} savedHoldIds={savedHoldIds} holdMutationTarget={holdMutationTarget} onToggleHold={onToggleHold} />
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "32px" }}>
         {examples.map((s) => (
           <button key={s} onClick={() => setQuery(s)}

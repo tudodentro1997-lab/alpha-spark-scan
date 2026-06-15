@@ -43,6 +43,7 @@ O Fundamental Score nao autoriza hold sozinho.
 ## Varredura
 
 - Ranking combina score fundamental, penalidade de risco e penalidade por falta de dados.
+- O radar fundamental e compartilhado e cacheado para evitar repetir chamadas externas caras para cada usuario.
 - Nao existe bonus arbitrario para ativos discovery.
 - O modo padrao e `dynamic_discovery`: busca projetos menores dinamicamente no CoinGecko e cruza evidencia de produto/TVL no DefiLlama.
 - Pre-selecao aceita market cap aproximado entre US$ 25 milhoes e US$ 3 bilhoes, volume minimo, turnover saudavel e ausencia de esticamento extremo em 7/30 dias.
@@ -60,6 +61,17 @@ O Fundamental Score nao autoriza hold sozinho.
 - Uma analise aberta pelo radar exibe `Voltar para moedas encontradas`; o retorno reutiliza a varredura em memoria, restaura a posicao aproximada da lista e nao consome novos creditos.
 - Cobertura parcial deve ser informada.
 - Se a maioria dos ativos falhar nas fontes publicas, a rota retorna erro e os creditos devem ser estornados.
+
+## Minha Lista De Hold
+
+- Cada usuario autenticado possui uma lista pessoal persistida por `uid` no MongoDB.
+- Fonte de verdade: modelo `UserHoldAsset` e rotas autenticadas `/api/hold-list`.
+- A chave unica e `uid + coinGeckoId`; simbolo isolado nunca identifica um ativo salvo.
+- Salvar, listar e remover ativos nao consome creditos.
+- A lista guarda snapshot informativo do momento em que o ativo foi salvo: preco, score, risco, recomendacao e timing.
+- O snapshot nao e atualizado silenciosamente e nao representa uma recomendacao permanente.
+- O usuario pode salvar/remover projetos pelo radar ou pela analise completa.
+- Abrir um ativo da lista executa uma nova auditoria, sujeita ao custo normal da analise fundamental.
 
 ## Validacao 2026-06-15
 
@@ -100,6 +112,7 @@ Casos obrigatorios:
 - Correcao relevante nao e tratada como fundo confirmado.
 - Contrato critico nao recebe sugestao de timing.
 - Resultado auditado preserva CoinGecko ID canonico.
+- Lista pessoal isola leitura, escrita e remocao pelo `uid`.
 - Dados insuficientes bloqueiam elegibilidade.
 - Ranking exclui ativos nao elegiveis.
 - Falha majoritaria da varredura retorna erro.

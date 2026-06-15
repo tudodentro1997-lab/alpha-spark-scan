@@ -436,3 +436,23 @@ Links:
 - [[analise_fundamentalista]]
 - [[bugs_resolvidos]]
 - [[changelog]]
+## 2026-06-15 - Radar fundamental compartilhado e lista de hold pessoal
+
+Contexto:
+- Recalcular o mesmo radar para cada usuario desperdicaria chamadas externas e agravaria rate limits.
+- Usuarios precisam acompanhar projetos diferentes sem misturar suas escolhas com as de outras contas.
+
+Decisao:
+- Manter a descoberta fundamental compartilhada e cacheada.
+- Persistir `Minha lista de hold` separadamente por `uid + coinGeckoId`.
+- Salvar um snapshot do contexto no momento da inclusao, sem tratar esse snapshot como recomendacao permanente.
+- Nao cobrar creditos para listar, salvar ou remover; nova auditoria continua usando o custo normal da analise.
+
+Consequencias:
+- Todos podem receber o mesmo radar, mas cada conta possui sua propria lista.
+- Simbolos ambiguos nao misturam ativos salvos.
+- A lista pessoal sobrevive a logout, troca de dispositivo e reinicio do servidor quando o MongoDB esta disponivel.
+
+Links:
+- [[analise_fundamentalista]]
+- [[changelog]]

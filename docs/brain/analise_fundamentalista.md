@@ -25,9 +25,20 @@ O Fundamental Score nao autoriza hold sozinho.
 - Data Confidence abaixo de 50, identidade limitada ou qualidade insuficiente: `INSUFFICIENT_DATA`.
 - Risk Score a partir de 75: `AVOID`.
 - Risk Score a partir de 50 ou memecoin: `HIGH_RISK_OBSERVE`.
+- A interface deve explicar riscos sem usar linguagem contraditoria como `Nao elegivel: risco extremo` para um projeto apresentado como descoberta de pesquisa.
 - Candidato para estudo exige score a partir de 70, risco abaixo de 40, Data Confidence a partir de 70 e qualidade alta/media.
 - O sistema nao recomenda percentual de carteira.
 - O score permanece `heuristic_unvalidated`; nao e previsao comprovada de retorno.
+
+## Momento De Entrada Para Hold
+
+- Qualidade fundamental e momento de compra sao decisoes separadas.
+- `holdTiming` usa variacao de 24h, 7d e 30d para dar contexto simples de preco; nao e sinal tecnico de entrada.
+- Alta esticada retorna `WAIT_PULLBACK`: esperar correcao ou reteste.
+- Queda forte retorna `WAIT_STABILIZATION`: nao comprar apenas porque caiu.
+- Correcao relevante sem queda livre retorna `ACCUMULATION_WATCH`: observar acumulacao, sem afirmar fundo.
+- Risco estrutural bloqueado retorna `NOT_APPLICABLE`: preco barato nao corrige tese fundamental ruim.
+- Toda orientacao informa que analise grafica ainda e necessaria.
 
 ## Varredura
 
@@ -44,6 +55,9 @@ O Fundamental Score nao autoriza hold sozinho.
 - `AVOID`, contrato critico, risco extremo e projetos fracos continuam fora da watchlist.
 - Zero aprovados nao significa zero projetos relevantes; a interface deve explicar essa diferenca.
 - Ativos realmente excluidos ficam registrados com elegibilidade, risco e Data Confidence.
+- Itens auditados carregam `coinGeckoId` canonico para que o botao de auditoria nao dependa de simbolo ambiguo.
+- Durante uma auditoria iniciada pelo radar, a lista permanece visivel com progresso e erro contextual; falha de fonte nao pode parecer um clique ignorado.
+- Uma analise aberta pelo radar exibe `Voltar para moedas encontradas`; o retorno reutiliza a varredura em memoria, restaura a posicao aproximada da lista e nao consome novos creditos.
 - Cobertura parcial deve ser informada.
 - Se a maioria dos ativos falhar nas fontes publicas, a rota retorna erro e os creditos devem ser estornados.
 
@@ -80,6 +94,12 @@ Casos obrigatorios:
 - CoinGecko ID explicito aceito.
 - Contrato/rede diferente descartados.
 - Risco extremo bloqueia elegibilidade.
+- Linguagem de risco elevado nao contradiz a descoberta para pesquisa.
+- Alta esticada pede correcao/reteste.
+- Queda forte pede estabilizacao.
+- Correcao relevante nao e tratada como fundo confirmado.
+- Contrato critico nao recebe sugestao de timing.
+- Resultado auditado preserva CoinGecko ID canonico.
 - Dados insuficientes bloqueiam elegibilidade.
 - Ranking exclui ativos nao elegiveis.
 - Falha majoritaria da varredura retorna erro.

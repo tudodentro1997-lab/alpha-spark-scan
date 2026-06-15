@@ -1401,3 +1401,42 @@ Links:
 - [[backtest]]
 - [[bugs_abertos]]
 
+## 2026-06-15 - Hold timing e auditoria contextual na aba Fundamentalista
+
+Tipo: melhoria de produto + correcao de fluxo
+Modulo: Analise Fundamentalista / Hold Scan
+
+Resumo:
+- Substituida a mensagem contraditoria `Nao elegivel: risco extremo` por explicacao de tese nao confirmada.
+- Adicionado `holdTiming`, separando qualidade do projeto de momento de entrada.
+- A interface agora orienta esperar correcao, estabilizacao ou observar acumulacao conforme o contexto de preco.
+- O radar permanece visivel enquanto `Auditar` carrega e mostra falha contextual quando a auditoria nao conclui.
+- Resultados auditados usam CoinGecko ID canonico para evitar ambiguidade de simbolo.
+
+Validacao:
+- TypeScript aprovado.
+- Frontend 7/7 e backend 245/245.
+- Build de producao aprovado.
+- Aplicativo local carregado; verificacao visual completa da aba ficou limitada pela tela de autenticacao.
+
+Links:
+- [[analise_fundamentalista]]
+- [[decisoes_importantes]]
+- [[bugs_resolvidos]]
+
+## 2026-06-15 - Retorno da auditoria para o radar fundamental
+
+Tipo: correcao de navegacao
+Modulo: Analise Fundamentalista / Hold Scan
+
+Resumo:
+- Adicionado botao `Voltar para moedas encontradas` nas analises abertas pelo radar.
+- A varredura anterior e reutilizada sem nova chamada ou novo consumo de creditos.
+- A interface tenta restaurar a posicao anterior da lista.
+
+Validacao:
+- TypeScript e build aprovados.
+
+Links:
+- [[analise_fundamentalista]]
+- [[bugs_resolvidos]]

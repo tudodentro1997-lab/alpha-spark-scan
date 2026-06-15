@@ -604,6 +604,7 @@ class FundamentalService {
     const score = this.calcFundamentalScore(scoredBase);
     const dataQuality = this.buildDataQuality(scoredBase, missingData, score);
     const holdAssessment = this.buildHoldAssessment({ ...scoredBase, score, dataQuality });
+    const holdTiming = this.buildHoldTiming({ ...scoredBase, score, dataQuality, holdAssessment });
 
     const finalResult = {
       ...scoredBase,
@@ -616,7 +617,8 @@ class FundamentalService {
       canonicalIdentity,
       sourceLedger: this.buildSourceLedger({ ...scoredBase, canonicalIdentity }),
       dataQuality,
-      holdAssessment
+      holdAssessment,
+      holdTiming
     };
 
     this.cache.set(cacheKey, { timestamp: Date.now(), data: finalResult });
@@ -1591,7 +1593,7 @@ class FundamentalService {
     const explainRisk = (scoreValue) => {
       if (riscoSeguranca === 100) return "Risco crítico: o contrato inteligente apresenta indícios severos de honeypot ou bloqueio de fundos.";
       if (scoreValue >= 75) {
-        return `Risco extremo (${scoreValue}/100) devido a ${topHolderPct >= 70 ? 'alta concentração de tokens nas mãos de baleias' : isMeme ? 'altíssima volatilidade e caráter de memecoin' : 'pressão de venda futura e baixa liquidez DEX'}.`;
+        return `Risco muito elevado (${scoreValue}/100) devido a ${topHolderPct >= 70 ? 'alta concentração de tokens nas mãos de baleias' : isMeme ? 'altíssima volatilidade e caráter de memecoin' : 'pressão de venda futura e baixa liquidez DEX'}. A tese precisa ser revisada antes de considerar hold.`;
       } else if (scoreValue >= 50) {
         return `Risco alto (${scoreValue}/100). Apresenta vulnerabilidades em corretoras ou na governança, exigindo posições pequenas.`;
       } else if (scoreValue >= 25) {
@@ -1652,20 +1654,20 @@ class FundamentalService {
     const dataQuality = detail.dataQuality?.level || 'insufficient';
     const identityConfirmed = detail.canonicalIdentity?.status === 'confirmed';
     let eligibility = 'NOT_ELIGIBLE';
-    let recommendation = 'Nao elegivel para hold';
+    let recommendation = 'Ainda nao reune evidencias suficientes para estudo de hold';
 
     if (blockers.has('CONTRACT_HIGH_RISK')) {
       eligibility = 'AVOID';
-      recommendation = 'Evitar: contrato com risco critico';
+      recommendation = 'Risco critico de contrato: nao considerar ate esclarecimento';
     } else if (!identityConfirmed || dataConfidenceScore < 50 || dataQuality === 'insufficient') {
       eligibility = 'INSUFFICIENT_DATA';
       recommendation = 'Dados insuficientes para avaliar hold';
     } else if (riskScore >= 75) {
       eligibility = 'AVOID';
-      recommendation = 'Nao elegivel: risco extremo';
+      recommendation = 'Tese de hold nao confirmada: riscos atuais exigem revisao';
     } else if (riskScore >= 50 || blockers.has('MEMECOIN_HOLD_CAP')) {
       eligibility = 'HIGH_RISK_OBSERVE';
-      recommendation = 'Alto risco: apenas observar';
+      recommendation = 'Projeto interessante, mas o risco atual pede cautela';
     } else if (score.total >= 70 && riskScore < 40 && dataConfidenceScore >= 70 && ['high', 'medium'].includes(dataQuality)) {
       eligibility = 'RESEARCH_CANDIDATE';
       recommendation = 'Candidato para estudo de hold';
@@ -1711,6 +1713,89 @@ class FundamentalService {
         'Confirmar produto/receita/TVL quando aplicavel.',
         'Revisar links oficiais e equipe.'
       ]
+    };
+  }
+
+  buildHoldTiming(detail = {}) {
+    const score = detail.score || this.calcFundamentalScore(detail);
+    const assessment = detail.holdAssessment || this.buildHoldAssessment(detail);
+    const blockers = new Set(score.blockers || []);
+    const eligibility = assessment.eligibility || 'NOT_ELIGIBLE';
+    const toNumberOrNull = (value) => {
+      if (value === null || value === undefined || value === '') return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
+    const change24h = toNumberOrNull(detail.change24h);
+    const change7d = toNumberOrNull(detail.change7d);
+    const change30d = toNumberOrNull(detail.change30d);
+    const athChangePct = toNumberOrNull(detail.athChangePct);
+    const hasMultiDayContext = change7d !== null || change30d !== null;
+    const base = {
+      change24h,
+      change7d,
+      change30d,
+      athChangePct,
+      confidence: hasMultiDayContext ? 'Media' : 'Baixa',
+      disclaimer: 'Timing baseado apenas em variacao de preco e risco fundamental; nao substitui analise grafica nem confirma entrada.'
+    };
+
+    if (blockers.has('CONTRACT_HIGH_RISK') || eligibility === 'AVOID') {
+      return {
+        ...base,
+        status: 'NOT_APPLICABLE',
+        label: 'Preco nao e o problema principal',
+        message: 'Antes de procurar uma queda para comprar, os riscos estruturais precisam ser esclarecidos.',
+        action: 'Nao planejar entrada enquanto a tese fundamental permanecer bloqueada.'
+      };
+    }
+
+    if (eligibility === 'INSUFFICIENT_DATA') {
+      return {
+        ...base,
+        status: 'INSUFFICIENT_CONTEXT',
+        label: 'Momento de entrada ainda nao avaliavel',
+        message: 'Faltam dados fundamentais para separar uma oportunidade de uma queda perigosa.',
+        action: 'Complete a auditoria e reavalie antes de considerar compra.'
+      };
+    }
+
+    if ((change24h !== null && change24h <= -10) || (change7d !== null && change7d <= -25)) {
+      return {
+        ...base,
+        status: 'WAIT_STABILIZATION',
+        label: 'Espere a queda estabilizar',
+        message: 'O preco esta em queda forte. Comprar apenas porque caiu pode antecipar um fundo que ainda nao existe.',
+        action: 'Aguarde estabilizacao, recuperacao de suporte ou confirmacao grafica antes de montar posicao.'
+      };
+    }
+
+    if ((change24h !== null && change24h >= 8) || (change7d !== null && change7d >= 18) || (change30d !== null && change30d >= 40)) {
+      return {
+        ...base,
+        status: 'WAIT_PULLBACK',
+        label: 'Espere uma correcao ou reteste',
+        message: 'O projeto pode ser interessante para hold, mas o preco esta esticado e perseguir a alta piora a relacao risco/retorno.',
+        action: 'Evite FOMO; aguarde uma correcao saudavel e confirme que a tese continua intacta.'
+      };
+    }
+
+    if (change30d !== null && change30d <= -20 && (change24h === null || change24h > -10) && (change7d === null || change7d > -25)) {
+      return {
+        ...base,
+        status: 'ACCUMULATION_WATCH',
+        label: 'Correcao relevante: observar acumulacao',
+        message: 'O preco ja corrigiu sem mostrar queda livre no recorte atual. Isso melhora o interesse, mas nao confirma fundo.',
+        action: 'Considere entrada parcelada somente apos estabilizacao e confirmacao grafica.'
+      };
+    }
+
+    return {
+      ...base,
+      status: 'NEUTRAL_ENTRY',
+      label: 'Sem desconto claro no momento',
+      message: 'Os fundamentos podem justificar acompanhamento, mas a variacao de preco nao mostra uma oportunidade evidente de entrada.',
+      action: 'Aguardar melhor preco ou usar entrada parcelada com confirmacao grafica.'
     };
   }
 
@@ -1893,6 +1978,7 @@ class FundamentalService {
         const score = analysis.score || this.calcFundamentalScore(analysis);
         const hold = analysis.holdAssessment || this.buildHoldAssessment({ ...analysis, score });
         results.push({
+          coinGeckoId: analysis.canonicalIdentity?.coinGeckoId || entry.id,
           symbol: analysis.simbolo,
           token: analysis.token,
           price: analysis.preco,
@@ -1903,6 +1989,7 @@ class FundamentalService {
           dataConfidenceScore: score.dataConfidenceScore,
           riskLevel: score.nivel,
           recommendation: hold.recommendation,
+          holdTiming: analysis.holdTiming || this.buildHoldTiming({ ...analysis, score, holdAssessment: hold }),
           eligibility: hold.eligibility,
           maxPortfolioPct: hold.maxPortfolioPct,
           confidence: hold.confidence,
@@ -1992,7 +2079,7 @@ class FundamentalService {
           : `Rodada analisou ${symbols.length} projetos do universo ${options.symbols?.length ? 'personalizado' : 'curado de fallback'}.`,
         'Descobertas menores, aprovados conservadores e projetos para aprofundar sao exibidos separadamente.',
         dynamicDiscovery.length >= 3 ? 'Descoberta dinamica usa market cap, liquidez, turnover e anti-FOMO antes da auditoria fundamental profunda.' : 'Fonte dinamica indisponivel; usando universo de descoberta curado como fallback.',
-        'Contratos criticos e risco extremo continuam fora do radar de pesquisa.'
+        'Contratos criticos e riscos muito elevados continuam fora do radar de pesquisa.'
       ]
     };
     this.holdScanCache.set(cacheKey, { timestamp: Date.now(), data: payload });
@@ -2078,6 +2165,9 @@ class FundamentalService {
     const fdv = md?.fully_diluted_valuation?.usd ?? null;
     const vol24h = md?.total_volume?.usd ?? null;
     const change24h = md?.price_change_percentage_24h ?? null;
+    const change7d = md?.price_change_percentage_7d ?? null;
+    const change30d = md?.price_change_percentage_30d ?? null;
+    const athChangePct = md?.ath_change_percentage?.usd ?? null;
 
     const tokenomics = {
       circulatingSupply: circ, totalSupply: total, maxSupply: max,
@@ -2211,6 +2301,9 @@ class FundamentalService {
       dataLancamento: detail?.genesis_date ?? "desconhecido",
       preco: md?.current_price?.usd ?? null,
       change24h,
+      change7d,
+      change30d,
+      athChangePct,
       tokenomics,
       liquidity,
       community,

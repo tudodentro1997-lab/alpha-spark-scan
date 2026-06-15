@@ -540,3 +540,53 @@ Validacao:
 Links:
 - [[regras_nexus]]
 - [[nexus_execucao]]
+## 2026-06-15 - Auditar parecia retornar silenciosamente ao radar fundamental
+
+Severidade: MEDIA
+Modulo: Analise Fundamentalista / Hold Scan
+Arquivos:
+- `src/components/FundamentalAnalysis.tsx`
+- `src/lib/fundamental-api.ts`
+- `backend/src/services/fundamentalService.js`
+
+Causa:
+- O clique limpava o resultado antes da resposta e uma falha renderizava novamente a lista sem contexto.
+- Resultados auditados eram reabertos pelo simbolo, que pode ser ambiguo.
+- Elegibilidade fundamental e momento de compra eram apresentados como uma unica conclusao.
+
+Correcao:
+- O radar permanece visivel com progresso e erro contextual durante auditoria iniciada pela lista.
+- Itens auditados carregam e usam o CoinGecko ID canonico.
+- Criado `holdTiming` separado da tese fundamental.
+- Linguagem de risco muito elevado deixou de afirmar `Nao elegivel: risco extremo`.
+
+Validacao:
+- Testes focados fundamentalistas e de credito: 20/20.
+- Suite completa: frontend 7/7 e backend 245/245.
+- TypeScript e build aprovados.
+
+Links:
+- [[analise_fundamentalista]]
+- [[decisoes_importantes]]
+- [[changelog]]
+
+## 2026-06-15 - Analise auditada nao permitia voltar para moedas encontradas
+
+Severidade: MEDIA
+Modulo: Analise Fundamentalista / Hold Scan
+Arquivo:
+- `src/components/FundamentalAnalysis.tsx`
+
+Causa:
+- Depois que uma auditoria aberta pelo radar concluia, a interface substituia a lista pela analise completa sem preservar uma acao de retorno.
+
+Correcao:
+- Analises originadas no radar agora exibem `Voltar para moedas encontradas`.
+- O retorno reutiliza o resultado da varredura que ja esta em memoria e restaura a posicao aproximada anterior, sem executar nova busca ou consumir novos creditos.
+
+Validacao:
+- TypeScript e build aprovados.
+
+Links:
+- [[analise_fundamentalista]]
+- [[changelog]]

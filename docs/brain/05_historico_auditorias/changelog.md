@@ -2,14 +2,17 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
-## 2026-06-16 - Reestruturação e Detalhamento do Cérebro por Abas do Produto
+## 2026-06-16 - Reestruturação do Cérebro por Abas e Categorização de Projetos no ICO Scanner
 
-Tipo: Refatoração, Documentação e Governança
-Módulo: Governança de IAs / Cérebro Técnico
+Tipo: Refatoração, Documentação, UX e Segurança
+Módulo: Governança de IAs & ICO Scanner
 Arquivos alterados:
 - `docs/brain/README.md` (Atualizado índice com nova estrutura por abas do frontend)
 - `docs/brain/mapa_mental.md` (Integrados links para busca_manual e nexus_dashboard)
 - `AGENTS.md` (Ajustadas rotas complementares e mapeamento de notas)
+- `backend/src/services/analysis/icoService.js` (Implementada categorização de vereditos baseada em tipos de ativos: Memecoin, DeFi, GameFi, IA, Token, removendo a nomenclatura genérica "EVITAR/RISCO")
+- `src/components/ICOScanner.tsx` e `src/components/ICODetailView.tsx` (Configurado suporte a substrings para correspondência de cores de risco e gradient de vereditos com base nas novas categorias de perigo)
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md` (Documentada nova regra de negócio)
 - `docs/brain/02_abas_produto/01_overview/overview.md` (Enriquecido com seções visuais e componentes do cockpit)
 - `docs/brain/02_abas_produto/02_sinais/sinais.md` (Atualizado para englobar Autoscan e busca manual)
 - `docs/brain/02_abas_produto/02_sinais/busca_manual.md` [NEW] (Nota detalhando busca de Spot vs Futuros e Spark Credits)

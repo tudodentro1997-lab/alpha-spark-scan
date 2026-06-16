@@ -714,7 +714,6 @@ class ICOService {
     if (item.security?.goPlusData?.slippageModifiable || item.security?.goPlusData?.isProxy) {
       applyCap(4.0, 'Contrato modificavel (Proxy/Slippage modificado pelo proprietario)');
     }
-
     return {
       score: parseFloat(Math.min(rawScore, cap).toFixed(1)),
       cap,
@@ -722,15 +721,50 @@ class ICOService {
     };
   }
 
-  resolveConservativeVerdict({ score, linkAudit, sourceCount, sourceType, hasTokenomics, hasVesting, rugPullRisk, securityCritical }) {
-    if (securityCritical || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃTICO') return 'RISCO CRITICO';
-    if (score < 3.5) return 'EVITAR';
-    if (rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2) return 'ALTO RISCO';
-    if (linkAudit.missingLinks.length >= 3 || !hasTokenomics || !hasVesting || sourceCount < 2) return 'AGUARDAR DADOS';
-    if (sourceType === 'DEX_NEW_LISTING' || sourceType === 'MARKET_TRENDING') return 'MONITORAR';
-    if (score >= 7.0) return 'POTENCIAL - VALIDAR';
-    if (score >= 5.5) return 'MONITORAR';
-    return 'ALTO RISCO';
+  resolveConservativeVerdict({ score, linkAudit, sourceCount, sourceType, hasTokenomics, hasVesting, rugPullRisk, securityCritical, item }) {
+    const nameLower = (item?.name || '').toLowerCase();
+    const symbolLower = (item?.symbol || '').toLowerCase();
+    const descLower = (item?.description || '').toLowerCase();
+
+    // Detecção robusta de Memecoin
+    const isMeme = /\b(inu|dog|cat|pepe|meme|elon|shib|baby|wif|bonk|safu|moon|trump|harris|kabosu|floki|frog|bome|people|simon|neiro|brett|popcat)\b/i.test(nameLower) ||
+                   /^(inu|dog|cat|pepe|meme|elon|shib|baby|wif|bonk|safu|moon|trump|harris|kabosu|floki|frog|bome|people|simon|neiro|brett|popcat)$/i.test(symbolLower) ||
+                   /\b(meme|memecoin|joke token|speculative meme)\b/i.test(descLower);
+
+    let typeLabel = isMeme ? 'MEMECOIN' : 'TOKEN';
+
+    if (!isMeme) {
+      if (/\b(defi|dex|swap|finance|yield|lending|borrowing|liquidity)\b/i.test(nameLower + ' ' + descLower)) {
+        typeLabel = 'DEFI';
+      } else if (/\b(game|gamefi|play|metaverse|nft|arena|guild)\b/i.test(nameLower + ' ' + descLower)) {
+        typeLabel = 'GAMEFI/NFT';
+      } else if (/\b(ai|intelligence|gpt|bot|neural|agent|artificial)\b/i.test(nameLower + ' ' + descLower)) {
+        typeLabel = 'IA';
+      }
+    }
+
+    if (securityCritical || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃ TICO') {
+      return typeLabel;
+    }
+    if (score < 3.5) {
+      return typeLabel;
+    }
+    if (rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2) {
+      return typeLabel;
+    }
+    if (linkAudit.missingLinks.length >= 3 || !hasTokenomics || !hasVesting || sourceCount < 2) {
+      return 'AGUARDAR DADOS';
+    }
+    if (sourceType === 'DEX_NEW_LISTING' || sourceType === 'MARKET_TRENDING') {
+      return 'MONITORAR';
+    }
+    if (score >= 7.0) {
+      return 'POTENCIAL - VALIDAR';
+    }
+    if (score >= 5.5) {
+      return 'MONITORAR';
+    }
+    return typeLabel;
   }
 
   // Nova versao sem hype falso. Como esta definida depois da antiga, esta e a implementacao usada.
@@ -797,7 +831,8 @@ class ICOService {
           hasTokenomics,
           hasVesting,
           rugPullRisk,
-          securityCritical
+          securityCritical,
+          item
         });
         const goPlusData = item.security?.goPlusData;
         const isScamSuspicion = securityCritical || rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2 || goPlusData?.lpLocked === false || goPlusData?.slippageModifiable;

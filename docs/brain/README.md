@@ -1,77 +1,82 @@
-# Alpha Spark Brain
+# Alpha Spark Brain 🧠
 
-Este diretorio e o cerebro tecnico do Alpha Spark Scan.
+Este diretório é o cérebro técnico do **Alpha Spark Scan**. Ele está organizado em subpastas estruturadas por função para evitar conflitos de regras e simplificar o desenvolvimento.
 
-Use este vault no Obsidian para manter contexto entre Codex, Antigravity, Gemini, ChatGPT e outras IAs.
+Use este vault no Obsidian para manter contexto unificado entre IAs (Codex, Antigravity, Gemini, ChatGPT) e a equipe de desenvolvimento.
 
-## Como Usar
+---
 
-Antes de alterar qualquer coisa:
+## 📂 Organização das Pastas do Cérebro
 
-1. Leia [[mapa_mental]].
-2. Leia [[memoria_principal]].
-3. Leia [[regras_para_ia]].
-4. Leia a nota especifica do modulo que sera alterado.
+```
+docs/brain/
+├── 01_central/                  # Núcleo de diretrizes e arquitetura geral do app
+│   ├── memoria_principal.md     # Regras fixas e limites de admin vs público
+│   ├── regras_para_ia.md        # Higiene de desenvolvimento e processos obrigatórios
+│   ├── arquitetura_atual.md     # Camadas de dados, frontend e backend
+│   └── roadmap.md               # Sprints e metas de evolução do produto
+│
+├── 02_abas_produto/             # Mapeamento técnico e regras por aba do painel
+│   ├── 01_overview/             # Cockpit central e logs do servidor
+│   │   └── overview.md
+│   ├── 02_sinais/               # Radar de setups, planos de execução e buscas
+│   │   ├── sinais.md
+│   │   ├── varredura_automatica.md
+│   │   └── busca_manual.md
+│   ├── 03_analise_manual/       # Análise avulsa de ativos a pedido do usuário
+│   │   └── analise_manual.md
+│   ├── 04_analise_fundamentalista/ # Hold Scan e auditorias fundamentalistas
+│   │   └── analise_fundamentalista.md
+│   ├── 05_live_pro/             # Gráfico avançado, popover de indicadores, alertas
+│   │   └── live_pro.md
+│   ├── 06_alpha_news/           # Sentimento de notícias do mercado e filtros
+│   │   └── alpha_news.md
+│   ├── 07_ico_scanner/          # Lançamentos pré-vendas e novos tokens em DEX
+│   │   ├── ico_scanner.md
+│   │   └── ico_scanner_melhorias.md
+│   └── 08_nexus_dashboard/      # Configurações do robô pessoal e auditoria do Radar
+│       └── nexus_dashboard.md
+│
+├── 03_nexus_execucao/           # O motor de decisão operacional e simulação
+│   ├── motor_de_analise.md      # Regimes de mercado e cálculo de scores
+│   ├── regras_nexus.md          # Estados operacionais e regras de risco do robô
+│   ├── nexus_execucao.md        # Logs de ciclo de trigger e conexões com exchange
+│   └── backtest.md              # Regras anti-lookahead e resultados de replays
+│
+├── 04_infra_dados/              # Configurações de banco, exchanges e SaaS
+│   ├── banco_de_dados.md        # Modelos e persistência MongoDB
+│   ├── api_exchanges.md         # Integrações CCXT, Binance e Bybit
+│   ├── seguranca.md             # API keys, tokens e secrets
+│   ├── planos_e_creditos.md     # Consumo e estornos de Spark Credits
+│   ├── auth_login.md            # Autenticação e cadastro de usuários
+│   └── infraestrutura.md        # Deploy no Render e Play Store
+│
+└── 05_historico_auditorias/     # Logs de erros, relatórios de replays e bugs
+    ├── bugs_abertos.md          # Bugs detectados pendentes de correção
+    ├── bugs_resolvidos.md       # Histórico de correções aplicadas
+    ├── changelog.md             # Linha do tempo de alterações
+    ├── decisoes_importantes.md  # Decisões técnicas e de arquitetura aprovadas
+    └── auditorias_sinais...     # Relatórios passados de replays de 90 dias
+```
 
-Depois de alterar:
+---
 
-1. Atualize [[changelog]].
-2. Atualize a nota especifica do modulo afetado.
-3. Atualize [[bugs_abertos]] ou [[bugs_resolvidos]] se houver bug.
-4. Atualize [[decisoes_importantes]] apenas se a mudanca criar uma decisao estrutural, juridica, de produto, risco ou arquitetura.
-5. Atualize [[mapa_mental]] se criar nova nota.
+## 🛠️ Como Usar (Fluxo Obrigatório)
 
-## Regra de Organizacao
+### Antes de alterar qualquer arquivo de código ou cérebro:
+1. Leia `docs/brain/README.md` para entender a árvore de pastas.
+2. Leia [[memoria_principal]] e [[regras_para_ia]].
+3. Entre na pasta correspondente à aba ou recurso a ser modificado (ex: [docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md)) e entenda as regras em vigor.
 
-`[[changelog]]` e o indice cronologico geral.
+### Após realizar a alteração:
+1. Atualize [[changelog]] (na pasta `05_historico_auditorias/`).
+2. Atualize a nota específica do módulo alterado (dentro de sua pasta correspondente).
+3. Se corrigiu um bug, retire-o de [[bugs_abertos]] e registre a resolução em [[bugs_resolvidos]].
 
-As notas de modulo sao a fonte de memoria por funcao. Nao concentre mudancas comuns em [[decisoes_importantes]].
+---
 
-Use assim:
-
-- Live Pro / grafico avancado: [[live_pro]]
-- Alpha News / noticias: [[alpha_news]]
-- Motor de analise / regimes / leitura grafica: [[motor_de_analise]]
-- Varredura automatica / Radar: [[varredura_automatica]]
-- Analise manual: [[analise_manual]]
-- Nexus execucao: [[nexus_execucao]]
-- Backtest / replay: [[backtest]]
-- Planos / creditos: [[planos_e_creditos]]
-- Auth / login: [[auth_login]]
-- ICO scanner: [[ico_scanner]]
-- Seguranca: [[seguranca]]
-
-## Notas Centrais
-
-- [[memoria_principal]]
-- [[regras_para_ia]]
-- [[arquitetura_atual]]
-- [[motor_de_analise]]
-- [[regras_nexus]]
-- [[nexus_execucao]]
-- [[backtest]]
-- [[bugs_abertos]]
-- [[bugs_resolvidos]]
-- [[decisoes_importantes]]
-- [[changelog]]
-- [[roadmap]]
-- [[prompt_mestre_para_ia]]
-
-## Modulos
-
-- [[varredura_automatica]]
-- [[analise_manual]]
-- [[live_pro]]
-- [[alpha_news]]
-- [[ico_scanner]]
-- [[planos_e_creditos]]
-- [[infraestrutura]]
-- [[seguranca]]
-- [[banco_de_dados]]
-- [[auth_login]]
-- [[api_exchanges]]
-- [[testes_pre_lancamento]]
-
-## Teste no Obsidian
-
-Abra `docs/brain/` como vault e use Graph View. Nenhuma nota importante deve ficar solta.
+## 🔗 Conexões Globais Obsidian
+* [[mapa_mental]]
+* [[memoria_principal]]
+* [[regras_para_ia]]
+* [[changelog]]

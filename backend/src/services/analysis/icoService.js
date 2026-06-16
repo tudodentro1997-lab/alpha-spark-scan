@@ -2,6 +2,7 @@ import axios from 'axios';
 import logger from '../../utils/logger.js';
 import { config } from '../../config/env.js';
 import { exchange } from '../exchange.js';
+import fs from 'node:fs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlphaSparkScanner/2.0';
 const TIMEOUT = 15000;
@@ -22,6 +23,20 @@ class ICOService {
   constructor() {
     this.cache = { data: null, timestamp: 0 };
     this.CACHE_DURATION = 12 * 60 * 60 * 1000; // 12h, fontes gratuitas e sem necessidade intraday
+    this.activeRefresh = null;
+    this.cexFallback = [];
+    this._loadCexFallback();
+  }
+
+  _loadCexFallback() {
+    try {
+      if (fs.existsSync('backend/src/data/cex_symbols_fallback.json')) {
+        this.cexFallback = JSON.parse(fs.readFileSync('backend/src/data/cex_symbols_fallback.json', 'utf8'));
+        logger.info(`[ico] Carregados ${this.cexFallback.length} tickers fallback de CEX em memoria`);
+      }
+    } catch (e) {
+      logger.warn(`[ico] Falha ao carregar cex_symbols_fallback.json: ${e.message}`);
+    }
   }
 
   async getICOs() {
@@ -31,55 +46,68 @@ class ICOService {
       return this.cache.data;
     }
 
-    logger.info('[ico] Buscando dados frescos em todas as fontes...');
-
-    const sources = await Promise.allSettled([
-      this.fetchCryptoRank(),
-      this.fetchFoundico(),
-      this.fetchApifyICODrops(),
-      this.fetchDexScreener(),
-    ]);
-
-    const sourceNames = ['CryptoRank', 'Foundico', 'Apify/ICODrops', 'DexScreener'];
-    const allItems = [];
-
-    sources.forEach((r, i) => {
-      if (r.status === 'fulfilled' && Array.isArray(r.value)) {
-        logger.info(`[ico] ✅ ${sourceNames[i]}: ${r.value.length} projetos`);
-        allItems.push(...r.value);
-      } else {
-        logger.warn(`[ico] ⚠️  ${sourceNames[i]} falhou: ${r.reason?.message || 'Sem chave ou erro de rede'}`);
-      }
-    });
-
-    const deduped = this.deduplicate(allItems);
-    const scored  = this.scoreAndSort(deduped);
-
-    // Filtrar moedas que já estão listadas nos mercados Spot da Binance ou Bybit
-    await exchange.initExchange().catch(() => {});
-    const filtered = scored.filter(item => {
-      const sym = item.symbol?.toUpperCase();
-      if (!sym) return false;
-      const isBinance = exchange.binanceSpot.markets && (
-        exchange.binanceSpot.markets[`${sym}/USDT`] ||
-        exchange.binanceSpot.markets[`${sym}/USDC`]
-      );
-      const isBybit = exchange.bybitSpot.markets && (
-        exchange.bybitSpot.markets[`${sym}/USDT`] ||
-        exchange.bybitSpot.markets[`${sym}/USDC`]
-      );
-      return !isBinance && !isBybit;
-    });
-
-    if (filtered.length > 0) {
-      this.cache = { data: filtered, timestamp: Date.now() };
-    } else {
-      logger.warn('[ico] Todas as fontes falharam, retornaram vazio ou foram filtradas por estarem na exchange. Retornando array vazio.');
-      return [];
+    if (this.activeRefresh) {
+      logger.info('[ico] Refresh já em andamento. Retornando Promise ativa...');
+      return this.activeRefresh;
     }
 
-    logger.info(`[ico] ${filtered.length} projetos únicos (excluindo CEXs) prontos para envio`);
-    return filtered.length > 0 ? filtered : (this.cache.data || []);
+    this.activeRefresh = (async () => {
+      try {
+        logger.info('[ico] Buscando dados frescos em todas as fontes...');
+        const sources = await Promise.allSettled([
+          this.fetchCryptoRank(),
+          this.fetchFoundico(),
+          this.fetchApifyICODrops(),
+          this.fetchDexScreener(),
+        ]);
+
+        const sourceNames = ['CryptoRank', 'Foundico', 'Apify/ICODrops', 'DexScreener'];
+        const allItems = [];
+
+        sources.forEach((r, i) => {
+          if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+            logger.info(`[ico] ✅ ${sourceNames[i]}: ${r.value.length} projetos`);
+            allItems.push(...r.value);
+          } else {
+            logger.warn(`[ico] ⚠️  ${sourceNames[i]} falhou: ${r.reason?.message || 'Sem chave ou erro de rede'}`);
+          }
+        });
+
+        const deduped = this.deduplicate(allItems);
+        const scored  = this.scoreAndSort(deduped);
+
+        // Filtrar moedas que já estão listadas nos mercados Spot da Binance ou Bybit
+        await exchange.initExchange().catch(() => {});
+        const cexFallbackSet = new Set(this.cexFallback.map(s => s.toUpperCase()));
+
+        const filtered = scored.filter(item => {
+          const sym = item.symbol?.toUpperCase();
+          if (!sym) return false;
+          const isBinance = exchange.binanceSpot.markets && (
+            exchange.binanceSpot.markets[`${sym}/USDT`] ||
+            exchange.binanceSpot.markets[`${sym}/USDC`]
+          );
+          const isBybit = exchange.bybitSpot.markets && (
+            exchange.bybitSpot.markets[`${sym}/USDT`] ||
+            exchange.bybitSpot.markets[`${sym}/USDC`]
+          );
+          const isFallback = cexFallbackSet.has(sym);
+          return !isBinance && !isBybit && !isFallback;
+        });
+
+        if (filtered.length > 0) {
+          this.cache = { data: filtered, timestamp: Date.now() };
+          return filtered;
+        } else {
+          logger.warn('[ico] Todas as fontes falharam, retornaram vazio ou foram filtradas por estarem na exchange. Tentando retornar cache anterior.');
+          return this.cache.data || [];
+        }
+      } finally {
+        this.activeRefresh = null;
+      }
+    })();
+
+    return this.activeRefresh;
   }
 
   // =========================================================
@@ -113,6 +141,31 @@ class ICOService {
       const ownerAddress = data.owner_address || '';
       const ownershipRenounced = ownerAddress === '' || ownerAddress === '0x0000000000000000000000000000000000000000';
       const hasMint = data.is_mintable === '1';
+      const slippageModifiable = data.slippage_modifiable === '1';
+      const isProxy = data.is_proxy === '1';
+      const transferable = data.is_transferable !== '0';
+
+      const burnAddresses = new Set([
+        '0x0000000000000000000000000000000000000000',
+        '0x000000000000000000000000000000000000dead',
+        '0x0000000000000000000000000000000000000001'
+      ]);
+      const lpHolders = Array.isArray(data.lp_holders) ? data.lp_holders : [];
+      let lockedLpPct = 0;
+      for (const holder of lpHolders) {
+        const addrLower = holder.address?.toLowerCase();
+        const isLocked = holder.is_locked === 1 || holder.is_locked === '1' || burnAddresses.has(addrLower);
+        if (isLocked) {
+          lockedLpPct += parseFloat(holder.percent || '0');
+        }
+      }
+
+      const totalLpPercent = lpHolders.reduce((sum, h) => sum + parseFloat(h.percent || '0'), 0);
+      if (totalLpPercent > 1.0) {
+        lockedLpPct = lockedLpPct / 100;
+      }
+
+      const lpLocked = lpHolders.length > 0 ? (lockedLpPct >= 0.70) : null;
 
       return {
         isHoneypot,
@@ -122,7 +175,11 @@ class ICOService {
         isOpenSource,
         ownershipRenounced,
         hasMint,
-        isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll
+        slippageModifiable,
+        isProxy,
+        transferable,
+        lpLocked,
+        isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll || !transferable
       };
     } catch (e) {
       logger.warn(`[ico] Falha ao consultar GoPlus para ${tokenAddress}: ${e.message}`);
@@ -140,7 +197,8 @@ class ICOService {
       
       const parsedResults = {};
       for (const addr of tokenAddresses) {
-        const data = results[addr.toLowerCase()];
+        const resKey = Object.keys(results).find(k => k.toLowerCase() === addr.toLowerCase());
+        const data = resKey ? results[resKey] : null;
         if (!data) {
           parsedResults[addr.toLowerCase()] = null;
           continue;
@@ -154,6 +212,31 @@ class ICOService {
         const ownerAddress = data.owner_address || '';
         const ownershipRenounced = ownerAddress === '' || ownerAddress === '0x0000000000000000000000000000000000000000';
         const hasMint = data.is_mintable === '1';
+        const slippageModifiable = data.slippage_modifiable === '1';
+        const isProxy = data.is_proxy === '1';
+        const transferable = data.is_transferable !== '0';
+
+        const burnAddresses = new Set([
+          '0x0000000000000000000000000000000000000000',
+          '0x000000000000000000000000000000000000dead',
+          '0x0000000000000000000000000000000000000001'
+        ]);
+        const lpHolders = Array.isArray(data.lp_holders) ? data.lp_holders : [];
+        let lockedLpPct = 0;
+        for (const holder of lpHolders) {
+          const addrLower = holder.address?.toLowerCase();
+          const isLocked = holder.is_locked === 1 || holder.is_locked === '1' || burnAddresses.has(addrLower);
+          if (isLocked) {
+            lockedLpPct += parseFloat(holder.percent || '0');
+          }
+        }
+
+        const totalLpPercent = lpHolders.reduce((sum, h) => sum + parseFloat(h.percent || '0'), 0);
+        if (totalLpPercent > 1.0) {
+          lockedLpPct = lockedLpPct / 100;
+        }
+
+        const lpLocked = lpHolders.length > 0 ? (lockedLpPct >= 0.70) : null;
 
         parsedResults[addr.toLowerCase()] = {
           isHoneypot,
@@ -163,7 +246,11 @@ class ICOService {
           isOpenSource,
           ownershipRenounced,
           hasMint,
-          isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll
+          slippageModifiable,
+          isProxy,
+          transferable,
+          lpLocked,
+          isScam: isHoneypot || buyTax >= 0.1 || sellTax >= 0.1 || cannotSellAll || !transferable
         };
       }
       return parsedResults;
@@ -611,8 +698,21 @@ class ICOService {
     if (!hasContract || rugPullRisk === 'ALTO') applyCap(5.0, 'Contrato ausente, nao verificado ou alto risco');
     if (sourceType === 'DEX_NEW_LISTING') applyCap(5.5, 'DexScreener e listagem nova, nao pre-venda validada');
     if (sourceType === 'MARKET_TRENDING') applyCap(5.0, 'CoinGecko Trending mede atencao, nao fundamento de hold');
-    if (item.security?.goPlusData?.isScam || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃTICO') {
+    if (item.security?.goPlusData?.isScam || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃ TICO') {
       applyCap(2.0, 'GoPlus/contrato indicou risco critico');
+    }
+
+    // Novas travas da Prioridade 2 e Mitigações de Atraso da GoPlus
+    if (sourceType === 'DEX_NEW_LISTING') {
+      const goPlusData = item.security?.goPlusData;
+      if (!goPlusData || goPlusData.lpLocked === null || goPlusData.lpLocked === undefined) {
+        applyCap(3.0, 'Indexacao de seguranca GoPlus pendente (Aguardar validacao)');
+      } else if (goPlusData.lpLocked === false) {
+        applyCap(1.5, 'Liquidez DEX nao trancada (Risco de Rug Pull)');
+      }
+    }
+    if (item.security?.goPlusData?.slippageModifiable || item.security?.goPlusData?.isProxy) {
+      applyCap(4.0, 'Contrato modificavel (Proxy/Slippage modificado pelo proprietario)');
     }
 
     return {
@@ -699,12 +799,17 @@ class ICOService {
           rugPullRisk,
           securityCritical
         });
-        const isScamSuspicion = securityCritical || rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2;
+        const goPlusData = item.security?.goPlusData;
+        const isScamSuspicion = securityCritical || rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2 || goPlusData?.lpLocked === false || goPlusData?.slippageModifiable;
         const contractRisks = [
           ...(item.security?.contractRisks || []),
           ...(item.security?.audited ? [] : ['Auditoria independente nao confirmada']),
           ...(hasContract ? [] : ['Contrato indisponivel para analise']),
           ...(item.security?.contractVerified ? [] : ['Contrato open-source/verificado nao confirmado']),
+          ...(goPlusData?.slippageModifiable ? ['Taxas do contrato podem ser modificadas pelo proprietario (Risco Honeypot)'] : []),
+          ...(goPlusData?.isProxy ? ['Contrato upgradeable (Proxy), estrutura mutavel'] : []),
+          ...(goPlusData?.transferable === false ? ['Contrato possui bloqueio de transferencia (Honeypot)'] : []),
+          ...(goPlusData?.lpLocked === false ? ['Liquidez DEX nao trancada (Risco de Rug Pull)'] : []),
         ];
 
         return {
@@ -775,7 +880,7 @@ class ICOService {
     const seen = new Map();
     for (const item of items) {
       const sym = item.symbol?.toLowerCase() || '';
-      const nameHash = item.name?.toLowerCase().substring(0, 4) || '';
+      const nameClean = item.name?.toLowerCase().replace(/[^a-z0-9]/g, '') || '';
       if (!sym) continue;
       
       let contractAddr = '';
@@ -783,7 +888,18 @@ class ICOService {
         contractAddr = item.id.substring(4).toLowerCase();
       }
       
-      const key = contractAddr ? `contract-${contractAddr}` : `${sym}-${nameHash}`;
+      let websiteHost = '';
+      if (item.links?.website) {
+        try {
+          const urlStr = item.links.website.trim();
+          const parsed = new URL(urlStr.startsWith('http') ? urlStr : `https://${urlStr}`);
+          websiteHost = parsed.hostname.replace(/^www\./, '').toLowerCase();
+        } catch {}
+      }
+      
+      const key = contractAddr 
+        ? `contract-${contractAddr}` 
+        : (websiteHost ? `${sym}-web-${websiteHost}` : `${sym}-name-${nameClean}`);
       
       if (!seen.has(key)) {
         seen.set(key, { 

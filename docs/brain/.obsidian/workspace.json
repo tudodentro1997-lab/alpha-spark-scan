@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "02_abas_produto/02_sinais/varredura_automatica.md",
+                "file": "02_abas_produto/02_sinais/sinais.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "varredura_automatica"
+              "title": "sinais"
             }
           }
         ]
@@ -95,7 +95,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "02_abas_produto/02_sinais/varredura_automatica.md",
+                "file": "02_abas_produto/02_sinais/sinais.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -105,7 +105,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "Links inversos para varredura_automatica"
+              "title": "Links inversos para sinais"
             }
           },
           {
@@ -185,6 +185,7 @@
   },
   "active": "dc800706e2bcc281",
   "lastOpenFiles": [
+    "02_abas_produto/02_sinais/varredura_automatica.md",
     "mapa_mental.md",
     "Sem título.canvas",
     "02_abas_produto/08_nexus_dashboard/nexus_dashboard.md",
@@ -212,7 +213,6 @@
     "04_infra_dados/banco_de_dados.md",
     "04_infra_dados/api_exchanges.md",
     "03_nexus_execucao/backtest.md",
-    "03_nexus_execucao/nexus_execucao.md",
     "05_historico_auditorias",
     "04_infra_dados",
     "03_nexus_execucao",

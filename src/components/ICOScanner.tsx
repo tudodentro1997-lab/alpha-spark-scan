@@ -83,18 +83,30 @@ export function ICOScanner() {
               </span>
             </h4>
           </div>
+          )}
+        </Button>
+      </div>
+
+      {results && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-base font-semibold text-foreground flex items-center gap-2">
+              {t("analysis_results")}
+              <span className="text-xs font-normal text-muted-foreground bg-secondary/50 px-2 py-0.5 rounded-full">
+                {t("processed", { count: results.length.toString() })}
+              </span>
+            </h4>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {results.map((ico) => (
               <div 
-                key={ico.id} 
-                className={`glass-card p-5 cursor-pointer border-2 transition-all hover:bg-white/5 ${
-                  ico.verdict === "DADOS INCOMPLETOS" || ico.verdict === "AGUARDAR DADOS" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? "border-warning/30 hover:border-warning/60" :
-                  ico.verdict === "ALTO RISCO" || ico.verdict === "EVITAR" || ico.verdict === "RISCO CRITICO" || ico.verdict === "RISCO CRÍTICO" ? "border-destructive/30 hover:border-destructive/60" :
-                  ico.verdict === "CAUTELA" ? "border-warning/30 hover:border-warning/60" :
-                  ico.verdict === "OPORTUNIDADE" || ico.verdict === "POTENCIAL - VALIDAR" ? "border-accent/40 hover:border-accent/70" :
-                  ico.verdict === "MONITORAR" ? "border-primary/30 hover:border-primary/60" :
-                  ico.verdict === "GEMA DETECTADA" ? "border-yellow-500/50 bg-yellow-500/5 shadow-[0_0_15px_rgba(234,179,8,0.2)]" :
+                key={ico.id}                 className={`glass-card p-5 cursor-pointer border-2 transition-all hover:bg-white/5 ${
+                  ico.verdict.includes("AGUARDAR") || ico.verdict.includes("INCOMPLETOS") || ico.verdict.includes("DESCARTADO") ? "border-warning/30 hover:border-warning/60" :
+                  ico.verdict.includes("MONITORAR") ? "border-primary/30 hover:border-primary/60" :
+                  ico.verdict.includes("OPORTUNIDADE") || ico.verdict.includes("POTENCIAL") ? "border-accent/40 hover:border-accent/70" :
+                  ico.verdict.includes("GEMA") ? "border-yellow-500/50 bg-yellow-500/5 shadow-[0_0_15px_rgba(234,179,8,0.2)]" :
+                  ico.verdict.includes("MEMECOIN") || ico.verdict.includes("DEFI") || ico.verdict.includes("GAMEFI") || ico.verdict.includes("IA") || ico.verdict.includes("TOKEN") || ico.verdict.includes("RISCO") || ico.verdict.includes("EVITAR") ? "border-destructive/30 hover:border-destructive/60" :
                   "border-success/30 hover:border-success/60"
                 }`}
                 onClick={() => setSelectedICO(ico)}
@@ -107,9 +119,9 @@ export function ICOScanner() {
                     <span className="text-xs text-muted-foreground">{ico.symbol} • {ico.blockchain}</span>
                   </div>
                   <div className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${
-                    ico.verdict === "MONITORAR" ? "bg-primary/15 text-primary" :
-                    ico.verdict === "POTENCIAL - VALIDAR" || ico.verdict === "OPORTUNIDADE" ? "bg-accent/20 text-accent" :
-                    ico.verdict === "CAUTELA" || ico.verdict === "AGUARDAR DADOS" || ico.verdict === "DESCARTADO AUTOMATICAMENTE" || ico.verdict === "DADOS INCOMPLETOS" ? "bg-warning/20 text-warning" :
+                    ico.verdict.includes("MONITORAR") ? "bg-primary/15 text-primary" :
+                    ico.verdict.includes("POTENCIAL") || ico.verdict.includes("OPORTUNIDADE") ? "bg-accent/20 text-accent" :
+                    ico.verdict.includes("CAUTELA") || ico.verdict.includes("AGUARDAR") || ico.verdict.includes("DESCARTADO") || ico.verdict.includes("INCOMPLETOS") ? "bg-warning/20 text-warning" :
                     "bg-destructive/20 text-destructive"
                   }`}>
                     {ico.verdict === "DESCARTADO AUTOMATICAMENTE" ? t("scam_discarded") : ico.verdict}

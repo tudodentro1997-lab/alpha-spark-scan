@@ -63,22 +63,14 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
   };
 
   const getVerdictGradient = (verdict: string) => {
-    switch (verdict) {
-      case "MONITORAR": return "from-primary/20 via-primary/5 to-transparent border-primary/30 text-primary";
-      case "POTENCIAL - VALIDAR": return "from-accent/25 via-accent/5 to-transparent border-accent/30 text-accent";
-      case "AGUARDAR DADOS": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
-      case "ENTRAR FORTE": return "from-success/20 via-success/5 to-transparent border-success/30 text-success";
-      case "GEMA DETECTADA": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
-      case "OPORTUNIDADE": return "from-accent/25 via-accent/5 to-transparent border-accent/30 text-accent";
-      case "CAUTELA": 
-      case "DESCARTADO AUTOMATICAMENTE":
-      case "DADOS INCOMPLETOS": return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
-      case "EVITAR": 
-      case "ALTO RISCO":
-      case "RISCO CRITICO":
-      case "RISCO CRÍTICO": return "from-destructive/20 via-destructive/5 to-transparent border-destructive/30 text-destructive";
-      default: return "from-muted/20 via-muted/5 to-transparent border-border/30 text-muted-foreground";
-    }
+    const v = (verdict || "").toUpperCase();
+    if (v.includes("MONITORAR")) return "from-primary/20 via-primary/5 to-transparent border-primary/30 text-primary";
+    if (v.includes("POTENCIAL") || v.includes("OPORTUNIDADE")) return "from-accent/25 via-accent/5 to-transparent border-accent/30 text-accent";
+    if (v.includes("AGUARDAR") || v.includes("INCOMPLETOS") || v.includes("DESCARTADO") || v.includes("CAUTELA")) return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
+    if (v.includes("ENTRAR FORTE")) return "from-success/20 via-success/5 to-transparent border-success/30 text-success";
+    if (v.includes("GEMA")) return "from-warning/25 via-warning/5 to-transparent border-warning/30 text-warning";
+    if (v.includes("EVITAR") || v.includes("RISCO")) return "from-destructive/20 via-destructive/5 to-transparent border-destructive/30 text-destructive";
+    return "from-muted/20 via-muted/5 to-transparent border-border/30 text-muted-foreground";
   };
 
   return (

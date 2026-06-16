@@ -2,6 +2,115 @@
 
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
 
+## 2026-06-16 - Reestruturação e Detalhamento do Cérebro por Abas do Produto
+
+Tipo: Refatoração, Documentação e Governança
+Módulo: Governança de IAs / Cérebro Técnico
+Arquivos alterados:
+- `docs/brain/README.md` (Atualizado índice com nova estrutura por abas do frontend)
+- `docs/brain/mapa_mental.md` (Integrados links para busca_manual e nexus_dashboard)
+- `AGENTS.md` (Ajustadas rotas complementares e mapeamento de notas)
+- `docs/brain/02_abas_produto/01_overview/overview.md` (Enriquecido com seções visuais e componentes do cockpit)
+- `docs/brain/02_abas_produto/02_sinais/sinais.md` (Atualizado para englobar Autoscan e busca manual)
+- `docs/brain/02_abas_produto/02_sinais/busca_manual.md` [NEW] (Nota detalhando busca de Spot vs Futuros e Spark Credits)
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md` (Enriquecido com fluxos HTTP/WS e regras de estorno)
+- `docs/brain/02_abas_produto/03_analise_manual/analise_manual.md` (Mapeados CoinDetailView, ManualAnalysisModal e AIBrain)
+- `docs/brain/02_abas_produto/04_analise_fundamentalista/analise_fundamentalista.md` (Mapeados hold list, radar Defi e limites de rate limit)
+- `docs/brain/02_abas_produto/05_live_pro/live_pro.md` (Desenhado cockpit, popover de indicadores, desenhos e alertas)
+- `docs/brain/02_abas_produto/06_alpha_news/alpha_news.md` (Detalhados sentimentos, feeds de fontes e neutralidade de IA)
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md` (Ajustadas regras de mitigação de honeypot, LP Lock e estornos)
+- `docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md` [NEW] (Nova nota descrevendo Controle, Alpha Radar, Auditoria e Histórico da aba Nexus)
+
+Resumo:
+- Reorganizado e detalhado o cérebro técnico para mapear com precisão cirúrgica cada aba do aplicativo (Overview, Sinais, Nexus Dashboard, Live Pro, Análise Fundamentalista, ICO Scanner, Alpha News e Análise Manual).
+- Cada nota agora descreve exaustivamente o que a aba tem de componentes visuais, quais funções/endpoints ela consome no backend, as regras de permissão (admin vs público), limites de Spark Credits aplicados e higiene de código específica.
+- Criadas as notas `busca_manual.md` e `nexus_dashboard.md` para cobrir recursos operacionais que estavam diluídos em regras gerais de execução.
+- Atualizado o arquivo central `AGENTS.md` para garantir que todas as IAs utilizem os novos caminhos físicos e sigam a separação modular de regras.
+
+Links:
+- [[overview]]
+- [[sinais]]
+- [[varredura_automatica]]
+- [[busca_manual]]
+- [[analise_manual]]
+- [[analise_fundamentalista]]
+- [[live_pro]]
+- [[alpha_news]]
+- [[ico_scanner]]
+- [[nexus_dashboard]]
+
+## 2026-06-16 - Remoção do Modo Mockado e Otimizações de Segurança — ICO Scanner
+
+Tipo: Refatoração, Evolução de Segurança e Otimização de Performance
+Modulo: ICO Scanner
+Arquivos alterados:
+- `src/lib/ico-analyzer.ts` (Remoção do mockICOs e do fallback do bloco catch)
+- `backend/src/services/analysis/icoService.js` (Implementados Single-Flight, memória CEX e cap de delay GoPlus)
+- `backend/src/tests/icoService.test.js` (Adicionados testes de Single-Flight e delay GoPlus)
+- `docs/brain/bugs_resolvidos.md` (Registrado o fechamento dos novos riscos)
+
+Resumo:
+- **Frontend**: Removido por completo o dataset `mockICOs` e a interceptação de mock em desenvolvimento, garantindo paridade total com o backend.
+- **Single-Flight Refresh Pattern**: Adicionado bloqueio de concorrência (`this.activeRefresh`) em `getICOs()`. Requisições simultâneas aguardam a mesma Promise ativa de refresh, mitigando o risco de Cache Stampede.
+- **Otimização CEX Fallback**: O dicionário `cex_symbols_fallback.json` agora é carregado uma única vez em memória no construtor da classe, eliminando I/O síncrono e bloqueante de disco na rota.
+- **Mitigação de Atraso da GoPlus**: Inserida trava de segurança defensiva em `applyConservativeCaps`. Se a indexação de um novo token DEX estiver pendente (`lpLocked === null` ou `undefined`), aplica-se cap de score em **3.0/10** com alerta visível na UI.
+- **Validação**:
+  * Adicionados testes focados em `icoService.test.js` cobrindo o cap de 3.0 e a retenção de requisições paralelas.
+  * Executado `npm run test` com sucesso total (**257 testes passados, 0 falhas**).
+
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+- [[bugs_resolvidos]]
+
+## 2026-06-15 - Implementação de Segurança e Resiliência (Prioridade 1 & 2) — ICO Scanner
+
+Tipo: Evolução de Segurança, Bugfix e Testes
+Modulo: ICO Scanner
+Arquivos alterados:
+- `backend/src/services/analysis/icoService.js` (Lógica de score, deduplicação, GoPlus, fallback de cache e CEX)
+- `backend/src/routes/marketRoutes.js` (Adicionado refundOnFailure no requireCredits)
+- `backend/src/data/cex_symbols_fallback.json` (Dicionário local dos 300 maiores tickers para fallback)
+- `backend/src/tests/icoService.test.js` (Conjunto de testes cobrindo todas as melhorias)
+- `docs/brain/ico_scanner.md` (Atualizado histórico no cérebro)
+- `docs/brain/bugs_resolvidos.md` (Registrados bugs corrigidos e melhorias validadas)
+
+Resumo:
+- **Prioridade 1 corrigida**:
+  - Implementado lookup case-insensitive sobre o retorno da API GoPlus (`checkGoPlusSecurityBatch`).
+  - Configurado `{ refundOnFailure: true }` na rota `/scan-icos` para estornar créditos automaticamente em erros HTTP.
+  - Implementado retorno de cache estale (`this.cache.data`) quando todas as fontes de refresh falham.
+  - Atualizada a chave de deduplicação para utilizar o website host do projeto (`${sym}-web-${websiteHost}`) ou nome limpo completo, eliminando colisões de tickers idênticos.
+- **Prioridade 2 corrigida**:
+  - Implementada checagem dinâmica de LP Lock nos holders de LP da GoPlus (segurança DEX). Projetos sem bloqueio de liquidez (ou <70% trancada) sofrem cap severo de score em **1.5/10**.
+  - Mapeadas flags `slippage_modifiable` e `is_proxy`. Contratos upgradeables ou com taxas modificáveis recebem avisos explícitos e cap de score em **4.0/10**.
+  - Criado dicionário estático local `cex_symbols_fallback.json` para filtrar moedas CEX mesmo se o CCXT falhar ao carregar Binance/Bybit.
+- **Validação**:
+  - Rodado `node --test backend/src/tests/icoService.test.js` com 6/6 testes de unidade passando com 100% de sucesso.
+
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+- [[bugs_resolvidos]]
+
+## 2026-06-15 - Auditoria de Segurança e Lógica no módulo ICO Scanner
+
+Tipo: Auditoria e Documentação
+Modulo: ICO Scanner
+Arquivos alterados:
+- `docs/brain/ico_scanner.md` (brain note do módulo)
+- `docs/brain/bugs_abertos.md` (relatório de bugs abertos)
+- `C:/Users/rob-s/.gemini/antigravity-ide/brain/39a8c164-b5be-412a-8098-7919adf8269c/ico_scanner_audit_report.md` (Relatório detalhado de auditoria)
+
+Resumo:
+- Concluída a auditoria adversarial do módulo ICO Scanner.
+- Mapeados riscos de GoPlus Case Sensitivity bypass, vazamento de créditos do usuário sem estorno, cache inválido em falhas gerais e colisão na chave de deduplicação de pré-vendas.
+- Registrados roteiros de testes detalhados e checklist de conformidade com as regras técnicas do cérebro.
+
+Links:
+- [[ico_scanner]]
+- [[bugs_abertos]]
+
 ## 2026-06-15 - Redução de ruído visual no gráfico padrão de moedas
 
 Tipo: refatoração de UX + bugfix

@@ -1,0 +1,60 @@
+# Aba Live Pro (Gráfico Avançado)
+
+A aba **Live Pro** é a tela profissional de trading e leitura gráfica em tempo real do **Alpha Spark Scan**. Ela fornece recursos avançados de plotagem de candles, indicadores de fluxo e sobreposições do Nexus para análise operacional ágil.
+
+---
+
+## 📂 Componentes e Seções Visuais
+
+A interface da aba Live Pro, estruturada em `src/LiveTrading/index.tsx`, compreende as seguintes áreas:
+
+1. **Cabeçalho Técnico (`LiveHeader.tsx`)**:
+   - Exibe estatísticas vitais do ativo selecionado: preço atualizado, variação 24h, volume 24h e o indicador visual de conexão WebSocket da exchange (`connectionStatus`).
+2. **Barra de Ferramentas (Toolbar)**:
+   - Caixa de pesquisa do ativo e seletor de timeframe (`1m`, `3m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d`).
+   - Seletor de mercado (Spot vs Futuros).
+   - Botão flutuante de **Indicadores** e botão de **Alertas**.
+3. **Área Principal do Gráfico (`ChartRenderer.tsx` & `TradingChart.tsx`)**:
+   - Gráfico interativo baseado em `lightweight-charts` que renderiza candles históricos e ticks em tempo real.
+   - Ferramentas de desenho em barra lateral compacta (cursor, raio, retângulos, Fibonacci, réguas, etc.).
+4. **Painel de Indicadores Avançados (Popover)**:
+   - **Smart Money & Institucional**: Volume Profile (VP Sessão), SMC FVGs (Gaps de Liquidez) e VWAP Diário.
+   - **Volatilidade & Tendência**: Bollinger Bands, EMA 9, EMA 21, EMA 50 e EMA 200.
+   - **Osciladores**: Volume Clássico, RSI e MACD.
+5. **Analytical Cockpit (Lado Direito - `InfoPanel.tsx` & `TradeMonitorPanel.tsx`)**:
+   - Monitoramento técnico em tempo real contendo a tendência macro de 1h, pressão do fluxo de ordens (Order Flow), regime de volatilidade (ATR), regime de mercado, Open Interest status e a leitura oficial do Nexus.
+
+---
+
+## ⚙️ Funções e Subfunções Backend
+
+*   **Feed de Dados em Tempo Real (`DataFeed.ts`)**:
+    - Gerencia a conexão WebSocket dinâmica com os servidores de trading para receber ticks e klines atualizados.
+*   **Motores Analíticos Locais (`src/engines/`)**:
+    - Processam e atualizam localmente os indicadores técnicos na interface: `IndicatorsEngine.ts`, `VolatilityEngine.ts`, `OrderFlowEngine.ts` e `MarketRegimeEngine.ts`.
+*   **`GET /api/market/analysis`**:
+    - Chamado a cada 60 segundos para sincronizar as zonas institucionais oficiais e planos de execução gerados pelo Nexus com o gráfico do Live Pro.
+
+---
+
+## ⚖️ Regras de Negócio e de Produto
+
+1. **Restrição de Acesso por Plano**:
+   - A aba Live Pro é de uso exclusivo para assinantes dos planos **PRO**, **Ultra** e **Admin**.
+   - Usuários do plano **Free** são barrados na tela e convidados a fazer upgrade (`UpgradeWall`).
+2. **Higiene Visual Padrão**:
+   - As marcações de SMC do gráfico (Liquidez e BOS) iniciam **desativadas** por padrão para evitar ruído e poluição visual na primeira abertura.
+   - A linha de entrada do plano é rotulada estritamente como **ENTRADA IDEAL**.
+3. **Regras de Desenhos e UX**:
+   - Clique curto em qualquer ferramenta de desenho a seleciona imediatamente para uso.
+   - Segurar (long-press) a ferramenta por 3 segundos abre um popover de configuração compacta (cor, espessura, opacidade). As preferências são persistidas no `localStorage`.
+4. **Alertas de Preço**:
+   - Alertas visuais são traçados diretamente no gráfico como linhas amarelas horizontais. O disparo do alerta é avaliado localmente na interface a cada tick recebido.
+
+---
+
+## 🔗 Conexões Obsidian
+- [[arquitetura_atual]]
+- [[motor_de_analise]]
+- [[regras_nexus]]
+- [[planos_e_creditos]]

@@ -1,0 +1,51 @@
+# Aba ICO Scanner (Pré-Vendas & Lançamentos)
+
+A aba **ICO Scanner** é o módulo do **Alpha Spark Scan** projetado para descobrir e auditar tokens em fase de pré-venda (ICO) ou recém-lançados em corretoras descentralizadas (DEX), avaliando sua segurança contratual de forma adversarial para mitigar golpes.
+
+---
+
+## 📂 Componentes e Seções Visuais
+
+A interface do ICO Scanner, implementada em `ICOScanner.tsx`, contém:
+
+1. **Painel de Monitoramento de Lançamentos**:
+   - Lista os projetos de pré-vendas identificados com seus respectivos detalhes de arrecadação, hard cap, e status de andamento.
+2. **Ficha de Análise de Risco Contratual (`ICODetailView.tsx`)**:
+   - Exibe a pontuação de segurança do contrato inteligente, discriminando riscos como honeypots, funções administrativas ocultas, proxy upgradeable e status do trancamento de liquidez (LP Lock).
+3. **Seção de Alertas e Detecção de Fraudes**:
+   - Apresenta de forma visual os fatores de risco apontados pela auditoria estática do backend, explicando de forma clara e amigável as ameaças encontradas.
+
+---
+
+## ⚙️ Funções e Endpoints Backend
+
+*   **`GET /api/market/scan-icos`**:
+    *   **Controller**: `getScanICOs` em `marketController.js`
+    *   **Função**: Executa a descoberta e consolida as métricas contratuais dos tokens.
+*   **Serviço de Análise (`icoService.js`)**:
+    *   Mapeia contratos inteligentes contra a API de segurança GoPlus em lotes, aplicando as travas de segurança.
+*   **Dicionário de Fallback de CEX (`cex_symbols_fallback.json`)**:
+    *   Arquivo estático contendo os 300 principais símbolos de exchanges centralizadas para evitar a inclusão errônea de moedas maduras (como BTC, SOL) no scanner caso as exchanges fiquem offline.
+
+---
+
+## ⚖️ Regras de Negócio e de Produto
+
+1. **Segurança e Caps de Score**:
+   - **LP Lock Requerido**: Tokens em DEX cuja soma de liquidez trancada ou queimada seja **menor que 70%** (ou cujo campo `lp_holders` esteja vazio) são sinalizados como sem LP Lock (`lpLocked = false`). Nesses casos, o score de segurança do contrato é capado rigidamente em **1.5 / 10**.
+   - **Honeypot Dinâmico**: Tokens com taxas de slippage modificáveis pelo criador (`slippage_modifiable === "1"`) ou com lógica lógica atualizável remotamente (`is_proxy === "1"`) têm seu score de segurança capado em **4.0 / 10**.
+2. **Consumo de Spark Credits**:
+   - Executar a varredura e carregar os dados de ICOs consome **25 Spark Credits** do usuário.
+   - **Estorno em Falha**: A rota implementa estorno automático em caso de erros no servidor. O estorno de créditos **só deve ocorrer se houver falha real na varredura** (erros 5xx ou falha total de comunicação com as APIs externas).
+3. **Prevenção contra Frankenstein de Dados**:
+   - Projetos de pré-venda são deduplicados combinando de forma única o seu domínio/site original e o endereço do contrato inteligente para impedir que dados de dois projetos distintos se unam na interface.
+
+---
+
+## 🔗 Conexões Obsidian
+- [[memoria_principal]]
+- [[planos_e_creditos]]
+- [[seguranca]]
+- [[ico_scanner_melhorias]]
+- [[bugs_abertos]]
+- [[bugs_resolvidos]]

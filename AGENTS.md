@@ -10,30 +10,32 @@ Leitura minima obrigatoria:
 
 1. `docs/brain/README.md`
 2. `docs/brain/mapa_mental.md`
-3. `docs/brain/memoria_principal.md`
-4. `docs/brain/regras_para_ia.md`
-5. `docs/brain/arquitetura_atual.md`
-6. `docs/brain/motor_de_analise.md`
-7. `docs/brain/regras_nexus.md`
-8. `docs/brain/backtest.md`
-9. `docs/brain/bugs_abertos.md`
-10. `docs/brain/changelog.md`
-11. `docs/brain/decisoes_importantes.md`
+3. `docs/brain/01_central/memoria_principal.md`
+4. `docs/brain/01_central/regras_para_ia.md`
+5. `docs/brain/01_central/arquitetura_atual.md`
+6. `docs/brain/03_nexus_execucao/motor_de_analise.md`
+7. `docs/brain/03_nexus_execucao/regras_nexus.md`
+8. `docs/brain/03_nexus_execucao/backtest.md`
+9. `docs/brain/05_historico_auditorias/bugs_abertos.md`
+10. `docs/brain/05_historico_auditorias/changelog.md`
+11. `docs/brain/05_historico_auditorias/decisoes_importantes.md`
 
 Leitura complementar obrigatoria conforme a tarefa:
 
-- Live Pro / grafico avancado: `docs/brain/live_pro.md`.
-- Alpha News / noticias: `docs/brain/alpha_news.md`.
-- Varredura automatica / Radar: `docs/brain/varredura_automatica.md`.
-- Analise manual: `docs/brain/analise_manual.md`.
-- Nexus execucao / TEST / REAL / monitor: `docs/brain/nexus_execucao.md`.
-- Planos / creditos / assinatura: `docs/brain/planos_e_creditos.md`.
-- Login / cadastro / usuario: `docs/brain/auth_login.md`.
-- Banco / modelos / persistencia: `docs/brain/banco_de_dados.md`.
-- Exchanges / APIs / candles / conexoes: `docs/brain/api_exchanges.md`.
-- Seguranca / secrets / API keys: `docs/brain/seguranca.md`.
-- ICO scanner: `docs/brain/ico_scanner.md`.
-- Infraestrutura / deploy / Play Store: `docs/brain/infraestrutura.md` e `docs/brain/testes_pre_lancamento.md`.
+- Live Pro / grafico avancado: `docs/brain/02_abas_produto/05_live_pro/live_pro.md`.
+- Alpha News / noticias: `docs/brain/02_abas_produto/06_alpha_news/alpha_news.md`.
+- Varredura automatica / Radar: `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`.
+- Busca manual: `docs/brain/02_abas_produto/02_sinais/busca_manual.md`.
+- Analise manual: `docs/brain/02_abas_produto/03_analise_manual/analise_manual.md`.
+- Nexus dashboard / frontend: `docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md`.
+- Nexus execucao / TEST / REAL / monitor: `docs/brain/03_nexus_execucao/nexus_execucao.md`.
+- Planos / creditos / assinatura: `docs/brain/04_infra_dados/planos_e_creditos.md`.
+- Login / cadastro / usuario: `docs/brain/04_infra_dados/auth_login.md`.
+- Banco / modelos / persistencia: `docs/brain/04_infra_dados/banco_de_dados.md`.
+- Exchanges / APIs / candles / conexoes: `docs/brain/04_infra_dados/api_exchanges.md`.
+- Seguranca / secrets / API keys: `docs/brain/04_infra_dados/seguranca.md`.
+- ICO scanner: `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md`.
+- Infraestrutura / deploy / Play Store: `docs/brain/04_infra_dados/infraestrutura.md` e `docs/brain/04_infra_dados/testes_pre_lancamento.md`.
 
 ## Fluxo Obrigatorio
 
@@ -49,12 +51,12 @@ Se o usuario pedir commit:
 
 Depois de qualquer alteracao relevante:
 
-- Atualize `docs/brain/changelog.md`.
+- Atualize `docs/brain/05_historico_auditorias/changelog.md`.
 - Atualize sempre a nota especifica do modulo afetado em `docs/brain/` antes de usar arquivos gerais.
-- Se a nota especifica do modulo ainda nao existir, crie a nota em `docs/brain/`, conecte em `docs/brain/mapa_mental.md` e registre em `docs/brain/changelog.md`.
-- Atualize `docs/brain/bugs_abertos.md` quando encontrar bug ainda nao resolvido.
-- Atualize `docs/brain/bugs_resolvidos.md` quando corrigir bug.
-- Atualize `docs/brain/decisoes_importantes.md` somente quando tomar decisao tecnica estrutural, juridica, produto, risco ou arquitetura que mude regra futura do projeto. Nao use este arquivo como changelog comum.
+- Se a nota especifica do modulo ainda nao existir, crie a nota em `docs/brain/`, conecte em `docs/brain/mapa_mental.md` e registre em `docs/brain/05_historico_auditorias/changelog.md`.
+- Atualize `docs/brain/05_historico_auditorias/bugs_abertos.md` quando encontrar bug ainda nao resolvido.
+- Atualize `docs/brain/05_historico_auditorias/bugs_resolvidos.md` quando corrigir bug.
+- Atualize `docs/brain/05_historico_auditorias/decisoes_importantes.md` somente quando tomar decisao tecnica estrutural, juridica, produto, risco ou arquitetura que mude regra futura do projeto. Nao use este arquivo como changelog comum.
 - Atualize `docs/brain/mapa_mental.md` se criar novo arquivo em `docs/brain/`.
 - Use links Obsidian no formato `[[arquivo]]` ao conectar notas reais.
 
@@ -64,7 +66,9 @@ Depois de qualquer alteracao relevante:
 - Mudanca de Live Pro vai em [[live_pro]].
 - Mudanca de Alpha News vai em [[alpha_news]].
 - Mudanca de varredura/radar vai em [[varredura_automatica]].
+- Mudanca de busca manual vai em [[busca_manual]].
 - Mudanca de analise manual vai em [[analise_manual]].
+- Mudanca de Nexus dashboard vai em [[nexus_dashboard]].
 - Mudanca de motor de analise, regimes, score tecnico, leitura grafica, reversao, pullback, continuacao, squeeze, breakout ou long/short vai em [[motor_de_analise]].
 - Mudanca de Nexus/execucao vai em [[regras_nexus]] ou [[nexus_execucao]].
 - Mudanca de backtest/replay vai em [[backtest]].

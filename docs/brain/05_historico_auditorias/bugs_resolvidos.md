@@ -1,5 +1,135 @@
 # Bugs Resolvidos
 
+## 2026-06-16 - Risco de Concorrência de Requisições (Cache Stampede)
+
+Severidade: BAIXO
+Modulo: ICO Scanner / Performance
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: Requisições paralelas disparadas por múltiplos usuários simultâneos no exato momento da expiração do cache causavam chamadas concorrentes duplicadas às APIs pagas/escaners.
+Correção: Implementado o padrão **Single-Flight** no método `getICOs()`. O serviço agora armazena a Promise do refresh ativo (`this.activeRefresh`) em memória. Requisições concorrentes aguardam e retornam o resultado da mesma Promise ativa, evitando desperdício de requisições.
+Validação: Teste de unidade focado simulando requisições concorrentes simultâneas e validando apenas 1 invocação de rede.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-16 - Leitura Síncrona Bloqueante de Fallback CEX
+
+Severidade: BAIXO
+Modulo: ICO Scanner / Performance
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: O arquivo `cex_symbols_fallback.json` era lido síncronamente via `fs.readFileSync` no meio do ciclo de tratamento de rotas sempre que o cache expirava.
+Correção: A leitura do arquivo foi movida para o construtor da classe (`_loadCexFallback()`), carregando o dicionário dos 300 maiores tickers de CEX uma única vez na inicialização e mantendo-os em memória.
+Validação: Suíte de testes e inicialização de servidor executada com sucesso.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-16 - Janela de Atraso de Indexação da GoPlus (Bypass de Cap)
+
+Severidade: MEDIO
+Modulo: ICO Scanner / Análise de Segurança
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: Novos tokens DEX cujos contratos ainda não tivessem sido indexados pela GoPlus retornavam com dados nulos, escapando dos caps severos de LP Lock (1.5) e Proxy (4.0).
+Correção: Modificado o método `applyConservativeCaps`. Se um token do tipo `DEX_NEW_LISTING` não possuir dados de auditoria GoPlus ou se o status do LP Lock estiver pendente (`null` ou `undefined`), aplica-se uma trava defensiva capando o score geral em **3.0/10**, rotulando-o como *«Indexação de segurança GoPlus pendente»* (veredicto `AGUARDAR DADOS` ou `CAUTELA`).
+Validação: Teste de unidade simulando um token com retorno nulo da GoPlus e validando o cap de 3.0 e riscos gerados.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-16 - Remoção do Mock Fallback no Frontend
+
+Severidade: BAIXO
+Modulo: ICO Scanner / Frontend
+Arquivo(s): `src/lib/ico-analyzer.ts`
+Causa: O frontend possuía um fallback de dados simulados (mocks) sob falhas de conexão com o backend em ambiente de desenvolvimento, ocultando erros de integração e perdendo fidelidade de dados reais de produção.
+Correção: Excluído por completo o array `mockICOs` e a lógica de fallback condicional no bloco catch da função `scanICOs`. O frontend passa a depender exclusivamente de dados e erros reais do backend.
+Validação: Suíte de testes do frontend (Vitest) executada e aprovada com sucesso.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-15 - Falta de verificação de LP Lock em novos tokens de DEX
+
+Severidade: ALTO
+Modulo: ICO Scanner / Análise de Segurança
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: Listagens novas em DEX podiam ser avaliadas positivamente sem verificar se os LP tokens estavam bloqueados, expondo investidores a Rug Pulls (remoção da liquidez).
+Correção: Mapeado o array `lp_holders` da GoPlus. Se menos de 70% da liquidez estiver trancada em endereços nulos/queima ou contratos de lock reconhecidos, o score de segurança é capado a 1.5.
+Validação: Teste de unidade focado no mock de token destrancado.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-15 - Risco de Honeypot Dinâmico por taxas modificáveis ou proxy
+
+Severidade: ALTO
+Modulo: ICO Scanner / Análise de Segurança
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: Contratos inteligentes cujos parâmetros são atualizáveis (`slippage_modifiable`) ou upgradeáveis (`is_proxy`) podiam passar nas validações antes do dono alterar a lógica para impedir vendas.
+Correção: Capturadas as flags `slippage_modifiable` e `is_proxy` do GoPlus, gerando avisos explícitos e capando a nota de segurança em 4.0.
+Validação: Teste de unidade focado no mock de contrato modificável.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-15 - Exposição de moedas consagradas por falha de CCXT na CEX
+
+Severidade: MEDIO
+Modulo: ICO Scanner / Filtros
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: Se a inicialização das CEXs via CCXT falhasse, moedas de grande porte listadas (como BTC, PEPE) apareciam erroneamente no scanner de pré-vendas/low-caps.
+Correção: Criado dicionário local estático `backend/src/data/cex_symbols_fallback.json` com os 300 maiores tickers para filtrar esses ativos em falhas.
+Validação: Teste de unidade simulando falha de inicialização das CEXs e validando a filtragem usando fallback.
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-15 - Falha de paridade de case-sensitivity no batch check da GoPlus
+
+Severidade: ALTO
+Modulo: ICO Scanner / GoPlus API
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: A busca de chaves usava `results[addr.toLowerCase()]`, que falhava se a API retornasse chaves em mixed-case.
+Correcao: O lookup foi modificado para ser case-insensitive sobre o objeto de resultados.
+Validacao: Adicionado teste de unidade focado que simula retorno de chave checksummed e valida o mapeamento.
+Links:
+- [[ico_scanner]]
+- [[seguranca]]
+
+## 2026-06-15 - Ausência de estorno de créditos em falha de scan-icos
+
+Severidade: ALTO
+Modulo: ICO Scanner / Créditos
+Arquivo(s): `backend/src/routes/marketRoutes.js`
+Causa: O endpoint `/scan-icos` cobrava créditos via middleware mas não passava `{ refundOnFailure: true }`.
+Correcao: Middleware da rota atualizado com a flag de estorno em falhas HTTP.
+Validacao: Teste de regressão do middleware de créditos rodado com sucesso.
+Links:
+- [[ico_scanner]]
+- [[planos_e_creditos]]
+
+## 2026-06-15 - Colisão de deduplicação de pré-vendas por prefixo curto de nome
+
+Severidade: MEDIO
+Modulo: ICO Scanner / Deduplicação
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: A chave de deduplicação dependia de `${sym}-${nameHash}` usando apenas as 4 primeiras letras do nome do token.
+Correcao: A deduplicação passou a cruzar o símbolo com o hostname do website oficial (`${sym}-web-${websiteHost}`), ou o nome limpo completo caso ausente.
+Validacao: Teste de unidade focado validando isolamento de projetos homônimos com sites distintos.
+Links:
+- [[ico_scanner]]
+
+## 2026-06-15 - Cache de fallback descartado em falhas gerais
+
+Severidade: MEDIO
+Modulo: ICO Scanner / Cache
+Arquivo(s): `backend/src/services/analysis/icoService.js`
+Causa: Se todas as APIs externas falhassem, o fluxo retornava `[]` e descartava o cache de 12h.
+Correcao: O bloco `else` de falha de refresh passou a retornar `this.cache.data || []`.
+Validacao: Teste de unidade validando retorno de cache estale sob falha simulada de rede.
+Links:
+- [[ico_scanner]]
+
 ## 2026-06-15 - Hold Scan nao cumpria funcao de descobrir projetos menores
 
 Severidade: ALTO

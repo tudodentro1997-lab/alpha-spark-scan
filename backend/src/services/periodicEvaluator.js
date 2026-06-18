@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { exchange } from './exchange.js';
-import { getJournalRecords, saveJournalRecords } from './signalJournal.js';
+import { getJournalRecords, mergeJournalRecords } from './signalJournal.js';
 import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup, num } from './sharedEvaluator.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -54,6 +54,44 @@ const SOURCE_GROUP_LABELS = {
   execution: 'Execucao Nexus',
   other: 'Outros'
 };
+const EVALUATION_TIMEFRAME_MS = 15 * 60 * 1000;
+
+export function getCandleCloseTime(candle = {}, timeframeMs = EVALUATION_TIMEFRAME_MS) {
+  const explicitCloseTime = Number(candle.closeTime);
+  if (Number.isFinite(explicitCloseTime) && explicitCloseTime > 0) return explicitCloseTime;
+  const openTime = Number(candle.openTime ?? candle.time);
+  return Number.isFinite(openTime) && openTime >= 0 ? openTime + timeframeMs : null;
+}
+
+export function filterClosedFutureCandles(candles = [], {
+  signalTimestamp,
+  evaluationTimestamp = Date.now(),
+  timeframeMs = EVALUATION_TIMEFRAME_MS
+} = {}) {
+  const signalTime = Number(signalTimestamp);
+  const evaluatedAt = Number(evaluationTimestamp);
+  if (!Number.isFinite(signalTime) || !Number.isFinite(evaluatedAt)) return [];
+
+  return (Array.isArray(candles) ? candles : []).filter(candle => {
+    const openTime = Number(candle?.openTime ?? candle?.time);
+    const closeTime = getCandleCloseTime(candle, timeframeMs);
+    return Number.isFinite(openTime) &&
+      Number.isFinite(closeTime) &&
+      openTime >= signalTime &&
+      closeTime > signalTime &&
+      closeTime <= evaluatedAt;
+  });
+}
+
+export function getCandlesClosedInsideWindow(candles = [], {
+  signalTimestamp,
+  windowMs,
+  timeframeMs = EVALUATION_TIMEFRAME_MS
+} = {}) {
+  const windowEnd = Number(signalTimestamp) + Number(windowMs);
+  if (!Number.isFinite(windowEnd)) return [];
+  return candles.filter(candle => getCandleCloseTime(candle, timeframeMs) <= windowEnd);
+}
 
 function ensureReportsDir() {
   if (!fs.existsSync(REPORTS_DIR)) {
@@ -142,6 +180,7 @@ async function evaluateSignal(signal) {
   const marketType = signal.marketType || 'futures';
   const exchangeName = signal.exchangeSource || 'binance';
   const T = Number(signal.timestamp);
+  const evaluationTimestamp = Date.now();
 
   const normalizedSymbol = exchange.normalizeSymbol(symbol, marketType);
 
@@ -155,8 +194,12 @@ async function evaluateSignal(signal) {
     return signal;
   }
 
-  // Filter out the trigger candle (avoid lookahead bias by looking strictly after T)
-  const futureCandles = candles.filter(c => c.openTime > T);
+  // A candle only becomes evidence after its close. CCXT does not provide closeTime,
+  // so the evaluator derives it from the fixed 15m interval.
+  const futureCandles = filterClosedFutureCandles(candles, {
+    signalTimestamp: T,
+    evaluationTimestamp
+  });
 
   if (futureCandles.length === 0) {
     return signal; // No new candles yet
@@ -173,7 +216,10 @@ async function evaluateSignal(signal) {
 
   for (const H of windows) {
     const windowMs = H * 60 * 60 * 1000;
-    const windowCandles = futureCandles.filter(c => c.openTime <= T + windowMs);
+    const windowCandles = getCandlesClosedInsideWindow(futureCandles, {
+      signalTimestamp: T,
+      windowMs
+    });
 
     const outcome = evaluateFrozenPlan({
       side: direction,
@@ -237,7 +283,7 @@ async function evaluateSignal(signal) {
 
   const isTerminal = eval72h.stopHit || 
     (eval72h.targetHit && eval72h.targetLevel === 'TP3') ||
-    (Date.now() - T >= 72 * 60 * 60 * 1000);
+    (evaluationTimestamp - T >= 72 * 60 * 60 * 1000);
 
   const updatedSignal = {
     ...signal,
@@ -684,7 +730,8 @@ export async function runPeriodicEvaluation() {
   logger.info('[PERIODIC EVALUATOR] Iniciando avaliacao periodica de sinais...');
 
   try {
-    const records = getJournalRecords();
+    let records = getJournalRecords();
+    const baseRecordIds = records.map(record => record.id).filter(Boolean);
     const pending = records.filter(r => {
       const isPending = r.outcome === 'PENDING' || !r.outcome;
       if (!isPending) return false;
@@ -715,7 +762,7 @@ export async function runPeriodicEvaluation() {
 
         count++;
         if (count % 50 === 0) {
-          saveJournalRecords(records);
+          records = mergeJournalRecords(records, { baseRecordIds });
           logger.info(`[PERIODIC EVALUATOR] Salvo progresso intermediario: ${count}/${batch.length} sinais avaliados.`);
         }
 
@@ -723,7 +770,7 @@ export async function runPeriodicEvaluation() {
         await new Promise(resolve => setTimeout(resolve, 200));
       }
 
-      saveJournalRecords(records);
+      records = mergeJournalRecords(records, { baseRecordIds });
       logger.info('[PERIODIC EVALUATOR] Journal de sinais atualizado e gravado.');
     }
 

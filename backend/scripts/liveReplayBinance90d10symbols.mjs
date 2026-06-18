@@ -30,6 +30,7 @@ function parseArgs(argv) {
     auditCompare: false,
     auditSampleInterval: 24,
     lifecycleCompare: false,
+    timingReentryCompare: false,
     captureHorizonCandles: 288,
     captureMinMovePct: 0.8,
     modes: null,
@@ -49,6 +50,7 @@ function parseArgs(argv) {
     if (arg === '--refresh') args.refresh = true;
     else if (arg === '--audit-compare') args.auditCompare = true;
     else if (arg === '--lifecycle-compare') args.lifecycleCompare = true;
+    else if (arg === '--timing-reentry-compare') args.timingReentryCompare = true;
     else if (arg.startsWith('--audit-sample=')) args.auditSampleInterval = Number(arg.split('=')[1]);
     else if (arg.startsWith('--capture-horizon-candles=')) args.captureHorizonCandles = Number(arg.split('=')[1]);
     else if (arg.startsWith('--capture-min-move-pct=')) args.captureMinMovePct = Number(arg.split('=')[1]);
@@ -88,6 +90,7 @@ try {
     refresh: args.refresh,
     modes: args.modes,
     lifecycleCompare: args.lifecycleCompare,
+    timingReentryCompare: args.timingReentryCompare,
     captureHorizonCandles: args.captureHorizonCandles,
     captureMinMovePct: args.captureMinMovePct,
     auditCompare: args.auditCompare,

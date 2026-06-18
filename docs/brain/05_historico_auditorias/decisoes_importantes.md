@@ -1,5 +1,30 @@
 # Decisoes Importantes
 
+## 2026-06-17 - Alertas externos da varredura devem ser opt-in por usuario
+
+Contexto:
+- O produto precisa avisar o usuario quando a varredura automatica encontrar uma entrada valida.
+- Alerta financeiro externo pode virar spam ou parecer ordem automatica se for enviado para radar-only ou setup incompleto.
+- A varredura publica HTTP roda autenticada e isolada por requisicao, entao o destinatario correto e o usuario que iniciou o scan.
+
+Decisao:
+- WhatsApp e opt-in por usuario, salvo em `User.settings.whatsappAlerts`.
+- O sistema so envia alerta para sinais `LONG`/`SHORT` com estagio minimo `ENTRY` ou `EXECUTABLE`, score minimo, entrada e stop presentes.
+- Radar-only, `WATCHING`, `NO_TRADE`, sinal sem stop/entrada ou abaixo do score minimo nao gera WhatsApp.
+- O provedor inicial e Twilio WhatsApp. Sem credenciais no `.env`, a funcao fica configuravel na UI, mas o envio real permanece desabilitado sem quebrar a varredura.
+- A mensagem deve conter ativo, direcao, status, setup, score, entrada, stop, TPs e invalidacao, com disclaimer informativo.
+- Autoscan recorrente de WhatsApp deve ter intervalo minimo de 30 minutos. Intervalos menores aumentam spam, custo de API e risco de sinais repetidos.
+- O autoscan recorrente usa scan compartilhado por perfil de mercado/modo para evitar rodar uma varredura por usuario.
+
+Consequencias:
+- Cada usuario controla se quer ou nao receber alertas.
+- O scanner continua seguro contra disparo de oportunidades apenas em observacao.
+- A etapa futura pode adicionar confirmacao manual ou outros provedores sem mudar a regra de elegibilidade do sinal.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+
 ## 2026-06-10 - Brain deve registrar mudancas por modulo, nao misturar tudo em decisoes
 
 Contexto:

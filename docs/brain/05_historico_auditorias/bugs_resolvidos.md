@@ -720,3 +720,75 @@ Validacao:
 Links:
 - [[analise_fundamentalista]]
 - [[changelog]]
+
+## 2026-06-18 - Avaliador periodico usava janela sem fechamento explicito
+
+Severidade: MEDIO
+Modulo: Radar / Avaliador Periodico / Backtest
+Arquivos:
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/tests/periodicEvaluator.test.js`
+
+Correcao:
+- Candles posteriores ao instante de avaliacao e o candle 15m ainda aberto sao removidos.
+- As janelas de avaliacao usam o horario de fechamento, nao o horario de abertura do candle.
+
+Validacao:
+- Testes deterministas cobrem exclusao do candle aberto e limites por fechamento.
+
+## 2026-06-18 - Batch do avaliador podia apagar eventos novos do journal
+
+Severidade: ALTO
+Modulo: Radar / Avaliador Periodico / Signal Journal
+Arquivos:
+- `backend/src/services/signalJournal.js`
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/tests/signalJournal.test.js`
+
+Correcao:
+- Tese, plano, sinal, evento e ordem receberam IDs estaveis.
+- Antes de salvar o batch, o journal atual e recarregado e mesclado por ID com as avaliacoes processadas.
+
+Validacao:
+- Teste concorrente prova que um evento anexado durante o batch e preservado.
+
+## 2026-06-18 - WAIT_PULLBACK podia ficar fora da fila regular
+
+Severidade: CRITICO
+Modulo: Nexus / Radar / Watcher
+Arquivos:
+- `backend/src/services/scanner/radarQueuePolicy.js`
+- `backend/src/services/scanner/radarService.js`
+- `backend/src/tests/radarQueuePolicy.test.js`
+
+Correcao:
+- A fila reserva 20% da capacidade, com minimo de um slot quando houver pelo menos quatro, para reavaliar o `WAIT_PULLBACK` mais antigo.
+- Filas pequenas preservam a unica entrada prioritaria em vez de desloca-la.
+
+Validacao:
+- Testes cobrem reserva para espera antiga e protecao da prioridade em fila pequena.
+
+Links:
+- [[varredura_automatica]]
+- [[backtest]]
+- [[changelog]]
+
+## 2026-06-18 - TradingChart quebrava durante a montagem
+
+Severidade: ALTO
+Modulo: Live Pro / TradingChart
+Arquivo:
+- `src/components/TradingChart.tsx`
+
+Causa:
+- `pointFromMouseEvent` acessava `getSnapPoint` na lista de dependencias antes da inicializacao da `const`.
+
+Correcao:
+- A declaracao de `getSnapPoint` foi movida para antes do callback consumidor.
+
+Validacao:
+- `npm run build` aprovado.
+
+Links:
+- [[live_pro]]
+- [[changelog]]

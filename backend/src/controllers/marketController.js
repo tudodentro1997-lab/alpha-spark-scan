@@ -8,6 +8,7 @@ import { getSignalMetrics, recordSignal } from '../services/signalJournal.js';
 import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
+import { fundamentalEntryAnalysisService } from '../services/fundamentalEntryAnalysisService.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
 import { geminiService } from '../services/analysis/geminiService.js';
@@ -793,6 +794,14 @@ export const getScan = async (req, res) => {
       forceRestart: false,
       isolated: true
     });
+    let whatsappAlerts = null;
+    try {
+      const { notifyUserOfScanSignals } = await import('../services/whatsappSignalService.js');
+      whatsappAlerts = await notifyUserOfScanSignals(req.user, scanResult?.results || []);
+    } catch (notifyError) {
+      logger.error(`[SCAN] Falha ao processar alerta WhatsApp: ${notifyError.message}`);
+      whatsappAlerts = { attempted: 0, sent: 0, skipped: 'WHATSAPP_NOTIFICATION_ERROR' };
+    }
     sendSuccess(res, {
       results: scanResult?.results || [],
       stats: {
@@ -813,7 +822,8 @@ export const getScan = async (req, res) => {
       },
       detail: scanResult?.detail || 'Varredura concluida.',
       executableSymbols: scanResult?.executableSymbols || [],
-      eliteSymbols: scanResult?.eliteSymbols || []
+      eliteSymbols: scanResult?.eliteSymbols || [],
+      whatsappAlerts
     });
   } catch (error) {
     sendError(res, error);
@@ -914,6 +924,51 @@ export const getFundamentalAnalysis = async (req, res) => {
     const analysis = await fundamentalService.analyze(normalizedSymbol);
     sendSuccess(res, analysis);
   } catch (error) {
+    sendError(res, error, error.statusCode || 500);
+  }
+};
+
+export const getFundamentalEntryAnalysis = async (req, res) => {
+  try {
+    const rawSymbol = String(req.query.symbol || '').trim().toUpperCase();
+    if (!rawSymbol || rawSymbol.length > 20 || !/^[A-Z0-9/:-]+$/.test(rawSymbol)) {
+      return sendError(res, 'Simbolo invalido para analise de entrada.', 400);
+    }
+    await exchange.initExchange();
+    const requested = rawSymbol.includes('/') ? rawSymbol : `${rawSymbol}/USDT`;
+    const normalized = exchange.normalizeSymbol(requested, 'spot');
+    let ticker = null;
+    let activeExchange = null;
+    let finalSymbol = normalized;
+    for (const exchangeId of ['binance', 'bybit']) {
+      try {
+        const candidate = await exchange.getClient(exchangeId, 'spot').fetchTicker(normalized);
+        if (candidate?.last) {
+          ticker = candidate;
+          activeExchange = exchangeId;
+          finalSymbol = candidate.symbol || normalized;
+          break;
+        }
+      } catch (error) {
+        continue;
+      }
+    }
+    if (!ticker || !activeExchange) return sendError(res, 'Ativo nao encontrado em Binance ou Bybit Spot.', 404);
+
+    const [dailyCandles, weeklyCandles, monthlyCandles] = await Promise.all([
+      exchange.fetchOHLCV(finalSymbol, '1d', 400, activeExchange, 'spot'),
+      exchange.fetchOHLCV(finalSymbol, '1w', 180, activeExchange, 'spot'),
+      exchange.fetchOHLCV(finalSymbol, '1M', 60, activeExchange, 'spot').catch(() => []),
+    ]);
+    const analysis = fundamentalEntryAnalysisService.analyze({
+      dailyCandles,
+      weeklyCandles,
+      monthlyCandles,
+      currentPrice: ticker.last,
+    });
+    sendSuccess(res, { ...analysis, symbol: finalSymbol, exchange: activeExchange, market: 'spot' });
+  } catch (error) {
+    logger.error(`[FUNDAMENTAL ENTRY] Falha: ${error.message}`);
     sendError(res, error, error.statusCode || 500);
   }
 };

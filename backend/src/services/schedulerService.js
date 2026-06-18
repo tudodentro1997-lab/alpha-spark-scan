@@ -78,6 +78,7 @@ class SchedulerService {
   start() {
     this.clearAll(); // ✅ Garante que não há timers duplicados
     this.scheduleNext();
+    this.startWhatsappAutoScan();
 
     // Primeira varredura após 10s do boot
     setTimeout(async () => {
@@ -353,6 +354,15 @@ class SchedulerService {
         }
       }, 15 * 60 * 1000); // 15 minutos
       logger.info('🔍 [SCHEDULER] Periodic Evaluator iniciado (15m).');
+    }
+  }
+
+  async startWhatsappAutoScan() {
+    try {
+      const { whatsappAutoScanService } = await import('./whatsappAutoScanService.js');
+      whatsappAutoScanService.start();
+    } catch (e) {
+      logger.error(`[SCHEDULER] Erro ao iniciar WhatsappAutoScanService: ${e.message}`);
     }
   }
 

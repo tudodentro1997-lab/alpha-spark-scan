@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   CheckCircle2,
   Clock,
   Crosshair,
@@ -71,6 +72,8 @@ interface RadarAsset {
   qualityAction?: string;
   opportunityQuality?: OpportunityQuality | null;
   alphaScore: number;
+  volume24h?: number;
+  change24h?: number;
   timeframe?: string;
   phase?: 'WATCHER' | 'TRIGGER';
   watcherState?: string;
@@ -104,6 +107,7 @@ interface RadarAsset {
   expiresAt: string;
   createdAt: string;
   data?: {
+    volume24h?: number;
     radarMinScore?: number;
     alphaEntryScore?: number;
     executionPlan?: ExecutionPlan;
@@ -197,6 +201,18 @@ interface RadarPanelProps {
 }
 
 type RouteKey = 'TREND' | 'REVERSAL' | 'BREAKOUT' | 'SQUEEZE' | 'RANGE' | 'UNKNOWN';
+type RadarTabKey = 'LONG' | 'SHORT' | 'VOLUME' | 'TREND';
+
+const RADAR_TABS: Array<{
+  key: RadarTabKey;
+  label: string;
+  description: string;
+}> = [
+  { key: 'LONG', label: 'Melhores Long', description: 'Teses compradoras ordenadas por timing e qualidade.' },
+  { key: 'SHORT', label: 'Melhores Short', description: 'Teses vendedoras ordenadas por timing e qualidade.' },
+  { key: 'VOLUME', label: 'Maior volume', description: 'Ativos mais negociados em 24h. Volume alto, sozinho, nao confirma entrada.' },
+  { key: 'TREND', label: 'Tendencia forte', description: 'Ativos cuja estrutura foi classificada como continuacao de tendencia.' },
+];
 
 const ROUTE_VIEW: Record<RouteKey, {
   title: string;
@@ -255,6 +271,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [diagnostics, setDiagnostics] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<RadarTabKey>('LONG');
 
   const fetchRadar = async () => {
     try {
@@ -265,10 +282,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
       const text = await res.text();
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      let parsedAssets = sortRadarAssets(normalizeRadarPayload(JSON.parse(text)));
-      if (maxCoins && maxCoins > 0) {
-        parsedAssets = parsedAssets.slice(0, maxCoins);
-      }
+      const parsedAssets = sortRadarAssets(normalizeRadarPayload(JSON.parse(text)));
       setRadarAssets(parsedAssets);
       setLastUpdated(new Date());
 
@@ -319,14 +333,11 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
     }
   };
 
-  const spotlightAssets = useMemo(
-    () => radarAssets.filter(isSpotlightOpportunity),
-    [radarAssets]
-  );
-  const observationAssets = useMemo(
-    () => radarAssets.filter((asset) => !isSpotlightOpportunity(asset)),
-    [radarAssets]
-  );
+  const tabAssets = useMemo(() => buildRadarTabAssets(radarAssets), [radarAssets]);
+  const activeTabConfig = RADAR_TABS.find((tab) => tab.key === activeTab) || RADAR_TABS[0];
+  const visibleAssets = maxCoins && maxCoins > 0
+    ? tabAssets[activeTab].slice(0, maxCoins)
+    : tabAssets[activeTab];
   const summary = useMemo(() => ({
     preExplosion: radarAssets.filter((asset) => getRadarPresentation(asset).isCurrentSqueeze).length,
     scouts: radarAssets.filter((asset) => ['SCOUT_READY', 'SCOUT_CANDIDATE'].includes(getRadarPresentation(asset).state)).length,
@@ -398,6 +409,45 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
         </div>
       )}
 
+      {radarAssets.length > 0 && (
+        <div>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label="Categorias do Alpha Radar">
+            {RADAR_TABS.map((tab) => {
+              const isActive = activeTab === tab.key;
+              const Icon = tab.key === 'LONG'
+                ? TrendingUp
+                : tab.key === 'SHORT'
+                  ? TrendingDown
+                  : tab.key === 'VOLUME'
+                    ? BarChart3
+                    : Activity;
+              return (
+                <button
+                  aria-selected={isActive}
+                  className={cn(
+                    'flex min-h-14 items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors',
+                    isActive
+                      ? 'border-cyan-300/40 bg-cyan-300/10 text-cyan-200'
+                      : 'border-white/10 bg-white/[0.03] text-white/55 hover:border-white/20 hover:text-white/80'
+                  )}
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  role="tab"
+                  type="button"
+                >
+                  <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wide">
+                    <Icon size={14} /> {tab.label}
+                  </span>
+                  <span className="rounded border border-current/20 px-1.5 py-0.5 text-[10px] font-black">
+                    {tabAssets[tab.key].length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {error ? (
         <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-8 text-center">
           <AlertTriangle size={24} className="mx-auto text-destructive" />
@@ -406,28 +456,21 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
         </div>
       ) : radarAssets.length === 0 ? (
         <EmptyRadar diagnostics={diagnostics} />
-      ) : (
-        <div className="space-y-8">
-          {spotlightAssets.length > 0 && (
-            <RadarGroup
-              assets={spotlightAssets}
-              description="Compressao, movimento nascendo ou gatilho que pode exigir decisao em breve."
-              onAnalyze={handleAnalyze}
-              onCancel={handleCancel}
-              spotlight
-              title="Atencao agora"
-            />
-          )}
-          {observationAssets.length > 0 && (
-            <RadarGroup
-              assets={observationAssets}
-              description="Teses mantidas no campo de visao, mas ainda sem motivo forte para agir."
-              onAnalyze={handleAnalyze}
-              onCancel={handleCancel}
-              title={spotlightAssets.length > 0 ? 'Em observacao' : 'Oportunidades monitoradas'}
-            />
-          )}
+      ) : visibleAssets.length === 0 ? (
+        <div className="rounded-lg border border-white/10 bg-white/[0.025] p-8 text-center">
+          <Eye size={22} className="mx-auto text-white/35" />
+          <p className="mt-3 text-xs font-black text-white/70">Nenhum ativo nesta categoria agora</p>
+          <p className="mt-1 text-[11px] text-white/45">O Radar nao vai preencher a lista com uma tese fraca apenas para mostrar resultado.</p>
         </div>
+      ) : (
+        <RadarGroup
+          assets={visibleAssets}
+          description={activeTabConfig.description}
+          onAnalyze={handleAnalyze}
+          onCancel={handleCancel}
+          spotlight={activeTab === 'LONG' || activeTab === 'SHORT'}
+          title={activeTabConfig.label}
+        />
       )}
     </div>
   );
@@ -520,7 +563,8 @@ function RadarOpportunityCard({
     state,
     timingPresentation,
   } = presentation;
-  const isLong = asset.signal === 'LONG';
+  const direction = getRadarDirection(asset);
+  const isLong = direction === 'LONG';
   const currentPrice = plan?.levels?.currentPrice ?? asset.lastObservedPrice;
   const keyLevel = asset.keyLevel ?? plan?.levels?.keyLevel;
   const invalidation = asset.invalidation ?? plan?.levels?.invalidation;
@@ -567,6 +611,12 @@ function RadarOpportunityCard({
               <p className="mt-1 flex items-center gap-1.5 text-[10px] font-semibold text-white/45">
                 <Clock size={11} /> Monitorando ha {minutesSince(asset.createdAt)} min
               </p>
+              {getRadarVolume(asset) > 0 && (
+                <p className="mt-1 text-[10px] font-semibold text-white/45">
+                  Vol. 24h {formatCompactUsd(getRadarVolume(asset))}
+                  {Number.isFinite(Number(asset.change24h)) ? ` | ${formatSignedPercent(asset.change24h)}` : ''}
+                </p>
+              )}
             </div>
           </div>
           <span className={cn('max-w-[145px] rounded-md border px-2 py-1 text-right text-[9px] font-black uppercase tracking-wider', status.tone)}>
@@ -1180,6 +1230,48 @@ function normalizeRadarPayload(payload: unknown): RadarAsset[] {
   return [];
 }
 
+function buildRadarTabAssets(assets: RadarAsset[]): Record<RadarTabKey, RadarAsset[]> {
+  const directionalSort = (left: RadarAsset, right: RadarAsset) => {
+    const priorityDelta = opportunityPriority(right) - opportunityPriority(left);
+    const qualityDelta = getRadarQualityScore(right) - getRadarQualityScore(left);
+    return priorityDelta || qualityDelta || Number(right.score100 || 0) - Number(left.score100 || 0);
+  };
+  const directional = assets.filter((asset) => ['LONG', 'SHORT'].includes(getRadarDirection(asset)));
+
+  return {
+    LONG: directional.filter((asset) => getRadarDirection(asset) === 'LONG').sort(directionalSort),
+    SHORT: directional.filter((asset) => getRadarDirection(asset) === 'SHORT').sort(directionalSort),
+    VOLUME: [...assets]
+      .filter((asset) => getRadarVolume(asset) > 0)
+      .sort((left, right) => getRadarVolume(right) - getRadarVolume(left) || directionalSort(left, right)),
+    TREND: directional
+      .filter((asset) => getRadarPresentation(asset).currentRouteKey === 'TREND')
+      .sort((left, right) => trendPriority(right) - trendPriority(left) || directionalSort(left, right)),
+  };
+}
+
+function getRadarDirection(asset: RadarAsset): Direction {
+  const direction = String(asset.executionPlan?.direction || asset.data?.executionPlan?.direction || asset.signal || '').toUpperCase();
+  return direction === 'LONG' || direction === 'SHORT' ? direction : 'NO_TRADE';
+}
+
+function getRadarVolume(asset: RadarAsset) {
+  const volume = Number(asset.volume24h ?? asset.data?.volume24h ?? 0);
+  return Number.isFinite(volume) && volume > 0 ? volume : 0;
+}
+
+function getRadarQualityScore(asset: RadarAsset) {
+  return Number(asset.qualityScore ?? asset.opportunityQuality?.score ?? asset.data?.opportunityQuality?.score ?? 0) || 0;
+}
+
+function trendPriority(asset: RadarAsset) {
+  const view = getRadarPresentation(asset);
+  const timing = Number(view.timingPresentation?.priority || 0);
+  const confirmedVolume = view.checks.volumeConfirmed ? 20 : 0;
+  const ready = ['READY_TO_EXECUTE', 'SCOUT_READY'].includes(view.state) ? 30 : 0;
+  return getRadarQualityScore(asset) * 2 + Number(view.routeScore || 0) + timing + confirmedVolume + ready;
+}
+
 function sortRadarAssets(assets: RadarAsset[]) {
   return [...assets].sort((left, right) => {
     const priorityDelta = opportunityPriority(right) - opportunityPriority(left);
@@ -1223,6 +1315,21 @@ function formatLevel(value?: number | null) {
   const number = Number(value || 0);
   if (!Number.isFinite(number) || number === 0) return '--';
   return formatAssetPrice(number);
+}
+
+function formatCompactUsd(value: number) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'USD',
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+function formatSignedPercent(value?: number | null) {
+  const number = Number(value || 0);
+  if (!Number.isFinite(number)) return '--';
+  return `${number >= 0 ? '+' : ''}${number.toFixed(2)}%`;
 }
 
 function formatDiagnosticTime(value?: number) {

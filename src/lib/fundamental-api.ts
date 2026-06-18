@@ -275,6 +275,11 @@ export interface ProtocolMetrics {
   fees30d?: number | null;
   revenue24h?: number | null;
   revenue30d?: number | null;
+  sectorBenchmark?: {
+    category: string | null;
+    sampleSize: number;
+    medianMcapToTvl: number | null;
+  };
   note?: string;
 }
 
@@ -290,6 +295,90 @@ export interface UnlockData {
   unlockedPercent?: number | null;
   lockedPercent?: number | null;
   note?: string;
+}
+
+export interface FundamentalV2Block {
+  score: number;
+  label: string;
+  evidence: Record<string, number | null>;
+}
+
+export interface FundamentalV2 {
+  version: string;
+  calibrationStatus: "shadow_unvalidated" | "validated";
+  overallScore: number;
+  blocks: {
+    quality: FundamentalV2Block;
+    growth: FundamentalV2Block;
+    valuation: FundamentalV2Block;
+    tokenomics: FundamentalV2Block;
+    liquidity: FundamentalV2Block;
+    security: FundamentalV2Block;
+  };
+  metrics: Record<string, number | null>;
+  blockers: string[];
+  historicalSnapshots: number;
+  verdict: {
+    status: "BLOCKED" | "INSUFFICIENT_DATA" | "STRONG_ATTRACTIVE" | "STRONG_EXPENSIVE" | "GROWING_SPECULATIVE" | "WATCH" | "WEAK";
+    label: string;
+    summary: string;
+  };
+  disclaimer: string;
+}
+
+export interface OfficialResources {
+  website: string | null;
+  whitepaper: string | null;
+  github: string | null;
+  explorer: string | null;
+  announcement: string | null;
+  source: string;
+}
+
+export interface AuditEvidence {
+  automated: { provider: string; status: string; reportUrl: string | null; note: string } | null;
+  thirdParty: { declaredCount: number; links: string[]; note: string | null; source: string };
+}
+
+export interface ListingVenue {
+  name: string;
+  identifier: string | null;
+  tradeUrl: string | null;
+  trustScore: string | null;
+  quote: string | null;
+}
+
+export interface FundamentalEntryAnalysis {
+  version: string;
+  symbol: string;
+  exchange: string;
+  market: "spot";
+  direction: "LONG" | "SHORT" | "NO_TRADE";
+  status: "IN_ENTRY_ZONE" | "WAIT_PULLBACK" | "APPROACHING_ZONE" | "WAIT_ALIGNMENT" | "RISK_TOO_WIDE" | "INSUFFICIENT_DATA";
+  confidence: number;
+  currentPrice?: number | null;
+  timeframes: Record<"daily" | "weekly" | "monthly", {
+    timeframe: string;
+    direction: "LONG" | "SHORT" | "NEUTRAL" | "INSUFFICIENT_DATA";
+    score: number;
+    current: number | null;
+    ema20: number | null;
+    ema50: number | null;
+    candles: number;
+  }>;
+  plan: {
+    status: string;
+    entryZone: { low: number; high: number; ideal: number };
+    stopLoss: number;
+    takeProfits: number[];
+    invalidation: string;
+    confirmation: string;
+    riskReward: number;
+    distanceToZoneAtr: number;
+  } | null;
+  reasons: string[];
+  warning: string | null;
+  disclaimer: string;
 }
 
 export interface FundamentalResult {
@@ -334,6 +423,10 @@ export interface FundamentalResult {
   holdTiming?: HoldTiming;
   protocolMetrics?: ProtocolMetrics;
   unlockData?: UnlockData;
+  fundamentalV2?: FundamentalV2;
+  officialResources?: OfficialResources;
+  auditEvidence?: AuditEvidence;
+  listingVenues?: ListingVenue[];
   socialLinks?: SocialLinks;
   explorerUrl?: string | null;
   securityAudit?: SecurityAuditRaw;
@@ -370,6 +463,9 @@ export interface FundamentalScanItem {
     change30d?: number;
     prefilterScore?: number;
     discoveryTvl?: number;
+    tvlToMarketCap?: number;
+    discoveryLane?: "PROTOCOL_TRACTION" | "MICRO_CAP" | "EMERGING" | "GROWTH";
+    selectionReasons?: string[];
   } | null;
   discovery?: {
     eligible: boolean;
@@ -383,6 +479,7 @@ export interface FundamentalScanItem {
   researchNote?: string;
   dataQuality?: FundamentalDataQuality;
   protocolMetrics?: ProtocolMetrics;
+  fundamentalV2?: FundamentalV2 | null;
   unlockData?: UnlockData;
   holders?: number | null;
   topHoldersConcentration?: number | null;
@@ -418,7 +515,10 @@ export interface FundamentalScanResult {
     change7d: number;
     change30d: number;
     protocolTvl: number;
+    tvlToMarketCap?: number;
     prefilterScore: number;
+    discoveryLane: "PROTOCOL_TRACTION" | "MICRO_CAP" | "EMERGING" | "GROWTH";
+    selectionReasons: string[];
     expansionStage: "MICRO_CAP" | "EMERGING" | "GROWTH";
     status: "PRE_SCREENED";
     note: string;
@@ -681,6 +781,10 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     holdTiming: detail.holdTiming,
     protocolMetrics: detail.protocolMetrics,
     unlockData: detail.unlockData,
+    fundamentalV2: detail.fundamentalV2,
+    officialResources: detail.officialResources,
+    auditEvidence: detail.auditEvidence,
+    listingVenues: detail.listingVenues || [],
     analysisMode: detail.analysisMode,
     sourceConfidence: detail.sourceConfidence,
     aiUsed: detail.aiUsed === true,
@@ -699,6 +803,13 @@ export async function scanFundamentalHoldOpportunities(limit = 12): Promise<Fund
   if (!data) {
     throw new Error("Falha ao executar varredura fundamentalista de hold.");
   }
+  return data;
+}
+
+export async function analyzeFundamentalEntry(symbol: string): Promise<FundamentalEntryAnalysis> {
+  const url = `${getApiBaseUrl()}/market/fundamental-entry?symbol=${encodeURIComponent(symbol)}`;
+  const data = await fetchJson<FundamentalEntryAnalysis>(url, 120000);
+  if (!data) throw new Error('Nao foi possivel concluir a analise grafica 1D/1W/1M.');
   return data;
 }
 

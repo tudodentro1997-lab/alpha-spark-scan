@@ -122,3 +122,16 @@ node backend/scripts/auditScoutPolicyWalkForward.mjs --input=audit_results/live_
 
 Relatorio:
 - `audit_results/live_replay_binance_30d/scout_policy_walk_forward_2026-06-14T19-03-55-949Z.md`
+
+### 2026-06-18 - P0 de timing: reentrada obrigatoria reprovada
+
+- O replay de 30 dias foi executado de forma pareada, com janela congelada, Futures, seis ativos, decisao em 5m e `decisionSampleStep=1`.
+- `LOOKAHEAD=0` nos quatro modos.
+- Exigir novo pullback para todo scout `SLIGHTLY_LATE` reduziu o PF Conservador de 2,14 para 1,07 e o Hunter de 1,67 para 0,95.
+- A regra tambem reduziu trades, aumentou oportunidades perdidas e elevou o movimento perdido antes da entrada.
+- O candidato foi reprovado e nao avancou para replay de 90 dias.
+- O suporte de saida compacta foi adicionado ao script de 30 dias para preservar relatorios grandes sem `RangeError` de serializacao.
+- A execucao automatica real continua reprovada; o recorte positivo de 30 dias nao substitui o replay historico de 90 dias com PF abaixo de 1.
+
+Relatorio:
+- `audit_results/p0_radar_2026-06-18/p0_validation.md`

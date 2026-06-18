@@ -313,6 +313,10 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [fvgs, setFvgs] = useState<FVG[]>([]);
   const [, setViewportRevision] = useState(0);
 
+  const [hoveredDrawingId, setHoveredDrawingId] = useState<string | null>(null);
+  const [isPlacingDrawing, setIsPlacingDrawing] = useState(false);
+  const clickStartPosRef = useRef<{ x: number; y: number } | null>(null);
+
   const loadedSymbol = useRef('');
   const toolHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -626,6 +630,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
     setFvgs(detectFVGs(candles));
 
+
     markersRef.current = [];
     candlestickSeriesRef.current.setMarkers([]);
     chartRef.current?.timeScale().fitContent();
@@ -683,11 +688,37 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     cancelToolHold();
     const point = pointFromMouseEvent(event);
     if (!point) return;
+
+    clickStartPosRef.current = { x: event.clientX, y: event.clientY };
+
+    if (isPlacingDrawing && drawingRef.current) {
+      setDrawings((current) => current.map((drawing) => {
+        if (drawing.id !== drawingRef.current?.id) return drawing;
+        if (drawing.type === 'long' || drawing.type === 'short') {
+          const entry = drawing.points[0];
+          const target = point;
+          const stopPrice = entry.price - (target.price - entry.price) / 2;
+          return {
+            ...drawing,
+            points: [entry, target, { time: target.time, price: stopPrice }]
+          };
+        }
+        return {
+          ...drawing,
+          points: drawing.type === 'brush' ? [...drawing.points, point] : [drawing.points[0], point]
+        };
+      }));
+      drawingRef.current = null;
+      setIsPlacingDrawing(false);
+      setActiveTool('cursor');
+      return;
+    }
+
     const style = getToolStyle(activeTool);
     const drawing: Drawing = {
       id: id(),
       type: activeTool,
-      points: activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline' ? [point] : [point, point],
+      points: activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline' ? [point] : (activeTool === 'long' || activeTool === 'short' ? [point, point, { time: point.time, price: point.price * 0.995 }] : [point, point]),
       color: style.color,
       width: style.width,
       dashed: style.lineStyle !== 'solid',
@@ -724,9 +755,22 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     const point = pointFromMouseEvent(event);
     if (!point) return;
     if (drawingRef.current) {
-      setDrawings((current) => current.map((drawing) => drawing.id === drawingRef.current?.id
-        ? { ...drawing, points: drawing.type === 'brush' ? [...drawing.points, point] : [drawing.points[0], point] }
-        : drawing));
+      setDrawings((current) => current.map((drawing) => {
+        if (drawing.id !== drawingRef.current?.id) return drawing;
+        if (drawing.type === 'brush') {
+          return { ...drawing, points: [...drawing.points, point] };
+        }
+        if (drawing.type === 'long' || drawing.type === 'short') {
+          const entry = drawing.points[0];
+          const target = point;
+          const stopPrice = entry.price - (target.price - entry.price) / 2;
+          return {
+            ...drawing,
+            points: [entry, target, { time: target.time, price: stopPrice }]
+          };
+        }
+        return { ...drawing, points: [drawing.points[0], point] };
+      }));
       return;
     }
     if (!editingRef.current) return;
@@ -745,12 +789,32 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     }));
   };
 
-  const endInteraction = () => {
+  const endInteraction = (event?: React.MouseEvent) => {
     if (drawingRef.current) {
+      if (event) {
+        const dx = clickStartPosRef.current ? Math.abs(event.clientX - clickStartPosRef.current.x) : 0;
+        const dy = clickStartPosRef.current ? Math.abs(event.clientY - clickStartPosRef.current.y) : 0;
+        
+        if (dx < 6 && dy < 6) {
+          setIsPlacingDrawing(true);
+          return;
+        }
+      }
       drawingRef.current = null;
+      setIsPlacingDrawing(false);
       setActiveTool('cursor');
     }
     editingRef.current = null;
+  };
+
+  const handleDrawingDoubleClick = (drawing: Drawing) => {
+    if (drawing.type === 'text') {
+      const newText = window.prompt('Editar anotação:', drawing.text || '');
+      if (newText !== null) {
+        updateSelected({ text: newText });
+        setDrawings((current) => current.map((d) => d.id === drawing.id ? { ...d, text: newText } : d));
+      }
+    }
   };
 
   useEffect(() => {
@@ -762,8 +826,13 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         setSelectedDrawingId(null);
       }
       if (event.key === 'Escape') {
+        if (isPlacingDrawing && drawingRef.current) {
+          const targetId = drawingRef.current.id;
+          setDrawings((current) => current.filter((d) => d.id !== targetId));
+        }
         drawingRef.current = null;
         editingRef.current = null;
+        setIsPlacingDrawing(false);
         setActiveTool('cursor');
       }
 
@@ -778,13 +847,18 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         }
       }
 
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selectedDrawingId) {
+        event.preventDefault();
+        duplicateSelected();
+      }
+
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [selectedDrawingId]);
+  }, [selectedDrawingId, selectedDrawing, drawings, isPlacingDrawing]);
 
   const updateSelected = (changes: Partial<Drawing>) => {
     if (!selectedDrawingId) return;
@@ -985,11 +1059,20 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     const coordinates = toCoordinates(drawing);
     if (!coordinates.length) return null;
     const selected = drawing.id === selectedDrawingId;
+    const hovered = drawing.id === hoveredDrawingId;
     const strokeDasharray = strokeDasharrayFor(drawing.lineStyle, drawing.dashed);
+    
     const eventProps = {
       onMouseDown: (event: React.MouseEvent) => beginEditing(event, drawing),
-      style: { pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : 'move' } as any,
+      onMouseEnter: () => activeTool === 'cursor' && setHoveredDrawingId(drawing.id),
+      onMouseLeave: () => activeTool === 'cursor' && setHoveredDrawingId(null),
+      onDoubleClick: () => handleDrawingDoubleClick(drawing),
+      style: { 
+        pointerEvents: activeTool === 'cursor' ? 'all' : 'none', 
+        cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') 
+      } as any,
     };
+    
     const first = coordinates[0];
     const second = coordinates[1] || coordinates[0];
     const width = Math.max(1, drawing.width);
@@ -999,6 +1082,10 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     const y = Math.min(first.y, second.y);
     const boxWidth = Math.abs(first.x - second.x);
     const boxHeight = Math.abs(first.y - second.y);
+    
+    const currentOpacity = hovered || selected ? Math.min(1, drawing.opacity + 0.3) : drawing.opacity;
+    const currentWidth = hovered || selected ? width + 1.5 : width;
+    
     let graphic: React.ReactNode = null;
     const projectLine = (mode: 'ray' | 'extendedline') => {
       const dx = second.x - first.x;
@@ -1017,48 +1104,154 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     };
 
     if (drawing.type === 'trendline') {
-      graphic = <line {...eventProps} x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+      graphic = (
+        <g>
+          <line
+            x1={first.x} y1={first.y} x2={second.x} y2={second.y}
+            stroke="transparent" strokeWidth="14"
+            style={{ pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') }}
+            onMouseDown={(event) => beginEditing(event, drawing)}
+            onMouseEnter={() => activeTool === 'cursor' && setHoveredDrawingId(drawing.id)}
+            onMouseLeave={() => activeTool === 'cursor' && setHoveredDrawingId(null)}
+            onDoubleClick={() => handleDrawingDoubleClick(drawing)}
+          />
+          <line
+            x1={first.x} y1={first.y} x2={second.x} y2={second.y}
+            stroke={drawing.color} strokeWidth={currentWidth} strokeDasharray={strokeDasharray}
+            opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+          />
+        </g>
+      );
     } else if (drawing.type === 'ray' || drawing.type === 'extendedline') {
       const projected = projectLine(drawing.type);
       graphic = (
-        <g {...eventProps}>
-          <line {...projected} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />
-          <circle cx={first.x} cy={first.y} r="3" fill={drawing.color} opacity="0.82" />
+        <g>
+          <line
+            {...projected}
+            stroke="transparent" strokeWidth="14"
+            style={{ pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') }}
+            onMouseDown={(event) => beginEditing(event, drawing)}
+            onMouseEnter={() => activeTool === 'cursor' && setHoveredDrawingId(drawing.id)}
+            onMouseLeave={() => activeTool === 'cursor' && setHoveredDrawingId(null)}
+            onDoubleClick={() => handleDrawingDoubleClick(drawing)}
+          />
+          <line
+            {...projected}
+            stroke={drawing.color} strokeWidth={currentWidth} strokeDasharray={strokeDasharray}
+            opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+          />
+          <circle cx={first.x} cy={first.y} r="3.5" fill={drawing.color} opacity="0.82" style={{ pointerEvents: 'none' }} />
         </g>
       );
     } else if (drawing.type === 'hline') {
       graphic = (
-        <g {...eventProps}>
-          <line x1="0" y1={first.y} x2="100%" y2={first.y} stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />
-          <rect x={chartWidth - 106} y={first.y - 11} width="100" height="20" rx="5" fill="#090D12" stroke={drawing.color} opacity="0.94" />
-          <text x={chartWidth - 98} y={first.y + 3} fill={drawing.color} fontSize="10" fontWeight="800">{formatPrice(drawing.points[0].price)}</text>
+        <g>
+          <line
+            x1="0" y1={first.y} x2="100%" y2={first.y}
+            stroke="transparent" strokeWidth="14"
+            style={{ pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') }}
+            onMouseDown={(event) => beginEditing(event, drawing)}
+            onMouseEnter={() => activeTool === 'cursor' && setHoveredDrawingId(drawing.id)}
+            onMouseLeave={() => activeTool === 'cursor' && setHoveredDrawingId(null)}
+            onDoubleClick={() => handleDrawingDoubleClick(drawing)}
+          />
+          <line
+            x1="0" y1={first.y} x2="100%" y2={first.y}
+            stroke={drawing.color} strokeWidth={currentWidth} strokeDasharray={strokeDasharray}
+            opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+          />
+          <rect x={chartWidth - 106} y={first.y - 11} width="100" height="20" rx="5" fill="#090D12" stroke={drawing.color} strokeWidth={hovered || selected ? 2 : 1} opacity="0.94" style={{ pointerEvents: 'none' }} />
+          <text x={chartWidth - 98} y={first.y + 3} fill={drawing.color} fontSize="10" fontWeight="800" style={{ pointerEvents: 'none' }}>{formatPrice(drawing.points[0].price)}</text>
         </g>
       );
     } else if (drawing.type === 'vline') {
-      graphic = <line {...eventProps} x1={first.x} y1="0" x2={first.x} y2="100%" stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />;
+      graphic = (
+        <g>
+          <line
+            x1={first.x} y1="0" x2={first.x} y2="100%"
+            stroke="transparent" strokeWidth="14"
+            style={{ pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') }}
+            onMouseDown={(event) => beginEditing(event, drawing)}
+            onMouseEnter={() => activeTool === 'cursor' && setHoveredDrawingId(drawing.id)}
+            onMouseLeave={() => activeTool === 'cursor' && setHoveredDrawingId(null)}
+            onDoubleClick={() => handleDrawingDoubleClick(drawing)}
+          />
+          <line
+            x1={first.x} y1="0" x2={first.x} y2="100%"
+            stroke={drawing.color} strokeWidth={currentWidth} strokeDasharray={strokeDasharray}
+            opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+          />
+        </g>
+      );
     } else if (drawing.type === 'channel') {
       const offset = Math.max(20, boxHeight * 0.35);
       graphic = (
         <g {...eventProps}>
-          <path d={`M ${first.x} ${first.y} L ${second.x} ${second.y} L ${second.x} ${second.y + offset} L ${first.x} ${first.y + offset} Z`} fill={drawing.color} opacity={drawing.opacity} />
-          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} />
-          <line x1={first.x} y1={first.y + offset} x2={second.x} y2={second.y + offset} stroke={drawing.color} strokeWidth={width} />
+          <path d={`M ${first.x} ${first.y} L ${second.x} ${second.y} L ${second.x} ${second.y + offset} L ${first.x} ${first.y + offset} Z`} fill={drawing.color} opacity={currentOpacity} />
+          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={currentWidth} />
+          <line x1={first.x} y1={first.y + offset} x2={second.x} y2={second.y + offset} stroke={drawing.color} strokeWidth={currentWidth} />
         </g>
       );
     } else if (['rectangle', 'support', 'resistance'].includes(drawing.type)) {
       graphic = (
         <g {...eventProps}>
-          <rect x={x} y={y} width={boxWidth} height={boxHeight} fill={drawing.color} opacity={drawing.opacity} />
-          <rect x={x} y={y} width={boxWidth} height={boxHeight} fill="none" stroke={drawing.color} strokeWidth={width} strokeDasharray={strokeDasharray} />
-          {drawing.type !== 'rectangle' && <text x={x + 6} y={y + 14} fill={drawing.color} fontSize="10" fontWeight="700">{drawing.type === 'support' ? 'SUPORTE' : 'RESISTENCIA'}</text>}
+          <rect x={x} y={y} width={boxWidth} height={boxHeight} fill={drawing.color} opacity={currentOpacity} />
+          <rect x={x} y={y} width={boxWidth} height={boxHeight} fill="none" stroke={drawing.color} strokeWidth={currentWidth} strokeDasharray={strokeDasharray} />
+          {drawing.type !== 'rectangle' && <text x={x + 6} y={y + 14} fill={drawing.color} fontSize="10" fontWeight="700">{drawing.type === 'support' ? 'SUPORTE' : 'RESISTÊNCIA'}</text>}
         </g>
       );
     } else if (drawing.type === 'arrow') {
-      graphic = <line {...eventProps} x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} markerEnd="url(#live-pro-arrow)" />;
+      graphic = (
+        <g>
+          <line
+            x1={first.x} y1={first.y} x2={second.x} y2={second.y}
+            stroke="transparent" strokeWidth="14"
+            style={{ pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') }}
+            onMouseDown={(event) => beginEditing(event, drawing)}
+            onMouseEnter={() => activeTool === 'cursor' && setHoveredDrawingId(drawing.id)}
+            onMouseLeave={() => activeTool === 'cursor' && setHoveredDrawingId(null)}
+            onDoubleClick={() => handleDrawingDoubleClick(drawing)}
+          />
+          <line
+            x1={first.x} y1={first.y} x2={second.x} y2={second.y}
+            stroke={drawing.color} strokeWidth={currentWidth}
+            opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+            markerEnd="url(#live-pro-arrow)"
+          />
+        </g>
+      );
     } else if (drawing.type === 'brush') {
-      graphic = <path {...eventProps} d={coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')} fill="none" stroke={drawing.color} strokeWidth={width} strokeLinecap="round" />;
+      graphic = (
+        <g>
+          <path
+            d={coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')}
+            fill="none" stroke="transparent" strokeWidth="16"
+            style={{ pointerEvents: activeTool === 'cursor' ? 'all' : 'none', cursor: drawing.locked ? 'not-allowed' : (selected ? 'grabbing' : 'grab') }}
+            onMouseDown={(event) => beginEditing(event, drawing)}
+            onMouseEnter={() => activeTool === 'cursor' && setHoveredDrawingId(drawing.id)}
+            onMouseLeave={() => activeTool === 'cursor' && setHoveredDrawingId(null)}
+            onDoubleClick={() => handleDrawingDoubleClick(drawing)}
+            strokeLinecap="round" strokeLinejoin="round"
+          />
+          <path
+            d={coordinates.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')}
+            fill="none" stroke={drawing.color} strokeWidth={currentWidth}
+            opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+            strokeLinecap="round" strokeLinejoin="round"
+          />
+        </g>
+      );
     } else if (drawing.type === 'text') {
-      graphic = <text {...eventProps} x={first.x} y={first.y} fill={drawing.color} fontSize="12" fontWeight="700">{drawing.text || 'Anotacao'}</text>;
+      graphic = (
+        <text 
+          {...eventProps} 
+          x={first.x} y={first.y} 
+          fill={drawing.color} fontSize="12" fontWeight="700"
+          opacity={hovered || selected ? 1 : 0.82}
+        >
+          {drawing.text || 'Anotacao'}
+        </text>
+      );
     } else if (drawing.type === 'fibonacci' || drawing.type === 'fibextension') {
       const levels = drawing.type === 'fibextension'
         ? [0, 0.618, 1, 1.272, 1.618, 2, 2.618]
@@ -1070,8 +1263,16 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
             const levelY = candlestickSeriesRef.current?.priceToCoordinate(price);
             return levelY === null ? null : (
               <g key={`${drawing.id}_${level}`}>
-                <line x1={x} y1={levelY} x2={Math.max(x + boxWidth, x + 180)} y2={levelY} stroke={drawing.color} strokeWidth={level === 0.618 ? 2 : 1} strokeDasharray={level === 0.618 ? undefined : '4 3'} />
-                <text x={x + 4} y={levelY - 3} fill={drawing.color} fontSize="9">{level.toFixed(3)} {formatPrice(price)}</text>
+                <line 
+                  x1={first.x} y1={levelY} x2={chartWidth} y2={levelY} 
+                  stroke={drawing.color} 
+                  strokeWidth={level === 0.618 ? 2.2 : 1.2} 
+                  strokeDasharray={level === 0.618 ? undefined : '4 3'} 
+                  opacity={level === 0.618 ? 0.9 : 0.6}
+                />
+                <text x={first.x + 6} y={levelY - 4} fill={drawing.color} fontSize="9" fontWeight={level === 0.618 ? 'bold' : 'normal'} opacity="0.8">
+                  {level.toFixed(3)} ({formatPrice(price)})
+                </text>
               </g>
             );
           })}
@@ -1080,33 +1281,77 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     } else if (drawing.type === 'measure') {
       const delta = drawing.points[1].price - drawing.points[0].price;
       const timeDeltaMinutes = Math.abs(drawing.points[1].time - drawing.points[0].time) / 60;
-      const label = `${delta >= 0 ? '+' : ''}${formatPrice(delta)} | ${formatDeltaPercent(drawing.points[0].price, drawing.points[1].price)} | ${timeDeltaMinutes < 60 ? `${timeDeltaMinutes.toFixed(0)}m` : `${(timeDeltaMinutes / 60).toFixed(1)}h`}`;
+      
+      const t1 = drawing.points[0].time;
+      const t2 = drawing.points[1].time;
+      const minT = Math.min(t1, t2) * 1000;
+      const maxT = Math.max(t1, t2) * 1000;
+      const barCount = historicalData.filter(k => k.time >= minT && k.time <= maxT).length;
+      
+      let timeString = '';
+      if (timeDeltaMinutes < 60) {
+        timeString = `${timeDeltaMinutes.toFixed(0)}m`;
+      } else if (timeDeltaMinutes < 1440) {
+        timeString = `${(timeDeltaMinutes / 60).toFixed(1)}h`;
+      } else {
+        timeString = `${(timeDeltaMinutes / 1440).toFixed(1)}d`;
+      }
+      
+      const barsLabel = `${barCount} barras (${timeString})`;
+      const priceLabel = `${delta >= 0 ? '+' : ''}${formatPrice(delta)} (${formatDeltaPercent(drawing.points[0].price, drawing.points[1].price)})`;
+      
+      const midX = (first.x + second.x) / 2;
+      const midY = (first.y + second.y) / 2;
+      const badgeWidth = 160;
+      const badgeHeight = 36;
+      const badgeX = midX - badgeWidth / 2;
+      const badgeY = midY - badgeHeight / 2;
+
       graphic = (
         <g {...eventProps}>
-          <rect x={x} y={y} width={boxWidth || 1} height={boxHeight || 1} fill={drawing.color} opacity={0.08} />
-          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} strokeDasharray="5 4" />
-          <circle cx={first.x} cy={first.y} r="4" fill="#0B1016" stroke={drawing.color} strokeWidth="2" />
-          <circle cx={second.x} cy={second.y} r="4" fill="#0B1016" stroke={drawing.color} strokeWidth="2" />
-          <rect x={Math.min(first.x, second.x) + 6} y={Math.min(first.y, second.y) + 6} width={Math.max(150, label.length * 6.2)} height="24" rx="6" fill="#090D12" stroke={drawing.color} opacity="0.95" />
-          <text x={Math.min(first.x, second.x) + 14} y={Math.min(first.y, second.y) + 22} fill={drawing.color} fontSize="10" fontWeight="800">{label}</text>
+          <rect x={x} y={y} width={boxWidth || 1} height={boxHeight || 1} fill={drawing.color} opacity={0.12} stroke={drawing.color} strokeWidth="1.5" rx="3" />
+          <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={drawing.color} strokeWidth={width} strokeDasharray="4 4" />
+          
+          <g transform={`translate(${badgeX}, ${badgeY})`}>
+            <rect width={badgeWidth} height={badgeHeight} rx="8" fill="#090D12" stroke={drawing.color} strokeWidth="1.5" opacity="0.95" />
+            <text x={badgeWidth / 2} y="15" fill="#FFFFFF" fontSize="10" fontWeight="900" textAnchor="middle">
+              {priceLabel}
+            </text>
+            <text x={badgeWidth / 2} y="27" fill={drawing.color} fontSize="9" fontWeight="700" textAnchor="middle" opacity="0.85">
+              {barsLabel}
+            </text>
+          </g>
         </g>
       );
     } else if (drawing.type === 'long' || drawing.type === 'short') {
       const entry = drawing.points[0].price;
-      const span = Math.max(Math.abs(drawing.points[1].price - entry), Math.abs(entry) * 0.002);
-      const target = drawing.type === 'long' ? entry + span : entry - span;
-      const stop = drawing.type === 'long' ? entry - span / 2 : entry + span / 2;
+      const target = drawing.points[1].price;
+      const stop = drawing.points[2]?.price ?? (drawing.type === 'long' ? entry - Math.abs(target - entry) / 2 : entry + Math.abs(target - entry) / 2);
       const entryY = candlestickSeriesRef.current?.priceToCoordinate(entry);
       const targetY = candlestickSeriesRef.current?.priceToCoordinate(target);
       const stopY = candlestickSeriesRef.current?.priceToCoordinate(stop);
       const zoneWidth = Math.max(boxWidth, 130);
       if (entryY !== null && targetY !== null && stopY !== null) {
+        const targetDiff = Math.abs(target - entry);
+        const stopDiff = Math.abs(entry - stop);
+        const rr = stopDiff > 0 ? (targetDiff / stopDiff).toFixed(2) : '0.00';
+        const targetPercent = (((target - entry) / entry) * 100).toFixed(2);
+        const stopPercent = (((stop - entry) / entry) * 100).toFixed(2);
         graphic = (
           <g {...eventProps}>
             <rect x={x} y={Math.min(entryY, targetY)} width={zoneWidth} height={Math.abs(entryY - targetY)} fill="#10B981" opacity={0.17} />
             <rect x={x} y={Math.min(entryY, stopY)} width={zoneWidth} height={Math.abs(entryY - stopY)} fill="#F43F5E" opacity={0.18} />
             <line x1={x} y1={entryY} x2={x + zoneWidth} y2={entryY} stroke={drawing.color} strokeWidth={2} />
-            <text x={x + 6} y={entryY - 6} fill={drawing.color} fontSize="10" fontWeight="700">{drawing.type.toUpperCase()} R:R 2.0</text>
+            <text x={x + 6} y={targetY > entryY ? targetY - 6 : targetY + 12} fill="#10B981" fontSize="9" fontWeight="800">
+              ALVO: {formatPrice(target)} ({targetPercent}%)
+            </text>
+            <text x={x + 6} y={stopY > entryY ? stopY - 6 : stopY + 12} fill="#F43F5E" fontSize="9" fontWeight="800">
+              STOP: {formatPrice(stop)} ({stopPercent}%)
+            </text>
+            <rect x={x + zoneWidth - 75} y={entryY - 9} width="70" height="16" rx="4" fill="#090D12" stroke={drawing.color} strokeWidth="1" opacity="0.9" />
+            <text x={x + zoneWidth - 40} y={entryY + 2} fill="#FFFFFF" fontSize="9" fontWeight="900" textAnchor="middle">
+              R:R {rr}
+            </text>
           </g>
         );
       }
@@ -1115,21 +1360,36 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     return (
       <g key={drawing.id}>
         {graphic}
-        {selected && !drawing.locked && drawing.points.slice(0, 2).map((point, index) => {
+        {selected && !drawing.locked && drawing.type !== 'brush' && drawing.points.map((point, index) => {
           const coordinate = coordinates[index];
           if (!coordinate) return null;
           return (
-            <circle
-              key={`${drawing.id}_handle_${index}`}
-              cx={coordinate.x}
-              cy={coordinate.y}
-              r="5"
-              fill="#0B1016"
-              stroke={drawing.color}
-              strokeWidth="2"
-              style={{ pointerEvents: 'all', cursor: 'crosshair' }}
-              onMouseDown={(event) => beginEditing(event, drawing, index)}
-            />
+            <g key={`${drawing.id}_handle_${index}`}>
+              <circle
+                cx={coordinate.x}
+                cy={coordinate.y}
+                r="12"
+                fill="transparent"
+                style={{ pointerEvents: 'all', cursor: 'crosshair' }}
+                onMouseDown={(event) => beginEditing(event, drawing, index)}
+              />
+              <circle
+                cx={coordinate.x}
+                cy={coordinate.y}
+                r="4.5"
+                fill="#090D12"
+                stroke={drawing.color}
+                strokeWidth="2.5"
+                pointerEvents="none"
+              />
+              <circle
+                cx={coordinate.x}
+                cy={coordinate.y}
+                r="1.5"
+                fill="#FFFFFF"
+                pointerEvents="none"
+              />
+            </g>
           );
         })}
       </g>

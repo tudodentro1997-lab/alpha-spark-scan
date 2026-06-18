@@ -746,6 +746,9 @@ function buildScoutDecision({
   const reasons = [];
   const denied = [];
   const hardScoutBlocked = hasHardScoutBlocker(blockers);
+  if (options.requirePullbackForSlightlyLateScout === true && slightlyLateTiming) {
+    denied.push('SLIGHTLY_LATE_WAIT_PULLBACK_RECHECK');
+  }
   const earlyMoveScoutContext = analysis?.earlyMove?.scoutBias === true &&
     /TREND|BREAKOUT|SQUEEZE/.test(regime) &&
     timingScore >= 45;
@@ -995,6 +998,11 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   const plannedEntryAccepted = breakInfo.source === 'planned_entry' && entryStageReady;
   const timingScore = num(analysis?.executionQuality?.timingScore, 0) || 0;
   const entryTiming = analysis?.entryTiming || previousPlan?.entryTiming || null;
+  const entryTimingPhase = String(entryTiming?.phase || '').toUpperCase();
+  const entryTimingAction = String(entryTiming?.action || '').toUpperCase();
+  const requirePullbackRecheck = options.requirePullbackForSlightlyLateScout === true && (
+    entryTimingPhase === 'SLIGHTLY_LATE_REDUCED_SIZE' || entryTimingAction === 'SCOUT_ONLY'
+  );
   const routeTrigger = hasRouteTriggerContext({
     analysis,
     route,
@@ -1035,6 +1043,9 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   } else if (invalidated) {
     state = STATES.INVALIDATED;
     reasons.push('THESIS_INVALIDATED');
+  } else if (requirePullbackRecheck) {
+    state = STATES.WAIT_RETEST;
+    reasons.push('SLIGHTLY_LATE_WAIT_PULLBACK_RECHECK');
   } else if (blockers.length > 0) {
     scout = buildScoutDecision({
       analysis,

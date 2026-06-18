@@ -512,6 +512,49 @@ test('execution watcher blocks chasing when entry timing says wait for pullback'
   assert.ok(plan.scout.blockers.includes('ENTRY_TOO_LATE_WAIT_PULLBACK'));
 });
 
+test('timing reentry experiment keeps slightly late scouts waiting for a fresh pullback', () => {
+  const analysis = {
+    ...baseAnalysis,
+    confidenceScore: 72,
+    score100: 72,
+    signalStage: 'ENTRY',
+    isExecutable: false,
+    setupType: 'PULLBACK_LONG',
+    executionQuality: { timingScore: 62 },
+    scoreComponents: { flowConfirmation: 66 },
+    entryTiming: {
+      phase: 'SLIGHTLY_LATE_REDUCED_SIZE',
+      action: 'SCOUT_ONLY',
+      blocked: false,
+      sizeMultiplierCap: 0.2
+    },
+    marketRegime: {
+      dominantRegime: 'TREND',
+      action: 'LONG_CONTINUATION',
+      executionPolicy: { suggestedRouter: 'continuation_trigger' },
+      modules: {
+        trend: { filters: [{ name: 'healthy_pullback_or_impulse', passed: true }] }
+      }
+    }
+  };
+
+  const baseline = buildExecutionWatcherDecision(analysis, null, {
+    alphaEntryScore: 85,
+    scoutMinScore: 62
+  });
+  const candidate = buildExecutionWatcherDecision(analysis, null, {
+    alphaEntryScore: 85,
+    scoutMinScore: 62,
+    requirePullbackForSlightlyLateScout: true
+  });
+
+  assert.strictEqual(baseline.scoutReady, true);
+  assert.strictEqual(candidate.scoutReady, false);
+  assert.strictEqual(candidate.executionMode, 'WATCH');
+  assert.strictEqual(candidate.state, 'WAIT_RETEST');
+  assert.ok(candidate.scout.blockers.includes('SLIGHTLY_LATE_WAIT_PULLBACK_RECHECK'));
+});
+
 test('execution watcher does not loosen reversal before confirmation', () => {
   const plan = buildExecutionWatcherDecision({
     ...baseAnalysis,

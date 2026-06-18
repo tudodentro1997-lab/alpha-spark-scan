@@ -16,7 +16,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { formatAssetPrice, getChartPriceFormat } from "@/lib/price-format";
-import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2, TrendingUp, TrendingDown } from "lucide-react";
+import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2, TrendingUp, TrendingDown, Ruler } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -32,7 +32,7 @@ interface TradingChartProps {
   analysis?: any; // Passing detailedAnalysis for AI mode
 }
 
-type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text" | "channel" | "long" | "short";
+type DrawingTool = "none" | "trendline" | "hline" | "rectangle" | "fibonacci" | "brush" | "text" | "channel" | "long" | "short" | "measure";
 
 interface Drawing {
   id: string;
@@ -175,6 +175,18 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   }, [drawings, symbol]);
 
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [hoveredDrawingId, setHoveredDrawingId] = useState<string | null>(null);
+  const [isPlacingDrawing, setIsPlacingDrawing] = useState(false);
+  const clickStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const drawingRef = useRef<{ id: string } | null>(null);
+  const editingRef = useRef<{
+    id: string;
+    mode: 'move' | 'point';
+    index?: number;
+    start: { time: number; price: number };
+    original: { time: number; price: number }[];
+  } | null>(null);
+
   const getSnapPoint = useCallback((time: number, price: number) => {
     if (!isMagnetActive || !chartData.candles.length) return { time, price };
     
@@ -192,6 +204,15 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     return { time: candle.time, price: snappedPrice };
   }, [isMagnetActive, chartData.candles]);
 
+  const pointFromMouseEvent = useCallback((event: React.MouseEvent) => {
+    if (!mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return null;
+    const bounds = mainRef.current.getBoundingClientRect();
+    const time = mainChartRef.current.timeScale().coordinateToTime(event.clientX - bounds.left);
+    const price = candleSeriesRef.current.coordinateToPrice(event.clientY - bounds.top);
+    if (time === null || price === null) return null;
+    return getSnapPoint(Number(time), price);
+  }, [getSnapPoint]);
+
   // Track whether we've done the initial full load (to avoid fitContent on every WS update)
   const isFirstLoad = useRef(true);
   // Track last candle time to differentiate full reload vs incremental update
@@ -205,88 +226,160 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     borderColor: CHART_THEME.border,
   };
 
-  const isDrawing = useRef(false);
-  const currentDrawingId = useRef<string | null>(null);
+  const beginDrawing = (event: React.MouseEvent) => {
+    if (activeTool === "none") return;
+    const point = pointFromMouseEvent(event);
+    if (!point) return;
 
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (activeTool === "none" || !mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return;
-    
-    const chart = mainChartRef.current;
-    const series = candleSeriesRef.current;
-    const container = mainRef.current;
-    const rect = container.getBoundingClientRect();
-    
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const time = chart.timeScale().coordinateToTime(x);
-    const price = series.coordinateToPrice(y);
-    if (time === null || price === null) return;
+    clickStartPosRef.current = { x: event.clientX, y: event.clientY };
 
-    const snapped = getSnapPoint(Number(time), price);
+    if (isPlacingDrawing && drawingRef.current) {
+      setDrawings((current) => current.map((drawing) => {
+        if (drawing.id !== drawingRef.current?.id) return drawing;
+        if (drawing.type === 'long' || drawing.type === 'short') {
+          const entry = drawing.points[0];
+          const target = point;
+          const stopPrice = entry.price - (target.price - entry.price) / 2;
+          return {
+            ...drawing,
+            points: [entry, target, { time: target.time, price: stopPrice }]
+          };
+        }
+        return {
+          ...drawing,
+          points: drawing.type === 'brush' ? [...drawing.points, point] : [drawing.points[0], point]
+        };
+      }));
+      drawingRef.current = null;
+      setIsPlacingDrawing(false);
+      setActiveTool("none");
+      return;
+    }
+
+    const defaultColor = activeTool === "fibonacci" ? "#ffeb3b" : activeTool === "long" ? "#26a69a" : activeTool === "short" ? "#ef5350" : "#00ff9c";
+    const id = Math.random().toString(36).substring(7);
+    const drawing: Drawing = {
+      id,
+      type: activeTool,
+      points: activeTool === "text" || activeTool === "hline" ? [point] : (activeTool === "long" || activeTool === "short" ? [point, point, { time: point.time, price: point.price * 0.995 }] : [point, point]),
+      color: defaultColor,
+      text: activeTool === "text" ? "Anotacao" : undefined
+    };
     
     if (activeTool === "text") {
       const content = prompt("Digite seu texto:");
       if (content) {
-        setDrawings(prev => [...prev, {
-          id: Math.random().toString(36).substring(7),
-          type: "text",
-          points: [snapped],
-          color: "#fff",
-          text: content
-        }]);
+        drawing.text = content;
+        setDrawings(prev => [...prev, drawing]);
       }
       setActiveTool("none");
       return;
     }
 
-    isDrawing.current = true;
-    const id = Math.random().toString(36).substring(7);
-    currentDrawingId.current = id;
-
-    setDrawings(prev => [...prev, {
-      id,
-      type: activeTool,
-      points: [snapped, snapped],
-      color: activeTool === "fibonacci" ? "#ffeb3b" : activeTool === "long" ? "#26a69a" : activeTool === "short" ? "#ef5350" : "#00ff9c"
-    }]);
+    setDrawings((current) => [...current, drawing]);
+    setSelectedDrawingId(drawing.id);
+    if (activeTool === "hline") {
+      setActiveTool("none");
+      return;
+    }
+    drawingRef.current = { id: drawing.id };
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDrawing.current || !currentDrawingId.current || !mainRef.current || !mainChartRef.current || !candleSeriesRef.current) return;
+  const beginEditing = (event: React.MouseEvent, drawing: Drawing, pointIndex?: number) => {
+    if (activeTool !== "none") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = pointFromMouseEvent(event);
+    if (!point) return;
+    setSelectedDrawingId(drawing.id);
+    editingRef.current = {
+      id: drawing.id,
+      mode: pointIndex === undefined ? 'move' : 'point',
+      index: pointIndex,
+      start: point,
+      original: drawing.points.map((originalPoint) => ({ ...originalPoint })),
+    };
+  };
 
-    const chart = mainChartRef.current;
-    const series = candleSeriesRef.current;
-    const container = mainRef.current;
-    const rect = container.getBoundingClientRect();
+  const handleMouseMove = (event: React.MouseEvent) => {
+    const point = pointFromMouseEvent(event);
+    if (!point) return;
     
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const time = chart.timeScale().coordinateToTime(x);
-    const price = series.coordinateToPrice(y);
-    if (time === null || price === null) return;
-    const snapped = getSnapPoint(Number(time), price);
+    if (drawingRef.current) {
+      setDrawings((current) => current.map((drawing) => {
+        if (drawing.id !== drawingRef.current?.id) return drawing;
+        if (drawing.type === 'brush') {
+          return { ...drawing, points: [...drawing.points, point] };
+        }
+        if (drawing.type === 'long' || drawing.type === 'short') {
+          const entry = drawing.points[0];
+          const target = point;
+          const stopPrice = entry.price - (target.price - entry.price) / 2;
+          return {
+            ...drawing,
+            points: [entry, target, { time: target.time, price: stopPrice }]
+          };
+        }
+        return { ...drawing, points: [drawing.points[0], point] };
+      }));
+      return;
+    }
 
-    setDrawings(prev => prev.map(d => {
-      if (d.id !== currentDrawingId.current) return d;
-      if (d.type === "brush") return { ...d, points: [...d.points, snapped] };
-      return { ...d, points: [d.points[0], snapped] };
+    if (!editingRef.current) return;
+    const edit = editingRef.current;
+    setDrawings((current) => current.map((drawing) => {
+      if (drawing.id !== edit.id) return drawing;
+      if (edit.mode === 'point') {
+        return { ...drawing, points: drawing.points.map((original, index) => index === edit.index ? point : original) };
+      }
+      const deltaTime = point.time - edit.start.time;
+      const deltaPrice = point.price - edit.start.price;
+      return {
+        ...drawing,
+        points: edit.original.map((original) => ({ time: original.time + deltaTime, price: original.price + deltaPrice })),
+      };
     }));
   };
 
-  const handleMouseUp = () => {
-    if (isDrawing.current) {
-      isDrawing.current = false;
-      currentDrawingId.current = null;
-      if (activeTool !== "brush") {
-        setActiveTool("none");
+  const endInteraction = (event?: React.MouseEvent) => {
+    if (drawingRef.current) {
+      if (event) {
+        const dx = clickStartPosRef.current ? Math.abs(event.clientX - clickStartPosRef.current.x) : 0;
+        const dy = clickStartPosRef.current ? Math.abs(event.clientY - clickStartPosRef.current.y) : 0;
+        if (dx < 6 && dy < 6) {
+          setIsPlacingDrawing(true);
+          return;
+        }
       }
+      drawingRef.current = null;
+      setIsPlacingDrawing(false);
+      setActiveTool("none");
     }
+    editingRef.current = null;
   };
 
-  const handleSvgClick = (e: React.MouseEvent) => {
-    if (activeTool !== "none") return;
-    // Basic hit detection (this is complex in SVG, but we can use pointer-events on elements)
-  };
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawingId) {
+        setDrawings((current) => current.filter((drawing) => drawing.id !== selectedDrawingId));
+        setSelectedDrawingId(null);
+      }
+      if (event.key === 'Escape') {
+        if (isPlacingDrawing && drawingRef.current) {
+          const targetId = drawingRef.current.id;
+          setDrawings((current) => current.filter((d) => d.id !== targetId));
+        }
+        drawingRef.current = null;
+        editingRef.current = null;
+        setIsPlacingDrawing(false);
+        setActiveTool("none");
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [selectedDrawingId, isPlacingDrawing]);
 
   const handleDrawingClick = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1065,14 +1158,16 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
         <div className="flex items-center gap-1.5 p-1 bg-black/40 rounded-lg">
           {[
-            { tool: "trendline" as DrawingTool, icon: MousePointer2, label: "Linha de tendencia" },
+            { tool: "none" as DrawingTool, icon: MousePointer2, label: "Selecionar" },
+            { tool: "trendline" as DrawingTool, icon: TrendingUp, label: "Linha de tendencia" },
             { tool: "hline" as DrawingTool, icon: MoveHorizontal, label: "Linha horizontal" },
             { tool: "rectangle" as DrawingTool, icon: Box, label: "Zona de preco" },
             { tool: "fibonacci" as DrawingTool, icon: GitCommit, label: "Fibonacci" },
             { tool: "brush" as DrawingTool, icon: Pencil, label: "Desenho livre" },
-            { tool: "text" as DrawingTool, icon: Baseline, label: "Texto" },
-            { tool: "long" as DrawingTool, icon: TrendingUp, label: "Risco e retorno de compra" },
-            { tool: "short" as DrawingTool, icon: TrendingDown, label: "Risco e retorno de venda" },
+            { tool: "text" as DrawingTool, icon: Type, label: "Texto" },
+            { tool: "long" as DrawingTool, icon: TrendingUp, label: "Risco retorno LONG" },
+            { tool: "short" as DrawingTool, icon: TrendingDown, label: "Risco retorno SHORT" },
+            { tool: "measure" as DrawingTool, icon: Ruler, label: "Regua de preco" },
           ].map((t) => (
             <button
               key={t.tool}
@@ -1127,6 +1222,44 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
       {/* ── Main Candlestick Chart ─────────────────────────────────────────── */}
       <div style={{ position: "relative" }}>
+        {/* Floating Drawing Editor Bar */}
+        {selectedDrawingId && (() => {
+          const drawing = drawings.find(d => d.id === selectedDrawingId);
+          if (!drawing) return null;
+          return (
+            <div className="absolute bottom-4 left-1/2 z-[60] flex max-w-[calc(100%-28px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0d1117]/95 p-2 shadow-2xl backdrop-blur-md">
+              <span className="rounded bg-white/5 px-2 py-1 text-[8px] font-black uppercase tracking-wider text-white/50">{drawing.type}</span>
+              {["#00D4A1", "#38BDF8", "#FACC15", "#FB7185", "#F97316", "#F8FAFC"].map((color) => (
+                <button
+                  key={color}
+                  onClick={() => {
+                    setDrawings(prev => prev.map(d => d.id === selectedDrawingId ? { ...d, color } : d));
+                  }}
+                  className={cn('h-5 w-5 rounded-full border transition-transform hover:scale-105', drawing.color === color ? 'border-white' : 'border-transparent')}
+                  style={{ backgroundColor: color }}
+                  title="Alterar cor"
+                />
+              ))}
+              <button
+                title="Excluir desenho"
+                onClick={() => {
+                  setDrawings(prev => prev.filter(d => d.id !== selectedDrawingId));
+                  setSelectedDrawingId(null);
+                }}
+                className="p-1.5 rounded text-rose-400 hover:bg-white/5"
+              >
+                <Trash2 size={14} />
+              </button>
+              <button
+                onClick={() => setSelectedDrawingId(null)}
+                className="rounded border border-white/10 px-2 py-1 text-[9px] font-black text-white/45 hover:bg-white/5 hover:text-white"
+              >
+                OK
+              </button>
+            </div>
+          );
+        })()}
+
         {/* AI Insight Balloons Overlay */}
         {isAutoReading && aiInsights.length > 0 && (
           <div className="absolute top-4 left-4 z-50 flex flex-col gap-2 pointer-events-none">
@@ -1163,7 +1296,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             "absolute inset-0 z-30 w-full h-full",
             activeTool === "none" ? "pointer-events-auto" : "pointer-events-none"
           )}
-          onClick={handleSvgClick}
+          style={{ pointerEvents: activeTool === "none" ? "auto" : "none" }}
         >
           {drawings.map(d => {
             if (!mainChartRef.current || !candleSeriesRef.current) return null;
@@ -1176,94 +1309,107 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
             if (coords.length < 1) return null;
             const isSelected = selectedDrawingId === d.id;
+            const isHovered = hoveredDrawingId === d.id;
+            const chartWidth = Math.max(mainRef.current?.clientWidth || 0, 1);
+            
+            const first = coords[0];
+            const second = coords[1] || coords[0];
+            const x = Math.min(first.x!, second.x!);
+            const y = Math.min(first.y!, second.y!);
+            const w = Math.abs(first.x! - second.x!);
+            const h = Math.abs(first.y! - second.y!);
 
-            const commonProps = {
-              onClick: (e: any) => handleDrawingClick(d.id, e),
-              style: { cursor: activeTool === "none" ? "pointer" : "crosshair" },
-              className: cn("transition-all duration-200", isSelected ? "filter drop-shadow-[0_0_5px_rgba(0,255,156,0.5)]" : "")
+            const currentWidth = isHovered || isSelected ? 3 : 2;
+            const currentOpacity = isHovered || isSelected ? 0.9 : 0.7;
+
+            const eventProps = {
+              onMouseDown: (e: React.MouseEvent) => beginEditing(e, d),
+              onMouseEnter: () => activeTool === "none" && setHoveredDrawingId(d.id),
+              onMouseLeave: () => activeTool === "none" && setHoveredDrawingId(null),
+              style: { 
+                pointerEvents: activeTool === "none" ? "all" : "none", 
+                cursor: isSelected ? "grabbing" : "grab" 
+              } as any,
             };
 
-            if (d.type === "trendline" && coords.length >= 2) return <line key={d.id} x1={coords[0].x} y1={coords[0].y} x2={coords[1].x} y2={coords[1].y} stroke={d.color} strokeWidth={isSelected ? "3" : "2"} strokeDasharray={isSelected ? "" : "4 2"} {...commonProps} />;
+            if (d.type === "trendline" && coords.length >= 2) {
+              return (
+                <g key={d.id}>
+                  <line 
+                    x1={first.x} y1={first.y} x2={second.x} y2={second.y} 
+                    stroke="transparent" strokeWidth="14" 
+                    {...eventProps}
+                  />
+                  <line 
+                    x1={first.x} y1={first.y} x2={second.x} y2={second.y} 
+                    stroke={d.color} strokeWidth={currentWidth} strokeDasharray={isSelected ? "" : "4 2"} 
+                    opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+                  />
+                </g>
+              );
+            }
             
             if (d.type === "rectangle" && coords.length >= 2) {
-              const x = Math.min(coords[0].x!, coords[1].x!), y = Math.min(coords[0].y!, coords[1].y!);
-              const w = Math.abs(coords[0].x! - coords[1].x!), h = Math.abs(coords[0].y! - coords[1].y!);
-              return <rect key={d.id} x={x} y={y} width={w} height={h} fill={d.color + (isSelected ? "40" : "20")} stroke={d.color} strokeWidth={isSelected ? "2" : "1"} {...commonProps} />;
+              return (
+                <g key={d.id} {...eventProps}>
+                  <rect x={x} y={y} width={w} height={h} fill={d.color} opacity={isSelected || isHovered ? 0.28 : 0.16} />
+                  <rect x={x} y={y} width={w} height={h} fill="none" stroke={d.color} strokeWidth={currentWidth} />
+                </g>
+              );
             }
 
             if (d.type === "long" || d.type === "short") {
-               if (coords.length < 2) return null;
-               const entryY = coords[0].y!;
-               const targetY = coords[1].y!;
-               const stopY = entryY + (entryY - targetY) * 0.5; // Calculado
-               const x1 = coords[0].x!;
-               const x2 = coords[1].x!;
-               const width = Math.abs(x2 - x1) || 100;
-               const isLong = d.type === "long";
-               
-               const profitColor = "rgba(38, 166, 154, 0.3)";
-               const lossColor = "rgba(239, 83, 80, 0.3)";
+              const entry = d.points[0].price;
+              const target = d.points[1].price;
+              const stop = d.points[2]?.price ?? (d.type === 'long' ? entry - Math.abs(target - entry) / 2 : entry + Math.abs(target - entry) / 2);
+              
+              const entryY = priceScale.priceToCoordinate(entry);
+              const targetY = priceScale.priceToCoordinate(target);
+              const stopY = priceScale.priceToCoordinate(stop);
+              const zoneWidth = Math.max(w, 130);
+              
+              if (entryY !== null && targetY !== null && stopY !== null) {
+                const targetDiff = Math.abs(target - entry);
+                const stopDiff = Math.abs(entry - stop);
+                const rr = stopDiff > 0 ? (targetDiff / stopDiff).toFixed(2) : '0.00';
+                const targetPercent = (((target - entry) / entry) * 100).toFixed(2);
+                const stopPercent = (((stop - entry) / entry) * 100).toFixed(2);
 
-               const topY = isLong ? Math.min(entryY, targetY) : Math.min(entryY, stopY);
-               const midY = entryY;
-               const botY = isLong ? Math.max(entryY, stopY) : Math.max(entryY, targetY);
-
-               return (
-                 <g key={d.id} {...commonProps}>
-                    {/* Profit Zone */}
-                    <rect 
-                      x={Math.min(x1, x2)} y={isLong ? targetY : entryY} 
-                      width={width} height={Math.abs(targetY - entryY)} 
-                      fill={profitColor} stroke="rgba(38,166,154,0.5)" 
-                    />
-                    {/* Loss Zone */}
-                    <rect 
-                      x={Math.min(x1, x2)} y={isLong ? entryY : stopY} 
-                      width={width} height={Math.abs(stopY - entryY)} 
-                      fill={lossColor} stroke="rgba(239,83,80,0.5)" 
-                    />
-                    {/* Entry Line */}
-                    <line x1={Math.min(x1, x2)} y1={entryY} x2={Math.max(x1, x2)} y2={entryY} stroke="#fff" strokeWidth="1" strokeDasharray="2 2" />
-                    <text x={Math.min(x1, x2) + 5} y={isLong ? targetY + 15 : targetY - 5} fill="#fff" fontSize="9" className="font-bold">
-                      R:R {(Math.abs(targetY - entryY) / Math.abs(stopY - entryY)).toFixed(2)}
+                return (
+                  <g key={d.id} {...eventProps}>
+                    <rect x={x} y={Math.min(entryY, targetY)} width={zoneWidth} height={Math.abs(entryY - targetY)} fill="#26a69a" opacity={isSelected || isHovered ? 0.24 : 0.14} />
+                    <rect x={x} y={Math.min(entryY, stopY)} width={zoneWidth} height={Math.abs(entryY - stopY)} fill="#ef5350" opacity={isSelected || isHovered ? 0.24 : 0.14} />
+                    <line x1={x} y1={entryY} x2={x + zoneWidth} y2={entryY} stroke="#fff" strokeWidth="1.5" />
+                    
+                    <text x={x + 6} y={targetY > entryY ? targetY - 6 : targetY + 12} fill="#26a69a" fontSize="9" fontWeight="800">
+                      ALVO: {formatPrice(target)} ({targetPercent}%)
                     </text>
-                 </g>
-               );
+                    <text x={x + 6} y={stopY > entryY ? stopY - 6 : stopY + 12} fill="#ef5350" fontSize="9" fontWeight="800">
+                      STOP: {formatPrice(stop)} ({stopPercent}%)
+                    </text>
+                    <rect x={x + zoneWidth - 75} y={entryY - 9} width="70" height="16" rx="4" fill="#090D12" stroke={d.color} strokeWidth="1" opacity="0.9" />
+                    <text x={x + zoneWidth - 40} y={entryY + 2} fill="#FFFFFF" fontSize="9" fontWeight="900" textAnchor="middle">
+                      R:R {rr}
+                    </text>
+                  </g>
+                );
+              }
             }
 
             if (d.type === "fibonacci" && coords.length >= 2) {
-              const levels = [
-                { l: 0, color: "#95a5a6" },
-                { l: 0.236, color: "#e74c3c" },
-                { l: 0.382, color: "#e67e22" },
-                { l: 0.5, color: "#2ecc71" },
-                { l: 0.618, color: "#f1c40f" }, // Golden
-                { l: 0.786, color: "#3498db" },
-                { l: 1, color: "#9b59b6" }
-              ];
+              const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
               const p1 = d.points[0].price, p2 = d.points[1].price, diff = p2 - p1;
               return (
-                <g key={d.id} {...commonProps}>
-                  {levels.map((lvl, idx) => {
-                    const price = p1 + diff * lvl.l;
-                    const y = priceScale.priceToCoordinate(price);
-                    if (y === null) return null;
-                    
-                    const nextLvl = levels[idx + 1];
-                    let zone = null;
-                    if (nextLvl) {
-                      const nextY = priceScale.priceToCoordinate(p1 + diff * nextLvl.l);
-                      if (nextY !== null) {
-                        zone = <rect x="0" y={Math.min(y, nextY)} width="100%" height={Math.abs(y - nextY)} fill={lvl.color} opacity="0.1" />;
-                      }
-                    }
-
+                <g key={d.id} {...eventProps}>
+                  {levels.map((lvl) => {
+                    const price = p1 + diff * lvl;
+                    const levelY = priceScale.priceToCoordinate(price);
+                    if (levelY === null) return null;
                     return (
-                      <g key={`${d.id}-${lvl.l}`}>
-                        {zone}
-                        <line x1="0" y1={y} x2="100%" y2={y} stroke={lvl.color} strokeWidth="1" strokeDasharray={lvl.l === 0.618 ? "" : "4 2"} opacity="0.6" />
-                        <text x="8" y={y - 3} fill={lvl.color} fontSize="9" className="font-bold">
-                          {lvl.l === 0.618 ? "GOLDEN " : ""}{lvl.l.toFixed(3)} ({formatPrice(price)})
+                      <g key={`${d.id}-${lvl}`}>
+                        <line x1={first.x} y1={levelY} x2={chartWidth} y2={levelY} stroke={d.color} strokeWidth={lvl === 0.618 ? 2 : 1} strokeDasharray={lvl === 0.618 ? "" : "4 2"} opacity="0.6" />
+                        <text x={first.x + 8} y={levelY - 3} fill={d.color} fontSize="9" className="font-bold">
+                          {lvl === 0.618 ? "GOLDEN " : ""}{lvl.toFixed(3)} ({formatPrice(price)})
                         </text>
                       </g>
                     );
@@ -1271,20 +1417,172 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
                 </g>
               );
             }
-            if (d.type === "brush") return <path key={d.id} d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" {...commonProps} />;
-            if (d.type === "hline") return <line key={d.id} x1="0" y1={coords[0].y} x2="100%" y2={coords[0].y} stroke={d.color} strokeWidth="1" strokeDasharray="10 5" {...commonProps} />;
-            if (d.type === "text" && d.text) return <text key={d.id} x={coords[0].x} y={coords[0].y} fill={d.color} fontSize="12" className="font-bold select-none" {...commonProps}>{d.text}</text>;
+
+            if (d.type === "measure" && coords.length >= 2) {
+              const delta = d.points[1].price - d.points[0].price;
+              const t1 = d.points[0].time;
+              const t2 = d.points[1].time;
+              const isMs = t1 > 2000000000;
+              const divisor = isMs ? 60000 : 60;
+              const timeDeltaMinutes = Math.abs(t2 - t1) / divisor;
+              
+              let timeString = '';
+              if (timeDeltaMinutes < 60) {
+                timeString = `${timeDeltaMinutes.toFixed(0)}m`;
+              } else if (timeDeltaMinutes < 1440) {
+                timeString = `${(timeDeltaMinutes / 60).toFixed(1)}h`;
+              } else {
+                timeString = `${(timeDeltaMinutes / 1440).toFixed(1)}d`;
+              }
+              
+              const minT = Math.min(t1, t2);
+              const maxT = Math.max(t1, t2);
+              const barCount = chartData.candles.filter(k => k.time >= minT && k.time <= maxT).length;
+              
+              const barsLabel = `${barCount} barras (${timeString})`;
+              const deltaPercent = (((d.points[1].price - d.points[0].price) / d.points[0].price) * 100).toFixed(2);
+              const priceLabel = `${delta >= 0 ? '+' : ''}${formatPrice(delta)} (${deltaPercent}%)`;
+              
+              const midX = (first.x! + second.x!) / 2;
+              const midY = (first.y! + second.y!) / 2;
+              const badgeWidth = 160;
+              const badgeHeight = 36;
+              const badgeX = midX - badgeWidth / 2;
+              const badgeY = midY - badgeHeight / 2;
+
+              return (
+                <g key={d.id} {...eventProps}>
+                  <rect x={x} y={y} width={w || 1} height={h || 1} fill={d.color} opacity={0.12} stroke={d.color} strokeWidth="1.5" rx="3" />
+                  <line x1={first.x} y1={first.y} x2={second.x} y2={second.y} stroke={d.color} strokeWidth="2" strokeDasharray="4 4" />
+                  
+                  <g transform={`translate(${badgeX}, ${badgeY})`}>
+                    <rect width={badgeWidth} height={badgeHeight} rx="8" fill="#090D12" stroke={d.color} strokeWidth="1.5" opacity="0.95" />
+                    <text x={badgeWidth / 2} y="15" fill="#FFFFFF" fontSize="10" fontWeight="900" textAnchor="middle">
+                      {priceLabel}
+                    </text>
+                    <text x={badgeWidth / 2} y="27" fill={d.color} fontSize="9" fontWeight="700" textAnchor="middle" opacity="0.85">
+                      {barsLabel}
+                    </text>
+                  </g>
+                </g>
+              );
+            }
+
+            if (d.type === "brush") {
+              return (
+                <g key={d.id}>
+                  <path 
+                    d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} 
+                    fill="none" stroke="transparent" strokeWidth="14" 
+                    {...eventProps}
+                  />
+                  <path 
+                    d={coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ")} 
+                    fill="none" stroke={d.color} strokeWidth="2" strokeLinecap="round" 
+                    opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+                  />
+                </g>
+              );
+            }
+
+            if (d.type === "hline") {
+              return (
+                <g key={d.id}>
+                  <line 
+                    x1="0" y1={first.y} x2="100%" y2={first.y} 
+                    stroke="transparent" strokeWidth="14" 
+                    {...eventProps}
+                  />
+                  <line 
+                    x1="0" y1={first.y} x2="100%" y2={first.y} 
+                    stroke={d.color} strokeWidth="1.5" strokeDasharray="10 5" 
+                    opacity={currentOpacity} style={{ pointerEvents: 'none' }}
+                  />
+                </g>
+              );
+            }
+
+            if (d.type === "text" && d.text) {
+              return (
+                <text 
+                  key={d.id} 
+                  x={first.x} y={first.y} 
+                  fill={d.color} fontSize="12" className="font-bold select-none" 
+                  {...eventProps}
+                >
+                  {d.text}
+                </text>
+              );
+            }
+
             return null;
+          })}
+          
+          {/* Handles rendering */}
+          {drawings.map(d => {
+            if (selectedDrawingId !== d.id || d.type === 'brush') return null;
+            if (!mainChartRef.current || !candleSeriesRef.current) return null;
+            const timeScale = mainChartRef.current.timeScale();
+            const priceScale = candleSeriesRef.current;
+            const coords = d.points.map(p => ({
+              x: timeScale.timeToCoordinate(p.time as any),
+              y: priceScale.priceToCoordinate(p.price)
+            })).filter(c => c.x !== null && c.y !== null);
+
+            return (
+              <g key={`${d.id}_handles`}>
+                {coords.map((coordinate, index) => (
+                  <g key={`${d.id}_handle_${index}`}>
+                    <circle
+                      cx={coordinate.x}
+                      cy={coordinate.y}
+                      r="12"
+                      fill="transparent"
+                      style={{ pointerEvents: 'all', cursor: 'crosshair' }}
+                      onMouseDown={(event) => beginEditing(event, d, index)}
+                    />
+                    <circle
+                      cx={coordinate.x}
+                      cy={coordinate.y}
+                      r="4.5"
+                      fill="#0d1117"
+                      stroke={d.color}
+                      strokeWidth="2.5"
+                      pointerEvents="none"
+                    />
+                    <circle
+                      cx={coordinate.x}
+                      cy={coordinate.y}
+                      r="1.5"
+                      fill="#FFFFFF"
+                      pointerEvents="none"
+                    />
+                  </g>
+                ))}
+              </g>
+            );
           })}
         </svg>
 
         {/* Interaction Overlay */}
-        <div 
-          className={cn("absolute inset-0 z-40", activeTool === "none" ? "pointer-events-none" : "pointer-events-auto cursor-crosshair")}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-        />
+        {activeTool !== "none" && (
+          <div 
+            className="absolute inset-0 z-40 cursor-crosshair pointer-events-auto"
+            onMouseDown={beginDrawing}
+            onMouseMove={handleMouseMove}
+            onMouseUp={endInteraction}
+          />
+        )}
+
+        {/* Editing Interaction Layer */}
+        {activeTool === "none" && editingRef.current && (
+          <div 
+            className="absolute inset-0 z-[35] pointer-events-auto cursor-grabbing"
+            onMouseMove={handleMouseMove}
+            onMouseUp={endInteraction}
+            onMouseLeave={endInteraction}
+          />
+        )}
 
         <div ref={mainRef} style={{ width: "100%", height: "380px" }} />
         

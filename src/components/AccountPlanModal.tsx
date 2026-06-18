@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CalendarDays, Crown, History, Loader2, Sparkles, WalletCards, X, Zap } from "lucide-react";
+import { Bell, CalendarDays, Crown, History, Loader2, Sparkles, WalletCards, X, Zap } from "lucide-react";
 import { authApi } from "@/lib/auth-api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 
 type WalletTransaction = {
   id: string;
@@ -28,6 +30,24 @@ type WalletData = {
   };
   featureCosts: Record<string, number>;
   transactions: WalletTransaction[];
+};
+
+type WhatsappAlertSettings = {
+  enabled: boolean;
+  phone: string;
+  minStage: "ENTRY" | "EXECUTABLE";
+  minScore: number;
+  cooldownMinutes: number;
+  autoScan: {
+    enabled: boolean;
+    intervalMinutes: number;
+    market: "spot" | "futures";
+    mode: "safe" | "aggressive";
+    lastRunAt?: string | null;
+    nextRunAt?: string | null;
+  };
+  configured?: boolean;
+  providerEnabled?: boolean;
 };
 
 const FEATURE_LABELS: Record<string, string> = {
@@ -61,6 +81,21 @@ export function AccountPlanModal({
 }) {
   const { user, isAdmin, refreshProfile } = useAuth();
   const [wallet, setWallet] = useState<WalletData | null>(null);
+  const [whatsapp, setWhatsapp] = useState<WhatsappAlertSettings | null>(null);
+  const [whatsappDraft, setWhatsappDraft] = useState<WhatsappAlertSettings>({
+    enabled: false,
+    phone: "",
+    minStage: "ENTRY",
+    minScore: 70,
+    cooldownMinutes: 60,
+    autoScan: {
+      enabled: false,
+      intervalMinutes: 30,
+      market: "spot",
+      mode: "safe",
+    },
+  });
+  const [savingWhatsapp, setSavingWhatsapp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -68,12 +103,67 @@ export function AccountPlanModal({
     if (!open) return;
     setLoading(true);
     setError("");
-    authApi.getWallet(40)
-      .then(setWallet)
+    Promise.all([
+      authApi.getWallet(40),
+      authApi.getWhatsappAlerts().catch(() => null)
+    ])
+      .then(([walletData, whatsappData]) => {
+        setWallet(walletData);
+        if (whatsappData) {
+          setWhatsapp(whatsappData);
+          setWhatsappDraft({
+            enabled: Boolean(whatsappData.enabled),
+            phone: whatsappData.phone || "",
+            minStage: whatsappData.minStage || "ENTRY",
+            minScore: Number(whatsappData.minScore || 70),
+            cooldownMinutes: Number(whatsappData.cooldownMinutes || 60),
+            autoScan: {
+              enabled: Boolean(whatsappData.autoScan?.enabled),
+              intervalMinutes: Number(whatsappData.autoScan?.intervalMinutes || 30),
+              market: whatsappData.autoScan?.market === "futures" ? "futures" : "spot",
+              mode: whatsappData.autoScan?.mode === "aggressive" ? "aggressive" : "safe",
+              lastRunAt: whatsappData.autoScan?.lastRunAt || null,
+              nextRunAt: whatsappData.autoScan?.nextRunAt || null,
+            },
+            configured: Boolean(whatsappData.configured),
+            providerEnabled: Boolean(whatsappData.providerEnabled),
+          });
+        }
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar sua conta."))
       .finally(() => setLoading(false));
     void refreshProfile();
   }, [open]);
+
+  const saveWhatsappAlerts = async () => {
+    setSavingWhatsapp(true);
+    try {
+      const saved = await authApi.updateWhatsappAlerts(whatsappDraft);
+      setWhatsapp(saved);
+      setWhatsappDraft({
+        enabled: Boolean(saved.enabled),
+        phone: saved.phone || "",
+        minStage: saved.minStage || "ENTRY",
+        minScore: Number(saved.minScore || 70),
+        cooldownMinutes: Number(saved.cooldownMinutes || 60),
+        autoScan: {
+          enabled: Boolean(saved.autoScan?.enabled),
+          intervalMinutes: Number(saved.autoScan?.intervalMinutes || 30),
+          market: saved.autoScan?.market === "futures" ? "futures" : "spot",
+          mode: saved.autoScan?.mode === "aggressive" ? "aggressive" : "safe",
+          lastRunAt: saved.autoScan?.lastRunAt || null,
+          nextRunAt: saved.autoScan?.nextRunAt || null,
+        },
+        configured: Boolean(saved.configured),
+        providerEnabled: Boolean(saved.providerEnabled),
+      });
+      toast.success(saved.enabled ? "Alertas de WhatsApp ativados." : "Alertas de WhatsApp desativados.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Falha ao salvar alertas de WhatsApp.");
+    } finally {
+      setSavingWhatsapp(false);
+    }
+  };
 
   if (!open) return null;
 
@@ -121,6 +211,153 @@ export function AccountPlanModal({
                   </Button>
                 </div>
               )}
+
+              <section className="rounded-xl border border-emerald-400/15 bg-emerald-400/5 p-4">
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2">
+                    <Bell size={16} className="mt-0.5 text-emerald-300" />
+                    <div>
+                      <h3 className="text-xs font-black uppercase tracking-[0.2em] text-white">Alertas por WhatsApp</h3>
+                      <p className="mt-1 text-[11px] leading-relaxed text-white/50">
+                        Receba mensagem quando a varredura automatica encontrar entrada valida com ativo, entrada, stop e alvos.
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`rounded-md border px-2 py-1 text-[9px] font-black uppercase tracking-widest ${whatsappDraft.enabled ? "border-emerald-300/30 bg-emerald-300/10 text-emerald-200" : "border-white/10 bg-white/5 text-white/45"}`}>
+                    {whatsappDraft.enabled ? "Ligado" : "Desligado"}
+                  </span>
+                </div>
+
+                {whatsapp?.providerEnabled === false && (
+                  <div className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/10 p-3 text-[11px] leading-relaxed text-amber-100/80">
+                    Provedor WhatsApp ainda nao configurado no servidor. Cadastre o usuario agora; o envio real libera ao configurar Twilio no .env.
+                  </div>
+                )}
+
+                <div className="grid gap-3 md:grid-cols-[1.3fr_0.7fr_0.7fr]">
+                  <label className="space-y-1.5">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-white/45">WhatsApp</span>
+                    <Input
+                      value={whatsappDraft.phone}
+                      onChange={(event) => setWhatsappDraft((current) => ({ ...current, phone: event.target.value }))}
+                      placeholder="+55 11 99999-9999"
+                      className="h-11 rounded-xl border-white/10 bg-black/25 text-sm text-white placeholder:text-white/25"
+                    />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-white/45">Sinal minimo</span>
+                    <select
+                      value={whatsappDraft.minStage}
+                      onChange={(event) => setWhatsappDraft((current) => ({ ...current, minStage: event.target.value as "ENTRY" | "EXECUTABLE" }))}
+                      className="h-11 w-full rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-bold text-white outline-none"
+                    >
+                      <option value="ENTRY">ENTRY</option>
+                      <option value="EXECUTABLE">EXECUTABLE</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-white/45">Score minimo</span>
+                    <Input
+                      type="number"
+                      min={50}
+                      max={95}
+                      value={whatsappDraft.minScore}
+                      onChange={(event) => setWhatsappDraft((current) => ({ ...current, minScore: Number(event.target.value) }))}
+                      className="h-11 rounded-xl border-white/10 bg-black/25 text-sm text-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <label className="flex items-center gap-2 text-xs font-bold text-white/65">
+                    <input
+                      type="checkbox"
+                      checked={whatsappDraft.enabled}
+                      onChange={(event) => setWhatsappDraft((current) => ({ ...current, enabled: event.target.checked }))}
+                      className="h-4 w-4 accent-emerald-400"
+                    />
+                    Ativar alertas de entrada valida
+                  </label>
+                  <Button onClick={saveWhatsappAlerts} disabled={savingWhatsapp} className="bg-gradient-to-r from-emerald-400 to-cyan-400 font-black text-black">
+                    {savingWhatsapp ? "Salvando..." : "Salvar WhatsApp"}
+                  </Button>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-white/60">Autoscan automatico</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-white/45">
+                        Quando ligado, o servidor faz uma varredura recorrente e envia WhatsApp apenas se encontrar entrada valida.
+                      </p>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs font-bold text-white/65">
+                      <input
+                        type="checkbox"
+                        checked={whatsappDraft.autoScan.enabled}
+                        onChange={(event) => setWhatsappDraft((current) => ({
+                          ...current,
+                          autoScan: { ...current.autoScan, enabled: event.target.checked }
+                        }))}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      Rodar automatico
+                    </label>
+                  </div>
+
+                  <div className="mt-3 grid gap-3 md:grid-cols-3">
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-white/45">Intervalo</span>
+                      <select
+                        value={whatsappDraft.autoScan.intervalMinutes}
+                        onChange={(event) => setWhatsappDraft((current) => ({
+                          ...current,
+                          autoScan: { ...current.autoScan, intervalMinutes: Number(event.target.value) }
+                        }))}
+                        className="h-11 w-full rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-bold text-white outline-none"
+                      >
+                        <option value={30}>30 minutos</option>
+                        <option value={60}>60 minutos</option>
+                        <option value={120}>120 minutos</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-white/45">Mercado</span>
+                      <select
+                        value={whatsappDraft.autoScan.market}
+                        onChange={(event) => setWhatsappDraft((current) => ({
+                          ...current,
+                          autoScan: { ...current.autoScan, market: event.target.value as "spot" | "futures" }
+                        }))}
+                        className="h-11 w-full rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-bold text-white outline-none"
+                      >
+                        <option value="spot">Spot</option>
+                        <option value="futures">Futuros</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-white/45">Modo</span>
+                      <select
+                        value={whatsappDraft.autoScan.mode}
+                        onChange={(event) => setWhatsappDraft((current) => ({
+                          ...current,
+                          autoScan: { ...current.autoScan, mode: event.target.value as "safe" | "aggressive" }
+                        }))}
+                        className="h-11 w-full rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-bold text-white outline-none"
+                      >
+                        <option value="safe">Seguro</option>
+                        <option value="aggressive">Agressivo</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {whatsappDraft.autoScan.nextRunAt && (
+                    <p className="mt-3 text-[10px] font-bold text-cyan-100/60">
+                      Proxima varredura automatica: {new Date(whatsappDraft.autoScan.nextRunAt).toLocaleString("pt-BR")}
+                    </p>
+                  )}
+                </div>
+              </section>
 
               <section>
                 <div className="mb-3 flex items-center gap-2">

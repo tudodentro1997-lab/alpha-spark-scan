@@ -30,6 +30,21 @@ class AuthService {
       photo: user.photo,
       plano: user.plano,
       creditBalance: balance.total,
+      whatsappAlerts: {
+        enabled: Boolean(user.settings?.whatsappAlerts?.enabled),
+        phone: user.settings?.whatsappAlerts?.phone || '',
+        minStage: user.settings?.whatsappAlerts?.minStage || 'ENTRY',
+        minScore: user.settings?.whatsappAlerts?.minScore || 70,
+        cooldownMinutes: user.settings?.whatsappAlerts?.cooldownMinutes || 60,
+        autoScan: user.settings?.whatsappAlerts?.autoScan || {
+          enabled: false,
+          intervalMinutes: 30,
+          market: 'spot',
+          mode: 'safe',
+          lastRunAt: null,
+          nextRunAt: null
+        }
+      },
       onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
     };
   }

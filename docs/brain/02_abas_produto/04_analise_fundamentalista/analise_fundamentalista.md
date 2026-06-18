@@ -45,6 +45,36 @@ A interface da aba, implementada em `FundamentalAnalysis.tsx`, divide-se nas seg
    - Respostas de erro disparam estornos automáticos de créditos.
 3. **Limitação de Rate Limit Externo**:
    - Para gerenciar o rate limit da API da CoinGecko pública, a varredura limita a auditoria profunda a no máximo 6 ativos por rodada.
+   - A descoberta inicial consulta até três páginas de mercado (até 750 ativos), mantém até 24 candidatos visíveis por padrão e gira a fila de auditoria profunda entre as rodadas.
+4. **Diversidade da Descoberta**:
+   - O radar distribui candidatos entre quatro grupos: produto com TVL, microcaps líquidas, projetos emergentes e projetos em crescimento.
+   - Porte pequeno não equivale a aprovação. Volume mínimo, turnover, anti-FOMO e bloqueios de contrato continuam obrigatórios.
+   - A interface informa por que cada ativo entrou no radar e separa pré-seleção de auditoria fundamental concluída.
+
+## Motor Fundamental V2
+
+O resultado individual e a varredura utilizam um diagnóstico V2 em modo `shadow_unvalidated`, mantendo rastreabilidade do modelo anterior durante a coleta de evidências históricas.
+
+- **Qualidade**: utilidade, produto/TVL, receita, desenvolvimento, equipe/transparência e adoção por holders.
+- **Crescimento**: mudança de TVL, tendência de volume, desenvolvimento e evolução dos snapshots próprios.
+- **Valuation**: `Market Cap/TVL`, `Market Cap/Receita`, `FDV/Receita`, `FDV/Market Cap` e comparação setorial quando a DefiLlama fornece pares suficientes.
+- **Tokenomics**: supply circulante, diluição, unlocks e concentração dos maiores holders.
+- **Liquidez**: volume médio e acumulado de 7/30/90 dias, turnover, liquidez DEX, listagens e estabilidade do volume.
+- **Segurança**: risco de contrato, concentração, vesting, liquidez e caráter especulativo.
+
+As travas `CONTRACT_HIGH_RISK`, `V2_TOKENOMICS_CRITICAL`, `V2_LIQUIDITY_CRITICAL` e `V2_INSUFFICIENT_DATA` limitam ou bloqueiam o veredito. Uma média alta não pode esconder uma falha crítica.
+
+Snapshots são persistidos no MongoDB em intervalos mínimos de seis horas pela coleção `FundamentalSnapshot`. Eles permitem comparar TVL, receita, scores e valuation ao longo do tempo sem usar dados futuros.
+
+## Evidências oficiais e análise de entrada
+
+- A ficha mostra site, whitepaper, GitHub, explorer e página de anúncios somente quando a CoinGecko fornece URL HTTP(S) válida.
+- Auditorias independentes e seus relatórios são exibidos quando declarados pela DefiLlama. A verificação automatizada GoPlus permanece identificada separadamente e não é apresentada como auditoria formal.
+- As corretoras são derivadas dos tickers públicos da CoinGecko e recebem link direto quando a fonte fornece `trade_url`.
+- O botão **Analisar gráfico para entrada** consome o mesmo custo da análise gráfica manual e consulta candles Spot de Binance, com fallback para Bybit.
+- O motor de entrada usa apenas candles fechados de 1D, 1W e 1M. Exige alinhamento de pelo menos dois timeframes e consenso ponderado antes de classificar `LONG` ou `SHORT`.
+- A zona de entrada usa pullback para médias e estrutura diária/semanal. Stop usa swing e ATR; alvos exigem pelo menos 2R. Stops superiores a 15% invalidam o plano em vez de forçar níveis artificiais.
+- `SHORT` em Spot é exibido como alerta para evitar/reduzir exposição e nunca como autorização de venda a descoberto.
 
 ---
 

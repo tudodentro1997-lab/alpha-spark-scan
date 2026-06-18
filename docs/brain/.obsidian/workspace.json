@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "02_abas_produto/02_sinais/sinais.md",
+                "file": "02_abas_produto/05_live_pro/live_pro.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "sinais"
+              "title": "live_pro"
             }
           }
         ]
@@ -95,7 +95,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "02_abas_produto/02_sinais/sinais.md",
+                "file": "02_abas_produto/05_live_pro/live_pro.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -105,7 +105,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "Links inversos para sinais"
+              "title": "Links inversos para live_pro"
             }
           },
           {
@@ -185,13 +185,13 @@
   },
   "active": "dc800706e2bcc281",
   "lastOpenFiles": [
+    "02_abas_produto/02_sinais/sinais.md",
     "02_abas_produto/02_sinais/varredura_automatica.md",
     "mapa_mental.md",
     "Sem título.canvas",
     "02_abas_produto/08_nexus_dashboard/nexus_dashboard.md",
     "02_abas_produto/08_nexus_dashboard",
     "02_abas_produto/02_sinais/busca_manual.md",
-    "02_abas_produto/02_sinais/sinais.md",
     "02_abas_produto/01_overview/overview.md",
     "02_abas_produto/07_ico_scanner/ico_scanner_melhorias.md",
     "05_historico_auditorias/handoff_troca_conta_2026_06_08.md",

@@ -22,6 +22,14 @@ function setupText(trade = {}) {
   return normalized(trade.setup || trade.analysisSnapshot?.setup);
 }
 
+function timingText(trade = {}) {
+  return normalized(
+    trade.analysisSnapshot?.replayAudit?.analysisSummary?.entryTimingPhase ||
+    trade.analysisSnapshot?.analysisSummary?.entryTimingPhase ||
+    trade.entryTimingPhase
+  );
+}
+
 export const SCOUT_POLICY_CANDIDATES = Object.freeze([
   {
     key: 'baseline_all_scouts',
@@ -52,6 +60,11 @@ export const SCOUT_POLICY_CANDIDATES = Object.freeze([
     key: 'structural_pullback_only',
     label: 'Pullback/reteste com alvo estrutural',
     description: 'Combina pullback/reteste com exclusao de alvo nao estrutural; politica exploratoria estrita.'
+  },
+  {
+    key: 'no_slightly_late_entry',
+    label: 'Sem entrada levemente atrasada',
+    description: 'Exclui scouts congelados cuja fase de timing ja era SLIGHTLY_LATE_REDUCED_SIZE.'
   }
 ]);
 
@@ -64,6 +77,7 @@ export function matchesScoutPolicy(trade = {}, policyKey = 'baseline_all_scouts'
 
   const reason = reasonText(trade);
   const setup = setupText(trade);
+  const timing = timingText(trade);
   const lacksStructuralTarget = /NO_STRUCTURAL_LIQUIDITY_TARGET|TP1_MATHEMATICAL_NOT_EXECUTABLE/.test(reason);
   const rawContinuation = /BULLISH_CONTINUATION|BEARISH_CONTINUATION/.test(setup)
     || /(^|\|)(LONG_CONTINUATION|SHORT_CONTINUATION)(\||$)/.test(reason);
@@ -83,6 +97,8 @@ export function matchesScoutPolicy(trade = {}, policyKey = 'baseline_all_scouts'
       return pullbackOrRetest;
     case 'structural_pullback_only':
       return pullbackOrRetest && !lacksStructuralTarget;
+    case 'no_slightly_late_entry':
+      return timing !== 'SLIGHTLY_LATE_REDUCED_SIZE';
     default:
       throw new Error(`Politica SCOUT desconhecida: ${policyKey}`);
   }

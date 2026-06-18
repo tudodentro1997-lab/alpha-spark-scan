@@ -83,20 +83,6 @@ export function ICOScanner() {
               </span>
             </h4>
           </div>
-          )}
-        </Button>
-      </div>
-
-      {results && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h4 className="text-base font-semibold text-foreground flex items-center gap-2">
-              {t("analysis_results")}
-              <span className="text-xs font-normal text-muted-foreground bg-secondary/50 px-2 py-0.5 rounded-full">
-                {t("processed", { count: results.length.toString() })}
-              </span>
-            </h4>
-          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {results.map((ico) => (

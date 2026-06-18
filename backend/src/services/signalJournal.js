@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { translateDecisionReason, translateRegime, translateReasonList } from './scanner/reasonTranslator.js';
@@ -35,6 +36,22 @@ function readJournal() {
 function writeJournal(records) {
   ensureDataFile();
   fs.writeFileSync(JOURNAL_PATH, JSON.stringify(records.slice(-5000), null, 2), 'utf8');
+}
+
+function stableJournalId(prefix, parts = []) {
+  const digest = createHash('sha256')
+    .update(parts.map(part => String(part ?? '')).join('|'))
+    .digest('hex')
+    .slice(0, 20);
+  return `${prefix}_${digest}`;
+}
+
+function positiveNumber(...values) {
+  for (const value of values) {
+    const number = Number(value);
+    if (Number.isFinite(number) && number > 0) return number;
+  }
+  return 0;
 }
 
 export function normalizeJournalSymbol(symbol = '') {
@@ -296,14 +313,31 @@ function updatePendingOpportunityAudits(records = [], analysis = {}, meta = {}) 
 export function buildSignalRecord(analysis, meta = {}) {
   const timestamp = meta.timestamp || Date.now();
   const symbol = normalizeJournalSymbol(analysis?.symbol || meta.symbol || 'UNKNOWN');
-  const direction = analysis?.rawSignal || analysis?.signal || 'NO_TRADE';
+  const executionPlan = analysis?.executionPlan || {};
+  const direction = executionPlan.direction || analysis?.rawSignal || analysis?.signal || 'NO_TRADE';
   const score = Number(analysis?.score100 ?? analysis?.confidenceScore ?? 0);
   const genericScore = Number(analysis?.genericScore ?? analysis?.confidenceScore ?? analysis?.score100 ?? 0);
-  const routeScore = Number(analysis?.executionPlan?.routeEvidence?.opportunityScore ?? analysis?.routeScore ?? 0);
+  const routeScore = Number(executionPlan.routeEvidence?.opportunityScore ?? analysis?.routeScore ?? 0);
   const detectionPrice = getAnalysisAuditPrice(analysis);
   const id = `${timestamp}-${symbol.replace('/', '')}-${direction}-${score}`;
-  const entry = Number(analysis?.entryPrice || analysis?.price || analysis?.analysisPrice || 0);
-  const stopLoss = Number(analysis?.tradeStrategy?.stopLoss || 0);
+  const marketType = analysis?.marketType || meta.marketType || 'unknown';
+  const routeKey = executionPlan.route?.key || analysis?.setupType || 'UNCLASSIFIED';
+  const setupType = executionPlan.thesis?.setupType || analysis?.setupType || null;
+  const planCreatedAt = executionPlan.createdAt || analysis?.firstDetectedAt || meta.thesisCreatedAt || timestamp;
+  const entry = positiveNumber(executionPlan.levels?.entry, analysis?.entryPrice, analysis?.price, analysis?.analysisPrice);
+  const stopLoss = positiveNumber(executionPlan.levels?.stopLoss, analysis?.tradeStrategy?.stopLoss);
+  const takeProfit1 = positiveNumber(executionPlan.levels?.takeProfit1, analysis?.tradeStrategy?.takeProfit);
+  const takeProfit2 = positiveNumber(executionPlan.levels?.takeProfit2, analysis?.tradeStrategy?.takeProfit2);
+  const takeProfit3 = positiveNumber(executionPlan.levels?.takeProfit3, analysis?.tradeStrategy?.takeProfit3);
+  const thesisId = meta.thesisId || analysis?.thesisId || executionPlan.thesis?.id || stableJournalId('thesis', [
+    marketType, symbol, direction, routeKey, setupType, planCreatedAt
+  ]);
+  const planId = meta.planId || executionPlan.id || stableJournalId('plan', [
+    thesisId, entry, stopLoss, takeProfit1, takeProfit2, takeProfit3, analysis?.executionTF
+  ]);
+  const signalId = meta.signalId || stableJournalId('signal', [
+    planId, timestamp, meta.decisionStatus, meta.opportunityStage
+  ]);
   const riskUnit = entry > 0 && stopLoss > 0 ? Math.abs(entry - stopLoss) : null;
   const opportunityStage = meta.opportunityStage ||
     (String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ? 'EXECUTED'
@@ -315,11 +349,16 @@ export function buildSignalRecord(analysis, meta = {}) {
 
   return {
     id,
+    eventId: id,
+    thesisId,
+    planId,
+    signalId,
+    orderId: meta.orderId || meta.execution?.orderId || analysis?.orderId || null,
     timestamp,
     source: meta.source || 'unknown',
     mode: meta.mode || meta.analysisMode || analysis?.mode || analysis?.requestMode || null,
     symbol,
-    marketType: analysis?.marketType || meta.marketType || null,
+    marketType,
     exchangeSource: analysis?.exchangeSource || null,
     direction,
     signalStage: analysis?.signalStage || 'NEUTRAL',
@@ -327,12 +366,13 @@ export function buildSignalRecord(analysis, meta = {}) {
     score,
     priceSeen: detectionPrice,
     stage: analysis?.signalStage || meta.opportunityStage || 'WATCHING',
-    route: mapRouteToGroup(analysis?.executionPlan?.route?.key || analysis?.setupType, analysis?.setupType),
+    route: mapRouteToGroup(routeKey, setupType),
     blockers: analysis?.executionBlockers || [],
     genericScore,
     routeScore: Number.isFinite(routeScore) ? routeScore : null,
-    routeKey: analysis?.executionPlan?.route?.key || null,
-    routeLabel: analysis?.executionPlan?.route?.label || null,
+    routeKey,
+    routeLabel: executionPlan.route?.label || null,
+    setupType,
     scoreBucket: getScoreBucket(score),
     setupQuality: analysis?.setupQuality || null,
     decisionStatus: meta.decisionStatus || (analysis?.isExecutable === true ? 'EXECUTABLE' : 'PUBLISHED'),
@@ -354,9 +394,9 @@ export function buildSignalRecord(analysis, meta = {}) {
     regimeExecutionScore: analysis?.marketRegime?.executionScore ?? null,
     entry,
     stopLoss,
-    takeProfit1: Number(analysis?.tradeStrategy?.takeProfit || 0),
-    takeProfit2: Number(analysis?.tradeStrategy?.takeProfit2 || 0),
-    takeProfit3: Number(analysis?.tradeStrategy?.takeProfit3 || 0),
+    takeProfit1,
+    takeProfit2,
+    takeProfit3,
     riskReward: Number(analysis?.tradeStrategy?.riskReward || 0),
     tpSource: analysis?.tradeStrategy?.tpSource || null,
     blockedByGuard: !!analysis?.blockedByGuard,
@@ -364,6 +404,23 @@ export function buildSignalRecord(analysis, meta = {}) {
     executionWarnings: analysis?.executionWarnings || [],
     riskAdjustment: analysis?.riskAdjustment || null,
     opportunityStage,
+    frozenPlan: {
+      version: 'frozen-plan-v1',
+      frozenAt: timestamp,
+      thesisId,
+      planId,
+      direction: normalizeDirection(direction),
+      setupType,
+      routeKey,
+      executionTF: analysis?.executionTF || null,
+      entry: entry || null,
+      stopLoss: stopLoss || null,
+      takeProfit1: takeProfit1 || null,
+      takeProfit2: takeProfit2 || null,
+      takeProfit3: takeProfit3 || null,
+      riskReward: Number(analysis?.tradeStrategy?.riskReward || 0) || null,
+      tpSource: analysis?.tradeStrategy?.tpSource || null
+    },
     missedOpportunity: false,
     missedReason: null,
     opportunityAudit: {
@@ -392,7 +449,17 @@ export function buildSignalRecord(analysis, meta = {}) {
         version: analysis.scoreCalibration.version,
         preCapScore: analysis.scoreCalibration.preCapScore,
         finalConfidence: analysis.scoreCalibration.finalConfidence,
-        caps: analysis.scoreCalibration.caps || []
+        caps: analysis.scoreCalibration.caps || [],
+        shadowCandidate: analysis.scoreCalibration.shadowCandidate ? {
+          version: analysis.scoreCalibration.shadowCandidate.version,
+          operational: false,
+          preCapScore: analysis.scoreCalibration.shadowCandidate.preCapScore,
+          finalConfidence: analysis.scoreCalibration.shadowCandidate.finalConfidence,
+          blocks: analysis.scoreCalibration.shadowCandidate.blocks || {},
+          caps: analysis.scoreCalibration.shadowCandidate.caps || [],
+          weights: analysis.scoreCalibration.shadowCandidate.weights || {},
+          weightsSum: analysis.scoreCalibration.shadowCandidate.weightsSum
+        } : null
       } : null,
       reasons: extractReasons(analysis),
       smc: {
@@ -999,4 +1066,24 @@ export function getJournalRecords() {
 
 export function saveJournalRecords(records) {
   writeJournal(records);
+}
+
+export function mergeJournalRecordSnapshots(currentRecords = [], updatedRecords = [], baseRecordIds = []) {
+  const baseIds = new Set(baseRecordIds);
+  const updatesById = new Map(updatedRecords.filter(record => record?.id).map(record => [record.id, record]));
+  const currentIds = new Set(currentRecords.filter(record => record?.id).map(record => record.id));
+  const merged = currentRecords.map(record => updatesById.get(record.id) || record);
+
+  for (const record of updatedRecords) {
+    if (!record?.id || currentIds.has(record.id) || baseIds.has(record.id)) continue;
+    merged.push(record);
+  }
+
+  return merged.slice(-5000);
+}
+
+export function mergeJournalRecords(updatedRecords, { baseRecordIds = [] } = {}) {
+  const merged = mergeJournalRecordSnapshots(readJournal(), updatedRecords, baseRecordIds);
+  writeJournal(merged);
+  return merged;
 }

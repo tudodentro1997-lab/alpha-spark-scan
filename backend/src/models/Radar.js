@@ -13,6 +13,8 @@ const radarSchema = new mongoose.Schema({
   qualityAction: { type: String, default: '' },
   opportunityQuality: { type: mongoose.Schema.Types.Mixed, default: null },
   alphaScore: { type: Number, default: 0 },
+  volume24h: { type: Number, default: 0 },
+  change24h: { type: Number, default: 0 },
   timeframe: { type: String, default: '15m' },
   phase: { type: String, enum: ['WATCHER', 'TRIGGER'], default: 'WATCHER' },
   watcherState: { type: String, default: 'WATCHING' },

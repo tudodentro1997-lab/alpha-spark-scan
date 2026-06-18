@@ -22,6 +22,35 @@ Links:
 
 ## Lista Atual
 
+### 2026-06-17 - Vazamento de Spark Credits em falhas de rotas (/scan, /analyze, /chart-screenshot)
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: SaaS / Creditos / Rotas
+Arquivo(s): `backend/src/routes/marketRoutes.js`
+Descricao: Os endpoints de Simple Scan (`/scan`), Manual Analysis (`/analyze`) e Visual Analysis (`/chart-screenshot`) consomem créditos do usuário comum mas não utilizam a opção `{ refundOnFailure: true }` no middleware `requireCredits`.
+Impacto: Se as chamadas externas das exchanges falharem com timeouts ou erros internos, os créditos do usuário são permanentemente consumidos sem retorno útil.
+Evidencia: Auditoria realizada em `backend/src/routes/marketRoutes.js`.
+Plano de correcao: Adicionar `{ refundOnFailure: true }` no middleware `requireCredits` destas três rotas.
+Links:
+- [[varredura_automatica]]
+- [[busca_manual]]
+- [[planos_e_creditos]]
+
+### 2026-06-17 - Poluicao do Radar global por varreduras isoladas de usuarios comuns
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Sinais / Varredura / Radar
+Arquivo(s): `backend/src/services/scanner/scannerV2.js`, `backend/src/services/scanner/radarService.js`
+Descricao: Quando um usuário comum aciona uma varredura isolada HTTP (`isolated: true`), o scanner chama `radarService.addToRadar(analysis)` para todo candidato promissor encontrado.
+Impacto: Sinais detectados em varreduras públicas sob demanda infectam a coleção global do Radar, fazendo com que o robô Nexus do administrador reavalie e possa abrir ordens automáticas indevidas na conta real do admin baseado nas buscas de usuários comuns.
+Evidencia: Auditoria em `backend/src/services/scanner/scannerV2.js` (chamada a `addToRadar`).
+Plano de correcao: Não persistir análises no Radar global se a varredura for do tipo isolada ou disparada por usuários comuns.
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+
 ### 2026-06-12 - Aba de Sinais ainda nao prova edge financeiro
 
 Severidade: CRITICO
@@ -171,30 +200,6 @@ Atualizacao 2026-06-12: Os coeficientes do score direcional somam 110%. A tentat
 Links:
 - [[regras_nexus]]
 - [[auditoria_sinais_2026_06_12]]
-### 2026-06-08 - Avaliador periodico pode sobrescrever sinais novos durante batch longo
-
-Severidade: ALTO
-Status: ABERTO
-Modulo: Radar / Avaliador Periodico / Journal
-Descricao: O job periodico carrega o journal inteiro, processa um lote e salva o array inteiro ao final. Se o Radar gravar novos sinais durante a rodada, esses registros podem ser perdidos ao sobrescrever a versao antiga do arquivo.
-Impacto: Pode apagar oportunidades novas e distorcer o historico do Radar.
-Plano de correcao: Recarregar o journal antes de gravar, fazer merge por `id` ou criar atualizacao atomica por registro.
-Links:
-- [[varredura_automatica]]
-- [[backtest]]
-
-### 2026-06-08 - Avaliador periodico precisa garantir candle fechado na janela de 15m
-
-Severidade: MEDIO
-Status: ABERTO
-Modulo: Radar / Avaliador Periodico / Backtest
-Descricao: A medicao atual usa candles de 15m a partir do timestamp do sinal, mas ainda precisa garantir explicitamente que o candle em formacao nao entre na janela de avaliacao.
-Impacto: Pode contaminar a medicao com candle ainda aberto e quebrar a regra conservadora do projeto.
-Plano de correcao: Filtrar apenas candles totalmente fechados antes de calcular TP/SL e MFE/MAE.
-Links:
-- [[regras_nexus]]
-- [[backtest]]
-
 ### 2026-06-11 - Radar pode misturar Spot e Futures por identidade baseada so em symbol
 
 Severidade: CRITICO
@@ -207,19 +212,6 @@ Plano de correcao: Usar identidade `{ symbol, marketType }` ou `_id` em buscas, 
 Links:
 - [[auditoria_radar_nexus_2026_06_11]]
 - [[plano_correcao_radar_nexus_2026_06_11]]
-- [[varredura_automatica]]
-
-### 2026-06-11 - WAIT_PULLBACK pode perder reavaliacao regular
-
-Severidade: CRITICO
-Status: ABERTO
-Modulo: Nexus / Radar / Trigger
-Arquivo(s): `backend/src/services/scanner/radarService.js`
-Descricao: Entradas em `WAIT_PULLBACK` podem ficar fora da fila regular do watcher e depender de trigger limitado.
-Impacto: O Radar pode perder o momento em que o pullback vira `IDEAL_PULLBACK_ENTRY`.
-Plano de correcao: Criar faixa de rechecagem para pullbacks em espera e promover prioridade quando o timing virar entrada.
-Links:
-- [[auditoria_radar_nexus_2026_06_11]]
 - [[varredura_automatica]]
 
 ### 2026-06-11 - Falta trilha unica de decisao do Radar ate o painel

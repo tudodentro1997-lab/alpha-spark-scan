@@ -108,6 +108,39 @@ export const authApi = {
         return handleAuthResponse(response);
     },
 
+    async getWhatsappAlerts() {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me/whatsapp-alerts`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        return handleAuthResponse(response);
+    },
+
+    async updateWhatsappAlerts(settings: {
+        enabled?: boolean;
+        phone?: string;
+        minStage?: 'ENTRY' | 'EXECUTABLE';
+        minScore?: number;
+        cooldownMinutes?: number;
+        autoScan?: {
+            enabled?: boolean;
+            intervalMinutes?: number;
+            market?: 'spot' | 'futures';
+            mode?: 'safe' | 'aggressive';
+        };
+    }) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me/whatsapp-alerts`, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify(settings)
+        });
+        return handleAuthResponse(response);
+    },
+
     async completeOnboarding(preferences = {}) {
         const token = localStorage.getItem('auth_token');
         const response = await fetch(`${API_BASE_URL}/me/onboarding`, {

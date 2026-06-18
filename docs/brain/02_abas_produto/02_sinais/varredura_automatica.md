@@ -49,3 +49,48 @@ O motor de **Varredura Automática (Autoscan)** é o serviço responsável por a
 - [[motor_de_analise]]
 - [[nexus_dashboard]]
 - [[planos_e_creditos]]
+
+## 2026-06-18 - P0 de integridade do Radar
+
+- O avaliador periodico passou a excluir explicitamente o candle 15m ainda aberto e a usar o fechamento do candle para delimitar a janela.
+- O signal journal passou a usar IDs estaveis e merge por ID antes de salvar o batch, evitando apagar eventos gravados durante uma avaliacao longa.
+- A fila regular do watcher passou a reservar capacidade para `WAIT_PULLBACK` antigo, preservando prioridade para entradas prontas.
+- A regra experimental que obrigava todo scout levemente atrasado a esperar novo reteste foi reprovada no replay de 30 dias e permanece desligada.
+- Validacao focada: 145 testes aprovados e `LOOKAHEAD=0` no replay pareado.
+- A execucao automatica real continua bloqueada por falta de edge sustentado em 90 dias.
+
+Links:
+- [[backtest]]
+- [[motor_de_analise]]
+- [[bugs_resolvidos]]
+
+---
+
+## 2026-06-17 - Alertas por WhatsApp
+
+Regra implementada:
+- A varredura HTTP autenticada pode enviar alerta para o WhatsApp do usuario que iniciou o scan.
+- O envio e opt-in por usuario em `User.settings.whatsappAlerts`.
+- Configuracao via `GET /api/auth/me/whatsapp-alerts` e `PATCH /api/auth/me/whatsapp-alerts`.
+- O backend so dispara para sinais direcionais `LONG`/`SHORT` com estagio minimo configurado (`ENTRY` ou `EXECUTABLE`), score minimo, entrada e stop loss presentes.
+- Ativos `WATCHING`, radar-only, `NO_TRADE`, sem stop, sem entrada ou abaixo do score minimo nao disparam WhatsApp.
+- O provedor atual e Twilio WhatsApp, ativado por `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` e `TWILIO_WHATSAPP_FROM`.
+- Sem essas variaveis, a varredura continua normal e o envio e registrado como provedor desabilitado.
+- O usuario pode ativar `autoScan.enabled` para o servidor rodar varredura recorrente e enviar WhatsApp somente quando existir entrada valida.
+- Intervalo minimo: 30 minutos. Opcoes de UI: 30, 60 e 120 minutos.
+- Usuario comum fica restrito a Spot; Futuros seguem restritos ao admin.
+- O servico roda um scan compartilhado por perfil de mercado/modo e notifica os usuarios vencidos, evitando uma varredura separada para cada usuario.
+
+Servico associado:
+- `backend/src/services/whatsappSignalService.js`
+- `backend/src/services/whatsappAutoScanService.js`
+
+Anti-spam:
+- Cooldown padrao de 60 minutos por usuario/simbolo/direcao/entrada.
+- Cooldown configuravel entre 15 e 1440 minutos.
+- A mensagem inclui ativo, direcao, status, setup, score, entrada, stop, TP1/TP2/TP3, invalidacao e aviso de uso informativo.
+
+---
+
+## 🔍 Auditoria Operacional
+- O roteiro de auditoria adversarial completo para este motor de processamento background está estruturado em [[audit_prompt_autoscan]].

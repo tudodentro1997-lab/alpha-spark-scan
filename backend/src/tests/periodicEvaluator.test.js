@@ -1,6 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import { filterClosedFutureCandles, getCandlesClosedInsideWindow, getCandleCloseTime } from '../services/periodicEvaluator.js';
 import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
+
+test('periodic evaluator excludes the open 15m candle and derives close time deterministically', () => {
+  const timeframeMs = 15 * 60 * 1000;
+  const signalTimestamp = timeframeMs;
+  const candles = [
+    { openTime: signalTimestamp, close: 101 },
+    { openTime: signalTimestamp + timeframeMs, close: 102 },
+    { openTime: signalTimestamp + (2 * timeframeMs), close: 103 }
+  ];
+
+  assert.strictEqual(getCandleCloseTime(candles[0]), signalTimestamp + timeframeMs);
+  const closed = filterClosedFutureCandles(candles, {
+    signalTimestamp,
+    evaluationTimestamp: signalTimestamp + (2 * timeframeMs) + 1
+  });
+
+  assert.deepStrictEqual(closed.map(candle => candle.close), [101, 102]);
+});
+
+test('periodic evaluator scopes windows by candle close, not candle open', () => {
+  const timeframeMs = 15 * 60 * 1000;
+  const signalTimestamp = timeframeMs;
+  const candles = [
+    { openTime: signalTimestamp, close: 101 },
+    { openTime: signalTimestamp + timeframeMs, close: 102 },
+    { openTime: signalTimestamp + (3 * timeframeMs), close: 104 }
+  ];
+
+  const firstHour = getCandlesClosedInsideWindow(candles, {
+    signalTimestamp,
+    windowMs: 60 * 60 * 1000
+  });
+
+  assert.deepStrictEqual(firstHour.map(candle => candle.close), [101, 102, 104]);
+});
 
 test('mapRouteToGroup correctly categorizes setups', () => {
   assert.strictEqual(mapRouteToGroup('TREND_CONTINUATION', 'pullback'), 'trend');

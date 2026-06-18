@@ -24,6 +24,7 @@ router.get('/exchange-info', apiLimiter, marketController.getExchangeInfo);
 router.get('/scan', requireAuth, requireCredits('scan_simples'), apiLimiter, marketController.getScan);
 router.get('/news', apiLimiter, marketController.getNews);
 router.get('/fundamental', requireAuth, requireCredits('analise_fundamental', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalAnalysis);
+router.get('/fundamental-entry', requireAuth, requireCredits('analise_simples', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalEntryAnalysis);
 router.get('/fundamental-scan', requireAuth, requireCredits('scan_fundamental', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalScan);
 router.get('/logs', marketController.getLogs);
 

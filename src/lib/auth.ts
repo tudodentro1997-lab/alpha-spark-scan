@@ -27,6 +27,21 @@ export interface User {
   analisesHoje: number;             // Future: rate limiting
   ultimaAnalise: string | null;     // Future: rate limiting
   creditBalance?: number;
+  whatsappAlerts?: {
+    enabled: boolean;
+    phone: string;
+    minStage: "ENTRY" | "EXECUTABLE";
+    minScore: number;
+    cooldownMinutes: number;
+    autoScan?: {
+      enabled: boolean;
+      intervalMinutes: number;
+      market: "spot" | "futures";
+      mode: "safe" | "aggressive";
+      lastRunAt?: string | null;
+      nextRunAt?: string | null;
+    };
+  };
   onboardingCompleted?: boolean;
 }
 

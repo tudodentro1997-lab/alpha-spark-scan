@@ -10,6 +10,7 @@ import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from './hybridTr
 import { buildExecutionWatcherDecision } from './executionWatcher.js';
 import { applyRegimeExecutionPlanToSignal } from './regimeExecutionPlanBuilder.js';
 import { promoteReversalFormationForRadar } from './radarPromotions.js';
+import { selectWatcherQueue } from './radarQueuePolicy.js';
 import {
   buildOpportunityQualityFields,
   evaluateQualityExecutionGate,
@@ -99,6 +100,8 @@ export class RadarService {
     const score100 = Number(radarAnalysis.score100 ?? radarAnalysis.confidenceScore ?? 0);
     const scoreObj = radarAnalysis.scoreObj || {};
     const aiResult = radarAnalysis.aiResult || {};
+    const volume24h = getRadarVolume24h(radarAnalysis);
+    const change24h = getRadarChange24h(radarAnalysis);
     const alphaEntryScore = getAlphaEntryScore();
     const radarMinScore = getAdaptiveRadarMinScore(radarAnalysis, alphaEntryScore);
 
@@ -152,6 +155,8 @@ export class RadarService {
           genericScore: score100,
           routeScore: Number(executionPlan.routeEvidence?.opportunityScore || radarScore),
           alphaScore: scoreObj.rawScore,
+          volume24h,
+          change24h,
           marketType,
           signal,
           phase: nextPhase,
@@ -214,6 +219,8 @@ export class RadarService {
         genericScore: score100,
         routeScore: Number(executionPlan.routeEvidence?.opportunityScore || radarScore),
         alphaScore: scoreObj.rawScore,
+        volume24h,
+        change24h,
         phase: nextPhase,
         watcherState: executionPlan.state,
         nextAction: executionPlan.nextAction,
@@ -321,6 +328,10 @@ export class RadarService {
 
         // 1. Buscar dados frescos
         const ticker = await exchange.fetchTicker(symbol, 'binance', marketType);
+        await Radar.updateOne({ _id: entry._id }, {
+          volume24h: Number(ticker.quoteVolume || 0),
+          change24h: Number(ticker.percentage || 0),
+        });
         const [
           klines1m,
           klines5m,
@@ -812,6 +823,10 @@ export class RadarService {
 
       // 1. Buscar dados frescos
       const ticker = await exchange.fetchTicker(symbol, 'binance', marketType);
+      await Radar.updateOne({ _id: entry._id }, {
+        volume24h: Number(ticker.quoteVolume || 0),
+        change24h: Number(ticker.percentage || 0),
+      });
       const [
         klines1m,
         klines5m,
@@ -1292,6 +1307,16 @@ function normalizeRadarSignal(signal) {
   return 'NO_TRADE';
 }
 
+function getRadarVolume24h(analysis = {}) {
+  const value = Number(analysis.asset?.volume24h ?? analysis.ticker?.quoteVolume ?? analysis.volume24h ?? 0);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function getRadarChange24h(analysis = {}) {
+  const value = Number(analysis.asset?.change24h ?? analysis.ticker?.priceChangePercent ?? analysis.change24h ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
 function promoteEarlyMoveForRadar(analysis = {}, existingEntry = null) {
   const currentSignal = normalizeRadarSignal(analysis.rawSignal || analysis.signal);
   const earlyMove = analysis.earlyMove || {};
@@ -1718,32 +1743,12 @@ async function getWatcherRadarEntries(queryFilter) {
     .sort({ qualityScore: -1, score100: -1, updatedAt: -1, createdAt: -1 })
     .limit(Math.max(maxRadarSlots * 2, maxRadarSlots));
 
-  const priority = candidates
-    .filter(isPriorityTriggerEntry)
-    .sort((a, b) => getTriggerPriorityScore(b) - getTriggerPriorityScore(a));
-  const regular = candidates
-    .filter(entry => !isPriorityTriggerEntry(entry) && !isWaitPullbackEntry(entry))
-    .sort((a, b) => getStoredQualityScore(b) - getStoredQualityScore(a));
-
-  const selected = [];
-  const seen = new Set();
-  const add = entry => {
-    const id = String(entry._id || entry.symbol);
-    if (seen.has(id)) return;
-    seen.add(id);
-    selected.push(entry);
-  };
-
-  for (const entry of priority) {
-    if (selected.length >= maxRadarSlots) break;
-    add(entry);
-  }
-  for (const entry of regular) {
-    if (selected.length >= maxRadarSlots) break;
-    add(entry);
-  }
-
-  return selected;
+  return selectWatcherQueue(candidates, maxRadarSlots, {
+    isPriority: isPriorityTriggerEntry,
+    isWaitPullback: isWaitPullbackEntry,
+    priorityScore: getTriggerPriorityScore,
+    qualityScore: getStoredQualityScore
+  });
 }
 
 async function getPriorityTriggerRadarEntries(queryFilter, maxTriggerAssets) {

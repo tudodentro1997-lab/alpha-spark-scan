@@ -15,6 +15,8 @@ router.post('/google', authLimiter, authController.googleLogin);
 router.post('/logout', authController.logout);
 router.get('/me', requireAuth, authController.getMe);
 router.patch('/me/onboarding', requireAuth, authController.updateOnboarding);
+router.get('/me/whatsapp-alerts', requireAuth, authController.getWhatsappAlerts);
+router.patch('/me/whatsapp-alerts', requireAuth, authController.updateWhatsappAlerts);
 router.get('/wallet', requireAuth, authController.getWallet);
 
 export default router;

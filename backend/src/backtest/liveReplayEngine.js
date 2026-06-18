@@ -517,7 +517,7 @@ function decisionRecord({ timestamp, symbol, analysis, plan, validation, replayA
   };
 }
 
-function modeDefinitions(options = {}) {
+export function modeDefinitions(options = {}) {
   const base = [
     {
       key: 'conservative',
@@ -534,8 +534,7 @@ function modeDefinitions(options = {}) {
       observation: 'Mais flexivel para scout/micro scout, mantendo stop e bloqueios fortes.'
     }
   ];
-  if (options.lifecycleCompare !== true) return base;
-  return base.flatMap(mode => [
+  let modes = options.lifecycleCompare !== true ? base : base.flatMap(mode => [
     {
       ...mode,
       key: `${mode.key}_legacy`,
@@ -550,6 +549,24 @@ function modeDefinitions(options = {}) {
       observation: `${mode.observation} Versao atual com MovementLifecycle ligado.`
     }
   ]);
+  if (options.timingReentryCompare === true) {
+    modes = modes.flatMap(mode => [
+      {
+        ...mode,
+        key: `${mode.key}_timing_baseline`,
+        label: `${mode.label} Timing baseline`,
+        observation: `${mode.observation} Baseline sem espera obrigatoria para entrada levemente atrasada.`
+      },
+      {
+        ...mode,
+        key: `${mode.key}_timing_reentry`,
+        label: `${mode.label} Timing reentry`,
+        watcherOptions: { ...mode.watcherOptions, requirePullbackForSlightlyLateScout: true },
+        observation: `${mode.observation} Candidato sombra: entrada levemente atrasada aguarda novo pullback/reteste.`
+      }
+    ]);
+  }
+  return modes;
 }
 
 export async function runLiveReplayBinance30d(options = {}) {
@@ -613,7 +630,10 @@ export async function runLiveReplayBinance30d(options = {}) {
   const opportunityAudit = options.opportunityAudit === true;
   const targetAuditHorizonCandles = Math.max(1, Math.round(num(options.targetAuditHorizonCandles, 288)));
 
-  for (const mode of modeDefinitions({ lifecycleCompare: options.lifecycleCompare === true })) {
+  for (const mode of modeDefinitions({
+    lifecycleCompare: options.lifecycleCompare === true,
+    timingReentryCompare: options.timingReentryCompare === true
+  })) {
     if (Array.isArray(options.modes) && !options.modes.some(key => mode.key === key || mode.key.startsWith(`${key}_`))) continue;
     const simulator = new TradeSimulator({
       initialCapital: 100,
@@ -1029,6 +1049,9 @@ export async function runLiveReplayBinance30d(options = {}) {
       partialWeights: partialWeightsFor(partialModel) || 'regime_default'
     },
     analysisHistoryPolicy,
+    experiments: {
+      timingReentryCompare: options.timingReentryCompare === true
+    },
     lookaheadFailures: totalLookaheadFailures,
     modes: modeResults,
     auditData: auditCompare ? auditData : null,

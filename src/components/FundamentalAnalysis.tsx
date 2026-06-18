@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { analyzeFundamentals, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalResult, FundamentalScanItem, FundamentalScanResult, listPersonalHoldAssets, PersonalHoldAsset, removePersonalHoldAsset, savePersonalHoldAsset } from "@/lib/fundamental-api";
+import { analyzeFundamentals, analyzeFundamentalEntry, scanFundamentalHoldOpportunities, formatUSD, formatNumber, FundamentalEntryAnalysis, FundamentalResult, FundamentalScanItem, FundamentalScanResult, listPersonalHoldAssets, PersonalHoldAsset, removePersonalHoldAsset, savePersonalHoldAsset } from "@/lib/fundamental-api";
 import {
   Search, TrendingUp, TrendingDown, Shield, Users, Coins,
   BarChart3, Globe, FileText, Lock, Activity, ExternalLink,
@@ -174,6 +174,54 @@ function SourceTrustPanel({ result }: { result: FundamentalResult }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+function OfficialEvidencePanel({ result }: { result: FundamentalResult }) {
+  const resources = result.officialResources;
+  const resourceLinks = [
+    ['Site oficial', resources?.website], ['Whitepaper', resources?.whitepaper],
+    ['GitHub oficial', resources?.github], ['Explorer', resources?.explorer], ['Anúncios', resources?.announcement],
+  ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+  const audits = result.auditEvidence?.thirdParty;
+  const listings = result.listingVenues || [];
+  return (
+    <div className="mb-6 grid grid-cols-1 gap-3 lg:grid-cols-3">
+      <div className="rounded-xl border border-blue-400/20 bg-blue-400/5 p-4">
+        <p className="m-0 text-[10px] font-black uppercase tracking-widest text-blue-300">Fontes oficiais</p>
+        <div className="mt-3 flex flex-wrap gap-2">{resourceLinks.length ? resourceLinks.map(([label, url]) => <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border border-blue-300/20 bg-blue-300/10 px-2.5 py-1.5 text-[10px] font-bold text-blue-100 no-underline hover:bg-blue-300/20"><ExternalLink size={11} /> {label}</a>) : <p className="m-0 text-[11px] text-white/40">Nenhum link oficial confirmado.</p>}</div>
+      </div>
+      <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-4">
+        <p className="m-0 text-[10px] font-black uppercase tracking-widest text-emerald-300">Auditorias e contrato</p>
+        <p className="m-0 mt-2 text-[11px] text-white/55">Auditorias independentes declaradas: <span className="font-black text-white">{audits?.declaredCount ?? 0}</span></p>
+        <div className="mt-2 flex flex-wrap gap-2">{audits?.links?.length ? audits.links.map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border border-emerald-300/20 bg-emerald-300/10 px-2 py-1 text-[9px] font-bold text-emerald-100 no-underline"><FileText size={10} /> Relatório {index + 1}</a>) : <p className="m-0 text-[10px] leading-relaxed text-amber-200/70">Nenhum relatório independente com link foi confirmado. GoPlus não substitui auditoria formal.</p>}</div>
+      </div>
+      <div className="rounded-xl border border-purple-400/20 bg-purple-400/5 p-4">
+        <p className="m-0 text-[10px] font-black uppercase tracking-widest text-purple-300">Onde está listada</p>
+        <div className="mt-3 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">{listings.length ? listings.map((listing) => listing.tradeUrl ? <a key={listing.name} href={listing.tradeUrl} target="_blank" rel="noopener noreferrer" className="rounded-md border border-purple-300/20 bg-purple-300/10 px-2 py-1 text-[9px] font-bold text-purple-100 no-underline">{listing.name}{listing.quote ? ` / ${listing.quote}` : ''}</a> : <span key={listing.name} className="rounded-md border border-white/10 bg-black/15 px-2 py-1 text-[9px] text-white/55">{listing.name}</span>) : <p className="m-0 text-[11px] text-white/40">Listagens não confirmadas.</p>}</div>
+      </div>
+    </div>
+  );
+}
+
+function FundamentalEntryResultPanel({ analysis, error }: { analysis: FundamentalEntryAnalysis | null; error: string | null }) {
+  if (error) return <div className="mb-6 rounded-xl border border-destructive/25 bg-destructive/5 p-4 text-xs text-destructive">{error}</div>;
+  if (!analysis) return null;
+  const color = analysis.direction === 'LONG' ? '#26a69a' : analysis.direction === 'SHORT' ? '#ef5350' : '#f7c948';
+  const labels = { daily: 'Diário', weekly: 'Semanal', monthly: 'Mensal' } as const;
+  return (
+    <div className="mb-6 rounded-xl border p-5" style={{ borderColor: `${color}45`, background: `${color}08` }}>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="m-0 text-[10px] font-black uppercase tracking-widest" style={{ color }}>Análise gráfica para entrada</p><h3 className="m-0 mt-1 text-lg font-black text-white">{analysis.direction === 'NO_TRADE' ? 'Sem entrada confirmada' : `${analysis.direction} em contexto de hold`}</h3><p className="m-0 mt-1 text-[11px] text-white/45">Candles fechados 1D, 1W e 1M · confiança {analysis.confidence}/100</p></div><Badge text={analysis.status.replaceAll('_', ' ')} color={color} /></div>
+      <div className="mt-4 grid grid-cols-3 gap-2">{(Object.keys(labels) as Array<keyof typeof labels>).map((key) => { const timeframe = analysis.timeframes[key]; const tfColor = timeframe.direction === 'LONG' ? '#26a69a' : timeframe.direction === 'SHORT' ? '#ef5350' : '#f7c948'; return <div key={key} className="rounded-lg border border-white/10 bg-black/20 p-3 text-center"><p className="m-0 text-[9px] uppercase text-white/35">{labels[key]}</p><p className="m-0 mt-1 text-xs font-black" style={{ color: tfColor }}>{timeframe.direction}</p></div>; })}</div>
+      {analysis.plan ? <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className="rounded-lg border border-white/10 bg-black/20 p-3"><p className="m-0 text-[9px] uppercase text-white/35">Zona de entrada</p><p className="m-0 mt-1 text-xs font-black text-white">{formatUSD(analysis.plan.entryZone.low)} – {formatUSD(analysis.plan.entryZone.high)}</p></div>
+        <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3"><p className="m-0 text-[9px] uppercase text-white/35">Stop técnico</p><p className="m-0 mt-1 text-xs font-black text-destructive">{formatUSD(analysis.plan.stopLoss)}</p></div>
+        <div className="rounded-lg border border-success/20 bg-success/5 p-3"><p className="m-0 text-[9px] uppercase text-white/35">Alvo 1</p><p className="m-0 mt-1 text-xs font-black text-success">{formatUSD(analysis.plan.takeProfits[0])}</p></div>
+        <div className="rounded-lg border border-success/20 bg-success/5 p-3"><p className="m-0 text-[9px] uppercase text-white/35">Alvo 2</p><p className="m-0 mt-1 text-xs font-black text-success">{formatUSD(analysis.plan.takeProfits[1])}</p></div>
+        <div className="col-span-2 rounded-lg border border-white/10 bg-black/15 p-3 md:col-span-4"><p className="m-0 text-[10px] font-bold text-white/70">Confirmação necessária</p><p className="m-0 mt-1 text-[10px] leading-relaxed text-white/45">{analysis.plan.confirmation}</p><p className="m-0 mt-2 text-[10px] leading-relaxed text-amber-200/70">{analysis.plan.invalidation}</p></div>
+      </div> : <p className="m-0 mt-4 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-[11px] text-amber-200/75">Timeframes sem alinhamento ou stop técnico largo demais. Aguardar nova estrutura.</p>}
+      {analysis.warning && <p className="m-0 mt-3 text-[10px] font-bold text-destructive">{analysis.warning}</p>}<p className="m-0 mt-3 text-[9px] text-white/30">{analysis.disclaimer}</p>
+    </div>
+  );
+}
+
 export function FundamentalAnalysis() {
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -189,6 +237,9 @@ export function FundamentalAnalysis() {
   const [isHoldListLoading, setIsHoldListLoading] = useState(true);
   const [holdMutationTarget, setHoldMutationTarget] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
+  const [entryAnalysis, setEntryAnalysis] = useState<FundamentalEntryAnalysis | null>(null);
+  const [isEntryAnalyzing, setIsEntryAnalyzing] = useState(false);
+  const [entryAnalysisError, setEntryAnalysisError] = useState<string | null>(null);
   const scanScrollPositionRef = useRef(0);
   const { t, locale } = useI18n();
   const { refreshProfile } = useAuth();
@@ -257,6 +308,8 @@ export function FundamentalAnalysis() {
       const data = await analyzeFundamentals(target);
       void refreshProfile();
       setResult(data);
+      setEntryAnalysis(null);
+      setEntryAnalysisError(null);
       setCanReturnToScan(preserveScan && Boolean(holdScan));
     } catch (err) {
       const message = err instanceof Error ? err.message : t("not_found");
@@ -290,6 +343,20 @@ export function FundamentalAnalysis() {
   };
 
   const handleSearch = async () => runAnalysis(query);
+  const handleEntryAnalysis = async () => {
+    if (!result?.simbolo || isEntryAnalyzing) return;
+    setIsEntryAnalyzing(true);
+    setEntryAnalysisError(null);
+    try {
+      const analysis = await analyzeFundamentalEntry(result.simbolo);
+      setEntryAnalysis(analysis);
+      void refreshProfile();
+    } catch (err) {
+      setEntryAnalysisError(err instanceof Error ? err.message : 'Falha na análise gráfica de entrada.');
+    } finally {
+      setIsEntryAnalyzing(false);
+    }
+  };
   const handleScanAudit = async (symbol: string) => {
     scanScrollPositionRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
     await runAnalysis(symbol, true);
@@ -346,6 +413,17 @@ export function FundamentalAnalysis() {
   const fundamentalScoreValue = result.score?.fundamentalScore ?? result.score?.total ?? 0;
   const riskScoreValue = result.score?.riskScore ?? 0;
   const dataConfidenceValue = result.score?.dataConfidenceScore ?? 0;
+  const fundamentalV2 = result.fundamentalV2;
+  const v2ScoreColor = (value: number) => value >= 70 ? '#26a69a' : value >= 50 ? '#f7c948' : '#ef5350';
+  const formatMultiple = (value: number | null | undefined) => Number.isFinite(value) ? `${Number(value).toFixed(2)}x` : 'Sem dados';
+  const v2BlockerLabel = (blocker: string) => ({
+    CONTRACT_HIGH_RISK: 'risco crítico no contrato',
+    V2_TOKENOMICS_CRITICAL: 'tokenomics crítica',
+    V2_LIQUIDITY_CRITICAL: 'liquidez insuficiente',
+    V2_INSUFFICIENT_DATA: 'dados insuficientes',
+    HOLDERS_CONCENTRATED: 'concentração elevada de holders',
+    UNLOCK_SCHEDULE_UNKNOWN: 'cronograma de unlock desconhecido',
+  }[blocker] || blocker);
 
   const veredito = result.conclusion?.tipoAtivo || "Dados Insuficientes";
   
@@ -408,6 +486,14 @@ export function FundamentalAnalysis() {
             {savedHoldIds.has(result.canonicalIdentity.coinGeckoId) ? 'Remover da minha lista' : 'Adicionar à minha lista'}
           </button>
         )}
+        <button
+          type="button"
+          disabled={isEntryAnalyzing}
+          onClick={handleEntryAnalysis}
+          className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-cyan-100 transition hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isEntryAnalyzing ? <><RefreshCw size={15} className="animate-spin" /> Analisando 1D/1W/1M...</> : <><BarChart3 size={15} /> Analisar gráfico para entrada <FeatureCostBadge feature="manualAnalysis" /></>}
+        </button>
       </div>
 
       <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} isLoading={isLoading} />
@@ -483,6 +569,9 @@ export function FundamentalAnalysis() {
         </div>
       </div>
 
+      <OfficialEvidencePanel result={result} />
+      <FundamentalEntryResultPanel analysis={entryAnalysis} error={entryAnalysisError} />
+
       {/* ── Resumo Executivo & Veredito Final (Destaque Premium) ────────────────── */}
       <div className="rounded-xl border p-6 mb-6 shadow-xl relative overflow-hidden" style={{
         background: `linear-gradient(180deg, ${vereditoColor}08, rgba(22, 27, 34, 0.4))`,
@@ -544,6 +633,64 @@ export function FundamentalAnalysis() {
           Scores heurísticos ainda não validados como previsão de retorno. Use-os para comparar evidências, risco e cobertura de dados.
         </p>
       </div>
+
+      {fundamentalV2 && (
+        <div className="mb-6 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.035] p-5 shadow-xl">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="m-0 text-[10px] font-black uppercase tracking-[0.22em] text-cyan-200">Motor Fundamental V2</p>
+              <h3 className="m-0 mt-1 text-lg font-black text-white">{fundamentalV2.verdict.label}</h3>
+              <p className="m-0 mt-1 max-w-3xl text-[11px] leading-relaxed text-white/50">{fundamentalV2.verdict.summary}</p>
+            </div>
+            <div className="rounded-xl border border-cyan-300/20 bg-black/20 px-4 py-3 text-center">
+              <p className="m-0 text-[9px] font-black uppercase tracking-widest text-white/35">Score composto</p>
+              <p className="m-0 mt-1 text-2xl font-black" style={{ color: v2ScoreColor(fundamentalV2.overallScore) }}>{fundamentalV2.overallScore}/100</p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+            {Object.values(fundamentalV2.blocks).map((block) => (
+              <div key={block.label} className="rounded-lg border border-white/10 bg-black/20 p-3">
+                <p className="m-0 text-[9px] font-black uppercase tracking-wider text-white/40">{block.label}</p>
+                <p className="m-0 mt-1 text-xl font-black" style={{ color: v2ScoreColor(block.score) }}>{block.score}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+            <div className="rounded-lg border border-white/10 bg-black/15 p-3">
+              <p className="m-0 text-[9px] uppercase text-white/35">Volume acumulado 7d</p>
+              <p className="m-0 mt-1 text-xs font-bold text-white">{formatUSD(fundamentalV2.metrics.volumeTotal7d)}</p>
+            </div>
+            <div className="rounded-lg border border-white/10 bg-black/15 p-3">
+              <p className="m-0 text-[9px] uppercase text-white/35">Volume acumulado 30d</p>
+              <p className="m-0 mt-1 text-xs font-bold text-white">{formatUSD(fundamentalV2.metrics.volumeTotal30d)}</p>
+            </div>
+            <div className="rounded-lg border border-white/10 bg-black/15 p-3">
+              <p className="m-0 text-[9px] uppercase text-white/35">MCap / TVL</p>
+              <p className="m-0 mt-1 text-xs font-bold text-white">{formatMultiple(fundamentalV2.metrics.mcapToTvl)}</p>
+            </div>
+            <div className="rounded-lg border border-white/10 bg-black/15 p-3">
+              <p className="m-0 text-[9px] uppercase text-white/35">FDV / Receita anualizada</p>
+              <p className="m-0 mt-1 text-xs font-bold text-white">{formatMultiple(fundamentalV2.metrics.fdvToRevenue)}</p>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2 text-[9px] text-white/35">
+            <span className="rounded-md border border-white/10 px-2 py-1">Histórico de mercado: {fundamentalV2.metrics.coverageDays ?? 0} dias</span>
+            <span className="rounded-md border border-white/10 px-2 py-1">Snapshots próprios: {fundamentalV2.historicalSnapshots}</span>
+            <span className="rounded-md border border-white/10 px-2 py-1">Pares setoriais: {fundamentalV2.metrics.sectorPeerSampleSize ?? 0}</span>
+            <span className="rounded-md border border-white/10 px-2 py-1">Status: validação shadow</span>
+          </div>
+
+          {fundamentalV2.blockers.length > 0 && (
+            <p className="m-0 mt-3 rounded-lg border border-amber-400/20 bg-amber-400/5 p-2.5 text-[10px] leading-relaxed text-amber-200/80">
+              Travas e limitações: {fundamentalV2.blockers.map(v2BlockerLabel).join(', ')}
+            </p>
+          )}
+          <p className="m-0 mt-3 text-[9px] leading-relaxed text-white/30">{fundamentalV2.disclaimer}</p>
+        </div>
+      )}
 
       {/* ── Pontos Positivos & Negativos ─────────────────────────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
@@ -1089,6 +1236,13 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
   const preScreened = scan?.preScreened || [];
   const research = scan?.researchWatchlist || [];
   const qualityColor = (level?: string) => level === 'high' ? '#26a69a' : level === 'medium' ? '#f7c948' : '#ef5350';
+  const discoveryLaneLabel = (lane?: string) => lane === 'PROTOCOL_TRACTION'
+    ? 'Produto em tracao'
+    : lane === 'MICRO_CAP'
+      ? 'Microcap liquida'
+      : lane === 'EMERGING'
+        ? 'Emergente'
+        : 'Crescimento';
   const auditTargetFor = (item: { coinGeckoId?: string; symbol: string }) => item.coinGeckoId || item.symbol;
   const isAuditing = (target: string) => activeAuditTarget === target;
   const scanHoldInput = (item: FundamentalScanItem): HoldAssetInput => ({
@@ -1165,8 +1319,8 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
             <p className="m-0 mt-1 text-xl font-black text-white">{preScreened.length}</p>
           </div>
           <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
-            <p className="m-0 text-[9px] font-black uppercase tracking-widest text-amber-300">Auditadas</p>
-            <p className="m-0 mt-1 text-xl font-black text-white">{discoveries.length}</p>
+            <p className="m-0 text-[9px] font-black uppercase tracking-widest text-amber-300">Auditoria profunda</p>
+            <p className="m-0 mt-1 text-xl font-black text-white">{scan.successful ?? scan.scanned}</p>
           </div>
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <p className="m-0 text-[9px] font-black uppercase tracking-widest text-white/40">Aprovados hold</p>
@@ -1196,7 +1350,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                       <span className="text-sm font-black text-white">{item.symbol}</span>
                       <span className="text-[9px] text-white/35">{item.token}</span>
                       <span className="rounded-md border border-cyan-300/20 bg-cyan-300/10 px-1.5 py-0.5 text-[8px] font-black uppercase text-cyan-100">
-                        {item.expansionStage === 'MICRO_CAP' ? 'Microcap' : item.expansionStage === 'EMERGING' ? 'Emergente' : 'Crescimento'}
+                        {discoveryLaneLabel(item.discoveryLane)}
                       </span>
                     </div>
                     <p className="m-0 mt-1 text-[9px] uppercase tracking-wider text-white/30">Rank de mercado #{item.marketCapRank}</p>
@@ -1219,6 +1373,14 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                   <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">Volume: {formatUSD(item.volume24h)}</span>
                   <span className="rounded-md border border-white/10 bg-black/10 px-2 py-1">30d: {item.change30d >= 0 ? '+' : ''}{item.change30d.toFixed(1)}%</span>
                 </div>
+                {item.selectionReasons?.length > 0 && (
+                  <div className="mt-2 border-t border-cyan-300/10 pt-2">
+                    <p className="m-0 text-[8px] font-black uppercase tracking-wider text-cyan-200/70">Por que entrou no radar</p>
+                    {item.selectionReasons.slice(0, 2).map((reason) => (
+                      <p key={reason} className="m-0 mt-1 text-[9px] leading-relaxed text-white/40">• {reason}</p>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

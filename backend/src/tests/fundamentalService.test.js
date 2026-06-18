@@ -248,6 +248,138 @@ describe('fundamentalService safety policy', () => {
     assert.equal(selected[0].prefilterScore > 0, true);
   });
 
+  it('equilibra produto em tracao, microcaps, emergentes e projetos em crescimento', () => {
+    const base = {
+      total_volume: 8_000_000,
+      circulating_supply: 80,
+      total_supply: 100,
+      price_change_percentage_7d_in_currency: 4,
+      price_change_percentage_30d_in_currency: 12,
+    };
+    const selected = fundamentalService.selectDiscoveryMarketCandidates([
+      { ...base, id: 'growth', symbol: 'grow', name: 'Growth Network', market_cap: 1_200_000_000, market_cap_rank: 70 },
+      { ...base, id: 'emerging', symbol: 'emg', name: 'Emerging Network', market_cap: 300_000_000, market_cap_rank: 160 },
+      { ...base, id: 'micro', symbol: 'mic', name: 'Micro Protocol', market_cap: 80_000_000, market_cap_rank: 360 },
+      { ...base, id: 'traction', symbol: 'tvl', name: 'Traction Protocol', market_cap: 220_000_000, market_cap_rank: 190, discovery_tvl: 80_000_000 },
+    ], 4);
+
+    assert.deepEqual(selected.map((item) => item.discoveryLane), [
+      'PROTOCOL_TRACTION',
+      'MICRO_CAP',
+      'EMERGING',
+      'GROWTH',
+    ]);
+    assert.match(selected[0].selectionReasons[0], /TVL/i);
+  });
+
+  it('rotaciona a auditoria profunda sem reduzir os filtros de seguranca', () => {
+    fundamentalService.discoveryAuditCursor = 0;
+    const entries = Array.from({ length: 12 }, (_, index) => ({ id: `asset-${index + 1}` }));
+    const first = fundamentalService.selectDiscoveryAuditEntries(entries, 6);
+    const second = fundamentalService.selectDiscoveryAuditEntries(entries, 6);
+
+    assert.deepEqual(first.map((item) => item.id), entries.slice(0, 6).map((item) => item.id));
+    assert.deepEqual(second.map((item) => item.id), entries.slice(6).map((item) => item.id));
+  });
+
+  it('consulta tres paginas de mercado e inclui projetos encontrados alem do top 250', async () => {
+    const originalFetchJson = fundamentalService.fetchJson;
+    const originalFetchProtocols = fundamentalService.fetchDefiLlamaProtocols;
+    const requestedPages = [];
+    fundamentalService.discoveryMarketCache = null;
+    fundamentalService.fetchDefiLlamaProtocols = async () => [];
+    fundamentalService.fetchJson = async (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      requestedPages.push(page);
+      if (page !== 3) return [];
+      return [{
+        id: 'deep-market-project',
+        symbol: 'deep',
+        name: 'Deep Market Project',
+        market_cap: 90_000_000,
+        total_volume: 5_000_000,
+        market_cap_rank: 510,
+        circulating_supply: 80,
+        total_supply: 100,
+        price_change_percentage_7d_in_currency: 3,
+        price_change_percentage_30d_in_currency: 8,
+      }];
+    };
+
+    try {
+      const selected = await fundamentalService.fetchDiscoveryMarketUniverse(12);
+      assert.deepEqual(requestedPages.sort(), [1, 2, 3]);
+      assert.equal(selected[0].symbol, 'DEEP');
+      assert.equal(selected[0].marketCapRank, 510);
+    } finally {
+      fundamentalService.fetchJson = originalFetchJson;
+      fundamentalService.fetchDefiLlamaProtocols = originalFetchProtocols;
+      fundamentalService.discoveryMarketCache = null;
+    }
+  });
+
+  it('motor V2 separa qualidade, crescimento, valuation, tokenomics e liquidez', () => {
+    const now = Date.now();
+    const history = {
+      days: 90,
+      prices: Array.from({ length: 90 }, (_, index) => [now - (89 - index) * 86_400_000, 1 + index * 0.002]),
+      volumes: Array.from({ length: 90 }, (_, index) => [now - (89 - index) * 86_400_000, index >= 83 ? 15_000_000 : 10_000_000]),
+    };
+    const analysis = fundamentalService.buildFundamentalV2({
+      simbolo: 'GOOD',
+      setor: ['DeFi'],
+      team: { status: 'publica' },
+      tokenomics: { marketCap: 100_000_000, fdv: 110_000_000, percentCirculating: 90 },
+      protocolMetrics: { matched: true, tvl: 100_000_000, tvlChange7d: 20, revenue30d: 1_000_000 },
+      liquidity: { liquidezTotal: 10_000_000, topHoldersConcentracao: 25 },
+      exchangeListings: { topTier: true, dexOnly: false },
+      devData: { commit_count_4_weeks: 40 },
+      unlockData: { found: true, nextUnlockMarketCapPercent: 0.5 },
+      score: { utilidade: 9, riskScore: 20, dataConfidenceScore: 90, blockers: [] },
+    }, history, []);
+
+    assert.equal(analysis.verdict.status, 'STRONG_ATTRACTIVE');
+    assert.equal(analysis.blocks.quality.score >= 70, true);
+    assert.equal(analysis.blocks.valuation.score >= 65, true);
+    assert.equal(analysis.metrics.volumeTotal7d >= 90_000_000, true);
+    assert.equal(analysis.metrics.mcapToTvl, 1);
+  });
+
+  it('motor V2 impede que qualidade esconda tokenomics critica', () => {
+    const analysis = fundamentalService.buildFundamentalV2({
+      simbolo: 'DILUTED',
+      team: { status: 'publica' },
+      tokenomics: { marketCap: 100_000_000, fdv: 500_000_000, percentCirculating: 20 },
+      protocolMetrics: { matched: true, tvl: 100_000_000, tvlChange7d: 20, revenue30d: 1_000_000 },
+      liquidity: { liquidezTotal: 10_000_000, topHoldersConcentracao: 85 },
+      exchangeListings: { topTier: true, dexOnly: false },
+      devData: { commit_count_4_weeks: 60 },
+      unlockData: { found: true, nextUnlockMarketCapPercent: 10 },
+      score: { utilidade: 10, riskScore: 30, dataConfidenceScore: 90, blockers: [] },
+    }, null, []);
+
+    assert.equal(analysis.blocks.tokenomics.score < 35, true);
+    assert.equal(analysis.overallScore <= 54, true);
+    assert.equal(analysis.blockers.includes('V2_TOKENOMICS_CRITICAL'), true);
+    assert.notEqual(analysis.verdict.status, 'STRONG_ATTRACTIVE');
+  });
+
+  it('motor V2 bloqueia contrato critico independentemente das outras notas', () => {
+    const analysis = fundamentalService.buildFundamentalV2({
+      tokenomics: { marketCap: 100_000_000, fdv: 100_000_000, percentCirculating: 100 },
+      protocolMetrics: { matched: true, tvl: 200_000_000, revenue30d: 2_000_000 },
+      liquidity: { liquidezTotal: 20_000_000, topHoldersConcentracao: 20 },
+      exchangeListings: { topTier: true },
+      team: { status: 'publica' },
+      devData: { commit_count_4_weeks: 80 },
+      unlockData: { found: true, nextUnlockMarketCapPercent: 0 },
+      score: { utilidade: 10, riskScore: 100, dataConfidenceScore: 95, blockers: ['CONTRACT_HIGH_RISK'] },
+    }, null, []);
+
+    assert.equal(analysis.verdict.status, 'BLOCKED');
+    assert.equal(analysis.overallScore <= 20, true);
+  });
+
   it('ranqueia descoberta menor por fundamento sem promover contrato critico', () => {
     const discoveries = fundamentalService.rankDiscoveryCandidates([
       {
@@ -286,6 +418,7 @@ describe('fundamentalService safety policy', () => {
     const originalFetchDiscovery = fundamentalService.fetchDiscoveryMarketUniverse;
     const analyzedSymbols = [];
     fundamentalService.holdScanCache.clear();
+    fundamentalService.discoveryAuditCursor = 0;
     fundamentalService.fetchDiscoveryMarketUniverse = async () => Array.from({ length: 12 }, (_, index) => ({
       id: `project-${index + 1}`,
       symbol: `P${index + 1}`,
@@ -332,7 +465,7 @@ describe('fundamentalService safety policy', () => {
 
     try {
       const scan = await fundamentalService.scanHoldOpportunities({ limit: 12, discoveryPacingMs: 0 });
-      assert.equal(scan.version, 'fundamental-hold-scan-v4-discovery');
+      assert.equal(scan.version, 'fundamental-hold-scan-v5-diversified-discovery');
       assert.equal(scan.scanMode, 'dynamic_discovery');
       assert.equal(scan.returned, 0);
       assert.equal(scan.preScreenedReturned, 12);

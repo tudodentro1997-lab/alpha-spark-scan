@@ -274,3 +274,10 @@ Links:
 - Alvo matematico sem nivel estrutural nao qualifica execucao.
 - Score v2 separado por blocos permanece candidato sombra ate provar melhora consistente.
 - Replay de 90 dias reprovou edge; ver [[calibracao_motor_sinais_2026_06_14]].
+
+### 2026-06-18 - Timing levemente atrasado nao deve ser bloqueado de forma global
+
+- O diagnostico confirmou que `SLIGHTLY_LATE` concentra perdas no replay amplo, mas bloquear globalmente essa classe e exigir novo reteste piorou PF, expectancy e captura nos dois perfis do replay pareado de 30 dias.
+- A opcao `requirePullbackForSlightlyLateScout` permanece desligada por padrao e serve apenas para experimento reproduzivel.
+- A proxima hipotese precisa discriminar regime, distancia da zona, estrutura e qualidade do gatilho; nao basta bloquear uma etiqueta de timing inteira.
+- Ver [[backtest]] e o relatorio `audit_results/p0_radar_2026-06-18/p0_validation.md`.

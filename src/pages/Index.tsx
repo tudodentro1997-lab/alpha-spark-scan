@@ -801,6 +801,14 @@ const Index = () => {
                            {scanMode === 'aggressive' ? `🔥 ON` : `🛡️ SAFE`}
                         </Button>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsAccountPlanOpen(true)}
+                        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-emerald-200 transition hover:border-emerald-300/50 hover:bg-emerald-400/15"
+                      >
+                        <Bell size={14} />
+                        Configurar WhatsApp e Autoscan 30 min
+                      </button>
                    </div>
                  </div>
 

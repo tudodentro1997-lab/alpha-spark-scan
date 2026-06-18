@@ -1,6 +1,7 @@
 import axios from 'axios';
 import logger from '../utils/logger.js';
 import { geminiService } from './analysis/geminiService.js';
+import { FundamentalSnapshot } from '../models/FundamentalSnapshot.js';
 
 /**
  * Fundamental Analysis Service
@@ -162,10 +163,12 @@ class FundamentalService {
     this.coinSearchCache = new Map();
     this.coinDetailCache = new Map();
     this.priceHistoryCache = new Map();
+    this.marketHistoryCache = new Map();
     this.holdScanCache = new Map();
     this.defiLlamaProtocolsCache = null;
     this.dropstabUnlocksCache = null;
     this.discoveryMarketCache = null;
+    this.discoveryAuditCursor = 0;
     this.CACHE_TTL = 30 * 60 * 1000; // 30 minutes
     this.SLOW_FUNDAMENTAL_TTL = 6 * 60 * 60 * 1000; // 6 hours
   }
@@ -405,6 +408,22 @@ class FundamentalService {
     return prices;
   }
 
+  async fetchMarketHistory(id, days = 90) {
+    const cacheKey = `${id}:${days}:market`;
+    const cached = this.marketHistoryCache.get(cacheKey);
+    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) return cached.data;
+    const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
+    if (!data) return null;
+    const normalized = {
+      prices: Array.isArray(data.prices) ? data.prices : [],
+      marketCaps: Array.isArray(data.market_caps) ? data.market_caps : [],
+      volumes: Array.isArray(data.total_volumes) ? data.total_volumes : [],
+      days,
+    };
+    this.marketHistoryCache.set(cacheKey, { timestamp: Date.now(), data: normalized });
+    return normalized;
+  }
+
   async fetchCoinDetail(id) {
     const cached = this.coinDetailCache.get(id);
     if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
@@ -416,7 +435,7 @@ class FundamentalService {
   }
 
   selectDiscoveryMarketCandidates(markets = [], limit = 12) {
-    return markets
+    const candidates = markets
       .map((coin) => {
         const marketCap = Number(coin.market_cap || 0);
         const volume24h = Number(coin.total_volume || 0);
@@ -431,10 +450,20 @@ class FundamentalService {
         const symbol = String(coin.symbol || '').toUpperCase();
         const name = String(coin.name || '');
 
+        const tvlToMarketCap = marketCap > 0 ? discoveryTvl / marketCap : 0;
+        const discoveryLane = discoveryTvl >= 10_000_000
+          ? 'PROTOCOL_TRACTION'
+          : marketCap < 150_000_000
+            ? 'MICRO_CAP'
+            : marketCap < 750_000_000
+              ? 'EMERGING'
+              : 'GROWTH';
+
         let prefilterScore = 0;
-        if (marketCap >= 100_000_000 && marketCap <= 1_000_000_000) prefilterScore += 30;
-        else if (marketCap > 1_000_000_000) prefilterScore += 20;
-        else prefilterScore += 15;
+        if (marketCap >= 150_000_000 && marketCap < 750_000_000) prefilterScore += 30;
+        else if (marketCap < 150_000_000) prefilterScore += 24;
+        else if (marketCap <= 1_500_000_000) prefilterScore += 22;
+        else prefilterScore += 16;
         if (turnover >= 0.02 && turnover <= 0.35) prefilterScore += 25;
         else if (turnover >= 0.005 && turnover <= 0.6) prefilterScore += 15;
         if (circulatingRatio === null) prefilterScore += 5;
@@ -446,6 +475,16 @@ class FundamentalService {
         if (discoveryTvl >= 50_000_000) prefilterScore += 30;
         else if (discoveryTvl >= 10_000_000) prefilterScore += 20;
         else if (discoveryTvl >= 1_000_000) prefilterScore += 10;
+        if (tvlToMarketCap >= 0.2) prefilterScore += 12;
+        else if (tvlToMarketCap >= 0.05) prefilterScore += 6;
+
+        const selectionReasons = [];
+        if (discoveryLane === 'PROTOCOL_TRACTION') selectionReasons.push('Produto com TVL publico relevante.');
+        if (marketCap < 150_000_000) selectionReasons.push('Projeto pequeno ainda fora do grupo dominante.');
+        else if (marketCap < 750_000_000) selectionReasons.push('Projeto em faixa emergente de capitalizacao.');
+        if (turnover >= 0.02 && turnover <= 0.35) selectionReasons.push('Liquidez negociada compativel com o porte.');
+        if (circulatingRatio !== null && circulatingRatio >= 0.65) selectionReasons.push('Maioria do supply estimado ja esta circulando.');
+        if (change30d <= 25 && change30d >= -30) selectionReasons.push('Preco sem alta excessiva no recorte de 30 dias.');
 
         return {
           id: coin.id,
@@ -460,6 +499,9 @@ class FundamentalService {
           change30d,
           prefilterScore,
           discoveryTvl,
+          tvlToMarketCap,
+          discoveryLane,
+          selectionReasons: selectionReasons.slice(0, 3),
         };
       })
       .filter((coin) => (
@@ -475,21 +517,54 @@ class FundamentalService {
         && !DISCOVERY_EXCLUDED_SYMBOLS.has(coin.symbol)
         && !DISCOVERY_EXCLUDED_NAME_PATTERN.test(coin.name)
       ))
-      .sort((a, b) => b.prefilterScore - a.prefilterScore || a.marketCap - b.marketCap)
-      .slice(0, Math.max(3, limit));
+      .sort((a, b) => b.prefilterScore - a.prefilterScore || a.marketCap - b.marketCap);
+
+    return this.selectDiversifiedDiscoveryCandidates(candidates, Math.max(3, limit));
+  }
+
+  selectDiversifiedDiscoveryCandidates(candidates = [], limit = 12) {
+    const laneOrder = ['PROTOCOL_TRACTION', 'MICRO_CAP', 'EMERGING', 'GROWTH'];
+    const lanes = new Map(laneOrder.map((lane) => [lane, []]));
+    candidates.forEach((candidate) => {
+      const lane = lanes.has(candidate.discoveryLane) ? candidate.discoveryLane : 'GROWTH';
+      lanes.get(lane).push(candidate);
+    });
+
+    const selected = [];
+    while (selected.length < limit) {
+      let added = false;
+      for (const lane of laneOrder) {
+        const candidate = lanes.get(lane).shift();
+        if (!candidate) continue;
+        selected.push(candidate);
+        added = true;
+        if (selected.length >= limit) break;
+      }
+      if (!added) break;
+    }
+    return selected;
+  }
+
+  selectDiscoveryAuditEntries(entries = [], limit = 6) {
+    if (entries.length <= limit) return entries;
+    const cursor = this.discoveryAuditCursor % entries.length;
+    const rotated = [...entries.slice(cursor), ...entries.slice(0, cursor)];
+    this.discoveryAuditCursor = (cursor + limit) % entries.length;
+    return rotated.slice(0, limit);
   }
 
   async fetchDiscoveryMarketUniverse(limit = 12) {
     if (this.discoveryMarketCache && (Date.now() - this.discoveryMarketCache.timestamp < this.CACHE_TTL)) {
       return this.discoveryMarketCache.data.slice(0, limit);
     }
-    const url = `${COINGECKO_BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false&price_change_percentage=7d,30d`;
-    const [markets, protocols] = await Promise.all([
-      this.fetchJson(url, 15000),
+    const marketUrls = [1, 2, 3].map((page) => `${COINGECKO_BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}&sparkline=false&price_change_percentage=7d,30d`);
+    const [marketPages, protocols] = await Promise.all([
+      Promise.all(marketUrls.map((url) => this.fetchJson(url, 15000))),
       this.fetchDefiLlamaProtocols(),
     ]);
+    const markets = marketPages.flatMap((page) => Array.isArray(page) ? page : []);
     const protocolByGeckoId = new Map(
-      protocols
+      (Array.isArray(protocols) ? protocols : [])
         .filter((protocol) => protocol.gecko_id)
         .map((protocol) => [protocol.gecko_id, protocol])
     );
@@ -562,11 +637,12 @@ class FundamentalService {
       goplusData = await this.fetchGoPlusData(chainId, contractAddress);
     }
 
-    const [assetHistory, protocolMetrics, unlockData] = await Promise.all([
-      lightMode ? null : this.fetchPriceHistory(coinRef.id, 7),
+    const [marketHistory, protocolMetrics, unlockData] = await Promise.all([
+      this.fetchMarketHistory(coinRef.id, 90),
       this.fetchDefiLlamaMetrics(coinRef, detail),
       this.fetchDropstabUnlockData(coinRef.symbol, coinRef.name)
     ]);
+    const assetHistory = marketHistory?.prices?.map((row) => row?.[1]).filter(Number.isFinite) || null;
 
     const result = this.processAnalysisResult(coinRef, detail, dexPairs, btcHistory, ethHistory, futuresData, assetHistory, goplusData, protocolMetrics, unlockData, canonicalIdentity);
     
@@ -603,7 +679,9 @@ class FundamentalService {
     };
     const score = this.calcFundamentalScore(scoredBase);
     const dataQuality = this.buildDataQuality(scoredBase, missingData, score);
-    const holdAssessment = this.buildHoldAssessment({ ...scoredBase, score, dataQuality });
+    const priorSnapshots = await this.loadFundamentalSnapshots(coinRef.id);
+    const fundamentalV2 = this.buildFundamentalV2({ ...scoredBase, score, dataQuality }, marketHistory, priorSnapshots);
+    const holdAssessment = this.buildHoldAssessment({ ...scoredBase, score, dataQuality, fundamentalV2 });
     const holdTiming = this.buildHoldTiming({ ...scoredBase, score, dataQuality, holdAssessment });
 
     const finalResult = {
@@ -611,17 +689,21 @@ class FundamentalService {
       score,
       conclusion: {
         ...scoredBase.conclusion,
+        tipoAtivo: fundamentalV2.verdict.label,
+        resumo: fundamentalV2.verdict.summary,
         estrategia: holdAssessment.recommendation,
         confiancaAnalise: holdAssessment.confidence,
       },
       canonicalIdentity,
       sourceLedger: this.buildSourceLedger({ ...scoredBase, canonicalIdentity }),
       dataQuality,
+      fundamentalV2,
       holdAssessment,
       holdTiming
     };
 
     this.cache.set(cacheKey, { timestamp: Date.now(), data: finalResult });
+    await this.saveFundamentalSnapshot(coinRef.id, finalResult);
     return finalResult;
   }
 
@@ -700,6 +782,11 @@ class FundamentalService {
       .trim();
   }
 
+  normalizeHttpUrl(value) {
+    const url = String(value || '').trim();
+    return /^https?:\/\//i.test(url) ? url : null;
+  }
+
   async fetchDefiLlamaProtocols() {
     if (this.defiLlamaProtocolsCache && (Date.now() - this.defiLlamaProtocolsCache.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
       return this.defiLlamaProtocolsCache.data;
@@ -769,6 +856,25 @@ class FundamentalService {
         this.fetchDefiLlamaSummary(protocol.slug, 'fees'),
         this.fetchDefiLlamaSummary(protocol.slug, 'revenue')
       ]);
+      const categoryPeers = protocols
+        .filter((candidate) => candidate.slug !== protocol.slug && candidate.category === protocol.category)
+        .map((candidate) => {
+          const peerMcap = Number(candidate.mcap || 0);
+          const peerTvl = Number(candidate.tvl || 0);
+          return peerMcap > 0 && peerTvl > 0 ? peerMcap / peerTvl : null;
+        })
+        .filter(Number.isFinite)
+        .sort((a, b) => a - b);
+      const medianMcapToTvl = categoryPeers.length
+        ? categoryPeers[Math.floor(categoryPeers.length / 2)]
+        : null;
+      const rawAuditLinks = [
+        ...(Array.isArray(protocol.audit_links) ? protocol.audit_links : protocol.audit_links ? [protocol.audit_links] : []),
+        ...(Array.isArray(protocol.auditLinks) ? protocol.auditLinks : protocol.auditLinks ? [protocol.auditLinks] : []),
+        protocol.audit_link,
+        protocol.auditLink,
+      ];
+      const auditLinks = [...new Set(rawAuditLinks.map((url) => this.normalizeHttpUrl(url)).filter(Boolean))];
 
       return {
         matched: true,
@@ -784,7 +890,18 @@ class FundamentalService {
         fees24h: fees?.total24h ?? null,
         fees30d: fees?.total30d ?? null,
         revenue24h: revenue?.total24h ?? null,
-        revenue30d: revenue?.total30d ?? null
+        revenue30d: revenue?.total30d ?? null,
+        sectorBenchmark: {
+          category: protocol.category || null,
+          sampleSize: categoryPeers.length,
+          medianMcapToTvl,
+        },
+        audits: {
+          declaredCount: Number.isFinite(Number(protocol.audits)) ? Number(protocol.audits) : auditLinks.length,
+          links: auditLinks,
+          note: protocol.audit_note || protocol.auditNote || null,
+          source: 'DefiLlama',
+        },
       };
     } catch (error) {
       logger.warn(`[Fundamental] Falha DefiLlama para ${coinRef?.symbol}: ${error.message}`);
@@ -1328,6 +1445,230 @@ class FundamentalService {
     };
   }
 
+  summarizeMarketHistory(history = null) {
+    const rows = (series) => (Array.isArray(series) ? series : [])
+      .map((row) => ({ timestamp: Number(row?.[0]), value: Number(row?.[1]) }))
+      .filter((row) => Number.isFinite(row.timestamp) && Number.isFinite(row.value));
+    const prices = rows(history?.prices);
+    const rawVolumes = rows(history?.volumes);
+    const dailyVolumeBuckets = new Map();
+    rawVolumes.forEach((row) => {
+      const day = new Date(row.timestamp).toISOString().slice(0, 10);
+      const bucket = dailyVolumeBuckets.get(day) || { timestamp: row.timestamp, total: 0, count: 0 };
+      bucket.timestamp = Math.max(bucket.timestamp, row.timestamp);
+      bucket.total += row.value;
+      bucket.count += 1;
+      dailyVolumeBuckets.set(day, bucket);
+    });
+    const volumes = [...dailyVolumeBuckets.values()]
+      .map((bucket) => ({ timestamp: bucket.timestamp, value: bucket.total / bucket.count }))
+      .sort((a, b) => a.timestamp - b.timestamp);
+    const now = Math.max(Date.now(), prices.at(-1)?.timestamp || 0, volumes.at(-1)?.timestamp || 0);
+    const valuesSince = (series, days, beforeDays = 0) => series
+      .filter((row) => row.timestamp >= now - (days * 86_400_000) && row.timestamp < now - (beforeDays * 86_400_000))
+      .map((row) => row.value);
+    const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    const sum = (values) => values.length ? values.reduce((total, value) => total + value, 0) : null;
+    const returnFor = (days) => {
+      const window = valuesSince(prices, days);
+      if (window.length < 2 || window[0] <= 0) return null;
+      return ((window.at(-1) - window[0]) / window[0]) * 100;
+    };
+    const volume7 = valuesSince(volumes, 7);
+    const volume30 = valuesSince(volumes, 30);
+    const volume90 = valuesSince(volumes, 90);
+    const previous23 = valuesSince(volumes, 30, 7);
+    const average7 = average(volume7);
+    const previousAverage = average(previous23);
+
+    return {
+      coverageDays: history?.days || 0,
+      priceReturn7d: returnFor(7),
+      priceReturn30d: returnFor(30),
+      priceReturn90d: returnFor(90),
+      volumeAverage7d: average7,
+      volumeAverage30d: average(volume30),
+      volumeAverage90d: average(volume90),
+      volumeTotal7d: sum(volume7),
+      volumeTotal30d: sum(volume30),
+      volumeTrend7dVsPrior23d: average7 !== null && previousAverage > 0
+        ? ((average7 / previousAverage) - 1) * 100
+        : null,
+    };
+  }
+
+  async loadFundamentalSnapshots(coinGeckoId) {
+    try {
+      if (!coinGeckoId || FundamentalSnapshot.db.readyState !== 1) return [];
+      return await FundamentalSnapshot.find({ coinGeckoId }).sort({ capturedAt: -1 }).limit(20).lean();
+    } catch (error) {
+      logger.warn(`[Fundamental V2] Historico indisponivel para ${coinGeckoId}: ${error.message}`);
+      return [];
+    }
+  }
+
+  async saveFundamentalSnapshot(coinGeckoId, result = {}) {
+    try {
+      if (!coinGeckoId || FundamentalSnapshot.db.readyState !== 1 || !result.fundamentalV2) return false;
+      const latest = await FundamentalSnapshot.findOne({ coinGeckoId }).sort({ capturedAt: -1 }).select('capturedAt').lean();
+      if (latest?.capturedAt && Date.now() - new Date(latest.capturedAt).getTime() < 6 * 60 * 60 * 1000) return false;
+      const v2 = result.fundamentalV2;
+      await FundamentalSnapshot.create({
+        coinGeckoId,
+        symbol: result.simbolo,
+        price: result.preco,
+        marketCap: result.tokenomics?.marketCap,
+        fdv: result.tokenomics?.fdv,
+        scores: {
+          overall: v2.overallScore,
+          quality: v2.blocks.quality.score,
+          growth: v2.blocks.growth.score,
+          valuation: v2.blocks.valuation.score,
+          tokenomics: v2.blocks.tokenomics.score,
+          liquidity: v2.blocks.liquidity.score,
+          security: v2.blocks.security.score,
+          risk: result.score?.riskScore,
+          confidence: result.score?.dataConfidenceScore,
+        },
+        metrics: v2.metrics,
+        verdict: v2.verdict.status,
+      });
+      return true;
+    } catch (error) {
+      logger.warn(`[Fundamental V2] Snapshot nao salvo para ${coinGeckoId}: ${error.message}`);
+      return false;
+    }
+  }
+
+  buildFundamentalV2(detail = {}, marketHistory = null, priorSnapshots = []) {
+    const clamp = (value) => Math.round(Math.max(0, Math.min(100, Number(value) || 0)));
+    const average = (values) => {
+      const valid = values.filter(Number.isFinite);
+      return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : 0;
+    };
+    const scorePositiveGrowth = (value) => value === null || value === undefined
+      ? 45
+      : value >= 30 ? 90 : value >= 10 ? 75 : value >= 0 ? 60 : value >= -15 ? 40 : 20;
+    const scoreLowerMultiple = (value, bands) => {
+      if (!Number.isFinite(value) || value <= 0) return null;
+      for (const [limit, score] of bands) if (value <= limit) return score;
+      return 20;
+    };
+
+    const history = this.summarizeMarketHistory(marketHistory);
+    const tokenomics = detail.tokenomics || {};
+    const protocol = detail.protocolMetrics || {};
+    const liquidity = detail.liquidity || {};
+    const score = detail.score || {};
+    const mcap = Number(tokenomics.marketCap || 0);
+    const fdv = Number(tokenomics.fdv || 0);
+    const tvl = Number(protocol.tvl || 0);
+    const revenue30d = Number(protocol.revenue30d || 0);
+    const annualizedRevenue = revenue30d > 0 ? revenue30d * 12 : null;
+    const mcapToTvl = mcap > 0 && tvl > 0 ? mcap / tvl : null;
+    const mcapToRevenue = mcap > 0 && annualizedRevenue ? mcap / annualizedRevenue : null;
+    const fdvToRevenue = fdv > 0 && annualizedRevenue ? fdv / annualizedRevenue : null;
+    const fdvToMcap = fdv > 0 && mcap > 0 ? fdv / mcap : null;
+    const turnover30d = mcap > 0 && history.volumeAverage30d ? history.volumeAverage30d / mcap : null;
+    const circPct = Number.isFinite(Number(tokenomics.percentCirculating)) ? Number(tokenomics.percentCirculating) : null;
+    const topHolderPct = Number.isFinite(Number(liquidity.topHoldersConcentracao)) ? Number(liquidity.topHoldersConcentracao) : null;
+    const devCommits = Number.isFinite(Number(detail.devData?.commit_count_4_weeks)) ? Number(detail.devData.commit_count_4_weeks) : null;
+    const utilityScore = clamp(Number(score.utilidade || 5) * 10);
+    const productScore = tvl >= 1_000_000_000 ? 95 : tvl >= 100_000_000 ? 82 : tvl >= 10_000_000 ? 68 : tvl >= 1_000_000 ? 52 : protocol.matched ? 35 : 45;
+    const revenueScore = revenue30d >= 1_000_000 ? 92 : revenue30d >= 100_000 ? 78 : revenue30d > 0 ? 62 : protocol.matched ? 32 : 45;
+    const developmentScore = devCommits === null ? 45 : devCommits > 50 ? 92 : devCommits > 20 ? 80 : devCommits > 5 ? 62 : devCommits > 0 ? 45 : 20;
+    const transparency = this.normalizeText(detail.team?.transparencia);
+    const teamMembers = (detail.team?.members || []).filter((member) => member && member !== 'N/A');
+    let teamScore = detail.team?.status === 'publica' ? 72 : detail.team?.status === 'anonima' ? 42 : 32;
+    if (transparency.includes('alta')) teamScore += 12;
+    else if (transparency.includes('media')) teamScore += 6;
+    if (teamMembers.length >= 2) teamScore += 6;
+    teamScore = clamp(teamScore);
+    const holderCount = Number(detail.liquidity?.holders || 0);
+    const adoptionScore = holderCount >= 100_000 ? 90 : holderCount >= 20_000 ? 75 : holderCount >= 2_000 ? 58 : holderCount > 0 ? 40 : 38;
+    const qualityScore = clamp(utilityScore * 0.25 + productScore * 0.20 + revenueScore * 0.15 + developmentScore * 0.15 + teamScore * 0.10 + adoptionScore * 0.15);
+
+    const volumeGrowthScore = scorePositiveGrowth(history.volumeTrend7dVsPrior23d);
+    const tvlGrowthScore = scorePositiveGrowth(Number.isFinite(Number(protocol.tvlChange7d)) ? Number(protocol.tvlChange7d) : null);
+    const snapshot = priorSnapshots[0];
+    const historicalGrowthRates = [];
+    if (snapshot?.metrics?.tvl > 0 && tvl > 0) historicalGrowthRates.push(((tvl / snapshot.metrics.tvl) - 1) * 100);
+    if (snapshot?.metrics?.revenue30d > 0 && revenue30d > 0) historicalGrowthRates.push(((revenue30d / snapshot.metrics.revenue30d) - 1) * 100);
+    const snapshotGrowth = historicalGrowthRates.length
+      ? clamp(average(historicalGrowthRates.map((rate) => scorePositiveGrowth(rate))))
+      : 45;
+    const growthScore = clamp(volumeGrowthScore * 0.35 + tvlGrowthScore * 0.35 + developmentScore * 0.20 + snapshotGrowth * 0.10);
+
+    const valuationParts = [
+      scoreLowerMultiple(mcapToTvl, [[1, 92], [2, 82], [4, 67], [8, 45]]),
+      scoreLowerMultiple(mcapToRevenue, [[10, 92], [20, 82], [40, 66], [80, 45]]),
+      scoreLowerMultiple(fdvToRevenue, [[12, 90], [25, 78], [50, 62], [100, 42]]),
+    ].filter(Number.isFinite);
+    const sectorMedianMcapToTvl = Number(protocol.sectorBenchmark?.medianMcapToTvl);
+    if (mcapToTvl !== null && Number.isFinite(sectorMedianMcapToTvl) && sectorMedianMcapToTvl > 0) {
+      valuationParts.push(mcapToTvl <= sectorMedianMcapToTvl * 0.75 ? 88 : mcapToTvl <= sectorMedianMcapToTvl * 1.25 ? 68 : 38);
+    }
+    let valuationScore = valuationParts.length ? clamp(average(valuationParts)) : 45;
+    if (fdvToMcap !== null && fdvToMcap > 2) valuationScore = Math.min(valuationScore, 45);
+
+    const supplyScore = circPct === null ? 40 : circPct >= 80 ? 90 : circPct >= 60 ? 72 : circPct >= 40 ? 52 : 25;
+    const dilutionScore = fdvToMcap === null ? 40 : fdvToMcap <= 1.2 ? 90 : fdvToMcap <= 1.5 ? 72 : fdvToMcap <= 2 ? 50 : 25;
+    const unlockPressure = Number(detail.unlockData?.nextUnlockMarketCapPercent ?? detail.unlockData?.nextUnlockSupplyPercent);
+    const unlockScore = Number.isFinite(unlockPressure) ? (unlockPressure < 1 ? 90 : unlockPressure < 2 ? 72 : unlockPressure < 5 ? 45 : 15) : detail.unlockData?.found ? 55 : 35;
+    const distributionScore = topHolderPct === null ? 40 : topHolderPct < 35 ? 90 : topHolderPct < 50 ? 70 : topHolderPct < 70 ? 45 : 15;
+    const tokenomicsScore = clamp(supplyScore * 0.30 + dilutionScore * 0.25 + unlockScore * 0.25 + distributionScore * 0.20);
+
+    const turnoverScore = turnover30d === null ? 35 : turnover30d >= 0.02 && turnover30d <= 0.35 ? 88 : turnover30d >= 0.005 && turnover30d <= 0.6 ? 65 : 25;
+    const dexScore = Number(liquidity.liquidezTotal || 0) >= 5_000_000 ? 90 : Number(liquidity.liquidezTotal || 0) >= 1_000_000 ? 75 : Number(liquidity.liquidezTotal || 0) >= 100_000 ? 50 : detail.exchangeListings?.topTier ? 70 : 20;
+    const exchangeScore = detail.exchangeListings?.topTier ? 90 : detail.exchangeListings?.dexOnly ? 35 : 55;
+    const volumeConsistencyScore = history.volumeTrend7dVsPrior23d === null ? 40 : Math.abs(history.volumeTrend7dVsPrior23d) <= 50 ? 80 : Math.abs(history.volumeTrend7dVsPrior23d) <= 150 ? 55 : 30;
+    const liquidityScore = clamp(turnoverScore * 0.35 + dexScore * 0.30 + exchangeScore * 0.20 + volumeConsistencyScore * 0.15);
+
+    const securityScore = clamp(100 - Number(score.riskScore || 100));
+    let overallScore = clamp(qualityScore * 0.25 + growthScore * 0.15 + valuationScore * 0.20 + tokenomicsScore * 0.15 + liquidityScore * 0.10 + securityScore * 0.15);
+    const blockers = [...(score.blockers || [])];
+    if (tokenomicsScore < 35) blockers.push('V2_TOKENOMICS_CRITICAL');
+    if (liquidityScore < 30) blockers.push('V2_LIQUIDITY_CRITICAL');
+    if (Number(score.dataConfidenceScore || 0) < 50) blockers.push('V2_INSUFFICIENT_DATA');
+    if (blockers.includes('V2_TOKENOMICS_CRITICAL')) overallScore = Math.min(overallScore, 54);
+    if (blockers.includes('V2_LIQUIDITY_CRITICAL')) overallScore = Math.min(overallScore, 49);
+    if (blockers.includes('CONTRACT_HIGH_RISK')) overallScore = Math.min(overallScore, 20);
+
+    let verdict = { status: 'WATCH', label: 'Projeto para acompanhar', summary: 'Existem pontos positivos, mas ainda falta assimetria suficiente para classificar como tese forte.' };
+    if (blockers.includes('CONTRACT_HIGH_RISK') || Number(score.riskScore || 100) >= 75) {
+      verdict = { status: 'BLOCKED', label: 'Tese bloqueada por risco', summary: 'Um risco estrutural grave impede considerar o ativo como candidato de hold.' };
+    } else if (blockers.includes('V2_INSUFFICIENT_DATA')) {
+      verdict = { status: 'INSUFFICIENT_DATA', label: 'Dados insuficientes', summary: 'A cobertura atual nao permite uma conclusao fundamental confiavel.' };
+    } else if (qualityScore >= 70 && valuationScore >= 65 && overallScore >= 68 && tokenomicsScore >= 50) {
+      verdict = { status: 'STRONG_ATTRACTIVE', label: 'Projeto forte com valuation atraente', summary: 'Qualidade, valuation e riscos estao alinhados para aprofundar a tese de hold.' };
+    } else if (qualityScore >= 70 && valuationScore < 45) {
+      verdict = { status: 'STRONG_EXPENSIVE', label: 'Projeto forte, mas valuation caro', summary: 'Os fundamentos sao bons, mas o preco relativo exige paciencia ou melhor ponto de entrada.' };
+    } else if (growthScore >= 70 && qualityScore >= 55) {
+      verdict = { status: 'GROWING_SPECULATIVE', label: 'Projeto crescendo, ainda especulativo', summary: 'A tracao melhorou, mas qualidade, valuation ou tokenomics ainda nao sustentam aprovacao forte.' };
+    } else if (qualityScore < 45 || overallScore < 45) {
+      verdict = { status: 'WEAK', label: 'Fundamentos fracos ou pouco comprovados', summary: 'As evidencias atuais nao justificam uma tese de hold.' };
+    }
+
+    return {
+      version: 'fundamental-v2-shadow-1',
+      calibrationStatus: 'shadow_unvalidated',
+      overallScore,
+      blocks: {
+        quality: { score: qualityScore, label: 'Qualidade', evidence: { utilityScore, productScore, revenueScore, developmentScore, teamScore, adoptionScore } },
+        growth: { score: growthScore, label: 'Crescimento', evidence: { volumeGrowthScore, tvlGrowthScore, developmentScore, snapshotGrowth } },
+        valuation: { score: valuationScore, label: 'Valuation', evidence: { mcapToTvl, mcapToRevenue, fdvToRevenue, fdvToMcap } },
+        tokenomics: { score: tokenomicsScore, label: 'Tokenomics', evidence: { supplyScore, dilutionScore, unlockScore, distributionScore } },
+        liquidity: { score: liquidityScore, label: 'Liquidez', evidence: { turnoverScore, dexScore, exchangeScore, volumeConsistencyScore } },
+        security: { score: securityScore, label: 'Seguranca', evidence: { legacyRiskScore: score.riskScore } },
+      },
+      metrics: { ...history, mcapToTvl, mcapToRevenue, fdvToRevenue, fdvToMcap, sectorMedianMcapToTvl: Number.isFinite(sectorMedianMcapToTvl) ? sectorMedianMcapToTvl : null, sectorPeerSampleSize: protocol.sectorBenchmark?.sampleSize || 0, turnover30d, tvl, revenue30d, devCommits, topHolderPct, unlockPressure },
+      blockers: [...new Set(blockers)],
+      historicalSnapshots: priorSnapshots.length,
+      verdict,
+      disclaimer: 'Modelo V2 em validacao shadow. Classifica evidencias e risco; ainda nao possui validacao suficiente para prever retorno futuro.',
+    };
+  }
+
   calcFundamentalScore(detail = {}) {
     const tokenomics = detail.tokenomics || {};
     const community = detail.community || {};
@@ -1653,15 +1994,32 @@ class FundamentalService {
     const dataConfidenceScore = Number(score.dataConfidenceScore ?? 0);
     const dataQuality = detail.dataQuality?.level || 'insufficient';
     const identityConfirmed = detail.canonicalIdentity?.status === 'confirmed';
+    const v2 = detail.fundamentalV2;
+    const v2Status = v2?.verdict?.status;
     let eligibility = 'NOT_ELIGIBLE';
     let recommendation = 'Ainda nao reune evidencias suficientes para estudo de hold';
 
-    if (blockers.has('CONTRACT_HIGH_RISK')) {
+    if (v2Status === 'BLOCKED' || blockers.has('CONTRACT_HIGH_RISK')) {
       eligibility = 'AVOID';
-      recommendation = 'Risco critico de contrato: nao considerar ate esclarecimento';
-    } else if (!identityConfirmed || dataConfidenceScore < 50 || dataQuality === 'insufficient') {
+      recommendation = v2?.verdict?.label || 'Risco critico: nao considerar ate esclarecimento';
+    } else if (v2Status === 'INSUFFICIENT_DATA' || !identityConfirmed || dataConfidenceScore < 50 || dataQuality === 'insufficient') {
       eligibility = 'INSUFFICIENT_DATA';
       recommendation = 'Dados insuficientes para avaliar hold';
+    } else if (v2Status === 'STRONG_ATTRACTIVE') {
+      eligibility = 'RESEARCH_CANDIDATE';
+      recommendation = 'Candidato forte para aprofundar a tese de hold';
+    } else if (v2Status === 'STRONG_EXPENSIVE') {
+      eligibility = 'OBSERVE';
+      recommendation = 'Projeto forte, mas aguardar valuation ou preco mais atraente';
+    } else if (v2Status === 'GROWING_SPECULATIVE') {
+      eligibility = riskScore >= 50 ? 'HIGH_RISK_OBSERVE' : 'OBSERVE';
+      recommendation = 'Crescimento detectado, mas a tese ainda e especulativa';
+    } else if (v2Status === 'WEAK') {
+      eligibility = 'NOT_ELIGIBLE';
+      recommendation = 'Fundamentos ainda fracos para tese de hold';
+    } else if (v2Status === 'WATCH') {
+      eligibility = 'OBSERVE';
+      recommendation = 'Projeto para acompanhar; ainda sem assimetria fundamental forte';
     } else if (riskScore >= 75) {
       eligibility = 'AVOID';
       recommendation = 'Tese de hold nao confirmada: riscos atuais exigem revisao';
@@ -1677,7 +2035,8 @@ class FundamentalService {
     }
 
     const reasons = [];
-    if (score.total >= 65) reasons.push('Score fundamental acima da media do universo escaneado.');
+    if (v2?.overallScore >= 65) reasons.push(`Motor V2: ${v2.overallScore}/100 com blocos independentes de qualidade, crescimento, valuation e risco.`);
+    else if (score.total >= 65) reasons.push('Score fundamental acima da media do universo escaneado.');
     if (dataConfidenceScore >= 70) reasons.push('Cobertura de dados suficiente para triagem.');
     if (riskScore < 40) reasons.push('Risco estrutural abaixo do limite conservador.');
     if (detail.liquidity?.liquidezTotal) reasons.push('Existe liquidez DEX mensuravel.');
@@ -1925,7 +2284,10 @@ class FundamentalService {
         change7d: entry.change7d,
         change30d: entry.change30d,
         protocolTvl: entry.discoveryTvl,
+        tvlToMarketCap: entry.tvlToMarketCap,
         prefilterScore: entry.prefilterScore,
+        discoveryLane: entry.discoveryLane,
+        selectionReasons: entry.selectionReasons || [],
         expansionStage: entry.marketCap < 150_000_000
           ? 'MICRO_CAP'
           : entry.marketCap < 750_000_000
@@ -1940,7 +2302,7 @@ class FundamentalService {
     const scanLimit = Math.max(3, Math.min(Number(options.limit || 12), 25));
     const maxUniverse = options.symbols?.length
       ? 25
-      : Math.max(scanLimit, Math.min(Number(options.maxUniverse || scanLimit), 25));
+      : Math.max(scanLimit, Math.min(Number(options.maxUniverse || 24), 40));
     const dynamicDiscovery = options.symbols?.length
       ? []
       : await this.fetchDiscoveryMarketUniverse(maxUniverse);
@@ -1951,9 +2313,11 @@ class FundamentalService {
         : DISCOVERY_FALLBACK_UNIVERSE.slice(0, maxUniverse).map((symbol) => ({ id: symbol, symbol, source: 'curated_discovery_fallback' }));
     const preScreened = this.buildPreScreenedDiscoveries(universeEntries, maxUniverse);
     const deepAuditLimit = options.symbols?.length ? maxUniverse : Math.min(maxUniverse, 6);
-    const selectedEntries = universeEntries.slice(0, deepAuditLimit);
+    const selectedEntries = options.symbols?.length
+      ? universeEntries.slice(0, deepAuditLimit)
+      : this.selectDiscoveryAuditEntries(universeEntries, deepAuditLimit);
     const symbols = selectedEntries.map((entry) => entry.symbol);
-    const cacheKey = `${selectedEntries.map((entry) => entry.id).join(',')}:${scanLimit}:discovery-v1`;
+    const cacheKey = `${selectedEntries.map((entry) => entry.id).join(',')}:${scanLimit}:discovery-v2`;
     const cached = this.holdScanCache.get(cacheKey);
     if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
       return {
@@ -1977,6 +2341,7 @@ class FundamentalService {
         });
         const score = analysis.score || this.calcFundamentalScore(analysis);
         const hold = analysis.holdAssessment || this.buildHoldAssessment({ ...analysis, score });
+        const fundamentalV2 = analysis.fundamentalV2 || null;
         results.push({
           coinGeckoId: analysis.canonicalIdentity?.coinGeckoId || entry.id,
           symbol: analysis.simbolo,
@@ -1984,7 +2349,7 @@ class FundamentalService {
           price: analysis.preco,
           marketCap: analysis.tokenomics?.marketCap ?? null,
           categories: analysis.setor || [],
-          score: score.total,
+          score: fundamentalV2?.overallScore ?? score.total,
           riskScore: score.riskScore,
           dataConfidenceScore: score.dataConfidenceScore,
           riskLevel: score.nivel,
@@ -2007,8 +2372,12 @@ class FundamentalService {
             change30d: entry.change30d,
             prefilterScore: entry.prefilterScore,
             discoveryTvl: entry.discoveryTvl,
+            tvlToMarketCap: entry.tvlToMarketCap,
+            discoveryLane: entry.discoveryLane,
+            selectionReasons: entry.selectionReasons || [],
           } : null,
           dataQuality: analysis.dataQuality,
+          fundamentalV2,
           protocolMetrics: analysis.protocolMetrics,
           devCommits4w: analysis.devData?.commit_count_4_weeks ?? null,
           exchangeTopTier: analysis.exchangeListings?.topTier === true,
@@ -2046,7 +2415,7 @@ class FundamentalService {
       ...researchWatchlist.map((item) => item.symbol)
     ]);
     const payload = {
-      version: 'fundamental-hold-scan-v4-discovery',
+      version: 'fundamental-hold-scan-v5-diversified-discovery',
       scanMode: dynamicDiscovery.length >= 3 ? 'dynamic_discovery' : options.symbols?.length ? 'custom' : 'curated_discovery_fallback',
       status: errors.length > 0 ? 'partial' : 'complete',
       scanned: symbols.length,
@@ -2075,12 +2444,13 @@ class FundamentalService {
         'Varredura fundamentalista nao executa ordem.',
         errors.length > 0 ? `Cobertura parcial: ${results.length}/${symbols.length} ativos analisados; ${errors.length} falharam nas fontes publicas.` : 'Todas as fontes essenciais responderam nesta rodada.',
         dynamicDiscovery.length >= 3
-          ? `Radar inicial pre-selecionou ${preScreened.length} projetos menores e auditou profundamente ${symbols.length} nesta rodada.`
+          ? `Radar inicial pre-selecionou ${preScreened.length} projetos em faixas diferentes e auditou profundamente ${symbols.length} nesta rodada.`
           : `Rodada analisou ${symbols.length} projetos do universo ${options.symbols?.length ? 'personalizado' : 'curado de fallback'}.`,
         'Descobertas menores, aprovados conservadores e projetos para aprofundar sao exibidos separadamente.',
-        dynamicDiscovery.length >= 3 ? 'Descoberta dinamica usa market cap, liquidez, turnover e anti-FOMO antes da auditoria fundamental profunda.' : 'Fonte dinamica indisponivel; usando universo de descoberta curado como fallback.',
+        dynamicDiscovery.length >= 3 ? 'Descoberta dinamica consulta ate 750 ativos e equilibra produto com TVL, microcaps, emergentes e projetos em crescimento.' : 'Fonte dinamica indisponivel; usando universo de descoberta curado como fallback.',
+        dynamicDiscovery.length >= 3 ? 'A fila de auditoria profunda gira entre as rodadas para nao repetir sempre os mesmos seis projetos.' : null,
         'Contratos criticos e riscos muito elevados continuam fora do radar de pesquisa.'
-      ]
+      ].filter(Boolean)
     };
     this.holdScanCache.set(cacheKey, { timestamp: Date.now(), data: payload });
     return payload;
@@ -2267,7 +2637,12 @@ class FundamentalService {
     const relativePerformance = this.deriveRelativePerformance(assetHistory, btcHistory, ethHistory);
     const projectAge = this.deriveProjectAge(detail?.genesis_date);
 
-    const tickers = (detail?.tickers || []).map((t) => ({ market: { name: t?.market?.name } }));
+    const tickers = (detail?.tickers || []).map((t) => ({
+      market: { name: t?.market?.name, identifier: t?.market?.identifier || null },
+      tradeUrl: this.normalizeHttpUrl(t?.trade_url),
+      trustScore: t?.trust_score || null,
+      target: t?.target || null,
+    }));
     const devData = detail?.developer_data || null;
 
     // Social links extraction
@@ -2287,6 +2662,32 @@ class FundamentalService {
       : null;
 
     const exchangeListings = this.deriveExchangeListings(detail?.tickers || []);
+    const listingVenues = [...new Map(tickers
+      .filter((ticker) => ticker.market.name)
+      .map((ticker) => [ticker.market.name, {
+        name: ticker.market.name,
+        identifier: ticker.market.identifier,
+        tradeUrl: ticker.tradeUrl,
+        trustScore: ticker.trustScore,
+        quote: ticker.target,
+      }])).values()].slice(0, 20);
+    const officialResources = {
+      website: this.normalizeHttpUrl(links?.homepage?.[0]),
+      whitepaper: this.normalizeHttpUrl(links?.whitepaper),
+      github: this.normalizeHttpUrl(links?.repos_url?.github?.[0]),
+      explorer: explorerUrl,
+      announcement: this.normalizeHttpUrl(links?.announcement_url?.[0]),
+      source: 'CoinGecko + site oficial informado pelo projeto',
+    };
+    const auditEvidence = {
+      automated: goplusData ? {
+        provider: 'GoPlus',
+        status: goplusData.isScam ? 'CRITICAL' : 'CHECKED',
+        reportUrl: null,
+        note: 'Verificacao automatizada de contrato; nao equivale a auditoria independente completa.',
+      } : null,
+      thirdParty: protocolMetrics?.audits || { declaredCount: 0, links: [], note: null, source: 'DefiLlama' },
+    };
 
     return {
       token: coinRef.name,
@@ -2318,6 +2719,9 @@ class FundamentalService {
       tickers,
       devData,
       socialLinks,
+      officialResources,
+      auditEvidence,
+      listingVenues,
       explorerUrl,
       exchangeListings,
       canonicalIdentity,
@@ -2332,6 +2736,7 @@ class FundamentalService {
       [this.coinSearchCache, 250],
       [this.coinDetailCache, 100],
       [this.priceHistoryCache, 250],
+      [this.marketHistoryCache, 150],
       [this.holdScanCache, 25],
     ];
     for (const [cache, limit] of cacheLimits) {

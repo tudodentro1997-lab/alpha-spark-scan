@@ -44,12 +44,17 @@ A interface da aba Live Pro, estruturada em `src/LiveTrading/index.tsx`, compree
    - Usuários do plano **Free** são barrados na tela e convidados a fazer upgrade (`UpgradeWall`).
 2. **Higiene Visual Padrão**:
    - As marcações de SMC do gráfico (Liquidez e BOS) iniciam **desativadas** por padrão para evitar ruído e poluição visual na primeira abertura.
-   - A linha de entrada do plano é rotulada estritamente como **ENTRADA IDEAL**.
-3. **Regras de Desenhos e UX**:
-   - Clique curto em qualquer ferramenta de desenho a seleciona imediatamente para uso.
-   - Segurar (long-press) a ferramenta por 3 segundos abre um popover de configuração compacta (cor, espessura, opacidade). As preferências são persistidas no `localStorage`.
+    - A linha de entrada do plano é rotulada estritamente como **ENTRADA IDEAL**.
+3. **Regras de Desenhos e UX (Paridade TradingView)**:
+    - Clique curto em qualquer ferramenta de desenho a seleciona imediatamente para uso.
+    - Segurar (long-press) a ferramenta por 3 segundos abre um popover de configuração compacta (cor, espessura, opacidade). As preferências são persistidas no `localStorage`.
+    - **Hover e Cursores**: Desenhos possuem feedback visual de hover (glow e espessura extra) e cursores inteligentes (`grab`/`grabbing`).
+    - **Hitbox de 24px**: Alças de ajuste possuem hitbox transparente ampliada (`r="12"`) para facilitar o arraste.
+    - **LONG / SHORT com R:R Dinâmico**: Suporte a 3 pontos independentes (Entrada, Alvo e Stop) com cálculo dinâmico de R:R e variações de preço (+%/-%).
+    - **Régua/Medição**: Calcula variação percentual, quantidade de barras e período temporal.
+    - **Fibonacci Estendido**: Linhas horizontais projetadas até a escala direita do preço (`chartWidth`).
 4. **Alertas de Preço**:
-   - Alertas visuais são traçados diretamente no gráfico como linhas amarelas horizontais. O disparo do alerta é avaliado localmente na interface a cada tick recebido.
+    - Alertas visuais são traçados diretamente no gráfico como linhas amarelas horizontais. O disparo do alerta é avaliado localmente na interface a cada tick recebido.
 
 ---
 
@@ -58,3 +63,10 @@ A interface da aba Live Pro, estruturada em `src/LiveTrading/index.tsx`, compree
 - [[motor_de_analise]]
 - [[regras_nexus]]
 - [[planos_e_creditos]]
+
+## 2026-06-18 - Correcao de inicializacao das ferramentas de desenho
+
+- `TradingChart.tsx` falhava ao renderizar com `Cannot access 'getSnapPoint' before initialization`.
+- `pointFromMouseEvent` registrava `getSnapPoint` nas dependencias de `useCallback` antes da declaracao da `const`, acionando a temporal dead zone do JavaScript.
+- `getSnapPoint` agora e declarado antes do callback consumidor, sem mudar magnetismo, pontos OHLC ou comportamento de desenho.
+- Validacao: build Vite de producao aprovado.

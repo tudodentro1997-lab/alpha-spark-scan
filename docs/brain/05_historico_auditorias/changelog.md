@@ -1,6 +1,109 @@
 # Changelog
 
+## 2026-06-18 - TradingChart volta a inicializar
+
+Tipo: Correcao de runtime no frontend
+Modulo: Live Pro / TradingChart
+
+Resumo:
+- Corrigida a ordem de declaracao entre `getSnapPoint` e `pointFromMouseEvent`.
+- Eliminado `ReferenceError` na montagem do componente sem alterar as ferramentas de desenho.
+- Build Vite de producao aprovado.
+
+Links:
+- [[live_pro]]
+- [[bugs_resolvidos]]
+
+## 2026-06-18 - P0 de integridade e timing do Radar
+
+Tipo: Correcao de integridade, fila de reavaliacao e experimento de backtest
+Modulo: Radar / Avaliador Periodico / Signal Journal / Watcher / Backtest
+
+Resumo:
+- Candles 15m abertos deixaram de entrar na avaliacao periodica.
+- IDs estaveis e merge por ID protegem o journal contra duplicidade e sobrescrita concorrente.
+- `WAIT_PULLBACK` antigo recebeu faixa reservada de rechecagem na fila do watcher.
+- O replay de 30 dias ganhou saida compacta para comparacoes com quatro modos.
+- A hipotese de exigir novo reteste para todo scout `SLIGHTLY_LATE` foi reprovada: PF caiu nos modos Conservador e Hunter.
+- Nenhum threshold foi afrouxado e a opcao experimental permanece desligada em producao.
+
+Validacao:
+- 145/145 testes focados aprovados.
+- Replay pareado com `decisionSampleStep=1` e `LOOKAHEAD=0`.
+- Relatorio: `audit_results/p0_radar_2026-06-18/p0_validation.md`.
+
+Links:
+- [[varredura_automatica]]
+- [[motor_de_analise]]
+- [[backtest]]
+- [[bugs_resolvidos]]
+
+## 2026-06-17 - Conclusão da Auditoria Técnica e de Segurança do Autoscan Global
+
+Tipo: Auditoria, Resiliência e Segurança Operacional
+Módulo: Sinais / Varredura Automática / Radar
+Arquivos alterados:
+- C:/Users/rob-s/.gemini/antigravity-ide/brain/39a8c164-b5be-412a-8098-7919adf8269c/autoscan_global_audit_report.md [NEW]
+- docs/brain/05_historico_auditorias/bugs_abertos.md
+- docs/brain/02_abas_produto/02_sinais/varredura_automatica.md
+- docs/brain/05_historico_auditorias/changelog.md
+
+Resumo:
+- Concluída a auditoria adversarial completa do Autoscan Global (Radar, Trigger Engine, Periodic Evaluator, Signal Journal).
+- Mapeados riscos críticos de colisão de identidade (Spot vs. Futures) em chaves do Radar no Mongo e de poluição de input global por buscas HTTP isoladas de usuários comuns.
+- Identificadas três rotas (/scan, /analyze, /chart-screenshot) com vazamento de Spark Credits (sem estorno automático) e esgotamento precoce de logs do signal journal.
+- Adicionados os novos incidentes técnicos na lista de bugs abertos do projeto.
+
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+- [[bugs_abertos]]
+
+## 2026-06-17 - Alertas de entrada valida por WhatsApp na Varredura Automatica
+
+Tipo: Produto, Backend, Frontend, Notificacoes e Seguranca Operacional
+Modulo: Sinais / Varredura Automatica
+Arquivos alterados:
+- `backend/src/services/whatsappSignalService.js` [NEW]
+- `backend/src/models/User.js`
+- `backend/src/controllers/authController.js`
+- `backend/src/routes/authRoutes.js`
+- `backend/src/controllers/marketController.js`
+- `src/components/AccountPlanModal.tsx`
+- `src/lib/auth-api.ts`
+- `src/lib/auth.ts`
+- `backend/src/tests/whatsappSignalService.test.js` [NEW]
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+
+Resumo:
+- A varredura automatica agora pode enviar WhatsApp ao usuario autenticado que iniciou o scan quando encontrar entrada valida.
+- O envio e opt-in por usuario e so dispara para sinais direcionais com entrada, stop loss, score minimo e estagio minimo configurado.
+- Radar-only, WATCHING, NO_TRADE, sinal sem stop/entrada ou abaixo do score nao dispara alerta.
+- O provedor e Twilio WhatsApp via `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` e `TWILIO_WHATSAPP_FROM`; sem credenciais, a varredura segue funcionando e informa provedor desabilitado.
+- Validacao: `node --test backend/src/tests/whatsappSignalService.test.js`, `npx tsc --noEmit`, `npm run build` e `npm test` passaram.
+- Adicionado autoscan recorrente opt-in para WhatsApp com intervalo minimo de 30 minutos e opcoes de 30/60/120 min.
+- O autoscan recorrente roda scan compartilhado por perfil e notifica apenas usuarios vencidos, sem liberar execucao automatica de ordem.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+
 Historico de mudancas relevantes no projeto e nesta memoria tecnica.
+
+## 2026-06-16 - Upgrade de UX e Ferramentas de Desenho nos Gráficos (Live Pro & TradingChart)
+
+Tipo: Evolução de UX, Frontend & Paridade TradingView
+Módulo: Live Pro & TradingChart
+Arquivos alterados:
+- `src/modules/ChartRenderer.tsx` (Implementado suporte a 3 pontos independentes para LONG/SHORT com R:R e variações dinâmicas, e ajuste de alças)
+- `src/components/TradingChart.tsx` (Adicionado suporte a alças com hitbox de 24px, estados de hover, suporte híbrido a click-to-draw, régua de medição avançada com cálculo de velas/tempo, Fibonacci estendido e barra flutuante de edição rápida)
+- `docs/brain/02_abas_produto/05_live_pro/live_pro.md` (Documentada a nova especificação das ferramentas de desenho e interatividade de gráficos)
+
+Resumo:
+- **LONG / SHORT Dinâmico (3 Pontos)**: Ambas as visualizações de gráfico agora suportam posições com 3 pontos independentes (Entrada, Alvo e Stop), calculando dinamicamente a relação Risco/Retorno e a variação percentual de ganho/perda diretamente no layout.
+- **Paridade de UX no TradingChart**: A tela de auditoria de moedas (`TradingChart.tsx`) agora possui a mesma qualidade visual e operacional do `Live Pro`, incluindo feedback visual de hover (glow, espessuras), alças fáceis de clicar (hitbox invisível de 24px) e a nova barra de customização de estilos flutuante.
+- **Régua/Medição (Measure Tool)**: Inserido cálculo de velas/barras percorridas e duração do período com suporte híbrido a click-to-draw.
+- **Validação**: Build e testes passaram com 100% de sucesso.
 
 ## 2026-06-16 - Reestruturação do Cérebro por Abas e Categorização de Projetos no ICO Scanner
 

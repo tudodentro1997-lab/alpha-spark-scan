@@ -83,7 +83,7 @@ const scoutFormationPayload = {
 };
 
 describe("RadarPanel", () => {
-  let activePayload = radarPayload;
+  let activePayload: any = radarPayload;
 
   beforeEach(() => {
     activePayload = radarPayload;
@@ -192,5 +192,70 @@ describe("RadarPanel", () => {
     expect(screen.getByText("Scout pronto: entrada pequena")).toBeInTheDocument();
     expect(screen.getByText("Entrada pequena: 30%")).toBeInTheDocument();
     expect(screen.queryByText("Ainda nao entrar")).not.toBeInTheDocument();
+  });
+
+  it("separates long, short, volume and confirmed trend rankings", async () => {
+    const baseAsset = {
+      reason: "Monitorando estrutura",
+      score100: 70,
+      alphaScore: 7,
+      timeframe: "15m",
+      watcherState: "WATCHING",
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    activePayload = {
+      assets: [
+        {
+          ...baseAsset,
+          _id: "radar-long-trend",
+          symbol: "SOL/USDT:USDT",
+          base: "SOL",
+          signal: "LONG",
+          volume24h: 2_000_000,
+          executionPlan: { direction: "LONG", route: { key: "TREND" } },
+        },
+        {
+          ...baseAsset,
+          _id: "radar-short",
+          symbol: "DOGE/USDT:USDT",
+          base: "DOGE",
+          signal: "LONG",
+          volume24h: 8_000_000,
+          executionPlan: { direction: "SHORT", route: { key: "REVERSAL" } },
+        },
+        {
+          ...baseAsset,
+          _id: "radar-long-volume",
+          symbol: "ETH/USDT:USDT",
+          base: "ETH",
+          signal: "LONG",
+          volume24h: 20_000_000,
+          executionPlan: { direction: "LONG", route: { key: "BREAKOUT" } },
+        },
+      ],
+    };
+
+    render(<RadarPanel />);
+
+    await screen.findByText("SOL");
+    expect(screen.queryByText("DOGE")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Melhores Short/i }));
+    expect(await screen.findByText("DOGE")).toBeInTheDocument();
+    expect(screen.queryByText("SOL")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Maior volume/i }));
+    const volumeCards = screen.getAllByRole("button", { name: /Analisar grafico de/i });
+    expect(volumeCards.map((card) => card.getAttribute("aria-label"))).toEqual([
+      "Analisar grafico de ETH",
+      "Analisar grafico de DOGE",
+      "Analisar grafico de SOL",
+    ]);
+    expect(screen.getByText(/Volume alto, sozinho, nao confirma entrada/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Tendencia forte/i }));
+    expect(await screen.findByText("SOL")).toBeInTheDocument();
+    expect(screen.queryByText("ETH")).not.toBeInTheDocument();
   });
 });

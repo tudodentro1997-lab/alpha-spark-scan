@@ -25,10 +25,17 @@ test('scout policies distinguish structural targets, continuations and pullbacks
   const noTarget = trade(1, { reason: 'NO_STRUCTURAL_LIQUIDITY_TARGET' });
   const continuation = trade(1, { setup: 'BULLISH_CONTINUATION', reason: 'LONG_CONTINUATION' });
   const pullback = trade(1);
+  const late = trade(1, {
+    analysisSnapshot: {
+      replayAudit: { analysisSummary: { entryTimingPhase: 'SLIGHTLY_LATE_REDUCED_SIZE' } }
+    }
+  });
 
   assert.equal(matchesScoutPolicy(noTarget, 'structural_target_only'), false);
   assert.equal(matchesScoutPolicy(continuation, 'no_raw_continuation'), false);
   assert.equal(matchesScoutPolicy(pullback, 'pullback_retest_only'), true);
+  assert.equal(matchesScoutPolicy(late, 'no_slightly_late_entry'), false);
+  assert.equal(matchesScoutPolicy(pullback, 'no_slightly_late_entry'), true);
   assert.equal(matchesScoutPolicy({ ...pullback, executionMode: 'FULL' }, 'baseline_all_scouts'), false);
 });
 

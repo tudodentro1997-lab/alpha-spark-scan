@@ -19,6 +19,8 @@ function parseArgs(argv) {
     auditCompare: false,
     auditSampleInterval: 12,
     lifecycleCompare: false,
+    timingReentryCompare: false,
+    compactOutput: false,
     captureHorizonCandles: 288,
     captureMinMovePct: 0.8,
     productionJournalPath: null,
@@ -28,6 +30,8 @@ function parseArgs(argv) {
     if (arg === '--refresh') args.refresh = true;
     else if (arg === '--audit-compare') args.auditCompare = true;
     else if (arg === '--lifecycle-compare') args.lifecycleCompare = true;
+    else if (arg === '--timing-reentry-compare') args.timingReentryCompare = true;
+    else if (arg === '--compact-output') args.compactOutput = true;
     else if (arg.startsWith('--days=')) args.days = Number(arg.split('=')[1]);
     else if (arg.startsWith('--warmup-days=')) args.warmupDays = Number(arg.split('=')[1]);
     else if (arg.startsWith('--decision-timeframe=')) args.decisionTimeframe = arg.split('=')[1];
@@ -46,7 +50,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 
 console.log('[LIVE REPLAY] Iniciando teste Binance Futures 30d.');
-console.log(`[LIVE REPLAY] Dias=${args.days}, warmup=${args.warmupDays}, decisao=${args.decisionTimeframe}, sampleStep=${args.decisionSampleStep}, modos=${args.modes?.join(',') || 'todos'}, fim=${args.endTime || 'agora'}`);
+console.log(`[LIVE REPLAY] Dias=${args.days}, warmup=${args.warmupDays}, decisao=${args.decisionTimeframe}, sampleStep=${args.decisionSampleStep}, modos=${args.modes?.join(',') || 'todos'}, fim=${args.endTime || 'agora'}, compact=${args.compactOutput}`);
 if (args.lifecycleCompare) {
   console.log(`[LIVE REPLAY] COMPARACAO MOVEMENT LIFECYCLE: legacy sem ciclo vs atual com ciclo. Horizonte=${args.captureHorizonCandles} candles 5m, movimento minimo=${args.captureMinMovePct}%.`);
 }
@@ -65,6 +69,8 @@ try {
     refresh: args.refresh,
     modes: args.modes,
     lifecycleCompare: args.lifecycleCompare,
+    timingReentryCompare: args.timingReentryCompare,
+    compactOutput: args.compactOutput,
     captureHorizonCandles: args.captureHorizonCandles,
     captureMinMovePct: args.captureMinMovePct,
     auditCompare: args.auditCompare,

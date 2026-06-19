@@ -314,13 +314,15 @@ type AssetAnalysisRequestOptions = {
   source?: 'manual' | 'radar' | 'live';
 };
 
+const MANUAL_ANALYSIS_TIMEOUT_MS = 120_000;
+
 export async function fetchAssetAnalysis(
   symbol: string,
   marketType: 'spot' | 'futures' = 'spot',
   timeframeOrOptions?: string | AssetAnalysisRequestOptions
 ) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 90_000);
+  const timeoutId = setTimeout(() => controller.abort(), MANUAL_ANALYSIS_TIMEOUT_MS);
   try {
     let normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
     // Se não contém o par (USDT, etc), adiciona USDT como padrão
@@ -367,7 +369,7 @@ export async function fetchAssetAnalysis(
     return normalizeCryptoAsset(data);
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
-      throw new Error('Tempo limite da analise excedido. A exchange ou o servidor demorou mais de 90 segundos.');
+      throw new Error('Tempo limite da analise excedido. A exchange ou o servidor demorou mais de 120 segundos.');
     }
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     throw error; // Re-lança para que o Index.tsx possa mostrar o erro real no toast

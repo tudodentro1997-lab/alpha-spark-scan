@@ -11,6 +11,8 @@ import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
 import { fundamentalEntryAnalysisService } from '../services/fundamentalEntryAnalysisService.js';
 import { createSharedLoader, loadManualSharedEnrichments } from '../services/manualAnalysisPipeline.js';
+import { beginManualAnalysis, endManualAnalysis } from '../services/analysisWorkloadCoordinator.js';
+import { getAssetDnaProfile } from '../services/analysis/assetDnaProfile.js';
 import { getAutoSignalFeed } from '../services/autoSignalFeedService.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
@@ -454,6 +456,7 @@ export const getCandles = async (req, res) => {
 
 export const getAnalyze = async (req, res) => {
   const requestStartedAt = Date.now();
+  beginManualAnalysis();
   try {
     let { symbol, market: marketType = 'spot', timeframe = '1h' } = req.query;
     marketType = normalizeMarketForUser(req, marketType);
@@ -544,6 +547,9 @@ export const getAnalyze = async (req, res) => {
         return null;
       }
     });
+    const loadSharedAssetDna = createSharedLoader(() => getAssetDnaProfile(
+      finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '')
+    ));
     const [derivativesResult, orderFlowResult] = await Promise.allSettled([
       exchange.fetchDerivatives(finalSymbol, activeExchange, marketType),
       exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType)
@@ -589,6 +595,7 @@ export const getAnalyze = async (req, res) => {
     const sharedAnalysisOptions = {
       skipAI: true,
       orderBookLoader: loadSharedOrderBook,
+      assetDnaProfileLoader: loadSharedAssetDna,
       skipOrderBookFetch: true
     };
     const scannerLikePromise = structureGate.pass
@@ -728,6 +735,8 @@ export const getAnalyze = async (req, res) => {
     }
   } catch (error) {
     sendError(res, error, 500);
+  } finally {
+    endManualAnalysis();
   }
 };
 
@@ -879,6 +888,24 @@ export const getScan = async (req, res) => {
 
 export const getAutoSignals = async (req, res) => {
   try {
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+    const userEmail = (req.user?.email || '').toLowerCase();
+    const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
+
+    if (!isAdmin) {
+      const { User } = await import('../models/User.js');
+      const user = await User.findOne({ 
+        $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+      });
+      if (!user || !user.autoSignalsEnabled) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sinais automáticos desativados. Ative a funcionalidade para receber o feed de sinais.',
+          code: 'AUTO_SIGNALS_DISABLED'
+        });
+      }
+    }
+
     const market = normalizeMarketForUser(req, req.query.market || 'spot');
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
     const feed = await getAutoSignalFeed({ market, mode });

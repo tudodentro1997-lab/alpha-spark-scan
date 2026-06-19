@@ -76,6 +76,7 @@ class SchedulerService {
     if (this.overviewTimer) { clearInterval(this.overviewTimer); this.overviewTimer = null; }
     if (this.adaptiveBrainTimer) { clearInterval(this.adaptiveBrainTimer); this.adaptiveBrainTimer = null; }
     if (this.periodicEvaluatorTimer) { clearInterval(this.periodicEvaluatorTimer); this.periodicEvaluatorTimer = null; }
+    if (this.autoSignalsBillingTimer) { clearInterval(this.autoSignalsBillingTimer); this.autoSignalsBillingTimer = null; }
   }
 
   start() {
@@ -342,6 +343,18 @@ class SchedulerService {
         }
       }, 15 * 60 * 1000); // 15 minutos
       logger.info('🔍 [SCHEDULER] Periodic Evaluator iniciado (15m).');
+    }
+
+    if (!this.autoSignalsBillingTimer) {
+      this.autoSignalsBillingTimer = setInterval(async () => {
+        try {
+          const { saasManager } = await import('./saasManager.js');
+          await saasManager.processAutoSignalsBilling();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro ao processar cobrança de sinais automáticos: ${e.message}`);
+        }
+      }, 5 * 60 * 1000); // Roda a cada 5 minutos
+      logger.info('💸 [SCHEDULER] Cobrança de sinais automáticos iniciada (5m).');
     }
   }
 

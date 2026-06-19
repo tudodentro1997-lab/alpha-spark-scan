@@ -48,5 +48,6 @@ export const FEATURE_COSTS = {
   'scan_icos': 30,
   'backtest_basico': 100,
   'backtest_avancado': 300,
-  'relatorio_premium': 50
+  'relatorio_premium': 50,
+  'auto_signals_hourly': 5
 };

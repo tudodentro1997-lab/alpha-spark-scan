@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, Clock3, RefreshCw, ShieldCheck, Target, TrendingDown, TrendingUp } from "lucide-react";
+import { Activity, AlertTriangle, Clock3, RefreshCw, ShieldCheck, Target, TrendingDown, TrendingUp, Sparkles, Lock, Loader2 } from "lucide-react";
 import { fetchAutoSignalFeed, type AutoSignalFeed as AutoSignalFeedData, type AutoSignalFeedItem } from "@/lib/exchange-hub-api";
 import { formatAssetPrice } from "@/lib/price-format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/context/AuthContext";
+import { authApi } from "@/lib/auth-api";
+import { useToast } from "@/hooks/use-toast";
 
 interface AutoSignalFeedProps {
   market: "spot" | "futures";
@@ -118,33 +121,67 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
 }
 
 export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsset }: AutoSignalFeedProps) {
+  const { user, refreshProfile } = useAuth();
+  const { toast } = useToast();
   const [feed, setFeed] = useState<AutoSignalFeedData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toggling, setToggling] = useState(false);
   const [, setClockTick] = useState(0);
 
-  const effectiveMarket = isAdmin ? market : "spot";
+  const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com";
+  const isAdminUser = isAdmin || user?.email === adminEmail;
+  const isEnabled = Boolean(user?.autoSignalsEnabled);
+  const effectiveMarket = isAdminUser ? market : "spot";
 
   const loadFeed = async (showLoading = false) => {
     if (!isAuthenticated) return;
+    if (!isEnabled) return;
     if (showLoading) setLoading(true);
     try {
       const next = await fetchAutoSignalFeed(effectiveMarket, "safe");
       setFeed(next);
       setError(null);
-    } catch (loadError) {
+    } catch (loadError: any) {
       setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os sinais automáticos.");
     } finally {
       if (showLoading) setLoading(false);
     }
   };
 
+  const handleToggle = async (enable: boolean) => {
+    setToggling(true);
+    try {
+      await authApi.toggleAutoSignals(enable);
+      await refreshProfile();
+      toast({
+        title: enable ? "Sinais Automáticos Ligados ⚡" : "Sinais Automáticos Desligados ⏳",
+        description: enable 
+          ? "Você ativou o feed de sinais. Foi debitado 5 créditos da primeira hora." 
+          : "Você desativou o feed de sinais. A cobrança recorrente foi encerrada.",
+      });
+      if (enable) {
+        setTimeout(() => void loadFeed(true), 500);
+      } else {
+        setFeed(null);
+      }
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Erro de Ativação",
+        description: err.message || "Não foi possível alterar o estado dos sinais."
+      });
+    } finally {
+      setToggling(false);
+    }
+  };
+
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !isEnabled) return;
     void loadFeed(true);
     const poll = window.setInterval(() => void loadFeed(false), 60_000);
     return () => window.clearInterval(poll);
-  }, [effectiveMarket, isAuthenticated]);
+  }, [effectiveMarket, isAuthenticated, isEnabled]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockTick(value => value + 1), 1000);
@@ -185,60 +222,149 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-right">
-            <span className="block text-[8px] font-black uppercase tracking-widest text-white/35">{feedIsStale ? "Atualização" : "Próximo ciclo"}</span>
-            <strong className={cn("flex items-center gap-1.5 text-xs font-black", feedIsStale ? "text-amber-300" : "text-white")}><Clock3 size={12} className={feedIsStale ? "text-amber-300" : "text-primary"} /> {feedIsStale ? "ATRASADA" : formatCountdown(feed?.nextRunAt)}</strong>
-          </div>
-          <Button type="button" variant="outline" onClick={() => void loadFeed(true)} disabled={loading} className="h-10 w-10 rounded-xl border-white/10 p-0 text-white/60 hover:text-white">
-            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-          </Button>
+          {isEnabled && (
+            <button
+              onClick={() => handleToggle(false)}
+              disabled={toggling}
+              className="mr-2 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 h-10 text-[10px] font-black uppercase tracking-wider text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              {toggling ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <div className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10B981] animate-pulse" />
+              )}
+              Desligar Sinais
+            </button>
+          )}
+
+          {isEnabled && (
+            <>
+              <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-right">
+                <span className="block text-[8px] font-black uppercase tracking-widest text-white/35">{feedIsStale ? "Atualização" : "Próximo ciclo"}</span>
+                <strong className={cn("flex items-center gap-1.5 text-xs font-black", feedIsStale ? "text-amber-300" : "text-white")}><Clock3 size={12} className={feedIsStale ? "text-amber-300" : "text-primary"} /> {feedIsStale ? "ATRASADA" : formatCountdown(feed?.nextRunAt)}</strong>
+              </div>
+              <Button type="button" variant="outline" onClick={() => void loadFeed(true)} disabled={loading} className="h-10 w-10 rounded-xl border-white/10 p-0 text-white/60 hover:text-white">
+                <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {error ? (
-        <div className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-xs text-rose-200">{error}</div>
-      ) : loading && !feed ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center text-xs font-bold text-white/40">Carregando último ciclo do Autoscan...</div>
-      ) : feedIsStale ? (
-        <div className="rounded-2xl border border-amber-400/20 bg-amber-400/[0.04] p-7 text-center">
-          <AlertTriangle className="mx-auto text-amber-300/70" size={30} />
-          <h4 className="mt-3 text-sm font-black text-white">Autoscan aguardando nova leitura</h4>
-          <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
-            O último ciclo de {effectiveMarket === "futures" ? "Futuros" : "Spot"} ficou desatualizado. Nenhum sinal antigo será mostrado como oportunidade atual.
+      {!isEnabled ? (
+        <div className="relative overflow-hidden rounded-3xl border border-primary/20 bg-[#080C14]/90 p-6 md:p-8 text-center shadow-[0_20px_50px_rgba(0,0,0,0.3)]">
+          <div className="absolute inset-0 bg-gradient-to-b from-primary/5 via-transparent to-cyan-500/5 pointer-events-none" />
+          
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 shadow-[0_0_15px_rgba(79,70,229,0.3)] mb-4">
+            <Sparkles size={26} className="text-primary animate-pulse" />
+          </div>
+
+          <h3 className="text-lg md:text-xl font-black uppercase tracking-[0.2em] text-white">
+            Sinais Automáticos Ultra
+          </h3>
+          <p className="mt-2 text-xs text-white/50 max-w-md mx-auto leading-relaxed">
+            Monitore setups e oportunidades em tempo real 24/7 sem precisar manter a tela aberta. Nosso robô varre os principais ativos de mercado continuamente.
           </p>
-        </div>
-      ) : signals.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-7 text-center">
-          <Target className="mx-auto text-white/20" size={30} />
-          <h4 className="mt-3 text-sm font-black text-white">Nenhuma entrada válida neste ciclo</h4>
-          <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
-            O Autoscan não publica ativos apenas para preencher a tela. Candidatos em observação continuam no Radar até confirmarem entrada, stop e alvo coerentes.
-          </p>
+
+          <div className="mt-6 max-w-sm mx-auto rounded-2xl border border-white/5 bg-white/[0.02] p-4 text-left space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 shrink-0 text-[10px] font-bold">
+                ✓
+              </div>
+              <span className="text-[11px] font-bold text-white/80">Varredura contínua a cada 15 minutos</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 shrink-0 text-[10px] font-bold">
+                ✓
+              </div>
+              <span className="text-[11px] font-bold text-white/80">Quality Gate estrito (score mínimo e estrutura)</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 shrink-0 text-[10px] font-bold">
+                ✓
+              </div>
+              <span className="text-[11px] font-bold text-white/80">Planos de Trade completos (Entrada, SL, TPs)</span>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-col items-center justify-center gap-3">
+            <div className="text-center">
+              <span className="block text-[9px] font-black uppercase tracking-widest text-white/40">Custo do serviço</span>
+              <strong className="text-lg font-black text-amber-300">5 Spark Credits <span className="text-xs font-normal text-white/60">/ hora</span></strong>
+            </div>
+
+            <div className="text-center text-[11px] text-white/50">
+              Seu saldo atual: <strong className="text-white font-bold">{user?.creditBalance ?? 0} créditos</strong>
+            </div>
+
+            {user?.creditBalance !== undefined && user.creditBalance < 5 && !isAdminUser ? (
+              <div className="mt-2 text-rose-400 text-[11px] font-bold animate-pulse">
+                Saldo insuficiente. Adicione créditos para ativar.
+              </div>
+            ) : null}
+
+            <Button
+              type="button"
+              disabled={toggling || (user?.creditBalance !== undefined && user.creditBalance < 5 && !isAdminUser)}
+              onClick={() => handleToggle(true)}
+              className="mt-2 w-full max-w-xs bg-gradient-to-r from-primary to-cyan-500 hover:opacity-90 font-black text-white text-xs uppercase tracking-widest h-11 rounded-xl shadow-[0_4px_20px_rgba(79,70,229,0.3)] transition-all hover:scale-[1.02]"
+            >
+              {toggling ? <Loader2 className="h-4 w-4 animate-spin" /> : "Ligar Sinais Automáticos"}
+            </Button>
+
+            <p className="mt-3 text-[9px] text-white/30 max-w-xs leading-normal">
+              Ao ligar, 5 créditos da primeira hora são cobrados imediatamente. Desligue a qualquer momento para cessar cobranças recorrentes.
+            </p>
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {signals.map(signal => (
-            <AutoSignalCard key={signal.id} signal={signal} isAdmin={isAdmin} onAnalyzeAsset={onAnalyzeAsset} />
-          ))}
-        </div>
-      )}
-
-      {!feedIsStale && watchlist.length > 0 ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3 px-1">
-            <div>
-              <h4 className="text-xs font-black uppercase tracking-widest text-amber-200">Em observação</h4>
-              <p className="mt-1 text-[10px] text-white/40">Plano técnico existente, mas ainda sem gatilho liberado. Não entrar antes da confirmação.</p>
+        <>
+          {error ? (
+            <div className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-xs text-rose-200">{error}</div>
+          ) : loading && !feed ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center text-xs font-bold text-white/40">Carregando último ciclo do Autoscan...</div>
+          ) : feedIsStale ? (
+            <div className="rounded-2xl border border-amber-400/20 bg-amber-400/[0.04] p-7 text-center">
+              <AlertTriangle className="mx-auto text-amber-300/70" size={30} />
+              <h4 className="mt-3 text-sm font-black text-white">Autoscan aguardando nova leitura</h4>
+              <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
+                O último ciclo de {effectiveMarket === "futures" ? "Futuros" : "Spot"} ficou desatualizado. Nenhum sinal antigo será mostrado como oportunidade atual.
+              </p>
             </div>
-            <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black text-amber-200">{watchlist.length} setup{watchlist.length === 1 ? "" : "s"}</span>
-          </div>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            {watchlist.map(signal => (
-              <AutoSignalCard key={`watch:${signal.id}`} signal={signal} isAdmin={isAdmin} watching onAnalyzeAsset={onAnalyzeAsset} />
-            ))}
-          </div>
-        </div>
-      ) : null}
+          ) : signals.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-7 text-center">
+              <Target className="mx-auto text-white/20" size={30} />
+              <h4 className="mt-3 text-sm font-black text-white">Nenhuma entrada válida neste ciclo</h4>
+              <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
+                O Autoscan não publica ativos apenas para preencher a tela. Candidatos em observação continuam no Radar até confirmarem entrada, stop e alvo coerentes.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              {signals.map(signal => (
+                <AutoSignalCard key={signal.id} signal={signal} isAdmin={isAdmin} onAnalyzeAsset={onAnalyzeAsset} />
+              ))}
+            </div>
+          )}
+
+          {!feedIsStale && watchlist.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3 px-1">
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-widest text-amber-200">Em observação</h4>
+                  <p className="mt-1 text-[10px] text-white/40">Plano técnico existente, mas ainda sem gatilho liberado. Não entrar antes da confirmação.</p>
+                </div>
+                <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[9px] font-black text-amber-200">{watchlist.length} setup{watchlist.length === 1 ? "" : "s"}</span>
+              </div>
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                {watchlist.map(signal => (
+                  <AutoSignalCard key={`watch:${signal.id}`} signal={signal} isAdmin={isAdmin} watching onAnalyzeAsset={onAnalyzeAsset} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
 
       <p className="px-1 text-[9px] leading-relaxed text-white/30">
         Conteúdo informativo. Confirme o candle fechado e dimensione o risco antes de operar. No Spot, sinais de venda indicam proteção, saída ou espera; não representam short automático.

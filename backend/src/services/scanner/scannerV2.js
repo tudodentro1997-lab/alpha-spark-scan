@@ -16,6 +16,7 @@ import { radarService } from './radarService.js';
 import { translateDecisionReason } from './reasonTranslator.js';
 import { canBypassScannerCooldown, shouldPublishScannerSetup } from './scannerQualityPolicy.js';
 import { GLOBAL_AUTOSCAN_LIMIT } from './automaticScanProfile.js';
+import { isManualAnalysisActive, waitForManualAnalysisIdle } from '../analysisWorkloadCoordinator.js';
 
 let isScanning = false;
 let isStopRequested = false;
@@ -607,6 +608,10 @@ export async function runRotatingScanner(options = {}) {
     let deepAnalyzed = 0;
 
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
+      if (isManualAnalysisActive()) {
+        logger.info('[SCAN-V2] Analise profunda pausada para priorizar analise manual.');
+        await waitForManualAnalysisIdle();
+      }
       if (!isolatedScan && isStopRequested) {
         const detail = 'Varredura interrompida pelo usuario.';
         logger.warn(`🛑 [SCAN-V2] ${detail}`);

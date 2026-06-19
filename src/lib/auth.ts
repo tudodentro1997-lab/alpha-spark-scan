@@ -27,6 +27,7 @@ export interface User {
   analisesHoje: number;             // Future: rate limiting
   ultimaAnalise: string | null;     // Future: rate limiting
   creditBalance?: number;
+  autoSignalsEnabled?: boolean;
   whatsappAlerts?: {
     enabled: boolean;
     phone: string;

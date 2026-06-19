@@ -13,6 +13,8 @@ const userSchema = new mongoose.Schema({
   isVerified: { type: Boolean, default: true }, // Verificação controlada pelo Firebase
   createdAt: { type: Date, default: Date.now },
   lastLogin: { type: Date, default: Date.now },
+  autoSignalsEnabled: { type: Boolean, default: false, index: true },
+  lastAutoSignalsBilling: { type: Date },
   settings: {
     theme: { type: String, default: 'dark' },
     notifications: { type: Boolean, default: true },

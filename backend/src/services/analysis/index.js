@@ -36,42 +36,53 @@ import { decisionAutoLearner } from './decisionAutoLearner.js';
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
 let _btcBiasCache = { trend1h: 'neutral', trend4h: 'neutral', change24h: 0, timestamp: 0 };
+let _btcBiasPending = null;
 const BTC_CACHE_MS = 5 * 60 * 1000; // Atualizar a cada 5 min
 
 async function getBTCBias(options = {}) {
   if (options.btcBias) return options.btcBias;
   const now = Date.now();
   if (now - _btcBiasCache.timestamp < BTC_CACHE_MS) return _btcBiasCache;
-  try {
-    const [klines1h, klines4h] = await Promise.all([
-      exchangeService.fetchOHLCV('BTC/USDT', '1h', 60, 'binance', 'spot'),
-      exchangeService.fetchOHLCV('BTC/USDT', '4h', 60, 'binance', 'spot'),
-    ]);
-    const closedBtc1h = safeSlice(klines1h);
-    const closedBtc4h = safeSlice(klines4h);
-    const struct1h = smartMoney.detectStructure(closedBtc1h, '1h');
-    const struct4h = smartMoney.detectStructure(closedBtc4h, '4h');
-    
-    let btcChange24h = 0;
-    if (closedBtc1h.length >= 25) {
-      const currentBTCPrice = closedBtc1h[closedBtc1h.length - 1].close;
-      const prev24hBTCPrice = closedBtc1h[closedBtc1h.length - 25].close;
-      if (prev24hBTCPrice > 0) {
-        btcChange24h = ((currentBTCPrice - prev24hBTCPrice) / prev24hBTCPrice) * 100;
-      }
-    }
+  if (_btcBiasPending) return _btcBiasPending;
 
-    _btcBiasCache = {
-      trend1h: struct1h.trend,
-      trend4h: struct4h.trend,
-      change24h: btcChange24h,
-      timestamp: now,
-    };
-    logger.info(`[BTC GUARD] Bias atualizado: 1H=${struct1h.trend} | 4H=${struct4h.trend} | 24H_Change=${btcChange24h.toFixed(2)}%`);
-  } catch (e) {
-    logger.warn(`[BTC GUARD] Falha ao buscar bias do BTC: ${e.message}`);
+  _btcBiasPending = (async () => {
+    try {
+      const [klines1h, klines4h] = await Promise.all([
+        exchangeService.fetchOHLCV('BTC/USDT', '1h', 60, 'binance', 'spot'),
+        exchangeService.fetchOHLCV('BTC/USDT', '4h', 60, 'binance', 'spot'),
+      ]);
+      const closedBtc1h = safeSlice(klines1h);
+      const closedBtc4h = safeSlice(klines4h);
+      const struct1h = smartMoney.detectStructure(closedBtc1h, '1h');
+      const struct4h = smartMoney.detectStructure(closedBtc4h, '4h');
+
+      let btcChange24h = 0;
+      if (closedBtc1h.length >= 25) {
+        const currentBTCPrice = closedBtc1h[closedBtc1h.length - 1].close;
+        const prev24hBTCPrice = closedBtc1h[closedBtc1h.length - 25].close;
+        if (prev24hBTCPrice > 0) {
+          btcChange24h = ((currentBTCPrice - prev24hBTCPrice) / prev24hBTCPrice) * 100;
+        }
+      }
+
+      _btcBiasCache = {
+        trend1h: struct1h.trend,
+        trend4h: struct4h.trend,
+        change24h: btcChange24h,
+        timestamp: now,
+      };
+      logger.info(`[BTC GUARD] Bias atualizado: 1H=${struct1h.trend} | 4H=${struct4h.trend} | 24H_Change=${btcChange24h.toFixed(2)}%`);
+    } catch (e) {
+      logger.warn(`[BTC GUARD] Falha ao buscar bias do BTC: ${e.message}`);
+    }
+    return _btcBiasCache;
+  })();
+
+  try {
+    return await _btcBiasPending;
+  } finally {
+    _btcBiasPending = null;
   }
-  return _btcBiasCache;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -1246,7 +1257,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     })();
 
     // 🧬 DNA da Moeda: Calibração Dinâmica do Sarrafo Técnico
-    const dnaProfile = options.skipDnaProfile === true ? null : await getAssetDnaProfile(baseSymbol);
+    const dnaProfile = options.skipDnaProfile === true
+      ? null
+      : typeof options.assetDnaProfileLoader === 'function'
+        ? await options.assetDnaProfileLoader()
+        : await getAssetDnaProfile(baseSymbol);
     const dnaThreshold = resolveAssetDnaThreshold({
       profile: dnaProfile,
       userMinScore

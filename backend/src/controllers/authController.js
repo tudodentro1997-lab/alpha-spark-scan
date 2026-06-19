@@ -130,3 +130,13 @@ export const updateOnboarding = async (req, res) => {
     sendError(res, error, 400);
   }
 };
+
+export const toggleAutoSignals = async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    const result = await authService.toggleAutoSignals(req.user, enabled);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};

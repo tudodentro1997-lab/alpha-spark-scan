@@ -1,5 +1,13 @@
 # Bugs Resolvidos
 
+## 2026-06-19 - Análise manual abortada quando o backend estava concluindo
+
+- Sintoma: toast `Tempo limite da análise excedido` após longa espera.
+- Evidência: BTC concluiu em 90.091 ms, 91 ms após o abort de 90 segundos; outros casos sob saturação chegaram a 226.766 ms.
+- Causa: scanner em background competia por chamadas da exchange, batch usava concorrência 10 e dados compartilháveis ainda eram recalculados por timeframe.
+- Correção: prioridade cooperativa para análise manual, concorrência global 4, deduplicação de BTC Bias/Asset DNA e margem cliente de 120 segundos.
+- Links: [[analise_manual]], [[varredura_automatica]], [[api_exchanges]]
+
 ## 2026-06-19 - Scheduler analisava menos ativos que o botão Autoscan
 
 - Sintoma: o feed informava apenas 24 ativos analisados e tinha cobertura menor que a varredura iniciada pelo usuário.

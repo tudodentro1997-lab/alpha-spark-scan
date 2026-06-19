@@ -188,6 +188,19 @@ export const authApi = {
         window.location.reload();
     },
 
+    async toggleAutoSignals(enabled: boolean) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me/auto-signals/toggle`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ enabled })
+        });
+        return handleAuthResponse(response);
+    },
+
     isLoggedIn() {
         return !!localStorage.getItem('auth_token');
     }

@@ -18,5 +18,6 @@ router.patch('/me/onboarding', requireAuth, authController.updateOnboarding);
 router.get('/me/whatsapp-alerts', requireAuth, authController.getWhatsappAlerts);
 router.patch('/me/whatsapp-alerts', requireAuth, authController.updateWhatsappAlerts);
 router.get('/wallet', requireAuth, authController.getWallet);
+router.post('/me/auto-signals/toggle', requireAuth, authController.toggleAutoSignals);
 
 export default router;

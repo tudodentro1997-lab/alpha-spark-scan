@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-06-19 - Botão de ativação (ON/OFF) e faturamento de Sinais Automáticos
+
+Tipo: Feature, Interface de Usuário & Faturamento SaaS
+Modulo: Sinais / Varredura Automática / Faturamento
+Arquivos alterados:
+- [auth.ts](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/lib/auth.ts)
+- [AutoSignalFeed.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/AutoSignalFeed.tsx)
+- [varredura_automatica.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/02_sinais/varredura_automatica.md)
+- [changelog.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/05_historico_auditorias/changelog.md)
+
+Resumo:
+- Adicionado campo `autoSignalsEnabled` na interface `User` e `PublicUser` no frontend para sincronização estrita de tipos com o banco de dados.
+- Implementado botão de ativação/desativação (Liga/Desliga) de Sinais Automáticos na aba Sinais.
+- Criada interface premium estilizada (card de ativação) contendo a explicação da varredura recorrente de 15 minutos, custo de 5 Spark Credits por hora, visualização do saldo do usuário, tratativa de saldo insuficiente e o botão de acionamento.
+- Adicionado botão "Desligar Sinais" no cabeçalho do feed para cessar a cobrança recorrente.
+- Administradores permanecem isentos de cobrança, mas podem ligar/desligar para fins de validação e teste visual.
+- Todos os 283 testes unitários e o build de produção Vite passaram com sucesso.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+- [[planos_e_creditos]]
+
+## 2026-06-19 - Análise manual recebe prioridade sobre scanners em background
+
+Tipo: Correção de latência e disponibilidade
+Modulo: Análise Manual / Scanner / Exchange
+
+Resumo:
+- Confirmado em log que respostas prontas eram abortadas no limite de 90 segundos e que, sob saturação, algumas análises ultrapassavam 150 segundos.
+- Scanners agora pausam entre lotes enquanto houver análise manual ativa.
+- Batch de candles foi reduzido para concorrência 4, diminuindo rajadas contra exchange.
+- BTC Bias e Asset DNA passaram a ser deduplicados entre os cinco timeframes.
+- Timeout cliente foi ajustado para 120 segundos como proteção residual.
+
+Links:
+- [[analise_manual]]
+- [[varredura_automatica]]
+- [[api_exchanges]]
+
 ## 2026-06-19 - Responsividade do painel de decisão mobile corrigido
 
 Tipo: Correção de responsividade e UX

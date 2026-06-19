@@ -30,6 +30,7 @@ class AuthService {
       photo: user.photo,
       plano: user.plano,
       creditBalance: balance.total,
+      autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
       whatsappAlerts: {
         enabled: Boolean(user.settings?.whatsappAlerts?.enabled),
         phone: user.settings?.whatsappAlerts?.phone || '',
@@ -388,6 +389,44 @@ class AuthService {
       logger.error(`[AUTH] Erro ao enviar e-mail para ${email}: ${error.message}`);
       throw new Error(`Falha no serviço de e-mail: ${error.message}. Verifique as configurações do servidor.`);
     }
+  }
+
+  async toggleAutoSignals(authUser, enabled) {
+    const user = await User.findOne({ email: authUser?.email });
+    if (!user) throw new Error('Usuário não encontrado.');
+
+    const targetEnabled = Boolean(enabled);
+    if (user.autoSignalsEnabled === targetEnabled) {
+      return { autoSignalsEnabled: user.autoSignalsEnabled };
+    }
+
+    const { saasManager } = await import('../saasManager.js');
+
+    if (targetEnabled) {
+      // Ativar: cobrar 5 créditos imediatamente (se não for admin)
+      const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+      const userEmail = (user.email || '').toLowerCase();
+      const isAdmin = userEmail === adminEmail;
+
+      if (!isAdmin) {
+        // Verificar e cobrar
+        const balance = await saasManager.getBalance(user._id);
+        if (balance.total < 5) {
+          throw new Error('Saldo de Spark Credits insuficiente (mínimo 5 créditos por hora).');
+        }
+        await saasManager.consumeCredits(user._id, 'auto_signals_hourly', 'auto_signals_activation');
+      }
+
+      user.autoSignalsEnabled = true;
+      user.lastAutoSignalsBilling = new Date();
+    } else {
+      // Desativar
+      user.autoSignalsEnabled = false;
+      user.lastAutoSignalsBilling = null;
+    }
+
+    await user.save();
+    return { autoSignalsEnabled: user.autoSignalsEnabled };
   }
 }
 

@@ -94,6 +94,20 @@ Arquivos:
 
 ---
 
+## 2026-06-19 - Botão de ativação (ON/OFF) e cobrança periódica de créditos
+
+- A funcionalidade de Sinais Automáticos (Autoscan 15 minutos) passa a ser opcional e ativada pelo botão Liga/Desliga no frontend.
+- O estado de ativação é armazenado na propriedade `user.autoSignalsEnabled` (boolean).
+- Quando os sinais estão desligados, a interface de feed exibe uma tela premium de ativação mostrando o custo, a descrição do serviço, o saldo atual e o botão "Ligar Sinais Automáticos".
+- A ativação do serviço consome **5 Spark Credits** imediatamente para cobrir a primeira hora e define `user.lastAutoSignalsBilling = new Date()`.
+- Se o usuário não tiver o saldo mínimo de 5 créditos, o botão de ativação é desabilitado e uma mensagem de saldo insuficiente é exibida.
+- O scheduler periódico de faturamento verifica os usuários com sinais ativos a cada hora. Cada hora ativa debita **5 Spark Credits** do saldo de créditos mensais/avulsos do usuário.
+- Se o saldo do usuário cair abaixo de 5 créditos na verificação periódica, a funcionalidade é desativada automaticamente no banco de dados e o feed é bloqueado até novo recarregamento e ativação.
+- O usuário pode desligar os sinais a qualquer momento através do botão "Desligar Sinais" no cabeçalho do feed. A desativação interrompe a cobrança imediata e recorrente.
+- Administradores (`admin@alphaspark.com` ou com `isAdmin: true` no Firebase) estão isentos de validação e cobrança de créditos, mas podem ligar e desligar na UI para validar o fluxo visual.
+
+---
+
 ## 2026-06-17 - Alertas por WhatsApp
 
 Regra implementada:

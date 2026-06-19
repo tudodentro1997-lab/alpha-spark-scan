@@ -1,6 +1,7 @@
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
 import { webSocketService } from '../websocket/index.js';
+import { isManualAnalysisActive, waitForManualAnalysisIdle } from '../analysisWorkloadCoordinator.js';
 
 const FETCH_TIMEOUT_MS = 20000; // 20s por ativo — permite o enfileiramento seguro no CCXT rate limiter
 
@@ -10,10 +11,14 @@ const FETCH_TIMEOUT_MS = 20000; // 20s por ativo — permite o enfileiramento se
  */
 export async function batchFetchOHLCV(assets, timeframe, limit, marketType, options = {}) {
   const results = [];
-  const CONCURRENCY = 10; // Aumentado para 10 para acelerar a leitura dos 268 ativos sem travar
+  const CONCURRENCY = 4;
   const label = options.label || timeframe.toUpperCase();
 
   for (let i = 0; i < assets.length; i += CONCURRENCY) {
+    if (isManualAnalysisActive()) {
+      logger.info(`[BATCH] Leitura ${label} pausada para priorizar analise manual.`);
+      await waitForManualAnalysisIdle();
+    }
     const chunk = assets.slice(i, i + CONCURRENCY);
 
     const chunkResults = await Promise.all(chunk.map(async (asset) => {

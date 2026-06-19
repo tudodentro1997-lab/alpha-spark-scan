@@ -15,3 +15,9 @@ Links:
 - [[regras_nexus]]
 - [[nexus_execucao]]
 - [[seguranca]]
+# 2026-06-19 - Prioridade para análise manual
+
+- O batch de OHLCV do scanner global usa concorrência 4 em vez de 10 para reduzir rajadas, `Too many visits` e abertura do circuit breaker.
+- Antes de iniciar cada novo lote, o scanner aguarda análises manuais ativas terminarem, com espera cooperativa limitada a 120 segundos.
+- Chamadas já enviadas não são canceladas; a prioridade atua entre lotes para preservar consistência do ciclo.
+- Esta mudança não altera candles, indicadores, score ou critérios de publicação.

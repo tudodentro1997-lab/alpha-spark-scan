@@ -79,3 +79,13 @@ Validacao:
 
 Validação:
 - Compilado com sucesso via build de produção do Vite.
+
+## 2026-06-19 - Prioridade operacional e correção de timeout
+
+- Logs reais mostraram análises concluídas entre 15 e 226 segundos sob saturação, incluindo um caso em 90.091 ms que foi abortado pelo frontend aos 90 segundos.
+- O frontend usa 120 segundos como margem final, mas aumentar timeout isoladamente não é considerado correção de desempenho.
+- Enquanto existir análise manual ativa, novos lotes de candles e análise profunda do scanner pausam cooperativamente e retomam depois.
+- A concorrência do batch global foi reduzida de 10 para 4 para diminuir rajadas e circuit breaker nas exchanges.
+- BTC Bias em atualização passou a compartilhar a mesma Promise entre análises concorrentes.
+- Asset DNA e order book são carregados uma vez por solicitação e compartilhados entre os cinco timeframes e a equivalência com o scanner.
+- Nenhum timeframe, indicador, Quality Gate ou regra de entrada foi removido.

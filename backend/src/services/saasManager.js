@@ -211,6 +211,101 @@ class SaasManager {
     
     return true;
   }
+
+  /**
+   * Processa a cobrança periódica de 5 créditos por hora dos usuários com sinais automáticos ativados.
+   * Se o saldo for insuficiente, desativa automaticamente a funcionalidade.
+   */
+  async processAutoSignalsBilling() {
+    const activeUsers = await User.find({ autoSignalsEnabled: true });
+    const now = new Date();
+
+    for (const user of activeUsers) {
+      if (!user.lastAutoSignalsBilling) {
+        user.lastAutoSignalsBilling = now;
+        await user.save();
+        continue;
+      }
+
+      const diffMs = now.getTime() - user.lastAutoSignalsBilling.getTime();
+      const hoursToBill = Math.floor(diffMs / (60 * 60 * 1000));
+
+      if (hoursToBill > 0) {
+        const cost = hoursToBill * 5;
+        try {
+          const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+          const userEmail = (user.email || '').toLowerCase();
+          if (userEmail === adminEmail) {
+            // Admin não é cobrado, apenas atualiza o timestamp
+            user.lastAutoSignalsBilling = new Date(user.lastAutoSignalsBilling.getTime() + hoursToBill * 60 * 60 * 1000);
+            await user.save();
+            continue;
+          }
+
+          let wallet = await UserCredit.findOne({ userId: user._id });
+          if (!wallet) {
+            // Se o usuário não tem carteira, desativa
+            user.autoSignalsEnabled = false;
+            user.lastAutoSignalsBilling = null;
+            await user.save();
+            continue;
+          }
+
+          wallet = await this.refreshDailyCredits(wallet, user._id);
+          const totalBalance = wallet.monthlyCredits + wallet.purchasedCredits;
+
+          if (totalBalance < cost) {
+            // Se o saldo for insuficiente, consome o saldo restante (se houver) e desativa
+            if (totalBalance > 0) {
+              const deductMonthly = Math.min(wallet.monthlyCredits, totalBalance);
+              const deductPurchased = totalBalance - deductMonthly;
+
+              wallet.monthlyCredits -= deductMonthly;
+              wallet.purchasedCredits -= deductPurchased;
+              await wallet.save();
+
+              await CreditTransaction.create({
+                userId: user._id,
+                type: 'usage',
+                amount: -totalBalance,
+                featureUsed: 'auto_signals_hourly',
+                referenceId: `billing-${now.getTime()}-insufficient`
+              });
+            }
+
+            user.autoSignalsEnabled = false;
+            user.lastAutoSignalsBilling = null;
+            await user.save();
+            logger.info(`[SAAS] Sinais automáticos desativados para o usuário ${user._id} por falta de créditos.`);
+            continue;
+          }
+
+          // Saldo é suficiente: cobrar
+          const deductMonthly = Math.min(wallet.monthlyCredits, cost);
+          const deductPurchased = cost - deductMonthly;
+
+          wallet.monthlyCredits -= deductMonthly;
+          wallet.purchasedCredits -= deductPurchased;
+          await wallet.save();
+
+          await CreditTransaction.create({
+            userId: user._id,
+            type: 'usage',
+            amount: -cost,
+            featureUsed: 'auto_signals_hourly',
+            referenceId: `billing-${now.getTime()}`
+          });
+
+          user.lastAutoSignalsBilling = new Date(user.lastAutoSignalsBilling.getTime() + hoursToBill * 60 * 60 * 1000);
+          await user.save();
+
+          logger.info(`[SAAS] Cobrança automática de sinais executada para o usuário ${user._id}: ${cost} créditos descontados.`);
+        } catch (err) {
+          logger.error(`[SAAS] Erro ao processar cobrança do usuário ${user._id}: ${err.message}`);
+        }
+      }
+    }
+  }
 }
 
 export const saasManager = new SaasManager();

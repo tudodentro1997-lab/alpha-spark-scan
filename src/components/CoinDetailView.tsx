@@ -35,6 +35,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["regime", "indicators", "patterns", "setup"]));
   const [isQuickTrade, setIsQuickTrade] = useState(false);
   const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
+  const [isBottomSheetCollapsed, setIsBottomSheetCollapsed] = useState(true);
   const { user } = useAuth();
   const isFree = !user || user?.plano?.toLowerCase() === 'free' || user?.plan?.toLowerCase() === 'free';
   const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com") || user?.role === "admin";
@@ -563,18 +564,61 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
         ) : (
           /* Scrollable Modular Cards (Bottom Sheet Style) */
-          <div className="relative h-[55%] bg-gradient-to-b from-[#0a0a1a] to-[#05060f] border-t border-[#4F46E5]/25 rounded-t-[32px] shadow-[0_-20px_60px_rgba(79,70,229,0.15)] z-10 overflow-hidden flex flex-col shrink-0">
-            <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
-            <div className="w-12 h-1 bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] rounded-full mx-auto my-3 shrink-0 shadow-[0_0_8px_rgba(0,209,255,0.6)]" />
+          <div className={cn(
+            "relative bg-gradient-to-b from-[#0a0a1a] to-[#05060f] border-t border-[#4F46E5]/25 rounded-t-[32px] shadow-[0_-20px_60px_rgba(79,70,229,0.15)] z-10 overflow-hidden flex flex-col shrink-0 transition-all duration-300 ease-in-out",
+            isBottomSheetCollapsed ? "h-[75px]" : "h-[55%]"
+          )}>
+            <div 
+              onClick={() => setIsBottomSheetCollapsed(!isBottomSheetCollapsed)}
+              className="w-full pt-3 pb-2 cursor-pointer flex flex-col items-center justify-center shrink-0 hover:bg-white/[0.02] active:bg-white/[0.04] transition-colors select-none"
+            >
+              <div className="w-12 h-1 bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] rounded-full shadow-[0_0_8px_rgba(0,209,255,0.6)] mb-2" />
+              <div className="absolute top-0 left-8 right-8 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
+              
+              {/* Header content showing simple summary when collapsed */}
+              <div className="flex items-center justify-between w-full px-6">
+                <div className="flex items-center gap-2">
+                  <Zap size={14} className="text-primary animate-pulse" />
+                  <span className="text-[10px] font-black text-white/50 uppercase tracking-[0.15em]">
+                    Painel de Decisão Alpha Spark
+                  </span>
+                  {isBottomSheetCollapsed && (
+                    <span className={cn(
+                      "ml-2 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border",
+                      (asset.cockpit?.tradePlan?.action || asset.decisionFilter?.action || "").toUpperCase().includes("COMPRA") || (asset.cockpit?.tradePlan?.action || asset.decisionFilter?.action || "").toUpperCase().includes("LONG")
+                        ? "bg-success/20 text-success border-success/30"
+                        : (asset.cockpit?.tradePlan?.action || asset.decisionFilter?.action || "").toUpperCase().includes("VENDA") || (asset.cockpit?.tradePlan?.action || asset.decisionFilter?.action || "").toUpperCase().includes("SHORT")
+                          ? "bg-destructive/20 text-destructive border-destructive/30"
+                          : "bg-white/10 text-white/40 border-white/20"
+                    )}>
+                      {asset.cockpit?.tradePlan?.action || asset.decisionFilter?.action || "Aguardar"}
+                    </span>
+                  )}
+                </div>
+                
+                <div className="flex items-center gap-2">
+                  {isBottomSheetCollapsed && asset.cockpit && (
+                    <span className="text-xs font-black text-white number-mono bg-white/[0.03] border border-white/10 px-2 py-0.5 rounded-lg">
+                      Score: {asset.cockpit.finalScore}/10
+                    </span>
+                  )}
+                  {isBottomSheetCollapsed ? (
+                    <ChevronUp size={16} className="text-white/40 animate-bounce" />
+                  ) : (
+                    <ChevronDown size={16} className="text-white/40" />
+                  )}
+                </div>
+              </div>
+            </div>
             
-            <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-4">
+            <div className={cn(
+              "flex-1 overflow-y-auto px-4 pb-10 space-y-4 transition-opacity duration-300",
+              isBottomSheetCollapsed ? "opacity-0 pointer-events-none" : "opacity-100"
+            )}>
               {asset.cockpit ? (
                 <>
                   {/* COCKPIT MOBILE v3.0 */}
-                  <div className="flex items-center gap-2 mb-2 px-2">
-                    <Zap size={14} className="text-primary animate-pulse" />
-                    <h3 className="text-[10px] font-black text-white/40 uppercase tracking-[0.2em]">Painel da decisao Alpha Spark</h3>
-                  </div>
+                  {/* Removido o título duplicado daqui, pois já é exibido no cabeçalho do Bottom Sheet */}
 
                   <Accordion type="single" collapsible className="w-full space-y-3">
                     {/* PASSO 1: CONTEXTO */}

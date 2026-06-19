@@ -7,6 +7,7 @@ import { exchange } from './src/services/exchange.js';
 import { webSocketService } from './src/services/websocket/index.js';
 import logger from './src/utils/logger.js';
 import { runRotatingScanner, stopRotatingScanner } from './src/services/scanner/scannerV2.js';
+import { GLOBAL_AUTOSCAN_PROFILE } from './src/services/scanner/automaticScanProfile.js';
 
 function normalizeScanPayload(payload = {}) {
   return payload.options || payload || {};
@@ -41,8 +42,10 @@ const startServer = async () => {
         ...scanOptions,
         executeNexus: scanOptions.executeNexus === true,
         source: 'ws_scan',
-        scanScope: scanOptions.scanScope || 'fast_discovery',
-        respectFocus: false,
+        scanScope: scanOptions.scanScope || GLOBAL_AUTOSCAN_PROFILE.scanScope,
+        fastDiscovery: scanOptions.fastDiscovery ?? GLOBAL_AUTOSCAN_PROFILE.fastDiscovery,
+        fastDiscoveryLimit: scanOptions.fastDiscoveryLimit || GLOBAL_AUTOSCAN_PROFILE.fastDiscoveryLimit,
+        respectFocus: GLOBAL_AUTOSCAN_PROFILE.respectFocus,
         refreshUniverse: true,
         forceRestart: true
       })

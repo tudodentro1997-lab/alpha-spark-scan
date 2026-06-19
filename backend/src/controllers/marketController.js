@@ -1,6 +1,7 @@
 import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
 import { runRotatingScanner } from '../services/scanner/scannerV2.js';
+import { GLOBAL_AUTOSCAN_PROFILE } from '../services/scanner/automaticScanProfile.js';
 import { tickerPrefilter, structurePrefilter } from '../services/scanner/prefilter.js';
 import { buildHybridTriggerDecision, detectRegimeMicroTrigger } from '../services/scanner/hybridTrigger.js';
 import { getBacktestStats } from '../services/analysis/backtestService.js';
@@ -9,6 +10,8 @@ import { getSocialSentiment } from '../services/analysis/sentimentService.js';
 import { newsService } from '../services/newsService.js';
 import { fundamentalService } from '../services/fundamentalService.js';
 import { fundamentalEntryAnalysisService } from '../services/fundamentalEntryAnalysisService.js';
+import { createSharedLoader, loadManualSharedEnrichments } from '../services/manualAnalysisPipeline.js';
+import { getAutoSignalFeed } from '../services/autoSignalFeedService.js';
 import { macroService } from '../services/analysis/macroService.js';
 import { icoService } from '../services/analysis/icoService.js';
 import { geminiService } from '../services/analysis/geminiService.js';
@@ -450,6 +453,7 @@ export const getCandles = async (req, res) => {
 };
 
 export const getAnalyze = async (req, res) => {
+  const requestStartedAt = Date.now();
   try {
     let { symbol, market: marketType = 'spot', timeframe = '1h' } = req.query;
     marketType = normalizeMarketForUser(req, marketType);
@@ -507,7 +511,11 @@ export const getAnalyze = async (req, res) => {
     const cacheKey = `${finalSymbol}_${marketType}_multi_tf`;
     const cachedResult = analysisCache.get(cacheKey);
     if (cachedResult) {
-      return sendSuccess(res, { ...cachedResult, isCached: true });
+      return sendSuccess(res, {
+        ...cachedResult,
+        isCached: true,
+        processingTimeMs: Date.now() - requestStartedAt
+      });
     }
 
     let k1m, k5m, k15m, k1h, k4h, k1d, k1w;
@@ -526,10 +534,26 @@ export const getAnalyze = async (req, res) => {
     }
 
     let derivatives = { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 };
-    try {
-      derivatives = await exchange.fetchDerivatives(finalSymbol, activeExchange, marketType);
-      derivatives.orderFlow = await exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType);
-    } catch (err) {}
+    const analysisClient = exchange.getClient(activeExchange, marketType);
+    const loadSharedOrderBook = createSharedLoader(async () => {
+      if (!analysisClient) return Promise.resolve(null);
+      try {
+        return await analysisClient.fetchOrderBook(finalSymbol, 100);
+      } catch (error) {
+        logger.warn(`[ENGINE] Order book compartilhado indisponivel para ${finalSymbol}: ${error.message}`);
+        return null;
+      }
+    });
+    const [derivativesResult, orderFlowResult] = await Promise.allSettled([
+      exchange.fetchDerivatives(finalSymbol, activeExchange, marketType),
+      exchange.fetchAggressorFlow(finalSymbol, activeExchange, marketType)
+    ]);
+    if (derivativesResult.status === 'fulfilled' && derivativesResult.value) {
+      derivatives = derivativesResult.value;
+    }
+    derivatives.orderFlow = orderFlowResult.status === 'fulfilled'
+      ? orderFlowResult.value
+      : { available: false, reason: orderFlowResult.reason?.message || 'Fluxo agressor indisponivel' };
 
     const analysisData = {
       ticker: {
@@ -551,11 +575,44 @@ export const getAnalyze = async (req, res) => {
     const targetTimeframes = ['5m', '15m', '1h', '4h', '1d'];
     const analyses = {};
     const summary = {};
+    const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
+    const scannerAsset = {
+      base,
+      symbol: finalSymbol,
+      source: activeExchange,
+      volume24h: ticker.quoteVolume || 0
+    };
+    const tickerGate = tickerPrefilter(scannerAsset, { isFocused: false });
+    const structureGate = tickerGate.pass
+      ? structurePrefilter(scannerAsset, k1h, { mode: 'safe', isFocused: false })
+      : { pass: false, reason: tickerGate.reason };
+    const sharedAnalysisOptions = {
+      skipAI: true,
+      orderBookLoader: loadSharedOrderBook,
+      skipOrderBookFetch: true
+    };
+    const scannerLikePromise = structureGate.pass
+      ? analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, 'multi', {
+        ...sharedAnalysisOptions,
+        source: 'manual_scanner_equivalence',
+        useMtfConfluence: true
+      }).catch((error) => {
+        logger.warn(`[ENGINE] Equivalencia com scanner indisponivel para ${finalSymbol}: ${error.message}`);
+        return null;
+      })
+      : Promise.resolve(null);
+    const sharedEnrichmentsPromise = loadManualSharedEnrichments({
+      loadBacktest: () => getBacktestStats(finalSymbol),
+      loadSentiment: () => getSocialSentiment(finalSymbol),
+      loadFundamentals: () => fundamentalService.analyze(finalSymbol),
+      timeoutMs: 8_000
+    });
 
     try {
       await limitConcurrency(2, targetTimeframes, async (tf) => {
         try {
           const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, tf, {
+            ...sharedAnalysisOptions,
             requestedTimeframe: tf,
             manualSelectedTimeframe: tf,
             source: 'manual'
@@ -575,26 +632,10 @@ export const getAnalyze = async (req, res) => {
             marketType
           });
 
-          const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
-          const scannerAsset = {
-            base,
-            symbol: finalSymbol,
-            source: activeExchange,
-            volume24h: ticker.quoteVolume || 0
-          };
-          const tickerGate = tickerPrefilter(scannerAsset, { isFocused: false });
-          const structureGate = tickerGate.pass
-            ? structurePrefilter(scannerAsset, k1h, { mode: 'safe', isFocused: false })
-            : { pass: false, reason: tickerGate.reason };
-
-          let scannerLike = null;
-          if (structureGate.pass) {
-            scannerLike = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, 'multi', {
-              skipAI: true,
-              source: 'manual_scanner_equivalence',
-              useMtfConfluence: true
-            });
-          }
+          const [scannerLike, sharedEnrichments] = await Promise.all([
+            scannerLikePromise,
+            sharedEnrichmentsPromise
+          ]);
 
           analysis.scannerEquivalence = {
             version: 'manual-scanner-equivalence-v1',
@@ -653,9 +694,12 @@ export const getAnalyze = async (req, res) => {
             executionOutcome: 'MANUAL_ANALYSIS_ONLY'
           });
 
-          try { analysis.backtestStats = await getBacktestStats(finalSymbol); } catch (e) {}
-          try { analysis.socialSentiment = await getSocialSentiment(finalSymbol); } catch (e) {}
-          try { analysis.fundamentals = await fundamentalService.analyze(finalSymbol); } catch (fErr) {}
+          if (sharedEnrichments.backtestStats) analysis.backtestStats = sharedEnrichments.backtestStats;
+          if (sharedEnrichments.socialSentiment) analysis.socialSentiment = sharedEnrichments.socialSentiment;
+          if (sharedEnrichments.fundamentals) analysis.fundamentals = sharedEnrichments.fundamentals;
+          if (sharedEnrichments.warnings.length > 0) {
+            analysis.enrichmentWarnings = sharedEnrichments.warnings;
+          }
 
           analyses[tf] = analysis;
           summary[tf] = analysis.rawSignal || analysis.signal || 'NO_TRADE';
@@ -664,7 +708,6 @@ export const getAnalyze = async (req, res) => {
         }
       });
 
-      const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
       const responsePayload = {
         isMultiTimeframe: true,
         symbol: finalSymbol,
@@ -673,10 +716,12 @@ export const getAnalyze = async (req, res) => {
         change24h: ticker.percentage || 0,
         marketType,
         summary,
-        analyses
+        analyses,
+        processingTimeMs: Date.now() - requestStartedAt
       };
 
       analysisCache.set(cacheKey, responsePayload);
+      logger.info(`[ENGINE] Analise manual concluida para ${finalSymbol} em ${responsePayload.processingTimeMs}ms.`);
       sendSuccess(res, responsePayload);
     } catch (error) {
       sendError(res, error, 500);
@@ -783,13 +828,15 @@ export const getScan = async (req, res) => {
   try {
     const market = normalizeMarketForUser(req, req.query.market || 'spot');
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
+    const scanProfile = req.query.scope === 'rotation'
+      ? { scanScope: 'rotation', respectFocus: false }
+      : GLOBAL_AUTOSCAN_PROFILE;
     const scanResult = await runRotatingScanner({
+      ...scanProfile,
       market,
       mode,
       executeNexus: false,
       source: 'rest_scan',
-      scanScope: req.query.scope === 'rotation' ? 'rotation' : 'fast_discovery',
-      respectFocus: false,
       refreshUniverse: true,
       forceRestart: false,
       isolated: true
@@ -825,6 +872,24 @@ export const getScan = async (req, res) => {
       eliteSymbols: scanResult?.eliteSymbols || [],
       whatsappAlerts
     });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const getAutoSignals = async (req, res) => {
+  try {
+    const market = normalizeMarketForUser(req, req.query.market || 'spot');
+    const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
+    const feed = await getAutoSignalFeed({ market, mode });
+    if (market === 'futures') {
+      const { isRotatingScannerRunning } = await import('../services/scanner/scannerV2.js');
+      // Preserve the last completed snapshot while shared background jobs run.
+      feed.refreshing = isRotatingScannerRunning();
+    } else {
+      feed.refreshing = false;
+    }
+    sendSuccess(res, feed);
   } catch (error) {
     sendError(res, error);
   }

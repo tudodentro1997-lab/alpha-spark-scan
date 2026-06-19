@@ -797,9 +797,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
 
     if (!backtestMode) {
       try {
-        const client = exchangeService.getClient(exchange, marketType);
-        if (client && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
-          const depth = await client.fetchOrderBook(symbol, 100);
+        const hasProvidedDepth = Object.prototype.hasOwnProperty.call(options, 'orderBookDepth');
+        const hasSharedLoader = typeof options.orderBookLoader === 'function';
+        const client = hasProvidedDepth || hasSharedLoader || options.skipOrderBookFetch === true
+          ? null
+          : exchangeService.getClient(exchange, marketType);
+        if ((hasProvidedDepth || hasSharedLoader || client) && (aiResult.signal === 'LONG' || aiResult.signal === 'SHORT')) {
+          const depth = hasProvidedDepth
+            ? options.orderBookDepth
+            : hasSharedLoader
+              ? await options.orderBookLoader()
+              : await client.fetchOrderBook(symbol, 100);
+          if (!depth) throw new Error('Order book indisponivel no snapshot compartilhado');
           obAnalysis = analyzeOrderBook(depth, currentPrice);
           obScoreBonus = getOrderBookScoreBonus(obAnalysis, aiResult.signal);
           logger.info(`[ANALYSIS] OrderBook Analysis for ${symbol}: Imbalance: ${obAnalysis?.imbalance.toFixed(2)} | Bonus: ${obScoreBonus}`);

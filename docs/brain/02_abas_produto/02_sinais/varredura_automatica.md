@@ -64,6 +64,34 @@ Links:
 - [[motor_de_analise]]
 - [[bugs_resolvidos]]
 
+## 2026-06-18 - Feed automático de sinais a cada 15 minutos
+
+- O scheduler compartilhado executa os perfis Spot e Futures seguros a cada 15 minutos usando o mesmo `scannerV2`; não existe um motor paralelo.
+- O feed Spot usa o escopo oficial `fast_discovery` para priorizar movimento nascente e concluir dentro da janela, mas a publicação final continua sujeita ao motor completo e aos mesmos bloqueios.
+- O resultado válido é compactado e persistido em `Settings` por mercado/modo por `autoSignalFeedService.js`.
+- A rota autenticada `GET /api/market/auto-signals` apenas consulta o snapshot compartilhado e não consome créditos.
+- O feed aceita somente `ENTRY` e `EXECUTABLE` com score mínimo 70, direção, entrada, stop e TP1.
+- A geometria é obrigatória: LONG exige `stop < entrada < TP1`; SHORT exige `TP1 < entrada < stop`.
+- `WATCHING`, `SETUP`, sinais bloqueados, planos incompletos e níveis invertidos não aparecem como oportunidade.
+- Cada ciclo substitui o snapshot anterior, inclusive por uma lista vazia. Snapshot com mais de 45 minutos é ocultado como desatualizado.
+- O ciclo Spot possui trava contra sobreposição e não envia ordem real.
+- Para usuário comum, SHORT no feed Spot significa `Venda / Proteção`, nunca short automático.
+- O feed da interface atualiza por polling a cada 60 segundos; a análise de mercado continua no ciclo de 15 minutos.
+- O Autoscan de WhatsApp permanece separado, opt-in e com intervalo mínimo de 30 minutos para controle de spam/custo.
+- Botão HTTP, botão WebSocket admin, scheduler Spot/Futures e Autoscan WhatsApp compartilham `GLOBAL_AUTOSCAN_PROFILE`: universo global, `fast_discovery`, sem modo Focus e limite padrão de até 70 ativos prioritários por ciclo (`SCAN_FAST_DISCOVERY_LIMIT`, entre 10 e 120).
+- O universo de exchanges é carregado por inteiro; o pré-filtro prioriza para leitura profunda os ativos com liquidez e movimento compatíveis. A interface mostra `priorizados de monitorados` para não confundir lote profundo com tamanho do universo.
+- O job visual Futures respeita o mesmo ciclo de 15 minutos do feed. Ele não deve reiniciar a cada 60 segundos nem impor um limite próprio menor que o botão manual.
+- Snapshot vencido deve aparecer como `atualização atrasada`, não como `nenhuma entrada válida`; o contador não pode permanecer em `00:00` depois do horário previsto.
+- O snapshot separa `signals` (`ENTRY`/`EXECUTABLE`) de `watchlist` (`SETUP`). A UI mostra `SETUP` como `AGUARDAR`, com plano técnico e confirmação pendente; ele nunca pode parecer entrada liberada.
+- Enquanto o scanner global Futures estiver executando, a rota preserva o estado e o conteúdo do último snapshot concluído e informa `refreshing` separadamente. Uma atualização em background nunca substitui o feed por carregamento permanente.
+- A varredura é iniciada por `backend/server.js -> schedulerService.init()` e continua no servidor sem página, navegador ou usuário conectado. O polling do frontend apenas consulta snapshots persistidos e nunca dispara o ciclo compartilhado.
+
+Arquivos:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/services/schedulerService.js`
+- `backend/src/controllers/marketController.js`
+- `src/components/AutoSignalFeed.tsx`
+
 ---
 
 ## 2026-06-17 - Alertas por WhatsApp

@@ -42,8 +42,12 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
   const onCompleteRef = React.useRef(onComplete);
   useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
 
-  const isDataLoadedRef = React.useRef(isDataLoaded);
-  useEffect(() => { isDataLoadedRef.current = isDataLoaded; }, [isDataLoaded]);
+  useEffect(() => {
+    if (!isOpen || !isDataLoaded) return;
+    setCurrentStep(PIPELINE_STEPS.length);
+    setStepProgress(100);
+    onCompleteRef.current();
+  }, [isDataLoaded, isOpen]);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -85,22 +89,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
 
         if (isCancelled) break;
 
-        if (isDataLoadedRef.current) {
-          setCurrentStep(PIPELINE_STEPS.length);
-          setStepProgress(100);
-          break;
-        }
-
         if (i === PIPELINE_STEPS.length - 1) {
-          while (!isDataLoadedRef.current && !isCancelled) {
-            await new Promise(resolve => setTimeout(resolve, 500));
-          }
+          setStepProgress(95);
         }
-      }
-
-      if (!isCancelled) {
-        await new Promise(resolve => setTimeout(resolve, speed === 'fast' ? 150 : 600));
-        if (!isCancelled) onCompleteRef.current();
       }
     };
 
@@ -108,7 +99,8 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
     return () => { isCancelled = true; };
   }, [isOpen, speed]);
 
-  const totalProgress = Math.min(100, Math.floor(((currentStep + (stepProgress / 100)) / PIPELINE_STEPS.length) * 100));
+  const calculatedProgress = Math.floor(((currentStep + (stepProgress / 100)) / PIPELINE_STEPS.length) * 100);
+  const totalProgress = isDataLoaded ? 100 : Math.min(95, calculatedProgress);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60).toString().padStart(2, '0');

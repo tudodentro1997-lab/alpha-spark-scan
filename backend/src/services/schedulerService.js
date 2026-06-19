@@ -3,6 +3,8 @@ import logger from '../utils/logger.js';
 import { telegramService } from './telegramService.js';
 import { riskGuard } from './riskGuard.js';
 import { Trade } from '../models/Trade.js';
+import { AUTO_SIGNAL_INTERVAL_MINUTES } from './autoSignalFeedService.js';
+import { GLOBAL_AUTOSCAN_PROFILE } from './scanner/automaticScanProfile.js';
 
 class SchedulerService {
   constructor() {
@@ -28,11 +30,12 @@ class SchedulerService {
     this.minMacroIntervalMinutes = 15;
     this.setupWatcherIntervalMs = 3 * 60 * 1000;
     this.triggerEngineIntervalMs = 60 * 1000;
-    this.futuresFastDiscoveryIntervalMs = 60 * 1000;
+    this.futuresFastDiscoveryIntervalMs = AUTO_SIGNAL_INTERVAL_MINUTES * 60 * 1000;
     this.status = 'IDLE'; // 'IDLE' | 'SCANNING'
     this.initialized = false;
     this.startedAt = null;
     this.lastInitError = null;
+    this.publicSpotScanRunning = false;
   }
 
   async init() {
@@ -85,7 +88,8 @@ class SchedulerService {
       logger.info('⏰ [AUTO-SCAN] Servidor online. Iniciando primeira varredura V2...');
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
+        const scanResult = await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_boot', scanScope: 'rotation', respectFocus: true });
+        await publishSchedulerSignalFeed('futures', scanResult, 'scheduler_boot');
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura inicial: ${err.message}`);
       }
@@ -94,15 +98,7 @@ class SchedulerService {
     setTimeout(async () => {
       logger.info('[PUBLIC-SPOT] Servidor online. Iniciando primeira varredura Spot publica.');
       try {
-        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({
-          mode: 'safe',
-          market: 'spot',
-          executeNexus: false,
-          source: 'public_spot_boot',
-          scanScope: 'rotation',
-          respectFocus: false
-        });
+        await this.runPublicSpotSignalScan('public_spot_boot');
       } catch (err) {
         logger.error(`[PUBLIC-SPOT] Erro na varredura Spot inicial: ${err.message}`);
       }
@@ -120,7 +116,8 @@ class SchedulerService {
       this.status = 'SCANNING';
       try {
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-        await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
+        const scanResult = await runRotatingScanner({ mode: 'safe', market: 'futures', executeNexus: true, source: 'scheduler_scan', scanScope: 'rotation', respectFocus: true });
+        await publishSchedulerSignalFeed('futures', scanResult, 'scheduler_scan');
       } catch (err) {
         logger.error(`[AUTO-SCAN] Erro na varredura: ${err.message}`);
       } finally {
@@ -186,34 +183,25 @@ class SchedulerService {
             logger.info('[FAST-DISCOVERY] Varredura principal em andamento. Pulando ciclo rapido para evitar sobrecarga.');
             return;
           }
-          await runRotatingScanner({
+          const scanResult = await runRotatingScanner({
+            ...GLOBAL_AUTOSCAN_PROFILE,
             mode: 'safe',
             market: 'futures',
             executeNexus: false,
             source: 'futures_fast_discovery',
-            scanScope: 'fast_discovery',
-            fastDiscovery: true,
-            respectFocus: false
           });
+          await publishSchedulerSignalFeed('futures', scanResult, 'futures_fast_discovery');
         } catch (e) {
           logger.error(`[FAST-DISCOVERY] Erro na descoberta rapida Futures: ${e.message}`);
         }
       }, this.futuresFastDiscoveryIntervalMs);
-      logger.info('[SCHEDULER] Descoberta rapida Futures iniciada (60s, sem execucao direta).');
+      logger.info(`[SCHEDULER] Autoscan global Futures iniciado (${AUTO_SIGNAL_INTERVAL_MINUTES}m, sem execucao direta).`);
     }
 
     if (!this.publicSpotScanTimer) {
       this.publicSpotScanTimer = setInterval(async () => {
         try {
-          const { runRotatingScanner } = await import('./scanner/scannerV2.js');
-          await runRotatingScanner({
-            mode: 'safe',
-            market: 'spot',
-            executeNexus: false,
-            source: 'public_spot_scheduler',
-            scanScope: 'rotation',
-            respectFocus: false
-          });
+          await this.runPublicSpotSignalScan('public_spot_scheduler');
         } catch (e) {
           logger.error(`[PUBLIC-SPOT] Erro na varredura Spot publica: ${e.message}`);
         }
@@ -366,6 +354,31 @@ class SchedulerService {
     }
   }
 
+  async runPublicSpotSignalScan(source) {
+    if (this.publicSpotScanRunning) {
+      logger.warn(`[PUBLIC-SPOT] Ciclo ${source} ignorado: a varredura Spot anterior ainda esta em andamento.`);
+      return { skipped: 'PREVIOUS_SPOT_SCAN_RUNNING' };
+    }
+
+    this.publicSpotScanRunning = true;
+    try {
+      const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+      const scanResult = await runRotatingScanner({
+        ...GLOBAL_AUTOSCAN_PROFILE,
+        mode: 'safe',
+        market: 'spot',
+        executeNexus: false,
+        source,
+        isolated: true,
+        refreshUniverse: true
+      });
+      await publishSchedulerSignalFeed('spot', scanResult, source);
+      return scanResult;
+    } finally {
+      this.publicSpotScanRunning = false;
+    }
+  }
+
   async updateInterval(minutes) {
     if (minutes < this.minMacroIntervalMinutes) minutes = this.minMacroIntervalMinutes;
     this.intervalMinutes = minutes;
@@ -412,6 +425,16 @@ class SchedulerService {
         futuresFastDiscoveryIntervalMs: this.futuresFastDiscoveryIntervalMs
       }
     };
+  }
+}
+
+async function publishSchedulerSignalFeed(market, scanResult, source) {
+  try {
+    const { publishAutoSignalFeed } = await import('./autoSignalFeedService.js');
+    return await publishAutoSignalFeed({ market, mode: 'safe', scanResult, source });
+  } catch (error) {
+    logger.error(`[AUTO-SIGNAL-FEED] Falha ao publicar ${market}/${source}: ${error.message}`);
+    return null;
   }
 }
 

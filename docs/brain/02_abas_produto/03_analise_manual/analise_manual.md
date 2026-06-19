@@ -52,3 +52,30 @@ Esta funcionalidade é renderizada pelos seguintes componentes do frontend:
 - [[busca_manual]]
 - [[motor_de_analise]]
 - [[planos_e_creditos]]
+
+## 2026-06-18 - Correcao de latencia e progresso travado
+
+- O modal nao exibe mais 100% antes da resposta real; o progresso ilustrativo fica limitado a 95% enquanto o backend ainda coleta dados.
+- O modal fecha imediatamente quando o resultado real chega, sem atraso artificial adicional.
+- A analise tecnica continua cobrindo 5m, 15m, 1h, 4h e 1D.
+- A explicacao Gemini deixou de bloquear o endpoint tecnico; o chat de IA continua separado na interface.
+- A equivalencia com o scanner passou de ate cinco execucoes duplicadas para uma execucao compartilhada.
+- Backtest, sentimento e fundamentos sao carregados uma vez por ativo, em paralelo, com limite de 8 segundos por enriquecimento opcional.
+- Derivativos e fluxo agressor sao coletados em paralelo.
+- O order book e carregado sob demanda e compartilhado entre os timeframes, com no maximo uma chamada.
+- O frontend interrompe a espera apos 90 segundos e mostra erro explicito em vez de manter o modal indefinidamente.
+- A resposta e os logs agora registram `processingTimeMs`.
+
+Validacao:
+- 54 testes focados do pipeline e motor tecnico aprovados.
+- Build Vite de producao aprovado.
+
+## 2026-06-19 - Correção de responsividade do painel de decisão mobile
+
+- Corrigido o bug na versão mobile onde o painel de decisão Alpha Spark ocupava 55% da tela por padrão, comprimindo o gráfico do ativo a um tamanho ilegível.
+- O painel de decisão mobile agora possui comportamento colapsável (bottom sheet interativo) com transição de altura suave (`transition-all duration-300`).
+- Por padrão, o painel inicializa colapsado (`h-[75px]`), exibindo apenas a indicação resumida de direção do sinal, decisão do filtro e score final.
+- O usuário pode expandir o painel com um clique/toque no cabeçalho ou no handle visual superior, exibindo a árvore de passos detalhados (contexto, zonas, confluências, veredito completo) sem prejudicar a área de visualização gráfica quando colapsado.
+
+Validação:
+- Compilado com sucesso via build de produção do Vite.

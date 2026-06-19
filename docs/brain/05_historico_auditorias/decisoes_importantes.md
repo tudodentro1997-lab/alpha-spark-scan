@@ -1,5 +1,30 @@
 # Decisoes Importantes
 
+## 2026-06-18 - Feed da aba Sinais usa scan compartilhado de 15 minutos
+
+Contexto:
+- O usuário precisa receber oportunidades automáticas na aba Sinais sem clicar em varrer e sem manter o aplicativo aberto.
+- Rodar uma varredura completa por usuário a cada 15 minutos multiplicaria custo, rate limit e inconsistência.
+- O WhatsApp já possui ciclo próprio de 30 minutos por usuário, mas não resolve a persistência visual no produto.
+
+Decisao:
+- Usar o scheduler compartilhado existente, com snapshots persistidos por mercado/modo.
+- A consulta do feed não consome créditos; somente a varredura manual sob demanda continua cobrada.
+- Publicar apenas estágios `ENTRY`/`EXECUTABLE` com score, entrada, stop, TP e geometria válidos.
+- Não publicar `WATCHING`, `SETUP`, plano bloqueado ou snapshot com mais de 45 minutos.
+- Manter alertas de WhatsApp separados, opt-in e com intervalo mínimo de 30 minutos.
+- SHORT público em Spot é alerta de venda/proteção, não execução automática.
+
+Consequencias:
+- Todos os usuários consultam a mesma fotografia auditável do mercado em vez de disparar scanners concorrentes.
+- Um ciclo sem oportunidade limpa o feed anterior e impede sinal velho de parecer atual.
+- A interface pode ficar vazia quando não houver entrada válida; qualidade continua acima de quantidade.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+- [[motor_de_analise]]
+
 ## 2026-06-17 - Alertas externos da varredura devem ser opt-in por usuario
 
 Contexto:

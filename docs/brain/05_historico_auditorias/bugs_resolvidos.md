@@ -1,5 +1,51 @@
 # Bugs Resolvidos
 
+## 2026-06-19 - Scheduler analisava menos ativos que o botão Autoscan
+
+- Sintoma: o feed informava apenas 24 ativos analisados e tinha cobertura menor que a varredura iniciada pelo usuário.
+- Causa: Spot e Futures agendados definiam `fastDiscoveryLimit: 24`, enquanto o botão usava o limite global padrão de até 70; o job Futures ainda tentava rodar a cada 60 segundos.
+- Correção: todos os canais usam `GLOBAL_AUTOSCAN_PROFILE`, e o job Futures respeita o intervalo de 15 minutos.
+- Validação: teste determinístico do perfil compartilhado, testes do snapshot e build do frontend.
+- Links: [[varredura_automatica]], [[sinais]]
+
+## 2026-06-19 - Feed Futures desatualizado na aba Sinais
+
+- Sintoma: com Futuros selecionado, a ultima leitura envelhecia, o contador permanecia em `00:00` e a tela parecia apenas vazia.
+- Causa: somente a rotacao Futures profunda publicava o snapshot; ciclos sobrepostos podiam adiar essa publicacao, enquanto a descoberta rapida nao atualizava o feed.
+- Correcao: a descoberta rapida Futures agora publica o snapshot com lote de 24 candidatos e a UI separa atraso operacional de ausencia real de entrada valida.
+- Links: [[varredura_automatica]], [[sinais]]
+
+## 2026-06-18 - Analise manual demorava minutos e ficava visualmente em 100%
+
+Severidade: ALTO
+Modulo: Analise Manual / Backend / Frontend
+Arquivos:
+- `backend/src/controllers/marketController.js`
+- `backend/src/services/analysis/index.js`
+- `backend/src/services/manualAnalysisPipeline.js`
+- `src/components/ManualAnalysisModal.tsx`
+- `src/lib/exchange-hub-api.ts`
+- `src/pages/Index.tsx`
+
+Causa:
+- A barra ilustrativa chegava a 100% antes da resposta real.
+- A rota repetia equivalencia com scanner, Gemini e enriquecimentos para cada um dos cinco timeframes.
+- A requisicao frontend nao tinha timeout.
+
+Correcao:
+- Trabalho compartilhado e opcional foi consolidado e limitado por timeout.
+- A leitura tecnica multi-timeframe foi preservada.
+- Progresso visual passou a refletir espera real e a requisicao nao fica pendente indefinidamente.
+
+Validacao:
+- 54 testes focados aprovados.
+- Build Vite aprovado.
+
+Links:
+- [[analise_manual]]
+- [[changelog]]
+
+
 ## 2026-06-16 - Risco de Concorrência de Requisições (Cache Stampede)
 
 Severidade: BAIXO
@@ -792,3 +838,8 @@ Validacao:
 Links:
 - [[live_pro]]
 - [[changelog]]
+# 2026-06-19 - Feed Futures preso em `EM ANÁLISE`
+
+- **Sintoma:** a aba Sinais exibia carregamento quase permanente mesmo depois de ciclos concluídos.
+- **Causa:** `getAutoSignals` convertia o status do snapshot em `SCANNING` quando qualquer job compartilhado usava o Scanner V2. Descoberta rápida, Radar e Autoscan WhatsApp mantinham essa condição ativa durante grande parte do tempo.
+- **Correção:** preservar o status do snapshot e expor a atividade de atualização em `refreshing`, sem ocultar o último resultado concluído.

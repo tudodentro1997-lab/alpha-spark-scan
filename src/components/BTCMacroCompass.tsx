@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BarChart3,
-  ChevronRight,
   Compass,
   Eye,
   Layers,
@@ -17,11 +16,12 @@ import { authFetch, fetchCandles, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
 
 const API_BASE = getApiBaseUrl();
-const MACRO_CACHE_VERSION = "v1";
+const MACRO_CACHE_VERSION = "v2";
 const COMPASS_CACHE_KEY = `alpha_spark_btc_macro_compass_${MACRO_CACHE_VERSION}`;
+const COMPASS_REFRESH_MS = 15 * 60 * 1000;
 const MACRO_ANALYSIS_STEPS = [
   "Coletando candles macro do BTC",
-  "Analisando tendência diária, semanal e mensal",
+  "Analisando tendência 4H, diária, semanal e mensal",
   "Buscando suporte, resistência e zonas de defesa",
   "Procurando padrões gráficos relevantes",
   "Calculando projeção e possível zona de fundo",
@@ -29,7 +29,21 @@ const MACRO_ANALYSIS_STEPS = [
 ];
 
 type DirectionStatus = "BULLISH" | "BEARISH" | "NEUTRAL";
-type CompassTimeframe = "1d" | "1w" | "1M";
+type CompassTimeframe = "4h" | "1d" | "1w" | "1M";
+
+interface TimeframeReading {
+  title: string;
+  bias: "LONG" | "SHORT" | "NEUTRO";
+  status: "CENARIO_ATIVO" | "EM_OBSERVACAO";
+  narrative: string;
+  interestZone: { low: number; high: number };
+  confirmation: string;
+  invalidation: number | null;
+  target: number | null;
+  action: string;
+  risk: string;
+  evidence: Array<{ label: string; value: string }>;
+}
 
 interface RawCandle {
   time?: number;
@@ -52,9 +66,14 @@ interface TimeframeData {
   bearScore: number;
   rsi: number;
   macd: { value: number; signal: number; histogram: number };
+  ema: { ema21: number; ema50: number; ema200: number };
+  volume: string;
+  volumeRatio: number;
   structure: string;
+  structureDetails: string;
   support: number;
   resistance: number;
+  reading?: TimeframeReading;
   bullishScenario?: ScenarioData;
   bearishScenario?: ScenarioData;
 }
@@ -71,6 +90,7 @@ interface ScenarioData {
 }
 
 interface CompassData {
+  generatedAt?: string;
   summary: {
     direction: string;
     strength: number;
@@ -79,7 +99,7 @@ interface CompassData {
     status: DirectionStatus | string;
     explanation: string;
   };
-  timeframes: { daily: TimeframeData; weekly: TimeframeData; monthly: TimeframeData };
+  timeframes: { fourHour: TimeframeData; daily: TimeframeData; weekly: TimeframeData; monthly: TimeframeData };
   requirements: {
     bullish: { label: string; met: boolean }[];
     bearish: { label: string; met: boolean }[];
@@ -101,42 +121,27 @@ interface NormalizedCandle {
   volume: number;
 }
 
-function localDayKey(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function msUntilNextLocalMidnight() {
-  const now = new Date();
-  const next = new Date(now);
-  next.setHours(24, 0, 8, 0);
-  return Math.max(60_000, next.getTime() - now.getTime());
-}
-
 function candlesCacheKey(timeframe: CompassTimeframe) {
   return `alpha_spark_btc_macro_candles_${MACRO_CACHE_VERSION}_${timeframe}`;
 }
 
-function readDailyCache<T>(key: string): T | null {
+function readFreshCache<T>(key: string, maxAgeMs = COMPASS_REFRESH_MS): T | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed?.day !== localDayKey()) return null;
+    if (!Number.isFinite(parsed?.updatedAt) || Date.now() - parsed.updatedAt > maxAgeMs) return null;
     return parsed.data ?? null;
   } catch {
     return null;
   }
 }
 
-function writeDailyCache<T>(key: string, data: T) {
+function writeFreshCache<T>(key: string, data: T) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(key, JSON.stringify({
-      day: localDayKey(),
       updatedAt: Date.now(),
       data,
     }));
@@ -148,7 +153,27 @@ function writeDailyCache<T>(key: string, data: T) {
 function candleLimitFor(timeframe: CompassTimeframe) {
   if (timeframe === "1M") return 120;
   if (timeframe === "1w") return 180;
-  return 180;
+  return timeframe === "4h" ? 220 : 180;
+}
+
+function timeframeDataKey(timeframe: CompassTimeframe): keyof CompassData["timeframes"] {
+  if (timeframe === "4h") return "fourHour";
+  if (timeframe === "1d") return "daily";
+  if (timeframe === "1w") return "weekly";
+  return "monthly";
+}
+
+function timeframeLabel(timeframe: CompassTimeframe) {
+  if (timeframe === "4h") return "4H";
+  if (timeframe === "1d") return "Diário";
+  if (timeframe === "1w") return "Semanal";
+  return "Mensal";
+}
+
+function directionStatus(direction?: string) {
+  if (direction === "ALTA") return "BULLISH";
+  if (direction === "BAIXA") return "BEARISH";
+  return "NEUTRAL";
 }
 
 function normalizeCandle(candle: RawCandle, index: number): NormalizedCandle {
@@ -160,6 +185,28 @@ function normalizeCandle(candle: RawCandle, index: number): NormalizedCandle {
     close: Number(candle.close),
     volume: Number(candle.volume || 0),
   };
+}
+
+function currentPeriodStart(timeframe: CompassTimeframe, now = new Date()) {
+  if (timeframe === "4h") {
+    const fourHourStart = Math.floor(now.getUTCHours() / 4) * 4;
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), fourHourStart);
+  }
+  if (timeframe === "1d") {
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  }
+  if (timeframe === "1w") {
+    const daysSinceMonday = (now.getUTCDay() + 6) % 7;
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday);
+  }
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+}
+
+function closedCandles(candles: NormalizedCandle[], timeframe: CompassTimeframe) {
+  const last = candles[candles.length - 1];
+  if (!last) return candles;
+  const lastOpenTime = last.time < 1_000_000_000_000 ? last.time * 1000 : last.time;
+  return lastOpenTime >= currentPeriodStart(timeframe) ? candles.slice(0, -1) : candles;
 }
 
 function formatPrice(value?: number | null) {
@@ -268,7 +315,7 @@ function nearestAbove(values: Array<number | undefined | null>, price: number) {
     .sort((a, b) => a - b)[0];
 }
 
-function buildMacroProjection(candles: NormalizedCandle[], data: CompassData | null, status: string) {
+function buildMacroProjection(candles: NormalizedCandle[], data: CompassData | null, status: string, selected?: TimeframeData) {
   const lastPrice = candles[candles.length - 1]?.close || data?.timeframes?.daily?.lastClose || 0;
   const levels = getLevelData(candles);
   const supports = [
@@ -300,6 +347,25 @@ function buildMacroProjection(candles: NormalizedCandle[], data: CompassData | n
       narrative: "Sem preco atual e sem candles suficientes para calcular uma zona macro confiavel.",
       confidence: 0,
       direction: "neutral",
+    };
+  }
+
+  if (selected?.reading) {
+    const reading = selected.reading;
+    const direction = reading.bias === "LONG" ? "bullish" : reading.bias === "SHORT" ? "bearish" : "neutral";
+    const fallbackTarget = direction === "bullish" ? selected.resistance : direction === "bearish" ? selected.support : lastPrice;
+    const fallbackInvalidation = direction === "bullish" ? selected.support : direction === "bearish" ? selected.resistance : selected.resistance;
+    return {
+      title: reading.title,
+      bias: reading.bias,
+      primaryTarget: reading.target || fallbackTarget,
+      bottomLow: reading.interestZone.low,
+      bottomHigh: reading.interestZone.high,
+      invalidation: reading.invalidation || fallbackInvalidation,
+      confirmation: reading.confirmation,
+      narrative: reading.narrative,
+      confidence: selected.strength,
+      direction,
     };
   }
 
@@ -528,7 +594,7 @@ function BTCCompassChart({
 export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   const [data, setData] = useState<CompassData | null>(null);
   const [candles, setCandles] = useState<NormalizedCandle[]>([]);
-  const [timeframe, setTimeframe] = useState<CompassTimeframe>("1d");
+  const [timeframe, setTimeframe] = useState<CompassTimeframe>("4h");
   const [loading, setLoading] = useState(true);
   const [candlesLoading, setCandlesLoading] = useState(false);
   const [analysisStep, setAnalysisStep] = useState(0);
@@ -537,7 +603,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     let alive = true;
 
     const loadCompass = async (force = false) => {
-      const cached = readDailyCache<any>(COMPASS_CACHE_KEY);
+      const cached = readFreshCache<any>(COMPASS_CACHE_KEY);
       if (!force && cached?.success) {
         setData(cached);
         setLoading(false);
@@ -550,7 +616,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
         if (!alive) return;
         if (compassRes?.success) {
           setData(compassRes);
-          writeDailyCache(COMPASS_CACHE_KEY, compassRes);
+          writeFreshCache(COMPASS_CACHE_KEY, compassRes);
         }
       } catch (e) {
         console.error("Erro ao carregar BTC Compass:", e);
@@ -560,11 +626,11 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     };
 
     loadCompass();
-    const midnightRefresh = window.setTimeout(() => loadCompass(true), msUntilNextLocalMidnight());
+    const refreshInterval = window.setInterval(() => loadCompass(true), COMPASS_REFRESH_MS);
 
     return () => {
       alive = false;
-      window.clearTimeout(midnightRefresh);
+      window.clearInterval(refreshInterval);
     };
   }, []);
 
@@ -573,14 +639,14 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     const key = candlesCacheKey(timeframe);
 
     const loadCandles = async (force = false) => {
-      const cached = readDailyCache<NormalizedCandle[]>(key);
+      const cached = readFreshCache<NormalizedCandle[]>(key);
       if (!force && Array.isArray(cached) && cached.length) {
         setCandles(cached);
         setCandlesLoading(false);
         return;
       }
 
-      setCandles([]);
+      if (!force) setCandles([]);
       setCandlesLoading(true);
       try {
         const candleRes = await fetchCandles("BTCUSDT", timeframe, candleLimitFor(timeframe));
@@ -589,7 +655,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
           ? candleRes.map(normalizeCandle).filter((c) => Number.isFinite(c.close))
           : [];
         setCandles(normalized);
-        if (normalized.length) writeDailyCache(key, normalized);
+        if (normalized.length) writeFreshCache(key, normalized);
       } catch (e) {
         console.error(`Erro ao carregar candles BTC ${timeframe}:`, e);
       } finally {
@@ -598,11 +664,11 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
     };
 
     loadCandles();
-    const midnightRefresh = window.setTimeout(() => loadCandles(true), msUntilNextLocalMidnight());
+    const refreshInterval = window.setInterval(() => loadCandles(true), COMPASS_REFRESH_MS);
 
     return () => {
       alive = false;
-      window.clearTimeout(midnightRefresh);
+      window.clearInterval(refreshInterval);
     };
   }, [timeframe]);
 
@@ -621,15 +687,20 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
 
   const status = (data?.summary?.status || "NEUTRAL").toUpperCase();
   const tone = statusTone(status);
-  const levels = useMemo(() => getLevelData(candles), [candles]);
-  const pattern = useMemo(() => inferPattern(candles, status, Number(data?.summary?.strength || 0)), [candles, status, data?.summary?.strength]);
-  const projection = useMemo(() => buildMacroProjection(candles, data, status), [candles, data, status]);
+  const selectedData = data?.timeframes?.[timeframeDataKey(timeframe)];
+  const selectedStatus = directionStatus(selectedData?.direction);
+  const selectedTone = statusTone(selectedStatus);
+  const selectedReading = selectedData?.reading;
+  const analysisCandles = useMemo(() => closedCandles(candles, timeframe), [candles, timeframe]);
+  const levels = useMemo(() => getLevelData(analysisCandles), [analysisCandles]);
+  const pattern = useMemo(() => inferPattern(analysisCandles, selectedStatus, Number(selectedData?.strength || 0)), [analysisCandles, selectedStatus, selectedData?.strength]);
+  const projection = useMemo(() => buildMacroProjection(analysisCandles, data, selectedStatus, selectedData), [analysisCandles, data, selectedStatus, selectedData]);
   const lastPrice = candles[candles.length - 1]?.close || vitals?.price || data?.timeframes?.daily?.lastClose || 0;
   const changePct = levels.changePct;
-  const trendText = status === "BULLISH" ? "Tendencia principal favorece compras seletivas." : status === "BEARISH" ? "Tendencia principal exige cautela com longs." : "Mercado sem direcao clara; evitar perseguir candle.";
-  const operationalBias = status === "BULLISH"
+  const trendText = selectedStatus === "BULLISH" ? "Tendência do timeframe favorece compras seletivas." : selectedStatus === "BEARISH" ? "Tendência do timeframe exige cautela com longs." : "Timeframe sem direção clara; evitar perseguir candle.";
+  const operationalBias = selectedStatus === "BULLISH"
     ? "Buscar pullback ou rompimento confirmado. Evitar compra atrasada no topo da vela."
-    : status === "BEARISH"
+    : selectedStatus === "BEARISH"
       ? "Priorizar protecao e shorts apenas onde permitido. Spot publico deve aguardar suporte ou reversao."
       : "Aguardar rompimento de borda, reteste ou sweep claro antes de confiar no movimento.";
 
@@ -653,7 +724,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
             </div>
             <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight">Leitura visual e estrutural do Bitcoin</h2>
             <p className="mt-2 text-xs text-[#8B9CAD] max-w-2xl">
-              Grafico macro do BTC com suporte, resistencia, trajetoria recente e padrao dominante gerado a partir dos candles diario, semanal e mensal.
+              Leitura por timeframe com estrutura, EMAs, RSI, MACD, volume relativo, região de interesse, confirmação e invalidação calculados apenas com candles fechados.
             </p>
           </div>
 
@@ -679,6 +750,7 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {([
+            { value: "4h", label: "4H" },
             { value: "1d", label: "Diário" },
             { value: "1w", label: "Semanal" },
             { value: "1M", label: "Mensal" },
@@ -706,10 +778,10 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
       </div>
 
       <div className="p-4 lg:p-6">
-        {candlesLoading || candles.length === 0 ? (
+        {candlesLoading || analysisCandles.length === 0 ? (
           <MacroAnalysisLoading timeframe={timeframe} activeStep={analysisStep} />
         ) : (
-          <BTCCompassChart candles={candles} status={status} pattern={pattern} projection={projection} />
+          <BTCCompassChart candles={analysisCandles} status={selectedStatus} pattern={pattern} projection={projection} />
         )}
 
         <div className="mt-5 rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.055] to-white/[0.02] p-5">
@@ -717,26 +789,50 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
             <div className="max-w-2xl">
               <div className="flex items-center gap-2 mb-2">
                 <ShieldAlert size={16} className={projection.direction === "bearish" ? "text-rose-400" : projection.direction === "bullish" ? "text-emerald-400" : "text-amber-300"} />
-                <h4 className="text-[10px] font-black uppercase tracking-[0.22em] text-[#8B9CAD]">Projecao macro</h4>
+                <h4 className="text-[10px] font-black uppercase tracking-[0.22em] text-[#8B9CAD]">
+                  BTC {timeframeLabel(timeframe)} · {selectedReading?.status === "CENARIO_ATIVO" ? "Cenário ativo" : "Em observação"}
+                </h4>
               </div>
               <h3 className="text-xl font-black text-white leading-tight">{projection.title}</h3>
               <p className="mt-2 text-sm text-[#8B9CAD] leading-relaxed">{projection.narrative}</p>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 xl:min-w-[560px]">
-              <ProjectionMetric label="Alvo provavel" value={formatPrice(projection.primaryTarget)} tone={projection.direction === "bearish" ? "text-rose-400" : projection.direction === "bullish" ? "text-emerald-400" : "text-amber-300"} />
-              <ProjectionMetric label="Zona de fundo" value={`${formatPrice(projection.bottomLow)} - ${formatPrice(projection.bottomHigh)}`} tone="text-sky-300" />
-              <ProjectionMetric label="Invalida se passar" value={formatPrice(projection.invalidation)} tone="text-white" />
-              <ProjectionMetric label="Confianca" value={`${Math.round(projection.confidence)}%`} tone="text-primary" />
+              <ProjectionMetric label="Região de interesse" value={`${formatPrice(projection.bottomLow)} - ${formatPrice(projection.bottomHigh)}`} tone="text-sky-300" />
+              <ProjectionMetric label="Alvo condicional" value={selectedReading?.target ? formatPrice(selectedReading.target) : "Aguardar rompimento"} tone={projection.direction === "bearish" ? "text-rose-400" : projection.direction === "bullish" ? "text-emerald-400" : "text-amber-300"} />
+              <ProjectionMetric label="Invalidação" value={selectedReading?.invalidation ? formatPrice(selectedReading.invalidation) : "Fora do range"} tone="text-white" />
+              <ProjectionMetric label="Força técnica" value={`${Math.round(selectedData?.strength || 0)}%`} tone={selectedTone.text} />
             </div>
           </div>
 
-          <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
-            <div className="flex items-start gap-3">
-              <Target size={15} className="mt-0.5 text-primary shrink-0" />
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-[#8B9CAD] mb-1">O que confirmaria fim de tendencia</p>
-                <p className="text-xs text-white/80 leading-relaxed">{projection.confirmation}</p>
+          {selectedReading?.evidence?.length ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {selectedReading.evidence.map((item) => (
+                <div key={item.label} className="rounded-lg border border-white/10 bg-black/20 px-3 py-2">
+                  <span className="text-[8px] font-black uppercase tracking-widest text-[#8B9CAD]">{item.label}</span>
+                  <strong className="ml-2 text-[11px] font-black text-white">{item.value}</strong>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-primary/20 bg-primary/[0.05] p-4">
+              <div className="flex items-start gap-3">
+                <Target size={15} className="mt-0.5 text-primary shrink-0" />
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1">O que precisa acontecer</p>
+                  <p className="text-xs text-white/80 leading-relaxed">{selectedReading?.action || projection.confirmation}</p>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-xl border border-amber-300/20 bg-amber-300/[0.04] p-4">
+              <div className="flex items-start gap-3">
+                <ShieldAlert size={15} className="mt-0.5 text-amber-300 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-amber-300 mb-1">Risco principal</p>
+                  <p className="text-xs text-white/80 leading-relaxed">{selectedReading?.risk || "O cenário depende de confirmação por fechamento de candle."}</p>
+                </div>
               </div>
             </div>
           </div>
@@ -757,20 +853,20 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
                 title="O que esta acontecendo"
                 value={pattern.explanation}
                 subtitle={data?.summary?.explanation || trendText}
-                toneClass={tone.text}
+                toneClass={selectedTone.text}
               />
               <InfoBlock
                 icon={LineChart}
                 title="Contexto estrutural"
-                value={`Tendencia: ${tone.label} | Suporte: ${formatPrice(levels.support)} | Resistencia: ${formatPrice(levels.resistance)}`}
+                value={`Tendência ${timeframeLabel(timeframe)}: ${selectedTone.label} | Suporte: ${formatPrice(selectedData?.support || levels.support)} | Resistência: ${formatPrice(selectedData?.resistance || levels.resistance)}`}
                 subtitle={trendText}
                 toneClass="text-amber-300"
               />
               <InfoBlock
                 icon={Target}
                 title="Vies operacional"
-                value={operationalBias}
-                subtitle={data?.scenario?.invalidation ? `Invalidacao: ${data.scenario.invalidation}` : "Invalidacao: perda clara da estrutura desenhada."}
+                value={selectedReading?.action || operationalBias}
+                subtitle={selectedReading?.invalidation ? `Invalidação: ${formatPrice(selectedReading.invalidation)}` : "Sem entrada enquanto o range não for resolvido."}
                 toneClass="text-primary"
               />
             </div>
@@ -802,9 +898,6 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
                 <strong className="text-amber-300">{data?.scenario?.probability?.neutral ?? 0}%</strong>
               </div>
             </div>
-            <button type="button" className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-primary/90">
-              Ver analise completa do BTC <ChevronRight size={13} />
-            </button>
           </div>
         </div>
 
@@ -813,8 +906,8 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
             { label: "L/S Ratio", value: vitals?.longShortRatio ? vitals.longShortRatio.toFixed(2) : "N/A", color: "text-emerald-400" },
             { label: "Open Interest", value: vitals?.openInterest ? `$${(vitals.openInterest / 1e9).toFixed(1)}B` : "N/A", color: "text-sky-300" },
             { label: "Funding", value: vitals?.fundingRate ? `${(vitals.fundingRate * 100).toFixed(4)}%` : "N/A", color: "text-amber-300" },
-            { label: "RSI 1D", value: data?.timeframes?.daily?.rsi ? data.timeframes.daily.rsi.toFixed(1) : "N/A", color: "text-white" },
-            { label: "Estrutura 1D", value: data?.timeframes?.daily?.structure || "N/A", color: tone.text },
+            { label: `RSI ${timeframeLabel(timeframe)}`, value: selectedData?.rsi ? selectedData.rsi.toFixed(1) : "N/A", color: "text-white" },
+            { label: `Estrutura ${timeframeLabel(timeframe)}`, value: selectedData?.structure || "N/A", color: selectedTone.text },
           ].map((item) => (
             <div key={item.label} className="rounded-xl border border-white/10 bg-black/25 p-3">
               <span className="block text-[8px] font-black uppercase tracking-widest text-[#8B9CAD]">{item.label}</span>
@@ -853,7 +946,7 @@ function InfoBlock({
 }
 
 function MacroAnalysisLoading({ timeframe, activeStep }: { timeframe: CompassTimeframe; activeStep: number }) {
-  const timeframeLabel = timeframe === "1d" ? "Diário" : timeframe === "1w" ? "Semanal" : "Mensal";
+  const selectedTimeframeLabel = timeframeLabel(timeframe);
   const progress = ((activeStep + 1) / MACRO_ANALYSIS_STEPS.length) * 100;
 
   return (
@@ -868,7 +961,7 @@ function MacroAnalysisLoading({ timeframe, activeStep }: { timeframe: CompassTim
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-primary">
               <Activity size={13} className="animate-pulse" />
-              BTC Macro {timeframeLabel}
+              BTC {selectedTimeframeLabel}
             </div>
             <h3 className="mt-5 text-2xl font-black text-white">Montando leitura macro do Bitcoin</h3>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#8B9CAD]">

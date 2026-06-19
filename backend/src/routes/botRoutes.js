@@ -479,24 +479,19 @@ router.get('/operation-diagnostics', requireAdmin, async (req, res) => {
 });
 
 // 🧭 BTC Macro Compass - Institutional Market Reading
-let btcMacroCompassDailyCache = null;
-
-function getLocalDayKey(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+const BTC_COMPASS_CACHE_TTL_MS = 15 * 60 * 1000;
+let btcMacroCompassCache = null;
 
 router.get('/btc-macro-compass', async (req, res) => {
   try {
-    const today = getLocalDayKey();
-    if (btcMacroCompassDailyCache?.day === today && btcMacroCompassDailyCache?.data) {
+    const now = Date.now();
+    if (btcMacroCompassCache?.expiresAt > now && btcMacroCompassCache?.data) {
       return res.json({
         success: true,
         cached: true,
-        cachePolicy: 'daily_00h_local',
-        ...btcMacroCompassDailyCache.data
+        cachePolicy: 'closed_candles_15m_ttl',
+        cacheUpdatedAt: new Date(btcMacroCompassCache.updatedAt).toISOString(),
+        ...btcMacroCompassCache.data
       });
     }
 
@@ -504,16 +499,17 @@ router.get('/btc-macro-compass', async (req, res) => {
     if (!compass) {
       return res.status(500).json({ success: false, error: 'Falha ao gerar bússola macro.' });
     }
-    btcMacroCompassDailyCache = {
-      day: today,
-      updatedAt: Date.now(),
+    btcMacroCompassCache = {
+      updatedAt: now,
+      expiresAt: now + BTC_COMPASS_CACHE_TTL_MS,
       data: compass
     };
 
     res.json({
       success: true,
       cached: false,
-      cachePolicy: 'daily_00h_local',
+      cachePolicy: 'closed_candles_15m_ttl',
+      cacheUpdatedAt: new Date(now).toISOString(),
       ...compass
     });
   } catch (error) {

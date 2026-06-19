@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { Settings } from '../models/Settings.js';
+import {
+  buildAutoSignalFeedItem,
+  buildAutoSignalSnapshot,
+  getAutoSignalFeed,
+} from '../services/autoSignalFeedService.js';
+
+const validLong = {
+  symbol: 'BTC/USDT',
+  marketType: 'spot',
+  rawSignal: 'LONG',
+  signalStage: 'ENTRY',
+  confidenceScore: 82,
+  entryPrice: 65000,
+  stopLoss: 64000,
+  takeProfit1: 67000,
+  takeProfit2: 69000,
+  takeProfit3: 72000,
+  setupType: 'PULLBACK_CONTINUATION',
+  timeframe: '15m',
+  riskReward: '1:2.0',
+};
+
+describe('autoSignalFeedService', () => {
+  it('publica LONG com entrada, stop, alvos e RR coerentes', () => {
+    const item = buildAutoSignalFeedItem(validLong, { market: 'spot', generatedAt: '2026-06-18T12:00:00.000Z' });
+
+    assert.equal(item.direction, 'LONG');
+    assert.equal(item.entry, 65000);
+    assert.equal(item.stopLoss, 64000);
+    assert.equal(item.takeProfit1, 67000);
+    assert.equal(item.riskReward, 2);
+  });
+
+  it('rejeita WATCHING, sinal bloqueado e plano com geometria invalida', () => {
+    assert.equal(buildAutoSignalFeedItem({ ...validLong, signalStage: 'WATCHING' }), null);
+    assert.equal(buildAutoSignalFeedItem({ ...validLong, blockedByGuard: true }), null);
+    assert.equal(buildAutoSignalFeedItem({ ...validLong, stopLoss: 66000 }), null);
+    assert.equal(buildAutoSignalFeedItem({ ...validLong, takeProfit1: 63000 }), null);
+  });
+
+  it('valida a geometria inversa de SHORT', () => {
+    const item = buildAutoSignalFeedItem({
+      ...validLong,
+      marketType: 'futures',
+      rawSignal: 'SHORT',
+      entryPrice: 65000,
+      stopLoss: 66000,
+      takeProfit1: 63000,
+      takeProfit2: 61000,
+      takeProfit3: 59000,
+    }, { market: 'futures' });
+
+    assert.equal(item.direction, 'SHORT');
+    assert.equal(item.takeProfit2, 61000);
+  });
+
+  it('deduplica por ativo e direcao, mantendo o maior score', () => {
+    const snapshot = buildAutoSignalSnapshot({
+      market: 'spot',
+      scanResult: {
+        analyzed: 100,
+        universe: 850,
+        results: [validLong, { ...validLong, confidenceScore: 91, entryPrice: 65100, stopLoss: 64000 }],
+      },
+      now: new Date('2026-06-18T12:00:00.000Z'),
+    });
+
+    assert.equal(snapshot.signals.length, 1);
+    assert.equal(snapshot.signals[0].score, 91);
+    assert.equal(snapshot.analyzed, 100);
+    assert.equal(snapshot.universe, 850);
+    assert.equal(snapshot.nextRunAt, '2026-06-18T12:15:00.000Z');
+  });
+
+  it('separa SETUP em observacao de entrada pronta', () => {
+    const setup = { ...validLong, symbol: 'ETH/USDT', signalStage: 'SETUP', confidenceScore: 76 };
+    const snapshot = buildAutoSignalSnapshot({
+      market: 'spot',
+      scanResult: { analyzed: 24, results: [validLong, setup] },
+      now: new Date('2026-06-18T12:00:00.000Z'),
+    });
+
+    assert.equal(snapshot.signals.length, 1);
+    assert.equal(snapshot.watchlist.length, 1);
+    assert.equal(snapshot.watchlist[0].symbol, 'ETH/USDT');
+    assert.equal(snapshot.watchlist[0].readyToTrade, false);
+    assert.equal(snapshot.watching, 1);
+  });
+
+  it('nao mistura resultado futures no feed spot', () => {
+    const snapshot = buildAutoSignalSnapshot({
+      market: 'spot',
+      scanResult: { results: [{ ...validLong, marketType: 'futures' }] },
+      now: new Date('2026-06-18T12:00:00.000Z'),
+    });
+
+    assert.equal(snapshot.signals.length, 0);
+  });
+
+  it('oculta sinais persistidos quando o snapshot esta velho', async () => {
+    const originalFindOne = Settings.findOne;
+    Settings.findOne = () => ({
+      lean: async () => ({
+        value: buildAutoSignalSnapshot({
+          market: 'spot',
+          scanResult: { results: [validLong] },
+          now: new Date('2026-06-18T10:00:00.000Z'),
+        }),
+      }),
+    });
+
+    try {
+      const feed = await getAutoSignalFeed({ market: 'spot', now: new Date('2026-06-18T11:00:00.000Z') });
+      assert.equal(feed.status, 'STALE');
+      assert.equal(feed.signals.length, 0);
+      assert.equal(feed.watchlist.length, 0);
+    } finally {
+      Settings.findOne = originalFindOne;
+    }
+  });
+});

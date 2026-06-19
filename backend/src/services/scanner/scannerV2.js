@@ -15,6 +15,7 @@ import { recordSignal } from '../signalJournal.js';
 import { radarService } from './radarService.js';
 import { translateDecisionReason } from './reasonTranslator.js';
 import { canBypassScannerCooldown, shouldPublishScannerSetup } from './scannerQualityPolicy.js';
+import { GLOBAL_AUTOSCAN_LIMIT } from './automaticScanProfile.js';
 
 let isScanning = false;
 let isStopRequested = false;
@@ -34,7 +35,7 @@ const HOT_MOVER_MIN_VOLUME = 1_000_000;
 const HOT_LANE_LIMIT = getBoundedEnvInt('SCAN_HOT_LANE_LIMIT', 60, 10, 120);
 const FAST_DISCOVERY_MIN_ABS_CHANGE = 1.2;
 const FAST_DISCOVERY_MIN_VOLUME = 750_000;
-const FAST_DISCOVERY_LANE_LIMIT = getBoundedEnvInt('SCAN_FAST_DISCOVERY_LIMIT', 70, 10, 120);
+const FAST_DISCOVERY_LANE_LIMIT = GLOBAL_AUTOSCAN_LIMIT;
 const GLOBAL_ROTATION_BATCH_SIZE = getBoundedEnvInt('SCAN_ROTATION_BATCH_SIZE', 140, 40, 250);
 const MAX_ROTATION_CANDIDATES = getBoundedEnvInt('SCAN_MAX_ROTATION_CANDIDATES', 180, 50, 260);
 
@@ -63,7 +64,7 @@ function getHotMoverLane(masterList = []) {
     .slice(0, HOT_LANE_LIMIT);
 }
 
-function getFastDiscoveryLane(masterList = []) {
+function getFastDiscoveryLane(masterList = [], limit = FAST_DISCOVERY_LANE_LIMIT) {
   return [...masterList]
     .filter(asset => isHotMover(asset, {
       minAbsChange: FAST_DISCOVERY_MIN_ABS_CHANGE,
@@ -76,7 +77,7 @@ function getFastDiscoveryLane(masterList = []) {
       const bVolume = Math.log10(Math.max(Number(b.volume24h || 0), 1));
       return (bChange * 2 + bVolume) - (aChange * 2 + aVolume);
     })
-    .slice(0, FAST_DISCOVERY_LANE_LIMIT);
+    .slice(0, limit);
 }
 
 function rankScanAsset(asset = {}, { isFocused = false, fastDiscovery = false } = {}) {
@@ -90,9 +91,15 @@ function rankScanAsset(asset = {}, { isFocused = false, fastDiscovery = false } 
 }
 
 function capAndPrioritizeCandidates(candidates = [], options = {}) {
-  const { fullScan = false, fastDiscovery = false, isFocusMode = false, focusedAssets = [] } = options;
+  const {
+    fullScan = false,
+    fastDiscovery = false,
+    fastDiscoveryLimit = FAST_DISCOVERY_LANE_LIMIT,
+    isFocusMode = false,
+    focusedAssets = []
+  } = options;
   if (fullScan) return candidates;
-  const maxCandidates = fastDiscovery ? FAST_DISCOVERY_LANE_LIMIT : MAX_ROTATION_CANDIDATES;
+  const maxCandidates = fastDiscovery ? fastDiscoveryLimit : MAX_ROTATION_CANDIDATES;
   if (candidates.length <= maxCandidates) return candidates;
   const focusedSet = new Set(focusedAssets);
   return [...candidates]
@@ -422,7 +429,18 @@ export async function runRotatingScanner(options = {}) {
     }
 
     // 2. Selecionar Próximo Lote de Rotação
-    const discoveryLane = fastDiscovery ? getFastDiscoveryLane(rotationEngine.masterList || []) : [];
+    const requestedFastDiscoveryLimit = Number(options.fastDiscoveryLimit);
+    const fastDiscoveryLimit = fastDiscovery
+      ? Math.max(10, Math.min(
+        FAST_DISCOVERY_LANE_LIMIT,
+        Number.isFinite(requestedFastDiscoveryLimit)
+          ? Math.round(requestedFastDiscoveryLimit)
+          : FAST_DISCOVERY_LANE_LIMIT
+      ))
+      : FAST_DISCOVERY_LANE_LIMIT;
+    const discoveryLane = fastDiscovery
+      ? getFastDiscoveryLane(rotationEngine.masterList || [], fastDiscoveryLimit)
+      : [];
     const rotationBatch = fastDiscovery
       ? []
       : fullScan
@@ -481,6 +499,7 @@ export async function runRotatingScanner(options = {}) {
     const candidates = capAndPrioritizeCandidates(rawCandidates, {
       fullScan,
       fastDiscovery,
+      fastDiscoveryLimit,
       isFocusMode,
       focusedAssets
     });

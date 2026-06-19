@@ -78,13 +78,13 @@ class WhatsappAutoScanService {
         logger.info(`[WHATSAPP-AUTOSCAN] Rodando scan ${profile.market}/${profile.mode} para ${users.length} usuario(s).`);
 
         const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+        const { GLOBAL_AUTOSCAN_PROFILE } = await import('./scanner/automaticScanProfile.js');
         const scanResult = await runRotatingScanner({
+          ...GLOBAL_AUTOSCAN_PROFILE,
           market: profile.market,
           mode: profile.mode,
           executeNexus: false,
           source: 'whatsapp_autoscan',
-          scanScope: 'fast_discovery',
-          respectFocus: false,
           refreshUniverse: true,
           forceRestart: false,
           isolated: true

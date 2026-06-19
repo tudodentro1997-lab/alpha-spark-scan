@@ -4,6 +4,7 @@ import { calcRSI, calcMACD, calcEMA, calcATR } from './indicators.js';
 
 const BTC_SYMBOL = 'BTC/USDT';
 const TIMEFRAMES = [
+  { key: 'fourHour', timeframe: '4h', label: '4H', weight: 0, limit: 260 },
   { key: 'daily', timeframe: '1d', label: 'diario', weight: 0.2, limit: 260 },
   { key: 'weekly', timeframe: '1w', label: 'semanal', weight: 0.35, limit: 220 },
   { key: 'monthly', timeframe: '1M', label: 'mensal', weight: 0.45, limit: 140 },
@@ -11,9 +12,7 @@ const TIMEFRAMES = [
 
 export async function getBTCMacroCompass() {
   try {
-    const timeframes = {};
-
-    for (const config of TIMEFRAMES) {
+    const entries = await Promise.all(TIMEFRAMES.map(async (config) => {
       const raw = await exchange.fetchOHLCV(BTC_SYMBOL, config.timeframe, config.limit, 'binance', 'spot');
       const candles = dropOpenCandle(normalizeCandles(raw), config.timeframe);
 
@@ -21,10 +20,10 @@ export async function getBTCMacroCompass() {
         throw new Error(`Dados insuficientes para BTC ${config.timeframe}: ${candles?.length || 0} candles fechados`);
       }
 
-      timeframes[config.key] = analyzeTimeframe(candles, config);
-    }
+      return [config.key, analyzeTimeframe(candles, config)];
+    }));
 
-    return formatCompassOutput(timeframes);
+    return formatCompassOutput(Object.fromEntries(entries));
   } catch (error) {
     logger.error(`[MACRO-COMPASS] Erro ao gerar bussola: ${error.message}`);
     return null;
@@ -81,6 +80,11 @@ function dropOpenCandle(candles, timeframe, now = Date.now()) {
 
 function getCurrentPeriodStart(timeframe, now) {
   const d = new Date(now);
+
+  if (timeframe === '4h') {
+    const fourHourStart = Math.floor(d.getUTCHours() / 4) * 4;
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), fourHourStart);
+  }
 
   if (timeframe === '1d') {
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -144,16 +148,34 @@ function analyzeTimeframe(candles, config) {
   const bullishTrigger = Math.max(resistance, ema21);
   const bearishTrigger = Math.min(support, ema21);
 
-  return {
+  const bullishScenario = buildScenario({
+    side: 'bullish',
     label: config.label,
-    timeframe: config.timeframe,
-    lastClose: last.close,
-    lastClosedAt: new Date(last.time).toISOString(),
+    close: last.close,
+    trigger: bullishTrigger,
+    target: bullishTrigger + atr * targetMultiplier(config.timeframe),
+    invalidation: Math.max(support, ema21 * 0.985),
+    score: scores.bullScore,
+    rsi,
+    macdHistogram: macd.histogram,
+    structure: structureInfo.label,
+  });
+  const bearishScenario = buildScenario({
+    side: 'bearish',
+    label: config.label,
+    close: last.close,
+    trigger: bearishTrigger,
+    target: Math.max(0, bearishTrigger - atr * targetMultiplier(config.timeframe)),
+    invalidation: Math.min(resistance, ema21 * 1.015),
+    score: scores.bearScore,
+    rsi,
+    macdHistogram: macd.histogram,
+    structure: structureInfo.label,
+  });
+
+  const analysis = {
     direction,
     strength: Math.max(scores.bullScore, scores.bearScore),
-    bullScore: scores.bullScore,
-    bearScore: scores.bearScore,
-    biasScore: scores.bullScore - scores.bearScore,
     ema: { ema21, ema50, ema200 },
     rsi,
     macd: {
@@ -163,6 +185,33 @@ function analyzeTimeframe(candles, config) {
     },
     volume: volumeInfo.label,
     volumeRatio: volumeInfo.ratio,
+    structure: structureInfo.label,
+    structureDetails: structureInfo.details,
+    support,
+    resistance,
+    lastClose: last.close,
+    atr,
+  };
+
+  return {
+    label: config.label,
+    timeframe: config.timeframe,
+    lastClose: last.close,
+    lastClosedAt: new Date(last.time).toISOString(),
+    direction,
+    strength: analysis.strength,
+    bullScore: scores.bullScore,
+    bearScore: scores.bearScore,
+    biasScore: scores.bullScore - scores.bearScore,
+    ema: analysis.ema,
+    rsi,
+    macd: {
+      value: macd.macd,
+      signal: macd.signal,
+      histogram: macd.histogram,
+    },
+    volume: analysis.volume,
+    volumeRatio: analysis.volumeRatio,
     structure: structureInfo.label,
     structureDetails: structureInfo.details,
     support,
@@ -179,30 +228,10 @@ function analyzeTimeframe(candles, config) {
         target: 'Confirmar cenario de baixa',
       },
     },
-    bullishScenario: buildScenario({
-      side: 'bullish',
-      label: config.label,
-      close: last.close,
-      trigger: bullishTrigger,
-      target: bullishTrigger + atr * targetMultiplier(config.timeframe),
-      invalidation: Math.max(support, ema21 * 0.985),
-      score: scores.bullScore,
-      rsi,
-      macdHistogram: macd.histogram,
-      structure: structureInfo.label,
-    }),
-    bearishScenario: buildScenario({
-      side: 'bearish',
-      label: config.label,
-      close: last.close,
-      trigger: bearishTrigger,
-      target: Math.max(0, bearishTrigger - atr * targetMultiplier(config.timeframe)),
-      invalidation: Math.min(resistance, ema21 * 1.015),
-      score: scores.bearScore,
-      rsi,
-      macdHistogram: macd.histogram,
-      structure: structureInfo.label,
-    }),
+    atr,
+    bullishScenario,
+    bearishScenario,
+    reading: buildTimeframeReading({ config, analysis, bullishScenario, bearishScenario }),
   };
 }
 
@@ -371,8 +400,88 @@ function buildScenario({ side, label, close, trigger, target, invalidation, scor
   };
 }
 
+function buildTimeframeReading({ config, analysis, bullishScenario, bearishScenario }) {
+  const isBull = analysis.direction === 'ALTA';
+  const isBear = analysis.direction === 'BAIXA';
+  const scenario = isBear ? bearishScenario : bullishScenario;
+  const bias = isBull ? 'LONG' : isBear ? 'SHORT' : 'NEUTRO';
+  const status = scenario.met ? 'CENARIO_ATIVO' : 'EM_OBSERVACAO';
+  const emaPosition = analysis.lastClose >= analysis.ema.ema21 ? 'acima' : 'abaixo';
+  const macdPosition = analysis.macd.histogram > 0 ? 'positivo' : analysis.macd.histogram < 0 ? 'negativo' : 'neutro';
+  const volumeText = analysis.volumeRatio >= 1.15
+    ? `${analysis.volumeRatio.toFixed(2)}x a media de 20 candles`
+    : analysis.volumeRatio < 0.75
+      ? `fraco, em ${analysis.volumeRatio.toFixed(2)}x a media de 20 candles`
+      : `normal, em ${analysis.volumeRatio.toFixed(2)}x a media de 20 candles`;
+  const bullishStructure = ['HH/HL', 'BOS_ALTA'].includes(analysis.structure);
+  const bearishStructure = ['LH/LL', 'BOS_BAIXA'].includes(analysis.structure);
+  const counterTrendCorrection = (isBear && bullishStructure) || (isBull && bearishStructure);
+
+  const candidates = isBear
+    ? [analysis.resistance, analysis.ema.ema21, analysis.ema.ema50].filter(level => Number.isFinite(level) && level > analysis.lastClose)
+    : [analysis.support, analysis.ema.ema21, analysis.ema.ema50].filter(level => Number.isFinite(level) && level < analysis.lastClose);
+  const anchor = candidates.length
+    ? (isBear ? Math.min(...candidates) : Math.max(...candidates))
+    : (isBear ? analysis.resistance : analysis.support);
+  const padding = Math.max(analysis.atr * 0.2, anchor * 0.0025);
+  const interestZone = isBull || isBear
+    ? { low: Math.max(0, anchor - padding), high: anchor + padding }
+    : { low: analysis.support, high: analysis.resistance };
+
+  const structureText = analysis.structureDetails.toLowerCase();
+  const narrative = isBull
+    ? `No ${config.label}, o BTC ${counterTrendCorrection ? 'mostra reacao de alta contra uma estrutura ainda baixista' : 'mantem vies de alta'}: ${structureText}. O preco fechou ${emaPosition} da EMA21, o RSI esta em ${analysis.rsi.toFixed(1)} e o MACD segue ${macdPosition}. O volume do ultimo candle fechado esta ${volumeText}. A melhor leitura e observar a defesa da regiao de interesse antes de considerar continuacao; comprar longe dela aumenta o risco de pullback.`
+    : isBear
+      ? `No ${config.label}, o BTC ${counterTrendCorrection ? 'esta em correcao de baixa, mas a estrutura maior desse timeframe ainda favorece alta' : 'mantem vies de baixa'}: ${structureText}. O preco fechou ${emaPosition} da EMA21, o RSI esta em ${analysis.rsi.toFixed(1)} e o MACD segue ${macdPosition}. O volume do ultimo candle fechado esta ${volumeText}. A continuacao de queda precisa perder suporte com fechamento; vender diretamente sobre suporte aumenta o risco de repique.`
+      : `No ${config.label}, o BTC esta sem direcao confirmada entre suporte e resistencia. O preco fechou ${emaPosition} da EMA21, o RSI esta em ${analysis.rsi.toFixed(1)} e o MACD esta ${macdPosition}. O volume do ultimo candle fechado esta ${volumeText}. Enquanto uma borda nao romper com fechamento, a leitura correta e observacao, nao entrada direcional.`;
+
+  const action = isBull
+    ? bullishScenario.met
+      ? `O gatilho de alta fechou confirmado. Evitar perseguir o preco; preferir reteste e defesa da zona ${formatZone(interestZone)}.`
+      : `Esperar defesa da zona ${formatZone(interestZone)} ou fechamento acima de ${formatPrice(bullishScenario.trigger)}. Sem isso, o long ainda nao esta confirmado.`
+    : isBear
+      ? bearishScenario.met
+        ? `O gatilho de baixa fechou confirmado. Evitar vender esticado; preferir repique e rejeicao na zona ${formatZone(interestZone)}.`
+        : `Esperar rejeicao na zona ${formatZone(interestZone)} ou fechamento abaixo de ${formatPrice(bearishScenario.trigger)}. Sem isso, o short ainda nao esta confirmado.`
+      : `Esperar fechamento fora do range ${formatPrice(analysis.support)} - ${formatPrice(analysis.resistance)} e, de preferencia, reteste da borda rompida.`;
+
+  const risk = counterTrendCorrection
+    ? `Movimento contra a estrutura ${analysis.structure}: pode ser apenas correcao e exige confirmacao adicional.`
+    : analysis.volumeRatio < 0.75
+    ? 'Volume fraco: aumenta a chance de falso rompimento.'
+    : isBull && analysis.macd.histogram < 0
+      ? 'MACD ainda negativo: a alta pode ser apenas repique ou pullback incompleto.'
+      : isBear && analysis.macd.histogram > 0
+        ? 'MACD ainda positivo: a queda pode ser apenas correcao dentro de estrutura maior.'
+        : 'O cenario depende do fechamento do candle e da defesa ou perda da zona indicada.';
+
+  return {
+    title: `BTC ${config.label} - ${counterTrendCorrection ? 'movimento corretivo' : isBull ? 'vies de alta' : isBear ? 'vies de baixa' : 'zona de decisao'}`,
+    bias,
+    status,
+    narrative,
+    interestZone,
+    confirmation: isBear ? bearishScenario.condition : isBull ? bullishScenario.condition : action,
+    invalidation: isBull || isBear ? scenario.invalidation : null,
+    target: isBull || isBear ? scenario.target : null,
+    action,
+    risk,
+    evidence: [
+      { label: 'Estrutura', value: analysis.structure },
+      { label: 'EMA21', value: `${emaPosition} (${formatPrice(analysis.ema.ema21)})` },
+      { label: 'RSI 14', value: analysis.rsi.toFixed(1) },
+      { label: 'MACD', value: macdPosition },
+      { label: 'Volume', value: `${analysis.volumeRatio.toFixed(2)}x` },
+    ],
+  };
+}
+
+function formatZone(zone) {
+  return `${formatPrice(zone.low)} - ${formatPrice(zone.high)}`;
+}
+
 function formatCompassOutput(timeframes) {
-  const { daily, weekly, monthly } = timeframes;
+  const { fourHour, daily, weekly, monthly } = timeframes;
   const weightedBull = weightedAverage('bullScore', timeframes);
   const weightedBear = weightedAverage('bearScore', timeframes);
   const diff = weightedBull - weightedBear;
@@ -380,13 +489,14 @@ function formatCompassOutput(timeframes) {
   const probabilities = buildProbabilities(diff);
 
   return {
+    generatedAt: new Date().toISOString(),
     summary: {
       direction: status === 'BULLISH' ? 'ALTA' : status === 'BEARISH' ? 'BAIXA' : 'LATERAL',
       strength: Math.round(Math.max(weightedBull, weightedBear)),
       bullScore: Math.round(weightedBull),
       bearScore: Math.round(weightedBear),
       status,
-      explanation: buildSummaryExplanation(status, daily, weekly, monthly),
+      explanation: buildSummaryExplanation(status, daily, weekly, monthly, fourHour),
     },
     timeframes,
     requirements: {
@@ -437,16 +547,16 @@ function buildProbabilities(diff) {
   return { bullish, bearish, neutral };
 }
 
-function buildSummaryExplanation(status, daily, weekly, monthly) {
+function buildSummaryExplanation(status, daily, weekly, monthly, fourHour) {
   if (status === 'BULLISH') {
-    return `Vies macro comprador: mensal ${monthly.direction}, semanal ${weekly.direction}, diario ${daily.direction}. Melhor compra vem em rompimento confirmado ou reteste defendido.`;
+    return `Vies macro comprador: mensal ${monthly.direction}, semanal ${weekly.direction}, diario ${daily.direction}. O 4H esta ${fourHour.direction} e serve apenas para timing. Melhor compra vem em rompimento confirmado ou reteste defendido.`;
   }
 
   if (status === 'BEARISH') {
-    return `Vies macro vendedor: mensal ${monthly.direction}, semanal ${weekly.direction}, diario ${daily.direction}. Melhor venda vem em perda de suporte com momentum, nao em lateralizacao.`;
+    return `Vies macro vendedor: mensal ${monthly.direction}, semanal ${weekly.direction}, diario ${daily.direction}. O 4H esta ${fourHour.direction} e serve apenas para timing. Melhor venda vem em perda de suporte com momentum, nao em lateralizacao.`;
   }
 
-  return `BTC em zona de decisao: mensal ${monthly.direction}, semanal ${weekly.direction}, diario ${daily.direction}. Aguardar rompimento/perda dos gatilhos por timeframe.`;
+  return `BTC em zona de decisao: mensal ${monthly.direction}, semanal ${weekly.direction}, diario ${daily.direction} e 4H ${fourHour.direction}. Aguardar rompimento/perda dos gatilhos por timeframe.`;
 }
 
 function buildPrimaryScenario(status, weekly, monthly) {
@@ -469,3 +579,9 @@ function formatPrice(value) {
   if (!Number.isFinite(value)) return 'N/A';
   return `$${Math.round(value).toLocaleString('en-US')}`;
 }
+
+export const macroCompassTestables = {
+  buildTimeframeReading,
+  dropOpenCandle,
+  getCurrentPeriodStart,
+};

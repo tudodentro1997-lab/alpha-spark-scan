@@ -1,5 +1,121 @@
 # Changelog
 
+## 2026-06-19 - Responsividade do painel de decisão mobile corrigido
+
+Tipo: Correção de responsividade e UX
+Modulo: Analise Manual / Mobile
+
+Resumo:
+- Corrigido o bug na versão mobile onde o painel de decisão Alpha Spark ocupava 55% da tela por padrão, comprimindo o gráfico do ativo a um tamanho ilegível.
+- Implementado comportamento colapsável (bottom sheet interativo) com transição de altura suave (`transition-all duration-300`).
+- O painel inicializa colapsado por padrão, mostrando um resumo compacto do sinal, score e veredito, podendo ser expandido/colapsado com um simples toque no cabeçalho.
+
+Links:
+- [[analise_manual]]
+
+## 2026-06-19 - Autoscan agendado alinhado ao Autoscan global
+
+Tipo: Correção de paridade e cobertura
+Modulo: Sinais / Autoscan
+
+Resumo:
+- Removido o limite exclusivo de 24 ativos dos schedulers Spot e Futures.
+- Criado `GLOBAL_AUTOSCAN_PROFILE`, compartilhado pela rota HTTP, WebSocket admin, scheduler e WhatsApp.
+- O limite padrão voltou a ser o mesmo do botão: até 70 ativos prioritários do universo global, configurável por `SCAN_FAST_DISCOVERY_LIMIT`.
+- O job Futures deixou de tentar nova descoberta a cada 60 segundos e passou a respeitar 15 minutos.
+- O feed agora diferencia ativos priorizados para leitura profunda do universo total monitorado.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+
+## 2026-06-19 - Feed Futures deixa de ficar parado em 00:00
+
+Tipo: Correcao operacional e UX
+Modulo: Sinais / Autoscan
+
+Resumo:
+- A descoberta rapida Futures passou a persistir o snapshot do feed automatico, sem depender apenas da rotacao profunda de 15 minutos.
+- O lote rapido Futures foi limitado a 24 candidatos prioritarios, mantendo o mesmo motor final e Quality Gate.
+- A interface agora diferencia snapshot atrasado de ciclo valido sem oportunidades e mostra mercado e quantidade analisada.
+- Contador vencido passou a mostrar `ATRASADO`, em vez de ficar indefinidamente em `00:00`.
+- Setups com score minimo, geometria valida e sem blockers passaram a aparecer em uma secao separada `Em observacao`, sempre rotulados como `AGUARDAR`; entradas prontas continuam exclusivas de `ENTRY/EXECUTABLE`.
+- Ciclo Futures longo agora aparece como `EM ANALISE` enquanto o lock global estiver ativo, evitando falsa impressao de travamento.
+- O card passou a informar que o servidor continua varrendo com o app fechado; a interface apenas consulta o snapshot persistido.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+
+## 2026-06-18 - Feed automático de oportunidades na aba Sinais
+
+Tipo: Produto, backend, persistência e UX
+Modulo: Sinais / Autoscan
+
+Resumo:
+- O scheduler Spot/Futures de 15 minutos passou a persistir um snapshot compartilhado de sinais válidos.
+- Criada rota autenticada e sem cobrança `GET /api/market/auto-signals`.
+- A aba Sinais ganhou cards automáticos com compra/venda, entrada, stop, TP1/TP2, score, R:R e invalidação.
+- `WATCHING`, planos bloqueados, score abaixo de 70 e geometria inválida são rejeitados.
+- Snapshot vencido após 45 minutos deixa de ser exibido.
+- Adicionada trava para impedir sobreposição das varreduras Spot.
+- Configuração de WhatsApp foi renomeada para deixar claro que seus 30 minutos são separados do feed visual de 15 minutos.
+
+Validacao:
+- 6/6 testes do `autoSignalFeedService` aprovados.
+- Sintaxe dos serviços, scheduler e controller aprovada.
+- Build Vite de produção aprovado.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+- [[decisoes_importantes]]
+
+## 2026-06-18 - BTC Compass ganha leitura por timeframe
+
+Tipo: Produto, análise técnica e UX
+Modulo: Overview / BTC Compass
+
+Resumo:
+- Adicionado timeframe 4H ao BTC Compass, sem permitir que ele distorça sozinho o cenário macro.
+- A entrega passou a separar contexto, evidências, região de interesse, confirmação, alvo condicional, invalidação e risco.
+- Cenários contra a estrutura dominante são identificados como movimento corretivo.
+- Cenário já confirmado por candle fechado não volta a dizer que aguarda confirmação; orienta esperar reteste e evitar perseguir preço.
+- Cache diário foi substituído por TTL de 15 minutos, compatível com a leitura 4H.
+- Mantida a remoção do candle em formação em todos os timeframes.
+
+Validação:
+- 6/6 testes do BTC Compass aprovados.
+- Resposta real da Binance validada para 4H, diário, semanal e mensal.
+- Build Vite de produção aprovado.
+
+Links:
+- [[overview]]
+- [[motor_de_analise]]
+
+## 2026-06-18 - Analise manual deixa de travar em 100%
+
+Tipo: Performance, resiliencia e UX
+Modulo: Analise Manual / Motor / Frontend
+
+Resumo:
+- Removidas execucoes duplicadas de scanner, backtest, sentimento e fundamentos por timeframe.
+- Gemini explicativo nao bloqueia mais a resposta tecnica multi-timeframe.
+- Order book passou a ser compartilhado e carregado apenas quando necessario.
+- Enriquecimentos opcionais possuem timeout de 8 segundos e a requisicao do navegador possui timeout de 90 segundos.
+- O progresso visual fica em no maximo 95% ate os dados reais chegarem e o modal fecha imediatamente na conclusao.
+- Adicionada telemetria `processingTimeMs`.
+
+Validacao:
+- 54/54 testes focados aprovados.
+- Build Vite aprovado.
+
+Links:
+- [[analise_manual]]
+- [[motor_de_analise]]
+- [[bugs_resolvidos]]
+
+
 ## 2026-06-18 - TradingChart volta a inicializar
 
 Tipo: Correcao de runtime no frontend
@@ -1693,3 +1809,8 @@ Validacao:
 Links:
 - [[analise_fundamentalista]]
 - [[decisoes_importantes]]
+# 2026-06-19 - Autoscan não fica preso em carregamento
+
+- O endpoint de sinais deixou de sobrescrever o snapshot concluído com `SCANNING` sempre que o scanner Futures compartilhado está ocupado.
+- A atividade corrente agora é informada separadamente por `refreshing`, preservando sinais, watchlist e o resultado vazio do último ciclo.
+- A interface não troca mais o resultado concluído pelo card animado `Varredura em andamento`.

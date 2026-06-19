@@ -255,6 +255,57 @@ export async function fetchMarketScan(
   }
 }
 
+export interface AutoSignalFeedItem {
+  id: string;
+  symbol: string;
+  market: 'spot' | 'futures';
+  direction: 'LONG' | 'SHORT';
+  directionLabel: string;
+  stage: 'SETUP' | 'ENTRY' | 'EXECUTABLE';
+  readyToTrade: boolean;
+  score: number;
+  setup: string;
+  timeframe: string;
+  entry: number;
+  stopLoss: number;
+  takeProfit1: number;
+  takeProfit2: number | null;
+  takeProfit3: number | null;
+  riskReward: number | null;
+  invalidation: string;
+  reason: string;
+  detectedAt: string;
+}
+
+export interface AutoSignalFeed {
+  market: 'spot' | 'futures';
+  mode: 'safe' | 'aggressive';
+  intervalMinutes: number;
+  status: 'ACTIVE' | 'STALE' | 'WAITING_FIRST_SCAN';
+  refreshing: boolean;
+  generatedAt: string | null;
+  nextRunAt: string | null;
+  analyzed: number;
+  routeSize: number;
+  universe: number;
+  candidates: number;
+  published: number;
+  watching: number;
+  signals: AutoSignalFeedItem[];
+  watchlist: AutoSignalFeedItem[];
+}
+
+export async function fetchAutoSignalFeed(
+  market: 'spot' | 'futures' = 'spot',
+  mode: 'safe' | 'aggressive' = 'safe'
+): Promise<AutoSignalFeed> {
+  const params = new URLSearchParams({ market, mode });
+  const response = await authFetch(`${getApiBaseUrl()}/market/auto-signals?${params.toString()}`, {
+    headers: { 'Bypass-Tunnel-Reminder': 'true' }
+  });
+  return handleResponse(response);
+}
+
 /**
  * Fetch deep analysis for a single asset from HUB
  */
@@ -268,6 +319,8 @@ export async function fetchAssetAnalysis(
   marketType: 'spot' | 'futures' = 'spot',
   timeframeOrOptions?: string | AssetAnalysisRequestOptions
 ) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 90_000);
   try {
     let normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
     // Se não contém o par (USDT, etc), adiciona USDT como padrão
@@ -290,6 +343,7 @@ export async function fetchAssetAnalysis(
     const url = `${getApiBaseUrl()}/market/analyze?${params.toString()}`;
     
     const response = await authFetch(url, {
+      signal: controller.signal,
       headers: { 
         'Bypass-Tunnel-Reminder': 'true'
       }
@@ -312,8 +366,13 @@ export async function fetchAssetAnalysis(
 
     return normalizeCryptoAsset(data);
   } catch (error) {
+    if ((error as Error)?.name === 'AbortError') {
+      throw new Error('Tempo limite da analise excedido. A exchange ou o servidor demorou mais de 90 segundos.');
+    }
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     throw error; // Re-lança para que o Index.tsx possa mostrar o erro real no toast
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

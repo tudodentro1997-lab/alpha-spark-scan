@@ -286,9 +286,9 @@ export function AccountPlanModal({
                 <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
                   <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-white/60">Autoscan automatico</p>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-white/60">Autoscan para WhatsApp</p>
                       <p className="mt-1 text-[11px] leading-relaxed text-white/45">
-                        Quando ligado, o servidor faz uma varredura recorrente e envia WhatsApp apenas se encontrar entrada valida.
+                        O feed da aba Sinais atualiza a cada 15 minutos para todos. Esta opção controla apenas a frequência dos alertas enviados ao seu WhatsApp.
                       </p>
                     </div>
                     <label className="flex items-center gap-2 text-xs font-bold text-white/65">
@@ -301,7 +301,7 @@ export function AccountPlanModal({
                         }))}
                         className="h-4 w-4 accent-cyan-400"
                       />
-                      Rodar automatico
+                      Enviar automaticamente
                     </label>
                   </div>
 
@@ -353,7 +353,7 @@ export function AccountPlanModal({
 
                   {whatsappDraft.autoScan.nextRunAt && (
                     <p className="mt-3 text-[10px] font-bold text-cyan-100/60">
-                      Proxima varredura automatica: {new Date(whatsappDraft.autoScan.nextRunAt).toLocaleString("pt-BR")}
+                      Próximo alerta/scan do WhatsApp: {new Date(whatsappDraft.autoScan.nextRunAt).toLocaleString("pt-BR")}
                     </p>
                   )}
                 </div>

@@ -28,6 +28,12 @@ A aba Sinais atua como o ponto de entrada das seguintes especializações do cé
 
 *   **Varredura Automática (`[[varredura_automatica]]`)**:
     *   Lógica por trás do botão de Autoscan, diferenciando chamadas HTTP para o público e conexões WebSocket permanentes para o administrador.
+    *   O botão continua sendo uma varredura sob demanda com cobrança de créditos para usuário comum.
+2. **Feed de Sinais Automáticos (`AutoSignalFeed.tsx`)**:
+    *   Consulta o snapshot compartilhado do scheduler sem iniciar uma nova varredura por usuário.
+    *   Atualiza a interface a cada minuto e exibe o ciclo técnico de 15 minutos.
+    *   Cada card mostra direção, estágio, setup, timeframe, score, entrada, stop, TP1, TP2, R:R e invalidação.
+    *   Ausência de sinal válido é exibida honestamente; o painel não promove ativos `WATCHING` apenas para preencher a tela.
 *   **Busca Manual (`[[busca_manual]]`)**:
     *   Lógica de pesquisa pontual por símbolo digitado na barra de buscas, com controle de consumo de Spark Credits.
 *   **Ranking de Oportunidades (`opportunityQualityRanker.js` & `sharedEvaluator.js`)**:

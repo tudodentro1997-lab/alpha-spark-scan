@@ -53,6 +53,7 @@ import { ChartScreenshotSignal } from "@/components/ChartScreenshotSignal";
 import { FeatureCostBadge } from "@/components/FeatureCostBadge";
 import { AccountPlanModal } from "@/components/AccountPlanModal";
 import { OnboardingModal } from "@/components/OnboardingModal";
+import { AutoSignalFeed } from "@/components/AutoSignalFeed";
 import { authApi } from "@/lib/auth-api";
 
 const PublicNexusComingSoon = () => (
@@ -89,12 +90,6 @@ const Index = () => {
   const [isManualAnalysisFast, setIsManualAnalysisFast] = useState(false);
   const [lastAnalyzedSymbol, setLastAnalyzedSymbol] = useState("");
   const [pendingManualResult, setPendingManualResult] = useState<CryptoAsset | null>(null);
-  const pendingManualRef = useRef<CryptoAsset | null>(null);
-  
-  // Sync ref with state for stable access in callbacks
-  useEffect(() => {
-    pendingManualRef.current = pendingManualResult;
-  }, [pendingManualResult]);
 
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [isPricingOpen, setIsPricingOpen] = useState(false);
@@ -554,11 +549,11 @@ const Index = () => {
   const handleManualAnalysisComplete = useCallback(() => {
     setIsManualAnalysisOpen(false);
     setIsManualAnalysisFast(false);
-    if (pendingManualRef.current) {
-      setSelectedAsset(pendingManualRef.current);
+    if (pendingManualResult) {
+      setSelectedAsset(pendingManualResult);
       setPendingManualResult(null);
     }
-  }, []);
+  }, [pendingManualResult]);
 
   if (selectedAsset) {
     return (
@@ -784,7 +779,7 @@ const Index = () => {
                           <div>
                             <h3 className="text-[11px] md:text-[12px] font-black text-white uppercase tracking-[0.18em]">Autoscan Global</h3>
                             <div className="flex items-center gap-2 mt-0.5">
-                              <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Varredura institucional em tempo real</p>
+                              <p className="text-[9px] md:text-[10px] text-[#9CA3D4]/70 font-bold">Feed automático a cada 15 min + varredura sob demanda</p>
                               <FeatureCostBadge feature="globalScan" />
                             </div>
                           </div>
@@ -807,7 +802,7 @@ const Index = () => {
                         className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-emerald-200 transition hover:border-emerald-300/50 hover:bg-emerald-400/15"
                       >
                         <Bell size={14} />
-                        Configurar WhatsApp e Autoscan 30 min
+                        Configurar alertas no WhatsApp
                       </button>
                    </div>
                  </div>
@@ -860,6 +855,13 @@ const Index = () => {
                    </div>
                  </div>
               </div>
+
+              <AutoSignalFeed
+                market={marketType}
+                isAdmin={isAdmin}
+                isAuthenticated={isAuthenticated}
+                onAnalyzeAsset={(symbol) => triggerManualAnalysis(symbol, { source: 'radar' })}
+              />
 
               <ChartScreenshotSignal />
 

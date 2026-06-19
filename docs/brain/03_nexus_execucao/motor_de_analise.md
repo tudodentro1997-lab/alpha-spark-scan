@@ -281,3 +281,12 @@ Links:
 - A opcao `requirePullbackForSlightlyLateScout` permanece desligada por padrao e serve apenas para experimento reproduzivel.
 - A proxima hipotese precisa discriminar regime, distancia da zona, estrutura e qualidade do gatilho; nao basta bloquear uma etiqueta de timing inteira.
 - Ver [[backtest]] e o relatorio `audit_results/p0_radar_2026-06-18/p0_validation.md`.
+
+### 2026-06-18 - BTC Compass separa leitura editorial de sinal executavel
+
+- O BTC Compass usa `backend/src/services/analysis/macroCompass.js`; ele e uma leitura macro informativa e nao substitui o motor oficial `backend/src/services/analysis/index.js`.
+- 4H serve para timing. Diario, semanal e mensal continuam formando o resumo macro ponderado.
+- A interface pode mostrar vies SHORT em Spot como alerta de risco, mas isso nao representa ordem executavel para o publico.
+- `CENARIO_ATIVO` exige gatilho, momentum e estrutura alinhados em candle fechado. Divergencia contra HH/HL ou LH/LL deve ser descrita como movimento corretivo.
+- A entrega deve apresentar regiao de interesse, confirmacao, alvo condicional, invalidacao e risco sem inventar volume profile ou dados ausentes.
+- Ver [[overview]] e [[changelog]].

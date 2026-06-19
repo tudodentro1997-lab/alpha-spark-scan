@@ -37,24 +37,17 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
 
   const getPlanPrice = (plan: 'plus' | 'pro' | 'ultra') => {
     if (plan === 'plus') {
-      if (billingCycle === 'monthly') return { price: '49,90', detail: 'Pagamento mensal standard' };
-      if (billingCycle === 'quarterly') return { price: '39,90', detail: 'R$ 119,70 cobrados a cada 3 meses (-20% OFF)' };
-      return { price: '33,30', detail: 'R$ 399,60 cobrados anualmente (-33% OFF)' };
+      return { price: '29,90', detail: 'Pagamento mensal standard' };
     }
     if (plan === 'pro') {
-      if (billingCycle === 'monthly') return { price: '109,90', detail: 'Pagamento mensal standard' };
-      if (billingCycle === 'quarterly') return { price: '89,90', detail: 'R$ 269,70 cobrados a cada 3 meses (-18% OFF)' };
-      return { price: '74,90', detail: 'R$ 898,80 cobrados anualmente (-31% OFF)' };
+      return { price: '49,90', detail: 'Pagamento mensal standard' };
     }
     // ultra
-    if (billingCycle === 'monthly') return { price: '297,90', detail: 'Pagamento mensal standard' };
-    if (billingCycle === 'quarterly') return { price: '243,30', detail: 'R$ 729,90 cobrados a cada 3 meses (-18% OFF)' };
-    return { price: '208,30', detail: 'R$ 2.499,60 cobrados anualmente (-30% OFF)' };
+    return { price: '297,90', detail: 'Pagamento mensal standard' };
   };
 
   const getCheckoutPlanType = (plan: 'plus' | 'pro' | 'ultra') => {
-    if (billingCycle === 'monthly') return plan;
-    return `${plan}_${billingCycle === 'quarterly' ? 'quarterly' : 'annual'}`;
+    return plan;
   };
 
   const plusPrice = getPlanPrice('plus');
@@ -89,50 +82,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
 
         <div className="p-6 md:p-10 space-y-12">
           
-          {/* Seletor de Ciclo de Faturamento Premium */}
-          <div className="flex justify-center">
-            <div className="relative flex p-1 bg-[#141432]/60 backdrop-blur-md rounded-2xl border border-[#4F46E5]/20 max-w-md w-full">
-              <button
-                onClick={() => setBillingCycle('monthly')}
-                className={`flex-1 py-3 px-4 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all duration-300 ${
-                  billingCycle === 'monthly'
-                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]'
-                    : 'text-[#9CA3D4] hover:text-white'
-                }`}
-              >
-                Mensal
-              </button>
-              <button
-                onClick={() => setBillingCycle('quarterly')}
-                className={`flex-1 py-3 px-4 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all duration-300 relative ${
-                  billingCycle === 'quarterly'
-                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]'
-                    : 'text-[#9CA3D4] hover:text-white'
-                }`}
-              >
-                Trimestral
-                <span className="absolute -top-2.5 right-1 bg-[#00D1FF] text-black text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border border-[#0a0a1a]">
-                  -20%
-                </span>
-              </button>
-              <button
-                onClick={() => setBillingCycle('annual')}
-                className={`flex-1 py-3 px-4 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider transition-all duration-300 relative ${
-                  billingCycle === 'annual'
-                    ? 'bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]'
-                    : 'text-[#9CA3D4] hover:text-white'
-                }`}
-              >
-                Anual
-                <span className="absolute -top-2.5 right-1 bg-[#E0A96D] text-black text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border border-[#0a0a1a]">
-                  -33%
-                </span>
-              </button>
-            </div>
-          </div>
+          {/* Ciclo de Faturamento Único (Mensal) */}
 
           {/* Planos de Assinatura */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* FREE */}
             <div className="glass-panel p-6 md:p-8 rounded-[24px] border border-white/5 flex flex-col relative opacity-70 hover:opacity-100 transition-opacity">
               <div className="text-[#9CA3D4] font-black tracking-widest text-sm uppercase mb-2">FREE</div>
@@ -163,16 +116,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <ul className="space-y-4 mb-8 flex-1">
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> 100 Spark Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> +20 Créditos Diários</li>
-                {billingCycle === 'quarterly' && (
-                  <li className="flex items-center gap-2 text-[10px] bg-[#00D1FF]/10 text-[#00D1FF] px-2.5 py-1.5 rounded-lg border border-[#00D1FF]/20 font-black uppercase tracking-wider">
-                    🎁 Bônus: +100 Créditos na adesão
-                  </li>
-                )}
-                {billingCycle === 'annual' && (
-                  <li className="flex items-center gap-2 text-[10px] bg-[#E0A96D]/10 text-[#E0A96D] px-2.5 py-1.5 rounded-lg border border-[#E0A96D]/20 font-black uppercase tracking-wider">
-                    🎁 Bônus: +140 Créditos na adesão
-                  </li>
-                )}
+
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Monitoramento de até 10 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Histórico de até 20 sinais</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Análise de Fundamentos Completa</li>
@@ -203,16 +147,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <ul className="space-y-4 mb-8 flex-1">
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> 300 Spark Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> +30 Créditos Diários</li>
-                {billingCycle === 'quarterly' && (
-                  <li className="flex items-center gap-2 text-[10px] bg-[#4F46E5]/20 text-[#a5b4fc] px-2.5 py-1.5 rounded-lg border border-[#4F46E5]/40 font-black uppercase tracking-wider">
-                    🎁 Bônus: +150 Créditos na adesão
-                  </li>
-                )}
-                {billingCycle === 'annual' && (
-                  <li className="flex items-center gap-2 text-[10px] bg-[#E0A96D]/10 text-[#E0A96D] px-2.5 py-1.5 rounded-lg border border-[#E0A96D]/20 font-black uppercase tracking-wider">
-                    🎁 Bônus: +210 Créditos na adesão
-                  </li>
-                )}
+
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Monitoramento de até 30 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Histórico de até 100 sinais</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Assistido: radar, sinais e análise</li>
@@ -222,44 +157,6 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 {isProLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {currentPlan === 'PRO' ? 'Plano Atual' : 'Assinar Pro'}
               </Button>
-            </div>
-
-            {/* ULTRA */}
-            <div className="bg-gradient-to-br from-[#1a1a2e] to-[#0a0a1a] p-[1px] rounded-[24px] flex flex-col relative overflow-hidden group">
-              <div className="absolute inset-0 bg-gradient-to-r from-[#00D1FF] via-[#4F46E5] to-[#7C3AED] opacity-50 group-hover:opacity-100 transition-opacity" />
-              <div className="bg-[#0a0a1a] p-6 md:p-8 rounded-[23px] flex flex-col h-full relative z-10">
-                <div className="text-transparent bg-clip-text bg-gradient-to-r from-[#00D1FF] to-[#7C3AED] font-black tracking-widest text-sm uppercase mb-2 flex items-center gap-2">
-                  ULTRA <Crown size={14} className="text-[#00D1FF]" />
-                </div>
-                <div className="text-4xl font-black text-white mb-2">
-                  R$ {ultraPrice.price}
-                  <span className="text-lg text-[#9CA3D4] font-bold">/mês</span>
-                </div>
-                <div className="text-[10px] text-[#7C3AED] font-black uppercase tracking-wider mb-2">{ultraPrice.detail}</div>
-                <div className="text-xs text-[#9CA3D4] mb-6">Radar institucional e recursos futuros</div>
-                <ul className="space-y-4 mb-8 flex-1">
-                  <li className="flex items-center gap-3 text-xs text-white font-black"><Check size={14} className="text-primary shrink-0" /> 1.500 Spark Credits/mês</li>
-                  <li className="flex items-center gap-3 text-xs text-white font-black"><Check size={14} className="text-primary shrink-0" /> +50 Créditos Diários</li>
-                  {billingCycle === 'quarterly' && (
-                    <li className="flex items-center gap-2 text-[10px] bg-[#00D1FF]/10 text-[#00D1FF] px-2.5 py-1.5 rounded-lg border border-[#00D1FF]/20 font-black uppercase tracking-wider">
-                      🎁 Bônus: +200 Créditos na adesão
-                    </li>
-                  )}
-                  {billingCycle === 'annual' && (
-                    <li className="flex items-center gap-2 text-[10px] bg-[#E0A96D]/10 text-[#E0A96D] px-2.5 py-1.5 rounded-lg border border-[#E0A96D]/20 font-black uppercase tracking-wider">
-                      🎁 Bônus: +280 Créditos na adesão
-                    </li>
-                  )}
-                  <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> Moedas Ilimitadas no Radar</li>
-                  <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> Histórico Ilimitado de Sinais</li>
-                  <li className="flex items-center gap-3 text-xs text-white font-black"><ShieldCheck size={14} className="text-[#00D1FF] shrink-0" /> Nexus Executor Spot - em breve</li>
-                  <li className="flex items-center gap-3 text-xs text-white font-black"><Check size={14} className="text-primary shrink-0" /> Risk Guard Completo & Backtest Avançado</li>
-                </ul>
-                <Button onClick={() => handleCheckout(getCheckoutPlanType('ultra'))} disabled={loadingPlan !== null || currentPlan === 'ULTRA'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'ULTRA' ? 'bg-[#141432] text-[#7C3AED]' : 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-[0_4px_20px_rgba(0,209,255,0.4)] hover:scale-105 transition-transform'}`}>
-                  {isUltraLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  {currentPlan === 'ULTRA' ? 'Plano Atual' : 'Assinar Ultra'}
-                </Button>
-              </div>
             </div>
           </div>
 

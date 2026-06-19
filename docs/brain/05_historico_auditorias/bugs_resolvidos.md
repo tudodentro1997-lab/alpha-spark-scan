@@ -1,5 +1,15 @@
 # Bugs Resolvidos
 
+## 2026-06-19 - Latência e timeouts no Autoscan Futures (Feed desatualizado / ATRASADA)
+
+- Sintoma: O feed de sinais automáticos ficava preso exibindo `ATRASADA` e com dados desatualizados (ex: há 52 minutos), incapaz de atualizar a cada 15 minutos.
+- Causa: Bybit e OKX sem chaves de API configuradas eram escaneadas em segundo plano no modo público. A busca de dados multi-TF por ativo finalist realiza 7 chamadas paralelas. Sem timeout no `Promise.all` local do finalist, falhas de rate limit causavam socket timeouts de 15 segundos sistemáticos, empilhando chunks de 3 moedas e estendendo a varredura para mais de 28 minutos (bloqueando o início de novos ciclos agendados).
+- Correção:
+  1. Implementado timeout guard de 12 segundos usando `Promise.race` ao redor da busca de dados multi-timeframe e order flow de cada finalista em `scannerV2.js`.
+  2. Ajustada a função `getActiveExchanges()` em `exchange.js` para ignorar exchanges não Binance que não possuam chaves de API válidas em Settings/Ambiente.
+- Validação: Todos os 283 testes unitários passaram e build executado com sucesso.
+- Links: [[varredura_automatica]], [[api_exchanges]], [[changelog]]
+
 ## 2026-06-19 - Análise manual abortada quando o backend estava concluindo
 
 - Sintoma: toast `Tempo limite da análise excedido` após longa espera.

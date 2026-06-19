@@ -1,5 +1,68 @@
 # Changelog
 
+## 2026-06-19 - Configuração de gates de acesso por plano (FREE / PLUS / PRO)
+
+Tipo: Produto, Frontend & Controle de Acesso
+Módulo: Planos e Créditos, Sinais, Live Pro, Análise, Nexus, ICO Scanner
+Arquivos alterados:
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
+- [AutoSignalFeed.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/AutoSignalFeed.tsx)
+- [planos_e_creditos.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/planos_e_creditos.md)
+
+Resumo:
+- FREE: acesso a Overview e Aba Sinais (busca manual livre). Autoscan exibe CTA de upgrade para PLUS/PRO.
+- PLUS: acesso a Aba Sinais completa (Autoscan), Live Pro e Análise Institucional. Nexus e ICO Scanner bloqueados.
+- PRO: acesso a tudo (Nexus, ICO Scanner, Análise, Live Pro, Autoscan).
+- Removida menção ao plano ULTRA de todas as mensagens de bloqueio (plano descontinuado).
+- Comparação de plano via `.toLowerCase()` para robustez contra variações de case.
+- Build de produção validado com sucesso (2629 módulos transformados).
+
+Links:
+- [[planos_e_creditos]]
+
+## 2026-06-19 - Simplificação de planos comerciais e reajuste de valores
+
+
+Tipo: Produto, Faturamento & Frontend
+Modulo: Planos e Creditos
+Arquivos alterados:
+- [PricingModal.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/PricingModal.tsx)
+- [setupStripe.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/scripts/setupStripe.js)
+- [planos_e_creditos.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/planos_e_creditos.md)
+
+Resumo:
+- Removidos os planos ULTRA, trimestrais e anuais das opções de faturamento da aplicação.
+- O grid da interface foi ajustado para 3 colunas (FREE, PLUS e PRO).
+- Atualizados os valores mensais dos planos PLUS e PRO:
+  - Plano PLUS: R$ 29,90/mês (anteriormente com faixas/descontos).
+  - Plano PRO: R$ 49,90/mês.
+- Omitido o seletor de ciclo de faturamento no `PricingModal.tsx`, simplificando a interface para assinatura puramente mensal.
+- Ajustado o script de seed do Stripe (`setupStripe.js`) para refletir apenas os planos mensais ativos (PLUS e PRO) e seus novos valores ao recriar produtos e preços no Stripe.
+- Atualizada a documentação técnica em `planos_e_creditos.md`.
+
+Links:
+- [[planos_e_creditos]]
+- [[changelog]]
+
+## 2026-06-19 - Proteção contra timeouts e otimização de exchanges no Autoscan
+
+Tipo: Bugfix, Performance e Resiliência
+Modulo: Sinais / Varredura Automática / Exchange
+Arquivos alterados:
+- [scannerV2.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/scanner/scannerV2.js)
+- [exchange.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/exchange.js)
+- [varredura_automatica.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/02_sinais/varredura_automatica.md)
+- [changelog.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/05_historico_auditorias/changelog.md)
+
+Resumo:
+- Adicionado timeout guard de 12 segundos usando `Promise.race` na varredura profunda de cada ativo finalista em `scannerV2.js`. Se a exchange demorar mais que o limite para entregar dados (por rate limits ou socket hangs), o ativo é pulado de forma limpa, prevenindo atrasos no lote inteiro e mantendo o ciclo do Autoscan dentro dos 15 minutos previstos.
+- Otimizada a seleção de exchanges em `getActiveExchanges()` no `exchange.js` para retornar apenas exchanges ativas que tenham de fato chaves de API configuradas e mercados carregados (sendo Binance sempre ativa). Bybit e OKX sem chaves de API configuradas são ignoradas de varreduras recorrentes em segundo plano, evitando milhares de chamadas a endpoints públicos que inevitavelmente resultavam em rate limits e timeouts.
+- Ambas as modificações foram validadas localmente com aprovação de 100% nos 283 testes unitários do backend.
+
+Links:
+- [[varredura_automatica]]
+- [[api_exchanges]]
+
 ## 2026-06-19 - Botão de ativação (ON/OFF) e faturamento de Sinais Automáticos
 
 Tipo: Feature, Interface de Usuário & Faturamento SaaS
@@ -16,6 +79,7 @@ Resumo:
 - Criada interface premium estilizada (card de ativação) contendo a explicação da varredura recorrente de 15 minutos, custo de 5 Spark Credits por hora, visualização do saldo do usuário, tratativa de saldo insuficiente e o botão de acionamento.
 - Adicionado botão "Desligar Sinais" no cabeçalho do feed para cessar a cobrança recorrente.
 - Administradores permanecem isentos de cobrança, mas podem ligar/desligar para fins de validação e teste visual.
+- Adicionadas caixas de alerta textuais (alertas visuais de atenção) em ambos os estados (desativado/ativo), explicando explicitamente o custo de 5 créditos por hora, informando que a varredura é muito rigorosa e pode retornar poucos sinais ao dia, e orientando o usuário a cuidar dos créditos desligando os sinais automáticos quando não estiver usando.
 - Todos os 283 testes unitários e o build de produção Vite passaram com sucesso.
 
 Links:

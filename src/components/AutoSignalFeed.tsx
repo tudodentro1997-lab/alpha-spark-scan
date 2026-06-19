@@ -133,6 +133,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   const isAdminUser = isAdmin || user?.email === adminEmail;
   const isEnabled = Boolean(user?.autoSignalsEnabled);
   const effectiveMarket = isAdminUser ? market : "spot";
+  const isFreePlan = !isAdminUser && (!user?.plano || user?.plano.toLowerCase() === 'free');
 
   const loadFeed = async (showLoading = false) => {
     if (!isAuthenticated) return;
@@ -202,6 +203,35 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
     );
   }
 
+  if (isFreePlan) {
+    return (
+      <section className="relative overflow-hidden rounded-3xl border border-[#4F46E5]/20 bg-[#080C14]/90 p-6 md:p-8 text-center shadow-[0_20px_50px_rgba(0,0,0,0.3)]">
+        <div className="absolute inset-0 bg-gradient-to-b from-[#4F46E5]/5 via-transparent to-cyan-500/5 pointer-events-none" />
+        
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#4F46E5]/30 bg-[#4F46E5]/10 shadow-[0_0_15px_rgba(79,70,229,0.3)] mb-4">
+          <Lock size={26} className="text-[#00D1FF]" />
+        </div>
+
+        <h3 className="text-lg md:text-xl font-black uppercase tracking-[0.2em] text-white">
+          Sinais Automáticos
+        </h3>
+        <p className="mt-2 text-xs text-white/50 max-w-sm mx-auto leading-relaxed">
+          Recurso exclusivo para assinantes dos planos <strong>PLUS</strong> e <strong>PRO</strong>. Acompanhe setups e oportunidades em tempo real 24/7 sem precisar manter a tela aberta.
+        </p>
+
+        <div className="mt-6">
+          <Button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))}
+            className="w-full max-w-xs bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] hover:opacity-90 font-black text-white text-xs uppercase tracking-widest h-11 rounded-xl shadow-[0_4px_20px_rgba(79,70,229,0.3)] transition-all hover:scale-[1.02]"
+          >
+            Fazer Upgrade Agora
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-4">
       <div className="flex flex-col gap-3 rounded-2xl border border-primary/15 bg-gradient-to-r from-primary/[0.06] via-white/[0.025] to-cyan-400/[0.05] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -260,7 +290,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
           </div>
 
           <h3 className="text-lg md:text-xl font-black uppercase tracking-[0.2em] text-white">
-            Sinais Automáticos Ultra
+            Sinais Automáticos
           </h3>
           <p className="mt-2 text-xs text-white/50 max-w-md mx-auto leading-relaxed">
             Monitore setups e oportunidades em tempo real 24/7 sem precisar manter a tela aberta. Nosso robô varre os principais ativos de mercado continuamente.
@@ -284,6 +314,18 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
                 ✓
               </div>
               <span className="text-[11px] font-bold text-white/80">Planos de Trade completos (Entrada, SL, TPs)</span>
+            </div>
+          </div>
+
+          <div className="mt-4 max-w-sm mx-auto rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] p-4 text-left space-y-2">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={16} />
+              <div>
+                <h4 className="text-xs font-black uppercase text-amber-300">Atenção ao Custo e Rigor</h4>
+                <p className="mt-1 text-[10.5px] leading-relaxed text-amber-200/80">
+                  O serviço custa <strong>5 Spark Credits por hora</strong>. A varredura é <strong>altamente rigorosa</strong> e pode não encontrar muitas oportunidades por dia. Cuide de seus créditos desligando o Autoscan quando não estiver utilizando.
+                </p>
+              </div>
             </div>
           </div>
 
@@ -319,6 +361,15 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
         </div>
       ) : (
         <>
+          <div className="rounded-2xl border border-amber-500/15 bg-amber-500/[0.04] p-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={14} />
+              <p className="text-[10.5px] leading-relaxed text-amber-200/80">
+                <strong>Varredura ativa:</strong> Custo de <strong>5 Spark Credits por hora</strong>. O scanner é altamente rigoroso e pode encontrar poucas oportunidades diárias. Cuide dos seus créditos desligando o Autoscan no botão acima quando não estiver usando.
+              </p>
+            </div>
+          </div>
+
           {error ? (
             <div className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-xs text-rose-200">{error}</div>
           ) : loading && !feed ? (

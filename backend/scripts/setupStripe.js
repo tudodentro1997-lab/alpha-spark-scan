@@ -19,70 +19,17 @@ const PRODUCTS = [
   {
     name: 'Plano PLUS (Mensal)',
     description: 'Acesso às análises fundamentadas e notícias - Mensal.',
-    price: 4990, // R$ 49,90
+    price: 2990, // R$ 29,90
     interval: 'month',
     metadata: { plan_type: 'plus' }
-  },
-  {
-    name: 'Plano PLUS (Trimestral)',
-    description: 'Acesso às análises fundamentadas e notícias - Cobrado a cada 3 meses.',
-    price: 11970, // R$ 119,70 (R$ 39,90/mês)
-    interval: 'month',
-    interval_count: 3,
-    metadata: { plan_type: 'plus_quarterly' }
-  },
-  {
-    name: 'Plano PLUS (Anual)',
-    description: 'Acesso às análises fundamentadas e notícias - Anual.',
-    price: 39960, // R$ 399,60 (R$ 33,30/mês)
-    interval: 'year',
-    metadata: { plan_type: 'plus_annual' }
   },
   // PRO
   {
     name: 'Plano PRO (Mensal)',
     description: 'Radar Institucional, Análises e Notícias - Mensal.',
-    price: 10990, // R$ 109,90
+    price: 4990, // R$ 49,90
     interval: 'month',
     metadata: { plan_type: 'pro' }
-  },
-  {
-    name: 'Plano PRO (Trimestral)',
-    description: 'Radar Institucional, Análises e Notícias - Cobrado a cada 3 meses.',
-    price: 26970, // R$ 269,70 (R$ 89,90/mês)
-    interval: 'month',
-    interval_count: 3,
-    metadata: { plan_type: 'pro_quarterly' }
-  },
-  {
-    name: 'Plano PRO (Anual)',
-    description: 'Radar Institucional, Análises e Notícias - Anual.',
-    price: 89880, // R$ 898,80 (R$ 74,90/mês)
-    interval: 'year',
-    metadata: { plan_type: 'pro_annual' }
-  },
-  // ULTRA
-  {
-    name: 'Plano ULTRA (Mensal)',
-    description: 'Acesso total. Radar ilimitado e Bot de Execução - Mensal.',
-    price: 29790, // R$ 297,90
-    interval: 'month',
-    metadata: { plan_type: 'ultra' }
-  },
-  {
-    name: 'Plano ULTRA (Trimestral)',
-    description: 'Acesso total. Radar ilimitado e Bot de Execução - Cobrado a cada 3 meses.',
-    price: 72990, // R$ 729,90 (R$ 243,30/mês)
-    interval: 'month',
-    interval_count: 3,
-    metadata: { plan_type: 'ultra_quarterly' }
-  },
-  {
-    name: 'Plano ULTRA (Anual)',
-    description: 'Acesso total. Radar ilimitado e Bot de Execução - Anual.',
-    price: 249960, // R$ 2.499,60 (R$ 208,30/mês)
-    interval: 'year',
-    metadata: { plan_type: 'ultra_annual' }
   },
   // CREDITS
   {

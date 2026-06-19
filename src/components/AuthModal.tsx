@@ -684,24 +684,79 @@ export function LoginWall({ feature }: { feature: string }) {
 
 // ─── Upgrade Wall ─────────────────────────────────────────────────────────────
 
-export function UpgradeWall({ feature }: { feature: string }) {
-  const [showUpgrade, setShowUpgrade] = useState(false);
+export function UpgradeWall({ feature, requiredPlan = "PLUS" }: { feature: string; requiredPlan?: "PLUS" | "PRO" }) {
+  const plans = requiredPlan === "PRO"
+    ? [
+        { name: "PLUS", color: "#00D1FF", locked: true,  price: "R$ 29,90/mês", features: ["Sinais automáticos", "Live Pro", "Análise Institucional"] },
+        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mês", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
+      ]
+    : [
+        { name: "PLUS", color: "#00D1FF", locked: false, price: "R$ 29,90/mês", features: ["Sinais automáticos", "Live Pro", "Análise Institucional"] },
+        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mês", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
+      ];
 
   return (
     <div style={{ padding: "40px 16px", fontFamily: "'Inter', sans-serif" }}>
-      <div style={{ maxWidth: "420px", margin: "0 auto", textAlign: "center" }}>
-        <div style={{ width: "52px", height: "52px", borderRadius: "14px", background: "linear-gradient(135deg, #f59e0b, #f97316)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px", boxShadow: "0 8px 24px rgba(245,158,11,0.3)" }}>
-          <Crown size={22} color="white" />
+      <div style={{ maxWidth: "480px", margin: "0 auto", textAlign: "center" }}>
+        {/* Icon */}
+        <div style={{ width: "60px", height: "60px", borderRadius: "18px", background: "linear-gradient(135deg, #4F46E5, #00D1FF)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 18px", boxShadow: "0 8px 28px rgba(79,70,229,0.35)" }}>
+          <Lock size={26} color="white" />
         </div>
-        <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 800, color: TEXT }}>Acesso de assinante</h3>
-        <p style={{ margin: "0 0 24px", fontSize: "13px", color: MUTED, lineHeight: 1.6 }}>
-          <strong style={{ color: GOLD }}>{feature}</strong> é uma funcionalidade exclusiva dos planos pagos.
+
+        <h3 style={{ margin: "0 0 8px", fontSize: "20px", fontWeight: 800, color: TEXT }}>
+          Recurso exclusivo para assinantes
+        </h3>
+        <p style={{ margin: "0 0 28px", fontSize: "13px", color: MUTED, lineHeight: 1.7 }}>
+          <strong style={{ color: "#00D1FF" }}>{feature}</strong> está disponível nos planos{" "}
+          {requiredPlan === "PRO" ? <strong style={{ color: "#4F46E5" }}>PRO</strong> : <><strong style={{ color: "#00D1FF" }}>PLUS</strong> e <strong style={{ color: "#4F46E5" }}>PRO</strong></>}.
+          Faça upgrade e desbloqueie todas as ferramentas profissionais.
         </p>
-        <button onClick={() => setShowUpgrade(true)} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-          <Crown size={16} /> Ver planos
+
+        {/* Mini plan cards */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "24px", textAlign: "left" }}>
+          {plans.map((p) => (
+            <div key={p.name} style={{ padding: "16px", background: p.locked ? "rgba(255,255,255,0.02)" : `rgba(${p.name === "PLUS" ? "0,209,255" : "79,70,229"},0.08)`, border: `1px solid ${p.locked ? "rgba(255,255,255,0.07)" : p.color + "40"}`, borderRadius: "14px", opacity: p.locked ? 0.45 : 1, position: "relative" }}>
+              {!p.locked && (
+                <div style={{ position: "absolute", top: "10px", right: "10px", background: p.color, borderRadius: "6px", padding: "2px 6px", fontSize: "8px", fontWeight: 700, color: p.name === "PLUS" ? "#000" : "#fff", letterSpacing: "0.08em" }}>
+                  RECOMENDADO
+                </div>
+              )}
+              <p style={{ margin: "0 0 4px", fontSize: "13px", fontWeight: 800, color: p.color }}>{p.name}</p>
+              <p style={{ margin: "0 0 10px", fontSize: "11px", color: MUTED }}>{p.price}</p>
+              {p.features.map((f) => (
+                <div key={f} style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "5px" }}>
+                  <CheckCircle2 size={11} color={p.locked ? MUTED : p.color} />
+                  <span style={{ fontSize: "10px", color: p.locked ? MUTED : "#cbd5e1" }}>{f}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* CTA Button */}
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent("open-pricing-modal"))}
+          style={{
+            width: "100%", padding: "14px", borderRadius: "12px",
+            background: "linear-gradient(135deg, #4F46E5, #00D1FF)",
+            border: "none", cursor: "pointer", color: "white",
+            fontWeight: 800, fontSize: "14px", letterSpacing: "0.06em",
+            display: "flex", alignItems: "center", justifyContent: "center", gap: "10px",
+            boxShadow: "0 6px 24px rgba(79,70,229,0.4)",
+            fontFamily: "'Inter', sans-serif",
+            transition: "opacity 0.2s",
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.opacity = "0.9"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.opacity = "1"; }}
+        >
+          <Crown size={17} />
+          Ver Planos e Fazer Upgrade
         </button>
+
+        <p style={{ marginTop: "14px", fontSize: "11px", color: "#334155" }}>
+          Cancele quando quiser · Pagamento seguro
+        </p>
       </div>
-      {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
     </div>
   );
 }

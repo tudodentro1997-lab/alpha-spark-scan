@@ -893,13 +893,13 @@ const Index = () => {
           <div className={cn(activeTab === 'nexus' ? "block" : "hidden")}>
             {(!isAuthenticated) ? (
               <LoginWall feature="Motor Institucional Nexus" />
-            ) : (!isAdmin && (!user?.plano || user?.plano === 'free' || user?.plano === 'plus')) ? (
+            ) : (!isAdmin && (!user?.plano || ['free', 'plus'].includes((user?.plano || '').toLowerCase()))) ? (
               <div className="py-20 text-center">
                 <Crown size={50} className="mx-auto text-amber-500 mb-4" />
-                <h2 className="text-2xl font-black text-white mb-2">NEXUS REQUER UPGRADE</h2>
-                <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes PRO e ULTRA.</p>
+                <h2 className="text-2xl font-black text-white mb-2">NEXUS REQUER PLANO PRO</h2>
+                <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes <strong>PRO</strong>. Faça upgrade e tenha acesso completo ao Alpha Spark Scan.</p>
                 <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-12 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)]">
-                  FAZER UPGRADE AGORA
+                  FAZER UPGRADE PARA PRO
                 </Button>
               </div>
             ) : (
@@ -957,20 +957,20 @@ const Index = () => {
 
           {activeTab === 'live' && (
              isAuthenticated ? (
-               user?.plano === 'free' ? <UpgradeWall feature="Live Pro (Tempo Real)" /> : <LiveTradingEngine />
+               ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Live Pro (Tempo Real)" /> : <LiveTradingEngine />
              ) : <LoginWall feature="Live Pro (Sinais em Tempo Real)" />
           )}
 
           {activeTab === 'analysis' && (
             <div className="space-y-6 md:space-y-8">
               {isAuthenticated ? (
-                user?.plano === 'free' ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
+                ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
               ) : <LoginWall feature="Análise Institucional" />}
             </div>
           )}
           {activeTab === 'ico' && (
             isAuthenticated ? (
-              user?.plano === 'free' ? <UpgradeWall feature="ICO & Pre-Sales Scanner" /> : <ICOScanner />
+              ['free', 'plus'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="ICO & Pre-Sales Scanner" requiredPlan="PRO" /> : <ICOScanner />
             ) : <LoginWall feature={t("ico_analysis")} />
           )}
           {activeTab === 'news' && <NewsMonitor />}

@@ -2,6 +2,16 @@
 
 Nota de planos, assinatura e creditos.
 
+## Preços de Planos e Assinaturas (Mensal apenas)
+
+| Plano | Valor Mensal |
+| --- | ---: |
+| FREE | Grátis |
+| PLUS | R$ 29,90 |
+| PRO | R$ 49,90 |
+
+*Nota: Planos ULTRA, trimestrais e anuais foram removidos temporariamente por decisão do produto.*
+
 ## Regras
 
 - Admin nao deve consumir creditos.
@@ -11,6 +21,23 @@ Nota de planos, assinatura e creditos.
 - O saldo exibido deve ser atualizado depois de cada recurso pago.
 - Varredura publica deve usar a rota HTTP autenticada com `requireCredits`.
 - O comando de varredura por WebSocket permanece exclusivo do admin.
+
+## Acesso por Plano (Regras de UI)
+
+| Recurso / Aba | FREE | PLUS | PRO | ADMIN |
+| --- | :---: | :---: | :---: | :---: |
+| Overview | ✅ | ✅ | ✅ | ✅ |
+| Aba Sinais (busca manual + autoscan feed) | ✅* | ✅ | ✅ | ✅ |
+| Sinais Automáticos (Autoscan feed) | 🔒 | ✅ | ✅ | ✅ |
+| Live Pro | 🔒 | ✅ | ✅ | ✅ |
+| Análise Institucional | 🔒 | ✅ | ✅ | ✅ |
+| Nexus (Motor / Radar / Auditoria) | 🔒 | 🔒 | ✅ | ✅ |
+| ICO Scanner | 🔒 | 🔒 | ✅ | ✅ |
+| Alpha News | ✅ | ✅ | ✅ | ✅ |
+
+*FREE vê a aba Sinais mas o Autoscan exibe CTA de upgrade.
+
+Implementação: `src/pages/Index.tsx` (gates por `user?.plano`) e `src/components/AutoSignalFeed.tsx` (`isFreePlan`).
 
 ## Custos atuais
 

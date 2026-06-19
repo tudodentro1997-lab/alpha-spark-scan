@@ -650,26 +650,37 @@ class ExchangeService {
       const setting = await Settings.findOne({ key: 'active_exchanges' });
       const value = setting ? setting.value : 'all';
 
+      let list = [];
       if (value === 'all' || value === 'todas' || value === 'todos') {
-        return ['binance', 'bybit', 'okx'];
-      }
-      if (Array.isArray(value)) {
-        return value.map(v => String(v).toLowerCase().trim()).filter(Boolean);
-      }
-      if (typeof value === 'string') {
+        list = ['binance', 'bybit', 'okx'];
+      } else if (Array.isArray(value)) {
+        list = value.map(v => String(v).toLowerCase().trim()).filter(Boolean);
+      } else if (typeof value === 'string') {
         const val = value.toLowerCase().trim();
         if (val === 'all' || val === 'all_exchanges' || val === 'todas' || val === 'todos') {
-          return ['binance', 'bybit', 'okx'];
+          list = ['binance', 'bybit', 'okx'];
+        } else if (val.includes(',')) {
+          list = val.split(',').map(v => v.toLowerCase().trim()).filter(Boolean);
+        } else {
+          list = [val];
         }
-        if (val.includes(',')) {
-          return val.split(',').map(v => v.toLowerCase().trim()).filter(Boolean);
-        }
-        return [val];
+      } else {
+        list = ['binance'];
       }
-      return ['binance'];
+
+      // Filtra as exchanges baseando-se em se elas carregaram mercados com sucesso
+      // Binance sempre permitida; Bybit e OKX somente se tiverem chaves configuradas e mercados carregados.
+      return list.filter(ex => {
+        if (ex === 'binance') return true;
+        const client = this.getClient(ex, 'spot');
+        return client && client.markets && Object.keys(client.markets).length > 0;
+      });
     } catch (e) {
-      logger.warn(`[EXCHANGE] Erro ao carregar active_exchanges de Settings, assumindo 'binance', 'bybit', 'okx'. Erro: ${e.message}`);
-      return ['binance', 'bybit', 'okx'];
+      logger.warn(`[EXCHANGE] Erro ao carregar active_exchanges de Settings, assumindo apenas binance (ou configuradas). Erro: ${e.message}`);
+      const list = ['binance'];
+      if (process.env.BYBIT_API_KEY && process.env.BYBIT_API_SECRET) list.push('bybit');
+      if (process.env.OKX_API_KEY && process.env.OKX_API_SECRET) list.push('okx');
+      return list;
     }
   }
 }

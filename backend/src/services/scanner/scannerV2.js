@@ -633,22 +633,35 @@ export async function runRotatingScanner(options = {}) {
           const client = exchange.getClient(finalist.asset.source, marketType);
 
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
-          const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
-            client.fetchTicker(symbolFormatted),
-            exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
-            exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
-            exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
-              { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-            ))
-          ]);
-          try {
-            derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, finalist.asset.source, marketType);
-          } catch (flowErr) {
-            derivatives.orderFlow = { available: false, reason: flowErr.message };
-          }
+          let timeoutId;
+          const timeoutPromise = new Promise((_, reject) => {
+            timeoutId = setTimeout(() => reject(new Error('Análise profunda excedeu o limite de 12 segundos')), 12000);
+          });
+
+          const fetchPromise = (async () => {
+            const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
+              client.fetchTicker(symbolFormatted),
+              exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
+              exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
+              exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),
+              exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
+              exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
+              exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
+                { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+              ))
+            ]);
+            try {
+              derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, finalist.asset.source, marketType);
+            } catch (flowErr) {
+              derivatives.orderFlow = { available: false, reason: flowErr.message };
+            }
+            return { ticker, k5m, k15m, k4h, k1d, k1w, derivatives };
+          })();
+
+          const { ticker, k5m, k15m, k4h, k1d, k1w, derivatives } = await Promise.race([
+            fetchPromise,
+            timeoutPromise
+          ]).finally(() => clearTimeout(timeoutId));
 
           const analysisData = {
             ticker: {

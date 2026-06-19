@@ -105,6 +105,7 @@ Arquivos:
 - Se o saldo do usuário cair abaixo de 5 créditos na verificação periódica, a funcionalidade é desativada automaticamente no banco de dados e o feed é bloqueado até novo recarregamento e ativação.
 - O usuário pode desligar os sinais a qualquer momento através do botão "Desligar Sinais" no cabeçalho do feed. A desativação interrompe a cobrança imediata e recorrente.
 - Administradores (`admin@alphaspark.com` ou com `isAdmin: true` no Firebase) estão isentos de validação e cobrança de créditos, mas podem ligar e desligar na UI para validar o fluxo visual.
+- Adicionado aviso explícito de custo e rigor da varredura na UI em ambos os estados (ativo e inativo), alertando sobre o consumo de 5 créditos por hora, a severidade do Quality Gate (que pode não exibir muitos sinais por dia) e orientando o usuário a desligar a varredura para gerenciar e preservar seus créditos.
 
 ---
 
@@ -131,6 +132,12 @@ Anti-spam:
 - Cooldown padrao de 60 minutos por usuario/simbolo/direcao/entrada.
 - Cooldown configuravel entre 15 e 1440 minutos.
 - A mensagem inclui ativo, direcao, status, setup, score, entrada, stop, TP1/TP2/TP3, invalidacao e aviso de uso informativo.
+
+---
+
+## 2026-06-19 - Proteção contra timeouts e rate limits no scanner
+- Adicionado timeout guard de 12 segundos usando `Promise.race` na busca de dados multi-timeframe de ativos finalistas em `scannerV2.js`. Caso a busca de dados de um ativo exceda o tempo devido a rate limits ou socket hangs, o ativo é pulado de forma limpa, evitando travar todo o lote da rotação e do ciclo de Autoscan.
+- Otimizada a seleção de exchanges ativas em `getActiveExchanges()` no `exchange.js`: Bybit e OKX são ignoradas se não possuírem chaves de API configuradas no ambiente e seus mercados não tiverem sido carregados. Isso poupa requisições públicas excessivas e previne rate limits sistemáticos.
 
 ---
 

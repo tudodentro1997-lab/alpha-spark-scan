@@ -789,6 +789,9 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     sourceConfidence: detail.sourceConfidence,
     aiUsed: detail.aiUsed === true,
     canonicalIdentity: detail.canonicalIdentity,
+    socialLinks: detail.socialLinks,
+    explorerUrl: detail.explorerUrl,
+    securityAudit: detail.securityAudit,
     exchangeFlow: { estimatedFlow: "Neutro" as const, insight: "Consulte o Hub" },
     riskReward: deriveRiskReward(score, tokenomics.marketCap, detail.change24h, notaUtilidade, exchangeListings),
   };

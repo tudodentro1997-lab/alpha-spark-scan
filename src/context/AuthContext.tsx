@@ -93,10 +93,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const res = await authApi.googleLogin(profile);
           if (res.success) {
             const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
-            setUser({
-                ...res.user,
-                plano: isAdmin ? "ultra" : (res.user.plano || "free")
-            });
+            const baseUser = {
+              ...res.user,
+              plano: isAdmin ? "ultra" : (res.user.plano || "free")
+            };
+            setUser(baseUser);
+            // Busca o perfil completo do backend (inclui autoSignalsEnabled, creditBalance, etc.)
+            try {
+              const fullProfile = await authApi.getMe();
+              if (fullProfile) {
+                setUser((current) => current ? {
+                  ...current,
+                  ...fullProfile,
+                  plano: isAdmin ? "ultra" : (fullProfile.plano || current.plano)
+                } : current);
+              }
+            } catch (_) { /* silencioso — já temos os dados básicos */ }
           } else {
             console.warn("Falha na sincronização do backend, usando dados do Firebase.");
             const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');

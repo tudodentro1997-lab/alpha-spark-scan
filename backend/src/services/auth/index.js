@@ -31,6 +31,7 @@ class AuthService {
       plano: user.plano,
       creditBalance: balance.total,
       autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
+      alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
       whatsappAlerts: {
         enabled: Boolean(user.settings?.whatsappAlerts?.enabled),
         phone: user.settings?.whatsappAlerts?.phone || '',
@@ -165,6 +166,8 @@ class AuthService {
         name: user.name, 
         plano: user.plano, 
         creditBalance,
+        autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
+        alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
         onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       } 
     };
@@ -248,6 +251,8 @@ class AuthService {
         plano: user.plano,
         photo: user.photo,
         creditBalance,
+        autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
+        alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
         onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       } 
     };
@@ -303,6 +308,8 @@ class AuthService {
         name: user.name,
         plano: user.plano,
         creditBalance,
+        autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
+        alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
         onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       }
     };
@@ -427,6 +434,39 @@ class AuthService {
 
     await user.save();
     return { autoSignalsEnabled: user.autoSignalsEnabled };
+  }
+  async toggleAlphaRadar(authUser, enabled) {
+    const user = await User.findOne({ email: authUser?.email });
+    if (!user) throw new Error('Usuário não encontrado.');
+
+    const targetEnabled = Boolean(enabled);
+    if (user.alphaRadarEnabled === targetEnabled) {
+      return { alphaRadarEnabled: user.alphaRadarEnabled };
+    }
+
+    const { saasManager } = await import('../saasManager.js');
+
+    if (targetEnabled) {
+      const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+      const isAdmin = (user.email || '').toLowerCase() === adminEmail;
+
+      if (!isAdmin) {
+        const balance = await saasManager.getBalance(user._id);
+        if (balance.total < 5) {
+          throw new Error('Saldo de Spark Credits insuficiente (mínimo 5 créditos por hora).');
+        }
+        await saasManager.consumeCredits(user._id, 'alpha_radar_hourly', 'alpha_radar_activation');
+      }
+
+      user.alphaRadarEnabled = true;
+      user.lastAlphaRadarBilling = new Date();
+    } else {
+      user.alphaRadarEnabled = false;
+      user.lastAlphaRadarBilling = null;
+    }
+
+    await user.save();
+    return { alphaRadarEnabled: user.alphaRadarEnabled };
   }
 }
 

@@ -140,3 +140,14 @@ export const toggleAutoSignals = async (req, res) => {
     sendError(res, error, 400);
   }
 };
+
+export const toggleAlphaRadar = async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    const result = await authService.toggleAlphaRadar(req.user, enabled);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};
+

@@ -1,5 +1,66 @@
 # Changelog
 
+## 2026-06-20 - Alteração: Acesso ao Radar Nexus liberado para o Plano PLUS com limite de 5 moedas
+
+Tipo: Feature, Controle de Acesso, Frontend
+Módulo: Nexus Dashboard (Painel do Robô), Planos e Créditos
+Arquivos alterados:
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
+- [RadarPanel.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/RadarPanel.tsx)
+- [nexus_dashboard.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md)
+- [planos_e_creditos.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/planos_e_creditos.md)
+
+Resumo:
+- Liberado o acesso ao painel do Nexus (exclusivamente para a sub-aba "Alpha Radar") para usuários com o plano PLUS.
+- Implementado limite de até 5 moedas analisadas por vez no Alpha Radar para usuários PLUS (`maxCoins={5}`). Usuários PRO continuam com acesso completo (ilimitado) ao radar.
+- Adicionado banner de alerta com visual premium em `RadarPanel.tsx` avisando usuários PLUS sobre o limite de visualização e oferecendo botão para upgrade para o plano PRO.
+- Atualizado o bloqueio da aba Nexus no `Index.tsx` para barrar apenas usuários com o plano FREE (redirecionando com mensagem para assinar PLUS ou PRO).
+- Atualizadas as tabelas de acesso por plano no cérebro técnico.
+
+Links:
+- [[nexus_dashboard]]
+- [[planos_e_creditos]]
+
+## 2026-06-20 - Restrição: Aba Auditoria do Nexus exclusiva para Administradores
+
+Tipo: Controle de Acesso, Frontend
+Módulo: Nexus Dashboard (Painel do Robô)
+Arquivos alterados:
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
+- [nexus_dashboard.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md)
+
+Resumo:
+- Aba "Auditoria" dentro do painel Nexus foi ocultada para usuários comuns (incluindo assinantes PRO).
+- O acesso a essa sub-aba (TabsTrigger e TabsContent) agora está restrito a usuários Administradores (`isAdmin && (...)`).
+- O grid de colunas das abas do Nexus foi ajustado dinamicamente para manter 2 colunas para o público geral (Monitor e Alpha Radar) e 4 colunas para administradores (Monitor, Alpha Radar, Auditoria, Histórico).
+- Corrigida a duplicação e código JSX corrompido no arquivo `Index.tsx`.
+- Build de produção validado e concluído com sucesso.
+
+Links:
+- [[nexus_dashboard]]
+
+## 2026-06-20 - Correção: Autoscan pedia ativação toda vez que o app era reaberto
+
+Tipo: Bugfix, Backend & Frontend
+Módulo: Sinais Automáticos (AutoSignalFeed), AuthContext, Backend Auth Service
+Arquivos alterados:
+- [auth/index.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/auth/index.js)
+- [AuthContext.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto titan/alpha-spark-scan/src/context/AuthContext.tsx)
+
+Causa raiz:
+Os endpoints `/auth/google`, `/auth/login` e `/auth/verify-code` do backend não incluíam `autoSignalsEnabled` no objeto `user` da resposta. Ao reabrir o app, o Firebase reconectava o usuário via `onAuthStateChanged`, que chamava `googleLogin` e recebia um user sem `autoSignalsEnabled`. O campo ficava `undefined` → `Boolean(undefined)` = `false` → o feed mostrava a tela de ativação novamente.
+
+Correção:
+1. Backend: adicionado `autoSignalsEnabled: Boolean(user.autoSignalsEnabled)` nos três endpoints de login.
+2. Frontend (AuthContext): após reconexão Firebase, busca o perfil completo via `getMe()` para garantir todos os campos persistidos (incluindo `autoSignalsEnabled`, `creditBalance`, etc.). Falha silenciosa — usa os dados básicos se o `getMe` falhar.
+
+Comportamento esperado após a correção:
+- A tela de ativação do Autoscan aparece APENAS na primeira vez ou depois que o usuário desligar manualmente.
+- Ao reabrir o app com o Autoscan já ligado, o componente recebe `autoSignalsEnabled: true` e vai direto para o feed de sinais.
+
+Links:
+- [[varredura_automatica]]
+
 ## 2026-06-19 - Configuração de gates de acesso por plano (FREE / PLUS / PRO)
 
 Tipo: Produto, Frontend & Controle de Acesso

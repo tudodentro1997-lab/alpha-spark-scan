@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -7,9 +7,15 @@ import {
   CheckCircle2,
   Clock,
   Crosshair,
+  Crown,
   Eye,
+  Loader2,
+  Lock,
+  Power,
+  PowerOff,
   Radar,
   RefreshCw,
+  Sparkles,
   Target,
   TrendingDown,
   TrendingUp,
@@ -23,6 +29,8 @@ import { cn } from '@/lib/utils';
 import { formatAssetPrice } from '@/lib/price-format';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
+import { useAuth } from '@/context/AuthContext';
+import { authApi } from '@/lib/auth-api';
 
 type Direction = 'LONG' | 'SHORT' | 'NO_TRADE';
 type ExecutionMode = 'WATCH' | 'SCOUT' | 'FULL';
@@ -266,6 +274,9 @@ const ROUTE_VIEW: Record<RouteKey, {
 };
 
 export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
+  const { user, refreshProfile } = useAuth();
+  const isEnabled = Boolean(user?.alphaRadarEnabled);
+  const [toggling, setToggling] = useState(false);
   const [radarAssets, setRadarAssets] = useState<RadarAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -273,7 +284,27 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
   const [diagnostics, setDiagnostics] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<RadarTabKey>('LONG');
 
-  const fetchRadar = async () => {
+  const handleToggle = useCallback(async (enable: boolean) => {
+    setToggling(true);
+    try {
+      await authApi.toggleAlphaRadar(enable);
+      await refreshProfile();
+      if (enable) {
+        toast.success('Alpha Radar ativado! Monitorando o mercado em tempo real.');
+      } else {
+        toast.success('Alpha Radar desativado.');
+        setRadarAssets([]);
+        setLastUpdated(null);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Erro ao alterar estado do Radar.');
+    } finally {
+      setToggling(false);
+    }
+  }, [refreshProfile]);
+
+  const fetchRadar = useCallback(async () => {
+    if (!isEnabled) return;
     try {
       setError(null);
       const res = await authFetch(`${getApiBaseUrl()}/radar`, {
@@ -300,15 +331,19 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [isEnabled]);
 
   useEffect(() => {
+    if (!isEnabled) {
+      setIsLoading(false);
+      return;
+    }
     fetchRadar();
     const interval = setInterval(fetchRadar, 15000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isEnabled, fetchRadar]);
 
-  const handleCancel = async (symbol: string) => {
+  const handleCancel = useCallback(async (symbol: string) => {
     try {
       const res = await authFetch(`${getApiBaseUrl()}/radar/${encodeURIComponent(symbol)}`, {
         method: 'DELETE',
@@ -321,9 +356,9 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
     } catch {
       toast.error('Erro ao cancelar monitoramento.');
     }
-  };
+  }, []);
 
-  const handleAnalyze = (asset: RadarAsset) => {
+  const handleAnalyze = useCallback((asset: RadarAsset) => {
     const symbol = asset.base || asset.symbol.split('/')[0] || asset.symbol;
     if (symbol && onAnalyzeAsset) {
       onAnalyzeAsset(symbol, {
@@ -331,8 +366,9 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
         timeframe: asset.timeframe || '1h'
       });
     }
-  };
+  }, [onAnalyzeAsset]);
 
+  // ── Todos os hooks devem estar acima desta linha ──────────────────────────
   const tabAssets = useMemo(() => buildRadarTabAssets(radarAssets), [radarAssets]);
   const activeTabConfig = RADAR_TABS.find((tab) => tab.key === activeTab) || RADAR_TABS[0];
   const visibleAssets = maxCoins && maxCoins > 0
@@ -344,6 +380,72 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
     executable: radarAssets.filter((asset) => getRadarPresentation(asset).state === 'READY_TO_EXECUTE').length,
   }), [radarAssets]);
 
+  // ── Tela de ativação (sem early return — hooks já foram todos chamados) ───
+  if (!isEnabled) {
+    return (
+      <div style={{ padding: '48px 16px', fontFamily: "'Inter', sans-serif" }}>
+        <div style={{ maxWidth: '520px', margin: '0 auto', textAlign: 'center' }}>
+          {/* Ícone */}
+          <div style={{ position: 'relative', width: '72px', height: '72px', margin: '0 auto 24px' }}>
+            <div style={{ width: '72px', height: '72px', borderRadius: '20px', background: 'linear-gradient(135deg, #06b6d4, #0891b2)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 12px 36px rgba(6,182,212,0.35)' }}>
+              <Radar size={32} color="white" />
+            </div>
+            <div style={{ position: 'absolute', bottom: '-4px', right: '-4px', width: '24px', height: '24px', background: '#1e293b', borderRadius: '50%', border: '2px solid #475569', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Lock size={11} color="#94a3b8" />
+            </div>
+          </div>
+
+          <h2 style={{ margin: '0 0 10px', fontSize: '22px', fontWeight: 900, color: '#f1f5f9' }}>Alpha Radar</h2>
+          <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#94a3b8', lineHeight: 1.7 }}>
+            Monitoramento inteligente do mercado em tempo real — o Radar varre dezenas de ativos e entrega as teses mais relevantes antes que o movimento aconteça.
+          </p>
+          <p style={{ margin: '0 0 28px', fontSize: '12px', color: '#475569', lineHeight: 1.7 }}>
+            ⚡ Custo: <strong style={{ color: '#22d3ee' }}>5 Spark Credits por hora</strong> enquanto ativo.
+            A varredura é rigorosa — pode não encontrar muitas oportunidades por hora. Gerencie seus créditos.
+          </p>
+
+          {/* Cards de benefícios */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '28px', textAlign: 'left' }}>
+            {[
+              { icon: <Zap size={14} />, label: 'Scouts em foco', desc: 'Teses prontas para entrar' },
+              { icon: <Waves size={14} />, label: 'Pré-explosão', desc: 'Compressões monitoradas' },
+              { icon: <Sparkles size={14} />, label: 'Sinais fortes', desc: 'Stop e alvo definidos' },
+            ].map((b) => (
+              <div key={b.label} style={{ padding: '12px', background: 'rgba(6,182,212,0.06)', border: '1px solid rgba(6,182,212,0.18)', borderRadius: '12px' }}>
+                <div style={{ color: '#22d3ee', marginBottom: '6px' }}>{b.icon}</div>
+                <p style={{ margin: '0 0 3px', fontSize: '10px', fontWeight: 800, color: '#e2e8f0' }}>{b.label}</p>
+                <p style={{ margin: 0, fontSize: '9px', color: '#64748b' }}>{b.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Botão de ativar */}
+          <button
+            disabled={toggling}
+            onClick={() => handleToggle(true)}
+            style={{
+              width: '100%', padding: '15px', borderRadius: '14px',
+              background: toggling ? '#1e293b' : 'linear-gradient(135deg, #06b6d4, #0284c7)',
+              border: 'none', cursor: toggling ? 'not-allowed' : 'pointer',
+              color: 'white', fontWeight: 800, fontSize: '15px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px',
+              boxShadow: toggling ? 'none' : '0 8px 28px rgba(6,182,212,0.4)',
+              fontFamily: "'Inter', sans-serif",
+              transition: 'all 0.2s',
+            }}
+          >
+            {toggling ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Power size={18} />}
+            {toggling ? 'Ativando...' : 'Ligar Alpha Radar — 5 créditos/hora'}
+          </button>
+
+          <p style={{ marginTop: '14px', fontSize: '11px', color: '#334155' }}>
+            Desative quando quiser · Créditos cobrados a cada hora ativa
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (isLoading && radarAssets.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-20">
@@ -352,6 +454,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
       </div>
     );
   }
+
 
   return (
     <div className="space-y-7">
@@ -362,7 +465,13 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
               <Radar size={24} className="text-cyan-300" />
             </div>
             <div>
-              <h2 className="text-xl font-black text-white">Alpha Radar</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-black text-white">Alpha Radar</h2>
+                <span className="flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[9px] font-black text-cyan-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                  ATIVO · 5 créditos/hora
+                </span>
+              </div>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/60">
                 Teses que o Nexus esta acompanhando antes da ordem. Compressao, movimento nascendo e gatilho pronto ficam em destaque para nao passar despercebidos.
               </p>
@@ -385,6 +494,16 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             >
               <RefreshCw size={13} className="mr-1.5" />
               Atualizar
+            </Button>
+            <Button
+              disabled={toggling}
+              onClick={() => handleToggle(false)}
+              variant="ghost"
+              size="sm"
+              className="h-9 rounded-md border border-red-500/25 px-3 text-[10px] font-bold text-red-400 hover:bg-red-500/10 hover:text-red-300"
+            >
+              {toggling ? <Loader2 size={13} className="mr-1.5 animate-spin" /> : <PowerOff size={13} className="mr-1.5" />}
+              Desligar
             </Button>
           </div>
         </div>
@@ -445,6 +564,26 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {maxCoins && maxCoins > 0 && tabAssets[activeTab].length > maxCoins && (
+        <div className="relative overflow-hidden rounded-xl border border-amber-500/20 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-[0_0_20px_rgba(245,158,11,0.05)]">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-500/20 bg-amber-500/10 text-amber-500">
+              <Crown size={18} className="animate-pulse" />
+            </div>
+            <div>
+              <p className="text-[11px] font-black uppercase tracking-widest text-amber-400">Limite do Plano PLUS</p>
+              <p className="text-xs text-white/70 mt-0.5">Exibindo apenas os {maxCoins} ativos principais desta categoria. Assine o plano <strong>PRO</strong> para ter acesso ilimitado.</p>
+            </div>
+          </div>
+          <Button 
+            onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))}
+            className="h-9 shrink-0 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black text-[10px] uppercase tracking-widest rounded-lg px-4"
+          >
+            FAZER UPGRADE
+          </Button>
         </div>
       )}
 

@@ -15,10 +15,10 @@ A navegação dentro da aba Nexus é dividida nas seguintes seções:
    - Exibe os parâmetros operacionais do executor (Modo Safe vs Aggressive, Alocação por trade, Margem máxima, Exposição global e chaves de API do usuário).
    - O painel de controle global do robô de produção é acessível apenas para administradores.
 3. **Alpha Radar (`RadarPanel.tsx`)**:
-   - Acessível para usuários PRO/Ultra/Admin.
+   - Acessível para usuários PLUS/PRO/Ultra/Admin. PLUS possui limite de até 5 moedas exibidas por vez; PRO/Admin têm acesso full.
    - Lista todas as moedas atualmente monitoradas em tempo real pelo Nexus, categorizando-as por estágio operacional (`WATCHING`, `ENTRY_READY`, `SCOUT_READY`, etc.) e exibindo o plano detalhado de entrada/invalidação.
 4. **Auditoria (`RadarAuditPanel.tsx`)**:
-   - Acessível para usuários PRO/Ultra/Admin.
+   - Exclusivo para usuários Administradores.
    - Exibe a performance consolidada do robô.
    - Métricas: Total de trades fechados, Taxa de acerto (Win Rate), PnL real acumulado em R (lucro/prejuízo líquido) e MFE potencial (Max Favorable Excursion) acumulado, separando trades executados com sucesso de teses que andaram mas não bateram no alvo final.
 5. **Histórico (`NexusHistory.tsx`)**:
@@ -45,8 +45,8 @@ A navegação dentro da aba Nexus é dividida nas seguintes seções:
 ## ⚖️ Regras de Negócio e de Produto
 
 1. **Restrições de Acesso por Plano**:
-   - Usuários **Free** e **Plus** têm a tela bloqueada por um modal de Upgrade ("Nexus requer Upgrade").
-   - Usuários **PRO** e **Ultra (Admin)** têm acesso total às abas de **Alpha Radar** e **Auditoria**.
+   - Usuários **Free** têm a tela bloqueada por um modal de Upgrade ("Nexus requer Upgrade").
+   - Usuários **PLUS** têm acesso à aba **Alpha Radar** com limite de 5 moedas. Usuários **PRO** e **Ultra (Admin)** têm acesso total à aba de **Alpha Radar**. A aba **Auditoria** é restrita para administradores.
    - As abas de **Controle** (execução de ordens) e **Histórico** são restritas ao **Administrador** enquanto o executor spot por usuário isolado não for ativado no ambiente de produção público.
 2. **Modos de Operação (Spot vs Futures)**:
    - Admin pode operar contratos de **Futures** (com ordens LONG e SHORT).

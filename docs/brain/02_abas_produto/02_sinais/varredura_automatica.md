@@ -1,8 +1,40 @@
-# Varredura Automática (Autoscan)
+# Varredura Automática (Autoscan) e Alpha Radar
 
 O motor de **Varredura Automática (Autoscan)** é o serviço responsável por analisar paralelamente o universo de criptomoedas em busca de setups gráficos institucionais e confluências de Smart Money Concepts.
 
+## Alpha Radar — Toggle Ligar/Desligar (2026-06-20)
+
+O Alpha Radar agora possui um botão de ligar/desligar com cobrança de créditos, idêntico ao Autoscan.
+
+### Campos de banco (User.js)
+- `alphaRadarEnabled: Boolean` — estado do Radar por usuário.
+- `lastAlphaRadarBilling: Date` — data da última cobrança.
+
+### Custo (saasRules.js)
+- `alpha_radar_hourly: 5` Spark Credits por hora ativa.
+
+### Endpoints (authRoutes.js)
+- `POST /auth/me/alpha-radar/toggle` — `{ enabled: boolean }`.
+
+### Comportamento
+- Quando **desligado**: exibe tela de ativação com descrição do serviço, custo e aviso de rigor. Polling para completamente.
+- Quando **ligado**: exibe badge "ATIVO · 5 créditos/hora" no cabeçalho, botão "Desligar" vermelho, polling a cada 15s.
+- Estado persiste no banco; ao reabrir o app, o estado é restaurado via `getMe()` (igual ao Autoscan).
+- Admin não é cobrado.
+
+### Arquivos alterados
+- `backend/src/config/saasRules.js`
+- `backend/src/models/User.js`
+- `backend/src/services/auth/index.js`
+- `backend/src/controllers/authController.js`
+- `backend/src/routes/authRoutes.js`
+- `src/lib/auth.ts`
+- `src/lib/auth-api.ts`
+- `src/components/RadarPanel.tsx`
+
 ---
+
+
 
 ## 📂 Fluxo e Funcionamento Técnico
 

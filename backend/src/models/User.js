@@ -15,6 +15,8 @@ const userSchema = new mongoose.Schema({
   lastLogin: { type: Date, default: Date.now },
   autoSignalsEnabled: { type: Boolean, default: false, index: true },
   lastAutoSignalsBilling: { type: Date },
+  alphaRadarEnabled: { type: Boolean, default: false, index: true },
+  lastAlphaRadarBilling: { type: Date },
   settings: {
     theme: { type: String, default: 'dark' },
     notifications: { type: Boolean, default: true },

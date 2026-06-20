@@ -201,6 +201,19 @@ export const authApi = {
         return handleAuthResponse(response);
     },
 
+    async toggleAlphaRadar(enabled: boolean) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me/alpha-radar/toggle`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ enabled })
+        });
+        return handleAuthResponse(response);
+    },
+
     isLoggedIn() {
         return !!localStorage.getItem('auth_token');
     }

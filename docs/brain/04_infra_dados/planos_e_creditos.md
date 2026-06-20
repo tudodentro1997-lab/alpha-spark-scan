@@ -31,11 +31,12 @@ Nota de planos, assinatura e creditos.
 | Sinais Automáticos (Autoscan feed) | 🔒 | ✅ | ✅ | ✅ |
 | Live Pro | 🔒 | ✅ | ✅ | ✅ |
 | Análise Institucional | 🔒 | ✅ | ✅ | ✅ |
-| Nexus (Motor / Radar / Auditoria) | 🔒 | 🔒 | ✅ | ✅ |
+| Nexus (Alpha Radar) | 🔒 | ⚠️** | ✅ | ✅ |
 | ICO Scanner | 🔒 | 🔒 | ✅ | ✅ |
 | Alpha News | ✅ | ✅ | ✅ | ✅ |
 
 *FREE vê a aba Sinais mas o Autoscan exibe CTA de upgrade.
+**PLUS tem acesso ao Alpha Radar com limite de até 5 moedas; PRO tem acesso ilimitado ao Radar. Sub-abas de Controle/Histórico/Auditoria são exclusivas de Admin.
 
 Implementação: `src/pages/Index.tsx` (gates por `user?.plano`) e `src/components/AutoSignalFeed.tsx` (`isFreePlan`).
 

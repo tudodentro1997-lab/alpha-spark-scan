@@ -116,11 +116,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <ul className="space-y-4 mb-8 flex-1">
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> 100 Spark Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> +20 Créditos Diários</li>
-
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Monitoramento de até 10 moedas</li>
-                <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Histórico de até 20 sinais</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Análise de Fundamentos Completa</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Executor - em breve</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> Nexus Alpha Radar: limite de 5 moedas</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> ICO & Pre-Sales Scanner</li>
               </ul>
               <Button onClick={() => handleCheckout(getCheckoutPlanType('plus'))} disabled={loadingPlan !== null || currentPlan === 'PLUS'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PLUS' ? 'bg-[#141432] text-[#00D1FF]' : 'bg-[#00D1FF]/10 text-[#00D1FF] border border-[#00D1FF]/30 hover:bg-[#00D1FF]/20'}`}>
                 {isPlusLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
@@ -147,11 +146,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <ul className="space-y-4 mb-8 flex-1">
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> 300 Spark Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> +30 Créditos Diários</li>
-
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Monitoramento de até 30 moedas</li>
-                <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Histórico de até 100 sinais</li>
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Assistido: radar, sinais e análise</li>
-                <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Backtesting Básico & Auditor Nexus</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Alpha Radar: acesso ilimitado</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> ICO & Pre-Sales Scanner</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Executor Automático (Admin apenas)</li>
               </ul>
               <Button onClick={() => handleCheckout(getCheckoutPlanType('pro'))} disabled={loadingPlan !== null || currentPlan === 'PRO'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PRO' ? 'bg-[#141432] text-[#4F46E5]' : 'bg-[#4F46E5] text-white hover:bg-[#4338ca] shadow-[0_4px_20px_rgba(79,70,229,0.4)]'}`}>
                 {isProLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

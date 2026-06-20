@@ -7,6 +7,7 @@ Módulo: Nexus Dashboard (Painel do Robô), Planos e Créditos
 Arquivos alterados:
 - [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
 - [RadarPanel.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/RadarPanel.tsx)
+- [PricingModal.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/PricingModal.tsx)
 - [nexus_dashboard.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md)
 - [planos_e_creditos.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/planos_e_creditos.md)
 
@@ -16,6 +17,7 @@ Resumo:
 - Adicionado banner de alerta com visual premium em `RadarPanel.tsx` avisando usuários PLUS sobre o limite de visualização e oferecendo botão para upgrade para o plano PRO.
 - Atualizado o bloqueio da aba Nexus no `Index.tsx` para barrar apenas usuários com o plano FREE (redirecionando com mensagem para assinar PLUS ou PRO).
 - Atualizadas as tabelas de acesso por plano no cérebro técnico.
+- Atualizadas as descrições dos planos PLUS e PRO no painel comercial `PricingModal.tsx` para listar corretamente o acesso ao Nexus Alpha Radar (limitado para PLUS e ilimitado para PRO).
 
 Links:
 - [[nexus_dashboard]]

@@ -101,10 +101,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const [showStructure, setShowStructure] = useLocalStorage("chart_show_structure", false);
   const [activeTool, setActiveTool] = useState<DrawingTool>("none");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
-  const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number; v?: number; t?: string } | null>(null);
+  const ohlcContainerRef = useRef<HTMLDivElement>(null);
   const [isAutoReading, setIsAutoReading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string[]>([]);
-  const [currentIndValues, setCurrentIndValues] = useState<any>(null);
+  const indValuesRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Chart container refs
@@ -112,6 +112,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const rsiRef = useRef<HTMLDivElement>(null);
   const macdRef = useRef<HTMLDivElement>(null);
   const volRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
 
   // lightweight-charts instance refs
   const mainChartRef = useRef<IChartApi | null>(null);
@@ -460,22 +461,61 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     // Crosshair subscription for OHLC tooltip + Indicators
     mainChart.subscribeCrosshairMove((param) => {
+      const ohlcContainer = ohlcContainerRef.current;
+      const indValuesContainer = indValuesRef.current;
+
       if (param.time && candleSeriesRef.current) {
         const data = param.seriesData.get(candleSeriesRef.current) as CandlestickData | undefined;
-        if (data) setHoverOHLC({ o: data.open, h: data.high, l: data.low, c: data.close });
+        if (data && ohlcContainer) {
+          ohlcContainer.innerHTML = `
+            <span class="text-white/40">O <span class="text-white">${formatPrice(data.open)}</span></span>
+            <span class="text-white/40">H <span class="text-success">${formatPrice(data.high)}</span></span>
+            <span class="text-white/40">L <span class="text-destructive">${formatPrice(data.low)}</span></span>
+            <span class="text-white/40">C <span class="${data.close >= data.open ? "text-success" : "text-destructive"}">${formatPrice(data.close)}</span></span>
+          `;
+        } else if (ohlcContainer) {
+          ohlcContainer.innerHTML = '';
+        }
 
-        // Update dynamic indicator values
-        const indVals: any = {};
-        if (ema14Ref.current) indVals.ema14 = param.seriesData.get(ema14Ref.current);
-        if (ema24Ref.current) indVals.ema24 = param.seriesData.get(ema24Ref.current);
-        if (ema100Ref.current) indVals.ema100 = param.seriesData.get(ema100Ref.current);
-        if (ema200Ref.current) indVals.ema200 = param.seriesData.get(ema200Ref.current);
-        if (rsiSeriesRef.current) indVals.rsi = param.seriesData.get(rsiSeriesRef.current);
-        if (macdLineRef.current) indVals.macd = param.seriesData.get(macdLineRef.current);
-        setCurrentIndValues(indVals);
+        if (indValuesContainer) {
+          const ema14 = param.seriesData.get(ema14Ref.current!) as any;
+          const ema24 = param.seriesData.get(ema24Ref.current!) as any;
+          const ema100 = param.seriesData.get(ema100Ref.current!) as any;
+          const ema200 = param.seriesData.get(ema200Ref.current!) as any;
+          const rsi = param.seriesData.get(rsiSeriesRef.current!) as any;
+          const macd = param.seriesData.get(macdLineRef.current!) as any;
+
+          const ema14Val = formatPrice(Number(ema14?.value || 0));
+          const ema24Val = formatPrice(Number(ema24?.value || 0));
+          const ema100Val = formatPrice(Number(ema100?.value || 0));
+          const ema200Val = formatPrice(Number(ema200?.value || 0));
+          const rsiVal = Number(rsi?.value || 0).toFixed(2);
+          const macdVal = Number(macd?.value || 0).toFixed(4);
+
+          indValuesContainer.innerHTML = `
+            <div class="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
+              <span class="text-[9px] font-bold text-[#facc15]">EMA14: ${ema14Val}</span>
+              <span class="text-[9px] font-bold text-[#fb923c]">EMA24: ${ema24Val}</span>
+              <span class="text-[9px] font-bold text-[#3b82f6]">EMA100: ${ema100Val}</span>
+              <span class="text-[9px] font-bold text-[#ef4444]">EMA200: ${ema200Val}</span>
+            </div>
+            <div class="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
+              <span class="text-[9px] font-bold text-[#a855f7]">RSI: ${rsiVal}</span>
+              <span class="text-[9px] font-bold text-[#3b82f6]">MACD: ${macdVal}</span>
+            </div>
+          `;
+        }
       } else {
-        setHoverOHLC(null);
-        setCurrentIndValues(null);
+        if (ohlcContainer) {
+          ohlcContainer.innerHTML = '';
+        }
+        if (indValuesContainer) {
+          indValuesContainer.innerHTML = `
+            <div class="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
+              <span class="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
+            </div>
+          `;
+        }
       }
     });
 
@@ -559,14 +599,18 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     // ── ResizeObserver ───────────────────────────────────────────────────────
     const handleResize = () => {
-      if (mainRef.current) mainChart.applyOptions({ width: mainRef.current.clientWidth });
-      if (rsiRef.current && rsiChartRef.current) rsiChartRef.current.applyOptions({ width: rsiRef.current.clientWidth });
-      if (macdRef.current && macdChartRef.current) macdChartRef.current.applyOptions({ width: macdRef.current.clientWidth });
-      if (volRef.current && volChartRef.current) volChartRef.current.applyOptions({ width: volRef.current.clientWidth });
+      if (!workspaceRef.current) return;
+      const width = workspaceRef.current.clientWidth;
+      if (mainRef.current) mainChart.applyOptions({ width });
+      if (rsiRef.current && rsiChartRef.current) rsiChartRef.current.applyOptions({ width });
+      if (macdRef.current && macdChartRef.current) macdChartRef.current.applyOptions({ width });
+      if (volRef.current && volChartRef.current) volChartRef.current.applyOptions({ width });
     };
 
-    const resizeObserver = new ResizeObserver(handleResize);
-    if (mainRef.current) resizeObserver.observe(mainRef.current.parentElement!);
+    const resizeObserver = new ResizeObserver(() => {
+      requestAnimationFrame(handleResize);
+    });
+    if (workspaceRef.current) resizeObserver.observe(workspaceRef.current);
 
     return () => {
       resizeObserver.disconnect();
@@ -582,23 +626,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // mount only
 
-  // Handle manual resize on fullscreen toggle
-  useEffect(() => {
-    if (mainChartRef.current && mainRef.current) {
-      const handleResize = () => {
-        const width = mainRef.current?.clientWidth || 0;
-        const height = mainRef.current?.clientHeight || 0;
-        mainChartRef.current?.applyOptions({ width, height });
-        
-        if (rsiChartRef.current && rsiRef.current) rsiChartRef.current.applyOptions({ width: rsiRef.current.clientWidth });
-        if (macdChartRef.current && macdRef.current) macdChartRef.current.applyOptions({ width: macdRef.current.clientWidth });
-        if (volChartRef.current && volRef.current) volChartRef.current.applyOptions({ width: volRef.current.clientWidth });
-      };
-      window.addEventListener('resize', handleResize);
-      setTimeout(handleResize, 100);
-      return () => window.removeEventListener('resize', handleResize);
-    }
-  }, [isFullscreen]);
+
 
   // ── Update data when chartData changes ──────────────────────────────────
 
@@ -1040,7 +1068,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   }
 
   return (
-    <div className={cn(
+    <div ref={workspaceRef} className={cn(
       "flex flex-col w-full transition-all duration-300",
       isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] rounded-none" : "rounded-lg overflow-hidden border"
     )} style={{ background: CHART_THEME.background, border: isFullscreen ? 'none' : `1px solid ${CHART_THEME.border}` }}>
@@ -1210,14 +1238,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         </div>
 
         {/* OHLC Hover display - Travado para não empurrar layout */}
-        {hoverOHLC && (
-          <div className="ml-auto hidden sm:flex gap-3 text-[10px] number-mono font-bold min-w-[200px] justify-end">
-            <span className="text-white/40">O <span className="text-white">{formatPrice(hoverOHLC.o)}</span></span>
-            <span className="text-white/40">H <span className="text-success">{formatPrice(hoverOHLC.h)}</span></span>
-            <span className="text-white/40">L <span className="text-destructive">{formatPrice(hoverOHLC.l)}</span></span>
-            <span className="text-white/40">C <span className={hoverOHLC.c >= hoverOHLC.o ? "text-success" : "text-destructive"}>{formatPrice(hoverOHLC.c)}</span></span>
-          </div>
-        )}
+        <div ref={ohlcContainerRef} className="ml-auto hidden sm:flex gap-3 text-[10px] number-mono font-bold min-w-[200px] justify-end" />
       </div>
 
       {/* ── Main Candlestick Chart ─────────────────────────────────────────── */}
@@ -1587,25 +1608,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         <div ref={mainRef} style={{ width: "100%", height: "380px" }} />
         
         {/* Dynamic Legend Overlays */}
-        <div className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
-          {currentIndValues ? (
-            <>
-              <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
-                <span className="text-[9px] font-bold text-[#facc15]">EMA14: {formatPrice(Number(currentIndValues.ema14?.value || 0))}</span>
-                <span className="text-[9px] font-bold text-[#fb923c]">EMA24: {formatPrice(Number(currentIndValues.ema24?.value || 0))}</span>
-                <span className="text-[9px] font-bold text-[#3b82f6]">EMA100: {formatPrice(Number(currentIndValues.ema100?.value || 0))}</span>
-                <span className="text-[9px] font-bold text-[#ef4444]">EMA200: {formatPrice(Number(currentIndValues.ema200?.value || 0))}</span>
-              </div>
-              <div className="flex gap-2 bg-black/60 p-1.5 rounded-lg border border-white/5 backdrop-blur-sm">
-                <span className="text-[9px] font-bold text-[#a855f7]">RSI: {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>
-                <span className="text-[9px] font-bold text-[#3b82f6]">MACD: {Number(currentIndValues.macd?.value || 0).toFixed(4)}</span>
-              </div>
-            </>
-          ) : (
-            <div className="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
-              <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
-            </div>
-          )}
+        <div ref={indValuesRef} className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
+          <div className="flex gap-2 bg-black/40 p-1.5 rounded border border-gray-800">
+            <span className="text-[9px] font-bold text-gray-500 uppercase tracking-widest">Aguardando dados...</span>
+          </div>
         </div>
       </div>
 

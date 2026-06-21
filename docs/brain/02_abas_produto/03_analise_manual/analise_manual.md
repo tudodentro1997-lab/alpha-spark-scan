@@ -93,8 +93,14 @@ Validação:
 ## 2026-06-21 - Upgrade visual e animação futurista no carregamento manual
 - Substituída a checklist e terminal antigo por um cockpit quant completo no `ManualAnalysisModal.tsx`.
 - HUD Holográfico Concêntrico: Dois anéis rotacionam em direções opostas (`sweep` de 12s e 8s), complementados por um conic-gradient que simula varredura de radar 360° e linhas de alvo `[ ]` pulsantes.
-- Varredura com Gráfico de Candles SVG: Renders de candles estilizados neon (verde `#00FF9C` e vermelho `#FF3B30`) com uma linha de laser e onda de glow que varre o gráfico horizontalmente em loop.
+- Varredura com Gráfico de Candles SVG: Renders de 26 candles estilizados neon de forma realista (verde `#00FF9C` e vermelho `#FF3B30`), duas linhas de médias móveis (EMA 9 em ciano e EMA 21 em roxo tracejado) que seguem o preço, barras de volume transparentes no rodapé do gráfico, e uma linha de laser/glow com velocidade suavizada para 6 segundos (varredura lenta).
 - Painel de Diagnóstico 2x2: Grade glassmorphic de 4 fases (Conexão/Mercado, Matemática/EMAs, SMC/Estrutura e Decisão/Setup) que mudam de estado dinamicamente (Aguardando, Processando com borda pulsante, e Finalizado em verde esmeralda com check de conclusão).
 - Barra de Uso de CPU & Analisador de Espectro: Adicionadas animações do espectro de frequência de computação e barra de uso com glow em tempo real com base no progresso.
 - Resiliência JSDOM: Adicionado check de compatibilidade de `scrollIntoView` para prevenir erros no ambiente de teste unitário.
+
+## 2026-06-21 - Otimização de Performance: 60 FPS Sem Trava no Hover
+- Otimizado o gráfico da visão detalhada de moedas (`TradingChart.tsx`) para garantir alta performance nas leituras de análise manual.
+- Removidas re-renderizações React síncronas ao mover o mouse (eliminando os estados `hoverOHLC` e `currentIndValues`), substituindo-as por manipulações DOM diretas via React refs (`ohlcContainerRef` e `indValuesRef`).
+- Consolidado o loop de redimensionamento do gráfico: unificadas as rotinas de Window Resize e ResizeObserver em uma única monitoria no contêiner principal (`workspaceRef`), com debounce via `requestAnimationFrame`.
+- Validação: Todos os testes passaram e o build de produção Vite completou com sucesso.
 

@@ -417,6 +417,18 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
         </>
       )}
 
+      {isEnabled && !isAdminUser && user?.plano?.toLowerCase() !== 'pro' && (
+        <div 
+          onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))}
+          className="cursor-pointer rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-center shadow-md hover:bg-primary/10 transition-all duration-200"
+        >
+          <p className="text-xs font-black uppercase tracking-wider text-white flex items-center justify-center gap-2">
+            <Sparkles size={14} className="text-primary animate-pulse" />
+            PARA MAIS SINAIS ASSINAR PRO PARA USAR ALPHA RADAR
+          </p>
+        </div>
+      )}
+
       <p className="px-1 text-[9px] leading-relaxed text-white/30">
         Conteúdo informativo. Confirme o candle fechado e dimensione o risco antes de operar. No Spot, sinais de venda indicam proteção, saída ou espera; não representam short automático.
       </p>

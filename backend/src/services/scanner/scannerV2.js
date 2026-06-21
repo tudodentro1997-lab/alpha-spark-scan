@@ -630,7 +630,11 @@ export async function runRotatingScanner(options = {}) {
       await Promise.all(chunk.map(async (finalist) => {
         try {
           const symbolFormatted = exchange.normalizeSymbol(finalist.asset.base, marketType);
-          const client = exchange.getClient(finalist.asset.source, marketType);
+          
+          if (!exchange.hasMarket(symbolFormatted, finalist.asset.source, marketType)) {
+            logger.warn(`⚠️ [SCAN-V2] Ativo ${symbolFormatted} nao existe na exchange ${finalist.asset.source} (${marketType}). Pulando analise profunda.`);
+            return;
+          }
 
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
           let timeoutId;
@@ -640,7 +644,7 @@ export async function runRotatingScanner(options = {}) {
 
           const fetchPromise = (async () => {
             const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
-              client.fetchTicker(symbolFormatted),
+              exchange.fetchTicker(symbolFormatted, finalist.asset.source, marketType),
               exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
               exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
               exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),

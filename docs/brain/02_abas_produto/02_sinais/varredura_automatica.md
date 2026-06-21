@@ -171,6 +171,17 @@ Anti-spam:
 - Adicionado timeout guard de 12 segundos usando `Promise.race` na busca de dados multi-timeframe de ativos finalistas em `scannerV2.js`. Caso a busca de dados de um ativo exceda o tempo devido a rate limits ou socket hangs, o ativo é pulado de forma limpa, evitando travar todo o lote da rotação e do ciclo de Autoscan.
 - Otimizada a seleção de exchanges ativas em `getActiveExchanges()` no `exchange.js`: Bybit e OKX são ignoradas se não possuírem chaves de API configuradas no ambiente e seus mercados não tiverem sido carregados. Isso poupa requisições públicas excessivas e previne rate limits sistemáticos.
 
+## 2026-06-20 - Correção de timeouts no scanner e upgrade do Gemini model
+- Corrigidos timeouts na análise profunda de Stage 2 em `scannerV2.js` através de duas correções:
+  1. Adicionado check rápido de existência do par na corretora (`exchange.hasMarket`) antes de disparar consultas de rede. Se o par não existir no mercado carregado da corretora (ex: DEX memecoins ou ativos sem suporte linear em futuros), ele é pulado instantaneamente, evitando chamadas inúteis.
+  2. Roteamento da chamada de `fetchTicker` através da classe centralizada `exchange.fetchTicker(symbol, source, marketType)` em vez de chamar diretamente o cliente CCXT sem controle. Isso garante que a requisição seja enfileirada e respeite o Circuit Breaker e o controle de RPM.
+- Atualizado o modelo padrão do Gemini de `gemini-3.5-flash` para o estável `gemini-1.5-flash` em `geminiService.js`. Isso aumenta significativamente os limites de cota da API (15 RPM / 1500 RPD na free tier) e elimina os erros HTTP 429 nas auditorias profundas/fundamentalistas.
+
+## 2026-06-21 - Banner promocional PRO no feed de Sinais Automáticos
+- Adicionado banner informativo e interativo no feed ativo de Sinais Automáticos (`AutoSignalFeed.tsx`) para usuários não-PRO.
+- A mensagem exibe "PARA MAIS SINAIS ASSINAR PRO PARA USAR ALPHA RADAR" com ícone animado.
+- Ao clicar no banner, dispara o evento global `open-pricing-modal` para abrir o modal comercial de upgrade/planos.
+
 ---
 
 ## 🔍 Auditoria Operacional

@@ -2,7 +2,7 @@ import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/ge
 import logger from '../../utils/logger.js';
 
 const CHART_SCREENSHOT_VERSION = 'chart-screenshot-analysis-v1';
-const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
+const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-1.5-flash';
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const VALID_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const UNCONFIRMED_VISUAL_MESSAGE = 'Não consigo confirmar esse dado pela imagem.';

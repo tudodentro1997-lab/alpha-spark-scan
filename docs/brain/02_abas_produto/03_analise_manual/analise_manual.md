@@ -89,3 +89,12 @@ Validação:
 - BTC Bias em atualização passou a compartilhar a mesma Promise entre análises concorrentes.
 - Asset DNA e order book são carregados uma vez por solicitação e compartilhados entre os cinco timeframes e a equivalência com o scanner.
 - Nenhum timeframe, indicador, Quality Gate ou regra de entrada foi removido.
+
+## 2026-06-21 - Upgrade visual e animação futurista no carregamento manual
+- Substituída a checklist e terminal antigo por um cockpit quant completo no `ManualAnalysisModal.tsx`.
+- HUD Holográfico Concêntrico: Dois anéis rotacionam em direções opostas (`sweep` de 12s e 8s), complementados por um conic-gradient que simula varredura de radar 360° e linhas de alvo `[ ]` pulsantes.
+- Varredura com Gráfico de Candles SVG: Renders de candles estilizados neon (verde `#00FF9C` e vermelho `#FF3B30`) com uma linha de laser e onda de glow que varre o gráfico horizontalmente em loop.
+- Painel de Diagnóstico 2x2: Grade glassmorphic de 4 fases (Conexão/Mercado, Matemática/EMAs, SMC/Estrutura e Decisão/Setup) que mudam de estado dinamicamente (Aguardando, Processando com borda pulsante, e Finalizado em verde esmeralda com check de conclusão).
+- Barra de Uso de CPU & Analisador de Espectro: Adicionadas animações do espectro de frequência de computação e barra de uso com glow em tempo real com base no progresso.
+- Resiliência JSDOM: Adicionado check de compatibilidade de `scrollIntoView` para prevenir erros no ambiente de teste unitário.
+

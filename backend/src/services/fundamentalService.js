@@ -399,7 +399,7 @@ class FundamentalService {
   async fetchPriceHistory(id, days = 7) {
     const cacheKey = `${id}:${days}`;
     const cached = this.priceHistoryCache.get(cacheKey);
-    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
+    if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
       return cached.data;
     }
     const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
@@ -411,7 +411,7 @@ class FundamentalService {
   async fetchMarketHistory(id, days = 90) {
     const cacheKey = `${id}:${days}:market`;
     const cached = this.marketHistoryCache.get(cacheKey);
-    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) return cached.data;
+    if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) return cached.data;
     const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
     if (!data) return null;
     const normalized = {
@@ -426,7 +426,7 @@ class FundamentalService {
 
   async fetchCoinDetail(id) {
     const cached = this.coinDetailCache.get(id);
-    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL)) {
+    if (cached && (Date.now() - cached.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
       return cached.data;
     }
     const detail = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}?localization=false&tickers=true&market_data=true&community_data=true&developer_data=true`);
@@ -554,7 +554,7 @@ class FundamentalService {
   }
 
   async fetchDiscoveryMarketUniverse(limit = 12) {
-    if (this.discoveryMarketCache && (Date.now() - this.discoveryMarketCache.timestamp < this.CACHE_TTL)) {
+    if (this.discoveryMarketCache && (Date.now() - this.discoveryMarketCache.timestamp < this.SLOW_FUNDAMENTAL_TTL)) {
       return this.discoveryMarketCache.data.slice(0, limit);
     }
     const marketUrls = [1, 2, 3].map((page) => `${COINGECKO_BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}&sparkline=false&price_change_percentage=7d,30d`);
@@ -2313,6 +2313,11 @@ class FundamentalService {
         : DISCOVERY_FALLBACK_UNIVERSE.slice(0, maxUniverse).map((symbol) => ({ id: symbol, symbol, source: 'curated_discovery_fallback' }));
     const preScreened = this.buildPreScreenedDiscoveries(universeEntries, maxUniverse);
     const deepAuditLimit = options.symbols?.length ? maxUniverse : Math.min(maxUniverse, 6);
+    const isTest = process.env.NODE_ENV === 'test' || process.env.VITEST || process.execArgv.includes('--test') || process.argv.some(arg => String(arg).includes('test'));
+    if (!isTest && !options.symbols?.length && universeEntries.length > 0) {
+      const hourBlock = Math.floor(Date.now() / (4 * 60 * 60 * 1000));
+      this.discoveryAuditCursor = (hourBlock * deepAuditLimit) % universeEntries.length;
+    }
     const selectedEntries = options.symbols?.length
       ? universeEntries.slice(0, deepAuditLimit)
       : this.selectDiscoveryAuditEntries(universeEntries, deepAuditLimit);

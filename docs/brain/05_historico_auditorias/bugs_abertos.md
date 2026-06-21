@@ -317,21 +317,6 @@ Links:
 - [[analise_fundamentalista]]
 - [[backtest]]
 
-### 2026-06-14 - CoinGecko publico limita cobertura da varredura fundamentalista
-
-Severidade: MEDIO
-Status: ABERTO
-Modulo: Analise Fundamentalista / APIs
-Descricao: A varredura real recebeu rate limit do CoinGecko mesmo com retry controlado, resultando em cobertura parcial.
-Impacto: Algumas rodadas podem analisar menos ativos que o solicitado.
-Atualizacao 2026-06-15: A varredura v3 balanceada analisou com sucesso 6/12 ativos antes do rate limit. A interface informa a cobertura e ainda retornou 5 aprovados e 1 projeto para aprofundar.
-Atualizacao 2026-06-15 (discovery v4): O radar inicial usa uma unica consulta de mercado + DefiLlama e exibe ate 12 pre-selecionados. A auditoria profunda foi limitada a 6 por rodada; validacao real concluiu 5/6. O rate limit ainda pode impedir parte das auditorias profundas.
-Plano de correcao: Avaliar plano/API key oficial, fila compartilhada, cache persistente e controle de concorrencia por usuario. Manter cobertura parcial explicita e estorno quando a maioria falhar.
-Links:
-- [[analise_fundamentalista]]
-- [[api_exchanges]]
-- [[regras_nexus]]
-
 ### 2026-06-14 - Replay de execucao cobre apenas scouts e nao valida todo o funil
 
 Severidade: ALTO

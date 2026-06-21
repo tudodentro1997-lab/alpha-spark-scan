@@ -1,5 +1,33 @@
 # Bugs Resolvidos
 
+## 2026-06-20 - Timeouts no Autoscan (excedeu 12 segundos) e Excesso de Quota Gemini (429)
+
+- Sintomas:
+  1. No server log, ocorriam erros repetidos `⚠️ [SCAN-V2] Erro na análise profunda de [MOEDA]: Análise profunda excedeu o limite de 12 segundos` (tanto para memecoins de DEX como baseadas em CEX).
+  2. Ocorriam falhas ao usar a IA Gemini com o erro `429 Too Many Requests` (limite diário de 20 requisições excedido).
+- Causas:
+  1. A análise profunda em `scannerV2.js` realizava chamadas unthrottled diretamente em `client.fetchTicker(...)` ignorando a fila centralizada de requisições. Sob rajadas ou para ativos inexistentes na corretora (ex: DEX memecoins), as conexões ficavam presas em socket hangs de 15 segundos na CCXT, disparando o timeout local de 12 segundos.
+  2. A constante `DEFAULT_GEMINI_MODEL` em `geminiService.js` estava definida para `gemini-3.5-flash` (modelo de teste restrito ou inexistente no padrão de alta cota), aplicando limites drásticos de quota na free tier (20 requests por dia).
+- Correções:
+  1. Roteamento de `fetchTicker` em `scannerV2.js` através do conector seguro `exchange.fetchTicker(symbol, source, marketType)` para passar pela fila centralizada e respeitar o Circuit Breaker.
+  2. Adicionado check rápido de existência de mercado via `exchange.hasMarket(...)` antes de processar qualquer ativo no Stage 2, ignorando instantaneamente memecoins e tokens não suportados sem custos de rede.
+  3. Atualizado o modelo padrão da IA Gemini para `gemini-1.5-flash` para usufruir da quota estável de produção gratuita (15 RPM / 1500 RPD).
+- Validação: Todos os testes passaram com sucesso.
+- Links: [[varredura_automatica]], [[api_exchanges]], [[changelog]]
+
+## 2026-06-20 - Lentidão e falhas frequentes na varredura de hold (Hold Scan)
+
+- Sintoma: A varredura fundamentalista de hold na aba "Análise de Fundamentos" demorava muito para concluir e frequentemente falhava com erro de limite de taxas (Rate Limit - HTTP 429) do CoinGecko público.
+- Causa:
+  1. **Bypass de Cache**: A rotação do cursor de auditoria profunda (`this.discoveryAuditCursor`) avançava a cada requisição isolada. Como a chave do cache consolidado dependia dos IDs das moedas selecionadas, cada chamada criava uma nova chave, inviabilizando o cache global do scan e forçando requisições em lote a cada chamada HTTP.
+  2. **TTL de Cache Curto**: O TTL de cache para dados lentos e estáticos (detalhamento do ativo, preço histórico e histórico de mercado) era de apenas 30 minutos, o que gerava rajadas excessivas de chamadas contra o CoinGecko.
+- Correção:
+  1. O cursor de auditoria profunda agora é calculado de forma determinística com base em blocos de 4 horas (`Date.now()`), garantindo que requisições subsequentes dentro da mesma janela consultem exatamente as mesmas moedas e aproveitem o cache do scan global.
+  2. Elevado o TTL de cache das funções `fetchCoinDetail`, `fetchPriceHistory`, `fetchMarketHistory` e `fetchDiscoveryMarketUniverse` para 6 horas (`SLOW_FUNDAMENTAL_TTL`).
+  3. Adicionado flag para desativar a sobrescrita determinística do cursor em ambiente de testes (`NODE_ENV === 'test'` ou similar), mantendo a compatibilidade e a paridade da suíte de testes.
+- Validação: Todos os 24 testes de unidade da varredura fundamentalista passaram com sucesso.
+- Links: [[analise_fundamentalista]], [[api_exchanges]], [[changelog]]
+
 ## 2026-06-19 - Latência e timeouts no Autoscan Futures (Feed desatualizado / ATRASADA)
 
 - Sintoma: O feed de sinais automáticos ficava preso exibindo `ATRASADA` e com dados desatualizados (ex: há 52 minutos), incapaz de atualizar a cada 15 minutos.

@@ -8,6 +8,20 @@ vi.mock("@/lib/exchange-hub-api", () => ({
   getApiBaseUrl: () => "http://localhost/api",
 }));
 
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({
+    user: {
+      uid: "test-user-id",
+      email: "test@example.com",
+      plan: "pro",
+      creditBalance: 100,
+      autoSignalsEnabled: true,
+      alphaRadarEnabled: true
+    },
+    refreshProfile: vi.fn(async () => {})
+  })
+}));
+
 const radarPayload = {
   assets: [
     {

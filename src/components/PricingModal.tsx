@@ -95,9 +95,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> 25 Spark Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> +5 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> Monitoramento de até 3 moedas</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> Histórico de 3 sinais</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Executor - em breve</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Conexão por API - em breve</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Alpha Radar</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> ICO Scanner</li>
               </ul>
               <Button disabled={currentPlan === 'FREE'} onClick={() => currentPlan !== 'FREE' && handleCheckout('free')} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'FREE' ? 'bg-[#141432] text-[#9CA3D4]' : 'bg-gray-500/10 text-gray-400 border border-gray-500/30 hover:bg-gray-500/20'}`}>
                 {currentPlan === 'FREE' ? 'Plano Atual' : 'Downgrade'}
@@ -149,7 +148,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Monitoramento de até 30 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Alpha Radar: acesso ilimitado</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> ICO & Pre-Sales Scanner</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Executor Automático (Admin apenas)</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Executor Automático - em breve</li>
               </ul>
               <Button onClick={() => handleCheckout(getCheckoutPlanType('pro'))} disabled={loadingPlan !== null || currentPlan === 'PRO'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PRO' ? 'bg-[#141432] text-[#4F46E5]' : 'bg-[#4F46E5] text-white hover:bg-[#4338ca] shadow-[0_4px_20px_rgba(79,70,229,0.4)]'}`}>
                 {isProLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

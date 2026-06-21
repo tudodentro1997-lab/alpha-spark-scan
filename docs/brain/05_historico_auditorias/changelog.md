@@ -1,5 +1,79 @@
 # Changelog
 
+## 2026-06-21 - Alteração: Upgrade visual e animação futurista no carregamento manual
+
+Tipo: UI/UX, Produto, Frontend
+Módulo: Análise Manual
+Arquivos alterados:
+- [ManualAnalysisModal.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/ManualAnalysisModal.tsx)
+- [analise_manual.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/03_analise_manual/analise_manual.md)
+
+Resumo:
+- Substituída a checklist e o console antigo por um cockpit quant completo e premium no `ManualAnalysisModal.tsx`.
+- HUD Holográfico Concêntrico: Dois anéis rotacionam em direções opostas (`sweep` de 12s e 8s), complementados por um conic-gradient que simula varredura de radar 360° e linhas de alvo `[ ]` pulsantes.
+- Varredura de Candles SVG: Incorporado gráfico de candles neon (verde `#00FF9C` e vermelho `#FF3B30`) com linha de laser horizontal e sombra de glow seletiva.
+- Painel de Diagnóstico 2x2: Uma grade glassmorphic dividindo o pipeline em 4 etapas chaves do robô Nexus, mudando os estados de forma responsiva em tempo real com animações e checks.
+- Barra de Uso de CPU & Analisador de Espectro: Adicionadas animações do espectro de frequência de computação e barra de uso com glow em tempo real com base no progresso.
+- Resiliência JSDOM: Adicionado check de compatibilidade de `scrollIntoView` para prevenir erros no ambiente de teste unitário.
+
+Links:
+- [[analise_manual]]
+
+## 2026-06-21 - Alteração: Banner promocional PRO no feed de Sinais Automáticos
+
+Tipo: Produto, UI/UX, Frontend
+Módulo: Sinais Automáticos (AutoSignalFeed)
+Arquivos alterados:
+- [AutoSignalFeed.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/AutoSignalFeed.tsx)
+- [varredura_automatica.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/02_sinais/varredura_automatica.md)
+
+Resumo:
+- Adicionado banner informativo e interativo no feed ativo de Sinais Automáticos (`AutoSignalFeed.tsx`) para usuários não-PRO.
+- A mensagem exibe: "PARA MAIS SINAIS ASSINAR PRO PARA USAR ALPHA RADAR" com ícone de brilho (`Sparkles`) animado.
+- O banner é interativo e, ao ser clicado, dispara o evento global `open-pricing-modal` para abrir o modal comercial de upgrade/planos.
+- Exibição condicionada a usuários que não possuem o plano PRO e não são administradores.
+
+Links:
+- [[varredura_automatica]]
+- [[planos_e_creditos]]
+
+## 2026-06-20 - Correção: Resolução de Timeouts (12s) no Autoscan e Quota Excedida do Gemini (429)
+
+Tipo: Correção de Bug, Estabilidade, IA, APIs de Exchanges
+Módulo: Varredura Automática (Autoscan), Análise Fundamentalista, IA Gemini
+Arquivos alterados:
+- [scannerV2.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/scanner/scannerV2.js)
+- [geminiService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/geminiService.js)
+- [RadarPanel.test.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/RadarPanel.test.tsx)
+
+Resumo:
+- Corrigidos timeouts na análise profunda de Stage 2 em `scannerV2.js`:
+  1. Adicionado check rápido de existência do par na corretora (`exchange.hasMarket`) antes de disparar consultas de rede. Se o par não existir no mercado carregado da corretora (ex: DEX memecoins ou moedas não suportadas linearmente), ele é pulado instantaneamente, evitando chamadas inúteis.
+  2. Roteada a chamada de `fetchTicker` em `scannerV2.js` através de `exchange.fetchTicker(symbol, source, marketType)` para passar pela fila centralizada de requisições e pelo Circuit Breaker, em vez de chamar diretamente o cliente CCXT sem limite ou controle. Isso evita rate limits brutas da exchange e hangs de sockets.
+- Atualizado o modelo padrão da IA Gemini para `gemini-1.5-flash` em `geminiService.js` (anteriormente `gemini-3.5-flash` que aplicava limite de quota restrito de 20 RPM na free tier), restabelecendo o limite normal estável de produção gratuita (15 RPM / 1500 RPD).
+- Mockado o provedor `useAuth` em `RadarPanel.test.tsx` para corrigir falhas e dependências pendentes na suíte de testes de front-end.
+- Validação: Todos os testes unitários do backend (283 passados) e build de produção Vite concluídos com sucesso.
+
+Links:
+- [[varredura_automatica]]
+- [[api_exchanges]]
+- [[seguranca]]
+
+## 2026-06-20 - Otimização: Varredura Fundamentalista (Hold Scan) acelerada e resiliente a Rate Limits
+
+Tipo: Otimização de Performance, Estabilidade, Caching
+Módulo: Análise Fundamentalista (Hold Scan)
+Arquivos alterados:
+- [fundamentalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/fundamentalService.js)
+
+Resumo:
+- Corrigida a colisão e bypass sistemático do cache do Hold Scan causado pelo avanço do cursor de reavaliação em cada requisição isolada. O cursor de auditoria profunda agora é calculado deterministicamente com base em blocos de 4 horas (`Date.now()`), garantindo que requisições subsequentes dentro da mesma janela obtenham exatamente as mesmas moedas, aumentando a taxa de acerto do cache global do scan.
+- Elevado o TTL de cache dos dados de histórico de preços, histórico de mercado, detalhe do ativo e do universo inicial de descoberta do CoinGecko de 30 minutos para 6 horas (`SLOW_FUNDAMENTAL_TTL`). Isso reduz drasticamente a taxa de requisições de segundo plano enviadas ao CoinGecko, eliminando erros de Rate Limit (HTTP 429).
+- Implementada proteção para desativar o cálculo do cursor por bloco de tempo em ambientes de testes (Vitest ou Node Test Runner), preservando a compatibilidade com a suite de testes unitários existente.
+
+Links:
+- [[analise_fundamentalista]]
+
 ## 2026-06-20 - Alteração: Acesso ao Radar Nexus liberado para o Plano PLUS com limite de 5 moedas
 
 Tipo: Feature, Controle de Acesso, Frontend

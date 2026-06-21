@@ -43,9 +43,11 @@ A interface da aba, implementada em `FundamentalAnalysis.tsx`, divide-se nas seg
    - Executar a varredura do Radar de Hold custa **25 Spark Credits**.
    - O salvamento, listagem ou exclusão de itens na Hold Watchlist pessoal **não** consome créditos.
    - Respostas de erro disparam estornos automáticos de créditos.
-3. **Limitação de Rate Limit Externo**:
+3. **Limitação de Rate Limit Externo e Caching**:
    - Para gerenciar o rate limit da API da CoinGecko pública, a varredura limita a auditoria profunda a no máximo 6 ativos por rodada.
-   - A descoberta inicial consulta até três páginas de mercado (até 750 ativos), mantém até 24 candidatos visíveis por padrão e gira a fila de auditoria profunda entre as rodadas.
+   - O cursor de auditoria profunda é atualizado de forma determinística com base em janelas de tempo de 4 horas. Isso garante que chamadas subsequentes na mesma janela consultem exatamente as mesmas moedas, permitindo um aproveitamento de 100% do cache consolidado do scan global de 30 minutos.
+   - Dados estáticos que mudam muito lentamente (detalhe da moeda, histórico de preços, histórico de mercado e lista da descoberta de mercado do CoinGecko) utilizam um TTL estendido de cache de 6 horas (`SLOW_FUNDAMENTAL_TTL`).
+   - A descoberta inicial consulta até três páginas de mercado (até 750 ativos), mantém até 24 candidatos visíveis por padrão e gira a fila de auditoria profunda de forma determinística entre as rodadas.
 4. **Diversidade da Descoberta**:
    - O radar distribui candidatos entre quatro grupos: produto com TVL, microcaps líquidas, projetos emergentes e projetos em crescimento.
    - Porte pequeno não equivale a aprovação. Volume mínimo, turnover, anti-FOMO e bloqueios de contrato continuam obrigatórios.

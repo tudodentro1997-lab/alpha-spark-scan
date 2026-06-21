@@ -604,7 +604,7 @@ export async function runRotatingScanner(options = {}) {
     const executableSignals = [];
     const executionDecisions = [];
     const radarDisplayCandidates = [];
-    const chunkSize = 3; // Lotes de 3 moedas para paralelismo sem Rate Limit
+    const chunkSize = 2; // Lotes de 2 moedas para evitar enfileiramento longo e timeouts
     let deepAnalyzed = 0;
 
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
@@ -639,7 +639,7 @@ export async function runRotatingScanner(options = {}) {
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
           let timeoutId;
           const timeoutPromise = new Promise((_, reject) => {
-            timeoutId = setTimeout(() => reject(new Error('Análise profunda excedeu o limite de 12 segundos')), 12000);
+            timeoutId = setTimeout(() => reject(new Error('Análise profunda excedeu o limite de 25 segundos')), 25000);
           });
 
           const fetchPromise = (async () => {

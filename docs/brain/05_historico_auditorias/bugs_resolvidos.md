@@ -1,5 +1,20 @@
 # Bugs Resolvidos
 
+## 2026-06-21 - Timeouts de Análise Profunda e Vazamento de Créditos Spark (/scan, /analyze, /chart-screenshot)
+
+- Sintomas:
+  1. Ocorrência de erros repetidos no log do console: `⚠️ [SCAN-V2] Erro na análise profunda de [MOEDA]: Análise profunda excedeu o limite de 12 segundos`.
+  2. Chamadas de varredura manual (`/analyze`), print de tela (`/chart-screenshot`) e varredura simples (`/scan`) cobravam créditos do usuário comum, mas não estornavam o saldo caso a chamada falhasse.
+- Causas:
+  1. A análise profunda em `scannerV2.js` realizava requisições concorrentes em blocos de 3 (`chunkSize = 3`). Para cada ativo finalista em futuros, são feitas 9 chamadas HTTP. Isso acumulava 27 requisições na fila de rate limit do CCXT. Como a CCXT executa requisições de forma serializada sob `enableRateLimit`, o tempo acumulado ultrapassava o limite estrito de 12 segundos.
+  2. As rotas `/scan`, `/analyze` e `/chart-screenshot` não utilizavam a opção `{ refundOnFailure: true }` no middleware `requireCredits`.
+- Correções:
+  1. Reduzido o lote de concorrência (`chunkSize`) de 3 para 2 no Estágio 2 de `scannerV2.js` para diminuir o enfileiramento inicial da CCXT.
+  2. Aumentado o temporizador individual de análise profunda no `Promise.race` de 12 para 25 segundos, garantindo tempo suficiente para completar as requisições em fila sob latência de rede/proxy.
+  3. Adicionado `{ refundOnFailure: true }` às rotas `/scan`, `/analyze` e `/chart-screenshot` no middleware `requireCredits` em `marketRoutes.js`.
+- Validação: Todos os testes de unidade passaram e a integridade de rotas e varredura foi mantida.
+- Links: [[varredura_automatica]], [[busca_manual]], [[planos_e_creditos]], [[changelog]]
+
 ## 2026-06-20 - Timeouts no Autoscan (excedeu 12 segundos) e Excesso de Quota Gemini (429)
 
 - Sintomas:

@@ -8,9 +8,9 @@ const router = express.Router();
 
 router.get('/health', marketController.getHealth);
 // Busca Manual (Custo: 10 créditos)
-router.get('/analyze', requireAuth, requireCredits('analise_simples'), apiLimiter, marketController.getAnalyze);
+router.get('/analyze', requireAuth, requireCredits('analise_simples', { refundOnFailure: true }), apiLimiter, marketController.getAnalyze);
 // Sinal por Print (Custo: 15 créditos)
-router.post('/chart-screenshot', requireAuth, requireCredits('sinal_print'), apiLimiter, marketController.postChartScreenshotAnalysis);
+router.post('/chart-screenshot', requireAuth, requireCredits('sinal_print', { refundOnFailure: true }), apiLimiter, marketController.postChartScreenshotAnalysis);
 router.get('/overview', apiLimiter, marketController.getOverview);
 router.get('/score', apiLimiter, marketController.getScore);
 router.get('/signal-metrics', apiLimiter, marketController.getSignalMetricsController);
@@ -21,7 +21,7 @@ router.get('/price/:symbol', apiLimiter, marketController.getPrice);
 router.get('/candles/:symbol', apiLimiter, marketController.getCandles);
 router.get('/exchange-info', apiLimiter, marketController.getExchangeInfo);
 // Varredura Automatica (Custo: 20 creditos)
-router.get('/scan', requireAuth, requireCredits('scan_simples'), apiLimiter, marketController.getScan);
+router.get('/scan', requireAuth, requireCredits('scan_simples', { refundOnFailure: true }), apiLimiter, marketController.getScan);
 // Feed compartilhado do Autoscan de 15 minutos (consulta sem consumo de creditos)
 router.get('/auto-signals', requireAuth, apiLimiter, marketController.getAutoSignals);
 router.get('/news', apiLimiter, marketController.getNews);

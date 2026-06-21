@@ -308,8 +308,8 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [showDrawings, setShowDrawings] = useState(true);
   const [showNexusOverlay, setShowNexusOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [hoverOHLC, setHoverOHLC] = useState<{ o: number; h: number; l: number; c: number } | null>(null);
-  const [currentIndValues, setCurrentIndValues] = useState<any>(null);
+  const ohlcContainerRef = useRef<HTMLDivElement>(null);
+  const indValuesRef = useRef<HTMLDivElement>(null);
   const [fvgs, setFvgs] = useState<FVG[]>([]);
   const [, setViewportRevision] = useState(0);
 
@@ -494,21 +494,61 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     bbBasisSeriesRef.current = chart.addLineSeries({ color: 'rgba(56, 189, 248, 0.3)', lineWidth: 1, title: 'BB Basis' });
 
     chart.subscribeCrosshairMove((parameter) => {
+      const ohlcContainer = ohlcContainerRef.current;
+      const indValuesContainer = indValuesRef.current;
+
       if (!parameter.time || !candlestickSeriesRef.current) {
-        setHoverOHLC(null);
-        setCurrentIndValues(null);
+        if (ohlcContainer) {
+          ohlcContainer.innerHTML = '';
+        }
+        if (indValuesContainer) {
+          indValuesContainer.innerHTML = `
+            <div class="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
+          `;
+        }
         return;
       }
+
       const candle = parameter.seriesData.get(candlestickSeriesRef.current) as CandlestickData | undefined;
-      if (candle) setHoverOHLC({ o: candle.open, h: candle.high, l: candle.low, c: candle.close });
-      setCurrentIndValues({
-        ema9: parameter.seriesData.get(ema9SeriesRef.current!),
-        ema21: parameter.seriesData.get(ema21SeriesRef.current!),
-        ema50: parameter.seriesData.get(ema50SeriesRef.current!),
-        ema200: parameter.seriesData.get(ema200SeriesRef.current!),
-        rsi: parameter.seriesData.get(rsiSeriesRef.current!),
-        macd: parameter.seriesData.get(macdLineSeriesRef.current!),
-      });
+      if (candle && ohlcContainer) {
+        ohlcContainer.innerHTML = `
+          <span>O <b class="text-white">${formatPrice(candle.open)}</b></span>
+          <span>H <b class="text-emerald-400">${formatPrice(candle.high)}</b></span>
+          <span>L <b class="text-rose-400">${formatPrice(candle.low)}</b></span>
+          <span>C <b class="${candle.close >= candle.open ? 'text-emerald-400' : 'text-rose-400'}">${formatPrice(candle.close)}</b></span>
+        `;
+      } else if (ohlcContainer) {
+        ohlcContainer.innerHTML = '';
+      }
+
+      if (indValuesContainer) {
+        const ema9 = parameter.seriesData.get(ema9SeriesRef.current!) as any;
+        const ema21 = parameter.seriesData.get(ema21SeriesRef.current!) as any;
+        const ema50 = parameter.seriesData.get(ema50SeriesRef.current!) as any;
+        const ema200 = parameter.seriesData.get(ema200SeriesRef.current!) as any;
+        const rsi = parameter.seriesData.get(rsiSeriesRef.current!) as any;
+        const macd = parameter.seriesData.get(macdLineSeriesRef.current!) as any;
+
+        const ema9Val = formatPrice(Number(ema9?.value || 0));
+        const ema21Val = formatPrice(Number(ema21?.value || 0));
+        const ema50Val = formatPrice(Number(ema50?.value || 0));
+        const ema200Val = formatPrice(Number(ema200?.value || 0));
+        const rsiVal = Number(rsi?.value || 0).toFixed(2);
+        const macdVal = Number(macd?.value || 0).toFixed(4);
+
+        indValuesContainer.innerHTML = `
+          <div class="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
+            <span class="text-[9px] font-bold text-[#FACC15]">EMA9 ${ema9Val}</span>
+            <span class="text-[9px] font-bold text-[#38BDF8]">EMA21 ${ema21Val}</span>
+            <span class="text-[9px] font-bold text-[#F97316]">EMA50 ${ema50Val}</span>
+            <span class="text-[9px] font-bold text-[#A78BFA]">EMA200 ${ema200Val}</span>
+          </div>
+          <div class="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
+            <span class="text-[9px] font-bold text-[#C084FC]">RSI ${rsiVal}</span>
+            <span class="text-[9px] font-bold text-[#38BDF8]">MACD ${macdVal}</span>
+          </div>
+        `;
+      }
     });
     chart.timeScale().subscribeVisibleTimeRangeChange(() => setViewportRevision((revision) => revision + 1));
 
@@ -1424,14 +1464,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
             </div>
           )}
         </div>
-        {hoverOHLC && (
-          <div className="hidden md:flex gap-3 text-[10px] font-mono font-bold text-white/60">
-            <span>O <b className="text-white">{formatPrice(hoverOHLC.o)}</b></span>
-            <span>H <b className="text-emerald-400">{formatPrice(hoverOHLC.h)}</b></span>
-            <span>L <b className="text-rose-400">{formatPrice(hoverOHLC.l)}</b></span>
-            <span>C <b className={hoverOHLC.c >= hoverOHLC.o ? 'text-emerald-400' : 'text-rose-400'}>{formatPrice(hoverOHLC.c)}</b></span>
-          </div>
-        )}
+        <div ref={ohlcContainerRef} className="hidden md:flex gap-3 text-[10px] font-mono font-bold text-white/60" />
         <div className="flex items-center gap-1">
           <button title="Imantar nos candles" onClick={() => setIsMagnetActive((current) => !current)} className={cn('p-2 rounded-md', isMagnetActive ? 'text-primary bg-primary/10' : 'text-white/40')}>
             <Sparkles size={15} />
@@ -1733,23 +1766,8 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
           <div ref={chartContainerRef} className="w-full h-full" />
 
-          <div className="absolute top-3 left-3 z-20 flex flex-col gap-1 pointer-events-none">
-            {currentIndValues ? (
-              <>
-                <div className="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
-                  <span className="text-[9px] font-bold text-[#FACC15]">EMA9 {formatPrice(Number(currentIndValues.ema9?.value || 0))}</span>
-                  <span className="text-[9px] font-bold text-[#38BDF8]">EMA21 {formatPrice(Number(currentIndValues.ema21?.value || 0))}</span>
-                  <span className="text-[9px] font-bold text-[#F97316]">EMA50 {formatPrice(Number(currentIndValues.ema50?.value || 0))}</span>
-                  <span className="text-[9px] font-bold text-[#A78BFA]">EMA200 {formatPrice(Number(currentIndValues.ema200?.value || 0))}</span>
-                </div>
-                <div className="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
-                  <span className="text-[9px] font-bold text-[#C084FC]">RSI {Number(currentIndValues.rsi?.value || 0).toFixed(2)}</span>
-                  <span className="text-[9px] font-bold text-[#38BDF8]">MACD {Number(currentIndValues.macd?.value || 0).toFixed(4)}</span>
-                </div>
-              </>
-            ) : (
-              <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
-            )}
+          <div ref={indValuesRef} className="absolute top-3 left-3 z-20 flex flex-col gap-1 pointer-events-none">
+            <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
           </div>
         </main>
       </div>

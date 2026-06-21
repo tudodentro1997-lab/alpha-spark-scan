@@ -70,3 +70,9 @@ A interface da aba Live Pro, estruturada em `src/LiveTrading/index.tsx`, compree
 - `pointFromMouseEvent` registrava `getSnapPoint` nas dependencias de `useCallback` antes da declaracao da `const`, acionando a temporal dead zone do JavaScript.
 - `getSnapPoint` agora e declarado antes do callback consumidor, sem mudar magnetismo, pontos OHLC ou comportamento de desenho.
 - Validacao: build Vite de producao aprovado.
+
+## 2026-06-21 - Otimização de Performance: 60 FPS Sem Trava no Hover
+- Otimizado o gráfico da aba Live Pro (`ChartRenderer.tsx`) para obter comportamento idêntico ao TradingView.
+- Removidos os estados React `hoverOHLC` e `currentIndValues` que forçavam re-renders de todo o componente a cada pixel de movimento do cursor.
+- Implementado sistema de escrita direta via DOM com React refs (`ohlcContainerRef` e `indValuesRef`), eliminando recálculos redundantes dos desenhos em SVG e thrashing de layout.
+- Validação: Todos os testes unitários aprovados e build compilado com sucesso.

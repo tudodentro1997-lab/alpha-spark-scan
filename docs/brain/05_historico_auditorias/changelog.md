@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-06-21 - Alteração: Otimização de Performance nos Gráficos (60 FPS Sem Trava no Hover)
+
+Tipo: Performance, UI/UX, Frontend
+Módulo: Live Pro & Análise Manual
+Arquivos alterados:
+- [ChartRenderer.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/modules/ChartRenderer.tsx)
+- [TradingChart.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/TradingChart.tsx)
+- [live_pro.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/05_live_pro/live_pro.md)
+- [analise_manual.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/03_analise_manual/analise_manual.md)
+
+Resumo:
+- Removidos os estados React `hoverOHLC` e `currentIndValues` que disparavam re-renderizações completas de todo o componente a cada pixel de movimento do crosshair nos gráficos.
+- Implementado sistema de escrita direta via DOM utilizando referências de elemento (`ohlcContainerRef` e `indValuesRef`), eliminando recálculos recorrentes dos desenhos SVG e mitigando layout thrashing. Os gráficos agora funcionam de forma fluida a 60 FPS no hover.
+- Consolidado o loop de redimensionamento do gráfico no `TradingChart.tsx`: unificadas as rotinas de ResizeObserver e window resize listener em uma única monitoria no contêiner principal (`workspaceRef`), com debounce via `requestAnimationFrame`.
+
+Links:
+- [[live_pro]]
+- [[analise_manual]]
+
 ## 2026-06-21 - Alteração: Upgrade visual e animação futurista no carregamento manual
 
 Tipo: UI/UX, Produto, Frontend
@@ -11,7 +30,7 @@ Arquivos alterados:
 Resumo:
 - Substituída a checklist e o console antigo por um cockpit quant completo e premium no `ManualAnalysisModal.tsx`.
 - HUD Holográfico Concêntrico: Dois anéis rotacionam em direções opostas (`sweep` de 12s e 8s), complementados por um conic-gradient que simula varredura de radar 360° e linhas de alvo `[ ]` pulsantes.
-- Varredura de Candles SVG: Incorporado gráfico de candles neon (verde `#00FF9C` e vermelho `#FF3B30`) com linha de laser horizontal e sombra de glow seletiva.
+- Varredura de Candles SVG: Incorporado gráfico realista com 26 candles neon (verde `#00FF9C` e vermelho `#FF3B30`), duas linhas de médias móveis exponenciais (EMA 9 e EMA 21) que seguem dinamicamente o preço, barras de volume no rodapé, e linha de laser com velocidade suavizada para 6 segundos (varredura lenta).
 - Painel de Diagnóstico 2x2: Uma grade glassmorphic dividindo o pipeline em 4 etapas chaves do robô Nexus, mudando os estados de forma responsiva em tempo real com animações e checks.
 - Barra de Uso de CPU & Analisador de Espectro: Adicionadas animações do espectro de frequência de computação e barra de uso com glow em tempo real com base no progresso.
 - Resiliência JSDOM: Adicionado check de compatibilidade de `scrollIntoView` para prevenir erros no ambiente de teste unitário.

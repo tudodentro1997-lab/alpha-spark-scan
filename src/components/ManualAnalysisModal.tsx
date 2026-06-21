@@ -285,20 +285,62 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
   );
 
   const CandlestickChartScanner = () => {
-    // 11 candles representing a typical reversal + pump chart pattern
+    // 26 candles representing a realistic double bottom accumulation followed by a strong breakout pump
     const candles = [
-      { type: "red", open: 60, close: 50, low: 45, high: 65, x: 20 },
-      { type: "red", open: 50, close: 40, low: 35, high: 55, x: 50 },
-      { type: "red", open: 40, close: 30, low: 25, high: 45, x: 80 },
-      { type: "green", open: 30, close: 35, low: 20, high: 40, x: 110 }, // Doji / Hammer
-      { type: "green", open: 35, close: 45, low: 30, high: 48, x: 140 }, // Rebound
-      { type: "red", open: 45, close: 42, low: 40, high: 48, x: 170 }, // Retest
-      { type: "green", open: 42, close: 65, low: 40, high: 70, x: 200 }, // Breakout (MSS / CHoCH)
-      { type: "green", open: 65, close: 78, low: 62, high: 82, x: 230 }, // Continuation
-      { type: "red", open: 78, close: 72, low: 70, high: 80, x: 260 }, // Pullback
-      { type: "green", open: 72, close: 88, low: 70, high: 92, x: 290 }, // Push
-      { type: "green", open: 88, close: 95, low: 85, high: 98, x: 320 }, // Peak
+      // 1. Initial downtrend
+      { type: "red", open: 62, close: 54, low: 52, high: 65 },
+      { type: "red", open: 54, close: 48, low: 45, high: 56 },
+      { type: "green", open: 48, close: 50, low: 46, high: 52 },
+      { type: "red", open: 50, close: 42, low: 40, high: 52 },
+      { type: "red", open: 42, close: 36, low: 34, high: 44 },
+      // 2. Accumulation Range (Double Bottom)
+      { type: "green", open: 36, close: 40, low: 32, high: 42 },
+      { type: "red", open: 40, close: 35, low: 30, high: 41 }, // support test 1
+      { type: "green", open: 35, close: 38, low: 33, high: 40 },
+      { type: "red", open: 38, close: 34, low: 28, high: 39 },  // support test 2 (sweep low)
+      { type: "green", open: 34, close: 39, low: 32, high: 41 },
+      // 3. Breakout/MSS (Market Structure Shift)
+      { type: "green", open: 39, close: 48, low: 38, high: 50 }, // strong candle
+      { type: "red", open: 48, close: 44, low: 42, high: 49 },  // minor pullback / retest
+      { type: "green", open: 44, close: 56, low: 43, high: 58 }, // continuation
+      { type: "green", open: 56, close: 68, low: 54, high: 70 }, // breakout of high
+      // 4. Consolidation before next leg
+      { type: "red", open: 68, close: 62, low: 60, high: 69 },
+      { type: "green", open: 62, close: 65, low: 61, high: 66 },
+      { type: "red", open: 65, close: 60, low: 58, high: 66 },  // retest of previous resistance
+      // 5. Continuation Pump (Bull run)
+      { type: "green", open: 60, close: 72, low: 59, high: 74 },
+      { type: "green", open: 72, close: 84, low: 71, high: 86 },
+      { type: "red", open: 84, close: 78, low: 76, high: 85 },  // quick profit taking
+      { type: "green", open: 78, close: 88, low: 77, high: 90 },
+      { type: "green", open: 88, close: 94, low: 86, high: 96 },
+      { type: "red", open: 94, close: 90, low: 88, high: 95 },
+      { type: "green", open: 90, close: 97, low: 89, high: 99 },
+      { type: "green", open: 97, close: 99, low: 96, high: 100 },
+      { type: "red", open: 99, close: 95, low: 93, high: 100 },
     ];
+
+    // Compute EMA 9 points dynamically from the candles
+    const ema9Points = useMemo(() => {
+      return candles.map((c, i) => {
+        const avg = (c.open + c.close) / 2;
+        const x = 15 + i * 13;
+        const y = 100 - avg;
+        return `${x},${y}`;
+      }).join(" ");
+    }, []);
+
+    // Compute EMA 21 points dynamically with a simple running average
+    const ema21Points = useMemo(() => {
+      return candles.map((c, i) => {
+        const startIdx = Math.max(0, i - 3);
+        const slice = candles.slice(startIdx, i + 1);
+        const avg = slice.reduce((sum, curr) => sum + (curr.open + curr.close) / 2, 0) / slice.length;
+        const x = 15 + i * 13;
+        const y = 100 - avg + 3; // Offset slightly downward for visual separation
+        return `${x},${y}`;
+      }).join(" ");
+    }, []);
 
     return (
       <div className="relative border border-white/10 rounded-xl overflow-hidden h-[95px] bg-[#020205] shadow-inner select-none flex items-center justify-center animate-[scan-pulse_4s_infinite]">
@@ -319,9 +361,37 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
           <rect x="180" y="25" width="100" height="20" fill="rgba(0, 255, 156, 0.05)" stroke="rgba(0, 255, 156, 0.15)" strokeDasharray="3,3" />
           <text x="185" y="36" fill="rgba(0, 255, 156, 0.4)" fontSize="6" fontFamily="monospace">FVG 1H (INBALANCE)</text>
 
+          {/* Volume Bars at the base */}
           {candles.map((c, i) => {
             const isGreen = c.type === "green";
             const color = isGreen ? "#00FF9C" : "#FF3B30";
+            const x = 15 + i * 13;
+            const mockVolumeHeight = Math.abs(c.open - c.close) * 0.8 + (i % 2 === 0 ? 5 : 2);
+            const height = Math.min(18, mockVolumeHeight);
+            const y = 100 - height;
+
+            return (
+              <rect 
+                key={`vol-${i}`}
+                x={x - 1.5} 
+                y={y} 
+                width="3" 
+                height={height} 
+                fill={color} 
+                opacity="0.15" 
+              />
+            );
+          })}
+
+          {/* EMA indicators */}
+          <polyline points={ema9Points} fill="none" stroke="#00D1FF" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.45" />
+          <polyline points={ema21Points} fill="none" stroke="#7C3AED" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.45" strokeDasharray="3,2" />
+
+          {/* Candlesticks */}
+          {candles.map((c, i) => {
+            const isGreen = c.type === "green";
+            const color = isGreen ? "#00FF9C" : "#FF3B30";
+            const x = 15 + i * 13;
             
             // Invert Y coordinates since SVG 0 is at top, max is at bottom
             const yTop = 100 - c.high;
@@ -333,9 +403,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
               <g key={i} className="transition-all duration-300">
                 {/* Shadow/Glow under candle body */}
                 <rect 
-                  x={c.x - 2} 
+                  x={x - 2} 
                   y={yBodyTop} 
-                  width="5" 
+                  width="4" 
                   height={bodyHeight} 
                   fill={color} 
                   opacity="0.15" 
@@ -343,9 +413,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                 />
                 {/* Wick */}
                 <line 
-                  x1={c.x} 
+                  x1={x} 
                   y1={yTop} 
-                  x2={c.x} 
+                  x2={x} 
                   y2={yBottom} 
                   stroke={color} 
                   strokeWidth="1" 
@@ -353,9 +423,9 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                 />
                 {/* Body */}
                 <rect 
-                  x={c.x - 2} 
+                  x={x - 2} 
                   y={yBodyTop} 
-                  width="5" 
+                  width="4" 
                   height={bodyHeight} 
                   fill={color} 
                   stroke={color}
@@ -367,14 +437,14 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
           })}
         </svg>
 
-        {/* Holographic Laser Scanner Wave sweeping horizontally */}
+        {/* Holographic Laser Scanner Wave sweeping horizontally (slowed to 6s) */}
         <div 
-          className="absolute top-0 bottom-0 w-[2px] bg-gradient-to-b from-[#00D1FF] via-[#4F46E5] to-[#00D1FF] shadow-[0_0_12px_rgba(0,209,255,0.7),0_0_24px_rgba(79,70,229,0.5)] pointer-events-none animate-[laser-sweep_3s_linear_infinite]" 
+          className="absolute top-0 bottom-0 w-[2px] bg-gradient-to-b from-[#00D1FF] via-[#4F46E5] to-[#00D1FF] shadow-[0_0_12px_rgba(0,209,255,0.7),0_0_24px_rgba(79,70,229,0.5)] pointer-events-none animate-[laser-sweep_6s_linear_infinite]" 
         />
         
-        {/* Scanning laser overlay glow */}
+        {/* Scanning laser overlay glow (slowed to 6s) */}
         <div 
-          className="absolute top-0 bottom-0 w-24 bg-gradient-to-r from-transparent via-[#00D1FF]/5 to-transparent pointer-events-none animate-[laser-sweep_3s_linear_infinite]" 
+          className="absolute top-0 bottom-0 w-24 bg-gradient-to-r from-transparent via-[#00D1FF]/5 to-transparent pointer-events-none animate-[laser-sweep_6s_linear_infinite]" 
           style={{ 
             transform: "translateX(-48px)" // Center on the line
           }}

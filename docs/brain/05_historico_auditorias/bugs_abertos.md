@@ -22,21 +22,6 @@ Links:
 
 ## Lista Atual
 
-### 2026-06-17 - Vazamento de Spark Credits em falhas de rotas (/scan, /analyze, /chart-screenshot)
-
-Severidade: ALTO
-Status: ABERTO
-Modulo: SaaS / Creditos / Rotas
-Arquivo(s): `backend/src/routes/marketRoutes.js`
-Descricao: Os endpoints de Simple Scan (`/scan`), Manual Analysis (`/analyze`) e Visual Analysis (`/chart-screenshot`) consomem créditos do usuário comum mas não utilizam a opção `{ refundOnFailure: true }` no middleware `requireCredits`.
-Impacto: Se as chamadas externas das exchanges falharem com timeouts ou erros internos, os créditos do usuário são permanentemente consumidos sem retorno útil.
-Evidencia: Auditoria realizada em `backend/src/routes/marketRoutes.js`.
-Plano de correcao: Adicionar `{ refundOnFailure: true }` no middleware `requireCredits` destas três rotas.
-Links:
-- [[varredura_automatica]]
-- [[busca_manual]]
-- [[planos_e_creditos]]
-
 ### 2026-06-17 - Poluicao do Radar global por varreduras isoladas de usuarios comuns
 
 Severidade: ALTO

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-06-21 - Correção: Resolução de Timeouts da Análise Profunda (25s) e Ajuste de Créditos Spark
+
+Tipo: Correção de Bug, Estabilidade, SaaS, Faturamento
+Módulo: Varredura Automática (Autoscan), Busca Manual, Créditos SaaS
+Arquivos alterados:
+- [scannerV2.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/scanner/scannerV2.js)
+- [marketRoutes.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/routes/marketRoutes.js)
+- [varredura_automatica.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/02_sinais/varredura_automatica.md)
+- [bugs_resolvidos.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/05_historico_auditorias/bugs_resolvidos.md)
+- [bugs_abertos.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/05_historico_auditorias/bugs_abertos.md)
+
+Resumo:
+- Reduzida a concorrência no Estágio 2 de `scannerV2.js` definindo `chunkSize` de 3 para 2, mitigando o acúmulo excessivo de requisições paralelas (de 27 para 18) na fila serial do conector CCXT.
+- Aumentada a margem de timeout individual de análise profunda no `Promise.race` de 12 para 25 segundos para tolerar latências de rede e do proxy.
+- Corrigido o vazamento de créditos Spark adicionando a opção `{ refundOnFailure: true }` no middleware `requireCredits` para as rotas `/scan`, `/analyze` e `/chart-screenshot` no arquivo `marketRoutes.js`, prevenindo consumo de créditos do usuário se a chamada à exchange falhar.
+- Validação: Todos os testes passaram e a integridade do scanner foi confirmada.
+
+Links:
+- [[varredura_automatica]]
+- [[busca_manual]]
+- [[planos_e_creditos]]
+
 ## 2026-06-21 - Alteração: Otimização de Performance nos Gráficos (60 FPS Sem Trava no Hover)
 
 Tipo: Performance, UI/UX, Frontend

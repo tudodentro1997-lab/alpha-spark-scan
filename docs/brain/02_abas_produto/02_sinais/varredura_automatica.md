@@ -182,6 +182,11 @@ Anti-spam:
 - A mensagem exibe "PARA MAIS SINAIS ASSINAR PRO PARA USAR ALPHA RADAR" com ícone animado.
 - Ao clicar no banner, dispara o evento global `open-pricing-modal` para abrir o modal comercial de upgrade/planos.
 
+## 2026-06-21 - Resolução de timeouts de análise profunda e vazamento de créditos
+- Ajustada a concorrência no Estágio 2 de `scannerV2.js` reduzindo `chunkSize` de 3 para 2, mitigando o acúmulo de requisições na fila de rate limit do CCXT.
+- Aumentada a proteção de timeout de análise profunda de 12 para 25 segundos para tolerar latência de rede/proxy.
+- Corrigido o vazamento de créditos Spark adicionando `{ refundOnFailure: true }` nas rotas `/scan`, `/analyze` e `/chart-screenshot` em `marketRoutes.js`, prevenindo perda de saldo do usuário comum em caso de erro externo.
+
 ---
 
 ## 🔍 Auditoria Operacional

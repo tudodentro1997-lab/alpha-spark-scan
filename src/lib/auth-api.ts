@@ -214,6 +214,19 @@ export const authApi = {
         return handleAuthResponse(response);
     },
 
+    async updateActiveSegment(activeSegment: 'crypto' | 'forex' | 'stock' | 'commodity') {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${API_BASE_URL}/me/active-segment`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ activeSegment })
+        });
+        return handleAuthResponse(response);
+    },
+ 
     isLoggedIn() {
         return !!localStorage.getItem('auth_token');
     }

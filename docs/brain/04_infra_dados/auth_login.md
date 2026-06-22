@@ -21,7 +21,20 @@ Nota de autenticacao e usuarios.
 - Publico fica em Spot mesmo se a tela mencionar Futures como bloqueado.
 - Admin pode escolher Futures no onboarding.
 
+## Servico de E-mail (Recuperacao de Senha & OTP)
+
+- O envio de e-mails de acesso (OTP) e recuperação de senha é gerenciado via **Nodemailer** no backend.
+- Requer as variáveis de ambiente `GMAIL_USER` (e-mail remetente) e `GMAIL_PASS` (Senha de App do Google) configuradas no arquivo `.env`.
+- **Bypass de SSL local**: Adicionada a configuração `tls: { rejectUnauthorized: false }` no transportador para evitar falhas de conexão no ambiente de desenvolvimento causadas por certificados autoassinados injetados por antivírus ou proxies de rede (`Error: self-signed certificate in certificate chain`).
+
+## Segmentação de Mercado Ativo (Multi-Mercado)
+
+- Implementada a preferência `activeSegment` no modelo de usuário (`User.settings.activeSegment`), suportando os segmentos: `['crypto', 'forex', 'stock', 'commodity']`.
+- Rota criada: `POST /api/auth/me/active-segment` para atualizar a preferência do usuário logado.
+- Os feeds de AutoSignals e Autoscan são filtrados e focam exclusivamente no segmento selecionado pelo usuário.
+
 Links:
 - [[planos_e_creditos]]
 - [[seguranca]]
 - [[banco_de_dados]]
+- [[varredura_automatica]]

@@ -15,6 +15,7 @@ router.get('/overview', apiLimiter, marketController.getOverview);
 router.get('/score', apiLimiter, marketController.getScore);
 router.get('/signal-metrics', apiLimiter, marketController.getSignalMetricsController);
 router.get('/radar-audit', requireAuth, apiLimiter, marketController.getRadarAuditReport);
+router.get('/autoscan-audit', requireAuth, apiLimiter, marketController.getAutoScanAuditReport);
 // Scanner de ICOs (Custo: 30 créditos)
 router.get('/scan-icos', requireAuth, requireCredits('scan_icos', { refundOnFailure: true }), apiLimiter, marketController.getScanICOs);
 router.get('/price/:symbol', apiLimiter, marketController.getPrice);

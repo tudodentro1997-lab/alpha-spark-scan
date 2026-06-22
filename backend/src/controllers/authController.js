@@ -151,3 +151,14 @@ export const toggleAlphaRadar = async (req, res) => {
   }
 };
 
+export const updateActiveSegment = async (req, res) => {
+  try {
+    const { activeSegment } = req.body;
+    const result = await authService.updateActiveSegment(req.user, activeSegment);
+    sendSuccess(res, result);
+  } catch (error) {
+    sendError(res, error, 400);
+  }
+};
+
+

@@ -12,6 +12,9 @@ const transporter = nodemailer.createTransport({
   auth: {
     user: config.email.user,
     pass: config.email.pass
+  },
+  tls: {
+    rejectUnauthorized: false
   }
 });
 
@@ -32,6 +35,7 @@ class AuthService {
       creditBalance: balance.total,
       autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
       alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
+      activeSegment: user.settings?.activeSegment || 'crypto',
       whatsappAlerts: {
         enabled: Boolean(user.settings?.whatsappAlerts?.enabled),
         phone: user.settings?.whatsappAlerts?.phone || '',
@@ -168,6 +172,7 @@ class AuthService {
         creditBalance,
         autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
         alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
+        activeSegment: user.settings?.activeSegment || 'crypto',
         onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       } 
     };
@@ -253,6 +258,7 @@ class AuthService {
         creditBalance,
         autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
         alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
+        activeSegment: user.settings?.activeSegment || 'crypto',
         onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       } 
     };
@@ -310,6 +316,7 @@ class AuthService {
         creditBalance,
         autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
         alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
+        activeSegment: user.settings?.activeSegment || 'crypto',
         onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
       }
     };
@@ -467,6 +474,24 @@ class AuthService {
 
     await user.save();
     return { alphaRadarEnabled: user.alphaRadarEnabled };
+  }
+
+  async updateActiveSegment(authUser, activeSegment) {
+    const user = await User.findOne({ email: authUser?.email });
+    if (!user) throw new Error('Usuário não encontrado.');
+
+    if (!['crypto', 'forex', 'stock', 'commodity'].includes(activeSegment)) {
+      throw new Error('Segmento de mercado inválido.');
+    }
+
+    if (!user.settings) {
+      user.settings = { activeSegment };
+    } else {
+      user.settings.activeSegment = activeSegment;
+    }
+    user.markModified('settings');
+    await user.save();
+    return { activeSegment: user.settings.activeSegment };
   }
 }
 

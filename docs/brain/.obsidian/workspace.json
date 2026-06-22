@@ -11,10 +11,14 @@
             "id": "dc800706e2bcc281",
             "type": "leaf",
             "state": {
-              "type": "graph",
-              "state": {},
-              "icon": "lucide-git-fork",
-              "title": "Visualização em gráfico"
+              "type": "markdown",
+              "state": {
+                "file": "04_infra_dados/mercado_cripto.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "mercado_cripto"
             }
           }
         ]
@@ -91,6 +95,7 @@
             "state": {
               "type": "backlink",
               "state": {
+                "file": "04_infra_dados/mercado_cripto.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -100,7 +105,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "Links inversos"
+              "title": "Links inversos para mercado_cripto"
             }
           },
           {
@@ -180,6 +185,11 @@
   },
   "active": "dc800706e2bcc281",
   "lastOpenFiles": [
+    "04_infra_dados/mercado_commodities.md",
+    "04_infra_dados/mercado_acoes.md",
+    "04_infra_dados/mercado_forex.md",
+    "04_infra_dados/mercado_cripto.md",
+    "04_infra_dados/yahoo_finance.md",
     "02_abas_produto/05_live_pro/live_pro.md",
     "02_abas_produto/02_sinais/sinais.md",
     "02_abas_produto/02_sinais/varredura_automatica.md",
@@ -203,11 +213,6 @@
     "05_historico_auditorias/bugs_abertos.md",
     "04_infra_dados/testes_pre_lancamento.md",
     "04_infra_dados/infraestrutura.md",
-    "04_infra_dados/auth_login.md",
-    "04_infra_dados/planos_e_creditos.md",
-    "04_infra_dados/seguranca.md",
-    "04_infra_dados/banco_de_dados.md",
-    "04_infra_dados/api_exchanges.md",
     "05_historico_auditorias",
     "04_infra_dados",
     "03_nexus_execucao",

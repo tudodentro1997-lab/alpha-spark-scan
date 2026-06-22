@@ -343,7 +343,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
     }, []);
 
     return (
-      <div className="relative border border-white/10 rounded-xl overflow-hidden h-[95px] bg-[#020205] shadow-inner select-none flex items-center justify-center animate-[scan-pulse_4s_infinite]">
+      <div className="relative border border-white/10 rounded-xl overflow-hidden h-[95px] bg-[#020205] shadow-inner select-none animate-[scan-pulse_4s_infinite]">
         {/* Background gridlines */}
         <div className="absolute inset-0 pointer-events-none opacity-20">
           <div className="w-full h-full" style={{
@@ -437,14 +437,14 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
           })}
         </svg>
 
-        {/* Holographic Laser Scanner Wave sweeping horizontally (slowed to 6s) */}
+        {/* Holographic Laser Scanner Wave sweeping horizontally (slowed to 12s, anchored with left-0 and unique keyframes) */}
         <div 
-          className="absolute top-0 bottom-0 w-[2px] bg-gradient-to-b from-[#00D1FF] via-[#4F46E5] to-[#00D1FF] shadow-[0_0_12px_rgba(0,209,255,0.7),0_0_24px_rgba(79,70,229,0.5)] pointer-events-none animate-[laser-sweep_6s_linear_infinite]" 
+          className="absolute left-0 top-0 bottom-0 w-[2px] bg-gradient-to-b from-[#00D1FF] via-[#4F46E5] to-[#00D1FF] shadow-[0_0_12px_rgba(0,209,255,0.7),0_0_24px_rgba(79,70,229,0.5)] pointer-events-none animate-[candlestick-laser-sweep_12s_linear_infinite]" 
         />
         
-        {/* Scanning laser overlay glow (slowed to 6s) */}
+        {/* Scanning laser overlay glow (slowed to 12s, anchored with left-0 and unique keyframes) */}
         <div 
-          className="absolute top-0 bottom-0 w-24 bg-gradient-to-r from-transparent via-[#00D1FF]/5 to-transparent pointer-events-none animate-[laser-sweep_6s_linear_infinite]" 
+          className="absolute left-0 top-0 bottom-0 w-24 bg-gradient-to-r from-transparent via-[#00D1FF]/5 to-transparent pointer-events-none animate-[candlestick-laser-sweep_12s_linear_infinite]" 
           style={{ 
             transform: "translateX(-48px)" // Center on the line
           }}
@@ -495,6 +495,11 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
             50% { border-color: rgba(0, 209, 255, 0.4); box-shadow: 0 0 18px rgba(0, 209, 255, 0.15); }
           }
           @keyframes laser-sweep {
+            0% { left: 0%; }
+            50% { left: 100%; }
+            100% { left: 0%; }
+          }
+          @keyframes candlestick-laser-sweep {
             0% { left: 0%; }
             50% { left: 100%; }
             100% { left: 0%; }

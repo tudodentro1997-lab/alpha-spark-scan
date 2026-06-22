@@ -24,6 +24,7 @@ class SchedulerService {
     this.overviewTimer = null;
     this.adaptiveBrainTimer = null;
     this.periodicEvaluatorTimer = null;
+    this.traditionalMarketsTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.publicSpotScanIntervalMinutes = 15;
@@ -77,6 +78,7 @@ class SchedulerService {
     if (this.adaptiveBrainTimer) { clearInterval(this.adaptiveBrainTimer); this.adaptiveBrainTimer = null; }
     if (this.periodicEvaluatorTimer) { clearInterval(this.periodicEvaluatorTimer); this.periodicEvaluatorTimer = null; }
     if (this.autoSignalsBillingTimer) { clearInterval(this.autoSignalsBillingTimer); this.autoSignalsBillingTimer = null; }
+    if (this.traditionalMarketsTimer) { clearInterval(this.traditionalMarketsTimer); this.traditionalMarketsTimer = null; }
   }
 
   start() {
@@ -104,6 +106,37 @@ class SchedulerService {
         logger.error(`[PUBLIC-SPOT] Erro na varredura Spot inicial: ${err.message}`);
       }
     }, 70000);
+
+    setTimeout(async () => {
+      logger.info('[TRADITIONAL-MARKETS] Servidor online. Iniciando primeira varredura tradicional (Forex, Ações, Commodities).');
+      try {
+        const day = new Date().getDay();
+        const isWeekDay = day !== 0 && day !== 6;
+        if (!isWeekDay) {
+          logger.info('[TRADITIONAL-MARKETS] Fim de semana: mercados tradicionais fechados. Pulando boot scan.');
+          return;
+        }
+        const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+        for (const traditionalMarket of ['forex', 'stock', 'commodity']) {
+          try {
+            logger.info(`[TRADITIONAL-MARKETS] Varrendo: ${traditionalMarket}`);
+            const scanResult = await runRotatingScanner({
+              mode: 'safe',
+              market: traditionalMarket,
+              executeNexus: false,
+              source: 'scheduler_traditional_boot',
+              isolated: true,
+              refreshUniverse: true
+            });
+            await publishSchedulerSignalFeed(traditionalMarket, scanResult, 'scheduler_traditional_boot');
+          } catch (err) {
+            logger.error(`[TRADITIONAL-MARKETS] Erro no boot scan ${traditionalMarket}: ${err.message}`);
+          }
+        }
+      } catch (err) {
+        logger.error(`[TRADITIONAL-MARKETS] Erro na varredura tradicional inicial: ${err.message}`);
+      }
+    }, 120000);
   }
 
   scheduleNext() {
@@ -356,6 +389,42 @@ class SchedulerService {
       }, 5 * 60 * 1000); // Roda a cada 5 minutos
       logger.info('💸 [SCHEDULER] Cobrança de sinais automáticos iniciada (5m).');
     }
+
+    if (!this.traditionalMarketsTimer) {
+      this.traditionalMarketsTimer = setInterval(async () => {
+        try {
+          const day = new Date().getDay();
+          const isWeekDay = day !== 0 && day !== 6;
+          if (!isWeekDay) {
+            logger.info('[SCHEDULER] Fim de semana: mercados tradicionais fechados. Pulando varredura.');
+            return;
+          }
+
+          logger.info('[SCHEDULER] Iniciando varredura em background dos mercados tradicionais...');
+          const { runRotatingScanner } = await import('./scanner/scannerV2.js');
+
+          for (const traditionalMarket of ['forex', 'stock', 'commodity']) {
+            try {
+              logger.info(`[SCHEDULER] Varrendo segmento tradicional: ${traditionalMarket}`);
+              const scanResult = await runRotatingScanner({
+                mode: 'safe',
+                market: traditionalMarket,
+                executeNexus: false,
+                source: 'scheduler_traditional_scan',
+                isolated: true,
+                refreshUniverse: true
+              });
+              await publishSchedulerSignalFeed(traditionalMarket, scanResult, 'scheduler_traditional_scan');
+            } catch (err) {
+              logger.error(`[SCHEDULER] Erro ao varrer mercado ${traditionalMarket}: ${err.message}`);
+            }
+          }
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no ciclo de mercados tradicionais: ${e.message}`);
+        }
+      }, 15 * 60 * 1000); // A cada 15 minutos
+      logger.info('[SCHEDULER] Varredura de mercados tradicionais agendada (15m, dias de semana).');
+    }
   }
 
   async startWhatsappAutoScan() {
@@ -427,7 +496,8 @@ class SchedulerService {
         positionReconciler: Boolean(this.positionReconcilerTimer),
         overview: Boolean(this.overviewTimer),
         adaptiveBrain: Boolean(this.adaptiveBrainTimer),
-        periodicEvaluator: Boolean(this.periodicEvaluatorTimer)
+        periodicEvaluator: Boolean(this.periodicEvaluatorTimer),
+        traditionalMarkets: Boolean(this.traditionalMarketsTimer)
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,

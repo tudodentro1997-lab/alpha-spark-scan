@@ -19,9 +19,13 @@ A navegação dentro da aba Nexus é dividida nas seguintes seções:
    - Lista todas as moedas atualmente monitoradas em tempo real pelo Nexus, categorizando-as por estágio operacional (`WATCHING`, `ENTRY_READY`, `SCOUT_READY`, etc.) e exibindo o plano detalhado de entrada/invalidação.
 4. **Auditoria (`RadarAuditPanel.tsx`)**:
    - Exclusivo para usuários Administradores.
-   - Exibe a performance consolidada do robô.
+   - Exibe a performance consolidada do robô Nexus.
    - Métricas: Total de trades fechados, Taxa de acerto (Win Rate), PnL real acumulado em R (lucro/prejuízo líquido) e MFE potencial (Max Favorable Excursion) acumulado, separando trades executados com sucesso de teses que andaram mas não bateram no alvo final.
-5. **Histórico (`NexusHistory.tsx`)**:
+5. **Auditoria Auto (`AutoSignalsAuditPanel.tsx`)**:
+   - Exclusivo para usuários Administradores.
+   - Exibe a performance consolidada das varreduras automáticas de segundo plano (Autoscan).
+   - Métricas baseadas nos sinais publicados/executáveis do Autoscan registrados e monitorados no `signal_journal.json`.
+6. **Histórico (`NexusHistory.tsx`)**:
    - Exclusivo para administradores.
    - Lista as operações completadas e logs cronológicos do robô.
 
@@ -37,6 +41,8 @@ A navegação dentro da aba Nexus é dividida nas seguintes seções:
     *   Retorna a lista de trades ativos no banco de dados MongoDB (modelo `Trade`).
 *   **`GET /api/nexus/audit`**:
     *   Calcula estatísticas de PnL R, Win Rate, potencial MFE dos trades arquivados.
+*   **`GET /api/market/autoscan-audit`**:
+    *   Filtra e consolida estatísticas de performance (Win Rate, alvos/stops batidos, PnL conservador acumulado em R) especificamente para os sinais gerados pelas varreduras automáticas de background.
 *   **`GET /api/nexus/history`**:
     *   Recupera o histórico paginado de operações finalizadas no banco.
 

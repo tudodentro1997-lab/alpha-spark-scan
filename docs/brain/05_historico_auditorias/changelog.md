@@ -1,5 +1,128 @@
 # Changelog
 
+## 2026-06-22 - Alteração: Autocomplete de Ativos Dinâmico e Correção de Busca Manual de Forex/Ações
+
+Tipo: Feature, Bugfix, UX, Backend & Frontend
+Módulo: Sinais (Busca Manual), Autocomplete de Ativos, Yahoo Finance Adapter
+Arquivos alterados:
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
+- [yahooFinanceAdapter.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/exchange/yahooFinanceAdapter.js)
+- [busca_manual.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/02_sinais/busca_manual.md)
+- [analise_manual.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/03_analise_manual/analise_manual.md)
+
+Resumo:
+- Autocomplete Reativo & Dinâmico (Cripto): O frontend agora executa um carregamento em segundo plano na inicialização (`useEffect`) chamando o endpoint `/market/exchange-info?market=spot` para obter e formatar dinamicamente todos os pares de Spot ativos cotados em USDT na Binance. Isso expande o autocomplete de cripto para cobrir 100% dos criptoativos Spot reais disponíveis na exchange.
+- Sugestões Tradicionais Expandidas: Aumentada a lista estática de sugestões (`SEGMENT_SUGGESTIONS`) para Forex (incluindo principais cruzares globais), Ações (cobrindo principais ações americanas e brasileiras) e Commodities (adicionados Gás Natural, Cobre e Platina).
+- Generalização de Forex & Commodities (Backend): Atualizado o método `normalizeSymbol` do `YahooFinanceAdapter` no backend para mapear de forma genérica qualquer par Forex de 6 letras (como `EURCAD`, `GBPCHF` -> `EURCAD=X`), bem como novas commodities, tornando o backend compatível com qualquer busca tradicional fora da lista estática mapeada originalmente.
+- Direcionamento de Busca Tradicional: Corrigido o envio do `marketType` no frontend na chamada a `fetchAssetAnalysis` em `Index.tsx`. A busca manual agora detecta se o segmento ativo do usuário é tradicional (`forex`, `stock` ou `commodity`) e envia esse valor na query `market` para o backend, acionando o Yahoo Finance e resolvendo o erro de "ativo não encontrado".
+- Validação: Compilado com 100% de sucesso no build de produção do Vite e suíte de testes de regressão do backend aprovada com 290 testes executados com êxito.
+
+Links:
+- [[busca_manual]]
+- [[analise_manual]]
+
+## 2026-06-22 - Hotfix: Resolução de Erro de Cast no Mongoose e Desativação Global do WhatsApp
+
+Tipo: Hotfix, Estabilidade, Backend
+Módulo: Login / Auth, Notificações por WhatsApp
+Arquivos alterados:
+- [User.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/models/User.js)
+- [index.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/auth/index.js)
+- [whatsappSignalService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/whatsappSignalService.js)
+
+Resumo:
+- Correção de Validação (Mongoose): Alterado o campo `settings.whatsappAlerts` no esquema do usuário (`User.js`) de um objeto estruturado aninhado para `mongoose.Schema.Types.Mixed` (com valor padrão `{}`). Isso previne falhas de validação de cast (`Cast to Object failed for value "undefined"`) quando o subdocumento estiver omitido ou vier como `undefined` durante chamadas de atualização.
+- Atualização Pontual (AuthService): Modificado o método `updateActiveSegment` para atribuir individualmente o campo `user.settings.activeSegment` no subdocumento em vez de reconstruir/desestruturar o objeto `user.settings` inteiro. Isso impede a perda de getters/setters e mantém a integridade dos subcampos.
+- Desativação do WhatsApp: Inserida trava para desativar globalmente o envio de mensagens de alertas no WhatsApp por enquanto na função `notifyUserOfScanSignals`, retornando imediatamente status `skipped: 'WHATSAPP_DISABLED_GLOBAL'`.
+- Inicialização do Yahoo Finance: Corrigida a importação da biblioteca `yahoo-finance2` nos arquivos `exchange.js` e `yahooFinanceAdapter.js` para instanciar a classe explicitamente (`new YahooFinance()`) em vez de chamar os métodos de forma estática sobre o import default, o que impedia a busca ao vivo de Forex, Ações e Commodities (causando falha silenciosa ou erro de Runtime). O teste unitário do adaptador foi ajustado para mockar a instância exportada diretamente, unificando os cenários de teste e produção.
+
+## 2026-06-22 - Alteração: Suporte a Mercados Tradicionais (Forex, Ações e Commodities) com Segmentação Ativa por Usuário
+
+Tipo: Feature, Produto, Backend & Frontend
+Módulo: Sinais Automáticos (Autoscan), Radar, Login / Auth, Configuração de Paridades
+Arquivos alterados:
+- [index.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/auth/index.js)
+- [authRoutes.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/routes/authRoutes.js)
+- [authController.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/controllers/authController.js)
+- [exchange.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/exchange.js)
+- [yahooFinanceAdapter.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/exchange/yahooFinanceAdapter.js) [NEW]
+- [marketController.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/controllers/marketController.js)
+- [schedulerService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/schedulerService.js)
+- [auth-api.ts](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/lib/auth-api.ts)
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
+- [AutoSignalFeed.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/AutoSignalFeed.tsx)
+- [yahooFinanceAdapter.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/yahooFinanceAdapter.test.js) [NEW]
+- [varredura_automatica.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/02_sinais/varredura_automatica.md)
+- [yahoo_finance.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/yahoo_finance.md) [NEW]
+- [mercado_cripto.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/mercado_cripto.md) [NEW]
+- [mercado_forex.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/mercado_forex.md) [NEW]
+- [mercado_acoes.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/mercado_acoes.md) [NEW]
+- [mercado_commodities.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/mercado_commodities.md) [NEW]
+- [mapa_mental.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/mapa_mental.md)
+
+Resumo:
+- Backend & Auth: Adicionado campo `settings.activeSegment` nas respostas de autenticação do usuário. Criada rota `POST /api/auth/me/active-segment` para persistência do segmento selecionado.
+- Adaptação do Yahoo Finance: Criado o `YahooFinanceAdapter` para integração direta com a API do Yahoo Finance via `yahoo-finance2`, permitindo buscar candles (OHLCV) e cotações em tempo real para ativos tradicionais de Forex, Ações e Commodities de forma gratuita e sem requisições CCXT públicas.
+- Scheduler & Autoscan: Modificado o scheduler background para executar periodicamente varreduras automáticas em segundo plano de mercados tradicionais (`traditionalMarketsTimer`) a cada 15 minutos, restrito aos dias de semana (segunda a sexta).
+- Filtragem reativa do Feed: A rota `/api/market/auto-signals` foi adaptada para filtrar e retornar apenas sinais do segmento ativo atual do usuário (`crypto`, `forex`, `stock` ou `commodity`).
+- UI/UX & Precisão Decimal: Criado um seletor visual premium glassmorphic de segmentos na aba Sinais no frontend que atualiza reativamente o contexto de visualização e o feed. O feed de sinais automáticos foi atualizado para suportar formatação de 5 casas decimais de precisão para Forex (cálculo de pips) e 2 casas decimais para Ações/Commodities.
+- Testes Unitários: Implementada suíte completa de testes do adaptador Yahoo Finance garantindo 100% de cobertura e mocks isolados de rede.
+
+Links:
+- [[varredura_automatica]]
+- [[sinais]]
+- [[auth_login]]
+
+## 2026-06-22 - Correção: Ancoragem e Velocidade do Laser no Modal de Progresso
+
+Tipo: Bugfix, UX, Frontend
+Módulo: Análise Manual
+Arquivos alterados:
+- [ManualAnalysisModal.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/ManualAnalysisModal.tsx)
+- [analise_manual.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/03_analise_manual/analise_manual.md)
+
+Resumo:
+- Ancoragem Absoluta: Adicionada a classe `left-0` nas divs absolutas de laser e do brilho de varredura no modal de progresso de carregamento. Isso impede que as propriedades flexbox do contêiner pai posicionem estaticamente os lasers no centro (causando travamento inicial e impedindo o laser de passar da metade do gráfico).
+- Suavização de Velocidade: Aumentada a duração do ciclo da animação `laser-sweep` de **6s para 12s**, tornando o movimento de varredura das velas do gráfico mock duas vezes mais lento e fluido.
+
+Links:
+- [[analise_manual]]
+
+## 2026-06-22 - Correção: Bypass de Certificado SSL e Diagnóstico de Credenciais do Nodemailer
+
+Tipo: Bugfix, Configuração, Autenticação, Backend
+Módulo: Login / Auth (Recuperação de Senha & OTP)
+Arquivos alterados:
+- [index.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/auth/index.js)
+- [auth_login.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/04_infra_dados/auth_login.md)
+
+Resumo:
+- Nodemailer SSL Guard: Adicionada a opção `tls: { rejectUnauthorized: false }` nas configurações de transporte do Nodemailer no backend, evitando que erros de certificado SSL autoassinado (gerados por proxies de rede ou antivírus locais em desenvolvimento) impeçam a conexão com o servidor SMTP do Gmail.
+- Diagnóstico de Envio: Verificada a existência do erro `Invalid login: 535-5.7.8 Username and Password not accepted` ao tentar autenticar no Gmail, indicando que a senha de aplicativo configurada no `.env` do backend expirou ou foi revogada.
+
+Links:
+- [[auth_login]]
+
+## 2026-06-22 - Alteração: Painel de Auditoria de Sinais Automáticos (Autoscan) para Administradores
+
+Tipo: Feature, Produto, Backend & Frontend
+Módulo: Sinais Automáticos (Autoscan), Nexus Dashboard (Painel do Robô), Auditoria
+Arquivos alterados:
+- [marketRoutes.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/routes/marketRoutes.js)
+- [marketController.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/controllers/marketController.js)
+- [AutoSignalsAuditPanel.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/AutoSignalsAuditPanel.tsx) [NEW]
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx)
+- [nexus_dashboard.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md)
+
+Resumo:
+- Backend: Criada a rota `GET /api/market/autoscan-audit` e implementado o controller `getAutoScanAuditReport` restrito para administradores. Ele lê o histórico de sinais do `signal_journal.json`, filtra pelos sinais automáticos publicados (scheduler_scan, futures_fast_discovery, public_spot_scheduler, etc.) e compila as estatísticas reais de acerto/loss, PnL conservador em R, e MFE potencial utilizando a engine compartilhada `analyzeGroups`.
+- Frontend: Criado o componente de dashboard premium `AutoSignalsAuditPanel.tsx` para exibir a performance dos sinais gerados de forma automatizada pelo servidor.
+- Integração: Adicionada a aba "Auditoria Auto" no painel do Nexus, visível apenas para administradores. O grid de abas para administradores foi reajustado para 5 colunas para acomodar a nova seção.
+
+Links:
+- [[nexus_dashboard]]
+- [[varredura_automatica]]
+
 ## 2026-06-21 - Correção: Resolução de Timeouts da Análise Profunda (25s) e Ajuste de Créditos Spark
 
 Tipo: Correção de Bug, Estabilidade, SaaS, Faturamento

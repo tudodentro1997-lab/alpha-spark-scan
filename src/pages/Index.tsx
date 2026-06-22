@@ -15,6 +15,7 @@ import { LanguageSelector } from "@/components/LanguageSelector";
 import { PricingModal } from "@/components/PricingModal";
 import { RadarPanel } from "@/components/RadarPanel";
 import { RadarAuditPanel } from "@/components/RadarAuditPanel";
+import { AutoSignalsAuditPanel } from "@/components/AutoSignalsAuditPanel";
 import { 
   Zap, Brain, Shield, Star, Crown, Settings, 
   TrendingUp, TrendingDown, Clock, Search, 
@@ -69,6 +70,28 @@ const PublicNexusComingSoon = () => (
   </div>
 );
 
+const SEGMENT_SUGGESTIONS: Record<string, string[]> = {
+  crypto: [
+    "BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT", "XRP/USDT",
+    "ADA/USDT", "AVAX/USDT", "DOT/USDT", "MATIC/USDT", "LINK/USDT",
+    "UNI/USDT", "LTC/USDT", "ATOM/USDT", "NEAR/USDT", "APT/USDT",
+    "ARB/USDT", "OP/USDT", "SUI/USDT", "DOGE/USDT", "SHIB/USDT"
+  ],
+  forex: [
+    "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD", "USD/CHF", "NZD/USD",
+    "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY", "CAD/JPY", "CHF/JPY", "EUR/AUD",
+    "EUR/CAD", "EUR/CHF", "GBP/AUD", "GBP/CAD", "GBP/CHF", "AUD/CAD", "AUD/CHF"
+  ],
+  stock: [
+    "AAPL", "MSFT", "GOOG", "AMZN", "TSLA", "NVDA", "META", "NFLX", "DIS",
+    "AMD", "INTC", "PYPL", "COIN", "BABA", "PETR4", "VALE3", "ITUB4", "BBDC4", 
+    "ABEV3", "BBAS3", "WEGE3", "MGLU3", "RENT3", "ITSAS4", "SUZB3", "GGBR4"
+  ],
+  commodity: [
+    "GOLD", "SILVER", "OIL", "BRENT", "NATURAL_GAS", "COPPER", "PLATINUM"
+  ]
+};
+
 const Index = () => {
   const { user, isAuthenticated, logout, setUser, isAdmin, refreshProfile } = useAuth();
   const { t } = useI18n();
@@ -82,6 +105,8 @@ const Index = () => {
   const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null);
   const [scanResults, setScanResults] = useState<CryptoAsset[] | null>(null);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [cryptoSymbols, setCryptoSymbols] = useState<string[]>([]);
   const [scanLogs, setScanLogs] = useState<any[]>([]);
   const [scanProgress, setScanProgress] = useState(0);
   const [currentScanSymbol, setCurrentScanSymbol] = useState<string | null>(null);
@@ -102,6 +127,28 @@ const Index = () => {
   useEffect(() => {
     setMarketType(isAdmin ? 'futures' : 'spot');
   }, [isAdmin]);
+
+  useEffect(() => {
+    const loadCryptoSymbols = async () => {
+      try {
+        const response = await fetch(`${getApiBaseUrl()}/market/exchange-info?market=spot`, {
+          headers: { 'Bypass-Tunnel-Reminder': 'true' }
+        });
+        if (response.ok) {
+          const json = await response.json();
+          const symbolsData = (json.data?.symbols || [])
+            .filter((s: any) => s.quote === 'USDT')
+            .map((s: any) => `${s.base}/${s.quote}`);
+          if (symbolsData.length > 0) {
+            setCryptoSymbols(symbolsData);
+          }
+        }
+      } catch (err) {
+        console.warn("Falha ao carregar símbolos dinâmicos para autocomplete:", err);
+      }
+    };
+    void loadCryptoSymbols();
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated || !user?.email) return;
@@ -508,7 +555,11 @@ const Index = () => {
     setIsManualAnalysisOpen(true);
     setPendingManualResult(null);
     try {
-      const found = await fetchAssetAnalysis(cleanSymbol, marketType, options);
+      const activeSegment = (user as any)?.activeSegment || 'crypto';
+      const targetMarket = ['forex', 'stock', 'commodity'].includes(activeSegment)
+        ? activeSegment
+        : marketType;
+      const found = await fetchAssetAnalysis(cleanSymbol, targetMarket, options);
       void refreshProfile();
       if (found) {
         setPendingManualResult(found);
@@ -538,7 +589,22 @@ const Index = () => {
     } finally {
       setIsSearching(false);
     }
-  }, [marketType, refreshProfile]);
+  }, [marketType, refreshProfile, user]);
+
+  const handleSegmentChange = useCallback(async (segment: 'crypto' | 'forex' | 'stock' | 'commodity') => {
+    try {
+      if (!isAuthenticated) {
+        toast.error("Você precisa estar logado para alterar o segmento de mercado.");
+        return;
+      }
+      toast.loading("Alterando mercado ativo...", { id: 'segment-change' });
+      await authApi.updateActiveSegment(segment);
+      setUser((prev: any) => prev ? { ...prev, activeSegment: segment } : prev);
+      toast.success(`Mercado ativo alterado para ${segment.toUpperCase()}!`, { id: 'segment-change' });
+    } catch (err: any) {
+      toast.error(`Erro ao alterar mercado: ${err.message}`, { id: 'segment-change' });
+    }
+  }, [isAuthenticated, setUser]);
 
   const handleSearch = useCallback(() => {
     if (!searchQuery.trim()) return;
@@ -766,6 +832,38 @@ const Index = () => {
                 <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#4F46E5]/40 to-[#4F46E5]/40" />
               </div>
 
+              {/* Seletor de Segmento Ativo */}
+              <div className="flex justify-center my-4">
+                <div className="relative p-[1.5px] rounded-2xl bg-gradient-to-r from-[#4F46E5]/30 via-[#00D1FF]/30 to-[#7C3AED]/30 shadow-[0_0_24px_rgba(79,70,229,0.15)] max-w-2xl w-full">
+                  <div className="flex items-center justify-between bg-[#0a0a1a]/85 backdrop-blur-xl p-1.5 rounded-2xl gap-1">
+                    {[
+                      { id: 'crypto', label: 'Cripto', icon: Zap, color: 'from-[#4F46E5] to-[#7C3AED]' },
+                      { id: 'forex', label: 'Forex', icon: Globe, color: 'from-[#00D1FF] to-[#4F46E5]' },
+                      { id: 'stock', label: 'Ações', icon: BarChart3, color: 'from-amber-500 to-orange-500' },
+                      { id: 'commodity', label: 'Commodities', icon: Crown, color: 'from-purple-500 to-pink-500' }
+                    ].map((seg) => {
+                      const activeSegment = (user as any)?.activeSegment || 'crypto';
+                      const isActive = activeSegment === seg.id;
+                      return (
+                        <button
+                          key={seg.id}
+                          onClick={() => handleSegmentChange(seg.id as any)}
+                          className={cn(
+                            "flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-[10px] md:text-xs font-black uppercase tracking-widest transition-all border border-transparent whitespace-nowrap text-[#9CA3D4] hover:text-white",
+                            isActive 
+                              ? `bg-gradient-to-br ${seg.color} text-white shadow-lg shadow-black/35 scale-[1.02] border-[#ffffff]/10` 
+                              : "hover:bg-[#141432]/40"
+                          )}
+                        >
+                          <seg.icon size={14} className={isActive ? "animate-pulse" : ""} />
+                          {seg.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8">
                  {/* CARD: Autoscan */}
                  <div className="relative group">
@@ -829,35 +927,91 @@ const Index = () => {
                           <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-gradient-to-r from-[#00D1FF] to-[#4F46E5] text-white shadow-md' : 'text-[#9CA3D4] hover:text-white'}`}>⚡ FUTUROS</button>
                         )}
                       </div>
-                      <form 
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!isSearching && searchQuery.trim()) handleSearch();
-                        }}
-                        className="space-y-3 w-full"
-                      >
-                        <div className="flex gap-2.5 md:gap-3 w-full">
-                          <Input
-                            placeholder="Buscar ativo (Ex: BTC, SOL...)"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            className="bg-[#0a0a1a]/60 border-[#4F46E5]/20 focus-visible:border-[#00D1FF]/50 h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:text-[#9CA3D4]/40"
-                          />
-                          <Button
-                            type="submit"
-                            disabled={isSearching || !searchQuery.trim()}
-                            className="bg-gradient-to-br from-[#00D1FF] to-[#4F46E5] hover:opacity-90 text-white w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0 shadow-[0_4px_16px_rgba(0,209,255,0.3)]"
+                      {(() => {
+                        const activeSegment = (user as any)?.activeSegment || 'crypto';
+                        const suggestions = (activeSegment === 'crypto' && cryptoSymbols.length > 0)
+                          ? cryptoSymbols
+                          : (SEGMENT_SUGGESTIONS[activeSegment] || SEGMENT_SUGGESTIONS.crypto);
+                        const filteredSuggestions = searchQuery.trim()
+                          ? suggestions.filter(s => {
+                              const cleanSearch = searchQuery.trim().toLowerCase().replace('/', '');
+                              const cleanSuggestion = s.toLowerCase().replace('/', '');
+                              return cleanSuggestion.includes(cleanSearch);
+                            })
+                          : suggestions.slice(0, 5);
+
+                        return (
+                          <form 
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!isSearching && searchQuery.trim()) {
+                                handleSearch();
+                                setShowSuggestions(false);
+                              }
+                            }}
+                            className="space-y-3 w-full"
                           >
-                            {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 22} />}
-                          </Button>
-                        </div>
-                      </form>
+                            <div className="flex gap-2.5 md:gap-3 w-full relative">
+                              <div className="relative flex-1">
+                                <Input
+                                  placeholder={
+                                    activeSegment === 'crypto'
+                                      ? "Buscar ativo (Ex: BTC, SOL...)"
+                                      : activeSegment === 'forex'
+                                      ? "Buscar Forex (Ex: EUR/USD, GBP/USD...)"
+                                      : activeSegment === 'stock'
+                                      ? "Buscar Ação (Ex: AAPL, PETR4...)"
+                                      : "Buscar Commodity (Ex: GOLD, OIL...)"
+                                  }
+                                  value={searchQuery}
+                                  onChange={(e) => setSearchQuery(e.target.value)}
+                                  onFocus={() => setShowSuggestions(true)}
+                                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                                  className="bg-[#0a0a1a]/60 border-[#4F46E5]/20 focus-visible:border-[#00D1FF]/50 h-12 md:h-14 w-full rounded-xl md:rounded-2xl text-xs md:text-[14px] font-medium placeholder:text-[#9CA3D4]/40"
+                                />
+                                
+                                {/* Autocomplete Dropdown */}
+                                {showSuggestions && filteredSuggestions.length > 0 && (
+                                  <div className="absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-xl border border-[#4F46E5]/20 bg-[#0a0a1a]/95 backdrop-blur-md shadow-[0_10px_30px_rgba(0,0,0,0.8)] scrollbar-thin scrollbar-thumb-[#4F46E5]/30">
+                                    <div className="py-1.5">
+                                      {filteredSuggestions.map((suggestion) => (
+                                        <button
+                                          key={suggestion}
+                                          type="button"
+                                          onMouseDown={() => {
+                                            setSearchQuery(suggestion);
+                                            setShowSuggestions(false);
+                                            triggerManualAnalysis(suggestion);
+                                          }}
+                                          className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-bold text-[#9CA3D4] hover:bg-[#4F46E5]/20 hover:text-white transition-colors"
+                                        >
+                                          <span>{suggestion}</span>
+                                          <span className="text-[10px] text-[#00D1FF]/70 font-semibold uppercase tracking-wider">
+                                            {activeSegment === 'crypto' ? 'Cripto' : activeSegment.toUpperCase()}
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                              <Button
+                                type="submit"
+                                disabled={isSearching || !searchQuery.trim()}
+                                className="bg-gradient-to-br from-[#00D1FF] to-[#4F46E5] hover:opacity-90 text-white w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0 shadow-[0_4px_16px_rgba(0,209,255,0.3)]"
+                              >
+                                {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 22} />}
+                              </Button>
+                            </div>
+                          </form>
+                        );
+                      })()}
                    </div>
                  </div>
               </div>
 
               <AutoSignalFeed
-                market={marketType}
+                market={['forex', 'stock', 'commodity'].includes((user as any)?.activeSegment || 'crypto') ? ((user as any)?.activeSegment || 'crypto') : marketType}
                 isAdmin={isAdmin}
                 isAuthenticated={isAuthenticated}
                 onAnalyzeAsset={(symbol) => triggerManualAnalysis(symbol, { source: 'radar' })}
@@ -918,7 +1072,7 @@ const Index = () => {
                   <Tabs defaultValue="monitor" className="w-full max-w-6xl">
                     <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
                       <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
-                      <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-4" : "grid-cols-2")}>
+                      <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-5" : "grid-cols-2")}>
                         <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                           <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                         </TabsTrigger>
@@ -928,6 +1082,11 @@ const Index = () => {
                         {isAdmin && (
                           <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                             <BarChart3 size={14} /> Auditoria
+                          </TabsTrigger>
+                        )}
+                        {isAdmin && (
+                          <TabsTrigger value="auto-audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <BarChart3 size={14} /> Auditoria Auto
                           </TabsTrigger>
                         )}
                         {isAdmin && (
@@ -948,6 +1107,11 @@ const Index = () => {
                       {isAdmin && (
                         <TabsContent value="audit">
                           <RadarAuditPanel />
+                        </TabsContent>
+                      )}
+                      {isAdmin && (
+                        <TabsContent value="auto-audit">
+                          <AutoSignalsAuditPanel />
                         </TabsContent>
                       )}
                       {isAdmin && (

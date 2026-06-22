@@ -1,5 +1,8 @@
 import ccxt from 'ccxt';
 import logger from '../utils/logger.js';
+import { YahooFinanceAdapter } from './exchange/yahooFinanceAdapter.js';
+import YahooFinance from 'yahoo-finance2';
+const yahooFinance = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
 
 /**
  * Classe para controle de concorrência, Rate Limit RPM e Circuit Breaker para chamadas CCXT
@@ -106,6 +109,7 @@ class ExchangeService {
   constructor() {
     this.marketsLoaded = false;
     this.limiter = new RequestQueueAndCircuitBreaker();
+    this.yahooAdapter = new YahooFinanceAdapter();
     this.refreshClients();
   }
 
@@ -202,6 +206,10 @@ class ExchangeService {
   getClient(exchangeName = "binance", marketType = 'spot') {
     const name = exchangeName.toLowerCase();
     const type = (marketType === 'future' || marketType === 'futures') ? 'futures' : marketType;
+    
+    if (name === 'yahoo' || ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+      return this.yahooAdapter;
+    }
     
     if (name === "bybit") {
       return type === 'futures' ? this.bybitFutures : this.bybitSpot;
@@ -308,6 +316,10 @@ class ExchangeService {
   normalizeSymbol(symbol, marketType = 'spot') {
     if (!symbol) return null;
     
+    if (['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+      return this.yahooAdapter.normalizeSymbol(symbol);
+    }
+    
     // 1. Limpeza e padronização
     let normalized = symbol.toUpperCase().trim().replace(/\s+/g, '').replace(/[-_]/g, '/');
     
@@ -357,6 +369,9 @@ class ExchangeService {
   }
 
   hasMarket(symbol, exchangeName = "binance", marketType = 'spot') {
+    if (exchangeName === 'yahoo' || ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+      return true;
+    }
     const client = this.getClient(exchangeName, marketType);
     const markets = client.markets || {};
     const marketKeys = Object.keys(markets);
@@ -582,6 +597,56 @@ class ExchangeService {
    * Retorna TODAS as moedas USDT com volume e preço atual
    */
   async fetchMarketOverview(exchangeName = "binance", marketType = "spot") {
+    if (exchangeName === 'yahoo' || ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+      const traditionalSymbols = {
+        forex: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CAD', 'USD/CHF', 'NZD/USD', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY'],
+        commodity: ['GOLD', 'SILVER', 'OIL', 'BRENT'],
+        stock: ['AAPL', 'MSFT', 'GOOG', 'AMZN', 'TSLA', 'NVDA', 'META', 'NFLX', 'PETR4', 'VALE3', 'ITUB4', 'BBDC4', 'ABEV3', 'BBAS3']
+      };
+
+      const type = ['stock', 'stocks'].includes(marketType) ? 'stock' : ['commodity', 'commodities'].includes(marketType) ? 'commodity' : 'forex';
+      const symbols = traditionalSymbols[type] || traditionalSymbols.forex;
+
+      logger.info(`[EXCHANGE] Yahoo Finance overview solicitado para ${marketType} (${type}). Retornando ${symbols.length} símbolos.`);
+
+      try {
+        const yahooSymbols = symbols.map(s => this.yahooAdapter.normalizeSymbol(s));
+        const quotes = await yahooFinance.quote(yahooSymbols);
+        
+        const overview = quotes.map(q => {
+          const yahooSym = q.symbol;
+          let originalSymbol = symbols.find(s => this.yahooAdapter.normalizeSymbol(s) === yahooSym) || yahooSym;
+
+          return {
+            symbol: originalSymbol,
+            base: originalSymbol,
+            price: q.regularMarketPrice || null,
+            bid: q.bid || null,
+            ask: q.ask || null,
+            spreadPct: q.bid && q.ask ? ((q.ask - q.bid) / ((q.ask + q.bid) / 2)) * 100 : null,
+            change24h: q.regularMarketChangePercent || 0,
+            volume24h: q.regularMarketVolume || 0,
+            source: 'yahoo'
+          };
+        });
+
+        return overview;
+      } catch (err) {
+        logger.error(`[EXCHANGE] Erro ao buscar quotes do Yahoo Finance: ${err.message}`);
+        return symbols.map(s => ({
+          symbol: s,
+          base: s,
+          price: null,
+          bid: null,
+          ask: null,
+          spreadPct: null,
+          change24h: 0,
+          volume24h: 0,
+          source: 'yahoo'
+        }));
+      }
+    }
+
     try {
       return await this.limiter.execute(exchangeName, marketType, async () => {
         const client = this.getClient(exchangeName, marketType);

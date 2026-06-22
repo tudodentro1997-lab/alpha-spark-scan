@@ -187,6 +187,17 @@ Anti-spam:
 - Aumentada a proteção de timeout de análise profunda de 12 para 25 segundos para tolerar latência de rede/proxy.
 - Corrigido o vazamento de créditos Spark adicionando `{ refundOnFailure: true }` nas rotas `/scan`, `/analyze` e `/chart-screenshot` em `marketRoutes.js`, prevenindo perda de saldo do usuário comum em caso de erro externo.
 
+## 2026-06-22 - Suporte a Mercados Tradicionais (Forex, Ações e Commodities)
+- Implementada a integração com o Yahoo Finance (via biblioteca `yahoo-finance2`) como adaptador de mercado tradicional (`YahooFinanceAdapter`) no backend para obter cotações e velas históricas (OHLCV).
+- Adicionada segmentação ativa por usuário (`settings.activeSegment` nas opções de perfil) entre `['crypto', 'forex', 'stock', 'commodity']` com persistência no banco e no contexto do frontend.
+- O Autoscan e o feed de sinais automáticos (`GET /api/market/auto-signals`) filtram reativamente as oportunidades com base no segmento de mercado ativo do usuário.
+- O scheduler periódico de varredura de mercados tradicionais (`traditionalMarketsTimer`) realiza buscas a cada 15 minutos e é executado apenas em dias de semana (segunda a sexta), já que os mercados tradicionais fecham aos finais de semana.
+- A exibição do feed de sinais no frontend foi atualizada para formatar as cotações com base no tipo de mercado ativo (5 casas decimais de precisão para Forex e 2 casas decimais para Ações/Commodities).
+- Ativos padrão suportados:
+  - **Forex**: `EURUSD=X` (EUR/USD), `GBPUSD=X` (GBP/USD), `USDJPY=X` (USD/JPY), `AUDUSD=X` (AUD/USD).
+  - **Ações**: `AAPL` (Apple), `TSLA` (Tesla), `MSFT` (Microsoft), `NVDA` (Nvidia), `PETR4.SA` (Petrobras), `VALE3.SA` (Vale), `ITUB4.SA` (Itaú).
+  - **Commodities**: `GC=F` (Ouro), `BZ=F` (Petróleo Brent), `CL=F` (Petróleo WTI), `SI=F` (Prata).
+
 ---
 
 ## 🔍 Auditoria Operacional

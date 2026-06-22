@@ -38,6 +38,11 @@ Este mapa mental representa o grafo de conexões de conhecimento do **Alpha Spar
 
 ## 🔌 4. Dados e Infraestrutura (Infrastructure & Data)
 * [[api_exchanges]] (Mecanismos de conexão CCXT com Binance e Bybit)
+* [[yahoo_finance]] (Yahoo Finance Adapter e integração de cotações)
+* [[mercado_cripto]] (Configurações e funcionamento 24/7 de Cripto)
+* [[mercado_forex]] (Horários e precisão decimal de Forex)
+* [[mercado_acoes]] (Bolsas americanas e B3 brasileira)
+* [[mercado_commodities]] (Contratos futuros e janelas operacionais CME/ICE)
 * [[banco_de_dados]] (Modelagem MongoDB e persistência local)
 * [[planos_e_creditos]] (Tiers de assinatura e estornos de créditos)
 * [[auth_login]] (Controle de acessos e logins de usuários)

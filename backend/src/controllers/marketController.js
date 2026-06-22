@@ -56,6 +56,9 @@ const normalizeAnalysisTimeframe = (value = '1h') => {
 
 const normalizeScreenshotMarket = (value = 'spot') => {
   const market = String(value || 'spot').trim().toLowerCase();
+  if (['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(market)) {
+    return market;
+  }
   return market === 'spot' ? 'spot' : 'futures';
 };
 
@@ -458,7 +461,17 @@ export const getAnalyze = async (req, res) => {
   const requestStartedAt = Date.now();
   beginManualAnalysis();
   try {
-    let { symbol, market: marketType = 'spot', timeframe = '1h' } = req.query;
+    let { symbol, market: marketType, timeframe = '1h' } = req.query;
+
+    if (!marketType) {
+      const { User } = await import('../models/User.js');
+      const user = await User.findOne({ 
+        $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+      });
+      const activeSegment = user?.settings?.activeSegment || 'crypto';
+      marketType = activeSegment === 'crypto' ? 'spot' : activeSegment;
+    }
+
     marketType = normalizeMarketForUser(req, marketType);
 
     if (!symbol) {
@@ -807,6 +820,46 @@ export const getRadarAuditReport = async (req, res) => {
   }
 };
 
+export const getAutoScanAuditReport = async (req, res) => {
+  try {
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+    const userEmail = (req.user?.email || '').toLowerCase();
+    const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
+
+    if (!isAdmin) {
+      return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+    }
+
+    const { getJournalRecords } = await import('../services/signalJournal.js');
+    const { analyzeGroups } = await import('../services/periodicEvaluator.js');
+
+    const records = getJournalRecords();
+
+    // Filtra apenas os sinais automáticos que não sejam rejeitados ou cooldown
+    const autoscanSources = ['scheduler_scan', 'futures_fast_discovery', 'public_spot_scheduler', 'scheduler_boot', 'public_spot_boot'];
+    const filteredSignals = records.filter(r => {
+      const isAutoscanSource = autoscanSources.includes(r.source);
+      const isRejected = r.decisionStatus === 'REJECTED' || (r.source && String(r.source).endsWith('_rejected'));
+      const isCooldown = r.source && String(r.source).endsWith('_cooldown');
+      return isAutoscanSource && !isRejected && !isCooldown;
+    });
+
+    const groupedData = analyzeGroups(filteredSignals);
+
+    sendSuccess(res, {
+      available: true,
+      reportDate: new Date().toISOString().split('T')[0],
+      generatedAt: new Date().toISOString(),
+      sourceFile: 'signal_journal.json',
+      data: groupedData
+    });
+  } catch (error) {
+    logger.error(`[AUTOSCAN AUDIT] Erro ao gerar auditoria: ${error.message}`);
+    sendError(res, error, 500);
+  }
+};
+
+
 export const getScore = async (req, res) => {
   try {
     const macro = macroService.getMacroData();
@@ -892,11 +945,13 @@ export const getAutoSignals = async (req, res) => {
     const userEmail = (req.user?.email || '').toLowerCase();
     const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
 
+    let activeSegment = 'crypto';
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({ 
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
     if (!isAdmin) {
-      const { User } = await import('../models/User.js');
-      const user = await User.findOne({ 
-        $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
-      });
       if (!user || !user.autoSignalsEnabled) {
         return res.status(403).json({
           success: false,
@@ -906,7 +961,14 @@ export const getAutoSignals = async (req, res) => {
       }
     }
 
-    const market = normalizeMarketForUser(req, req.query.market || 'spot');
+    if (user) {
+      activeSegment = user.settings?.activeSegment || 'crypto';
+    }
+
+    const market = ['forex', 'stock', 'commodity'].includes(activeSegment)
+      ? activeSegment
+      : normalizeMarketForUser(req, req.query.market || 'spot');
+
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
     const feed = await getAutoSignalFeed({ market, mode });
     if (market === 'futures') {

@@ -259,45 +259,8 @@ async function sendViaTwilioWhatsapp(to, body) {
 }
 
 export async function notifyUserOfScanSignals(authUser = {}, signals = []) {
-  if (!authUser?.email || !Array.isArray(signals) || signals.length === 0) {
-    return { attempted: 0, sent: 0, skipped: 'NO_USER_OR_SIGNALS' };
-  }
-
-  const user = await User.findOne({ email: authUser.email }).lean();
-  if (!user) return { attempted: 0, sent: 0, skipped: 'USER_NOT_FOUND' };
-
-  const settings = sanitizeSettings(user.settings?.whatsappAlerts || DEFAULT_SETTINGS);
-  if (!settings.enabled || !settings.phone) {
-    return { attempted: 0, sent: 0, skipped: 'USER_WHATSAPP_DISABLED' };
-  }
-
-  const validSignals = signals.filter((signal) => isValidWhatsappEntrySignal(signal, settings));
-  if (validSignals.length === 0) {
-    return { attempted: 0, sent: 0, skipped: 'NO_VALID_ENTRY_SIGNAL' };
-  }
-
-  let sent = 0;
-  const errors = [];
-  for (const signal of validSignals) {
-    const dedup = canSendNow(user.uid || String(user._id), signal, settings.cooldownMinutes);
-    if (!dedup.allowed) continue;
-
-    try {
-      const result = await sendViaTwilioWhatsapp(settings.phone, buildSignalWhatsappMessage(signal));
-      if (result.sent) sent += 1;
-      else errors.push(result.reason);
-    } catch (error) {
-      errors.push(error.message);
-      logger.error(`[WHATSAPP] Falha ao enviar alerta para ${user.email}: ${error.message}`);
-    }
-  }
-
-  return {
-    attempted: validSignals.length,
-    sent,
-    skipped: sent === 0 && errors.length ? errors[0] : null,
-    errors
-  };
+  // Desativado globalmente por solicitação do usuário
+  return { attempted: 0, sent: 0, skipped: 'WHATSAPP_DISABLED_GLOBAL' };
 }
 
 export const whatsappSignalService = {

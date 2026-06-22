@@ -9,7 +9,7 @@ import { authApi } from "@/lib/auth-api";
 import { useToast } from "@/hooks/use-toast";
 
 interface AutoSignalFeedProps {
-  market: "spot" | "futures";
+  market: "spot" | "futures" | "forex" | "stock" | "commodity";
   isAdmin: boolean;
   isAuthenticated: boolean;
   onAnalyzeAsset?: (symbol: string) => void;
@@ -33,12 +33,23 @@ function formatCountdown(date?: string | null) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-function SignalLevel({ label, value, tone }: { label: string; value: number | null; tone: string }) {
+function SignalLevel({ label, value, tone, market }: { label: string; value: number | null; tone: string; market?: string }) {
+  const formatted = React.useMemo(() => {
+    if (value === null) return "N/D";
+    if (market === 'forex') {
+      return `$${value.toFixed(5)}`;
+    }
+    if (market === 'stock') {
+      return `$${value.toFixed(2)}`;
+    }
+    return formatAssetPrice(value, { currency: true, empty: "N/D" });
+  }, [value, market]);
+
   return (
     <div className="rounded-xl border border-white/10 bg-black/25 p-3">
       <span className="block text-[8px] font-black uppercase tracking-widest text-white/40">{label}</span>
       <strong className={cn("mt-1 block text-xs font-black tabular-nums", tone)}>
-        {formatAssetPrice(value, { currency: true, empty: "N/D" })}
+        {formatted}
       </strong>
     </div>
   );
@@ -46,7 +57,8 @@ function SignalLevel({ label, value, tone }: { label: string; value: number | nu
 
 function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: { signal: AutoSignalFeedItem; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void }) {
   const isLong = signal.direction === "LONG";
-  const tradeDirectionLabel = isLong ? "COMPRA" : isAdmin && signal.market === "futures" ? "VENDA / SHORT" : "VENDA / PROTEÇÃO";
+  const isTraditional = ["forex", "commodity"].includes(signal.market || "");
+  const tradeDirectionLabel = isLong ? "COMPRA" : (isTraditional || (isAdmin && signal.market === "futures") ? "VENDA / SHORT" : "VENDA / PROTEÇÃO");
   const directionLabel = watching ? "AGUARDAR" : tradeDirectionLabel;
   const directionTone = watching
     ? "border-amber-400/35 bg-amber-400/10 text-amber-300"
@@ -82,10 +94,10 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <SignalLevel label={watching ? "Entrada planejada" : "Entrada"} value={signal.entry} tone="text-sky-300" />
-        <SignalLevel label="Stop loss" value={signal.stopLoss} tone="text-rose-300" />
-        <SignalLevel label="TP1" value={signal.takeProfit1} tone="text-emerald-300" />
-        <SignalLevel label="TP2" value={signal.takeProfit2} tone="text-emerald-300" />
+        <SignalLevel label={watching ? "Entrada planejada" : "Entrada"} value={signal.entry} tone="text-sky-300" market={signal.market} />
+        <SignalLevel label="Stop loss" value={signal.stopLoss} tone="text-rose-300" market={signal.market} />
+        <SignalLevel label="TP1" value={signal.takeProfit1} tone="text-emerald-300" market={signal.market} />
+        <SignalLevel label="TP2" value={signal.takeProfit2} tone="text-emerald-300" market={signal.market} />
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
@@ -132,7 +144,9 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com";
   const isAdminUser = isAdmin || user?.email === adminEmail;
   const isEnabled = Boolean(user?.autoSignalsEnabled);
-  const effectiveMarket = isAdminUser ? market : "spot";
+  const effectiveMarket = ['forex', 'stock', 'commodity'].includes(market)
+    ? market
+    : (isAdminUser ? market : "spot");
   const isFreePlan = !isAdminUser && (!user?.plano || user?.plano.toLowerCase() === 'free');
 
   const loadFeed = async (showLoading = false) => {

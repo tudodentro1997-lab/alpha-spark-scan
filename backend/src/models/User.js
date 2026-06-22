@@ -18,23 +18,10 @@ const userSchema = new mongoose.Schema({
   alphaRadarEnabled: { type: Boolean, default: false, index: true },
   lastAlphaRadarBilling: { type: Date },
   settings: {
+    activeSegment: { type: String, enum: ['crypto', 'forex', 'stock', 'commodity'], default: 'crypto' },
     theme: { type: String, default: 'dark' },
     notifications: { type: Boolean, default: true },
-    whatsappAlerts: {
-      enabled: { type: Boolean, default: false },
-      phone: { type: String, default: '' },
-      minStage: { type: String, enum: ['ENTRY', 'EXECUTABLE'], default: 'ENTRY' },
-      minScore: { type: Number, default: 70 },
-      cooldownMinutes: { type: Number, default: 60 },
-      autoScan: {
-        enabled: { type: Boolean, default: false },
-        intervalMinutes: { type: Number, default: 30 },
-        market: { type: String, enum: ['spot', 'futures'], default: 'spot' },
-        mode: { type: String, enum: ['safe', 'aggressive'], default: 'safe' },
-        lastRunAt: { type: Date },
-        nextRunAt: { type: Date }
-      }
-    },
+    whatsappAlerts: { type: mongoose.Schema.Types.Mixed, default: {} },
     onboardingCompleted: { type: Boolean, default: false },
     onboardingCompletedAt: { type: Date },
     onboardingPreferences: { type: mongoose.Schema.Types.Mixed }

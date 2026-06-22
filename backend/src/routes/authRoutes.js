@@ -20,5 +20,6 @@ router.patch('/me/whatsapp-alerts', requireAuth, authController.updateWhatsappAl
 router.get('/wallet', requireAuth, authController.getWallet);
 router.post('/me/auto-signals/toggle', requireAuth, authController.toggleAutoSignals);
 router.post('/me/alpha-radar/toggle', requireAuth, authController.toggleAlphaRadar);
+router.post('/me/active-segment', requireAuth, authController.updateActiveSegment);
 
 export default router;

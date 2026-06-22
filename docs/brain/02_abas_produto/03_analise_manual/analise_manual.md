@@ -104,3 +104,14 @@ Validação:
 - Consolidado o loop de redimensionamento do gráfico: unificadas as rotinas de Window Resize e ResizeObserver em uma única monitoria no contêiner principal (`workspaceRef`), com debounce via `requestAnimationFrame`.
 - Validação: Todos os testes passaram e o build de produção Vite completou com sucesso.
 
+## 2026-06-22 - Correção: Ancoragem e Velocidade do Laser no Modal de Progresso
+- Corrigido o bug na animação de varredura horizontal de laser e do overlay de brilho em `ManualAnalysisModal.tsx` que ficavam travados no início do gráfico por alguns segundos e avançavam apenas até a metade em certos webviews e navegadores específicos.
+- Adicionada a classe de âncora absoluta `left-0` nas duas divs de laser para garantir que a posição de layout inicial seja explicitamente a borda esquerda do contêiner, eliminando interferências das propriedades flexbox (`justify-center`) do pai.
+- Suavizada a velocidade da varredura, alterando o ciclo de animação horizontal (`laser-sweep`) de **6 segundos para 12 segundos**, tornando o movimento de passagem pelas velas mais lento, fluido e agradável.
+- Validação: Build de produção do Vite e testes unitários aprovados com sucesso.
+
+## 2026-06-22 - Alteração: Suporte a Busca de Mercados Tradicionais e Autocomplete Reativo
+- Adicionado suporte a autocomplete de ativos na busca manual, gerando sugestões segmentadas de acordo com a preferência ativa do usuário (Cripto, Forex, Ações, Commodities).
+- Corrigido o direcionamento da busca manual no frontend: a função `triggerManualAnalysis` passa a ler e enviar o `activeSegment` na query de mercado (`market`) para o backend. Isso aciona de forma correta o adaptador Yahoo Finance para ativos tradicionais (como `EUR/USD` e ações) e resolve o problema de "ativo não encontrado" gerado pelo direcionamento de spot/futures cripto.
+
+

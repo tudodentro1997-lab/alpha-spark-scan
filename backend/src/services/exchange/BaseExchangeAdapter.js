@@ -3,7 +3,7 @@ import logger from '../../utils/logger.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   BASE EXCHANGE ADAPTER — Alpha Spark NEXUS
+ *   BASE EXCHANGE ADAPTER — NEXUS
  *   Interface unificada para Market Data e Execução Física
  * ═══════════════════════════════════════════════════════
  */

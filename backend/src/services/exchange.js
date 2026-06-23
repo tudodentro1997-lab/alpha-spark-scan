@@ -1,8 +1,9 @@
 import ccxt from 'ccxt';
 import logger from '../utils/logger.js';
 import { YahooFinanceAdapter } from './exchange/yahooFinanceAdapter.js';
-import YahooFinance from 'yahoo-finance2';
-const yahooFinance = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
+
+const TRADITIONAL_MARKETS = new Set(['forex', 'stock', 'stocks', 'commodity', 'commodities']);
+const isTraditionalMarket = (marketType) => TRADITIONAL_MARKETS.has(String(marketType || '').toLowerCase());
 
 /**
  * Classe para controle de concorrência, Rate Limit RPM e Circuit Breaker para chamadas CCXT
@@ -207,7 +208,7 @@ class ExchangeService {
     const name = exchangeName.toLowerCase();
     const type = (marketType === 'future' || marketType === 'futures') ? 'futures' : marketType;
     
-    if (name === 'yahoo' || ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+    if (name === 'yahoo' || isTraditionalMarket(marketType)) {
       return this.yahooAdapter;
     }
     
@@ -316,7 +317,7 @@ class ExchangeService {
   normalizeSymbol(symbol, marketType = 'spot') {
     if (!symbol) return null;
     
-    if (['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+    if (isTraditionalMarket(marketType)) {
       return this.yahooAdapter.normalizeSymbol(symbol);
     }
     
@@ -369,7 +370,7 @@ class ExchangeService {
   }
 
   hasMarket(symbol, exchangeName = "binance", marketType = 'spot') {
-    if (exchangeName === 'yahoo' || ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+    if (String(exchangeName).toLowerCase() === 'yahoo' || isTraditionalMarket(marketType)) {
       return true;
     }
     const client = this.getClient(exchangeName, marketType);
@@ -597,7 +598,7 @@ class ExchangeService {
    * Retorna TODAS as moedas USDT com volume e preço atual
    */
   async fetchMarketOverview(exchangeName = "binance", marketType = "spot") {
-    if (exchangeName === 'yahoo' || ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType)) {
+    if (String(exchangeName).toLowerCase() === 'yahoo' || isTraditionalMarket(marketType)) {
       const traditionalSymbols = {
         forex: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CAD', 'USD/CHF', 'NZD/USD', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY'],
         commodity: ['GOLD', 'SILVER', 'OIL', 'BRENT'],
@@ -610,40 +611,43 @@ class ExchangeService {
       logger.info(`[EXCHANGE] Yahoo Finance overview solicitado para ${marketType} (${type}). Retornando ${symbols.length} símbolos.`);
 
       try {
-        const yahooSymbols = symbols.map(s => this.yahooAdapter.normalizeSymbol(s));
-        const quotes = await yahooFinance.quote(yahooSymbols);
+        const quotes = await this.yahooAdapter.fetchQuotes(symbols);
         
         const overview = quotes.map(q => {
           const yahooSym = q.symbol;
           let originalSymbol = symbols.find(s => this.yahooAdapter.normalizeSymbol(s) === yahooSym) || yahooSym;
+          const price = Number(q.regularMarketPrice || 0);
+          const baseVolume = Number(q.regularMarketVolume || 0);
+          const bid = Number(q.bid || 0);
+          const ask = Number(q.ask || 0);
+          const midpoint = bid > 0 && ask > 0 ? (ask + bid) / 2 : 0;
+          const volumeReliable = type === 'stock';
 
           return {
             symbol: originalSymbol,
             base: originalSymbol,
-            price: q.regularMarketPrice || null,
-            bid: q.bid || null,
-            ask: q.ask || null,
-            spreadPct: q.bid && q.ask ? ((q.ask - q.bid) / ((q.ask + q.bid) / 2)) * 100 : null,
-            change24h: q.regularMarketChangePercent || 0,
-            volume24h: q.regularMarketVolume || 0,
-            source: 'yahoo'
+            price: price || null,
+            bid: bid || null,
+            ask: ask || null,
+            spreadPct: midpoint > 0 && ask >= bid ? ((ask - bid) / midpoint) * 100 : null,
+            change24h: Number(q.regularMarketChangePercent || 0),
+            volume24h: volumeReliable && price > 0 ? baseVolume * price : baseVolume,
+            volumeReliable,
+            volumeUnit: volumeReliable ? 'quote_notional_estimate' : 'provider_raw_or_unavailable',
+            marketType: type,
+            source: 'yahoo',
+            timestamp: q.regularMarketTime ? new Date(q.regularMarketTime).getTime() : null
           };
-        });
+        }).filter(asset => Number.isFinite(asset.price) && asset.price > 0);
+
+        if (overview.length === 0) {
+          throw new Error(`Yahoo Finance nao retornou precos validos para ${type}.`);
+        }
 
         return overview;
       } catch (err) {
         logger.error(`[EXCHANGE] Erro ao buscar quotes do Yahoo Finance: ${err.message}`);
-        return symbols.map(s => ({
-          symbol: s,
-          base: s,
-          price: null,
-          bid: null,
-          ask: null,
-          spreadPct: null,
-          change24h: 0,
-          volume24h: 0,
-          source: 'yahoo'
-        }));
+        return [];
       }
     }
 

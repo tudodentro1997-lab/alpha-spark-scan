@@ -3,7 +3,7 @@ import { User } from '../models/User.js';
 import crypto from 'node:crypto';
 
 /**
- * Middleware that consumes Spark Credits before allowing the route to execute.
+ * Middleware that consumes Nexus Credits before allowing the route to execute.
  * @param {string} featureName - The name of the feature to consume credits for (e.g., 'scan_simples').
  */
 export const requireCredits = (featureName, options = {}) => {
@@ -47,7 +47,7 @@ export const requireCredits = (featureName, options = {}) => {
     } catch (error) {
       if (error.code === 'INSUFFICIENT_CREDITS') {
         return res.status(402).json({
-          error: 'Spark Credits insuficientes para esta ação.',
+          error: 'Nexus Credits insuficientes para esta ação.',
           code: 'INSUFFICIENT_CREDITS',
           required: error.required,
           balance: error.balance

@@ -2,6 +2,12 @@
 
 Nota de autenticacao e usuarios.
 
+## Branding Atual
+
+- E-mails de OTP e recuperacao de senha usam remetente e assunto **Nexus**.
+- Telas de login/cadastro exibem **Nexus** como nome publico.
+- Chaves antigas de onboarding/localStorage podem permanecer para compatibilidade de dados existentes.
+
 ## Regras
 
 - Usuario publico deve ter plano/assinatura verificados.

@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { SimulatedNexusAuditPanel } from '@/components/SimulatedNexusAuditPanel';
 
 type AuditStats = {
   total?: number;
@@ -376,17 +377,24 @@ export const RadarAuditPanel = () => {
 
   if (!audit?.available || !report) {
     return (
-      <div className="mx-auto max-w-3xl rounded-lg border border-white/10 bg-white/[0.03] p-10 text-center">
-        <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-          <Database size={22} />
+      <div className="mx-auto max-w-6xl space-y-6 pb-20">
+        <SimulatedNexusAuditPanel
+          scope="radar"
+          title="Auditoria em tempo real"
+          subtitle="Cada sinal publicado pelo Radar com entrada, stop e alvo vira um trade simulado acompanhado por TP/STOP depois do sinal."
+        />
+        <div className="mx-auto max-w-3xl rounded-lg border border-white/10 bg-white/[0.03] p-10 text-center">
+          <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+            <Database size={22} />
+          </div>
+          <h2 className="text-xl font-black uppercase tracking-tight text-white">Auditoria sem relatorio</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-white/45">
+            O painel aparece quando o avaliador periodico gerar o primeiro arquivo em backend/data/reports.
+          </p>
+          <Button onClick={fetchAudit} className="mt-6 gap-2 bg-primary text-black hover:bg-primary/90">
+            <RefreshCw size={16} /> Atualizar
+          </Button>
         </div>
-        <h2 className="text-xl font-black uppercase tracking-tight text-white">Auditoria sem relatorio</h2>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-white/45">
-          O painel aparece quando o avaliador periodico gerar o primeiro arquivo em backend/data/reports.
-        </p>
-        <Button onClick={fetchAudit} className="mt-6 gap-2 bg-primary text-black hover:bg-primary/90">
-          <RefreshCw size={16} /> Atualizar
-        </Button>
       </div>
     );
   }
@@ -417,6 +425,12 @@ export const RadarAuditPanel = () => {
           Atualizar
         </Button>
       </header>
+
+      <SimulatedNexusAuditPanel
+        scope="radar"
+        title="Auditoria em tempo real"
+        subtitle="Cada sinal publicado pelo Radar com entrada, stop e alvo vira um trade simulado acompanhado por TP/STOP depois do sinal."
+      />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Sinais" value={fmtNumber(overall.total)} detail={`${fmtNumber(overall.pending)} pendentes`} icon={Database} tone="cyan" />

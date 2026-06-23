@@ -69,7 +69,7 @@ Links:
 - [[varredura_automatica]]
 - [[bugs_abertos]]
 
-## 2026-06-13 - Contrato de apresentacao do plano no Alpha Radar
+## 2026-06-13 - Contrato de apresentacao do plano no Nexus Radar
 
 - O painel deve separar autorizacao atual do plano tecnico:
   - `SCOUT_CANDIDATE`, watch e movimento em formacao: `Ainda nao entrar`.
@@ -94,3 +94,17 @@ Links:
 Links:
 - [[calibracao_motor_sinais_2026_06_14]]
 - [[backtest]]
+
+## 2026-06-23 - Auditoria simulada dos sinais gerados
+
+- `recordSignal()` agora alimenta uma auditoria simulada separada da execucao.
+- Sinais com direcao, entrada, stop e TP validos criam `SimulatedNexusTrade` com status inicial `OPEN`.
+- O monitor simulado roda a cada 1 minuto e fecha por `FECHADO_TP` ou `FECHADO_STOP`.
+- O resumo diario fica em `NexusDailyAudit` e registra win rate, PnL percentual, melhor/pior trade, streaks e cortes por ativo, estrategia, timeframe e score.
+- Essa auditoria mede a qualidade do sinal publicado pelo Nexus; ela nao mede fill real, slippage, taxa ou protecao na corretora.
+- Nao usar esse resultado sozinho para liberar REAL. Ele serve para diagnosticar entrada, stop e alvo antes de qualquer decisao de execucao.
+
+Links:
+- [[nexus_dashboard]]
+- [[backtest]]
+- [[regras_nexus]]

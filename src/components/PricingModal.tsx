@@ -66,7 +66,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
         <div className="sticky top-0 bg-[#0a0a1a]/95 backdrop-blur-md z-10 px-6 py-4 md:px-10 md:py-6 border-b border-[#4F46E5]/15 flex justify-between items-center">
           <div>
             <h2 className="text-xl md:text-3xl font-black uppercase tracking-wider bg-gradient-to-r from-white to-[#9CA3D4] bg-clip-text text-transparent">
-              Alpha Spark <span className="text-[#00D1FF]">Plans</span>
+              Nexus <span className="text-[#00D1FF]">Plans</span>
             </h2>
             <p className="text-xs md:text-sm text-[#9CA3D4]/70 font-bold mt-1 uppercase tracking-widest">
               Escolha seu nível de acesso institucional
@@ -91,11 +91,11 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[#9CA3D4] font-black tracking-widest text-sm uppercase mb-2">FREE</div>
               <div className="text-4xl font-black text-white mb-6">Grátis</div>
               <ul className="space-y-4 mb-8 flex-1">
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> 50 Spark Credits Iniciais</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> 25 Spark Credits/mês</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> 50 Nexus Credits Iniciais</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> 25 Nexus Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> +5 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> Monitoramento de até 3 moedas</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Alpha Radar</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Radar</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> ICO Scanner</li>
               </ul>
               <Button disabled={currentPlan === 'FREE'} onClick={() => currentPlan !== 'FREE' && handleCheckout('free')} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'FREE' ? 'bg-[#141432] text-[#9CA3D4]' : 'bg-gray-500/10 text-gray-400 border border-gray-500/30 hover:bg-gray-500/20'}`}>
@@ -113,11 +113,11 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[10px] text-[#00D1FF] font-black uppercase tracking-wider mb-2">{plusPrice.detail}</div>
               <div className="text-xs text-[#9CA3D4] mb-6">Para analistas manuais</div>
               <ul className="space-y-4 mb-8 flex-1">
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> 100 Spark Credits/mês</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> 100 Nexus Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> +20 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Monitoramento de até 10 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Análise de Fundamentos Completa</li>
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> Nexus Alpha Radar: limite de 5 moedas</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> Nexus Radar: limite de 5 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> ICO & Pre-Sales Scanner</li>
               </ul>
               <Button onClick={() => handleCheckout(getCheckoutPlanType('plus'))} disabled={loadingPlan !== null || currentPlan === 'PLUS'} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'PLUS' ? 'bg-[#141432] text-[#00D1FF]' : 'bg-[#00D1FF]/10 text-[#00D1FF] border border-[#00D1FF]/30 hover:bg-[#00D1FF]/20'}`}>
@@ -143,10 +143,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[10px] text-[#4F46E5] font-black uppercase tracking-wider mb-2">{proPrice.detail}</div>
               <div className="text-xs text-[#9CA3D4] mb-6">Para traders ativos</div>
               <ul className="space-y-4 mb-8 flex-1">
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> 300 Spark Credits/mês</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> 300 Nexus Credits/mês</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> +30 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Monitoramento de até 30 moedas</li>
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Alpha Radar: acesso ilimitado</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Radar: acesso ilimitado</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> ICO & Pre-Sales Scanner</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Executor Automático - em breve</li>
               </ul>
@@ -159,7 +159,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
 
           <div className="h-px w-full bg-gradient-to-r from-transparent via-[#4F46E5]/30 to-transparent my-10" />
 
-          {/* Spark Credits Avulsos */}
+          {/* Nexus Credits Avulsos */}
           <div>
             <div className="flex items-center gap-3 mb-8">
               <div className="w-10 h-10 rounded-xl bg-[#00D1FF]/10 flex items-center justify-center">
@@ -167,7 +167,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               </div>
               <div>
                 <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-wider">
-                  Spark Credits
+                  Nexus Credits
                 </h3>
                 <p className="text-xs text-[#9CA3D4]">Compre créditos avulsos que não expiram para usar no Scanner e Análises</p>
               </div>

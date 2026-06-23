@@ -1,5 +1,98 @@
 # Decisoes Importantes
 
+## 2026-06-23 - Marca publica passa de Alpha Spark Scan para Nexus
+
+Contexto:
+- O usuario aprovou mudar o nome publico do produto de Alpha Spark Scan para Nexus.
+- A mudanca deve melhorar clareza de marca sem quebrar login, Firebase, Android package id, chaves antigas ou dados locais.
+
+Decisao:
+- A marca exibida para usuarios passa a ser **Nexus**.
+- `Alpha Radar` passa a ser exibido como **Nexus Radar**.
+- `Spark Credits` passa a ser exibido como **Nexus Credits**.
+- O repositorio, pasta, `appId` Android `com.alphaspark.scan`, Firebase, authDomain, secrets, storage keys e chaves locais legadas permanecem inalterados ate uma migracao tecnica planejada.
+
+Consequencias:
+- Usuario ve Nexus no app, PWA, Android, login, planos, e-mails, Telegram, relatórios e renderizadores visuais.
+- A mudanca nao altera motores, scan, score, stop, TP, regras de plano, admin Futures ou publico Spot.
+- Qualquer migracao futura de package id/domínio/arte/arquivo de logo deve ser tratada como tarefa separada.
+
+Links:
+- [[memoria_principal]]
+- [[arquitetura_atual]]
+- [[infraestrutura]]
+- [[planos_e_creditos]]
+- [[auth_login]]
+- [[sinais]]
+- [[nexus_dashboard]]
+
+## 2026-06-23 - Auditoria simulada mede sinal publicado, nao execucao real
+
+Contexto:
+- O usuario pediu que as abas Auditoria e Auditoria Auto registrassem os sinais gerados pela IA como se fossem trades reais simulados.
+- O objetivo e medir se entrada, stop e TP sugeridos pelo Nexus teriam batido alvo ou stop, sem enviar ordem real.
+
+Decisao:
+- A auditoria simulada nasce do `signal_journal`, usando `recordSignal()` como fonte oficial do que o Nexus publicou.
+- Apenas sinais com `LONG` ou `SHORT`, entrada, stop e TP principal com geometria valida viram `SimulatedNexusTrade`.
+- Sinais rejeitados, visual-only, bloqueados, no-trade ou sem plano completo ficam fora da simulacao para nao inflar estatistica.
+- O monitoramento posterior fecha em TP ou stop usando dados posteriores ao sinal; TP e stop no mesmo candle contam stop de forma conservadora.
+- Essa auditoria e separada de execucao real e separada do modo TEST do executor.
+
+Consequencias:
+- As abas podem responder se o sinal teria dado lucro/prejuizo no plano sugerido.
+- O resultado passa a medir qualidade do sinal/SL/TP, nao fill real, slippage ou protecao na exchange.
+- Qualquer decisao futura de liberar execucao real deve continuar dependendo de replay/backtest e nao apenas desta auditoria ao vivo.
+
+Links:
+- [[nexus_dashboard]]
+- [[nexus_execucao]]
+- [[backtest]]
+- [[regras_nexus]]
+
+## 2026-06-23 - Controle local de terminal deve ser admin, fixo e desabilitado em producao
+
+Contexto:
+- O usuario pediu botoes para iniciar `npm run dev:all`, `npm run build` e `ngrok` pela interface.
+- Uma API que executa terminal pode virar risco critico se aceitar comando livre ou ficar exposta ao publico.
+
+Decisao:
+- O controle local de desenvolvimento so pode existir como ferramenta administrativa.
+- As acoes permitidas sao fixas: `build`, `dev-all` e `ngrok`.
+- A API deve exigir `requireAdmin`.
+- Em producao, o recurso fica desabilitado por padrao, salvo liberacao explicita por `ALLOW_DEV_CONTROL=true`.
+- O ngrok padrao deve apontar para o frontend `8080`, nao para o backend `3001`.
+
+Consequencias:
+- O admin consegue subir ambiente local mais facil.
+- Usuarios publicos nao recebem controle de infraestrutura.
+- Nenhuma IA deve trocar isso por execucao de comando arbitrario.
+
+Links:
+- [[infraestrutura]]
+- [[seguranca]]
+- [[changelog]]
+
+## 2026-06-22 - WhatsApp retirado do Alpha Spark
+
+Contexto:
+- A integracao estava desativada para envio, mas mantinha um worker de varredura proprio.
+- O worker duplicava o trabalho do Autoscan compartilhado e prejudicava a pontualidade do feed principal.
+
+Decisao:
+- Remover WhatsApp da interface e da API.
+- Nao manter worker, scan ou polling exclusivo para canal externo desativado.
+- Preservar temporariamente apenas o campo legado no schema para compatibilidade com documentos existentes.
+
+Consequencias:
+- As decisoes anteriores que mantinham WhatsApp opt-in ficam substituidas.
+- Uma integracao futura de notificacao devera consumir snapshots do feed compartilhado, nunca iniciar outro scanner.
+
+Links:
+- [[varredura_automatica]]
+- [[bugs_resolvidos]]
+- [[changelog]]
+
 ## 2026-06-18 - Feed da aba Sinais usa scan compartilhado de 15 minutos
 
 Contexto:

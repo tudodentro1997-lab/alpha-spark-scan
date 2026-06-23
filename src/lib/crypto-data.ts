@@ -98,7 +98,7 @@ export interface ConfirmedMovement {
 
 export type ScanClassification = "MOVIMENTO_CONFIRMADO" | "PRE_MOVIMENTO" | "IGNORAR";
 
-export type MarketType = "futures" | "spot";
+export type MarketType = "futures" | "spot" | "forex" | "stock" | "commodity";
 
 export interface SignalJustification {
   headline: string;

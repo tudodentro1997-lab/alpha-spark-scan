@@ -1,6 +1,6 @@
 # Aba ICO Scanner (Pré-Vendas & Lançamentos)
 
-A aba **ICO Scanner** é o módulo do **Alpha Spark Scan** projetado para descobrir e auditar tokens em fase de pré-venda (ICO) ou recém-lançados em corretoras descentralizadas (DEX), avaliando sua segurança contratual de forma adversarial para mitigar golpes.
+A aba **ICO Scanner** é o módulo do **Nexus** projetado para descobrir e auditar tokens em fase de pré-venda (ICO) ou recém-lançados em corretoras descentralizadas (DEX), avaliando sua segurança contratual de forma adversarial para mitigar golpes.
 
 ---
 
@@ -35,8 +35,8 @@ A interface do ICO Scanner, implementada em `ICOScanner.tsx`, contém:
    - **LP Lock Requerido**: Tokens em DEX cuja soma de liquidez trancada ou queimada seja **menor que 70%** (ou cujo campo `lp_holders` esteja vazio) são sinalizados como sem LP Lock (`lpLocked = false`). Nesses casos, o score de segurança do contrato é capado rigidamente em **1.5 / 10**.
    - **Honeypot Dinâmico**: Tokens com taxas de slippage modificáveis pelo criador (`slippage_modifiable === "1"`) ou com lógica lógica atualizável remotamente (`is_proxy === "1"`) têm seu score de segurança capado em **4.0 / 10**.
    - **Categorização de Vereditos de Risco**: Em vez de exibir um rótulo genérico de "EVITAR" ou "ALTO RISCO" para todas as moedas suspeitas, o motor do scanner detecta dinamicamente a categoria do ativo (analisando padrões no nome/símbolo como `pepe`, `dog`, etc. para categorizar como `MEMECOIN`, além de identificar setores como `DEFI`, `GAMEFI/NFT` e `IA`). Para remover a conotação negativa monótona do carimbo "EVITAR", a nomenclatura de risco foi removida, restando apenas o rótulo da própria categoria do projeto (ex: `"MEMECOIN"`, `"DEFI"`, `"GAMEFI/NFT"`, `"IA"`, `"TOKEN"`). A sinalização do nível de risco é efetuada inteiramente pela cor de bordas e badges vermelhos (`destructive`) e pela pontuação capada do score de segurança.
-2. **Consumo de Spark Credits**:
-   - Executar a varredura e carregar os dados de ICOs consome **25 Spark Credits** do usuário.
+2. **Consumo de Nexus Credits**:
+   - Executar a varredura e carregar os dados de ICOs consome **25 Nexus Credits** do usuário.
    - **Estorno em Falha**: A rota implementa estorno automático em caso de erros no servidor. O estorno de créditos **só deve ocorrer se houver falha real na varredura** (erros 5xx ou falha total de comunicação com as APIs externas).
 3. **Prevenção contra Frankenstein de Dados**:
    - Projetos de pré-venda são deduplicados combinando de forma única o seu domínio/site original e o endereço do contrato inteligente para impedir que dados de dois projetos distintos se unam na interface.

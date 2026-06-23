@@ -1,5 +1,16 @@
 # Análise Manual (Visão Detalhada do Ativo)
 
+## 2026-06-22 - Grafico mobile deixa de abrir preto
+
+- Causa confirmada em `TradingChart.tsx`: `useIsMobile()` resolvia o breakpoint depois da primeira montagem.
+- O canvas era criado no ramo desktop, esse DOM era removido ao entrar no ramo mobile e o efeito de criacao nao executava novamente.
+- O ramo mobile tambem nao associava `workspaceRef`, impedindo o `ResizeObserver` de recuperar dimensoes validas.
+- O grafico agora e recriado quando o breakpoint mobile muda e os candles sao reaplicados ao novo canvas.
+- Width e height passam a acompanhar o container real do grafico, nao apenas a largura do workspace.
+- Foram adicionadas recuperacoes apos transicao inicial, rotacao da tela, retorno do segundo plano e evento `pageshow`.
+- Nenhuma regra do motor, candle, indicador, entrada, stop ou alvo foi alterada.
+- Validacao: build Vite de producao aprovado.
+
 O fluxo de **Análise Manual** é ativado quando o usuário busca individualmente um ativo por meio da barra de pesquisa ou quando clica em qualquer card exibido na aba Sinais ou Overview para visualizar o painel detalhado.
 
 ---
@@ -36,9 +47,9 @@ Esta funcionalidade é renderizada pelos seguintes componentes do frontend:
 
 ## ⚖️ Regras de Negócio e de Produto
 
-1. **Consumo de Spark Credits**:
+1. **Consumo de Nexus Credits**:
    - Abrir o detalhe de um ativo já cacheado na lista do Radar **não** consome créditos.
-   - Executar uma nova análise manual digitando um ticker na busca consome **15 Spark Credits**.
+   - Executar uma nova análise manual digitando um ticker na busca consome **15 Nexus Credits**.
    - Se a requisição falhar (erro HTTP 4xx/5xx) ou o ativo for inexistente, o valor é estornado.
 2. **Divergências com a Varredura Automática**:
    - A resposta do backend expõe o parâmetro `scannerEquivalence`. Ele serve para justificar de forma legítima ao usuário por que aquele ativo específico retornou uma leitura diferente ou foi ignorado pela varredura global automática (ex: spread inadequado para o Radar geral, falta de liquidez mínima, etc.).
@@ -72,7 +83,7 @@ Validacao:
 
 ## 2026-06-19 - Correção de responsividade do painel de decisão mobile
 
-- Corrigido o bug na versão mobile onde o painel de decisão Alpha Spark ocupava 55% da tela por padrão, comprimindo o gráfico do ativo a um tamanho ilegível.
+- Corrigido o bug na versão mobile onde o painel de decisão Nexus ocupava 55% da tela por padrão, comprimindo o gráfico do ativo a um tamanho ilegível.
 - O painel de decisão mobile agora possui comportamento colapsável (bottom sheet interativo) com transição de altura suave (`transition-all duration-300`).
 - Por padrão, o painel inicializa colapsado (`h-[75px]`), exibindo apenas a indicação resumida de direção do sinal, decisão do filtro e score final.
 - O usuário pode expandir o painel com um clique/toque no cabeçalho ou no handle visual superior, exibindo a árvore de passos detalhados (contexto, zonas, confluências, veredito completo) sem prejudicar a área de visualização gráfica quando colapsado.
@@ -113,5 +124,24 @@ Validação:
 ## 2026-06-22 - Alteração: Suporte a Busca de Mercados Tradicionais e Autocomplete Reativo
 - Adicionado suporte a autocomplete de ativos na busca manual, gerando sugestões segmentadas de acordo com a preferência ativa do usuário (Cripto, Forex, Ações, Commodities).
 - Corrigido o direcionamento da busca manual no frontend: a função `triggerManualAnalysis` passa a ler e enviar o `activeSegment` na query de mercado (`market`) para o backend. Isso aciona de forma correta o adaptador Yahoo Finance para ativos tradicionais (como `EUR/USD` e ações) e resolve o problema de "ativo não encontrado" gerado pelo direcionamento de spot/futures cripto.
+## 2026-06-23 - Plano de validacao quando nao ha entrada liberada
 
+- A analise manual agora recebe `validationPlan` do motor oficial.
+- Quando o resultado e `Aguardar`, `Sem direcao liberada` ou entrada ainda pendente, a tela mostra decisao atual, motivo para nao entrar, cenario LONG valido, cenario SHORT valido, invalidacao e faixa onde continua sem entrada limpa.
+- Os cards de entrada, stop e alvo nao usam mais `A definir`; o fallback visual passou para `Pendente`.
+- Os motivos tecnicos passaram a ser traduzidos para linguagem humana via `waitReason`, mantendo o motivo bruto em `rawWaitReason` para auditoria.
+- Em Spot, o cenario de queda aparece como risco/protecao/invalidacao, nao como ordem SHORT executavel.
+- Objetivo de produto: mesmo uma analise sem trade precisa entregar mapa de decisao para complementar a leitura do usuario.
+- Validacao: `node --check backend/src/services/analysis/index.js` e build Vite de producao aprovado.
 
+Links:
+- [[motor_de_analise]]
+- [[nexus_dashboard]]
+
+## 2026-06-23 - Correcao do grafico de candles no mobile
+
+- O grafico da analise manual usa `TradingChart.tsx`; a altura mobile passou a ser explicita para evitar canvas preto quando o WebView nao entrega altura herdada.
+- `useTradingChart.ts` normaliza simbolos com sufixo de futuros antes de buscar candles, evitando falha em ativos vindos como `BTC/USDT:USDT`.
+- Quando nao houver candles retornados pela API, a tela passa a exibir mensagem clara em vez de area preta.
+- Nenhuma regra de analise, entrada, stop ou alvo foi alterada.
+- Validacao: build Vite de producao aprovado.

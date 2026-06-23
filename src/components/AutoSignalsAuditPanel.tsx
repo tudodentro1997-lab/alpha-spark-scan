@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { SimulatedNexusAuditPanel } from '@/components/SimulatedNexusAuditPanel';
 
 type AuditStats = {
   total?: number;
@@ -416,6 +417,12 @@ export const AutoSignalsAuditPanel = () => {
           Atualizar
         </Button>
       </header>
+
+      <SimulatedNexusAuditPanel
+        scope="autoscan"
+        title="Auditoria Auto em tempo real"
+        subtitle="Cada sinal automatico com plano completo vira um trade simulado e fica monitorado ate bater o TP principal ou o stop."
+      />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Sinais" value={fmtNumber(overall.total)} detail={`${fmtNumber(overall.pending)} pendentes`} icon={Database} tone="cyan" />

@@ -1,6 +1,6 @@
 // ============================================================
 // NEWS INTELLIGENCE ENGINE — Backend-Proxied Monitor
-// Resolves CORS and stabilizes news feed for Alpha Spark Scan
+// Resolves CORS and stabilizes news feed for Nexus
 // ============================================================
 
 import { getApiBaseUrl } from "./exchange-hub-api";

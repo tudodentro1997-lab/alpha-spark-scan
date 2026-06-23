@@ -1109,7 +1109,7 @@ export function FundamentalAnalysis() {
       {/* Social Ledger & generated info */}
       <div className="mt-4 p-3 bg-secondary/5 border border-border/50 rounded-xl flex flex-wrap justify-between items-center text-[10px] text-muted-foreground/75">
         <span>{t("generated_at_source", { date: new Date(result.timestamp).toLocaleString(locale === "pt" ? "pt-BR" : "en-US") })}</span>
-        <span className="font-semibold uppercase text-muted-foreground/50">Alpha Spark Hold Scanner v3.1</span>
+        <span className="font-semibold uppercase text-muted-foreground/50">Nexus Hold Scanner v3.1</span>
       </div>
     </div>
   );

@@ -230,10 +230,11 @@ export function detectPrefilterTurningPoint(klines = [], structure = {}) {
 }
 
 export function tickerPrefilter(asset, options = {}) {
-  if (options.isFocused) return { pass: true };
-  
   const fastDiscovery = options.fastDiscovery === true;
-  const defaultMaxSpreadPct = fastDiscovery ? 0.9 : 0.6;
+  const marketType = String(options.marketType || asset.marketType || 'spot').toLowerCase();
+  const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType);
+  const spreadCeilings = { forex: 0.25, stock: 1.5, stocks: 1.5, commodity: 1.0, commodities: 1.0 };
+  const defaultMaxSpreadPct = spreadCeilings[marketType] ?? (fastDiscovery ? 0.9 : 0.6);
   const configuredMaxSpreadPct = Number(options.maxSpreadPct ?? defaultMaxSpreadPct);
   const maxSpreadPct = Number.isFinite(configuredMaxSpreadPct) && configuredMaxSpreadPct >= 0
     ? configuredMaxSpreadPct
@@ -243,6 +244,7 @@ export function tickerPrefilter(asset, options = {}) {
   const hotMoverVolume = Number(options.hotMoverVolume || (fastDiscovery ? 750000 : 1000000));
   const hotMoverChangePct = Number(options.hotMoverChangePct || (fastDiscovery ? 1.2 : 4.0));
   const volume = parseFloat(asset.volume24h || 0);
+  const price = Number(asset.price || 0);
   const absChange = Math.abs(Number(asset.change24h || 0));
   const explicitSpreadPct = asset.spreadPct === null || asset.spreadPct === undefined
     ? null
@@ -255,6 +257,10 @@ export function tickerPrefilter(asset, options = {}) {
     ? explicitSpreadPct
     : computedSpreadPct;
 
+  if (traditionalMarket && !(Number.isFinite(price) && price > 0)) {
+    return { pass: false, reason: 'Preco tradicional indisponivel', hardBlocker: 'INVALID_OR_STALE_PRICE' };
+  }
+
   if (Number.isFinite(spreadPct) && spreadPct > maxSpreadPct) {
     return {
       pass: false,
@@ -262,6 +268,16 @@ export function tickerPrefilter(asset, options = {}) {
       hardBlocker: 'SPREAD_TOO_WIDE',
       spreadPct,
       maxSpreadPct
+    };
+  }
+
+  if (options.isFocused) return { pass: true };
+
+  if (traditionalMarket && asset.volumeReliable === false) {
+    return {
+      pass: true,
+      reason: 'Volume centralizado indisponivel; elegibilidade baseada em preco, spread e estrutura.',
+      volumeUnavailable: true
     };
   }
 
@@ -296,6 +312,14 @@ export function structurePrefilter(asset, klines, options = {}) {
   }
 
   const mode = options.mode || 'safe';
+  const marketType = String(options.marketType || asset.marketType || 'spot').toLowerCase();
+  const volatilityPolicy = {
+    forex: { minRangeRatio: 0.00035, rangeScoutRatio: 0.0005, chopRatio: 0.001, maxExpansionPct: 3 },
+    stock: { minRangeRatio: 0.0015, rangeScoutRatio: 0.0025, chopRatio: 0.0035, maxExpansionPct: 20 },
+    stocks: { minRangeRatio: 0.0015, rangeScoutRatio: 0.0025, chopRatio: 0.0035, maxExpansionPct: 20 },
+    commodity: { minRangeRatio: 0.001, rangeScoutRatio: 0.0018, chopRatio: 0.0025, maxExpansionPct: 12 },
+    commodities: { minRangeRatio: 0.001, rangeScoutRatio: 0.0018, chopRatio: 0.0025, maxExpansionPct: 12 }
+  }[marketType] || { minRangeRatio: 0.0025, rangeScoutRatio: 0.0035, chopRatio: 0.005, maxExpansionPct: 15 };
   const timeframe = options.timeframe || (options.fastLane ? '15m' : '1h');
   const closedKlines = klines.length > 1 ? klines.slice(0, -1) : klines;
   const structure = smartMoney.detectStructure(closedKlines, timeframe);
@@ -315,8 +339,8 @@ export function structurePrefilter(asset, klines, options = {}) {
     mode === 'safe' &&
     structure.trend === 'ranging' &&
     rangeEdgePressure &&
-    avgRange >= lastCandle.close * 0.0035 &&
-    maxExpansion <= 12;
+    avgRange >= lastCandle.close * volatilityPolicy.rangeScoutRatio &&
+    maxExpansion <= volatilityPolicy.maxExpansionPct;
 
   // 1. Tendência (Pular se for focado ou candidato a Squeeze)
   if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
@@ -325,17 +349,17 @@ export function structurePrefilter(asset, klines, options = {}) {
 
   // 2. Volatilidade Mínima e Chop Filter (Pular se for Squeeze em compressão preparatória)
   // ✅ FIX V3.0: Exigir range maior para considerar mercado operável
-  if (avgRange < lastCandle.close * 0.0025 && !isSqueeze && !turningPoint.isTurningPointCandidate) {
+  if (avgRange < lastCandle.close * volatilityPolicy.minRangeRatio && !isSqueeze && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Baixa volatilidade institucional' };
   }
   
-  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * 0.005 && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
+  if (!options.isFocused && mode === 'safe' && structure.trend === 'ranging' && avgRange < lastCandle.close * volatilityPolicy.chopRatio && !isSqueeze && !rangeScoutCandidate && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
     return { pass: false, reason: 'Mercado lateral com chop severo' };
   }
 
   // 3. Filtro Anti-FOMO
-  if (maxExpansion > 15.0 && !compression.isCompression && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
-    return { pass: false, reason: 'Movimento exaurido (Anti-FOMO > 15%)' };
+  if (maxExpansion > volatilityPolicy.maxExpansionPct && !compression.isCompression && !momentum.isMomentumContinuation && !turningPoint.isTurningPointCandidate) {
+    return { pass: false, reason: `Movimento exaurido (Anti-FOMO > ${volatilityPolicy.maxExpansionPct}%)` };
   }
 
   const scoutCandidate = rangeScoutCandidate || momentum.isMomentumContinuation || turningPoint.isTurningPointCandidate;
@@ -360,6 +384,8 @@ export function structurePrefilter(asset, klines, options = {}) {
     compression,
     rangePosition,
     timeframe,
+    marketType,
+    volatilityPolicy,
     maxExpansion
   };
 }

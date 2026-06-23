@@ -1,10 +1,16 @@
 # Arquitetura Atual
 
-Resumo vivo da arquitetura conhecida do Alpha Spark Scan.
+Resumo vivo da arquitetura conhecida do Nexus.
 
 ## Objetivo
 
 Registrar a arquitetura para evitar solucoes duplicadas, motores paralelos e mudancas incompatíveis entre Nexus, analise manual, varredura, backtest e produto publico.
+
+## Identidade Publica
+
+- A marca publica do app passa a ser **Nexus**.
+- O nome tecnico legado `alpha-spark-scan` pode permanecer em pasta, repositorio, package id Android, Firebase e chaves internas ate uma migracao planejada.
+- Mudanca visual de marca nao deve alterar credenciais, appId, authDomain, storage keys, secrets, banco ou URLs de deploy sem decisao estrutural propria.
 
 ## Camadas Principais
 

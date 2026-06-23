@@ -1,6 +1,6 @@
-# Alpha Spark Brain 🧠
+# Nexus Brain 🧠
 
-Este diretório é o cérebro técnico do **Alpha Spark Scan**. Ele está organizado em subpastas estruturadas por função para evitar conflitos de regras e simplificar o desenvolvimento.
+Este diretório é o cérebro técnico do **Nexus**. Ele está organizado em subpastas estruturadas por função para evitar conflitos de regras e simplificar o desenvolvimento.
 
 Use este vault no Obsidian para manter contexto unificado entre IAs (Codex, Antigravity, Gemini, ChatGPT) e a equipe de desenvolvimento.
 
@@ -39,6 +39,7 @@ docs/brain/
 │
 ├── 03_nexus_execucao/           # O motor de decisão operacional e simulação
 │   ├── motor_de_analise.md      # Regimes de mercado e cálculo de scores
+│   ├── market_intelligence_engine.md # Contrato e validação de análises multi-mercado
 │   ├── regras_nexus.md          # Estados operacionais e regras de risco do robô
 │   ├── nexus_execucao.md        # Logs de ciclo de trigger e conexões com exchange
 │   └── backtest.md              # Regras anti-lookahead e resultados de replays
@@ -47,7 +48,7 @@ docs/brain/
 │   ├── banco_de_dados.md        # Modelos e persistência MongoDB
 │   ├── api_exchanges.md         # Integrações CCXT, Binance e Bybit
 │   ├── seguranca.md             # API keys, tokens e secrets
-│   ├── planos_e_creditos.md     # Consumo e estornos de Spark Credits
+│   ├── planos_e_creditos.md     # Consumo e estornos de Nexus Credits
 │   ├── auth_login.md            # Autenticação e cadastro de usuários
 │   └── infraestrutura.md        # Deploy no Render e Play Store
 │

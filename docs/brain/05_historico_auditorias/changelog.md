@@ -1,5 +1,404 @@
 # Changelog
 
+## 2026-06-23 - Conexão de Fontes Reais de Ações Globais no Market Intelligence Engine
+
+Tipo: Feature, APIs Externas, Regras de Negócio, Backend, Testes
+Módulo: Análise / Market Intelligence Engine / Ações Globais
+Arquivos criados/alterados:
+- [stockIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/stockIntelligenceService.js) [MODIFY]
+- [stockIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/stockIntelligenceService.test.js) [NEW]
+- [marketIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceService.test.js) [MODIFY]
+- [marketIntelligenceRoutes.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceRoutes.test.js) [MODIFY]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [MODIFY]
+
+Resumo:
+- Conexão do serviço de Ações Globais do Market Intelligence Engine com dados reais do Yahoo Finance via fachada `exchange`, extraindo múltiplos fundamentalistas, dividendos e valuation diretamente do objeto `info` do quote real.
+- Implementado cálculo dinâmico de indicadores técnicos no backend a partir dos candles reais diários: RSI 14, médias rápidas EMA 9 e EMA 21, e níveis de suporte e resistência dinâmicos.
+- Dividendos e valuation reportam `"dados indisponíveis"` quando os múltiplos correspondentes (DividendYield, PE, PB) são nulos/zero no ticker real, sem inventar valores.
+- Fallback transparente total para mock de AAPL/PETR4 quando a exchange falhar completamente, e fallback parcial com atenuação de `confidenceLevel` quando apenas um canal falha.
+- Criação da suíte de testes `stockIntelligenceService.test.js` cobrindo 5 cenários: extração real bem-sucedida, fallback completo, fallback parcial, omissão de dividendos/valuation com métricas zeradas e conformidade de `applicableBlocks` para ações.
+- Ajuste das suítes existentes (`marketIntelligenceService.test.js` e `marketIntelligenceRoutes.test.js`) para aceitar tanto dados reais (isMock: false) quanto mock (isMock: true) no teste de AAPL, evitando quebras quando a rede estiver ativa.
+- Todos os 33 testes do Market Intelligence Engine foram executados e aprovados com 100% de sucesso.
+
+
+
+Tipo: Feature, APIs Externas, Regras de Negócio, Backend, Testes
+Módulo: Análise / Market Intelligence Engine / Commodities
+Arquivos criados/alterados:
+- [commodityIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/commodityIntelligenceService.js) [MODIFY]
+- [commodityIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/commodityIntelligenceService.test.js) [NEW]
+- [marketIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceService.test.js) [MODIFY]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [MODIFY]
+
+Resumo:
+- Conexão do serviço de Commodities do Market Intelligence Engine com dados reais de futuros de commodities obtidos do Yahoo Finance via fachada `exchange`.
+- Implementado cálculo dinâmico de indicadores técnicos no backend a partir dos candles reais diários ou horários: RSI 14, médias rápidas EMA 9 e EMA 21, e níveis de suporte e resistência dinâmicos baseados no preço de futuros.
+- Estruturação de dados macro mapeando a correlação clássica inversa entre as commodities e o dólar americano (DXY) e taxas de juros (FOMC/Fed), com análises físicas de oferta/demanda por tipo de ativo (ex: refúgio para metais como ouro/prata, quotas da OPEP+ para energia como petróleos Brent/WTI).
+- Integração de dados reais de volume comercial negociado em COMEX/NYMEX/ICE na análise de fluxo (flowAnalysis), preservando a omissão completa de dividendos e valuation tradicional para commodities.
+- Criação de uma suíte completa de testes dedicados em `commodityIntelligenceService.test.js` cobrindo o fluxo de dados em tempo real, fallbacks transparentes parciais/totais, e as regras de omissão de layout.
+- Todos os testes de backend foram executados e aprovados com 100% de sucesso.
+
+
+## 2026-06-23 - Conexão de Fontes Reais de Forex no Market Intelligence Engine
+
+Tipo: Feature, APIs Externas, Regras de Negócio, Backend, Testes
+Módulo: Análise / Market Intelligence Engine / Forex
+Arquivos criados/alterados:
+- [forexIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/forexIntelligenceService.js) [MODIFY]
+- [forexIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/forexIntelligenceService.test.js) [NEW]
+- [marketIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceService.test.js) [MODIFY]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [MODIFY]
+
+Resumo:
+- Conexão do serviço de Forex do Market Intelligence Engine com dados reais de câmbio obtidos do Yahoo Finance via fachada `exchange`.
+- Implementado cálculo dinâmico de indicadores cambiais no backend a partir dos candles reais diários ou horários: RSI 14, médias rápidas EMA 9 e EMA 21, e níveis de suporte e resistência dinâmicos com precisão decimal adaptada (3 casas para JPY, 5 casas para os demais).
+- Implementada dedução automática da força relativa das moedas cambiais (base vs cotação) derivada da tendência técnica do par.
+- Estruturação de dados macro, catalisadores e riscos específicos dos bancos centrais das moedas analisadas (ex: Fed para USD, BCE para EUR, BoE para GBP, BoJ para JPY), preservando a omissão completa de dividendos e valuation para Forex.
+- Criação de uma suíte completa de testes dedicados em `forexIntelligenceService.test.js` cobrindo o fluxo de dados em tempo real, fallbacks transparentes parciais/totais, e as regras de omissão de layout.
+- Todos os testes de backend foram executados e aprovados com 100% de sucesso.
+
+
+## 2026-06-23 - Conexão de Fontes Reais de Cripto no Market Intelligence Engine
+
+Tipo: Feature, APIs Externas, Regras de Negócio, Backend, Testes
+Módulo: Análise / Market Intelligence Engine / Crypto
+Arquivos criados/alterados:
+- [cryptoIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/cryptoIntelligenceService.js) [MODIFY]
+- [marketIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceService.test.js) [MODIFY]
+- [cryptoIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/cryptoIntelligenceService.test.js) [NEW]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [MODIFY]
+
+Resumo:
+- Conexão do serviço de criptoativos do Market Intelligence Engine com dados reais do `fundamentalService` (CoinGecko) e `exchange` (Binance Spot).
+- Implementado cálculo dinâmico de indicadores técnicos no backend a partir dos candles reais: RSI 14, médias móveis EMA 9 e EMA 21, e níveis de suporte e resistência dinâmicos (máximas, mínimas e ponto médio).
+- Implementada injeção de dependências no `analyzeCrypto` via `options` (`exchangeService` e `fundamentalService`) para possibilitar testes locais isolados livres de rede e sem efeitos colaterais.
+- Criação de uma suíte de testes dedicados em `cryptoIntelligenceService.test.js` cobrindo o fluxo de dados em tempo real, fallbacks totais transparentes (com `isMock` e warnings apropriados) e fallbacks parciais com atenuação do `confidenceLevel`.
+- Todos os 32 testes do backend passaram com 100% de sucesso.
+
+
+
+## 2026-06-23 - Geração Adaptada de aiSummary no Market Intelligence Engine & Suíte de Testes
+
+Tipo: Feature, Regras de Negócio, Backend, Frontend, Testes
+Módulo: Análise / Market Intelligence Engine
+Arquivos criados/alterados:
+- [marketIntelligenceEngine.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/marketIntelligenceEngine.js) [MODIFY]
+- [commodityIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/commodityIntelligenceService.js) [MODIFY]
+- [marketIntelligenceEngine.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceEngine.test.js) [MODIFY]
+- [MarketIntelligence.test.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/MarketIntelligence.test.tsx) [NEW]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [MODIFY]
+
+Resumo:
+- Implementação da função `generateMarketAiSummary` no backend (`marketIntelligenceEngine.js`), responsável por construir dinamicamente o resumo executivo unificado da análise por mercado (Stock, Forex, Commodity, Crypto).
+- Cada mercado gera um resumo focado nas suas respectivas chaves de análise (Fundamentos, Valuation, Dividendos, Setor, Catalisadores, Risco e Técnico para ações; Força de moedas, Juros, Inflação, BC, Eventos macro e Técnico para forex; Oferta/demanda, Dólar, Juros, Estoques e Técnico para commodities; Tendência, Fluxo, Tokenomics, Catalisadores e Risco para crypto).
+- Implementação de um sanitizador de recomendações de trading (`sanitizeTradingRecommendations`) que remove termos que sugerem compra/venda direta e os substitui por termos neutros regulatórios como "viés", "cenário", "atenção", "risco" e "possível oportunidade técnica".
+- Exibição de aviso/ressalva no início do resumo quando o `confidenceLevel` do ativo é baixo (`low`).
+- Inclusão sistemática e obrigatória de aviso de risco e disclaimer legal ao final do resumo.
+- Atualização do serviço de commodities (`commodityIntelligenceService.js`) para suportar a busca e mock da commodity de ouro via símbolo `XAU` (ex: `XAUUSD`).
+- Criação de uma suíte completa de testes cobrindo os 10 cenários cruciais solicitados (comportamento de dividendos e valuation para stock, forex, commodity e crypto; validação de marketType inválido; atenuação de confiança em dados ausentes; conformidade do finalScore com pesos específicos de mercado; e não renderização de cards inativos no frontend).
+- Novo arquivo de testes frontend do React/Vite com Vitest (`MarketIntelligence.test.tsx`) para garantir que o componente não renderize cartões não listados na propriedade `applicableBlocks`.
+- Todos os testes de backend e de frontend passaram com êxito.
+
+
+
+## 2026-06-23 - Frontend da Aba Market Intelligence no Alpha Spark Scan
+
+Tipo: Feature, UI/UX, Componentes, Frontend
+Módulo: Produto / Market Intelligence Frontend
+Arquivos criados/alterados:
+- [MarketIntelligence.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/MarketIntelligence.tsx) [NEW]
+- [Index.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/pages/Index.tsx) [MODIFY]
+- [MobileBottomNav.tsx](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/components/MobileBottomNav.tsx) [MODIFY]
+- [exchange-hub-api.ts](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/lib/exchange-hub-api.ts) [MODIFY]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [MODIFY]
+
+Resumo:
+- Criação do componente visual `<MarketIntelligence />` oferecendo uma interface premium com glassmorphism para análise multi-mercado: Cripto, Ações, Forex e Commodities.
+- Mapeamento dinâmico de sugestões de ativos/autocomplete baseadas no segmento de mercado ativo selecionado pelo usuário.
+- Renderização condicional de cards e painéis analíticos baseada no array de blocos aplicáveis (`applicableBlocks`) retornado pela API.
+- Tratativa de alertas e avisos holográficos quando o `confidenceLevel` do ativo é baixo (`low`).
+- Implementação de estados visuais de loading, tratamento e exibição de erros amigáveis, e placeholders estéticos de tela inicial e blocos indisponíveis.
+- Integração da nova aba "Inteligência" no painel principal do desktop (`Index.tsx`) e na barra de navegação de atalhos móveis (`MobileBottomNav.tsx`) sem alterar nem destruir a aba de "Análise" anterior.
+- Criação do helper `fetchMarketIntelligence` em `exchange-hub-api.ts` para requisições autenticadas de segundo plano.
+
+## 2026-06-23 - Blocos Visíveis por Mercado no Market Intelligence Engine
+
+Tipo: Feature, Regras de Exibição, Backend & Frontend
+Módulo: Análise / Market Intelligence Engine
+Arquivos criados/alterados:
+- [marketIntelligenceEngine.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/marketIntelligenceEngine.js)
+- [market-intelligence.ts](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/lib/market-intelligence.ts)
+- [marketIntelligenceEngine.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceEngine.test.js)
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md)
+
+Resumo:
+- Implementação da função `getVisibleAnalysisBlocks(marketType)` no backend (`marketIntelligenceEngine.js`) e no frontend (`market-intelligence.ts`) definindo a lista exata de blocos permitidos e visíveis para cada mercado (Stock, Forex, Commodity e Cripto).
+- Integração da lógica de visibilidade na formatação final da resposta do backend (`validateAndFormatAnalysis`), adicionando a propriedade `applicableBlocks` que retorna a lista de blocos que devem ser renderizados.
+- Criação de casos de teste no arquivo `marketIntelligenceEngine.test.js` cobrindo o retorno da função `getVisibleAnalysisBlocks` e a presença do campo `applicableBlocks` nos mocks validados de cada mercado.
+- Execução e aprovação total de 22/22 testes unitários e de integração no backend.
+
+## 2026-06-23 - Controller e Rota do Market Intelligence Engine
+
+Tipo: Feature, API, Rotas, Backend & Testes
+Módulo: Análise / Market Intelligence Engine
+Arquivos criados/alterados:
+- [marketIntelligenceController.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/controllers/marketIntelligenceController.js) [NEW]
+- [marketIntelligenceRoutes.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/routes/marketIntelligenceRoutes.js) [NEW]
+- [app.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/app.js)
+- [marketIntelligenceRoutes.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceRoutes.test.js) [NEW]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md)
+
+Resumo:
+- Criação do `marketIntelligenceController.js` contendo a lógica de validação de parâmetros Express (`symbol` obrigatório, `marketType` obrigatório e restrito a `['crypto', 'stock', 'forex', 'commodity']`, e parâmetros opcionais `timeframe`, `exchange`, `region`). Ele encapsula a execução do serviço em bloco `try-catch` seguro.
+- Criação do roteador `marketIntelligenceRoutes.js` mapeando o endpoint `GET /api/market-intelligence/analyze` associado ao controller, protegido por `requireAuth` e `apiLimiter`. A rota não realiza consumo de créditos.
+- Registro da rota no arquivo principal `app.js` sob o prefixo `/api/market-intelligence`.
+- Criação de uma suíte completa de testes de integração `marketIntelligenceRoutes.test.js` cobrindo validações de parâmetros, erro de mercado não suportado e retornos 200 de sucesso com mock de requisição Express.
+- Execução e validação bem-sucedida de todas as suítes de testes unitários e de integração de rotas do backend (100% de aprovação em 21/21 testes).
+- Build de produção do frontend Vite concluído com absoluto sucesso (2632 módulos compilados sem erros).
+
+## 2026-06-23 - Estrutura Base do Market Intelligence Engine
+
+Tipo: Feature, Estrutura, Contratos, Backend & Frontend
+Módulo: Análise / Market Intelligence Engine
+Arquivos criados/alterados:
+- [marketIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/marketIntelligenceService.js) [NEW]
+- [stockIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/stockIntelligenceService.js) [NEW]
+- [forexIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/forexIntelligenceService.js) [NEW]
+- [commodityIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/commodityIntelligenceService.js) [NEW]
+- [cryptoIntelligenceService.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/cryptoIntelligenceService.js) [NEW]
+- [marketAnalysisNormalizer.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/marketAnalysisNormalizer.js) [NEW]
+- [marketIntelligenceEngine.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/services/analysis/marketIntelligenceEngine.js) [NEW]
+- [marketIntelligenceEngine.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceEngine.test.js) [NEW]
+- [marketIntelligenceService.test.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/tests/marketIntelligenceService.test.js) [NEW]
+- [market-intelligence.ts](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/src/lib/market-intelligence.ts) [NEW]
+- [market_intelligence_engine.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/03_nexus_execucao/market_intelligence_engine.md) [NEW]
+- [mapa_mental.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/mapa_mental.md)
+- [README.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/README.md)
+
+Resumo:
+- Criação e modularização do **Market Intelligence Engine** com 6 novos arquivos de serviço:
+  - `marketIntelligenceService.js` (Fachada orquestradora central via `analyzeMarketAsset`)
+  - `stockIntelligenceService.js` (Serviço especializado de Ações, gerando mocks Apple/Petrobras marcados com `isMock: true`)
+  - `forexIntelligenceService.js` (Serviço especializado de Forex, gerando mocks EUR/USD marcados com `isMock: true`)
+  - `commodityIntelligenceService.js` (Serviço especializado de Commodities, gerando mocks GOLD marcados com `isMock: true`)
+  - `cryptoIntelligenceService.js` (Serviço especializado de Cripto, gerando mocks BTC marcados com `isMock: true`)
+  - `marketAnalysisNormalizer.js` (Normalizador/adaptador sobre o motor de contrato de regras)
+- Implementado validador e formatador no backend (`validateAndFormatAnalysis`), assegurando as regras de escopo por mercado:
+  - Dividendos (`dividendAnalysis`) e Valuation tradicional (`valuationAnalysis`) omitidos para mercados que não sejam `stock`.
+  - Dados ausentes convertidos para `"dados indisponíveis"`.
+  - Controle rígido do `confidenceLevel` (`'high' | 'medium' | 'low'`).
+  - Identificação de campos indisponíveis no array de controle `unavailableData`.
+- Implementação do cálculo de nota ponderada (`calculateFinalScore`) e pesos por mercado via `getMarketWeights`:
+  - **Stock**: `technical` (25), `fundamentals` (20), `valuation` (20), `macroSector` (15), `flow` (10), `catalysts` (10).
+  - **Forex**: `macro` (35), `technical` (25), `flow` (20), `catalysts` (20).
+  - **Commodity**: `macroSupplyDemand` (35), `technical` (25), `flow` (20), `catalysts` (20).
+  - **Crypto**: `technical` (30), `flow` (25), `fundamentalsTokenomics` (20), `catalysts` (15), `risk` (10).
+- Adicionadas regras de normalização de pesos de blocos opcionais ausentes, atenuação de `confidenceLevel` (queda em 1 grau por bloco opcional em falta) e dados mínimos obrigatórios de score (bloqueia score com `null` e força confiança para `'low'`).
+- Criados mocks completos de resposta para stock (`AAPL`), forex (`EUR/USD`), commodity (`GOLD`) e crypto (`BTC/USDT`) em conformidade com as regras de contrato unificado.
+- Criada a definição de interfaces TypeScript no frontend.
+- Cobertura de 100% de testes unitários criada e expandida no backend para todas as regras de cálculo, atenuações e orquestração de sub-serviços (15/15 testes passados).
+
+## 2026-06-23 - Rename publico para Nexus
+
+Tipo: Produto, Branding, UI, Infraestrutura
+Modulo: Produto / Login / Planos / Sinais / Nexus Dashboard / Infraestrutura
+
+Alteracoes:
+- PWA/HTML, manifest, appName do Capacitor e nome Android visivel passaram a exibir **Nexus**;
+- login/cadastro, AuthModal, planos, conta, creditos, Autoscan e Radar trocaram linguagem publica para **Nexus**, **Nexus Credits** e **Nexus Radar**;
+- e-mails de OTP/recuperacao e mensagens Telegram passaram a usar Nexus;
+- renderizadores de padrao/replay e relatorios de backtest/simulacao passaram a assinar Nexus;
+- controle local de desenvolvimento e scripts de terminal passaram a abrir janelas com titulo Nexus;
+- `AGENTS.md`, `docs/brain/README.md` e `docs/brain/mapa_mental.md` foram alinhados para tratar Nexus como marca publica;
+- `README.md` deixou de exibir o placeholder do Lovable e passou a identificar o projeto como Nexus;
+- chaves tecnicas antigas, `appId` Android, Firebase, authDomain, secrets e storage keys legadas foram preservados para evitar quebra de compatibilidade.
+
+Validacao:
+- Busca residual por `Alpha Spark` na camada `src`, `backend/src`, `public`, `index.html`, `capacitor.config.ts`, `android/.../values` e `scripts`.
+
+Links:
+- [[memoria_principal]]
+- [[arquitetura_atual]]
+- [[infraestrutura]]
+- [[planos_e_creditos]]
+- [[auth_login]]
+- [[sinais]]
+- [[nexus_dashboard]]
+
+## 2026-06-23 - Correcao do botao admin Build + Restart Dev
+
+Tipo: Infraestrutura, Admin, Dev Control
+Modulo: Infraestrutura / Seguranca
+
+Alteracoes:
+- corrigida a montagem do comando Windows `start` em `devControlService.js`, usando titulo aspado e `/D` para preservar caminhos com espaco;
+- ajuste posterior: substituido `cmd start` por PowerShell `Start-Process`, porque o Windows ainda podia interpretar o titulo da janela como executavel;
+- criada a rotina fixa `scripts/build-and-restart-dev.cmd`;
+- a acao admin `build` agora roda build, libera portas locais `3001` e `8080` e sobe `npm run dev:all` automaticamente;
+- mantida a regra de seguranca: sem comando livre vindo do frontend.
+
+Validacao:
+- `node --check backend/src/services/devControlService.js`.
+
+Links:
+- [[infraestrutura]]
+- [[seguranca]]
+
+## 2026-06-23 - Correcao do grafico de candles no mobile
+
+Tipo: UI, Mobile, Grafico
+Modulo: Live Pro / Analise Manual
+
+Alteracoes:
+- `src/hooks/useTradingChart.ts` passou a limpar sufixos de futuros como `BTC/USDT:USDT` antes de chamar `/market/candles`;
+- `src/components/TradingChart.tsx` passou a usar altura mobile explicita de `430px`, evitando canvas sem altura em WebViews/mobile;
+- adicionada recuperacao de layout apos chegada de candles, recalculando tamanho e `fitContent()` em tentativas curtas;
+- quando a API nao retorna candles, a tela mostra aviso explicito em vez de permanecer preta.
+
+Validacao:
+- build Vite de producao concluido.
+
+Links:
+- [[live_pro]]
+- [[analise_manual]]
+
+## 2026-06-23 - Analise manual passa a mostrar Plano de Validacao
+
+Tipo: Produto, Analise Manual, Motor de Analise
+Modulo: Analise Manual / Motor de Analise
+
+Alteracoes:
+- `backend/src/services/analysis/index.js` passou a incluir `validationPlan` em toda analise;
+- o plano informa decisao atual, motivo para aguardar, gatilho LONG, gatilho SHORT, invalidacao e faixa onde o ativo segue sem entrada limpa;
+- os motivos tecnicos do plano passaram a sair em linguagem humana (`waitReason`), mantendo `rawWaitReason` para auditoria;
+- em Spot, o cenario de queda passa a ser exibido como risco/protecao/invalidacao, nao como SHORT executavel;
+- `CoinDetailView.tsx` passou a exibir o Plano de Validacao no mobile e desktop quando a entrada ainda nao esta liberada;
+- fallback visual de entrada/stop/alvo deixou de ser `A definir` e passou para `Pendente`.
+
+Validacao:
+- `node --check backend/src/services/analysis/index.js`;
+- build Vite de producao concluido.
+
+Links:
+- [[analise_manual]]
+- [[motor_de_analise]]
+
+## 2026-06-23 - Auditoria simulada de sinais Nexus por TP/STOP
+
+Tipo: Nexus, Auditoria, Backtest ao vivo, Dashboard
+Modulo: Nexus Dashboard / Nexus Execucao / Backtest
+
+Alteracoes:
+- criados os models `SimulatedNexusTrade` e `NexusDailyAudit`;
+- criado `simulatedNexusAuditService` para registrar sinais validos como trades simulados, monitorar TP/STOP e gerar resumo diario;
+- `recordSignal()` passou a tentar criar trade simulado para sinais publicados/executaveis com entrada, stop e TP validos;
+- scheduler passou a monitorar trades simulados a cada 1 minuto e executar fechamento diario em `America/Sao_Paulo`;
+- adicionados endpoints admin `GET /api/bot/simulated-audit` e `POST /api/bot/simulated-audit/run`;
+- criado `SimulatedNexusAuditPanel` no frontend;
+- abas `RadarAuditPanel` e `AutoSignalsAuditPanel` exibem performance simulada por sinal, com PnL percentual, TP/STOP, win rate, curva simples e cortes por ativo, estrategia, timeframe e score;
+- adicionado endpoint/botao admin para zerar somente o historico simulado (`SimulatedNexusTrade` e `NexusDailyAudit`) e iniciar a auditoria limpa dali em diante;
+- adicionados testes unitarios de elegibilidade, regra conservadora TP/SL e resumo diario.
+
+Validacao:
+- `node --check` nos novos models, service, routes, scheduler e journal;
+- `node --test backend/src/tests/simulatedNexusAuditService.test.js`;
+- `npm.cmd run build`.
+
+Links:
+- [[nexus_dashboard]]
+- [[nexus_execucao]]
+- [[backtest]]
+- [[regras_nexus]]
+
+## 2026-06-23 - Painel admin para subir dev, build e ngrok local
+
+Tipo: Infraestrutura, Admin, Dev UX
+Modulo: Infraestrutura / Seguranca / Nexus Admin
+
+Alteracoes:
+- criado `backend/src/services/devControlService.js` com status das portas e acoes fixas;
+- adicionadas rotas admin `/api/system/dev-control/status` e `/api/system/dev-control/run`;
+- criado `DevLocalControlPanel` no frontend para admin iniciar `npm run dev:all`, `npm run build` e `ngrok http 8080`;
+- criado `scripts/start-local-dev.cmd` para subir dev e ngrok quando o app ainda nao estiver aberto;
+- atualizado o fluxo de build para executar `npm run build && npm run dev:all` automaticamente;
+- ngrok configurado para frontend `8080`, evitando o erro de apontar o tunel para o backend `3001`;
+- controle bloqueado em producao por padrao e sem comando livre.
+
+Validacao:
+- `node --check` no service e na rota;
+- build Vite de producao concluido com sucesso.
+
+Links:
+- [[infraestrutura]]
+- [[seguranca]]
+
+## 2026-06-22 - Grafico da analise manual recupera montagem mobile
+
+Tipo: Bugfix, Responsividade, Resiliencia
+Modulo: Analise Manual / TradingChart
+
+Alteracoes:
+- recriacao do `lightweight-charts` quando o breakpoint muda de desktop para mobile;
+- reaplicacao dos candles no canvas mobile recriado;
+- `workspaceRef` conectado ao layout mobile;
+- ResizeObserver passou a acompanhar largura e altura de cada painel;
+- recuperacao adicionada para transicao inicial, rotacao, `pageshow` e retorno do app ao primeiro plano.
+
+Validacao:
+- build Vite de producao concluido com sucesso.
+
+Links:
+- [[analise_manual]]
+- [[bugs_resolvidos]]
+
+## 2026-06-22 - Live Pro volta a usar toda a largura no mobile
+
+Tipo: Bugfix, UX, Responsividade
+Modulo: Live Pro / Grafico Avancado
+
+Alteracoes:
+- barra de desenho fixa substituida no mobile por paleta flutuante recolhivel;
+- ferramentas reorganizadas em quatro colunas para toque;
+- grafico recebeu largura integral e protecao contra overflow no container flex;
+- cabecalho e overlays foram compactados para telas pequenas;
+- desktop manteve a barra lateral fixa existente.
+
+Validacao:
+- build Vite de producao concluido com sucesso;
+- versao remota acessivel, mas a sessao automatizada estava sem login para abrir a aba premium.
+
+Links:
+- [[live_pro]]
+- [[bugs_resolvidos]]
+
+## 2026-06-22 - Remocao completa dos alertas e Autoscan de WhatsApp
+
+Tipo: Bugfix, Produto, Performance
+Modulo: Sinais / Autoscan / Conta
+
+Alteracoes:
+- removida a configuracao de WhatsApp do modal de conta e do card Autoscan;
+- removidos endpoints e controllers de configuracao de WhatsApp;
+- removido o retorno `whatsappAlerts` do perfil e da varredura HTTP;
+- removido o worker `WhatsappAutoScanService` do scheduler;
+- removidos services e testes exclusivos da integracao;
+- preservado somente o campo legado no schema Mongo para compatibilidade de leitura.
+
+Impacto:
+- elimina uma varredura Futures/Spot redundante que podia analisar ate 70 ativos sem enviar qualquer mensagem;
+- reduz concorrencia de rede, timeouts e abertura do circuit breaker da Binance;
+- nao altera o Autoscan principal, Alpha Radar, analise manual ou execucao Nexus.
+
+Validacao:
+- `node --check` nos arquivos backend alterados;
+- build Vite concluido com sucesso;
+- busca residual encontrou apenas o campo legado no schema.
+
+Links:
+- [[varredura_automatica]]
+- [[bugs_resolvidos]]
+- [[decisoes_importantes]]
+
 ## 2026-06-22 - Alteração: Autocomplete de Ativos Dinâmico e Correção de Busca Manual de Forex/Ações
 
 Tipo: Feature, Bugfix, UX, Backend & Frontend

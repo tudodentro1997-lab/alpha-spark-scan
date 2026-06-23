@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildDailyAuditSummary,
+  evaluateTradeOnCandles,
+  isEligibleSimulatedNexusSignal
+} from '../services/simulatedNexusAuditService.js';
+
+test('aceita apenas sinal com direcao, entrada, stop e alvo tecnicamente validos', () => {
+  const valid = isEligibleSimulatedNexusSignal({
+    signalId: 'signal-1',
+    direction: 'LONG',
+    decisionStatus: 'PUBLISHED',
+    entry: 100,
+    stopLoss: 95,
+    takeProfit1: 110
+  });
+
+  const invalid = isEligibleSimulatedNexusSignal({
+    signalId: 'signal-2',
+    direction: 'LONG',
+    decisionStatus: 'PUBLISHED',
+    entry: 100,
+    stopLoss: 105,
+    takeProfit1: 110
+  });
+
+  assert.equal(valid.eligible, true);
+  assert.equal(invalid.eligible, false);
+  assert.equal(invalid.reason, 'INVALID_LONG_GEOMETRY');
+});
+
+test('bloqueia rejeicoes e sinais visual-only para nao inflar auditoria', () => {
+  const rejected = isEligibleSimulatedNexusSignal({
+    signalId: 'signal-3',
+    direction: 'SHORT',
+    decisionStatus: 'REJECTED',
+    entry: 100,
+    stopLoss: 105,
+    takeProfit1: 90
+  });
+
+  assert.equal(rejected.eligible, false);
+  assert.equal(rejected.reason, 'BLOCKED_OR_VISUAL_SIGNAL');
+});
+
+test('regra conservadora fecha no stop quando TP e stop batem no mesmo candle LONG', () => {
+  const result = evaluateTradeOnCandles({
+    direction: 'LONG',
+    entryPrice: 100,
+    stopLoss: 95,
+    takeProfit: 110
+  }, [
+    { high: 112, low: 94, close: 108 }
+  ]);
+
+  assert.equal(result.status, 'FECHADO_STOP');
+  assert.equal(result.exitPrice, 95);
+  assert.equal(Number(result.pnlPercent.toFixed(2)), -5);
+});
+
+test('calcula lucro de SHORT quando o preco toca o take profit', () => {
+  const result = evaluateTradeOnCandles({
+    direction: 'SHORT',
+    entryPrice: 100,
+    stopLoss: 106,
+    takeProfit: 90
+  }, [
+    { high: 101, low: 89, close: 91 }
+  ]);
+
+  assert.equal(result.status, 'FECHADO_TP');
+  assert.equal(result.exitPrice, 90);
+  assert.equal(Number(result.pnlPercent.toFixed(2)), 10);
+});
+
+test('resumo diario consolida win rate, pnl e streaks', () => {
+  const summary = buildDailyAuditSummary([
+    { symbol: 'BTC/USDT', status: 'FECHADO_TP', pnlPercent: 2, closedAt: '2026-06-23T10:00:00Z', openedAt: '2026-06-23T09:00:00Z', strategyType: 'BREAKOUT', timeframe: '15m', scoreBucket: '80-89' },
+    { symbol: 'ETH/USDT', status: 'FECHADO_TP', pnlPercent: 1, closedAt: '2026-06-23T11:00:00Z', openedAt: '2026-06-23T10:00:00Z', strategyType: 'PULLBACK', timeframe: '15m', scoreBucket: '70-79' },
+    { symbol: 'SOL/USDT', status: 'FECHADO_STOP', pnlPercent: -1, closedAt: '2026-06-23T12:00:00Z', openedAt: '2026-06-23T11:00:00Z', strategyType: 'REVERSAL', timeframe: '5m', scoreBucket: '60-69' },
+    { symbol: 'XRP/USDT', status: 'OPEN', pnlPercent: null, openedAt: '2026-06-23T13:00:00Z', strategyType: 'SQUEEZE', timeframe: '1h', scoreBucket: '80-89' }
+  ], { date: '2026-06-23', sourceGroup: 'all' });
+
+  assert.equal(summary.totalTrades, 4);
+  assert.equal(summary.closedTrades, 3);
+  assert.equal(summary.openTrades, 1);
+  assert.equal(summary.wins, 2);
+  assert.equal(summary.losses, 1);
+  assert.equal(summary.winRate, 66.67);
+  assert.equal(summary.totalPnlPercent, 2);
+  assert.equal(summary.maxWinStreak, 2);
+  assert.equal(summary.maxLossStreak, 1);
+});

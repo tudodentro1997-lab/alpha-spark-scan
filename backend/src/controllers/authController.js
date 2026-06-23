@@ -102,26 +102,6 @@ export const getWallet = async (req, res) => {
   }
 };
 
-export const getWhatsappAlerts = async (req, res) => {
-  try {
-    const { getWhatsappAlertSettings } = await import('../services/whatsappSignalService.js');
-    const settings = await getWhatsappAlertSettings(req.user);
-    sendSuccess(res, settings);
-  } catch (error) {
-    sendError(res, error, error.statusCode || 400);
-  }
-};
-
-export const updateWhatsappAlerts = async (req, res) => {
-  try {
-    const { updateWhatsappAlertSettings } = await import('../services/whatsappSignalService.js');
-    const settings = await updateWhatsappAlertSettings(req.user, req.body || {});
-    sendSuccess(res, settings);
-  } catch (error) {
-    sendError(res, error, error.statusCode || 400);
-  }
-};
-
 export const updateOnboarding = async (req, res) => {
   try {
     const result = await authService.updateOnboarding(req.user, req.body?.preferences || {});
@@ -160,5 +140,4 @@ export const updateActiveSegment = async (req, res) => {
     sendError(res, error, 400);
   }
 };
-
 

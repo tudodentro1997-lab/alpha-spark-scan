@@ -192,10 +192,13 @@ export async function fetchPrice(symbol: string) {
 /**
  * Fetch history/candles
  */
-export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100) {
+export type SupportedMarketType = 'spot' | 'futures' | 'forex' | 'stock' | 'commodity';
+
+export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100, market: SupportedMarketType = 'spot') {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await fetch(`${getApiBaseUrl()}/market/candles/${formatted}?timeframe=${timeframe}&limit=${limit}`, {
+    const params = new URLSearchParams({ timeframe, limit: String(limit), market });
+    const response = await fetch(`${getApiBaseUrl()}/market/candles/${formatted}?${params.toString()}`, {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     return await handleResponse(response);
@@ -209,7 +212,7 @@ export async function fetchCandles(symbol: string, timeframe = '1h', limit = 100
  * Fetch market scanning results from HUB (Backend)
  */
 export async function fetchMarketScan(
-  marketType: 'spot' | 'futures' = 'futures',
+  marketType: SupportedMarketType = 'futures',
   mode: 'safe' | 'aggressive' = 'safe',
   options: { signal?: AbortSignal } = {}
 ) {
@@ -258,7 +261,7 @@ export async function fetchMarketScan(
 export interface AutoSignalFeedItem {
   id: string;
   symbol: string;
-  market: 'spot' | 'futures';
+  market: SupportedMarketType;
   direction: 'LONG' | 'SHORT';
   directionLabel: string;
   stage: 'SETUP' | 'ENTRY' | 'EXECUTABLE';
@@ -278,7 +281,7 @@ export interface AutoSignalFeedItem {
 }
 
 export interface AutoSignalFeed {
-  market: 'spot' | 'futures';
+  market: SupportedMarketType;
   mode: 'safe' | 'aggressive';
   intervalMinutes: number;
   status: 'ACTIVE' | 'STALE' | 'WAITING_FIRST_SCAN';
@@ -296,7 +299,7 @@ export interface AutoSignalFeed {
 }
 
 export async function fetchAutoSignalFeed(
-  market: 'spot' | 'futures' = 'spot',
+  market: SupportedMarketType = 'spot',
   mode: 'safe' | 'aggressive' = 'safe'
 ): Promise<AutoSignalFeed> {
   const params = new URLSearchParams({ market, mode });
@@ -318,7 +321,7 @@ const MANUAL_ANALYSIS_TIMEOUT_MS = 120_000;
 
 export async function fetchAssetAnalysis(
   symbol: string,
-  marketType: 'spot' | 'futures' = 'spot',
+  marketType: SupportedMarketType = 'spot',
   timeframeOrOptions?: string | AssetAnalysisRequestOptions
 ) {
   const controller = new AbortController();
@@ -326,11 +329,11 @@ export async function fetchAssetAnalysis(
   try {
     let normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
     // Se não contém o par (USDT, etc), adiciona USDT como padrão
-    const quotes = ['USDT', 'USDC', 'BUSD', 'DAI'];
-    const hasQuote = quotes.some(q => normalized.endsWith(q));
-    
-    if (!normalized.includes('/') && !hasQuote) {
-       normalized += 'USDT';
+    const traditionalMarket = ['forex', 'stock', 'commodity'].includes(marketType);
+    if (!traditionalMarket) {
+      const quotes = ['USDT', 'USDC', 'BUSD', 'DAI'];
+      const hasQuote = quotes.some(q => normalized.endsWith(q));
+      if (!normalized.includes('/') && !hasQuote) normalized += 'USDT';
     }
     const options = typeof timeframeOrOptions === 'string'
       ? { timeframe: timeframeOrOptions }
@@ -559,4 +562,28 @@ export async function cancelChartAlert(alertId: string) {
     console.error("⚠️ Erro ao cancelar alerta:", error);
     throw error;
   }
+}
+
+/**
+ * Fetch unified multi-market analysis from Market Intelligence Engine
+ */
+export async function fetchMarketIntelligence(
+  symbol: string,
+  marketType: string,
+  options: { timeframe?: string; exchange?: string; region?: string } = {}
+) {
+  const params = new URLSearchParams({
+    symbol: symbol.trim(),
+    marketType: marketType.trim()
+  });
+  if (options.timeframe) params.set('timeframe', options.timeframe);
+  if (options.exchange) params.set('exchange', options.exchange);
+  if (options.region) params.set('region', options.region);
+
+  const response = await authFetch(`${getApiBaseUrl()}/market-intelligence/analyze?${params.toString()}`, {
+    headers: {
+      'Bypass-Tunnel-Reminder': 'true'
+    }
+  });
+  return await handleResponse(response);
 }

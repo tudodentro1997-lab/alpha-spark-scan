@@ -428,6 +428,21 @@ test('scanner ticker prefilter rejects high spread even when volume is strong', 
   assert.match(result.reason, /Spread alto/);
 });
 
+test('scanner ticker prefilter accepts traditional assets without reliable volume', () => {
+  const result = tickerPrefilter({
+    marketType: 'forex',
+    price: 1.085,
+    volume24h: 0,
+    volumeReliable: false,
+    bid: 1.0849,
+    ask: 1.0851
+  }, { marketType: 'forex' });
+
+  assert.strictEqual(result.pass, true);
+  assert.strictEqual(result.volumeUnavailable, true);
+  assert.match(result.reason, /volume.*indisponivel/i);
+});
+
 test('scanner ticker prefilter honors an explicit zero spread ceiling', () => {
   const result = tickerPrefilter({
     volume24h: 25_000_000,

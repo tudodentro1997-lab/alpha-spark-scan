@@ -1,6 +1,25 @@
 # Aba Live Pro (Gráfico Avançado)
 
-A aba **Live Pro** é a tela profissional de trading e leitura gráfica em tempo real do **Alpha Spark Scan**. Ela fornece recursos avançados de plotagem de candles, indicadores de fluxo e sobreposições do Nexus para análise operacional ágil.
+## 2026-06-23 - Candles mobile com altura fixa e recuperacao de layout
+
+- `TradingChart.tsx` deixou de depender de `h-full` herdado no mobile e passou a reservar `430px` minimos para o grafico principal.
+- Adicionada recuperacao de layout apos a chegada dos candles, recalculando `width`, `height` e `fitContent()` em janelas curtas para WebViews/mobile que calculam dimensoes tarde.
+- O grafico agora mostra estado explicito "Sem candles carregados" quando a API nao retorna historico, em vez de ficar preto/silencioso.
+- `useTradingChart.ts` passou a limpar sufixos de futuros como `BTC/USDT:USDT` antes de chamar `/market/candles`, evitando endpoint invalido em ativos vindos do Radar/Nexus.
+- Nenhum indicador, regra de entrada, score, stop ou alvo foi alterado.
+- Validacao: build Vite de producao aprovado.
+
+## 2026-06-22 - Layout mobile do grafico corrigido
+
+- A barra de ferramentas fixa de `128px` deixou de reservar largura em telas menores que `768px`.
+- No mobile, as ferramentas agora abrem em uma paleta flutuante recolhivel, com fundo de foco, botao de fechar e grade de quatro colunas.
+- Selecionar uma ferramenta fecha a paleta e devolve imediatamente toda a area ao grafico.
+- O container principal usa `min-width: 0`, evitando overflow horizontal dentro do layout flex.
+- Cabecalho, leitura Nexus e valores de indicadores ficaram compactos no mobile para nao cobrir candles ou escala de preco.
+- Desktop preserva a barra lateral fixa e o comportamento anterior.
+- Validacao: build Vite de producao aprovado.
+
+A aba **Live Pro** é a tela profissional de trading e leitura gráfica em tempo real do **Nexus**. Ela fornece recursos avançados de plotagem de candles, indicadores de fluxo e sobreposições do Nexus para análise operacional ágil.
 
 ---
 

@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════
- *   TELEGRAM NOTIFICATION SERVICE — Alpha Spark NEXUS
+ *   TELEGRAM NOTIFICATION SERVICE — NEXUS
  *   API Gratuita. Zero custo.
  *   Setup: criar bot no @BotFather e adicionar ao .env:
  *     TELEGRAM_BOT_TOKEN=xxxx
@@ -246,11 +246,11 @@ export async function notifyEliteSignal({ symbol, type, score, entry, rr }) {
 export async function notifyDailyStatus({ tradesOpen, dailyPnl, nextScan }) {
   const pnlEmoji = dailyPnl >= 0 ? '📈' : '📉';
   await sendMessage(
-    `🤖 <b>Status Diário — Alpha Spark</b>\n\n` +
+    `🤖 <b>Status Diário — Nexus</b>\n\n` +
     `${pnlEmoji} PnL do dia: <b>${dailyPnl >= 0 ? '+' : ''}$${parseFloat(dailyPnl).toFixed(2)}</b>\n` +
     `📊 Posições abertas: <b>${tradesOpen}</b>\n` +
     `⏰ Próxima varredura: <b>${nextScan}</b>\n\n` +
-    `<i>Alpha Spark Scan — Operacional ✅</i>`
+    `<i>Nexus — Operacional ✅</i>`
   );
 }
 

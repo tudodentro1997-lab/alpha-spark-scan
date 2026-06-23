@@ -965,7 +965,7 @@ function MacroAnalysisLoading({ timeframe, activeStep }: { timeframe: CompassTim
             </div>
             <h3 className="mt-5 text-2xl font-black text-white">Montando leitura macro do Bitcoin</h3>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#8B9CAD]">
-              O Alpha Spark está coletando os candles do BTC e desenhando a leitura macro. Isso pode levar alguns segundos na primeira abertura do dia.
+              O Nexus está coletando os candles do BTC e desenhando a leitura macro. Isso pode levar alguns segundos na primeira abertura do dia.
             </p>
           </div>
 

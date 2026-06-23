@@ -5,6 +5,7 @@ import compression from 'compression';
 import { config } from './config/env.js';
 import authRoutes from './routes/authRoutes.js';
 import marketRoutes from './routes/marketRoutes.js';
+import marketIntelligenceRoutes from './routes/marketIntelligenceRoutes.js';
 import botRoutes from './routes/botRoutes.js';
 import performanceRoutes from './routes/performanceRoutes.js';
 import personalNexusRoutes from './routes/personalNexusRoutes.js';
@@ -55,6 +56,7 @@ app.set('trust proxy', 1);
 app.use('/api/', apiLimiter); // Rate limit global para todas as rotas da API
 app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
+app.use('/api/market-intelligence', marketIntelligenceRoutes);
 app.use('/api/bot', botRoutes);
 app.use('/api/performance', performanceRoutes);
 app.use('/api/nexus/me', personalNexusRoutes);

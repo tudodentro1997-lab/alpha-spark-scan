@@ -135,3 +135,18 @@ Relatorio:
 
 Relatorio:
 - `audit_results/p0_radar_2026-06-18/p0_validation.md`
+
+### 2026-06-23 - Auditoria simulada ao vivo de sinais publicados
+
+- Criado monitor persistente para medir sinais Nexus como trades simulados apos a publicacao do sinal.
+- Fonte oficial: `recordSignal()` em `backend/src/services/signalJournal.js`.
+- O trade simulado e criado somente no momento do sinal, usando plano congelado: direcao, entrada, stop e TPs.
+- O monitor posterior usa candles/preco depois da abertura para fechar em `FECHADO_TP` ou `FECHADO_STOP`.
+- Regra conservadora: se TP e stop forem tocados no mesmo candle sem granularidade menor, conta stop primeiro.
+- O fechamento diario em `America/Sao_Paulo` salva `NexusDailyAudit` com win rate, PnL percentual, melhor/pior trade, streaks e cortes por ativo/estrategia/timeframe/score.
+- Essa auditoria nao substitui replay historico de 30/90 dias; ela mede a performance operacional dos sinais publicados ao vivo.
+
+Links:
+- [[nexus_dashboard]]
+- [[nexus_execucao]]
+- [[regras_nexus]]

@@ -43,6 +43,7 @@ import {
   TrendingDown,
   TrendingUp,
   Unlock,
+  X,
 } from 'lucide-react';
 import { TradeSignal } from '../engines/SignalEngine';
 import { Kline, calculateVWAPArray, calculateBollingerBandsArrays, detectFVGs, FVG, calculateVolumeProfile, VolumeProfileResult } from '../engines/utils';
@@ -308,6 +309,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const [showDrawings, setShowDrawings] = useState(true);
   const [showNexusOverlay, setShowNexusOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showMobileTools, setShowMobileTools] = useState(false);
   const ohlcContainerRef = useRef<HTMLDivElement>(null);
   const indValuesRef = useRef<HTMLDivElement>(null);
   const [fvgs, setFvgs] = useState<FVG[]>([]);
@@ -935,6 +937,9 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     event.preventDefault();
     cancelToolHold();
     setActiveTool(tool);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setShowMobileTools(false);
+    }
   };
 
   const toCoordinates = (drawing: Drawing) => {
@@ -1441,18 +1446,18 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       'relative w-full border border-white/10 bg-[#0B1016] flex flex-col',
       isFullscreen ? 'fixed inset-0 z-[9999] h-[100dvh]' : 'h-full min-h-[420px] rounded-lg overflow-hidden'
     )}>
-      <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-[#090D12] border-b border-white/10 z-50">
+      <div className="flex items-center justify-between gap-1.5 bg-[#090D12] px-2 py-2.5 border-b border-white/10 z-50 sm:gap-3 sm:px-4">
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowNexusOverlay((current) => !current)}
             className={cn(
-              'flex items-center gap-2 px-3 py-2 rounded-md border text-[10px] font-black uppercase tracking-wider transition-colors',
+              'flex items-center gap-2 rounded-md border px-2.5 py-2 text-[9px] font-black uppercase tracking-wider transition-colors sm:px-3 sm:text-[10px]',
               showNexusOverlay ? 'bg-primary/10 border-primary/30 text-primary' : 'border-white/10 text-white/45'
             )}
             title="Mostrar leitura oficial do Nexus no grafico"
           >
             <Brain size={13} />
-            Nexus Overlay
+            <span>Nexus<span className="hidden sm:inline"> Overlay</span></span>
           </button>
           {officialAnalysis && (
             <div className="hidden lg:flex items-center gap-2 px-3 py-2 rounded-md bg-white/[0.03] border border-white/10 text-[10px] uppercase font-bold">
@@ -1465,33 +1470,59 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           )}
         </div>
         <div ref={ohlcContainerRef} className="hidden md:flex gap-3 text-[10px] font-mono font-bold text-white/60" />
-        <div className="flex items-center gap-1">
-          <button title="Imantar nos candles" onClick={() => setIsMagnetActive((current) => !current)} className={cn('p-2 rounded-md', isMagnetActive ? 'text-primary bg-primary/10' : 'text-white/40')}>
+        <div className="flex items-center gap-0.5 sm:gap-1">
+          <button title="Imantar nos candles" onClick={() => setIsMagnetActive((current) => !current)} className={cn('rounded-md p-1.5 sm:p-2', isMagnetActive ? 'text-primary bg-primary/10' : 'text-white/40')}>
             <Sparkles size={15} />
           </button>
-          <button title={showDrawings ? 'Ocultar desenhos' : 'Mostrar desenhos'} onClick={() => setShowDrawings((current) => !current)} className="p-2 rounded-md text-white/55 hover:bg-white/5">
+          <button title={showDrawings ? 'Ocultar desenhos' : 'Mostrar desenhos'} onClick={() => setShowDrawings((current) => !current)} className="rounded-md p-1.5 text-white/55 hover:bg-white/5 sm:p-2">
             {showDrawings ? <Eye size={15} /> : <EyeOff size={15} />}
           </button>
           <button
             title="Apagar todos os desenhos"
             onClick={() => window.confirm('Apagar todos os desenhos deste ativo e timeframe?') && setDrawings([])}
-            className="p-2 rounded-md text-white/55 hover:text-rose-400 hover:bg-white/5"
+            className="rounded-md p-1.5 text-white/55 hover:text-rose-400 hover:bg-white/5 sm:p-2"
           >
             <Trash2 size={15} />
           </button>
-          <button title="Tela cheia" onClick={() => setIsFullscreen((current) => !current)} className="p-2 rounded-md text-white/55 hover:text-white hover:bg-white/5">
+          <button title="Tela cheia" onClick={() => setIsFullscreen((current) => !current)} className="rounded-md p-1.5 text-white/55 hover:text-white hover:bg-white/5 sm:p-2">
             {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         </div>
       </div>
 
       <div className="flex-1 relative flex overflow-hidden">
-        <aside className="w-[128px] shrink-0 border-r border-white/10 bg-[#050910] z-50 flex flex-col">
-          <div className="border-b border-white/10 p-3">
-            <div className="flex h-9 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary shadow-[0_0_24px_rgba(0,212,161,0.12)]">
+        <button
+          type="button"
+          onClick={() => setShowMobileTools(true)}
+          className="absolute left-2 top-2 z-[55] flex h-10 items-center gap-2 rounded-xl border border-primary/30 bg-[#07110F]/95 px-3 text-primary shadow-[0_10px_30px_rgba(0,0,0,0.38)] backdrop-blur-md md:hidden"
+          aria-label="Abrir ferramentas de desenho"
+        >
+          <Sparkles size={15} />
+          <span className="text-[9px] font-black uppercase tracking-[0.12em]">{activeTool === 'cursor' ? 'Ferramentas' : activeToolLabel}</span>
+        </button>
+
+        {showMobileTools && (
+          <button
+            type="button"
+            aria-label="Fechar ferramentas"
+            className="absolute inset-0 z-[56] bg-black/55 backdrop-blur-[2px] md:hidden"
+            onClick={() => setShowMobileTools(false)}
+          />
+        )}
+
+        <aside className={cn(
+          'z-[60] flex flex-col border-r border-white/10 bg-[#050910]',
+          'hidden w-[128px] shrink-0 md:flex',
+          showMobileTools && 'absolute inset-y-2 left-2 !flex w-[min(300px,calc(100%-16px))] overflow-hidden rounded-2xl border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.72)] md:static md:w-[128px] md:rounded-none md:border-y-0 md:border-l-0 md:shadow-none'
+        )}>
+          <div className="flex items-center gap-2 border-b border-white/10 p-2.5 md:block md:p-3">
+            <div className="flex h-9 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary shadow-[0_0_24px_rgba(0,212,161,0.12)] md:w-full">
               <Sparkles size={16} />
             </div>
-            <div className="mt-2 text-center text-[8px] font-black uppercase tracking-[0.18em] text-white/35">Ferramentas</div>
+            <div className="flex-1 text-left text-[9px] font-black uppercase tracking-[0.18em] text-white/55 md:mt-2 md:text-center md:text-[8px] md:text-white/35">Ferramentas</div>
+            <button type="button" onClick={() => setShowMobileTools(false)} className="rounded-lg p-2 text-white/55 hover:bg-white/5 md:hidden" aria-label="Fechar ferramentas">
+              <X size={16} />
+            </button>
           </div>
 
           <div className="live-pro-tool-scroll flex-1 overflow-y-auto px-2.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -1502,7 +1533,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                   <span className="text-[8px] font-black uppercase tracking-[0.14em] text-white/45">{section.title}</span>
                   <span className="h-px flex-1 bg-white/10" />
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-4 gap-1.5 md:grid-cols-2">
                   {section.tools.map(({ tool, icon: Icon, label }) => {
                     const isActive = activeTool === tool;
                     return (
@@ -1522,7 +1553,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                         }}
                         onClick={(event) => handleToolClick(event, tool)}
                         className={cn(
-                          'relative flex h-9 w-full items-center justify-center rounded-xl border transition-all',
+                          'relative flex h-11 w-full items-center justify-center rounded-xl border transition-all md:h-9',
                           isActive
                             ? 'border-primary/60 bg-primary text-[#06110D] shadow-[0_0_18px_rgba(0,212,161,0.28)]'
                             : 'border-white/[0.06] bg-[#0B1016] text-white/48 hover:border-white/18 hover:bg-white/[0.055] hover:text-white'
@@ -1540,8 +1571,8 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
           <div className="border-t border-white/10 p-2">
             <div className="rounded-xl border border-white/10 bg-[#0B1016] px-2 py-2 text-center">
-              <div className="text-[7px] font-black uppercase tracking-[0.16em] text-primary">Ativa</div>
-              <div className="mt-1 text-[8px] font-bold leading-tight text-white/65">{activeToolLabel}</div>
+              <div className="text-[7px] font-black uppercase tracking-[0.16em] text-primary">Ferramenta ativa</div>
+              <div className="mt-1 text-[9px] font-bold leading-tight text-white/65 md:text-[8px]">{activeToolLabel}</div>
             </div>
           </div>
         </aside>
@@ -1639,26 +1670,26 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         })()}
 
         <main
-          className="flex-1 relative"
+          className="relative min-w-0 flex-1"
           onMouseMove={handleMouseMove}
           onMouseUp={endInteraction}
           onMouseLeave={endInteraction}
         >
           {showNexusOverlay && officialAnalysis && (
-            <div className="absolute top-3 right-16 z-40 max-w-[265px] rounded-md border border-primary/20 bg-[#081218]/90 p-3 backdrop-blur-md pointer-events-none">
+            <div className="pointer-events-none absolute right-2 top-14 z-40 max-w-[calc(100%-16px)] rounded-md border border-primary/20 bg-[#081218]/90 p-2.5 backdrop-blur-md sm:right-16 sm:top-3 sm:max-w-[265px] sm:p-3">
               <div className="flex items-center gap-2 text-[9px] uppercase font-black tracking-widest text-primary">
                 <Target size={12} /> Leitura Nexus
               </div>
               <p className="mt-2 text-[11px] font-bold text-white">
                 {officialAnalysis.setup?.name || officialAnalysis.signalReason || 'Monitorando estrutura'}
               </p>
-              <p className="mt-1 text-[10px] leading-relaxed text-white/55">
+              <p className="mt-1 hidden text-[10px] leading-relaxed text-white/55 sm:block">
                 {officialAnalysis.executionBlockers?.[0] || officialAnalysis.detailedAnalysis?.operationalPlan?.requiredConfirmation || 'Zonas oficiais exibidas no grafico.'}
               </p>
             </div>
           )}
 
-          <div className="absolute bottom-3 left-3 z-40 max-w-[340px] rounded-xl border border-white/10 bg-[#090D12]/88 px-3 py-2 shadow-2xl backdrop-blur-md pointer-events-none">
+          <div className="pointer-events-none absolute bottom-3 left-3 z-40 hidden max-w-[340px] rounded-xl border border-white/10 bg-[#090D12]/88 px-3 py-2 shadow-2xl backdrop-blur-md md:block">
             <div className="flex items-center gap-2">
               <span className={cn('h-2 w-2 rounded-full', activeTool === 'cursor' ? 'bg-white/35' : 'bg-primary shadow-[0_0_14px_rgba(0,212,161,0.55)]')} />
               <span className="text-[9px] font-black uppercase tracking-[0.18em] text-white/58">{activeToolLabel}</span>
@@ -1766,7 +1797,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
           <div ref={chartContainerRef} className="w-full h-full" />
 
-          <div ref={indValuesRef} className="absolute top-3 left-3 z-20 flex flex-col gap-1 pointer-events-none">
+          <div ref={indValuesRef} className="pointer-events-none absolute left-2 top-14 z-20 flex max-w-[calc(100%-16px)] flex-col gap-1 sm:left-3 sm:top-3">
             <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
           </div>
         </main>

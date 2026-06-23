@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════
- *   INSTITUTIONAL SHORT CONFLUENCE (Alpha Spark)
+ *   INSTITUTIONAL SHORT CONFLUENCE (Nexus)
  *   Detecta:
  *   - OI Expansion (pressão vendedora)
  *   - Long Squeeze

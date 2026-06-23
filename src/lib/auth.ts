@@ -29,21 +29,6 @@ export interface User {
   creditBalance?: number;
   autoSignalsEnabled?: boolean;
   alphaRadarEnabled?: boolean;
-  whatsappAlerts?: {
-    enabled: boolean;
-    phone: string;
-    minStage: "ENTRY" | "EXECUTABLE";
-    minScore: number;
-    cooldownMinutes: number;
-    autoScan?: {
-      enabled: boolean;
-      intervalMinutes: number;
-      market: "spot" | "futures";
-      mode: "safe" | "aggressive";
-      lastRunAt?: string | null;
-      nextRunAt?: string | null;
-    };
-  };
   onboardingCompleted?: boolean;
 }
 

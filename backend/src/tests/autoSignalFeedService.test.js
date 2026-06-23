@@ -100,6 +100,29 @@ describe('autoSignalFeedService', () => {
     assert.equal(snapshot.signals.length, 0);
   });
 
+  it('preserva e isola feeds de mercados tradicionais', () => {
+    const forexSignal = {
+      ...validLong,
+      symbol: 'EUR/USD',
+      marketType: 'forex',
+      entryPrice: 1.085,
+      stopLoss: 1.08,
+      takeProfit1: 1.095,
+      takeProfit2: 1.1,
+      signalStage: 'SETUP'
+    };
+    const snapshot = buildAutoSignalSnapshot({
+      market: 'forex',
+      scanResult: { analyzed: 10, results: [forexSignal, validLong] },
+      now: new Date('2026-06-18T12:00:00.000Z')
+    });
+
+    assert.equal(snapshot.market, 'forex');
+    assert.equal(snapshot.watchlist.length, 1);
+    assert.equal(snapshot.watchlist[0].market, 'forex');
+    assert.equal(snapshot.watchlist[0].symbol, 'EUR/USD');
+  });
+
   it('oculta sinais persistidos quando o snapshot esta velho', async () => {
     const originalFindOne = Settings.findOne;
     Settings.findOne = () => ({

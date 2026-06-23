@@ -258,7 +258,7 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
   }
 
   svg += `<text x="${PADDING.left}" y="${HEIGHT - 17}" fill="#56657c" font-size="10" font-weight="600">Linhas desenhadas a partir dos pivots detectados. Confirmacao sempre depende de candle fechado.</text>
-    <text x="${WIDTH - 28}" y="${HEIGHT - 17}" fill="#56657c" text-anchor="end" font-size="10" font-weight="700">ALPHA SPARK</text>
+    <text x="${WIDTH - 28}" y="${HEIGHT - 17}" fill="#56657c" text-anchor="end" font-size="10" font-weight="700">NEXUS</text>
   </svg>`;
 
   return svg;

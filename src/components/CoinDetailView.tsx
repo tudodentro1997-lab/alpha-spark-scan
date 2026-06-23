@@ -1,6 +1,8 @@
 // @ts-nocheck
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { type CryptoAsset, formatCurrency, getSignalColor } from "@/lib/crypto-data";
+import { MarketIntelligencePanel } from "./MarketIntelligencePanel";
+import { fetchMarketIntelligence } from "@/lib/exchange-hub-api";
 import { SignalBadge } from "./SignalBadge";
 import { RiskIndicator } from "./RiskIndicator";
 import {
@@ -36,10 +38,36 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const [isQuickTrade, setIsQuickTrade] = useState(false);
   const [showLayeredWinrate, setShowLayeredWinrate] = useState(false);
   const [isBottomSheetCollapsed, setIsBottomSheetCollapsed] = useState(true);
+  const [intelligenceOpen, setIntelligenceOpen] = useState(false);
+  const [intelligenceData, setIntelligenceData] = useState(null);
   const { user } = useAuth();
   const isFree = !user || user?.plano?.toLowerCase() === 'free' || user?.plan?.toLowerCase() === 'free';
   const isAdmin = user?.email === (import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com") || user?.role === "admin";
-  const canUseLiveExecution = isAdmin;
+  const canUseLiveExecution = isAdmin && ['spot', 'futures'].includes(rawAsset.marketType);
+  const marketLabel = ({
+    spot: 'Spot',
+    futures: 'Futuros',
+    forex: 'Forex',
+    stock: 'Acoes',
+    commodity: 'Commodities'
+  } as const)[rawAsset.marketType] || String(rawAsset.marketType);
+
+  // Detecta o tipo de mercado compatível com o Market Intelligence Engine
+  const miMarketType = (['forex', 'stock', 'commodity'].includes(rawAsset.marketType)
+    ? rawAsset.marketType
+    : 'crypto'
+  );
+
+  // Carrega Market Intelligence em background ao montar o componente (sem bloquear)
+  useEffect(() => {
+    if (isFree) return;
+    let cancelled = false;
+    fetchMarketIntelligence(rawAsset.symbol.trim().toUpperCase(), miMarketType)
+      .then((data) => { if (!cancelled) setIntelligenceData(data); })
+      .catch(() => { /* falha silenciosa — o painel mostra erro interno */ });
+    return () => { cancelled = true; };
+  }, [rawAsset.symbol, miMarketType, isFree]);
+
 
   const PremiumGate = ({ children, title }: { children: React.ReactNode, title: string }) => {
     if (!isFree) return <>{children}</>;
@@ -77,7 +105,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     if (!canUseLiveExecution) {
       toast({
         title: "Execucao automatica em breve",
-        description: "No app publico, o Alpha Spark mostra sinal, entrada, stop e alvos. Ordens reais por API ainda nao estao liberadas.",
+        description: "No app publico, o Nexus mostra sinal, entrada, stop e alvos. Ordens reais por API ainda nao estao liberadas.",
       });
       return;
     }
@@ -317,6 +345,10 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     || asset.detailedAnalysis?.operationalPlan?.requiredConfirmation
     || asset.entryConditions?.whenToEnter
     || "Aguardar um gatilho confirmado antes de considerar entrada.";
+  const validationPlan = asset.validationPlan || null;
+  const validationLongLabel = validationPlan?.longScenario?.label || "Cenario LONG valido se";
+  const validationShortLabel = validationPlan?.shortScenario?.label || (asset.marketType === "spot" ? "Risco de queda / protecao se" : "Cenario SHORT valido se");
+  const pendingLevelLabel = "Pendente";
   const invalidationReason = asset.detailedAnalysis?.operationalPlan?.invalidation
     || asset.entryConditions?.whenNotToEnter
     || asset.tradeStrategy?.stopLossReason
@@ -479,17 +511,40 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-lg border border-sky-400/20 bg-sky-400/[0.07] p-2">
               <p className="text-[8px] font-black uppercase tracking-wider text-sky-300">Entrada</p>
-              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedEntry ? formatCurrency(plannedEntry) : "A definir"}</p>
+              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedEntry ? formatCurrency(plannedEntry) : pendingLevelLabel}</p>
             </div>
             <div className="rounded-lg border border-red-400/20 bg-red-400/[0.07] p-2">
               <p className="text-[8px] font-black uppercase tracking-wider text-red-300">Stop</p>
-              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedStop ? formatCurrency(plannedStop) : "A definir"}</p>
+              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedStop ? formatCurrency(plannedStop) : pendingLevelLabel}</p>
             </div>
             <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] p-2">
               <p className="text-[8px] font-black uppercase tracking-wider text-emerald-300">Alvo 1</p>
-              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedTargets[0] ? formatCurrency(plannedTargets[0]) : "A definir"}</p>
+              <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedTargets[0] ? formatCurrency(plannedTargets[0]) : pendingLevelLabel}</p>
             </div>
           </div>
+          {validationPlan && !canEnterNow && (
+            <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-400/[0.07] p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-200">Plano de validacao</p>
+                <span className="rounded-md border border-white/10 bg-black/20 px-2 py-0.5 text-[8px] font-black uppercase text-white/45">
+                  {validationPlan.nextCheckTimeframe || asset.executionTF || "15m"}
+                </span>
+              </div>
+              <p className="text-[11px] font-semibold leading-relaxed text-white/70">{validationPlan.decisionNow}</p>
+              <p className="mt-1 text-[10px] leading-relaxed text-white/40">{validationPlan.waitReason}</p>
+              <div className="mt-3 grid gap-2">
+                <div className="rounded-lg border border-[#00FF9C]/15 bg-[#00FF9C]/[0.05] p-2">
+                  <p className="text-[8px] font-black uppercase tracking-wider text-[#00FF9C]">{validationLongLabel}</p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-white/65">{validationPlan.longScenario?.triggerText}</p>
+                </div>
+                <div className="rounded-lg border border-red-400/15 bg-red-500/[0.05] p-2">
+                  <p className="text-[8px] font-black uppercase tracking-wider text-red-200">{validationShortLabel}</p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-white/65">{validationPlan.shortScenario?.triggerText}</p>
+                </div>
+              </div>
+              <p className="mt-2 text-[10px] leading-relaxed text-white/35">{validationPlan.rangePlan?.text}</p>
+            </div>
+          )}
         </div>
 
         {/* Central Graphic Element - Focused in Quick Trade */}
@@ -580,7 +635,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 <div className="flex items-center gap-2">
                   <Zap size={14} className="text-primary animate-pulse" />
                   <span className="text-[10px] font-black text-white/50 uppercase tracking-[0.15em]">
-                    Painel de Decisão Alpha Spark
+                    Painel de Decisão Nexus
                   </span>
                   {isBottomSheetCollapsed && (
                     <span className={cn(
@@ -740,33 +795,6 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                               <div className="p-3 rounded-xl bg-black/40 border border-white/5">
                                  <p className="text-[9px] font-black text-white/30 uppercase mb-1">Confirmação</p>
                                  <p className="text-[10px] font-bold text-success leading-tight">{asset.cockpit.tradePlan.confirmation}</p>
-                              </div>
-                           </div>
-                           <div className="grid grid-cols-2 gap-3">
-                              <div className="p-3 rounded-xl bg-success/10 border border-success/20">
-                                 <p className="text-[9px] font-black text-success/50 uppercase mb-1">Alvo (TP)</p>
-                                 <p className="text-sm font-black text-success">{asset.cockpit.tradePlan.tp}</p>
-                              </div>
-                              <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20">
-                                 <p className="text-[9px] font-black text-destructive/50 uppercase mb-1">Proteção (SL)</p>
-                                 <p className="text-sm font-black text-destructive">{asset.cockpit.tradePlan.sl}</p>
-                              </div>
-                           </div>
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-                  </Accordion>
-
-                  {/* VEREDITO FINAL MOBILE */}
-                  <div className="mt-6 p-6 rounded-[32px] bg-primary relative overflow-hidden shadow-[0_20px_40px_rgba(31,111,235,0.3)]">
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-2xl"></div>
-                    <div className="relative z-10">
-                      <div className="flex items-center justify-between mb-4">
-                         <div className="flex items-center gap-2">
-                           <Shield size={16} className="text-white" />
-                           <span className="text-[10px] font-black text-white/60 uppercase tracking-widest">Veredito Alpha Spark</span>
-                         </div>
-                         <div className="w-10 h-10 rounded-full bg-black/20 flex items-center justify-center font-black text-white text-lg border border-white/20">
                            {asset.cockpit.finalScore}
                          </div>
                       </div>
@@ -887,7 +915,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-bold text-foreground">{asset.symbol}</h2>
                 <span className="rounded border border-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
-                  {asset.marketType === "futures" ? "Futuros" : "Spot"} - {asset.exchangeSource || "Binance"}
+                  {marketLabel} - {asset.exchangeSource || (['forex', 'stock', 'commodity'].includes(asset.marketType) ? 'Yahoo Finance' : 'Binance')}
                 </span>
               </div>
               <div className="mt-1 flex items-baseline gap-2">
@@ -917,10 +945,37 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           ].map((level) => (
             <div key={level.label} className="bg-background/70 px-5 py-3">
               <p className={cn("text-[10px] font-bold uppercase", level.tone)}>{level.label}</p>
-              <p className="mt-1 text-base font-bold number-mono text-foreground">{level.value ? formatCurrency(level.value) : "A definir"}</p>
+              <p className="mt-1 text-base font-bold number-mono text-foreground">{level.value ? formatCurrency(level.value) : pendingLevelLabel}</p>
             </div>
           ))}
         </div>
+        {validationPlan && !canEnterNow && (
+          <div className="border-t border-amber-300/15 bg-amber-400/[0.04] px-5 py-4">
+            <div className="mb-3 flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-200">Plano de validacao</p>
+                <p className="mt-1 text-sm font-semibold text-white/75">{validationPlan.decisionNow}</p>
+              </div>
+              <span className="w-fit rounded-md border border-white/10 bg-black/20 px-2 py-1 text-[10px] font-black uppercase text-white/45">
+                Reavaliar no {validationPlan.nextCheckTimeframe || asset.executionTF || "15m"}
+              </span>
+            </div>
+            <p className="mb-3 text-xs text-white/40">{validationPlan.waitReason}</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-lg border border-[#00FF9C]/15 bg-[#00FF9C]/[0.05] p-3">
+                <p className="text-[10px] font-black uppercase tracking-wider text-[#00FF9C]">{validationLongLabel}</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/65">{validationPlan.longScenario?.triggerText}</p>
+                <p className="mt-2 text-[11px] text-white/35">{validationPlan.longScenario?.invalidationText}</p>
+              </div>
+              <div className="rounded-lg border border-red-400/15 bg-red-500/[0.05] p-3">
+                <p className="text-[10px] font-black uppercase tracking-wider text-red-200">{validationShortLabel}</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/65">{validationPlan.shortScenario?.triggerText}</p>
+                <p className="mt-2 text-[11px] text-white/35">{validationPlan.shortScenario?.invalidationText}</p>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-white/35">{validationPlan.rangePlan?.text}</p>
+          </div>
+        )}
         <div className="grid gap-3 border-t border-white/10 px-5 py-3 text-xs md:grid-cols-2">
           <p className="text-muted-foreground"><span className="mr-2 font-bold text-foreground">Para entrar:</span>{requiredConfirmation}</p>
           <p className="text-muted-foreground"><span className="mr-2 font-bold text-destructive">Cancela a ideia:</span>{invalidationReason}</p>
@@ -1714,7 +1769,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             <div className="h-px flex-1 bg-gradient-to-r from-transparent via-primary/50 to-transparent"></div>
             <div className="flex items-center gap-2 px-6 py-2 rounded-full bg-primary/10 border border-primary/30 backdrop-blur-md">
               <Zap size={18} className="text-primary animate-pulse" />
-              <h2 className="text-sm font-black text-white uppercase tracking-[0.2em]">Alpha Spark Decision Cockpit</h2>
+              <h2 className="text-sm font-black text-white uppercase tracking-[0.2em]">Nexus Decision Cockpit</h2>
             </div>
             <div className="h-px flex-1 bg-gradient-to-r from-transparent via-primary/50 to-transparent"></div>
           </div>
@@ -1820,7 +1875,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center">
                         <span className="text-sm font-black text-primary">04</span>
                       </div>
-                      <h3 className="text-2xl font-black text-white uppercase tracking-tighter italic">Veredito Alpha Spark</h3>
+                      <h3 className="text-2xl font-black text-white uppercase tracking-tighter italic">Veredito Nexus</h3>
                     </div>
                     <p className="text-lg font-bold text-primary mb-2">Ação Recomendada: <span className="uppercase italic">{asset.cockpit.tradePlan.action}</span></p>
                     <p className="text-xs text-white/50 leading-relaxed max-w-2xl">
@@ -2731,11 +2786,62 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           ))}
         </div>
       </div>
+
+      {/* 🧠 MARKET INTELLIGENCE — Desktop */}
+      <div className="relative rounded-2xl border border-[#4F46E5]/15 bg-[#0a0a1a]/60 backdrop-blur-md overflow-hidden">
+        {/* Glow de fundo */}
+        <div className="absolute -inset-px rounded-2xl bg-gradient-to-br from-[#4F46E5]/10 via-transparent to-[#00D1FF]/10 pointer-events-none" />
+        <button
+          id="market-intelligence-toggle"
+          onClick={() => setIntelligenceOpen(v => !v)}
+          className="relative w-full flex items-center justify-between px-5 py-4 hover:bg-[#4F46E5]/5 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-[#4F46E5]/15 border border-[#4F46E5]/30 flex items-center justify-center">
+              <Zap size={15} className="text-[#00D1FF]" />
+            </div>
+            <div className="text-left">
+              <span className="text-xs font-black text-white uppercase tracking-wider block">🧠 Market Intelligence</span>
+              <span className="text-[9px] text-[#9CA3D4]/60 font-medium">Análise fundamentalista, macro e de risco para {rawAsset.symbol}</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {!isFree && intelligenceData && (
+              <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
+                intelligenceData.confidenceLevel === 'high' ? 'text-[#00FF9C] border-[#00FF9C]/30 bg-[#00FF9C]/10' :
+                intelligenceData.confidenceLevel === 'medium' ? 'text-amber-400 border-amber-400/30 bg-amber-400/10' :
+                'text-red-400 border-red-400/30 bg-red-400/10'
+              }`}>{intelligenceData.confidenceLevel}</span>
+            )}
+            {intelligenceOpen
+              ? <ChevronUp size={15} className="text-[#9CA3D4]" />
+              : <ChevronDown size={15} className="text-[#9CA3D4]" />
+            }
+          </div>
+        </button>
+        {intelligenceOpen && (
+          <div className="relative border-t border-[#4F46E5]/10 px-5 py-5">
+            {isFree ? (
+              <PremiumGate title="Market Intelligence">
+                <div className="h-48 rounded-xl bg-[#141432]/30" />
+              </PremiumGate>
+            ) : (
+              <MarketIntelligencePanel
+                symbol={rawAsset.symbol}
+                marketType={miMarketType}
+                initialData={intelligenceData}
+                compact
+              />
+            )}
+          </div>
+        )}
+      </div>
+
       {/* ISENÇÃO DE RESPONSABILIDADE */}
       <div className="mt-6 p-4 rounded-lg bg-secondary/20 border border-border/40 text-center">
         <p className="text-[10px] text-muted-foreground max-w-3xl mx-auto leading-relaxed">
           <strong className="block mb-1 text-foreground/70">Aviso de Isenção de Responsabilidade (Disclaimer):</strong>
-          As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra ou venda. O mercado de criptomoedas é altamente volátil e envolve riscos significativos de perda de capital. Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Alpha Spark Scan não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.
+          As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra ou venda. O mercado de criptomoedas é altamente volátil e envolve riscos significativos de perda de capital. Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Nexus não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.
         </p>
         <div className="mt-10 pt-10 border-t border-white/5 flex items-center justify-between">
           <div className="flex items-center gap-4">

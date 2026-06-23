@@ -89,7 +89,7 @@ class SaasManager {
 
     const totalBalance = wallet.monthlyCredits + wallet.purchasedCredits;
     if (totalBalance < cost) {
-      const error = new Error('Saldo de Spark Credits insuficiente.');
+      const error = new Error('Saldo de Nexus Credits insuficiente.');
       error.code = 'INSUFFICIENT_CREDITS';
       error.required = cost;
       error.balance = totalBalance;

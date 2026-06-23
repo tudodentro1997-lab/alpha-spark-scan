@@ -1,6 +1,6 @@
 # Yahoo Finance e Adaptador de Mercados Tradicionais
 
-Esta nota documenta o funcionamento técnico do adaptador do Yahoo Finance (`YahooFinanceAdapter`) usado para coletar dados dos mercados tradicionais do Alpha Spark Scan.
+Esta nota documenta o funcionamento técnico do adaptador do Yahoo Finance (`YahooFinanceAdapter`) usado para coletar dados dos mercados tradicionais do Nexus.
 
 ---
 

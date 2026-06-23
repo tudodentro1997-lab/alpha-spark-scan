@@ -1,6 +1,6 @@
 # Mercado de Commodities
 
-Esta nota documenta as regras técnicas, funcionamento, ativos e configurações operacionais do mercado de Commodities no Alpha Spark Scan.
+Esta nota documenta as regras técnicas, funcionamento, ativos e configurações operacionais do mercado de Commodities no Nexus.
 
 ---
 

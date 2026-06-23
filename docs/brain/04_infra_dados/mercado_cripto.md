@@ -1,6 +1,6 @@
 # Mercado Cripto (Crypto)
 
-Esta nota documenta as regras técnicas, funcionamento e configurações operacionais do mercado de Criptomoedas no Alpha Spark Scan.
+Esta nota documenta as regras técnicas, funcionamento e configurações operacionais do mercado de Criptomoedas no Nexus.
 
 ---
 
@@ -26,8 +26,8 @@ Esta nota documenta as regras técnicas, funcionamento e configurações operaci
     *   Disponível exclusivamente para contas administradoras.
     *   Suporta operações direcionais de **LONG** e **SHORT**.
 3.  **Faturamento**:
-    *   **Autoscan 15 Minutos**: 5 Spark Credits por hora ativa (com botão ON/OFF no frontend).
-    *   **Busca/Varredura Manual**: 25 Spark Credits por lote manual disparado. Estorno garantido em falhas de rede (`refundOnFailure`).
+    *   **Autoscan 15 Minutos**: 5 Nexus Credits por hora ativa (com botão ON/OFF no frontend).
+    *   **Busca/Varredura Manual**: 25 Nexus Credits por lote manual disparado. Estorno garantido em falhas de rede (`refundOnFailure`).
 
 ---
 

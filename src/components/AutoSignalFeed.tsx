@@ -337,7 +337,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
               <div>
                 <h4 className="text-xs font-black uppercase text-amber-300">Atenção ao Custo e Rigor</h4>
                 <p className="mt-1 text-[10.5px] leading-relaxed text-amber-200/80">
-                  O serviço custa <strong>5 Spark Credits por hora</strong>. A varredura é <strong>altamente rigorosa</strong> e pode não encontrar muitas oportunidades por dia. Cuide de seus créditos desligando o Autoscan quando não estiver utilizando.
+                  O serviço custa <strong>5 Nexus Credits por hora</strong>. A varredura é <strong>altamente rigorosa</strong> e pode não encontrar muitas oportunidades por dia. Cuide de seus créditos desligando o Autoscan quando não estiver utilizando.
                 </p>
               </div>
             </div>
@@ -346,7 +346,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
           <div className="mt-6 flex flex-col items-center justify-center gap-3">
             <div className="text-center">
               <span className="block text-[9px] font-black uppercase tracking-widest text-white/40">Custo do serviço</span>
-              <strong className="text-lg font-black text-amber-300">5 Spark Credits <span className="text-xs font-normal text-white/60">/ hora</span></strong>
+              <strong className="text-lg font-black text-amber-300">5 Nexus Credits <span className="text-xs font-normal text-white/60">/ hora</span></strong>
             </div>
 
             <div className="text-center text-[11px] text-white/50">
@@ -379,7 +379,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={14} />
               <p className="text-[10.5px] leading-relaxed text-amber-200/80">
-                <strong>Varredura ativa:</strong> Custo de <strong>5 Spark Credits por hora</strong>. O scanner é altamente rigoroso e pode encontrar poucas oportunidades diárias. Cuide dos seus créditos desligando o Autoscan no botão acima quando não estiver usando.
+                <strong>Varredura ativa:</strong> Custo de <strong>5 Nexus Credits por hora</strong>. O scanner é altamente rigoroso e pode encontrar poucas oportunidades diárias. Cuide dos seus créditos desligando o Autoscan no botão acima quando não estiver usando.
               </p>
             </div>
           </div>

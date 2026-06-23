@@ -1,4 +1,4 @@
-# AGENTS.md - Regras obrigatorias para IAs no Alpha Spark Scan
+# AGENTS.md - Regras obrigatorias para IAs no Nexus
 
 Este arquivo e obrigatorio para Codex, Antigravity, Gemini, ChatGPT ou qualquer outra IA que trabalhe neste repositorio.
 
@@ -62,7 +62,7 @@ Depois de qualquer alteracao relevante:
 
 ## Organizacao Obrigatoria da Memoria
 
-- Cada funcao/modulo do Alpha Spark Scan e Nexus deve ter sua propria nota quando tiver regras ou historico relevante.
+- Cada funcao/modulo do produto Nexus deve ter sua propria nota quando tiver regras ou historico relevante.
 - Mudanca de Live Pro vai em [[live_pro]].
 - Mudanca de Alpha News vai em [[alpha_news]].
 - Mudanca de varredura/radar vai em [[varredura_automatica]].

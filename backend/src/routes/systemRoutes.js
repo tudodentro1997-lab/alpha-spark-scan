@@ -1,5 +1,7 @@
 import express from 'express';
 import { getSystemReadiness } from '../services/systemReadiness.js';
+import { requireAdmin } from '../middlewares/auth.js';
+import { getDevControlStatus, runDevControlAction } from '../services/devControlService.js';
 
 const router = express.Router();
 
@@ -19,6 +21,20 @@ router.get('/health', (req, res) => {
     ready: readiness.ready,
     uptimeSec: readiness.uptimeSec
   });
+});
+
+router.get('/dev-control/status', requireAdmin, async (req, res) => {
+  const status = await getDevControlStatus();
+  res.json({
+    success: true,
+    data: status
+  });
+});
+
+router.post('/dev-control/run', requireAdmin, async (req, res) => {
+  const action = String(req.body?.action || '').trim();
+  const result = await runDevControlAction(action);
+  res.status(result.success ? 200 : 400).json(result);
 });
 
 export default router;

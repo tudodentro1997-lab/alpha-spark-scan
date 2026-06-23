@@ -314,6 +314,7 @@ export async function runRotatingScanner(options = {}) {
   }
   const scanResults = isolatedScan ? [] : lastScanResults;
   const marketType = options.market || 'spot'; // Alterado para Spot
+  const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(String(marketType).toLowerCase());
   const mode = options.mode || 'safe';
   const shouldExecuteNexus = options.executeNexus === false
     ? false
@@ -361,7 +362,7 @@ export async function runRotatingScanner(options = {}) {
 
     // ✅ MODO FOCUS: Substitui a rotação pela lista fixa do usuário
     if (!fastDiscovery && respectFocus && scanMode === 'FOCUS' && focusedAssets.length > 0) {
-      const activeExchanges = await exchange.getActiveExchanges();
+      const activeExchanges = traditionalMarket ? ['yahoo'] : await exchange.getActiveExchanges();
       const overviewLists = await Promise.all(
         activeExchanges.map(async (exName) => {
           try {
@@ -392,7 +393,7 @@ export async function runRotatingScanner(options = {}) {
       if (rotationExpired) logger.info('🔄 [SCAN-V2] TTL expirado — renovando lista de ativos...');
       if (marketChanged) logger.info(`🔄 [SCAN-V2] Mercado alterado (${rotationEngine?._market} → ${marketType}) — renovando lista...`);
 
-      const activeExchanges = await exchange.getActiveExchanges();
+      const activeExchanges = traditionalMarket ? ['yahoo'] : await exchange.getActiveExchanges();
       const overviewLists = await Promise.all(
         activeExchanges.map(async (exName) => {
           try {
@@ -493,7 +494,7 @@ export async function runRotatingScanner(options = {}) {
     const isFocusMode = respectFocus && scanMode === 'FOCUS';
     const rawCandidates = batch.filter(asset => {
       const isFocused = isFocusMode && focusedAssets.includes(asset.base);
-      const result = tickerPrefilter(asset, { isFocused, fastDiscovery });
+      const result = tickerPrefilter(asset, { isFocused, fastDiscovery, marketType });
       if (!result.pass) return false;
       return true;
     });
@@ -549,10 +550,10 @@ export async function runRotatingScanner(options = {}) {
     for (const item of h1Data) {
       if (!item.success) continue;
       const isFocused = isFocusMode && focusedAssets.includes(item.asset.base);
-      const screen = structurePrefilter(item.asset, item.klines, { mode, isFocused });
+      const screen = structurePrefilter(item.asset, item.klines, { mode, isFocused, marketType });
       const fast15m = fast15mByKey.get(`${item.asset.source || 'unknown'}:${item.asset.base}`);
       const fastScreen = fast15m
-        ? structurePrefilter(item.asset, fast15m.klines, { mode, isFocused, fastLane: true, timeframe: '15m' })
+        ? structurePrefilter(item.asset, fast15m.klines, { mode, isFocused, fastLane: true, timeframe: '15m', marketType })
         : null;
       const fastMomentumCandidate = isHotMover(item.asset) && fastScreen?.momentumCandidate === true;
       if (screen.pass || fastMomentumCandidate) {
@@ -604,7 +605,7 @@ export async function runRotatingScanner(options = {}) {
     const executableSignals = [];
     const executionDecisions = [];
     const radarDisplayCandidates = [];
-    const chunkSize = 2; // Lotes de 2 moedas para evitar enfileiramento longo e timeouts
+    const chunkSize = traditionalMarket ? 1 : 2;
     let deepAnalyzed = 0;
 
     for (let i = 0; i < passedStage1.length; i += chunkSize) {
@@ -639,7 +640,8 @@ export async function runRotatingScanner(options = {}) {
           // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
           let timeoutId;
           const timeoutPromise = new Promise((_, reject) => {
-            timeoutId = setTimeout(() => reject(new Error('Análise profunda excedeu o limite de 25 segundos')), 25000);
+            const timeoutMs = traditionalMarket ? 45000 : 25000;
+            timeoutId = setTimeout(() => reject(new Error(`Analise profunda excedeu o limite de ${timeoutMs / 1000} segundos`)), timeoutMs);
           });
 
           const fetchPromise = (async () => {
@@ -697,8 +699,19 @@ export async function runRotatingScanner(options = {}) {
             useMtfConfluence: true,
             fastMomentumLane: finalist.fastMomentumCandidate === true
           });
-          analysis.marketType = marketType === 'spot' ? 'spot' : 'futures';
+          analysis.marketType = marketType;
           analysis.asset = { ...(analysis.asset || {}), marketType: analysis.marketType };
+          if (traditionalMarket) {
+            analysis.executionVenue = 'analysis_only';
+            analysis.isExecutable = false;
+            if (analysis.signalStage === 'ENTRY' || analysis.signalStage === 'EXECUTABLE') {
+              analysis.signalStage = 'SETUP';
+            }
+            analysis.executionWarnings = [
+              ...(analysis.executionWarnings || []),
+              'Mercado tradicional em modo de analise. Execucao automatica nao habilitada.'
+            ];
+          }
           if (fastDiscovery) {
             analysis.discoveryLane = 'FAST_DISCOVERY';
             analysis.executionWarnings = [
@@ -725,7 +738,9 @@ export async function runRotatingScanner(options = {}) {
           const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
           // Hybrid Radar: todo setup direcional promissor vira candidato para o Trigger Engine.
-          await radarService.addToRadar(analysis);
+          if (!traditionalMarket) {
+            await radarService.addToRadar(analysis);
+          }
 
           if (shouldPublishSetup) {
             const cooldown = canPublishSignal(analysis);
@@ -891,7 +906,14 @@ export async function runRotatingScanner(options = {}) {
       }
     }
 
-    if (shouldExecuteNexus && marketType === 'spot' && elite.length > 0) {
+    if (shouldExecuteNexus && traditionalMarket && elite.length > 0) {
+      logger.warn(`[NEXUS] ${elite.length} sinais tradicionais detectados, mas nao existe executor compativel habilitado.`);
+      for (const signal of elite) {
+        executionDecisions.push(buildExecutionDecisionEvent('TRADITIONAL_EXECUTION_NOT_ENABLED', signal, {
+          reason: 'Mercado tradicional disponivel somente para analise e sinais.'
+        }));
+      }
+    } else if (shouldExecuteNexus && marketType === 'spot' && elite.length > 0) {
       logger.warn(`[NEXUS] ${elite.length} sinais Spot de elite detectados, mas execucao real Spot publica permanece bloqueada.`);
       for (const signal of elite) {
         executionDecisions.push(buildExecutionDecisionEvent('SPOT_EXECUTION_NOT_ENABLED', signal, {

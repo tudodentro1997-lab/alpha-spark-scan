@@ -1,5 +1,76 @@
 # Bugs Resolvidos
 
+## 2026-06-22 - Grafico da analise manual ficava preto no mobile
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Analise Manual / TradingChart
+Arquivo: `src/components/TradingChart.tsx`
+
+Problema:
+- o hook responsivo renderizava desktop na primeira pintura e mobile logo depois;
+- o chart permanecia ligado ao container desktop removido;
+- o novo container mobile nao recebia o canvas nem observacao de tamanho;
+- containers inicialmente com altura zero nao tinham recuperacao consistente.
+
+Correcao:
+- ciclo de criacao agora depende do breakpoint mobile;
+- serie de candles e viewport sao reconstruidos no container ativo;
+- ResizeObserver mede width e height dos containers reais;
+- layout mobile passou a fornecer `workspaceRef`;
+- eventos de retorno e orientacao forcam recuperacao de dimensoes.
+
+Validacao:
+- build Vite de producao aprovado.
+
+## 2026-06-22 - Barra de ferramentas esmagava o grafico do Live Pro no mobile
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Live Pro / ChartRenderer
+Arquivo: `src/modules/ChartRenderer.tsx`
+
+Problema:
+- a barra lateral de ferramentas mantinha `128px` fixos dentro do layout mobile;
+- candles, EMAs e escala de preco ficavam comprimidos e parcialmente sobrepostos;
+- overlays de leitura e ajuda ocupavam area excessiva do grafico.
+
+Correcao:
+- barra lateral removida do fluxo de largura no mobile;
+- paleta de ferramentas passou a abrir sobre o grafico somente quando solicitada;
+- container do grafico protegido com `min-width: 0`;
+- overlays e cabecalho compactados abaixo de `768px`.
+
+Validacao:
+- build Vite de producao aprovado.
+
+## 2026-06-22 - Worker de WhatsApp sobrecarregava o Autoscan sem enviar alertas
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Sinais / Autoscan / Scheduler
+Arquivos: `backend/src/services/schedulerService.js`, `backend/src/services/whatsappAutoScanService.js`, `backend/src/services/whatsappSignalService.js`
+
+Problema:
+- O envio de WhatsApp retornava `WHATSAPP_DISABLED_GLOBAL`, mas o worker continuava executando scans isolados completos.
+- Como `isolated: true` escapava da trava global do scanner, o trabalho concorria com Futures, Spot e mercados tradicionais.
+- Nos logs de 2026-06-22, o scan de WhatsApp iniciado as 21:45 UTC ainda rodava quando o ciclo Futures das 21:51 UTC foi pulado.
+
+Correcao:
+- recurso WhatsApp removido do produto;
+- worker retirado do scheduler;
+- rotas, controllers, UI, services e testes exclusivos removidos;
+- varredura HTTP deixou de chamar o notificador de WhatsApp.
+
+Validacao:
+- build de producao aprovado;
+- sintaxe backend aprovada;
+- nenhuma referencia operacional de WhatsApp permanece.
+
+Links:
+- [[varredura_automatica]]
+- [[changelog]]
+
 ## 2026-06-21 - Timeouts de Análise Profunda e Vazamento de Créditos Spark (/scan, /analyze, /chart-screenshot)
 
 - Sintomas:

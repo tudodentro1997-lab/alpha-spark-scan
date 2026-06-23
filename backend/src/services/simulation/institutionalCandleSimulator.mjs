@@ -932,7 +932,7 @@ function buildMarkdown({ seed, profiles, opportunities, records, summary, best, 
   const stopQuality = summary.overall.losses > 0 && summary.overall.grossLossR > summary.overall.losses * 1.5 ? 'Fraca. Stops muito longos.' : 'Boa. Controle de risco atuante.';
   const tpQuality = summary.overall.wins > 0 && summary.overall.grossWinR < summary.overall.wins * 1.0 ? 'Fraca. Saindo muito cedo e deixando R na mesa.' : 'Boa. Capturando alvos institucionais com eficiencia.';
 
-  return `# Simulador Institucional de Candles - Alpha Spark / Nexus
+  return `# Simulador Institucional de Candles - Nexus
 
 Seed: ${seed}
 

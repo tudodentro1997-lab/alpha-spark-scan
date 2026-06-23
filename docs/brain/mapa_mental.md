@@ -1,6 +1,6 @@
 # Mapa Mental do Cérebro Técnico 🗺️
 
-Este mapa mental representa o grafo de conexões de conhecimento do **Alpha Spark Scan**. Todos os arquivos apontam de volta para o núcleo central.
+Este mapa mental representa o grafo de conexões de conhecimento do **Nexus**. Todos os arquivos apontam de volta para o núcleo central.
 
 ---
 
@@ -30,6 +30,7 @@ Este mapa mental representa o grafo de conexões de conhecimento do **Alpha Spar
 
 ## ⚡ 3. Motor de Execução e Testes (Nexus Engine & Backtest)
 * [[motor_de_analise]] (Definição de regimes de mercado, volume e scores)
+* [[market_intelligence_engine]] (Contrato padrão de análises unificadas multi-mercado)
 * [[regras_nexus]] (Gerenciamento de risco e estados de sinal do robô)
 * [[nexus_execucao]] (Ciclos de trigger e conexão real vs test com exchange)
 * [[backtest]] (Regras anti-lookahead, profit factor e replays de 90 dias)

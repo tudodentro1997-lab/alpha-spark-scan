@@ -1,6 +1,14 @@
 # Aba Sinais & Radar (Centro de Sinais)
 
-A aba **Sinais & Radar** é a central de detecção de oportunidades de trade do **Alpha Spark Scan**. Ela expõe as ferramentas de escaneamento automático e manual e exibe as moedas selecionadas com seus respectivos planos de execução estruturados.
+A aba **Sinais & Radar** é a central de detecção de oportunidades de trade do **Nexus**. Ela expõe as ferramentas de escaneamento automático e manual e exibe as moedas selecionadas com seus respectivos planos de execução estruturados.
+
+
+## Branding Atual
+
+- A marca publica da central passa a ser **Nexus**.
+- A antiga etiqueta **Alpha Radar** foi renomeada visualmente para **Nexus Radar**.
+- A antiga etiqueta **Spark Credits** foi renomeada visualmente para **Nexus Credits**.
+- A mudanca nao altera a logica de scan, cobranca, score, stop, TP ou regras Spot/Futures.
 
 ---
 
@@ -35,7 +43,7 @@ A aba Sinais atua como o ponto de entrada das seguintes especializações do cé
     *   Cada card mostra direção, estágio, setup, timeframe, score, entrada, stop, TP1, TP2, R:R e invalidação.
     *   Ausência de sinal válido é exibida honestamente; o painel não promove ativos `WATCHING` apenas para preencher a tela.
 *   **Busca Manual (`[[busca_manual]]`)**:
-    *   Lógica de pesquisa pontual por símbolo digitado na barra de buscas, com controle de consumo de Spark Credits.
+    *   Lógica de pesquisa pontual por símbolo digitado na barra de buscas, com controle de consumo de Nexus Credits.
 *   **Ranking de Oportunidades (`opportunityQualityRanker.js` & `sharedEvaluator.js`)**:
     *   Mecanismo de ordenação que classifica os sinais retornados com base na qualidade técnica da confluência institucional.
 
@@ -49,8 +57,8 @@ A aba Sinais atua como o ponto de entrada das seguintes especializações do cé
 2. **Exclusão de Sinais Ruins**:
    - O radar de sinais impede a exibição de planos de trade com relação Risco/Retorno (RR) desfavorável ou com spread de exchange excessivo (bloqueio rígido a partir de 0,6% para Spot comum).
 3. **Consumo de Créditos**:
-   - Executar o **Autoscan Global** custa **25 Spark Credits** do usuário comum.
-   - Executar a **Busca Manual** de um ticker específico custa **15 Spark Credits**.
+   - Executar o **Autoscan Global** custa **25 Nexus Credits** do usuário comum.
+   - Executar a **Busca Manual** de um ticker específico custa **15 Nexus Credits**.
    - Em caso de falhas críticas ou erros de servidor na varredura, o reembolso é disparado automaticamente.
 
 ---

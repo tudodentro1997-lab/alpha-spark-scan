@@ -56,9 +56,9 @@ const normalizeAnalysisTimeframe = (value = '1h') => {
 
 const normalizeScreenshotMarket = (value = 'spot') => {
   const market = String(value || 'spot').trim().toLowerCase();
-  if (['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(market)) {
-    return market;
-  }
+  if (market === 'stocks') return 'stock';
+  if (market === 'commodities') return 'commodity';
+  if (['forex', 'stock', 'commodity'].includes(market)) return market;
   return market === 'spot' ? 'spot' : 'futures';
 };
 
@@ -389,19 +389,24 @@ export const postChartScreenshotAnalysis = async (req, res) => {
 export const getPrice = async (req, res) => {
   try {
     const { symbol } = req.params;
-    const { market = 'spot' } = req.query;
+    const market = normalizeScreenshotMarket(req.query.market || 'spot');
+    const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(market);
     
     await exchange.initExchange();
     const normalized = exchange.normalizeSymbol(symbol, market);
     
-    // Tenta Binance, depois Bybit
     let ticker;
-    try {
-      const client = exchange.getClient('binance', market);
+    if (traditionalMarket) {
+      const client = exchange.getClient('yahoo', market);
       ticker = await client.fetchTicker(normalized);
-    } catch (e) {
-      const client = exchange.getClient('bybit', market);
-      ticker = await client.fetchTicker(normalized);
+    } else {
+      try {
+        const client = exchange.getClient('binance', market);
+        ticker = await client.fetchTicker(normalized);
+      } catch (e) {
+        const client = exchange.getClient('bybit', market);
+        ticker = await client.fetchTicker(normalized);
+      }
     }
 
     sendSuccess(res, {
@@ -417,7 +422,9 @@ export const getPrice = async (req, res) => {
 
 export const getCandles = async (req, res) => {
   try {
-    const { timeframe = '1h', limit = 100, market = 'spot' } = req.query;
+    const { timeframe = '1h', limit = 100 } = req.query;
+    const market = normalizeScreenshotMarket(req.query.market || 'spot');
+    const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(market);
     let { symbol } = req.params;
     
     await exchange.initExchange();
@@ -428,20 +435,23 @@ export const getCandles = async (req, res) => {
     
     await exchange.initExchange();
     
-    let activeExchange = 'binance';
+    let activeExchange = traditionalMarket ? 'yahoo' : 'binance';
     let candles = [];
-    
-    try {
-      const client = exchange.getClient('binance', market);
-      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'binance', market);
-      if (!candles || candles.length === 0) {
-        logger.warn(`⚠️ [CANDLES] Binance retornou vazio para ${normalizedSymbol}`);
-        throw new Error("No data on binance");
+
+    if (traditionalMarket) {
+      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'yahoo', market);
+    } else {
+      try {
+        candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'binance', market);
+        if (!candles || candles.length === 0) {
+          logger.warn(`⚠️ [CANDLES] Binance retornou vazio para ${normalizedSymbol}`);
+          throw new Error('No data on binance');
+        }
+      } catch (err) {
+        logger.info(`🔄 [CANDLES] Tentando Bybit para ${normalizedSymbol}...`);
+        candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'bybit', market);
+        activeExchange = 'bybit';
       }
-    } catch (err) {
-      logger.info(`🔄 [CANDLES] Tentando Bybit para ${normalizedSymbol}...`);
-      candles = await exchange.fetchOHLCV(normalizedSymbol, timeframe, parseInt(limit), 'bybit', market);
-      activeExchange = 'bybit';
     }
 
     if (!candles || candles.length === 0) {
@@ -473,6 +483,7 @@ export const getAnalyze = async (req, res) => {
     }
 
     marketType = normalizeMarketForUser(req, marketType);
+    const traditionalMarket = ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(marketType);
 
     if (!symbol) {
       return res.status(400).json({ success: false, error: "Symbol é obrigatório" });
@@ -488,19 +499,22 @@ export const getAnalyze = async (req, res) => {
     logger.info(`🔍 [ENGINE] Analisando: ${symbol} | Mercado: ${marketType}`);
 
     let ticker = null;
-    let activeExchange = 'binance';
+    let activeExchange = traditionalMarket ? 'yahoo' : 'binance';
     let finalSymbol = symbol;
     
-    const symbolFormats = [
-      symbol,
-      symbol.replace('/', ''),
-      symbol.includes(':') ? symbol.split(':')[0] : symbol,
-      `${symbol.split(':')[0]}:USDT`
-    ];
+    const symbolFormats = traditionalMarket
+      ? [symbol]
+      : [
+          symbol,
+          symbol.replace('/', ''),
+          symbol.includes(':') ? symbol.split(':')[0] : symbol,
+          `${symbol.split(':')[0]}:USDT`
+        ];
 
     logger.info(`🔄 [ENGINE] Iniciando busca multi-formato para ${symbol}...`);
 
-    tickerSearch: for (const exchangeId of ['binance', 'bybit']) {
+    const providers = traditionalMarket ? ['yahoo'] : ['binance', 'bybit'];
+    tickerSearch: for (const exchangeId of providers) {
       const client = exchange.getClient(exchangeId, marketType);
       for (const format of symbolFormats) {
         try {
@@ -599,11 +613,17 @@ export const getAnalyze = async (req, res) => {
       base,
       symbol: finalSymbol,
       source: activeExchange,
-      volume24h: ticker.quoteVolume || 0
+      marketType,
+      price: ticker.last,
+      change24h: ticker.percentage || 0,
+      volume24h: ticker.quoteVolume || 0,
+      volumeReliable: !traditionalMarket,
+      bid: ticker.bid,
+      ask: ticker.ask
     };
-    const tickerGate = tickerPrefilter(scannerAsset, { isFocused: false });
+    const tickerGate = tickerPrefilter(scannerAsset, { isFocused: false, marketType });
     const structureGate = tickerGate.pass
-      ? structurePrefilter(scannerAsset, k1h, { mode: 'safe', isFocused: false })
+      ? structurePrefilter(scannerAsset, k1h, { mode: 'safe', isFocused: false, marketType })
       : { pass: false, reason: tickerGate.reason };
     const sharedAnalysisOptions = {
       skipAI: true,
@@ -623,8 +643,8 @@ export const getAnalyze = async (req, res) => {
       : Promise.resolve(null);
     const sharedEnrichmentsPromise = loadManualSharedEnrichments({
       loadBacktest: () => getBacktestStats(finalSymbol),
-      loadSentiment: () => getSocialSentiment(finalSymbol),
-      loadFundamentals: () => fundamentalService.analyze(finalSymbol),
+      loadSentiment: traditionalMarket ? null : () => getSocialSentiment(finalSymbol),
+      loadFundamentals: traditionalMarket ? null : () => fundamentalService.analyze(finalSymbol),
       timeoutMs: 8_000
     });
 
@@ -903,14 +923,6 @@ export const getScan = async (req, res) => {
       forceRestart: false,
       isolated: true
     });
-    let whatsappAlerts = null;
-    try {
-      const { notifyUserOfScanSignals } = await import('../services/whatsappSignalService.js');
-      whatsappAlerts = await notifyUserOfScanSignals(req.user, scanResult?.results || []);
-    } catch (notifyError) {
-      logger.error(`[SCAN] Falha ao processar alerta WhatsApp: ${notifyError.message}`);
-      whatsappAlerts = { attempted: 0, sent: 0, skipped: 'WHATSAPP_NOTIFICATION_ERROR' };
-    }
     sendSuccess(res, {
       results: scanResult?.results || [],
       stats: {
@@ -931,8 +943,7 @@ export const getScan = async (req, res) => {
       },
       detail: scanResult?.detail || 'Varredura concluida.',
       executableSymbols: scanResult?.executableSymbols || [],
-      eliteSymbols: scanResult?.eliteSymbols || [],
-      whatsappAlerts
+      eliteSymbols: scanResult?.eliteSymbols || []
     });
   } catch (error) {
     sendError(res, error);

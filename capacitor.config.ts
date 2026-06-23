@@ -2,7 +2,7 @@ import { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "com.alphaspark.scan",
-  appName: "Alpha Spark Scan",
+  appName: "Nexus",
   webDir: "dist",
   server: {
     // Usar 'http' resolve problemas de CORS e bloqueio de scripts locais em alguns dispositivos Android

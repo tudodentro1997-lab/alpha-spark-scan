@@ -7,7 +7,7 @@ import logger from '../../utils/logger.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   GLOBAL KILL SWITCH SERVICE — Alpha Spark NEXUS
+ *   GLOBAL KILL SWITCH SERVICE — NEXUS
  *   Fechamento Atômico em Paralelo de Posições
  * ═══════════════════════════════════════════════════════
  */

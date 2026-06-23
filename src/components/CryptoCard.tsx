@@ -34,6 +34,13 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
       : stage === "SETUP"
         ? "bg-violet-500/15 text-violet-300 border-violet-500/30"
         : "bg-slate-500/15 text-slate-300 border-slate-500/30";
+  const marketLabel = ({
+    spot: "SPOT",
+    futures: "FUTUROS",
+    forex: "FOREX",
+    stock: "ACOES",
+    commodity: "COMMODITIES"
+  } as const)[asset.marketType] || String(asset.marketType).toUpperCase();
 
   const { user } = useAuth();
   const isFree = user?.plano === 'free';
@@ -71,7 +78,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
               "text-[8px] font-black px-1.5 py-0.5 rounded uppercase leading-none border tracking-tighter",
               asset.marketType === "futures" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" : "bg-sky-500/10 text-sky-500 border-sky-500/20"
             )}>
-              {asset.marketType === "futures" ? "FUTUROS" : "SPOT"}
+              {marketLabel}
             </span>
             <SignalBadge signal={asset.signal} size="sm" />
             <span className={cn("text-[8px] font-black px-1.5 py-0.5 rounded uppercase leading-none border tracking-tighter", stageClass)}>
@@ -147,7 +154,7 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
           {asset.fallbackActive && <AlertTriangle size={10} className="text-warning animate-pulse" />}
           <span className="opacity-60">{asset.exchangeSource || "BINANCE"}</span>
           <span className="w-1 h-1 rounded-full bg-current opacity-30" />
-          <span>{asset.marketType === "futures" ? "FUTUROS" : "SPOT"}</span>
+          <span>{marketLabel}</span>
         </span>
         {executionBlocked && (
           <span

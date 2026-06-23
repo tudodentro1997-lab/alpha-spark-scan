@@ -1,6 +1,6 @@
 # Mercado Forex (Foreign Exchange)
 
-Esta nota documenta as regras técnicas, funcionamento, fusos horários e configurações operacionais do mercado Forex no Alpha Spark Scan.
+Esta nota documenta as regras técnicas, funcionamento, fusos horários e configurações operacionais do mercado Forex no Nexus.
 
 ---
 

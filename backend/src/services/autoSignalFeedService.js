@@ -13,7 +13,13 @@ function feedKey(market, mode) {
 }
 
 function normalizeMarket(value) {
-  return String(value || '').toLowerCase() === 'futures' ? 'futures' : 'spot';
+  const normalized = String(value || 'spot').trim().toLowerCase();
+  if (normalized === 'future') return 'futures';
+  if (normalized === 'stocks') return 'stock';
+  if (normalized === 'commodities') return 'commodity';
+  return ['spot', 'futures', 'forex', 'stock', 'commodity'].includes(normalized)
+    ? normalized
+    : 'spot';
 }
 
 function normalizeMode(value) {

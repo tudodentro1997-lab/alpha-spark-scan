@@ -478,9 +478,9 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
       <div style={{ flex: 1, display: "none", flexDirection: "column", justifyContent: "center", padding: "60px", background: "linear-gradient(135deg, #0f172a 0%, #0c1220 100%)", borderRight: "1px solid rgba(255,255,255,0.05)" }} className="auth-left">
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "60px" }}>
           <div style={{ width: "44px", height: "44px", borderRadius: "12px", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 8px 24px rgba(0,0,0,0.3)", overflow: "hidden" }}>
-            <img src="/alpha-logo.png" alt="Alpha Spark" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <img src="/alpha-logo.png" alt="Nexus" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           </div>
-          <span style={{ fontSize: "20px", fontWeight: 800, color: TEXT }}>Alpha Spark Scan</span>
+          <span style={{ fontSize: "20px", fontWeight: 800, color: TEXT }}>Nexus</span>
         </div>
         <h2 style={{ margin: "0 0 16px", fontSize: "36px", fontWeight: 800, color: TEXT, lineHeight: 1.2 }}>
           {t("auth_panel_title")}
@@ -506,9 +506,9 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
         {/* Mobile logo */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "28px" }}>
           <div style={{ width: "40px", height: "40px", borderRadius: "11px", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 6px 20px rgba(0,0,0,0.3)", overflow: "hidden" }}>
-            <img src="/alpha-logo.png" alt="Alpha Spark" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <img src="/alpha-logo.png" alt="Nexus" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           </div>
-          <span style={{ fontSize: "18px", fontWeight: 800, color: TEXT }}>Alpha Spark Scan</span>
+          <span style={{ fontSize: "18px", fontWeight: 800, color: TEXT }}>Nexus</span>
         </div>
 
         <div style={{ width: "100%", background: CARD, border: `1px solid ${BORDER}`, borderRadius: "18px", padding: "28px 28px", boxShadow: "0 24px 80px rgba(0,0,0,0.4)" }}>

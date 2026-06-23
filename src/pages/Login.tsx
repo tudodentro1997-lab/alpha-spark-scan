@@ -96,7 +96,7 @@ const Login = () => {
                 name: name
             });
 
-            toast({ title: "Conta Criada!", description: "Bem-vindo ao Alpha Spark!" });
+            toast({ title: "Conta Criada!", description: "Bem-vindo ao Nexus!" });
             navigate('/');
         } catch (err: any) {
             console.error('[AUTH] Register Error:', err);
@@ -190,9 +190,9 @@ const Login = () => {
             <Card className="w-full max-w-md bg-[#161b22] border-[#30363d] text-white">
                 <CardHeader className="text-center">
                     <div className="mx-auto w-16 h-16 rounded-2xl border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] mb-4 overflow-hidden">
-                        <img src="/alpha-logo.png" alt="Alpha Spark" className="w-full h-full object-cover" />
+                        <img src="/alpha-logo.png" alt="Nexus" className="w-full h-full object-cover" />
                     </div>
-                    <CardTitle className="text-2xl font-bold">Alpha Spark Scan</CardTitle>
+                    <CardTitle className="text-2xl font-bold">Nexus</CardTitle>
                     <CardDescription className="text-gray-400">
                         {step === 'login' ? 'Acesse sua conta' : step === 'register' ? 'Crie sua conta gratuita' : step === 'forgot' ? 'Recuperação de Conta' : step === 'reset' ? 'Nova Senha' : 'Confirme sua identidade'}
                     </CardDescription>

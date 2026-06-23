@@ -1,6 +1,6 @@
 {
-  "name": "Alpha Spark Scan",
-  "short_name": "Alpha Spark",
+  "name": "Nexus",
+  "short_name": "Nexus",
   "description": "Plataforma premium de análise técnica de criptomoedas",
   "start_url": "./",
   "display": "standalone",

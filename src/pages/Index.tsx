@@ -33,6 +33,7 @@ import { ICOScanner } from "@/components/ICOScanner";
 import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
+import { MarketIntelligence } from "@/components/MarketIntelligence";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
@@ -56,6 +57,7 @@ import { AccountPlanModal } from "@/components/AccountPlanModal";
 import { OnboardingModal } from "@/components/OnboardingModal";
 import { AutoSignalFeed } from "@/components/AutoSignalFeed";
 import { authApi } from "@/lib/auth-api";
+import { DevLocalControlPanel } from "@/components/DevLocalControlPanel";
 
 const PublicNexusComingSoon = () => (
   <div className="py-16 text-center rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/5 via-white/[0.02] to-cyan-400/5 px-6">
@@ -682,12 +684,12 @@ const Index = () => {
             <div className="relative">
               <div className="absolute inset-0 bg-[#4F46E5]/40 blur-md rounded-xl md:rounded-2xl" />
               <div className="relative w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-[#141432] border border-[#4F46E5]/40 flex items-center justify-center shadow-[0_8px_20px_rgba(79,70,229,0.25)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
-                <img src="/alpha-logo.png" alt="Alpha Spark" className="w-full h-full object-cover" />
+                <img src="/alpha-logo.png" alt="Nexus" className="w-full h-full object-cover" />
               </div>
             </div>
             <div className="space-y-0.5 md:space-y-1">
               <h1 className="text-[11px] xs:text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
-                 Alpha Spark <span className="bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] bg-clip-text text-transparent italic">Scan</span>
+                 Nexus
               </h1>
               <div className="flex items-center gap-2">
                  <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-[#4F46E5]/10 border border-[#4F46E5]/20">
@@ -793,6 +795,7 @@ const Index = () => {
                     { id: 'nexus', label: "NEXUS", icon: ShieldCheck, isBot: true },
                     { id: 'live', label: "LIVE PRO", icon: Zap },
                     { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
+                    { id: 'market-intelligence', label: "INTELIGÊNCIA", icon: Brain },
                     { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
                     { id: 'news', label: "ALPHA NEWS", icon: Newspaper },
                   ].map((tab) => (
@@ -894,14 +897,6 @@ const Index = () => {
                            {scanMode === 'aggressive' ? `🔥 ON` : `🛡️ SAFE`}
                         </Button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsAccountPlanOpen(true)}
-                        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2.5 text-[10px] font-black uppercase tracking-widest text-emerald-200 transition hover:border-emerald-300/50 hover:bg-emerald-400/15"
-                      >
-                        <Bell size={14} />
-                        Configurar alertas no WhatsApp
-                      </button>
                    </div>
                  </div>
 
@@ -1054,7 +1049,7 @@ const Index = () => {
               <div className="py-20 text-center">
                 <Crown size={50} className="mx-auto text-amber-500 mb-4" />
                 <h2 className="text-2xl font-black text-white mb-2">NEXUS REQUER PLANO PLUS OU PRO</h2>
-                <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes dos planos <strong>PLUS</strong> e <strong>PRO</strong>. Faça upgrade e tenha acesso ao Alpha Radar.</p>
+                <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes dos planos <strong>PLUS</strong> e <strong>PRO</strong>. Faça upgrade e tenha acesso ao Nexus Radar.</p>
                 <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-12 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)]">
                   FAZER UPGRADE
                 </Button>
@@ -1068,6 +1063,8 @@ const Index = () => {
                   </div>
                 )}
 
+                {isAdmin && <DevLocalControlPanel />}
+
                 <div className="flex justify-center">
                   <Tabs defaultValue="monitor" className="w-full max-w-6xl">
                     <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
@@ -1077,7 +1074,7 @@ const Index = () => {
                           <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                         </TabsTrigger>
                         <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                          <Radar size={14} /> Alpha Radar
+                          <Radar size={14} /> Nexus Radar
                         </TabsTrigger>
                         {isAdmin && (
                           <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
@@ -1137,6 +1134,13 @@ const Index = () => {
               {isAuthenticated ? (
                 ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
               ) : <LoginWall feature="Análise Institucional" />}
+            </div>
+          )}
+          {activeTab === 'market-intelligence' && (
+            <div className="space-y-6 md:space-y-8">
+              {isAuthenticated ? (
+                ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Market Intelligence" /> : <MarketIntelligence />
+              ) : <LoginWall feature="Market Intelligence" />}
             </div>
           )}
           {activeTab === 'ico' && (

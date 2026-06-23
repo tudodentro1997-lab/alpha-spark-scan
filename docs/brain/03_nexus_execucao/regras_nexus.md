@@ -1,6 +1,6 @@
 # Regras Nexus
 
-O Nexus e o motor de oportunidade, decisao, risco e futura execucao assistida/automatica do Alpha Spark Scan.
+O Nexus e o motor de oportunidade, decisao, risco e futura execucao assistida/automatica do Nexus.
 
 ## Mercado e Produto
 
@@ -106,6 +106,15 @@ Uma entrada forte deve combinar:
 - Nao liberar execucao automatica real enquanto o replay de 90 dias tiver profit factor abaixo de 1.
 - Nao afrouxar threshold para compensar reducao de quantidade causada pelos guardrails.
 - Tratar resultado lucrativo de 30 dias como insuficiente quando nao se sustenta em 90 dias.
+
+## Auditoria Simulada de Sinais
+
+- Todo sinal Nexus publicado com direcao, entrada, stop e TP validos pode virar `SimulatedNexusTrade`.
+- A auditoria simulada deve medir o plano do sinal como se fosse trade, mas nunca enviar ordem real.
+- `REJECTED`, `VISUAL_ONLY`, `NO_TRADE`, sinais bloqueados ou sem geometria valida nao podem virar trade simulado.
+- O monitor deve fechar o trade somente depois da emissao do sinal, usando candles/preco posteriores.
+- TP e stop no mesmo candle devem ser resolvidos de forma conservadora pelo stop quando nao houver timeframe menor provando a ordem real dos eventos.
+- O resumo diario deve ficar separado da execucao real e do modo TEST do executor.
 
 ## Notas Relacionadas
 

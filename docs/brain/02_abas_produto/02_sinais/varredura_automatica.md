@@ -1,17 +1,32 @@
-# Varredura Automática (Autoscan) e Alpha Radar
+# Varredura Automática (Autoscan) e Nexus Radar
+
+## 2026-06-22 - WhatsApp removido do produto
+
+- A opcao de alertas por WhatsApp foi removida da interface, API e fluxo de varredura.
+- O scheduler nao inicia mais `WhatsappAutoScanService`.
+- A varredura HTTP nao tenta mais processar ou retornar alertas de WhatsApp.
+- Os services e testes exclusivos de WhatsApp foram removidos.
+- O campo legado `User.settings.whatsappAlerts` permanece apenas no schema para compatibilidade com documentos antigos; ele nao e lido, exposto ou executado.
+- Esta decisao substitui as regras historicas de WhatsApp registradas abaixo.
+- Motivo operacional: o worker continuava disparando scans isolados de ate 70 ativos mesmo com o envio globalmente desativado, concorrendo com Futures, Spot e o feed agendado e provocando atraso/circuit breaker.
+
+Links:
+- [[bugs_resolvidos]]
+- [[decisoes_importantes]]
+- [[changelog]]
 
 O motor de **Varredura Automática (Autoscan)** é o serviço responsável por analisar paralelamente o universo de criptomoedas em busca de setups gráficos institucionais e confluências de Smart Money Concepts.
 
-## Alpha Radar — Toggle Ligar/Desligar (2026-06-20)
+## Nexus Radar — Toggle Ligar/Desligar (2026-06-20)
 
-O Alpha Radar agora possui um botão de ligar/desligar com cobrança de créditos, idêntico ao Autoscan.
+O Nexus Radar agora possui um botão de ligar/desligar com cobrança de créditos, idêntico ao Autoscan.
 
 ### Campos de banco (User.js)
 - `alphaRadarEnabled: Boolean` — estado do Radar por usuário.
 - `lastAlphaRadarBilling: Date` — data da última cobrança.
 
 ### Custo (saasRules.js)
-- `alpha_radar_hourly: 5` Spark Credits por hora ativa.
+- `alpha_radar_hourly: 5` Nexus Credits por hora ativa.
 
 ### Endpoints (authRoutes.js)
 - `POST /auth/me/alpha-radar/toggle` — `{ enabled: boolean }`.
@@ -64,7 +79,7 @@ O Alpha Radar agora possui um botão de ligar/desligar com cobrança de crédito
 ## ⚖️ Regras de Negócio e de Produto
 
 1. **Taxas e Créditos**:
-   - Executar uma varredura automática consome **25 Spark Credits** do saldo do usuário comum.
+   - Executar uma varredura automática consome **25 Nexus Credits** do saldo do usuário comum.
    - O middleware de cobrança aplica a política de estorno (`refundOnFailure`). Em caso de falha majoritária nas APIs públicas ou se o scanner retornar erro de rede, o saldo de créditos do usuário é reembolsado instantaneamente.
 2. **Rejeição por Spread**:
    - A varredura descarta ativos com spread de bid/ask excessivo: limite máximo de **0,6%** para varredura comum e **0,9%** no modo fast discovery. Essa rejeição atua como barreira rígida (hard blocker).
@@ -131,9 +146,9 @@ Arquivos:
 - A funcionalidade de Sinais Automáticos (Autoscan 15 minutos) passa a ser opcional e ativada pelo botão Liga/Desliga no frontend.
 - O estado de ativação é armazenado na propriedade `user.autoSignalsEnabled` (boolean).
 - Quando os sinais estão desligados, a interface de feed exibe uma tela premium de ativação mostrando o custo, a descrição do serviço, o saldo atual e o botão "Ligar Sinais Automáticos".
-- A ativação do serviço consome **5 Spark Credits** imediatamente para cobrir a primeira hora e define `user.lastAutoSignalsBilling = new Date()`.
+- A ativação do serviço consome **5 Nexus Credits** imediatamente para cobrir a primeira hora e define `user.lastAutoSignalsBilling = new Date()`.
 - Se o usuário não tiver o saldo mínimo de 5 créditos, o botão de ativação é desabilitado e uma mensagem de saldo insuficiente é exibida.
-- O scheduler periódico de faturamento verifica os usuários com sinais ativos a cada hora. Cada hora ativa debita **5 Spark Credits** do saldo de créditos mensais/avulsos do usuário.
+- O scheduler periódico de faturamento verifica os usuários com sinais ativos a cada hora. Cada hora ativa debita **5 Nexus Credits** do saldo de créditos mensais/avulsos do usuário.
 - Se o saldo do usuário cair abaixo de 5 créditos na verificação periódica, a funcionalidade é desativada automaticamente no banco de dados e o feed é bloqueado até novo recarregamento e ativação.
 - O usuário pode desligar os sinais a qualquer momento através do botão "Desligar Sinais" no cabeçalho do feed. A desativação interrompe a cobrança imediata e recorrente.
 - Administradores (`admin@alphaspark.com` ou com `isAdmin: true` no Firebase) estão isentos de validação e cobrança de créditos, mas podem ligar e desligar na UI para validar o fluxo visual.

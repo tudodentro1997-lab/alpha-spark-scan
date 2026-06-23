@@ -881,7 +881,7 @@ function buildMarkdown(report) {
   ];
   const scoreRows = Object.entries(cards).map(([motor, c]) => ({ motor, ...c }));
 
-  return `# Auditoria Operacional Avancada - Alpha Spark Scan
+  return `# Auditoria Operacional Avancada - Nexus
 
 Gerado em: ${report.generatedAt}
 

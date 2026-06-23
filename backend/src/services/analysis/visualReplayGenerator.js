@@ -178,7 +178,7 @@ export function generateVisualReplaySvg({
 
   svg += `<text x="${PADDING.left}" y="${HEIGHT - 22}" fill="#718198" font-size="10" font-weight="700">TESE</text>
     <text x="${PADDING.left + 38}" y="${HEIGHT - 22}" fill="#b7c3d7" font-size="10" font-weight="500">${escapeSvg(limitText(scenario, 94))}</text>
-    <text x="${WIDTH - 28}" y="${HEIGHT - 22}" fill="#52627a" text-anchor="end" font-size="10" font-weight="700">ALPHA SPARK</text>
+    <text x="${WIDTH - 28}" y="${HEIGHT - 22}" fill="#52627a" text-anchor="end" font-size="10" font-weight="700">NEXUS</text>
   </svg>`;
 
   return svg;

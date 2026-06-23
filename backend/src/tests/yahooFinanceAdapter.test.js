@@ -11,7 +11,7 @@ describe('YahooFinanceAdapter unit tests', () => {
       assert.equal(adapter.normalizeTimeframe('5m'), '5m');
       assert.equal(adapter.normalizeTimeframe('15m'), '15m');
       assert.equal(adapter.normalizeTimeframe('1h'), '1h');
-      assert.equal(adapter.normalizeTimeframe('4h'), '1d'); // 4h vira 1d (não suportado nativamente)
+      assert.equal(adapter.normalizeTimeframe('4h'), '1h'); // agregado localmente em blocos de 4h
       assert.equal(adapter.normalizeTimeframe('1d'), '1d');
       assert.equal(adapter.normalizeTimeframe('1w'), '1wk');
       assert.equal(adapter.normalizeTimeframe('desconhecido'), '1d');
@@ -71,6 +71,34 @@ describe('YahooFinanceAdapter unit tests', () => {
         assert.equal(candle[3], 1.08400); // low
         assert.equal(candle[4], 1.08550); // close
         assert.equal(candle[5], 12000);   // volume
+      } finally {
+        yahooFinance.chart = originalChart;
+      }
+    });
+
+    it('agrega candles horarios em OHLCV de 4h e respeita since', async () => {
+      const originalChart = yahooFinance.chart;
+      const since = Date.parse('2026-06-22T08:00:00.000Z');
+      let receivedOptions;
+      yahooFinance.chart = async (_symbol, options) => {
+        receivedOptions = options;
+        return {
+          quotes: [
+            { date: '2026-06-22T08:00:00.000Z', open: 10, high: 12, low: 9, close: 11, volume: 100 },
+            { date: '2026-06-22T09:00:00.000Z', open: 11, high: 13, low: 10, close: 12, volume: 200 },
+            { date: '2026-06-22T10:00:00.000Z', open: 12, high: 14, low: 11, close: 13, volume: 300 },
+            { date: '2026-06-22T11:00:00.000Z', open: 13, high: 15, low: 12, close: 14, volume: 400 },
+            { date: '2026-06-22T12:00:00.000Z', open: 14, high: 16, low: 13, close: 15, volume: 500 }
+          ]
+        };
+      };
+
+      try {
+        const candles = await adapter.fetchOHLCV('AAPL', '4h', since, 10);
+        assert.equal(receivedOptions.interval, '1h');
+        assert.equal(receivedOptions.period1.getTime(), since - 24 * 60 * 60 * 1000);
+        assert.deepEqual(candles[0], [since, 10, 15, 9, 14, 1000]);
+        assert.deepEqual(candles[1], [Date.parse('2026-06-22T12:00:00.000Z'), 14, 16, 13, 15, 500]);
       } finally {
         yahooFinance.chart = originalChart;
       }

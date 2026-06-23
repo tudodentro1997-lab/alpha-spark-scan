@@ -1,6 +1,6 @@
 # Mercado de Ações (Stocks)
 
-Esta nota documenta as regras técnicas, funcionamento, bolsas suportadas e configurações operacionais do mercado de Ações no Alpha Spark Scan.
+Esta nota documenta as regras técnicas, funcionamento, bolsas suportadas e configurações operacionais do mercado de Ações no Nexus.
 
 ---
 

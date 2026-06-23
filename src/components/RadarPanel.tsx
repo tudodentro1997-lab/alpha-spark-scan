@@ -290,9 +290,9 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
       await authApi.toggleAlphaRadar(enable);
       await refreshProfile();
       if (enable) {
-        toast.success('Alpha Radar ativado! Monitorando o mercado em tempo real.');
+        toast.success('Nexus Radar ativado! Monitorando o mercado em tempo real.');
       } else {
-        toast.success('Alpha Radar desativado.');
+        toast.success('Nexus Radar desativado.');
         setRadarAssets([]);
         setLastUpdated(null);
       }
@@ -327,7 +327,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
       }
     } catch (err) {
       console.error('Erro ao buscar radar:', err);
-      setError(err instanceof Error ? err.message : 'Erro ao buscar Alpha Radar.');
+      setError(err instanceof Error ? err.message : 'Erro ao buscar Nexus Radar.');
     } finally {
       setIsLoading(false);
     }
@@ -395,12 +395,12 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             </div>
           </div>
 
-          <h2 style={{ margin: '0 0 10px', fontSize: '22px', fontWeight: 900, color: '#f1f5f9' }}>Alpha Radar</h2>
+          <h2 style={{ margin: '0 0 10px', fontSize: '22px', fontWeight: 900, color: '#f1f5f9' }}>Nexus Radar</h2>
           <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#94a3b8', lineHeight: 1.7 }}>
             Monitoramento inteligente do mercado em tempo real — o Radar varre dezenas de ativos e entrega as teses mais relevantes antes que o movimento aconteça.
           </p>
           <p style={{ margin: '0 0 28px', fontSize: '12px', color: '#475569', lineHeight: 1.7 }}>
-            ⚡ Custo: <strong style={{ color: '#22d3ee' }}>5 Spark Credits por hora</strong> enquanto ativo.
+            ⚡ Custo: <strong style={{ color: '#22d3ee' }}>5 Nexus Credits por hora</strong> enquanto ativo.
             A varredura é rigorosa — pode não encontrar muitas oportunidades por hora. Gerencie seus créditos.
           </p>
 
@@ -435,7 +435,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             }}
           >
             {toggling ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Power size={18} />}
-            {toggling ? 'Ativando...' : 'Ligar Alpha Radar — 5 créditos/hora'}
+            {toggling ? 'Ativando...' : 'Ligar Nexus Radar — 5 créditos/hora'}
           </button>
 
           <p style={{ marginTop: '14px', fontSize: '11px', color: '#334155' }}>
@@ -466,7 +466,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-black text-white">Alpha Radar</h2>
+                <h2 className="text-xl font-black text-white">Nexus Radar</h2>
                 <span className="flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[9px] font-black text-cyan-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
                   ATIVO · 5 créditos/hora
@@ -530,7 +530,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
 
       {radarAssets.length > 0 && (
         <div>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label="Categorias do Alpha Radar">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label="Categorias do Nexus Radar">
             {RADAR_TABS.map((tab) => {
               const isActive = activeTab === tab.key;
               const Icon = tab.key === 'LONG'
@@ -590,7 +590,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
       {error ? (
         <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-8 text-center">
           <AlertTriangle size={24} className="mx-auto text-destructive" />
-          <p className="mt-3 text-[10px] font-black uppercase tracking-widest text-destructive">Falha ao carregar Alpha Radar</p>
+          <p className="mt-3 text-[10px] font-black uppercase tracking-widest text-destructive">Falha ao carregar Nexus Radar</p>
           <p className="mt-2 text-xs text-white/50">{error}</p>
         </div>
       ) : radarAssets.length === 0 ? (

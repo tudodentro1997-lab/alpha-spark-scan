@@ -242,7 +242,7 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
               </div>
 
               <div className="rounded-xl border border-amber-400/20 bg-amber-400/8 p-4 text-xs leading-relaxed text-amber-100/75">
-                O Alpha Spark entrega leitura, radar, entrada sugerida, stop e alvos. Isso nao e recomendacao financeira. Execucao automatica publica continua em breve.
+                O Nexus entrega leitura, radar, entrada sugerida, stop e alvos. Isso nao e recomendacao financeira. Execucao automatica publica continua em breve.
               </div>
             </section>
           )}

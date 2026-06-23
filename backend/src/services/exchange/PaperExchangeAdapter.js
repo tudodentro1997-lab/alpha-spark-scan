@@ -2,7 +2,7 @@ import logger from '../../utils/logger.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   PAPER EXCHANGE ADAPTER (DECORATOR) — Alpha Spark
+ *   PAPER EXCHANGE ADAPTER (DECORATOR) — Nexus
  *   Emulação de execução física por exchange em modo simulado
  * ═══════════════════════════════════════════════════════
  */

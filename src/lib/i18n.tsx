@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 
 const translations = {
   pt: {
-    app_name: "Alpha Spark Scan",
+    app_name: "Nexus",
     app_subtitle: "Análise Técnica Avançada",
     market_connected: "Conectado",
     ai_active: "IA Ativa",
@@ -147,7 +147,7 @@ const translations = {
     hub_online: "HUB ONLINE",
     ai_active_status: "IA ATIVA",
     http_mode: "MODO HTTP",
-    admin_spark: "Admin Spark",
+    admin_spark: "Admin Nexus",
     pro_trader: "PRO Trader",
     aggressive: "Agressivo",
     safe: "Seguro",
@@ -213,7 +213,7 @@ const translations = {
     analysis_step_2: "Coletando OHLCV (1D, 4H, 1H, 5M)...",
     analysis_step_3: "Calculando indicadores Alpha (RSI, MACD, ADX)...",
     analysis_step_4: "Mapeando suportes e resistências institucionais...",
-    analysis_step_5: "Varrendo motor de manipulação Alpha Spark...",
+    analysis_step_5: "Varrendo motor de manipulação Nexus...",
     analysis_step_6: "Finalizando score institucional...",
     analysis_complete_msg: "ANALYSIS_COMPLETE: Matriz de dados estabilizada. Sincronizando com interface...",
     analyzing_msg: "ANALYZING_{{symbol}}: Aplicando filtros institucionais de alta fidelidade para garantir score real.",
@@ -253,7 +253,7 @@ const translations = {
     create_free_account: "Criar conta grátis",
     create_account: "Criar conta",
     account_created: "Conta criada! 🎉",
-    welcome_to_alpha: "Bem-vindo ao Alpha Spark",
+    welcome_to_alpha: "Bem-vindo ao Nexus",
     min_6_chars: "Mínimo 6 caracteres",
     repeat_password: "Repita sua senha",
     already_have_account: "Já tem conta?",
@@ -372,7 +372,7 @@ const translations = {
     rugpull_risk: "Risco de Rug Pull",
     contract_anomalies: "Anomalias no Contrato",
     disclaimer_title: "Aviso de Isenção de Responsabilidade (Disclaimer)",
-    disclaimer_text: "As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e checagens manuais e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra/venda. O mercado de criptomoedas, em especial ICOs e pré-vendas, é extremamente volátil e apresenta riscos altíssimos de perda total de capital e golpes (scams). Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Alpha Spark Scan não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.",
+    disclaimer_text: "As análises, classificações e pontuações fornecidas por este sistema baseiam-se em algoritmos técnicos automatizados e checagens manuais e não constituem aconselhamento financeiro, recomendação de investimento ou indicação de compra/venda. O mercado de criptomoedas, em especial ICOs e pré-vendas, é extremamente volátil e apresenta riscos altíssimos de perda total de capital e golpes (scams). Sempre faça sua própria pesquisa (DYOR) e consulte um profissional financeiro certificado antes de tomar qualquer decisão de investimento. O Nexus não se responsabiliza por perdas financeiras resultantes do uso desta ferramenta.",
 
     // Paper Trading
     paper_trading: "Paper Trading",
@@ -460,7 +460,7 @@ const translations = {
     final_verdict: "Veredito Final",
   },
   en: {
-    app_name: "Alpha Spark Scan",
+    app_name: "Nexus",
     app_subtitle: "Advanced Technical Analysis",
     market_connected: "Connected",
     ai_active: "AI Active",
@@ -605,7 +605,7 @@ const translations = {
     hub_online: "HUB ONLINE",
     ai_active_status: "AI ACTIVE",
     http_mode: "HTTP MODE",
-    admin_spark: "Admin Spark",
+    admin_spark: "Admin Nexus",
     pro_trader: "PRO Trader",
     aggressive: "Aggressive",
     safe: "Safe",
@@ -671,7 +671,7 @@ const translations = {
     analysis_step_2: "Collecting OHLCV (1D, 4H, 1H, 5M)...",
     analysis_step_3: "Calculating Alpha indicators (RSI, MACD, ADX)...",
     analysis_step_4: "Mapping institutional support and resistance...",
-    analysis_step_5: "Scanning Alpha Spark manipulation engine...",
+    analysis_step_5: "Scanning Nexus manipulation engine...",
     analysis_step_6: "Finalizing institutional score...",
     analysis_complete_msg: "ANALYSIS_COMPLETE: Data matrix stabilized. Synchronizing with interface...",
     analyzing_msg: "ANALYZING_{{symbol}}: Applying high-fidelity institutional filters to ensure real score.",
@@ -711,7 +711,7 @@ const translations = {
     create_free_account: "Create free account",
     create_account: "Create account",
     account_created: "Account created! 🎉",
-    welcome_to_alpha: "Welcome to Alpha Spark",
+    welcome_to_alpha: "Welcome to Nexus",
     min_6_chars: "Minimum 6 characters",
     repeat_password: "Repeat your password",
     already_have_account: "Already have an account?",
@@ -830,7 +830,7 @@ const translations = {
     rugpull_risk: "Rug Pull Risk",
     contract_anomalies: "Contract Anomalies",
     disclaimer_title: "Disclaimer",
-    disclaimer_text: "Analyses, rankings, and scores provided by this system are based on automated technical algorithms and manual checks and do not constitute financial advice, investment recommendation, or buy/sell indication. The cryptocurrency market, especially ICOs and pre-sales, is extremely volatile and presents extremely high risks of total capital loss and scams. Always do your own research (DYOR) and consult a certified financial professional before making any investment decision. Alpha Spark Scan is not responsible for financial losses resulting from the use of this tool.",
+    disclaimer_text: "Analyses, rankings, and scores provided by this system are based on automated technical algorithms and manual checks and do not constitute financial advice, investment recommendation, or buy/sell indication. The cryptocurrency market, especially ICOs and pre-sales, is extremely volatile and presents extremely high risks of total capital loss and scams. Always do your own research (DYOR) and consult a certified financial professional before making any investment decision. Nexus is not responsible for financial losses resulting from the use of this tool.",
 
     // Paper Trading
     paper_trading: "Paper Trading",
@@ -918,7 +918,7 @@ const translations = {
     final_verdict: "Final Verdict",
   },
   es: {
-    app_name: "Alpha Spark Scan",
+    app_name: "Nexus",
     app_subtitle: "Análisis Técnico Avanzado",
     market_connected: "Conectado",
     ai_active: "IA Activa",
@@ -1063,7 +1063,7 @@ const translations = {
     hub_online: "HUB ONLINE",
     ai_active_status: "IA ATIVA",
     http_mode: "MODO HTTP",
-    admin_spark: "Admin Spark",
+    admin_spark: "Admin Nexus",
     pro_trader: "PRO Trader",
     aggressive: "Agresivo",
     safe: "Seguro",
@@ -1129,7 +1129,7 @@ const translations = {
     analysis_step_2: "Recolectando OHLCV (1D, 4H, 1H, 5M)...",
     analysis_step_3: "Calculando indicadores Alpha (RSI, MACD, ADX)...",
     analysis_step_4: "Mapeando suportes e resistências institucionais...",
-    analysis_step_5: "Varrendo motor de manipulação Alpha Spark...",
+    analysis_step_5: "Varrendo motor de manipulação Nexus...",
     analysis_step_6: "Finalizando score institucional...",
     analysis_complete_msg: "ANALYSIS_COMPLETE: Matriz de dados estabilizada. Sincronizando com interface...",
     analyzing_msg: "ANALYZING_{{symbol}}: Aplicando filtros institucionais de alta fidelidade para garantir score real.",
@@ -1169,7 +1169,7 @@ const translations = {
     create_free_account: "Crear cuenta gratis",
     create_account: "Crear cuenta",
     account_created: "¡Cuenta creada! 🎉",
-    welcome_to_alpha: "Bienvenido a Alpha Spark",
+    welcome_to_alpha: "Bienvenido a Nexus",
     min_6_chars: "Mínimo 6 caracteres",
     repeat_password: "Repita su contraseña",
     already_have_account: "¿Ya tiene cuenta?",
@@ -1288,7 +1288,7 @@ const translations = {
     rugpull_risk: "Riesgo de Rug Pull",
     contract_anomalies: "Anomalías en el Contrato",
     disclaimer_title: "Aviso de Exención de Responsabilidad (Disclaimer)",
-    disclaimer_text: "Los análisis, clasificaciones y puntuaciones proporcionados por este sistema se basan en algoritmos técnicos automatizados y comprobaciones manuales y no constituyen asesoramiento financiero, recomendación de inversión o indicación de compra/venta. El mercado de criptomonedas, especialmente ICOs y preventas, es extremadamente volátil y presenta riesgos altísimos de pérdida total de capital y estafas (scams). Siempre realice su propia investigación (DYOR) y consulte a un profesional financiero certificado antes de tomar cualquier decisión de inversión. Alpha Spark Scan no se hace responsable de las pérdidas financieras resultantes del uso de esta herramienta.",
+    disclaimer_text: "Los análisis, clasificaciones y puntuaciones proporcionados por este sistema se basan en algoritmos técnicos automatizados y comprobaciones manuales y no constituyen asesoramiento financiero, recomendación de inversión o indicación de compra/venta. El mercado de criptomonedas, especialmente ICOs y preventas, es extremadamente volátil y presenta riesgos altísimos de pérdida total de capital y estafas (scams). Siempre realice su propia investigación (DYOR) y consulte a un profesional financiero certificado antes de tomar cualquier decisión de inversión. Nexus no se hace responsable de las pérdidas financieras resultantes del uso de esta herramienta.",
 
     // Paper Trading
     paper_trading: "Paper Trading",
@@ -1361,7 +1361,7 @@ const translations = {
     system_status_computing: "ESTADO_SISTEMA: COMPUTANDO_ALPHAS",
   },
   ko: {
-    app_name: "Alpha Spark Scan",
+    app_name: "Nexus",
     app_subtitle: "고급 기술 분석",
     market_connected: "연결됨",
     ai_active: "IA 활성화",
@@ -1572,7 +1572,7 @@ const translations = {
     analysis_step_2: "OHLCV 수집 중 (1D, 4H, 1H, 5M)...",
     analysis_step_3: "알파 지표 계산 중 (RSI, MACD, ADX)...",
     analysis_step_4: "기관 지지 및 저항 맵핑 중...",
-    analysis_step_5: "Alpha Spark 조작 엔진 스캔 중...",
+    analysis_step_5: "Nexus 조작 엔진 스캔 중...",
     analysis_step_6: "기관 스코어 마무리 중...",
     analysis_complete_msg: "ANALYSIS_COMPLETE: 데이터 매트릭스 안정화됨. 인터페이스와 동기화 중...",
     analyzing_msg: "ANALYZING_{{symbol}}: 실제 스코어를 보장하기 위해 고정밀 기관 필터를 적용하는 중입니다.",
@@ -1731,7 +1731,7 @@ const translations = {
     rugpull_risk: "러그 풀 위험",
     contract_anomalies: "계약 이상 징후",
     disclaimer_title: "면책 조항 (Disclaimer)",
-    disclaimer_text: "이 시스템에서 제공하는 분석, 순위 및 점수는 자동화된 기술 알고리즘과 수동 확인을 기반으로 하며 금융 조언, 투자 권유 또는 매수/매도 지시를 구성하지 않습니다. 암호화폐 시장, 특히 ICO 및 프리세일은 변동성이 매우 크며 자본 전체 손실 및 스캠의 위험이 매우 높습니다. 투자 결정을 내리기 전에 항상 본인의 조사(DYOR)를 수행하고 공인 금융 전문가와 상담하십시오. Alpha Spark Scan은 이 도구의 사용으로 인해 발생하는 재정적 손실에 대해 책임을 지지 않습니다.",
+    disclaimer_text: "이 시스템에서 제공하는 분석, 순위 및 점수는 자동화된 기술 알고리즘과 수동 확인을 기반으로 하며 금융 조언, 투자 권유 또는 매수/매도 지시를 구성하지 않습니다. 암호화폐 시장, 특히 ICO 및 프리세일은 변동성이 매우 크며 자본 전체 손실 및 스캠의 위험이 매우 높습니다. 투자 결정을 내리기 전에 항상 본인의 조사(DYOR)를 수행하고 공인 금융 전문가와 상담하십시오. Nexus은 이 도구의 사용으로 인해 발생하는 재정적 손실에 대해 책임을 지지 않습니다.",
 
     // Paper Trading
     paper_trading: "Paper Trading",

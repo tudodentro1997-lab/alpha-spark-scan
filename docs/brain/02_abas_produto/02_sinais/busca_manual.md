@@ -21,7 +21,7 @@ A funcionalidade de **Busca Manual** permite que os usuários realizem uma varre
     *   **Controller**: `getAssetAnalysis` em [marketController.js](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/backend/src/controllers/marketController.js)
     *   **Função**: Executa uma análise em tempo real do ativo nos timeframes de 15m, 1h, 4h e 1D usando dados diretos da CCXT (Binance/Bybit).
 *   **`GET /api/market/analyze`**:
-    *   **Função**: Endpoint principal de análise manual que consome Spark Credits. Recebe o parâmetro `market` (ex: `forex`, `stock`, `commodity`, `spot` ou `futures`) e seleciona o adaptador correto (Binance ou Yahoo Finance).
+    *   **Função**: Endpoint principal de análise manual que consome Nexus Credits. Recebe o parâmetro `market` (ex: `forex`, `stock`, `commodity`, `spot` ou `futures`) e seleciona o adaptador correto (Binance ou Yahoo Finance).
 
 ---
 
@@ -36,8 +36,8 @@ A funcionalidade de **Busca Manual** permite que os usuários realizem uma varre
     *   **Ações**: Sugere as ações populares norte-americanas e brasileiras mapeadas (Ex: `AAPL`, `TSLA`, `PETR4`, `VALE3`, `WEGE3`, etc.).
     *   **Commodities**: Sugere as commodities suportadas (Ex: `GOLD`, `SILVER`, `OIL`, `BRENT`, `NATURAL_GAS`, `COPPER`, `PLATINUM`).
     *   Ao focar o input sem digitar nada, o dropdown exibe os primeiros 5 ativos mais populares do segmento. Conforme o usuário digita, a busca realiza um filtro aproximado e case-insensitive desconsiderando barras `/`.
-3. **Consumo de Spark Credits**:
-    *   Cada análise manual bem-sucedida consome **15 Spark Credits** do usuário.
+3. **Consumo de Nexus Credits**:
+    *   Cada análise manual bem-sucedida consome **15 Nexus Credits** do usuário.
     *   Se a análise falhar (por rate limit, dados insuficientes 422 ou erro 500), o middleware `refundOnFailure` estorna automaticamente os créditos consumidos.
 4. **Tratamento de Dados Insuficientes e Erros**:
     *   Se o par não for encontrado ou não tiver histórico mínimo de candles para as EMAs e ATR, a rota retorna `422` ou `404`.

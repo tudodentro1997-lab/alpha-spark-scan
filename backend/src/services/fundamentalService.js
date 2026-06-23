@@ -1104,7 +1104,7 @@ class FundamentalService {
         `;
 
         const prompt = `
-          Voce e um analista fundamentalista de criptoativos senior da Alpha Spark. 
+          Voce e um analista fundamentalista de criptoativos senior da Nexus. 
           Sua tarefa e redigir uma explicacao minuciosa e realista sobre o ativo ${name} (${symbol}).
           A politica deterministica do backend decide score, risco, equipe, vesting e elegibilidade. Sua resposta nao pode alterar essas decisoes.
           

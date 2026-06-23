@@ -1,9 +1,12 @@
 # Memoria Principal
 
-Esta e a memoria operacional principal do Alpha Spark Scan.
+Esta e a memoria operacional principal do produto publico Nexus.
 
 ## Regras Fixas
 
+- Marca publica atual: Nexus.
+- Nome tecnico legado do repositorio/pasta pode permanecer `alpha-spark-scan` ate migracao planejada.
+- Nao trocar appId Android, Firebase, authDomain, chaves de storage/localStorage, secrets ou nomes de banco apenas por mudanca visual de marca.
 - Admin pode manter Futures com LONG e SHORT.
 - Publico deve operar somente Spot.
 - Publico nao deve ter short automatico.

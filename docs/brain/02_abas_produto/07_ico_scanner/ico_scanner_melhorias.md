@@ -1,6 +1,6 @@
 # Melhorias Planejadas — ICO & Pre-Sales Scanner
 
-Este documento reúne o planejamento de evolução técnica, de segurança e de produto para o módulo **ICO Scanner** do **Alpha Spark Scan**, divididos em Sprints e prioridades claras.
+Este documento reúne o planejamento de evolução técnica, de segurança e de produto para o módulo **ICO Scanner** do **Nexus**, divididos em Sprints e prioridades claras.
 
 O objetivo é transformar a versão inicial em um scanner de nível institucional e alta resiliência contra golpes on-chain.
 

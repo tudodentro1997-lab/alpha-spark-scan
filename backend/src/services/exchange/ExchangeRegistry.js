@@ -9,7 +9,7 @@ import logger from '../../utils/logger.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   EXCHANGE REGISTRY — Alpha Spark NEXUS
+ *   EXCHANGE REGISTRY — NEXUS
  *   Factory & Registry centralizado de adaptadores
  * ═══════════════════════════════════════════════════════
  */

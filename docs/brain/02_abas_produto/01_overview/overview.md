@@ -1,6 +1,6 @@
 # Aba Overview (Cockpit Central)
 
-A aba **Overview** é o painel central de controle do **Alpha Spark Scan**, servindo como o cockpit inicial do usuário. Ela agrupa métricas em tempo real de sentimento macro do ecossistema cripto, o status operacional das conexões e o saldo de créditos do plano SaaS do usuário.
+A aba **Overview** é o painel central de controle do **Nexus**, servindo como o cockpit inicial do usuário. Ela agrupa métricas em tempo real de sentimento macro do ecossistema cripto, o status operacional das conexões e o saldo de créditos do plano SaaS do usuário.
 
 ---
 
@@ -26,8 +26,8 @@ A tela da aba Overview é composta pelos seguintes elementos estruturais:
 5. **Painel de Logs em Tempo Real**:
    - Exclusivo para administradores (`isAdmin`).
    - Visualizador dinâmico de console que puxa as últimas 50 linhas dos logs do servidor para auditoria rápida.
-6. **Saldo de Spark Credits e Perfil (`AccountPlanModal.tsx` & `PricingModal.tsx`)**:
-   - Mostra o plano ativo do usuário (Free, Plus, Pro, Ultra/Admin) e o saldo de Spark Credits.
+6. **Saldo de Nexus Credits e Perfil (`AccountPlanModal.tsx` & `PricingModal.tsx`)**:
+   - Mostra o plano ativo do usuário (Free, Plus, Pro, Ultra/Admin) e o saldo de Nexus Credits.
    - Fornece atalhos para upgrade de plano e gerenciamento de créditos.
 
 ---
@@ -51,10 +51,10 @@ A tela da aba Overview é composta pelos seguintes elementos estruturais:
 1. **Controle de Visualização**:
    - O painel de logs do servidor e o acesso às informações brutas de rede são de uso restrito a contas com nível **Admin**.
 2. **Visualização de Créditos**:
-   - Para usuários normais (Free, Plus, Pro), o saldo de Spark Credits é atualizado reativamente a cada requisição ou recarga.
+   - Para usuários normais (Free, Plus, Pro), o saldo de Nexus Credits é atualizado reativamente a cada requisição ou recarga.
    - Para usuários **Admin**, a interface substitui o contador de créditos pelo rótulo *"INCLUIDO/ADMIN"*, isentando-o de limites.
 3. **Consumo de Créditos**:
-   - Apenas visualizar e navegar pelo cockpit da aba **Overview** não consome Spark Credits.
+   - Apenas visualizar e navegar pelo cockpit da aba **Overview** não consome Nexus Credits.
 
 ---
 

@@ -73,7 +73,7 @@ export function summarizeByKey(trades = [], keyFn) {
 
 export function buildMarkdownReport(result = {}) {
   const lines = [];
-  lines.push(`# Live Replay Binance 30d - Alpha Spark / Nexus`);
+  lines.push(`# Live Replay Binance 30d - Nexus`);
   lines.push('');
   lines.push(`Janela testada: ${result.window?.startIso} ate ${result.window?.endIso}`);
   lines.push(`Regra anti-lookahead: ${result.lookaheadFailures === 0 ? 'PASS' : 'FAIL'} (${result.lookaheadFailures || 0} falhas)`);
@@ -318,7 +318,7 @@ export function buildAuditMarkdownReport(result = {}, auditData = {}) {
   const aggregate = auditData.aggregate || {};
   const errorClassification = auditData.errorClassification || {};
 
-  lines.push(`# 🧠 AUDITORIA DE PODER DE ANÁLISE — Alpha Spark / Nexus`);
+  lines.push(`# 🧠 AUDITORIA DE PODER DE ANÁLISE — Nexus`);
   lines.push('');
   lines.push(`> Gerado em ${result.generatedAt || new Date().toISOString()}`);
   lines.push(`> Janela: ${result.window?.startIso || '?'} até ${result.window?.endIso || '?'}`);
@@ -495,7 +495,7 @@ function build15Answers(result, auditData, aggregate) {
 
   return [
     {
-      question: 'O Alpha Spark/Nexus realmente sabe ler mercado?',
+      question: 'O Nexus realmente sabe ler mercado?',
       answer: s.trades >= 10
         ? `Baseado em ${s.trades} trades reais sem lookahead: Win Rate ${num(s.winRate).toFixed(1)}%, Profit Factor ${numOrInf(s.profitFactor)}, Retorno ${num(s.returnPct).toFixed(2)}%. ${s.profitFactor >= 1.15 ? 'O motor demonstra capacidade de leitura acima do aleatório.' : 'O motor ainda não provou edge estatístico consistente.'}`
         : `Amostra insuficiente (${s.trades || 0} trades). Impossível concluir.`
@@ -615,11 +615,11 @@ function buildAuditVerdict(result, auditData, aggregate) {
 
   // Text verdict
   if (overall >= 70) {
-    lines.push(`**O Alpha Spark/Nexus demonstra capacidade de leitura de mercado acima do aleatório.** O motor combina SMC, regime detection, multi-timeframe e gestão de risco de forma coesa. Não é perfeito — nenhum sistema é — mas os dados indicam edge real quando os filtros estão calibrados. Recomendação: forward test antes de capital real.`);
+    lines.push(`**O Nexus demonstra capacidade de leitura de mercado acima do aleatório.** O motor combina SMC, regime detection, multi-timeframe e gestão de risco de forma coesa. Não é perfeito — nenhum sistema é — mas os dados indicam edge real quando os filtros estão calibrados. Recomendação: forward test antes de capital real.`);
   } else if (overall >= 50) {
-    lines.push(`**O Alpha Spark/Nexus tem a arquitetura certa mas precisa de calibração.** O motor é sofisticado (SMC lifecycle, regime engine, family caps), mas os resultados numéricos não comprovam edge consistente. Os filtros podem estar conservadores demais ou os alvos curtos demais. Recomendação: ajustar parâmetros e rodar novo teste.`);
+    lines.push(`**O Nexus tem a arquitetura certa mas precisa de calibração.** O motor é sofisticado (SMC lifecycle, regime engine, family caps), mas os resultados numéricos não comprovam edge consistente. Os filtros podem estar conservadores demais ou os alvos curtos demais. Recomendação: ajustar parâmetros e rodar novo teste.`);
   } else {
-    lines.push(`**O Alpha Spark/Nexus não provou edge no período testado.** Isso não significa que o motor é ruim — pode ser o período, os parâmetros, ou a falta de dados live (CVD, orderbook). Mas com os dados disponíveis, não há evidência suficiente para confiar em operação automática.`);
+    lines.push(`**O Nexus não provou edge no período testado.** Isso não significa que o motor é ruim — pode ser o período, os parâmetros, ou a falta de dados live (CVD, orderbook). Mas com os dados disponíveis, não há evidência suficiente para confiar em operação automática.`);
   }
 
   return lines.join('\n');

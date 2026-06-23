@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════
- *   INSTITUTIONAL CONFLUENCE MODULE (Alpha Spark)
+ *   INSTITUTIONAL CONFLUENCE MODULE (Nexus)
  *   Detecta:
  *   - OI Expansion
  *   - Short Squeeze

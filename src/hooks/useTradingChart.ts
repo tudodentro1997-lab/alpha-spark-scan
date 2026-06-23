@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { MarketType } from "@/lib/binance-api";
-import { getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { getApiBaseUrl, type SupportedMarketType } from "@/lib/exchange-hub-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -60,7 +59,7 @@ export interface TradingChartData {
   lastChange: number | null; // % change vs prev close
 }
 
-function wsBase(market: MarketType) {
+function wsBase(market: SupportedMarketType) {
   return market === "futures" 
     ? "wss://fstream.binance.com/ws" 
     : "wss://stream.binance.com:9443/ws";
@@ -225,7 +224,7 @@ function calcVWAPSeries(candles: OHLCBar[]): IndicatorPoint[] {
 export function useTradingChart(
   symbol: string,
   interval: ChartInterval,
-  market: MarketType
+  market: SupportedMarketType
 ): TradingChartData {
   const [data, setData] = useState<TradingChartData>({
     candles: [],
@@ -286,20 +285,25 @@ export function useTradingChart(
   // ── Fetch historic klines ──────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
+    let refreshTimer: ReturnType<typeof setInterval> | null = null;
+    const traditionalMarket = ["forex", "stock", "commodity"].includes(market);
 
     setData((prev) => ({ ...prev, isLoading: true, isConnected: false }));
     candlesRef.current = [];
 
-    const formattedSymbol = symbol.replace('/', '-').toUpperCase();
+    const formattedSymbol = symbol
+      .split(':')[0]
+      .replace('/', '-')
+      .toUpperCase();
     const url = `${getApiBaseUrl()}/market/candles/${formattedSymbol}?timeframe=${interval}&limit=500&market=${market}`;
 
-    fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } })
+    const loadCandles = () => fetch(url, { headers: { 'Bypass-Tunnel-Reminder': 'true' } })
       .then((r) => r.json())
       .then((response: any) => {
         if (cancelled) return;
         
         // Unwrap data from { success, data }
-        const raw = response.data || [];
+        const raw = Array.isArray(response.data) ? response.data : [];
         
         const candles: OHLCBar[] = raw.map((k: any) => ({
           time: Math.floor(k.openTime / 1000),
@@ -324,7 +328,7 @@ export function useTradingChart(
           volume: volumes,
           ...computed,
           isLoading: false,
-          isConnected: false,
+          isConnected: traditionalMarket,
         });
       })
       .catch((err) => {
@@ -334,14 +338,21 @@ export function useTradingChart(
         }
       });
 
+    loadCandles();
+    if (traditionalMarket) {
+      refreshTimer = setInterval(loadCandles, 60_000);
+    }
+
     return () => {
       cancelled = true;
+      if (refreshTimer) clearInterval(refreshTimer);
     };
   }, [symbol, interval, market, recompute]);
 
   // ── WebSocket for real-time updates ──────────────────────────────────────
   useEffect(() => {
     if (data.isLoading) return; // wait for history first
+    if (["forex", "stock", "commodity"].includes(market)) return;
 
     const wsSymbol = symbol.split(':')[0].toLowerCase().replace('/', '');
     const wsUrl = `${wsBase(market)}/${wsSymbol}@kline_${interval}`;

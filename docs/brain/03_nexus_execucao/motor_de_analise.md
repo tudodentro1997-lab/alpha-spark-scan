@@ -1,6 +1,6 @@
 # Motor de Analise
 
-Nota central do motor tecnico de analise grafica do Alpha Spark Scan / Nexus.
+Nota central do motor tecnico de analise grafica do Nexus.
 
 ## Objetivo
 
@@ -33,6 +33,9 @@ Links:
 - Nao usar candle aberto como confirmacao definitiva.
 - Separar contexto macro de gatilho operacional.
 - Separar direcao provavel de trade executavel.
+- Toda analise sem entrada liberada deve devolver plano de validacao: o que valida LONG, o que valida SHORT, invalidacao e faixa onde continua sem vantagem.
+- O plano de validacao deve expor motivos em linguagem humana; codigos internos como `ENTRY_TOO_LATE_WAIT_PULLBACK` podem ser preservados como `rawWaitReason`, mas a UI deve mostrar a explicacao traduzida.
+- Em mercado Spot, o cenario de queda deve ser apresentado como risco/protecao ou invalidacao da compra, nao como short executavel para publico.
 - Nao usar um filtro global unico para todos os regimes.
 - Cada regime precisa ter score/filtro proprio.
 - Se faltar dados 4H/1D ou candles suficientes no timeframe de execucao, marcar bloqueio por dados e nao liberar execucao cheia.

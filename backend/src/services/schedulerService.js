@@ -25,6 +25,8 @@ class SchedulerService {
     this.adaptiveBrainTimer = null;
     this.periodicEvaluatorTimer = null;
     this.traditionalMarketsTimer = null;
+    this.simulatedAuditMonitorTimer = null;
+    this.simulatedAuditDailyTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.publicSpotScanIntervalMinutes = 15;
@@ -79,12 +81,13 @@ class SchedulerService {
     if (this.periodicEvaluatorTimer) { clearInterval(this.periodicEvaluatorTimer); this.periodicEvaluatorTimer = null; }
     if (this.autoSignalsBillingTimer) { clearInterval(this.autoSignalsBillingTimer); this.autoSignalsBillingTimer = null; }
     if (this.traditionalMarketsTimer) { clearInterval(this.traditionalMarketsTimer); this.traditionalMarketsTimer = null; }
+    if (this.simulatedAuditMonitorTimer) { clearInterval(this.simulatedAuditMonitorTimer); this.simulatedAuditMonitorTimer = null; }
+    if (this.simulatedAuditDailyTimer) { clearInterval(this.simulatedAuditDailyTimer); this.simulatedAuditDailyTimer = null; }
   }
 
   start() {
     this.clearAll(); // ✅ Garante que não há timers duplicados
     this.scheduleNext();
-    this.startWhatsappAutoScan();
 
     // Primeira varredura após 10s do boot
     setTimeout(async () => {
@@ -291,6 +294,30 @@ class SchedulerService {
       logger.info('[SCHEDULER] TradeMonitorEngine LOCAL iniciado (1m). Sem Redis/BullMQ.');
     }
 
+    if (!this.simulatedAuditMonitorTimer) {
+      this.simulatedAuditMonitorTimer = setInterval(async () => {
+        try {
+          const { simulatedNexusAuditService } = await import('./simulatedNexusAuditService.js');
+          await simulatedNexusAuditService.monitorOpenSimulatedTrades({ limit: 80 });
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no monitor de auditoria simulada Nexus: ${e.message}`);
+        }
+      }, 60 * 1000);
+      logger.info('[SCHEDULER] Auditoria simulada Nexus iniciada (monitor TP/STOP 1m).');
+    }
+
+    if (!this.simulatedAuditDailyTimer) {
+      this.simulatedAuditDailyTimer = setInterval(async () => {
+        try {
+          const { simulatedNexusAuditService } = await import('./simulatedNexusAuditService.js');
+          await simulatedNexusAuditService.runDailySimulatedAuditIfNeeded();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro no fechamento diario da auditoria simulada Nexus: ${e.message}`);
+        }
+      }, 60 * 1000);
+      logger.info('[SCHEDULER] Fechamento diario da auditoria simulada Nexus iniciado (00:00 America/Sao_Paulo).');
+    }
+
     if (!this.positionReconcilerTimer) {
       this.positionReconcilerTimer = setInterval(async () => {
         try {
@@ -333,7 +360,7 @@ class SchedulerService {
             // 💸 DISTRIBUIÇÃO DIÁRIA DE CRÉDITOS (RENOVAÇÃO)
             const { UserCredit } = await import('../models/UserCredit.js');
             const result = await UserCredit.updateMany({}, { $inc: { monthlyCredits: 5 } });
-            logger.info(`[SAAS] Bônus Diário: ${result.modifiedCount} usuários receberam +5 Spark Credits.`);
+            logger.info(`[SAAS] Bônus Diário: ${result.modifiedCount} usuários receberam +5 Nexus Credits.`);
 
             const status = riskGuard.getRiskStatus();
             const openTrades = await Trade.countDocuments({ status: 'OPEN' });
@@ -427,15 +454,6 @@ class SchedulerService {
     }
   }
 
-  async startWhatsappAutoScan() {
-    try {
-      const { whatsappAutoScanService } = await import('./whatsappAutoScanService.js');
-      whatsappAutoScanService.start();
-    } catch (e) {
-      logger.error(`[SCHEDULER] Erro ao iniciar WhatsappAutoScanService: ${e.message}`);
-    }
-  }
-
   async runPublicSpotSignalScan(source) {
     if (this.publicSpotScanRunning) {
       logger.warn(`[PUBLIC-SPOT] Ciclo ${source} ignorado: a varredura Spot anterior ainda esta em andamento.`);
@@ -497,7 +515,9 @@ class SchedulerService {
         overview: Boolean(this.overviewTimer),
         adaptiveBrain: Boolean(this.adaptiveBrainTimer),
         periodicEvaluator: Boolean(this.periodicEvaluatorTimer),
-        traditionalMarkets: Boolean(this.traditionalMarketsTimer)
+        traditionalMarkets: Boolean(this.traditionalMarketsTimer),
+        simulatedAuditMonitor: Boolean(this.simulatedAuditMonitorTimer),
+        simulatedAuditDaily: Boolean(this.simulatedAuditDailyTimer)
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,

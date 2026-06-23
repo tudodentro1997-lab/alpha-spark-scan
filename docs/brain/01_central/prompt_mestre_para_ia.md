@@ -3,7 +3,7 @@
 Use este prompt ao iniciar uma IA externa no projeto:
 
 ```txt
-Voce esta trabalhando no Alpha Spark Scan.
+Voce esta trabalhando no Nexus.
 
 Antes de alterar qualquer coisa:
 1. Leia AGENTS.md.

@@ -11,7 +11,7 @@ export const GLOBAL_AUTOSCAN_LIMIT = boundedInteger(
   120
 );
 
-// Shared by manual Autoscan, scheduled feed and WhatsApp Autoscan.
+// Shared by manual Autoscan and the scheduled signal feed.
 export const GLOBAL_AUTOSCAN_PROFILE = Object.freeze({
   scanScope: 'fast_discovery',
   fastDiscovery: true,

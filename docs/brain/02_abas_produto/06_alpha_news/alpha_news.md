@@ -1,6 +1,6 @@
 # Aba Alpha News (Sentimento & Notícias)
 
-A aba **Alpha News** é o painel de monitoramento de notícias e sentimento do mercado cripto em tempo real do **Alpha Spark Scan**. Ela agrega novidades das principais fontes especializadas e analisa o impacto potencial no mercado usando heurísticas de risco e classificação de ativos.
+A aba **Alpha News** é o painel de monitoramento de notícias e sentimento do mercado cripto em tempo real do **Nexus**. Ela agrega novidades das principais fontes especializadas e analisa o impacto potencial no mercado usando heurísticas de risco e classificação de ativos.
 
 ---
 

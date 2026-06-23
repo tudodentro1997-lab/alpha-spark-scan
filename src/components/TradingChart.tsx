@@ -10,7 +10,7 @@ import {
   CrosshairMode,
   LineStyle,
 } from "lightweight-charts";
-import type { MarketType } from "@/lib/binance-api";
+import type { SupportedMarketType } from "@/lib/exchange-hub-api";
 import { useTradingChart, type ChartInterval, type OHLCBar, type VolumeBar, type IndicatorPoint } from "@/hooks/useTradingChart";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -22,7 +22,7 @@ import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Er
 
 interface TradingChartProps {
   symbol: string;        // e.g. "BTCUSDT"
-  market: MarketType;
+  market: SupportedMarketType;
   initialPrice?: number;
   entryPrice?: number;
   takeProfit?: number;
@@ -400,8 +400,17 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   useEffect(() => {
     if (!mainRef.current) return;
 
+    // useIsMobile resolves after the first paint. Recreate the chart against
+    // the DOM branch that is actually visible after that breakpoint resolves.
+    isFirstLoad.current = true;
+    lastLoadedInterval.current = "";
+    const initialMainWidth = Math.max(mainRef.current.clientWidth, 1);
+    const initialMainHeight = Math.max(mainRef.current.clientHeight, 1);
+
     // ── Main Chart ──
     const mainChart = createChart(mainRef.current, {
+      width: initialMainWidth,
+      height: initialMainHeight,
       layout: sharedLayoutOptions,
       grid: sharedGridOptions,
       crosshair: {
@@ -598,22 +607,65 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     });
 
     // ── ResizeObserver ───────────────────────────────────────────────────────
-    const handleResize = () => {
-      if (!workspaceRef.current) return;
-      const width = workspaceRef.current.clientWidth;
-      if (mainRef.current) mainChart.applyOptions({ width });
-      if (rsiRef.current && rsiChartRef.current) rsiChartRef.current.applyOptions({ width });
-      if (macdRef.current && macdChartRef.current) macdChartRef.current.applyOptions({ width });
-      if (volRef.current && volChartRef.current) volChartRef.current.applyOptions({ width });
+    let resizeFrame: number | null = null;
+    let lastMainSize = { width: 0, height: 0 };
+
+    const resizeChartToContainer = (chart: IChartApi | null, container: HTMLDivElement | null) => {
+      if (!chart || !container) return false;
+      const width = Math.floor(container.clientWidth);
+      const height = Math.floor(container.clientHeight);
+      if (width < 2 || height < 2) return false;
+      chart.applyOptions({ width, height });
+      return true;
     };
 
-    const resizeObserver = new ResizeObserver(() => {
-      requestAnimationFrame(handleResize);
-    });
-    if (workspaceRef.current) resizeObserver.observe(workspaceRef.current);
+    const handleResize = () => {
+      resizeFrame = null;
+      const mainContainer = mainRef.current;
+      const mainReady = resizeChartToContainer(mainChart, mainContainer);
+      resizeChartToContainer(rsiChartRef.current, rsiRef.current);
+      resizeChartToContainer(macdChartRef.current, macdRef.current);
+      resizeChartToContainer(volChartRef.current, volRef.current);
+
+      if (mainReady && mainContainer) {
+        const nextSize = {
+          width: Math.floor(mainContainer.clientWidth),
+          height: Math.floor(mainContainer.clientHeight),
+        };
+        const recoveredFromZero = lastMainSize.width < 2 || lastMainSize.height < 2;
+        const changed = nextSize.width !== lastMainSize.width || nextSize.height !== lastMainSize.height;
+        lastMainSize = nextSize;
+        if (recoveredFromZero && changed) {
+          mainChart.timeScale().fitContent();
+        }
+      }
+    };
+
+    const scheduleResize = () => {
+      if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(handleResize);
+    };
+
+    const resizeObserver = new ResizeObserver(scheduleResize);
+    [workspaceRef.current, mainRef.current, rsiRef.current, macdRef.current, volRef.current]
+      .filter((element): element is HTMLDivElement => Boolean(element))
+      .forEach((element) => resizeObserver.observe(element));
+
+    const recoveryTimers = [0, 80, 240, 600].map((delay) => window.setTimeout(scheduleResize, delay));
+    const handleVisibilityRecovery = () => {
+      if (document.visibilityState === "visible") scheduleResize();
+    };
+    window.addEventListener("orientationchange", scheduleResize);
+    window.addEventListener("pageshow", scheduleResize);
+    document.addEventListener("visibilitychange", handleVisibilityRecovery);
 
     return () => {
       resizeObserver.disconnect();
+      recoveryTimers.forEach((timer) => window.clearTimeout(timer));
+      if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+      window.removeEventListener("orientationchange", scheduleResize);
+      window.removeEventListener("pageshow", scheduleResize);
+      document.removeEventListener("visibilitychange", handleVisibilityRecovery);
       mainChart.remove();
       rsiChartRef.current?.remove();
       macdChartRef.current?.remove();
@@ -622,9 +674,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       rsiChartRef.current = null;
       macdChartRef.current = null;
       volChartRef.current = null;
+      candleSeriesRef.current = null;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // mount only
+  }, [isMobile]);
 
 
 
@@ -745,7 +798,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         });
       }
     }
-  }, [chartData, interval]);
+  }, [chartData, interval, isMobile]);
 
   // ── AI Analysis Logic (Leitura Automática) ────────────────────────────────
   useEffect(() => {
@@ -1008,6 +1061,25 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     }
   }, [interval, symbol]);
 
+  useEffect(() => {
+    if (!mainChartRef.current || !mainRef.current || chartData.candles.length === 0) return;
+
+    const recoverLayout = () => {
+      const container = mainRef.current;
+      const chart = mainChartRef.current;
+      if (!container || !chart) return;
+      const rect = container.getBoundingClientRect();
+      const width = Math.floor(container.clientWidth || rect.width || 0);
+      const height = Math.floor(container.clientHeight || rect.height || 0);
+      if (width < 2 || height < 2) return;
+      chart.applyOptions({ width, height });
+      chart.timeScale().fitContent();
+    };
+
+    const timers = [0, 120, 360, 800].map((delay) => window.setTimeout(recoverLayout, delay));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [chartData.candles.length, isMobile, symbol, interval]);
+
   // ── Drawing tools helpers ────────────────────────────────────────────────
 
   const handleToolClick = (tool: DrawingTool) => {
@@ -1022,12 +1094,13 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
   const displaySymbol = symbol.includes("/") ? symbol : symbol.replace(/USDT$/, "") + "/USDT";
   const priceColor = (chartData.lastChange ?? 0) >= 0 ? "#26a69a" : "#ef5350";
+  const hasCandles = chartData.candles.length > 0;
 
   if (isMobile) {
     return (
-      <div className={cn(
+      <div ref={workspaceRef} className={cn(
         "flex flex-col w-full transition-all duration-300",
-        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f]" : "h-full min-h-[350px]"
+        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f]" : "h-[430px] min-h-[430px]"
       )} style={{ background: CHART_THEME.background }}>
         {/* Compact Mobile Top Bar */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-white/5">
@@ -1041,7 +1114,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
            
         </div>
 
-        <div className="flex-1 relative">
+        <div className="relative min-h-0 flex-1">
           {/* Floating Expand Button - Highly Visible */}
           <button 
             onClick={() => setIsFullscreen(!isFullscreen)}
@@ -1057,6 +1130,14 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
            {chartData.isLoading && (
               <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0d1117]/80">
                 <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+           )}
+           {!chartData.isLoading && !hasCandles && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0d1117]/90 px-6 text-center">
+                <span className="text-[11px] font-black uppercase tracking-[0.22em] text-white/55">Sem candles carregados</span>
+                <span className="text-[10px] leading-relaxed text-white/35">
+                  Nao houve retorno de candles para {symbol.split(':')[0]} em {market}. Tente trocar o mercado ou timeframe.
+                </span>
               </div>
            )}
            <div ref={mainRef} className="w-full h-full" />

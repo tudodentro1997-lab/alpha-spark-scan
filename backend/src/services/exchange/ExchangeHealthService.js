@@ -4,7 +4,7 @@ import logger from '../../utils/logger.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   EXCHANGE HEALTH SERVICE — Alpha Spark NEXUS
+ *   EXCHANGE HEALTH SERVICE — NEXUS
  *   Monitor de latência, Circuit Breaker & Rate Limiting
  * ═══════════════════════════════════════════════════════
  */

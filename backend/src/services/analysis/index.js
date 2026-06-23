@@ -966,6 +966,35 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       if (!p || isNaN(p)) return '—';
       return formatRawPrice(Number(p));
     };
+    const humanizeTechnicalReason = (reason) => {
+      const text = String(reason || '').trim();
+      if (!text) return 'Aguardando um gatilho operacional com melhor qualidade.';
+      const upper = text.toUpperCase();
+      const dictionary = {
+        EXECUTION_BLOCKED: 'A execucao foi bloqueada pelo funil de seguranca.',
+        RISK_GUARD_BLOCKED: 'O Risk Guard bloqueou a entrada neste momento.',
+        DATA_QUALITY_BLOCKED: 'Os dados disponiveis ainda nao sao suficientes para liberar entrada.',
+        ENTRY_TOO_LATE_WAIT_PULLBACK: 'O preco ja se afastou da zona ideal; aguardar pullback ou reteste.',
+        ENTRY_SLIGHTLY_LATE_REDUCED_SIZE: 'A entrada esta um pouco atrasada; se operar, apenas scout pequeno.',
+        TRADE_QUALITY_POOR: 'A qualidade do plano esta fraca para entrada agora.',
+        DNA_BARRIER_HIGH_RISK_ASSET_FILTER: 'O historico/DNA do ativo exige confirmacao mais forte antes de operar.',
+        REVERSAL_FORMING_WAIT_FIRST_REACTION: 'Reversao ainda em formacao; falta a primeira reacao confirmada.',
+        EARLY_CONTINUATION_SCOUT_ONLY: 'Continuidade cedo demais para entrada cheia; apenas observacao ou scout pequeno.',
+        LATE_ENTRY_BLOCKED: 'Entrada bloqueada por risco de perseguir movimento ja esticado.',
+        BOS_IN_LOW_ADX_RANGE: 'Rompimento ocorreu em range fraco; precisa de aceite/volume para evitar falso rompimento.',
+        NO_TRADE: 'Sem vantagem tecnica suficiente para entrar agora.'
+      };
+      if (dictionary[upper]) return dictionary[upper];
+      if (upper.includes('BTC RISK-OFF')) return 'BTC esta em modo risk-off; longs em altcoins exigem confirmacao muito mais forte.';
+      if (upper.includes('BTC RISK-ON')) return 'BTC esta forte; shorts em altcoins ficam mais arriscados sem desacoplamento claro.';
+      if (upper.includes('SCORE TECNICO')) return text;
+      if (text.includes(' ') && !text.includes('_')) return text;
+      return text
+        .replace(/_/g, ' ')
+        .replace(/\s+/g, ' ')
+        .toLowerCase()
+        .replace(/^./, (char) => char.toUpperCase());
+    };
     const formatZoneForUi = (zone) => zone ? ({
       id: zone.id,
       type: zone.type,
@@ -1330,6 +1359,90 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       isActiveSignal
     });
 
+    const nearestAbove = [...resistanceLevels]
+      .filter(level => Number(level) > currentPrice)
+      .sort((a, b) => Number(a) - Number(b))[0];
+    const nearestBelow = [...supportLevels]
+      .filter(level => Number(level) < currentPrice)
+      .sort((a, b) => Number(b) - Number(a))[0];
+    const fallbackLongTrigger = Number(stage1_exec?.lastHigh || stage1_4h?.lastHigh || 0) > currentPrice
+      ? Number(stage1_exec?.lastHigh || stage1_4h?.lastHigh)
+      : currentPrice * 1.006;
+    const fallbackShortTrigger = Number(stage1_exec?.lastLow || stage1_4h?.lastLow || 0) < currentPrice
+      ? Number(stage1_exec?.lastLow || stage1_4h?.lastLow)
+      : currentPrice * 0.994;
+    const longTriggerPrice = Number(nearestAbove || fallbackLongTrigger);
+    const shortTriggerPrice = Number(nearestBelow || fallbackShortTrigger);
+    const longInvalidationPrice = Number(nearestBelow || stage1_exec?.protectedLow || stage1_exec?.lastLow || currentPrice * 0.99);
+    const shortInvalidationPrice = Number(nearestAbove || stage1_exec?.protectedHigh || stage1_exec?.lastHigh || currentPrice * 1.01);
+    const htfSummary = `4H ${stage1_4h.trend || 'neutral'} / 1D ${stage1_1d.trend || 'neutral'}`;
+    const rawWaitReason = !hasDirectionalIntent
+      ? (noTradeReason || setupQuality || 'Sem direcao liberada pelo motor.')
+      : executionBlockers[0] || entryTiming.blockers?.[0] || setupQuality || 'Aguardando gatilho operacional.';
+    const isSpotMarket = String(marketType || '').toLowerCase() === 'spot';
+    const validationPlan = {
+      version: 'validation-plan-v1',
+      status: isExecutable
+        ? 'ENTRY_RELEASED'
+        : hasDirectionalIntent
+          ? 'ENTRY_PENDING'
+          : 'WAITING_FOR_DIRECTION',
+      decisionNow: isExecutable
+        ? 'Entrada liberada pelo funil tecnico.'
+        : hasDirectionalIntent
+          ? 'Ha direcao provavel, mas ainda falta confirmacao/qualidade para entrada.'
+          : 'Nao entrar agora. O ativo ainda nao entregou vantagem tecnica suficiente.',
+      waitReason: humanizeTechnicalReason(rawWaitReason),
+      rawWaitReason,
+      nextCheckTimeframe: triggerTF || execTF,
+      currentContext: {
+        price: currentPrice,
+        executionTimeframe: execTF,
+        triggerTimeframe: triggerTF,
+        marketRegime: marketRegime?.dominantRegime || null,
+        htfSummary,
+        score: score100,
+        stage: signalStage,
+        opportunityState
+      },
+      longScenario: {
+        label: 'Cenario LONG valido se',
+        triggerPrice: longTriggerPrice,
+        triggerText: `Fechamento acima de ${priceStr(longTriggerPrice)} com aceite e candle comprador.`,
+        conditions: [
+          `Romper/aceitar acima de ${priceStr(longTriggerPrice)} sem devolver no candle seguinte.`,
+          'Volume comprador ou momentum precisa aumentar contra a media recente.',
+          `Manter suporte/invalidation acima de ${priceStr(longInvalidationPrice)}.`,
+          `Timeframes maiores nao podem entrar em conflito forte (${htfSummary}).`
+        ],
+        invalidationPrice: longInvalidationPrice,
+        invalidationText: `Perda de ${priceStr(longInvalidationPrice)} cancela a tese LONG atual.`
+      },
+      shortScenario: {
+        label: isSpotMarket ? 'Risco de queda / protecao se' : 'Cenario SHORT valido se',
+        executionAllowed: !isSpotMarket,
+        displayRole: isSpotMarket ? 'downside_risk' : 'short_setup',
+        triggerPrice: shortTriggerPrice,
+        triggerText: isSpotMarket
+          ? `Para Spot, isso nao e ordem de short: queda ganha risco se fechar abaixo de ${priceStr(shortTriggerPrice)} com aceite vendedor.`
+          : `Fechamento abaixo de ${priceStr(shortTriggerPrice)} com aceite e candle vendedor.`,
+        conditions: [
+          `Perder/aceitar abaixo de ${priceStr(shortTriggerPrice)} sem recuperar no candle seguinte.`,
+          'Volume vendedor ou perda de momentum comprador precisa confirmar.',
+          `Rejeitar pullback abaixo de ${priceStr(shortInvalidationPrice)}.`,
+          `Timeframes maiores precisam permitir venda ou mostrar perda de forca (${htfSummary}).`
+        ],
+        invalidationPrice: shortInvalidationPrice,
+        invalidationText: isSpotMarket
+          ? `Recuperacao acima de ${priceStr(shortInvalidationPrice)} reduz o risco de queda no Spot.`
+          : `Recuperacao acima de ${priceStr(shortInvalidationPrice)} cancela a tese SHORT atual.`
+      },
+      rangePlan: {
+        label: 'Enquanto nao validar',
+        text: `Se o preco ficar entre ${priceStr(shortTriggerPrice)} e ${priceStr(longTriggerPrice)}, a leitura continua em observacao/sem entrada limpa.`
+      }
+    };
+
     // Volume Momentum proxy. CVD real exige trades/aggressor side.
     let volumeMomentum = 0;
     if (closed5m && closed5m.length > 0) {
@@ -1405,6 +1518,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       dataQualityGate,
       signalStage,
       opportunityState,
+      validationPlan,
       setupQuality,
       scoreBucket: getScoreBucket(score100),
       isExecutable,

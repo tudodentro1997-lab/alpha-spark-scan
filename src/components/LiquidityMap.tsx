@@ -254,7 +254,7 @@ export function LiquidityMap({ defaultSymbol = "BTCUSDT", compact = false }: { d
   const aboveLevels = levels.filter((level) => level.price > currentPrice);
   const belowLevels = levels.filter((level) => level.price < currentPrice);
   const sourceIsReal = heatmap?.isReal && realLevels.length > 0;
-  const sourceLabel = sourceIsReal ? heatmap.provider || "Fonte real" : "Estimativa Alpha Spark";
+  const sourceLabel = sourceIsReal ? heatmap.provider || "Fonte real" : "Estimativa Nexus";
   const target90kReal = symbol === "BTCUSDT"
     ? realLevels.find((level) => Math.abs(level.price - 90000) / 90000 <= 0.012)?.amount
     : 0;

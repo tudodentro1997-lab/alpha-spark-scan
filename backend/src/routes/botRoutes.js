@@ -478,8 +478,51 @@ router.get('/operation-diagnostics', requireAdmin, async (req, res) => {
   }
 });
 
+router.get('/simulated-audit', requireAdmin, async (req, res) => {
+  try {
+    const { simulatedNexusAuditService, getAuditDayKey } = await import('../services/simulatedNexusAuditService.js');
+    const sourceGroup = String(req.query.scope || req.query.sourceGroup || 'all').toLowerCase();
+    const allowed = new Set(['all', 'radar', 'autoscan', 'manual', 'execution', 'other']);
+    const dashboard = await simulatedNexusAuditService.getSimulatedAuditDashboard({
+      sourceGroup: allowed.has(sourceGroup) ? sourceGroup : 'all',
+      date: req.query.date || getAuditDayKey(),
+      limit: Math.min(Number(req.query.limit || 100), 500)
+    });
+    res.json({ success: true, ...dashboard });
+  } catch (error) {
+    logger.error(`[NEXUS SIM AUDIT] Erro ao carregar dashboard: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/simulated-audit/run', requireAdmin, async (req, res) => {
+  try {
+    const { simulatedNexusAuditService, getAuditDayKey } = await import('../services/simulatedNexusAuditService.js');
+    const monitor = await simulatedNexusAuditService.monitorOpenSimulatedTrades({ limit: 200 });
+    const date = req.body?.date || getAuditDayKey();
+    const daily = await Promise.all(['all', 'radar', 'autoscan', 'manual', 'execution', 'other'].map(sourceGroup =>
+      simulatedNexusAuditService.buildAndSaveDailyAudit({ date, sourceGroup })
+    ));
+    res.json({ success: true, monitor, daily: daily.map(item => item.toObject ? item.toObject() : item) });
+  } catch (error) {
+    logger.error(`[NEXUS SIM AUDIT] Erro ao executar auditoria manual: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // 🧭 BTC Macro Compass - Institutional Market Reading
 const BTC_COMPASS_CACHE_TTL_MS = 15 * 60 * 1000;
+router.post('/simulated-audit/reset', requireAdmin, async (req, res) => {
+  try {
+    const { simulatedNexusAuditService } = await import('../services/simulatedNexusAuditService.js');
+    const result = await simulatedNexusAuditService.resetSimulatedAuditHistory({ resetAt: new Date() });
+    res.json({ success: true, ...result });
+  } catch (error) {
+    logger.error(`[NEXUS SIM AUDIT] Erro ao resetar historico simulado: ${error.message}`);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 let btcMacroCompassCache = null;
 
 router.get('/btc-macro-compass', async (req, res) => {

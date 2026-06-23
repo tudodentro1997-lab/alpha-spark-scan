@@ -119,7 +119,7 @@ function calcBtcBias(btcMarket, timeMs) {
 
 async function runBacktest() {
   ensureDir(OUTPUT_DIR);
-  console.log('--- ALPHA SPARK REAL MARKET BACKTESTER ---');
+  console.log('--- NEXUS REAL MARKET BACKTESTER ---');
   
   const markets = {};
   for (const symbol of SYMBOLS) {

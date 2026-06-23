@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import logger from '../utils/logger.js';
 import { translateDecisionReason, translateRegime, translateReasonList } from './scanner/reasonTranslator.js';
 import { mapRouteToGroup } from './sharedEvaluator.js';
+import { registerSimulatedTradeFromSignal } from './simulatedNexusAuditService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -560,6 +561,9 @@ export function recordSignal(analysis, meta = {}) {
     );
     if (!exists) records.push(record);
     writeJournal(records);
+    registerSimulatedTradeFromSignal(record).catch(error => {
+      logger.warn(`[SIGNAL JOURNAL] Falha ao criar trade simulado de auditoria: ${error.message}`);
+    });
     return record;
   } catch (error) {
     logger.warn(`[SIGNAL JOURNAL] Falha ao registrar sinal: ${error.message}`);

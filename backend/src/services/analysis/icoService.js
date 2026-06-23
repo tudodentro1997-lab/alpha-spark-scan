@@ -4,7 +4,7 @@ import { config } from '../../config/env.js';
 import { exchange } from '../exchange.js';
 import fs from 'node:fs';
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlphaSparkScanner/2.0';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NexusScanner/2.0';
 const TIMEOUT = 15000;
 
 /**

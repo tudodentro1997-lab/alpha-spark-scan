@@ -2,6 +2,12 @@
 
 Nota de planos, assinatura e creditos.
 
+## Branding Atual
+
+- Creditos exibidos ao usuario passam a se chamar **Nexus Credits**.
+- O painel comercial passa a usar **Nexus Plans** e **Nexus Radar**.
+- As chaves internas de consumo e regras em `saasRules.js` podem permanecer tecnicas; a mudanca e de linguagem publica.
+
 ## Preços de Planos e Assinaturas (Mensal apenas)
 
 | Plano | Valor Mensal |
@@ -31,12 +37,12 @@ Nota de planos, assinatura e creditos.
 | Sinais Automáticos (Autoscan feed) | 🔒 | ✅ | ✅ | ✅ |
 | Live Pro | 🔒 | ✅ | ✅ | ✅ |
 | Análise Institucional | 🔒 | ✅ | ✅ | ✅ |
-| Nexus (Alpha Radar) | 🔒 | ⚠️** | ✅ | ✅ |
+| Nexus (Nexus Radar) | 🔒 | ⚠️** | ✅ | ✅ |
 | ICO Scanner | 🔒 | 🔒 | ✅ | ✅ |
 | Alpha News | ✅ | ✅ | ✅ | ✅ |
 
 *FREE vê a aba Sinais mas o Autoscan exibe CTA de upgrade.
-**PLUS tem acesso ao Alpha Radar com limite de até 5 moedas; PRO tem acesso ilimitado ao Radar. Sub-abas de Controle/Histórico/Auditoria são exclusivas de Admin.
+**PLUS tem acesso ao Nexus Radar com limite de até 5 moedas; PRO tem acesso ilimitado ao Radar. Sub-abas de Controle/Histórico/Auditoria são exclusivas de Admin.
 
 Implementação: `src/pages/Index.tsx` (gates por `user?.plano`) e `src/components/AutoSignalFeed.tsx` (`isFreePlan`).
 

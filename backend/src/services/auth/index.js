@@ -36,21 +36,6 @@ class AuthService {
       autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
       alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
       activeSegment: user.settings?.activeSegment || 'crypto',
-      whatsappAlerts: {
-        enabled: Boolean(user.settings?.whatsappAlerts?.enabled),
-        phone: user.settings?.whatsappAlerts?.phone || '',
-        minStage: user.settings?.whatsappAlerts?.minStage || 'ENTRY',
-        minScore: user.settings?.whatsappAlerts?.minScore || 70,
-        cooldownMinutes: user.settings?.whatsappAlerts?.cooldownMinutes || 60,
-        autoScan: user.settings?.whatsappAlerts?.autoScan || {
-          enabled: false,
-          intervalMinutes: 30,
-          market: 'spot',
-          mode: 'safe',
-          lastRunAt: null,
-          nextRunAt: null
-        }
-      },
       onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
     };
   }
@@ -375,16 +360,16 @@ class AuthService {
   async sendOTPEmail(email, code, isRecovery = false) {
     logger.info(`[AUTH] Iniciando envio de e-mail para ${email}`);
     
-    const subject = isRecovery ? 'Recuperação de Senha Alpha Spark' : 'Código de Acesso Alpha Spark';
+    const subject = isRecovery ? 'Recuperação de Senha Nexus' : 'Código de Acesso Nexus';
     const messageTitle = isRecovery ? 'Recuperação de Conta' : 'Seu código de acesso é:';
     
     const mailOptions = {
-      from: `"Alpha Spark" <${config.email.user}>`,
+      from: `"Nexus" <${config.email.user}>`,
       to: email,
       subject: subject,
       html: `
         <div style="font-family: sans-serif; padding: 20px; background-color: #0d1117; color: white; border-radius: 10px;">
-          <h2 style="color: #4CAF50;">Alpha Spark Scan</h2>
+          <h2 style="color: #4CAF50;">Nexus</h2>
           <p>${messageTitle}</p>
           <h1 style="letter-spacing: 5px; font-size: 32px; background: #161b22; padding: 10px; display: inline-block; border-radius: 5px;">${code}</h1>
           <p style="color: #8b949e; font-size: 12px; margin-top: 20px;">Válido por ${isRecovery ? '10' : '5'} minutos. Se você não solicitou este código, ignore este e-mail por segurança.</p>
@@ -426,7 +411,7 @@ class AuthService {
         // Verificar e cobrar
         const balance = await saasManager.getBalance(user._id);
         if (balance.total < 5) {
-          throw new Error('Saldo de Spark Credits insuficiente (mínimo 5 créditos por hora).');
+          throw new Error('Saldo de Nexus Credits insuficiente (mínimo 5 créditos por hora).');
         }
         await saasManager.consumeCredits(user._id, 'auto_signals_hourly', 'auto_signals_activation');
       }
@@ -460,7 +445,7 @@ class AuthService {
       if (!isAdmin) {
         const balance = await saasManager.getBalance(user._id);
         if (balance.total < 5) {
-          throw new Error('Saldo de Spark Credits insuficiente (mínimo 5 créditos por hora).');
+          throw new Error('Saldo de Nexus Credits insuficiente (mínimo 5 créditos por hora).');
         }
         await saasManager.consumeCredits(user._id, 'alpha_radar_hourly', 'alpha_radar_activation');
       }

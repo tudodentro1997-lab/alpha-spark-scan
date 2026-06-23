@@ -38,9 +38,9 @@ A interface da aba, implementada em `FundamentalAnalysis.tsx`, divide-se nas seg
    - Tokens com contratos críticos identificados recebem veredito de rejeição imediata (`AVOID`).
    - Risk Score superior a 75 ou insuficiência crítica de dados (`Data Confidence` < 50%) marcam o ativo como não elegível.
    - Candidatos recomendados para estudo de pesquisa exigem Fundamental Score >= 70, Risco < 40 e Data Confidence >= 70%.
-2. **Consumo de Spark Credits**:
-   - Uma análise individual custa **15 Spark Credits**.
-   - Executar a varredura do Radar de Hold custa **25 Spark Credits**.
+2. **Consumo de Nexus Credits**:
+   - Uma análise individual custa **15 Nexus Credits**.
+   - Executar a varredura do Radar de Hold custa **25 Nexus Credits**.
    - O salvamento, listagem ou exclusão de itens na Hold Watchlist pessoal **não** consome créditos.
    - Respostas de erro disparam estornos automáticos de créditos.
 3. **Limitação de Rate Limit Externo e Caching**:

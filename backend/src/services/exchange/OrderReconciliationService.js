@@ -4,7 +4,7 @@ import logger from '../../utils/logger.js';
 
 /**
  * ═══════════════════════════════════════════════════════
- *   ORDER RECONCILIATION SERVICE — Alpha Spark
+ *   ORDER RECONCILIATION SERVICE — Nexus
  *   Sincronização de preenchimentos, parciais e taxas
  * ═══════════════════════════════════════════════════════
  */

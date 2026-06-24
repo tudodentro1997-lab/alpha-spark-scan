@@ -24,6 +24,16 @@ function formatElapsed(date?: string | null) {
   return `há ${Math.floor(minutes / 60)} h`;
 }
 
+function formatSignalTime(dateStr?: string | null) {
+  if (!dateStr) return "";
+  try {
+    const date = new Date(dateStr);
+    return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    return "";
+  }
+}
+
 function formatCountdown(date?: string | null) {
   if (!date) return "--:--";
   const remaining = new Date(date).getTime() - Date.now();
@@ -89,7 +99,7 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
             {isLong ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
             {directionLabel}
           </span>
-          <span className="mt-1.5 block text-[9px] font-bold text-white/35">{formatElapsed(signal.detectedAt)}</span>
+          <span className="mt-1.5 block text-[9px] font-bold text-white/35">Encontrado às {formatSignalTime(signal.detectedAt)}</span>
         </div>
       </div>
 

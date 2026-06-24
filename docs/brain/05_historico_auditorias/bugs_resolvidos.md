@@ -1,5 +1,43 @@
 # Bugs Resolvidos
 
+## 2026-06-23 - Market Intelligence podia tratar mock como analise confiavel
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Market Intelligence Engine / SaaS / Seguranca
+Arquivos:
+- `backend/src/services/analysis/marketDataFallback.js`
+- `backend/src/services/analysis/marketIntelligenceEngine.js`
+- `backend/src/services/analysis/stockIntelligenceService.js`
+- `backend/src/services/analysis/forexIntelligenceService.js`
+- `backend/src/services/analysis/commodityIntelligenceService.js`
+- `backend/src/services/analysis/cryptoIntelligenceService.js`
+- `backend/src/routes/marketIntelligenceRoutes.js`
+- `backend/src/controllers/marketIntelligenceController.js`
+- `backend/src/middlewares/saasGate.js`
+- `backend/src/config/saasRules.js`
+
+Causa:
+- Fallback total podia retornar dados mockados com resposta 200, score e vies operacional.
+- Frontend bloqueava FREE, mas backend nao tinha gate SaaS dedicado para Market Intelligence.
+- Controller expunha detalhes internos de erro.
+
+Correcao:
+- Fallback sem dados reais centralizado e seguro.
+- Mock em dev/test forca `confidenceLevel: low` e `finalScore: null`.
+- Producao retorna indisponibilidade quando dados reais minimos nao existem.
+- Rota protegida por `requireSaasFeature('marketIntelligence')`.
+- Erros internos nao vazam em producao.
+
+Validacao:
+- 50 testes focados do Market Intelligence aprovados.
+- Build Vite de producao aprovado.
+
+Links:
+- [[market_intelligence_engine]]
+- [[planos_e_creditos]]
+- [[seguranca]]
+
 ## 2026-06-22 - Grafico da analise manual ficava preto no mobile
 
 Severidade: ALTO

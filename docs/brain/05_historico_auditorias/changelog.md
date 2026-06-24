@@ -1,5 +1,71 @@
 # Changelog
 
+## 2026-06-23 - Market Intelligence integrado ao resultado do ativo
+
+Tipo: ajuste UX, produto, frontend
+Modulo: Analise / Market Intelligence Engine
+Arquivos alterados:
+- `src/pages/Index.tsx`
+- `src/components/MobileBottomNav.tsx`
+- `docs/brain/03_nexus_execucao/market_intelligence_engine.md`
+
+Resumo:
+- Removida a aba independente `market-intelligence` do menu desktop.
+- Removido o atalho mobile `Intel.`.
+- Market Intelligence permanece disponivel dentro da tela de analise individual do ativo via `CoinDetailView` e `MarketIntelligencePanel`.
+- Se um estado antigo tentar abrir a aba removida, o app redireciona para `signals`.
+
+Validacao:
+- Build de producao executado apos a mudanca.
+
+Links:
+- [[market_intelligence_engine]]
+
+## 2026-06-23 - Guardrails de Producao no Market Intelligence Engine
+
+Tipo: fix, seguranca, SaaS, backend, frontend, testes
+Modulo: Analise / Market Intelligence Engine
+Arquivos criados/alterados:
+- `backend/src/services/analysis/marketDataFallback.js` [NEW]
+- `backend/src/services/analysis/marketIntelligenceEngine.js` [MODIFY]
+- `backend/src/services/analysis/stockIntelligenceService.js` [MODIFY]
+- `backend/src/services/analysis/forexIntelligenceService.js` [MODIFY]
+- `backend/src/services/analysis/commodityIntelligenceService.js` [MODIFY]
+- `backend/src/services/analysis/cryptoIntelligenceService.js` [MODIFY]
+- `backend/src/routes/marketIntelligenceRoutes.js` [MODIFY]
+- `backend/src/controllers/marketIntelligenceController.js` [MODIFY]
+- `backend/src/middlewares/saasGate.js` [MODIFY]
+- `backend/src/config/saasRules.js` [MODIFY]
+- `backend/src/tests/marketIntelligenceService.test.js` [MODIFY]
+- `src/components/CoinDetailView.tsx` [MODIFY]
+- `docs/brain/03_nexus_execucao/market_intelligence_engine.md` [MODIFY]
+- `docs/brain/04_infra_dados/planos_e_creditos.md` [MODIFY]
+- `docs/brain/04_infra_dados/seguranca.md` [MODIFY]
+- `docs/brain/04_infra_dados/api_exchanges.md` [MODIFY]
+- `docs/brain/05_historico_auditorias/bugs_resolvidos.md` [MODIFY]
+
+Resumo:
+- Criado fallback seguro para ausencia total de dados reais no Market Intelligence.
+- Mocks de desenvolvimento continuam permitidos apenas para homologacao, mas agora entram com baixa confianca, score nulo e aviso explicito.
+- Producao nao usa mock como analise operacional; retorna dados indisponiveis quando fontes minimas falham.
+- Endpoint `/api/market-intelligence/analyze` passou a validar plano SaaS pelo backend.
+- Erros internos do controller deixaram de expor `error.message` em producao.
+- Corrigido JSX quebrado em `CoinDetailView.tsx` que impedia build.
+
+Validacao:
+- 50/50 testes focados do Market Intelligence aprovados.
+- `npm.cmd run build` aprovado, com warnings nao bloqueantes de Browserslist antigo e chunks grandes.
+
+Riscos restantes:
+- A rota ainda nao consome creditos; se o produto decidir cobrar por uso, adicionar `requireCredits` e aviso visual.
+- Dependencia de fontes publicas pode gerar baixa confianca quando houver rate limit ou indisponibilidade.
+
+Links:
+- [[market_intelligence_engine]]
+- [[planos_e_creditos]]
+- [[seguranca]]
+- [[api_exchanges]]
+
 ## 2026-06-23 - Conexão de Fontes Reais de Ações Globais no Market Intelligence Engine
 
 Tipo: Feature, APIs Externas, Regras de Negócio, Backend, Testes

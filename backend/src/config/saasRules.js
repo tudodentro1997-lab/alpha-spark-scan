@@ -6,7 +6,8 @@ export const PLAN_LIMITS = {
     historyLimit: 3,
     autoExecution: false,
     nexusAssistido: false,
-    nexusCompleto: false
+    nexusCompleto: false,
+    marketIntelligence: false
   },
   PLUS: {
     monthlyCredits: 100,
@@ -15,7 +16,8 @@ export const PLAN_LIMITS = {
     historyLimit: 20,
     autoExecution: false,
     nexusAssistido: false,
-    nexusCompleto: false
+    nexusCompleto: false,
+    marketIntelligence: true
   },
   PRO: {
     monthlyCredits: 300,
@@ -24,7 +26,8 @@ export const PLAN_LIMITS = {
     historyLimit: 100,
     autoExecution: false,
     nexusAssistido: true,
-    nexusCompleto: false
+    nexusCompleto: false,
+    marketIntelligence: true
   },
   ULTRA: {
     monthlyCredits: 1500,
@@ -33,7 +36,8 @@ export const PLAN_LIMITS = {
     historyLimit: 9999,
     autoExecution: true,
     nexusAssistido: true,
-    nexusCompleto: true
+    nexusCompleto: true,
+    marketIntelligence: true
   }
 };
 

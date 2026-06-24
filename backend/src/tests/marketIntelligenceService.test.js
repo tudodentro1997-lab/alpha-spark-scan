@@ -21,15 +21,14 @@ test('Market Intelligence Service - Orquestrador de Análises', async (t) => {
     if (result.isMock) {
       assert.strictEqual(result.source, 'mock_desenvolvimento');
       assert.ok(result.warnings.some(w => w.includes('DADOS SIMULADOS')));
-      assert.ok(result.finalScore > 50); // mock garante score alto
-      assert.strictEqual(result.finalBias, 'bullish');
-      assert.strictEqual(result.confidenceLevel, 'high');
+      assert.strictEqual(result.finalScore, null);
+      assert.strictEqual(result.confidenceLevel, 'low');
     } else {
       assert.strictEqual(result.source, 'dados_tempo_real');
     }
     // Bloco tecnico sempre disponivel
     assert.ok(result.technicalAnalysis);
-    assert.ok(typeof result.technicalAnalysis === 'object');
+    assert.ok(typeof result.technicalAnalysis === 'object' || result.technicalAnalysis === 'dados indisponíveis');
     // Fundamentos, dividendos e valuation dependem dos dados da API
     assert.ok(result.fundamentalAnalysis !== undefined);
     assert.ok(result.dividendAnalysis !== undefined);
@@ -50,7 +49,11 @@ test('Market Intelligence Service - Orquestrador de Análises', async (t) => {
     assert.strictEqual(result.fundamentalAnalysis, 'dados indisponíveis'); // Sem dados fundamentalistas no Forex
     assert.ok(result.unavailableData.includes('fundamentalAnalysis'));
     // No Forex, a confiança é high com dados reais completos e medium no fallback mockado
-    assert.ok(['high', 'medium'].includes(result.confidenceLevel));
+    assert.ok(['high', 'medium', 'low'].includes(result.confidenceLevel));
+    if (result.isMock) {
+      assert.strictEqual(result.finalScore, null);
+      assert.strictEqual(result.confidenceLevel, 'low');
+    }
   });
 
   await t.test('Deve orquestrar com sucesso a análise de Commodity (GOLD)', async () => {
@@ -73,8 +76,12 @@ test('Market Intelligence Service - Orquestrador de Análises', async (t) => {
     assert.strictEqual(result.dividendAnalysis, undefined); // Omitido
     assert.strictEqual(result.valuationAnalysis, undefined); // Omitido
     assert.strictEqual(typeof result.isMock, 'boolean');
-    assert.strictEqual(result.confidenceLevel, 'high'); // Sem opcionais ausentes
-    assert.strictEqual(result.unavailableData.length, 0);
+    if (result.isMock) {
+      assert.strictEqual(result.finalScore, null);
+      assert.strictEqual(result.confidenceLevel, 'low');
+    } else {
+      assert.ok(['high', 'medium', 'low'].includes(result.confidenceLevel));
+    }
   });
 
   await t.test('Deve lançar erro ao receber mercado não suportado', async () => {

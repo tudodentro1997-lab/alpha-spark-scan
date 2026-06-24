@@ -795,38 +795,43 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                               <div className="p-3 rounded-xl bg-black/40 border border-white/5">
                                  <p className="text-[9px] font-black text-white/30 uppercase mb-1">Confirmação</p>
                                  <p className="text-[10px] font-bold text-success leading-tight">{asset.cockpit.tradePlan.confirmation}</p>
-                           {asset.cockpit.finalScore}
-                         </div>
-                      </div>
-                      <h3 className="text-2xl font-black text-white uppercase italic mb-1">{asset.cockpit.tradePlan.action}</h3>
-                      <p className="text-[11px] font-bold text-white/80 leading-relaxed mb-6">
-                        {!canUseLiveExecution
-                          ? "Sinal de estudo. Use entrada, stop e alvos como referencia; ordem automatica publica ainda fica em breve."
-                          : canEnterNow
-                            ? "Entrada liberada. Execute apenas com o tamanho de risco definido e respeite o stop."
-                            : "Ainda nao ha entrada liberada. Aguarde o gatilho indicado antes de executar."}
-                      </p>
-                      {canUseLiveExecution ? (
-                        <Button
-                          onClick={handleExecuteManual}
-                          disabled={isExecuting || !canEnterNow}
-                          size="lg"
-                          className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {isExecuting ? (
-                            <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin mr-1" />
-                          ) : (
-                            <Zap size={16} fill="currentColor" />
-                          )}
-                          {isExecuting ? "EXECUTANDO..." : canEnterNow ? "EXECUTAR AGORA" : "AGUARDAR CONFIRMACAO"}
-                        </Button>
-                      ) : (
-                        <div className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-4 text-center text-[10px] font-black uppercase tracking-widest text-white/55">
-                          Execucao por API em breve
+                              </div>
+                           </div>
+                           <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-center">
+                             <p className="text-[9px] font-black text-white/30 uppercase mb-1">Score</p>
+                             <p className="text-lg font-black text-white">{asset.cockpit.finalScore}/10</p>
+                           </div>
+                           <h3 className="text-2xl font-black text-white uppercase italic mb-1">{asset.cockpit.tradePlan.action}</h3>
+                           <p className="text-[11px] font-bold text-white/80 leading-relaxed mb-6">
+                             {!canUseLiveExecution
+                               ? "Sinal de estudo. Use entrada, stop e alvos como referencia; ordem automatica publica ainda fica em breve."
+                               : canEnterNow
+                                 ? "Entrada liberada. Execute apenas com o tamanho de risco definido e respeite o stop."
+                                 : "Ainda nao ha entrada liberada. Aguarde o gatilho indicado antes de executar."}
+                           </p>
+                           {canUseLiveExecution ? (
+                             <Button
+                               onClick={handleExecuteManual}
+                               disabled={isExecuting || !canEnterNow}
+                               size="lg"
+                               className="w-full h-14 rounded-2xl bg-white text-primary font-black text-sm shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                             >
+                               {isExecuting ? (
+                                 <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin mr-1" />
+                               ) : (
+                                 <Zap size={16} fill="currentColor" />
+                               )}
+                               {isExecuting ? "EXECUTANDO..." : canEnterNow ? "EXECUTAR AGORA" : "AGUARDAR CONFIRMACAO"}
+                             </Button>
+                           ) : (
+                             <div className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-4 text-center text-[10px] font-black uppercase tracking-widest text-white/55">
+                               Execucao por API em breve
+                             </div>
+                           )}
                         </div>
-                      )}
-                    </div>
-                  </div>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
                 </>
               ) : (
                 <>

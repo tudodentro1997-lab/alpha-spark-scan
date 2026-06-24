@@ -194,3 +194,44 @@ O serviço de Ações (`stockIntelligenceService.js`) realiza consultas em tempo
 * [[arquitetura_atual]]
 * [[motor_de_analise]]
 * [[mercado_cripto]]
+
+## 2026-06-23 - Guardrails De Producao
+
+- Fallback mock de desenvolvimento nao deve virar analise operacional confiavel.
+- Novo helper `marketDataFallback.js` centraliza fallback sem dados reais, retornando `source: fallback_sem_dados_reais`, `confidenceLevel: low`, `finalBias: neutral` e aviso explicito.
+- Em producao, servicos de stock, forex, commodity e crypto retornam analise indisponivel quando nao ha ticker/candles/fundamentos reais suficientes, em vez de usar mock.
+- Em dev/test, mocks ainda podem existir para homologacao, mas o `marketIntelligenceEngine` forca `confidenceLevel: low`, `finalScore: null` e warning quando `isMock === true`.
+- A rota `/api/market-intelligence/analyze` agora exige `marketIntelligence` no plano SaaS; FREE fica bloqueado no backend tambem.
+- O controller nao expõe `error.message` em producao.
+- Build do frontend foi corrigido em `CoinDetailView.tsx`, removendo JSX quebrado que impedia `npm run build`.
+
+Arquivos principais:
+- `backend/src/services/analysis/marketDataFallback.js`
+- `backend/src/services/analysis/marketIntelligenceEngine.js`
+- `backend/src/services/analysis/stockIntelligenceService.js`
+- `backend/src/services/analysis/forexIntelligenceService.js`
+- `backend/src/services/analysis/commodityIntelligenceService.js`
+- `backend/src/services/analysis/cryptoIntelligenceService.js`
+- `backend/src/routes/marketIntelligenceRoutes.js`
+- `backend/src/controllers/marketIntelligenceController.js`
+- `backend/src/middlewares/saasGate.js`
+- `src/components/CoinDetailView.tsx`
+
+Validacao:
+- `node --test backend/src/tests/marketIntelligenceEngine.test.js backend/src/tests/marketIntelligenceService.test.js backend/src/tests/marketIntelligenceRoutes.test.js backend/src/tests/stockIntelligenceService.test.js backend/src/tests/forexIntelligenceService.test.js backend/src/tests/commodityIntelligenceService.test.js backend/src/tests/cryptoIntelligenceService.test.js`
+- `npm.cmd run build`
+
+## 2026-06-23 - UX Integrada Na Analise Do Ativo
+
+- Market Intelligence nao deve aparecer como aba solta no menu principal.
+- As informacoes de stock, forex, commodity e crypto devem aparecer dentro da analise individual do ativo aberto.
+- Exemplo: ao analisar GOLD, o painel de Market Intelligence deve ficar dentro da tela de resultado do GOLD, junto da leitura tecnica, stop, alvos, grafico e risco.
+- `CoinDetailView.tsx` permanece como ponto de exibicao correto via `MarketIntelligencePanel`.
+- `Index.tsx` e `MobileBottomNav.tsx` nao devem expor a aba independente `market-intelligence`.
+- Se algum estado antigo tentar abrir `market-intelligence`, o app redireciona para `signals`.
+
+Arquivos principais:
+- `src/components/CoinDetailView.tsx`
+- `src/components/MarketIntelligencePanel.tsx`
+- `src/pages/Index.tsx`
+- `src/components/MobileBottomNav.tsx`

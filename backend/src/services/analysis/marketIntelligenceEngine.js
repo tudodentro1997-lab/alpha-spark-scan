@@ -374,7 +374,7 @@ export function validateAndFormatAnalysis(rawData) {
   }
 
   // Calculate finalScore using our new engine function
-  const finalScore = calculateFinalScore(marketType, partialScores);
+  let finalScore = calculateFinalScore(marketType, partialScores);
 
   // ─── Attenuate confidenceLevel if optional allowed blocks are unavailable ───
   const mandatoryKeys = {
@@ -406,6 +406,12 @@ export function validateAndFormatAnalysis(rawData) {
   const isAnyMandatoryMissing = mandatoryKeys[marketType].some(key => unavailableData.includes(key));
   if (isAnyMandatoryMissing || finalScore === null) {
     confidenceLevel = 'low';
+  }
+
+  if (rawData.isMock === true) {
+    confidenceLevel = 'low';
+    finalScore = null;
+    warnings.push('Dados simulados detectados. Esta resposta não deve ser usada como análise operacional real.');
   }
 
   const finalBias = VALID_BIASES.includes(rawData.finalBias) 

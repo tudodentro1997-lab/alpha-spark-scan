@@ -17,7 +17,7 @@ import { RadarPanel } from "@/components/RadarPanel";
 import { RadarAuditPanel } from "@/components/RadarAuditPanel";
 import { AutoSignalsAuditPanel } from "@/components/AutoSignalsAuditPanel";
 import { 
-  Zap, Brain, Shield, Star, Crown, Settings, 
+  Zap, Shield, Star, Crown, Settings, 
   TrendingUp, TrendingDown, Clock, Search, 
   BarChart3, LayoutDashboard, History, Wallet, 
   Globe, Info, MessageSquare, Newspaper, 
@@ -33,7 +33,6 @@ import { ICOScanner } from "@/components/ICOScanner";
 import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
-import { MarketIntelligence } from "@/components/MarketIntelligence";
 import { ScanProgressModal } from "@/components/ScanProgressModal";
 import { ManualAnalysisModal } from "@/components/ManualAnalysisModal";
 import { TradingBotSettings } from "@/components/TradingBotSettings";
@@ -192,6 +191,12 @@ const Index = () => {
     };
     checkBotStatus();
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (activeTab === 'market-intelligence') {
+      setActiveTab('signals');
+    }
+  }, [activeTab]);
 
   // Verificar pagamento Stripe no retorno
   useEffect(() => {
@@ -795,7 +800,6 @@ const Index = () => {
                     { id: 'nexus', label: "NEXUS", icon: ShieldCheck, isBot: true },
                     { id: 'live', label: "LIVE PRO", icon: Zap },
                     { id: 'analysis', label: "ANÁLISE", icon: BarChart3 },
-                    { id: 'market-intelligence', label: "INTELIGÊNCIA", icon: Brain },
                     { id: 'ico', label: "ICO SCANNER", icon: ShieldCheck },
                     { id: 'news', label: "ALPHA NEWS", icon: Newspaper },
                   ].map((tab) => (
@@ -1134,13 +1138,6 @@ const Index = () => {
               {isAuthenticated ? (
                 ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
               ) : <LoginWall feature="Análise Institucional" />}
-            </div>
-          )}
-          {activeTab === 'market-intelligence' && (
-            <div className="space-y-6 md:space-y-8">
-              {isAuthenticated ? (
-                ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Market Intelligence" /> : <MarketIntelligence />
-              ) : <LoginWall feature="Market Intelligence" />}
             </div>
           )}
           {activeTab === 'ico' && (

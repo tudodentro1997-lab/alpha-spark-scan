@@ -25,3 +25,14 @@ Links:
 - [[api_exchanges]]
 - [[auth_login]]
 - [[nexus_execucao]]
+
+## 2026-06-23 - Market Intelligence Sem Vazamento De Erro Interno
+
+- `marketIntelligenceController` deixou de retornar `details: error.message` em producao.
+- Mensagem interna de erro fica disponivel apenas fora de producao.
+- `saasGate` passou a proteger o endpoint de Market Intelligence por plano, reduzindo bypass via chamada direta.
+- Mocks de desenvolvimento passam a ser marcados como baixa confianca e sem score operacional.
+
+Links:
+- [[market_intelligence_engine]]
+- [[planos_e_creditos]]

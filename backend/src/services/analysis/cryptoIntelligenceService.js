@@ -7,6 +7,7 @@
 import { fundamentalService } from '../fundamentalService.js';
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
+import { buildUnavailableMarketAnalysis, canUseDevelopmentMock } from './marketDataFallback.js';
 
 /**
  * Extracts base symbol from standard crypto pair symbols (e.g. BTC/USDT -> BTC).
@@ -148,6 +149,15 @@ export async function analyzeCrypto(symbol, options = {}) {
 
   // Fallback complete if no real data is retrieved
   if (!hasRealTicker && !hasRealCandles && !hasRealFundamentals) {
+    if (!canUseDevelopmentMock(options)) {
+      return buildUnavailableMarketAnalysis({
+        symbol,
+        marketType: 'crypto',
+        reason: 'Não foi possível obter dados técnicos nem fundamentalistas reais.',
+        missingSources: ['Exchange ticker', 'Exchange OHLCV', 'CoinGecko/Fundamental Service']
+      });
+    }
+
     return {
       ...mockFallback,
       isMock: true,

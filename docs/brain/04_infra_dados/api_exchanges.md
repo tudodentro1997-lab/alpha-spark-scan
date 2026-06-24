@@ -1,5 +1,16 @@
 # API Exchanges
 
+## 2026-06-23 - Market Intelligence E Falha Total De Fonte
+
+- Quando Yahoo Finance, exchange ou fonte fundamentalista falham totalmente, o Market Intelligence nao deve inventar dados.
+- Em producao, falha total de ticker/candles/fundamentos retorna analise indisponivel com `confidenceLevel: low`.
+- Em desenvolvimento/teste, mock pode ser usado para manter tela e testes vivos, mas nao pode ter score operacional.
+- Falhas parciais continuam permitindo resposta mista, com blocos `"dados indisponiveis"` e queda de confianca.
+
+Links:
+- [[market_intelligence_engine]]
+- [[seguranca]]
+
 Nota de APIs de exchanges.
 
 ## Regras

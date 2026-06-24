@@ -7,6 +7,7 @@
 
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
+import { buildUnavailableMarketAnalysis, canUseDevelopmentMock } from './marketDataFallback.js';
 
 /**
  * Extracts base and quote currencies from standard forex pair symbols (e.g. EUR/USD or EURUSD -> EUR and USD).
@@ -136,6 +137,15 @@ export async function analyzeForex(symbol, options = {}) {
 
   // Fallback complete if no real data retrieved
   if (!hasRealTicker && !hasRealCandles) {
+    if (!canUseDevelopmentMock(options)) {
+      return buildUnavailableMarketAnalysis({
+        symbol,
+        marketType: 'forex',
+        reason: 'Não foi possível obter cotação nem candles reais do Yahoo Finance.',
+        missingSources: ['Yahoo Finance ticker', 'Yahoo Finance OHLCV']
+      });
+    }
+
     return {
       ...mockFallback,
       isMock: true,

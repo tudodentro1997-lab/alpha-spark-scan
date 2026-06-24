@@ -63,10 +63,15 @@ export async function getAnalyze(req, res, next) {
     // 3. Log and respond to unexpected internal failures without crashing the Express server
     console.error('Erro inesperado no Market Intelligence Controller:', error);
     
-    return res.status(500).json({
+    const payload = {
       success: false,
-      error: 'Ocorreu um erro interno ao processar a análise do ativo.',
-      details: error.message
-    });
+      error: 'Ocorreu um erro interno ao processar a análise do ativo.'
+    };
+
+    if (process.env.NODE_ENV !== 'production') {
+      payload.details = error.message;
+    }
+
+    return res.status(500).json(payload);
   }
 }

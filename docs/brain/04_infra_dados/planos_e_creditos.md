@@ -81,3 +81,17 @@ Links:
 - [[auth_login]]
 - [[seguranca]]
 - [[roadmap]]
+
+## 2026-06-23 - Gate Backend Para Market Intelligence
+
+- `PLAN_LIMITS` ganhou a chave `marketIntelligence`.
+- FREE: bloqueado no backend.
+- PLUS, PRO e ULTRA: liberado.
+- Admin: liberado via bypass administrativo do `saasGate`.
+- A rota `/api/market-intelligence/analyze` agora usa `requireSaasFeature('marketIntelligence')`.
+- Esta mudanca alinha backend com a intencao da interface, evitando que usuario FREE chame a API diretamente.
+- A rota ainda nao consome creditos; se virar recurso pago por uso, adicionar `requireCredits` com regra clara na UI.
+
+Links:
+- [[market_intelligence_engine]]
+- [[seguranca]]

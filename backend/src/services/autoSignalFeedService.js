@@ -2,9 +2,8 @@ import { Settings } from '../models/Settings.js';
 import logger from '../utils/logger.js';
 
 export const AUTO_SIGNAL_INTERVAL_MINUTES = 15;
-const STALE_AFTER_MS = 45 * 60 * 1000;
 const MIN_SCORE = 70;
-const MAX_SIGNALS = 20;
+const MAX_SIGNALS = 50;
 const PUBLISHABLE_STAGES = new Set(['ENTRY', 'EXECUTABLE']);
 const WATCHLIST_STAGES = new Set(['SETUP']);
 
@@ -52,6 +51,78 @@ function isoDate(value, fallback) {
     : value;
   const date = new Date(normalized || fallback);
   return Number.isFinite(date.getTime()) ? date.toISOString() : new Date(fallback).toISOString();
+}
+
+function isSameDayInTz(date1Str, date2, timeZone = 'America/Sao_Paulo') {
+  if (!date1Str) return false;
+  try {
+    const d1 = new Date(date1Str);
+    if (isNaN(d1.getTime())) return false;
+    const format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    return format.format(d1) === format.format(date2);
+  } catch (e) {
+    const d1 = new Date(date1Str);
+    if (isNaN(d1.getTime())) return false;
+    const d1Local = new Date(d1.getTime() - 3 * 60 * 60 * 1000);
+    const d2Local = new Date(date2.getTime() - 3 * 60 * 60 * 1000);
+    return d1Local.getUTCFullYear() === d2Local.getUTCFullYear() &&
+           d1Local.getUTCMonth() === d2Local.getUTCMonth() &&
+           d1Local.getUTCDate() === d2Local.getUTCDate();
+  }
+}
+
+function mergeFeedItems(existingSnapshot, newSnapshot, now) {
+  const signalsMap = new Map();
+  const watchlistMap = new Map();
+
+  // 1. Load same-day existing items
+  if (existingSnapshot) {
+    if (Array.isArray(existingSnapshot.signals)) {
+      for (const sig of existingSnapshot.signals) {
+        if (isSameDayInTz(sig.detectedAt, now)) {
+          signalsMap.set(`${sig.symbol}:${sig.direction}`, sig);
+        }
+      }
+    }
+    if (Array.isArray(existingSnapshot.watchlist)) {
+      for (const wl of existingSnapshot.watchlist) {
+        if (isSameDayInTz(wl.detectedAt, now)) {
+          watchlistMap.set(`${wl.symbol}:${wl.direction}`, wl);
+        }
+      }
+    }
+  }
+
+  // 2. Merge new items
+  if (newSnapshot) {
+    if (Array.isArray(newSnapshot.signals)) {
+      for (const sig of newSnapshot.signals) {
+        const key = `${sig.symbol}:${sig.direction}`;
+        signalsMap.set(key, sig);
+        // Remove from watchlist if it became an active signal
+        watchlistMap.delete(key);
+      }
+    }
+    if (Array.isArray(newSnapshot.watchlist)) {
+      for (const wl of newSnapshot.watchlist) {
+        const key = `${wl.symbol}:${wl.direction}`;
+        // Only add to watchlist if it's not already an active signal in this scan or previous scans today
+        if (!signalsMap.has(key)) {
+          watchlistMap.set(key, wl);
+        }
+      }
+    }
+  }
+
+  const signals = [...signalsMap.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_SIGNALS);
+
+  const watchlist = [...watchlistMap.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_SIGNALS);
+
+  return { signals, watchlist };
 }
 
 function directionOf(signal = {}) {
@@ -119,7 +190,7 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
   if (!symbol || !direction || (!PUBLISHABLE_STAGES.has(stage) && !WATCHLIST_STAGES.has(stage)) || score < MIN_SCORE || blocked) return null;
   if (!hasValidGeometry(direction, entry, stop, tp1)) return null;
   const safeTp2 = tp2 && (direction === 'LONG' ? tp2 > tp1 : tp2 < tp1) ? tp2 : null;
-  const safeTp3 = tp3 && (direction === 'LONG' ? tp3 > (safeTp2 || tp1) : tp3 < (safeTp2 || tp1)) ? tp3 : null;
+  const safeTp3 = tp3 && (direction === 'LONG' ? tp3 > (safeTp2 || tp1) : tp3 < (safeTp2 || tp1)) ? safeTp3 : null;
 
   const detectedAt = signal.detectedAt || signal.updatedAt || signal.timestamp || context.generatedAt || new Date().toISOString();
   const invalidation = signal.entryConditions?.whenNotToEnter ||
@@ -200,13 +271,28 @@ export async function publishAutoSignalFeed(options = {}) {
     return { published: false, skipped: 'SCAN_STILL_RUNNING' };
   }
 
-  const snapshot = buildAutoSignalSnapshot(options);
+  const now = options.now || new Date();
+  const snapshot = buildAutoSignalSnapshot({ ...options, now });
+  const key = feedKey(snapshot.market, snapshot.mode);
+
+  // Load existing snapshot
+  const stored = await Settings.findOne({ key }).lean();
+  const existingSnapshot = stored?.value || null;
+
+  // Merge signals and watchlist
+  const { signals, watchlist } = mergeFeedItems(existingSnapshot, snapshot, now);
+
+  snapshot.signals = signals;
+  snapshot.watchlist = watchlist;
+  snapshot.published = signals.length;
+  snapshot.watching = watchlist.length;
+
   await Settings.findOneAndUpdate(
-    { key: feedKey(snapshot.market, snapshot.mode) },
-    { value: snapshot, updatedAt: new Date(snapshot.generatedAt) },
+    { key },
+    { value: snapshot, updatedAt: now },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
-  logger.info(`[AUTO-SIGNAL-FEED] ${snapshot.market}/${snapshot.mode}: ${snapshot.published} entrada(s), ${snapshot.watching} setup(s) em observacao.`);
+  logger.info(`[AUTO-SIGNAL-FEED] ${snapshot.market}/${snapshot.mode}: ${snapshot.published} entrada(s), ${snapshot.watching} setup(s) em observacao (acumulado do dia).`);
   return snapshot;
 }
 
@@ -235,15 +321,17 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
     };
   }
 
-  const ageMs = now.getTime() - new Date(snapshot.generatedAt).getTime();
-  const stale = !Number.isFinite(ageMs) || ageMs > STALE_AFTER_MS;
+  const signals = (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now));
+  const watchlist = (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now));
+  const stale = !isSameDayInTz(snapshot.generatedAt, now);
+
   return {
     ...snapshot,
     status: stale ? 'STALE' : 'ACTIVE',
-    published: stale ? 0 : Number(snapshot.published || 0),
-    watching: stale ? 0 : Number(snapshot.watching || 0),
-    signals: stale ? [] : (Array.isArray(snapshot.signals) ? snapshot.signals : []),
-    watchlist: stale ? [] : (Array.isArray(snapshot.watchlist) ? snapshot.watchlist : []),
+    published: signals.length,
+    watching: watchlist.length,
+    signals,
+    watchlist,
   };
 }
 

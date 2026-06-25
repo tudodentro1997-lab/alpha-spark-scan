@@ -2,6 +2,46 @@
 
 Nota de seguranca.
 
+## 2026-06-25 - Remocao de auth/plano local falso no fluxo principal
+
+- `src/components/AuthModal.tsx` nao cria mais usuario, sessao ou plano em `alpha_spark_users`/`alpha_spark_session`.
+- Cadastro/login por e-mail passam pelo backend e OTP.
+- Facebook foi desativado no fluxo publico por falta de sincronizacao backend segura.
+- `UpgradeModal` nao altera mais plano localmente e nao simula assinatura ULTRA.
+- `src/components/PricingModal.tsx` usa camada `src/lib/billing.ts`.
+- Android nativo bloqueia checkout real ate existir Play Billing com validacao backend de recibo.
+
+Riscos restantes antes de Play Store:
+- Remover ou alinhar `src/pages/Login.tsx` se ainda estiver roteavel.
+- Separar tipos/validacoes de `src/lib/auth.ts` para evitar uso acidental do auth local legado.
+- Implementar validacao server-side de compras Google Play antes de conceder plano ou creditos.
+
+Validacao:
+- `npm.cmd run build`: aprovado.
+- `npm.cmd test`: 296/296 aprovados.
+
+Links:
+- [[auth_login]]
+- [[planos_e_creditos]]
+- [[infraestrutura]]
+
+## 2026-06-25 - Logs de mercado protegidos por admin
+
+- `GET /api/market/logs` passou a usar `requireAdmin` em `backend/src/routes/marketRoutes.js`.
+- Antes, a rota chamava `marketController.getLogs` sem autenticação e podia expor linhas de `combined.log`/`error.log`.
+- A correcao reduz risco de vazamento de detalhes operacionais, erros internos e eventuais dados sensiveis em logs.
+- Validacao: `npm.cmd test` aprovado com 296/296; `npm.cmd run build` aprovado.
+
+Riscos restantes antes de Play Store:
+- Remover ou restringir token em query string para WebSocket em producao.
+- Ajustar CORS/allowed origins e Android cleartext no build release.
+- Remover pagina/validadores legados de auth local que ainda sobraram fora do fluxo principal.
+
+Links:
+- [[auth_login]]
+- [[infraestrutura]]
+- [[changelog]]
+
 ## Historico Recente
 
 ### 2026-06-23 - Dev Control nao permite comando livre

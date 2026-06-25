@@ -1,10 +1,13 @@
 import mongoose from 'mongoose';
 
 const userSchema = new mongoose.Schema({
-  uid: { type: String, required: true, unique: true, index: true }, // Firebase UID
+  uid: { type: String, required: true, unique: true, index: true }, // Firebase UID ou UID interno para e-mail/senha
   email: { type: String, required: true, unique: true, index: true },
   name: { type: String },
   photo: { type: String },
+  password: { type: String },
+  otpCode: { type: String },
+  otpExpires: { type: Date },
   plano: { type: String, enum: ['free', 'plus', 'pro', 'ultra', 'premium'], default: 'free' },
   planStatus: { type: String, enum: ['active', 'past_due', 'canceled', 'trialing'], default: 'active' },
   subscriptionId: { type: String }, // ID do Stripe/Gateway

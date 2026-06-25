@@ -737,8 +737,10 @@ export async function runRotatingScanner(options = {}) {
           const shouldPublishSetup = shouldPublishScannerSetup(analysis);
           const shouldQueueForNexus = analysis.isExecutable === true && isDirectionalSignal;
 
-          // Hybrid Radar: todo setup direcional promissor vira candidato para o Trigger Engine.
-          if (!traditionalMarket) {
+          // Hybrid Radar: apenas scans globais entram no Radar operacional.
+          // Scans isolados de usuarios comuns devem retornar resultados na propria resposta,
+          // sem contaminar o Radar/Nexus global do administrador.
+          if (!traditionalMarket && !isolatedScan) {
             await radarService.addToRadar(analysis);
           }
 

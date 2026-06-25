@@ -22,15 +22,32 @@ Links:
 
 ## Lista Atual
 
+### 2026-06-25 - Play Billing real ainda nao valida recibo no backend
+
+Severidade: CRITICO
+Status: ABERTO
+Modulo: Planos / Play Store / Billing
+Arquivo(s): `src/lib/billing.ts`, `src/components/PricingModal.tsx`
+Descricao: O frontend ja separa Android de web e bloqueia compra real no Android, mas ainda nao existe plugin nativo, produtos publicados no Play Console, restore purchases nem endpoint backend para validar recibo/token de compra.
+Impacto: Nao e seguro conceder plano ou creditos via Android ate a compra ser validada server-side; liberar antes disso pode gerar fraude, plano falso ou reprovacao na Play Store.
+Como reproduzir: Abrir o app em Android nativo e tentar assinar; o checkout e bloqueado com mensagem de Play Billing preparado, mas nao ativo.
+Evidencia: `src/lib/billing.ts` retorna erro para `isAndroidNativeBilling()`.
+Plano de correcao: Criar produtos no Play Console, instalar plugin/RevenueCat, implementar verificacao backend de recibo e restore purchases antes de liberar assinaturas Android.
+Links:
+- [[planos_e_creditos]]
+- [[infraestrutura]]
+- [[seguranca]]
+
 ### 2026-06-17 - Poluicao do Radar global por varreduras isoladas de usuarios comuns
 
 Severidade: ALTO
-Status: ABERTO
+Status: RESOLVIDO em 2026-06-25
 Modulo: Sinais / Varredura / Radar
 Arquivo(s): `backend/src/services/scanner/scannerV2.js`, `backend/src/services/scanner/radarService.js`
 Descricao: Quando um usuário comum aciona uma varredura isolada HTTP (`isolated: true`), o scanner chama `radarService.addToRadar(analysis)` para todo candidato promissor encontrado.
 Impacto: Sinais detectados em varreduras públicas sob demanda infectam a coleção global do Radar, fazendo com que o robô Nexus do administrador reavalie e possa abrir ordens automáticas indevidas na conta real do admin baseado nas buscas de usuários comuns.
 Evidencia: Auditoria em `backend/src/services/scanner/scannerV2.js` (chamada a `addToRadar`).
+Resolucao: `scannerV2.js` agora publica no Radar operacional somente em scans nao isolados. Registro completo em [[bugs_resolvidos]].
 Plano de correcao: Não persistir análises no Radar global se a varredura for do tipo isolada ou disparada por usuários comuns.
 Links:
 - [[varredura_automatica]]

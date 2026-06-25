@@ -71,6 +71,14 @@ function isSameDayInTz(date1Str, date2, timeZone = 'America/Sao_Paulo') {
   }
 }
 
+function isSnapshotStale(generatedAt, now = new Date()) {
+  const generatedTime = new Date(generatedAt).getTime();
+  const nowTime = new Date(now).getTime();
+  if (!Number.isFinite(generatedTime) || !Number.isFinite(nowTime)) return true;
+  const maxAgeMs = AUTO_SIGNAL_INTERVAL_MINUTES * 3 * 60 * 1000;
+  return nowTime - generatedTime > maxAgeMs;
+}
+
 function mergeFeedItems(existingSnapshot, newSnapshot, now) {
   const signalsMap = new Map();
   const watchlistMap = new Map();
@@ -190,7 +198,7 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
   if (!symbol || !direction || (!PUBLISHABLE_STAGES.has(stage) && !WATCHLIST_STAGES.has(stage)) || score < MIN_SCORE || blocked) return null;
   if (!hasValidGeometry(direction, entry, stop, tp1)) return null;
   const safeTp2 = tp2 && (direction === 'LONG' ? tp2 > tp1 : tp2 < tp1) ? tp2 : null;
-  const safeTp3 = tp3 && (direction === 'LONG' ? tp3 > (safeTp2 || tp1) : tp3 < (safeTp2 || tp1)) ? safeTp3 : null;
+  const safeTp3 = tp3 && (direction === 'LONG' ? tp3 > (safeTp2 || tp1) : tp3 < (safeTp2 || tp1)) ? tp3 : null;
 
   const detectedAt = signal.detectedAt || signal.updatedAt || signal.timestamp || context.generatedAt || new Date().toISOString();
   const invalidation = signal.entryConditions?.whenNotToEnter ||
@@ -321,9 +329,9 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
     };
   }
 
-  const signals = (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now));
-  const watchlist = (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now));
-  const stale = !isSameDayInTz(snapshot.generatedAt, now);
+  const stale = isSnapshotStale(snapshot.generatedAt, now);
+  const signals = stale ? [] : (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now));
+  const watchlist = stale ? [] : (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now));
 
   return {
     ...snapshot,

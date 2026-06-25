@@ -2,6 +2,38 @@
 
 Nota de planos, assinatura e creditos.
 
+## 2026-06-25 - Preparacao Play Billing sem concessao falsa
+
+- Criado `src/lib/billing.ts` como camada unica de checkout.
+- Produtos preparados:
+  - `nexus_plus_monthly`
+  - `nexus_pro_monthly`
+  - `nexus_credits_100`
+  - `nexus_credits_300`
+  - `nexus_credits_500`
+  - `nexus_credits_1500`
+- Web continua usando Stripe via `/stripe/create-checkout-session`.
+- Android nativo agora bloqueia checkout real e informa que Google Play Billing ainda precisa ser ativado antes de liberar compra.
+- `src/components/PricingModal.tsx` passou a usar `startBillingCheckout()` e nao chama Stripe diretamente no app Android nativo.
+- `src/components/AuthModal.tsx` removeu a simulacao de upgrade ULTRA/localStorage.
+- Downgrade FREE no modal visual foi desabilitado para nao chamar produto inexistente.
+
+Risco restante antes de vender na Play Store:
+- Criar os produtos/subscricoes no Google Play Console com os IDs acima.
+- Instalar e configurar plugin de billing nativo ou RevenueCat.
+- Criar endpoint backend de validacao de recibo/token de compra.
+- Conceder plano/creditos somente apos recibo valido no backend.
+- Implementar restore purchases.
+
+Validacao:
+- `npm.cmd run build`: aprovado.
+- `npm.cmd test`: 296/296 aprovados.
+
+Links:
+- [[auth_login]]
+- [[infraestrutura]]
+- [[seguranca]]
+
 ## Branding Atual
 
 - Creditos exibidos ao usuario passam a se chamar **Nexus Credits**.

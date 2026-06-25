@@ -10,6 +10,20 @@ Nota de infraestrutura.
 
 ## Historico Recente
 
+### 2026-06-25 - Play Billing preparado no frontend
+
+- Criado `src/lib/billing.ts` para separar checkout web/Android.
+- Web usa Stripe; Android nativo nao deve usar Stripe para assinatura/creditos dentro do app.
+- IDs de produtos Play preparados:
+  - `nexus_plus_monthly`
+  - `nexus_pro_monthly`
+  - `nexus_credits_100`
+  - `nexus_credits_300`
+  - `nexus_credits_500`
+  - `nexus_credits_1500`
+- O app ainda nao concede plano/creditos via Play Billing porque falta plugin nativo, produtos no Play Console e validacao backend de recibo.
+- Validacao: `npm.cmd run build` aprovado; `npm.cmd test` aprovado com 296/296.
+
 ### 2026-06-23 - Controle local admin para dev, build e ngrok
 
 - Criado painel administrativo local para consultar portas `3001`, `8080` e `4040`.

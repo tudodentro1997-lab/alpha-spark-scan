@@ -196,6 +196,10 @@ describe('fundamentalService safety policy', () => {
       resumo: 'Resumo valido',
       riscos: ['Risco 1', 'Risco 2'],
       oportunidades: ['Oportunidade 1'],
+      utilidadeAtivo: '',
+      porQueComprarAgora: '',
+      potencialUpside: '',
+      projecaoCenario: '',
     });
     assert.equal(fundamentalService.validateAiExplanation({ conclusion: {} }), null);
   });

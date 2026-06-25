@@ -1058,6 +1058,10 @@ class FundamentalService {
       resumo,
       riscos: this.sanitizeAiList(conclusion.riscos),
       oportunidades: this.sanitizeAiList(conclusion.oportunidades),
+      utilidadeAtivo: this.sanitizeAiText(conclusion.utilidadeAtivo, 500),
+      porQueComprarAgora: this.sanitizeAiText(conclusion.porQueComprarAgora, 500),
+      potencialUpside: this.sanitizeAiText(conclusion.potencialUpside, 500),
+      projecaoCenario: this.sanitizeAiText(conclusion.projecaoCenario, 500),
     };
   }
 
@@ -1114,19 +1118,23 @@ class FundamentalService {
           
           ${metricsText}
           
-          Voce deve responder EXCLUSIVAMENTE um objeto JSON valido contendo dados sobre a EQUIPE por tras do projeto, o cronograma e riscos de VESTING/DESBLOQUEIO de tokens, e uma CONCLUSAO do analista contendo pontos fortes (oportunidades) e pontos fracos (riscos).
+          Voce deve responder EXCLUSIVAMENTE um objeto JSON valido contendo dados sobre a EQUIPE por tras do projeto, o cronograma e riscos de VESTING/DESBLOQUEIO de tokens, e uma CONCLUSAO do analista.
           
           Use portugues do Brasil. Seja tecnico, perspicaz e nao use cliches.
           
-          DIRETRIZES IMPORTANTES PARA EVITAR ALUCINACOES (Garantir Qualidade do Laudo):
+          DIRETRIZES IMPORTANTES PARA EVITAR ALUCINACOES E GARANTIR A MÁXIMA QUALIDADE E PROFUNDIDADE DO LAUDO:
           1. EQUIPE:
              - Se o projeto for muito conhecido ou consolidado (como BTC, ETH, SOL, LINK, ADA, etc.) ou se existirem fundadores publicos documentados na descricao, mencione seus nomes reais no array "members".
              - Se for um projeto menor, memecoin ou sem informacoes claras de equipe, defina "status" como "anonima" ou "desconhecido" e declare no array "members" apenas o valor ["N/A"] ou ["Equipe Anonima"]. NUNCA invente nomes de pessoas.
           2. VESTING/DESBLOQUEIOS:
              - Analise o suprimento circulante em relacao ao FDV/Total Supply. Se a proporcao for baixa (ex: menos de 50%), explique que ha alto risco de diluicao por desbloqueios futuros. Se for alta (ex: > 80%), explique que a maior parte ja esta em circulacao, reduzindo a pressao de despejo.
-             - Se os dados de cronograma especifico de vesting nao estiverem claros nas metricas ou descricao, diga de forma realista que o cronograma exato e indisponivel ou pouco transparente, baseando-se apenas na proporcao circulante para descrever o risco. NUNCA invente porcentagens de desbloqueio em 60 dias sem indicios claros.
-          3. CONCLUSAO:
-             - O resumo deve ser uma analise fundamentalista honesta de 3 a 4 linhas. Seja critico se o ativo tiver taxas altas no contrato, liquidez excessivamente baixa ou atividade zerada no GitHub.
+             - Se os dados de cronograma especifico de vesting nao estiverem claros nas metricas ou descricao, diga de forma realista que o cronograma exato e indisponivel ou pouco transparente, baseando-se apenas na proporcao circulante para descrever o risco. NUNCA invente porcentagens de desbloqueio in 60 dias sem indicios claros.
+          3. CONCLUSAO & ANÁLISE PROFUNDA DO ATIVO:
+             - O resumo ("resumo") deve ser uma analise fundamentalista honesta de 3 a 4 linhas. Seja critico se o ativo tiver taxas altas no contrato, liquidez excessivamente baixa ou atividade zerada no GitHub.
+             - Na utilidade do ativo ("utilidadeAtivo"), forneça uma explicação rica e aprofundada de 2 a 3 linhas sobre a utilidade real do token, sua proposta de valor e a tecnologia por trás.
+             - No gatilho de compra ("porQueComprarAgora"), forneça uma argumentação convincente, técnica e analítica de 2 a 3 linhas explicando o porquê de comprar este ativo especificamente hoje (catalisadores, momento, escassez, adoção, narrativas).
+             - No potencial de alta ("potencialUpside"), indique de forma fundamentada e realista qual o potencial de valorização projetado no ciclo (ex: retorno ao ATH com 5x de alta, potencial de 200% a 300% com o desenvolvimento de L2, etc.).
+             - Na projeção de cenário ("projecaoCenario"), escreva um parágrafo sobre a projeção do ativo, marcos importantes, roadmap e seu posicionamento no atual ciclo de mercado.
              
           Estrutura JSON esperada:
           {
@@ -1145,6 +1153,10 @@ class FundamentalService {
               "estrategia": "Hold longo prazo" | "Swing Trade" | "Especulação rápida" | "Evitar",
               "confiancaAnalise": "Alta" | "Média" | "Baixa",
               "resumo": "Um resumo brilhante e profissional de 3 a 4 linhas sobre o projeto, avaliando seu valor intrínseco.",
+              "utilidadeAtivo": "Texto detalhando a utilidade e o ecossistema do token.",
+              "porQueComprarAgora": "Texto explicando por que comprar essa moeda agora (tese de compra/catalisadores).",
+              "potencialUpside": "Texto indicando o potencial de valorização realista do ativo.",
+              "projecaoCenario": "Parágrafo com a projeção e cenário futuro do ativo para o ciclo de alta atual.",
               "riscos": ["Ponto fraco/Risco 1", "Ponto fraco/Risco 2", "Ponto fraco/Risco 3"],
               "oportunidades": ["Ponto forte/Oportunidade 1", "Ponto forte/Oportunidade 2", "Ponto forte/Oportunidade 3"]
             }
@@ -1301,10 +1313,14 @@ class FundamentalService {
     if (sym === "BTC" || sym === "BITCOIN") {
       return {
         team: { status: "anonima", members: ["Satoshi Nakamoto"], transparencia: "Alta" },
-        vesting: { risco: "Baixo", descricao: "Sem vesting. Emissão 100% controlada por mineração. Mais de 93% de todo o suprimento já emitido. Risco de dumping institucional nulo.", percentUnlock60dias: 0.0 },
+        vesting: { risco: "Baixo", descricao: "Sem vesting. Emissão 100% controlada por mineração. Mais de 93% de todo o suprimento já emitido. Risco de dumping nulo.", percentUnlock60dias: 0.0 },
         conclusion: {
-          tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Baixa",
+          tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Alta",
           resumo: "Bitcoin é o ouro digital e a rede descentralizada mais segura do planeta. Ativo de reserva global insubstituível.",
+          utilidadeAtivo: "Reserva de valor global descentralizada e moeda digital nativa sem necessidade de intermediários ou bancos centrais.",
+          porQueComprarAgora: "Adoção institucional maciça via ETFs spot e a escassez absoluta (limite de 21 milhões) atuando como hedge inflacionário.",
+          potencialUpside: "Retorno à máxima histórica de $73.7K (+25% a 30%) com projeções de buscar a faixa de $100K a $150K no atual ciclo de alta.",
+          projecaoCenario: "Consolidação como ativo de tesouraria de grandes corporações e governos soberanos, liderando o mercado de ativos digitais.",
           riscos: ["Regulação governamental severa", "Volatilidade macroeconômica"],
           oportunidades: ["Adoção institucional contínua (ETFs)", "Escassez absoluta programada (21M)"]
         },
@@ -1319,8 +1335,12 @@ class FundamentalService {
         team: { status: "publica", members: ["Vitalik Buterin", "Joseph Lubin"], transparencia: "Alta" },
         vesting: { risco: "Baixo", descricao: "Distribuição consolidada. Taxa de emissão dinâmica controlada pelo mecanismo de queima (EIP-1559) e staking do Beacon Chain.", percentUnlock60dias: 0.1 },
         conclusion: {
-          tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Baixa",
+          tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Alta",
           resumo: "Ethereum é a principal plataforma de contratos inteligentes do mercado, líder isolada em Valor Total Travado (TVL) e ecossistema de L2s.",
+          utilidadeAtivo: "Blockchain de contratos inteligentes líder mundial. Serve como a camada de liquidez e segurança para DeFi, L2s e Web3.",
+          porQueComprarAgora: "Entrada de capital institucional através de ETFs spot e deflação estrutural decorrente da queima de taxas da rede principal.",
+          potencialUpside: "Retorno ao topo histórico de $4.8K (+40% a 50%) e potencial de alcançar $6K a $8K impulsionado pela expansão do ecossistema L2.",
+          projecaoCenario: "Manutenção da liderança absoluta em TVL DeFi com migração em massa de transações de varejo para redes de segunda camada baratas.",
           riscos: ["Taxas de gás elevadas na rede principal", "Forte concorrência de L1s mais rápidas (SOL)"],
           oportunidades: ["Deflação em momentos de alta atividade", "Padrão ouro para finanças descentralizadas (DeFi)"]
         },
@@ -1333,10 +1353,14 @@ class FundamentalService {
     if (sym === "SOL" || sym === "SOLANA") {
       return {
         team: { status: "publica", members: ["Anatoly Yakovenko", "Raj Gokal"], transparencia: "Alta" },
-        vesting: { risco: "Baixo", descricao: "A maior parte dos tokens está destravada. Vesting de investidores iniciais e equipe concluído. Emissão controlada por taxa de inflação decrescente.", percentUnlock60dias: 0.3 },
+        vesting: { risco: "Baixo", descricao: "A maior parte dos tokens está destravada. Vesting de investidores iniciais concluído. Emissão controlada por taxa de inflação decrescente.", percentUnlock60dias: 0.3 },
         conclusion: {
-          tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Baixa",
+          tipoAtivo: "Projeto sólido", estrategia: "Hold longo prazo", confiancaAnalise: "Alta",
           resumo: "Solana se consolidou como a rede de alta velocidade definitiva, dominando o mercado de varejo, NFTs, memecoins e micropagamentos.",
+          utilidadeAtivo: "Camada 1 de altíssimo desempenho focada em escalabilidade extrema, transações baratas e velocidade próxima ao tempo real.",
+          porQueComprarAgora: "Explosão de volume e atividade no varejo (DeFi e memecoins) desafiando a dominância do Ethereum com uma UX muito superior.",
+          potencialUpside: "Retorno à máxima histórica de $260 (+80% a 90%) e projeção de atingir $350 a $500 no pico da euforia do ciclo de alta.",
+          projecaoCenario: "Consolidação como principal rede de varejo, pagamentos globais (Shopify) e infraestrutura física descentralizada (DePIN).",
           riscos: ["Histórico de interrupções na rede", "Alta dependência de taxas baixas para viabilidade técnica"],
           oportunidades: ["Adoção em massa por velocidade e custos imperceptíveis", "Crescimento explosivo do ecossistema de varejo"]
         },
@@ -1349,10 +1373,14 @@ class FundamentalService {
     // Heurística geral para outros tokens
     return {
       team: { status: "desconhecido", members: ["Fundadores / Equipe do Projeto"], transparencia: "Média" },
-      vesting: { risco: "Médio", descricao: "Dados específicos do cronograma detalhado de vesting não disponíveis na API pública do CoinGecko. Avalie a proporção de suprimento circulante.", percentUnlock60dias: null },
+      vesting: { risco: "Médio", descricao: "Dados específicos do cronograma detalhado de vesting não disponíveis na API pública. Avalie a proporção de suprimento circulante.", percentUnlock60dias: null },
       conclusion: {
-        tipoAtivo: "Especulativo", estrategia: "Swing Trade", confiancaAnalise: "Baixa",
+        tipoAtivo: "Especulativo", estrategia: "Swing Trade", confiancaAnalise: "Média",
         resumo: `Projeto no setor de criptoativos com dinâmica de mercado ativa. Fundamentos dependem do ecossistema e utilidade prática.`,
+        utilidadeAtivo: `Ativo digital que atua na categoria de ${categories.slice(0, 2).join(', ') || 'Criptoativos'}.`,
+        porQueComprarAgora: "Gatilho de compra ligado à dinâmica de rotação de capital do mercado e catalisadores específicos do roteiro de desenvolvimento do projeto.",
+        potencialUpside: "Potencial especulativo elevado que costuma acompanhar as fases de altseason. Avalie a distância histórica do topo (ATH).",
+        projecaoCenario: "Desempenho atrelado ao cumprimento dos objetivos técnicos traçados no roadmap oficial e captação de liquidez do setor.",
         riscos: ["Alta correlação com o BTC", "Liquidez fragmentada em DEXs menores"],
         oportunidades: ["Possível momentum de alta em altseasons", "Crescimento orgânico se utilidade prática for provada"]
       },
@@ -2543,6 +2571,8 @@ class FundamentalService {
     const change7d = md?.price_change_percentage_7d ?? null;
     const change30d = md?.price_change_percentage_30d ?? null;
     const athChangePct = md?.ath_change_percentage?.usd ?? null;
+    const ath = md?.ath?.usd ?? null;
+    const athDate = md?.ath_date?.usd ?? null;
 
     const tokenomics = {
       circulatingSupply: circ, totalSupply: total, maxSupply: max,
@@ -2710,6 +2740,8 @@ class FundamentalService {
       change7d,
       change30d,
       athChangePct,
+      ath,
+      athDate,
       tokenomics,
       liquidity,
       community,

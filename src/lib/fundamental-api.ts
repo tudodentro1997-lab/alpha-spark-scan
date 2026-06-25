@@ -187,6 +187,10 @@ export interface AdvancedConclusion {
   resumo: string;
   riscos: string[];
   oportunidades: string[];
+  utilidadeAtivo?: string;
+  porQueComprarAgora?: string;
+  potencialUpside?: string;
+  projecaoCenario?: string;
 }
 
 export interface FundamentalScore {
@@ -392,6 +396,8 @@ export interface FundamentalResult {
   change7d?: number | null;
   change30d?: number | null;
   athChangePct?: number | null;
+  ath?: number | null;
+  athDate?: string | null;
   logoUrl: string;
   website: string;
   whitepaper: string;
@@ -764,6 +770,8 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
     change7d: detail.change7d,
     change30d: detail.change30d,
     athChangePct: detail.athChangePct,
+    ath: detail.ath,
+    athDate: detail.athDate,
     logoUrl: detail.logoUrl,
     website: detail.website,
     whitepaper: detail.whitepaper,

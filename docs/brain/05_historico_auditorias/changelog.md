@@ -1,5 +1,81 @@
 # Changelog
 
+## 2026-06-25 - Auth frontend unificado e Play Billing preparado
+
+Tipo: fix, seguranca, planos, Play Store
+Modulo: Auth / Planos / Billing / Infraestrutura
+Arquivos criados/alterados:
+- `src/lib/billing.ts` [NEW]
+- `src/components/AuthModal.tsx` [MODIFY]
+- `src/components/PricingModal.tsx` [MODIFY]
+- `src/context/AuthContext.tsx` [MODIFY]
+- `docs/brain/04_infra_dados/auth_login.md` [MODIFY]
+- `docs/brain/04_infra_dados/planos_e_creditos.md` [MODIFY]
+- `docs/brain/04_infra_dados/infraestrutura.md` [MODIFY]
+- `docs/brain/04_infra_dados/seguranca.md` [MODIFY]
+- `docs/brain/05_historico_auditorias/bugs_resolvidos.md` [MODIFY]
+
+Resumo:
+- `AuthModal` deixou de criar usuario/sessao/plano local e passou a usar `AuthContext` + backend + OTP.
+- Login Facebook foi desativado no fluxo publico ate existir sincronizacao backend segura.
+- `UpgradeModal` deixou de simular assinatura ULTRA e nao altera mais plano no `localStorage`.
+- Criada camada `src/lib/billing.ts` com produtos Play preparados e separacao web/Android.
+- Web continua usando Stripe; Android nativo bloqueia compra real ate Play Billing/recibo backend estar pronto.
+- `PricingModal` usa a camada unica de billing.
+
+Validacao:
+- `npm.cmd run build` aprovado.
+- `npm.cmd test` aprovado: 296/296.
+
+Riscos restantes:
+- Ativar Play Billing real exige produtos no Play Console, plugin nativo, restore purchases e validacao server-side de recibo.
+- `src/pages/Login.tsx` e `src/lib/auth.ts` ainda devem ser removidos/isolados ou alinhados para nao reintroduzir fluxo legado.
+
+Links:
+- [[auth_login]]
+- [[planos_e_creditos]]
+- [[infraestrutura]]
+- [[seguranca]]
+- [[bugs_resolvidos]]
+
+## 2026-06-25 - Correcoes criticas pre-lancamento: feed, logs, auth e isolamento do Radar
+
+Tipo: fix, seguranca, auth, varredura, testes
+Modulo: Autoscan / Radar / Auth / Seguranca
+Arquivos alterados:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/routes/marketRoutes.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/models/User.js`
+- `backend/src/services/auth/index.js`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/04_infra_dados/auth_login.md`
+- `docs/brain/04_infra_dados/banco_de_dados.md`
+- `docs/brain/04_infra_dados/seguranca.md`
+- `docs/brain/05_historico_auditorias/bugs_abertos.md`
+- `docs/brain/05_historico_auditorias/bugs_resolvidos.md`
+
+Resumo:
+- Corrigido `safeTp3` no feed automatico, que quebrava a suite de testes.
+- Snapshot de sinais automaticos com mais de 45 minutos agora fica `STALE` e oculta sinais antigos.
+- Rota `/api/market/logs` passou a exigir admin.
+- Varreduras isoladas de usuarios comuns deixam de publicar no Radar operacional global.
+- Cadastro por e-mail/senha passou a gerar `uid` interno, persistir senha/OTP e iniciar como nao verificado.
+
+Validacao:
+- `npm.cmd test` aprovado: 296/296.
+- `npm.cmd run build` aprovado, mantendo apenas warnings conhecidos de Browserslist antigo e chunks grandes.
+
+Riscos restantes:
+- Stripe/Play Billing, Android release cleartext, auth local legado do frontend e indice composto do Radar ainda precisam de etapa propria antes da Play Store.
+
+Links:
+- [[varredura_automatica]]
+- [[auth_login]]
+- [[seguranca]]
+- [[banco_de_dados]]
+- [[bugs_resolvidos]]
+
 ## 2026-06-23 - Market Intelligence integrado ao resultado do ativo
 
 Tipo: ajuste UX, produto, frontend

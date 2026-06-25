@@ -1,6 +1,6 @@
 import express from 'express';
 import * as marketController from '../controllers/marketController.js';
-import { requireAuth } from '../middlewares/auth.js';
+import { requireAdmin, requireAuth } from '../middlewares/auth.js';
 import { apiLimiter } from '../middlewares/rateLimiter.js';
 import { requireCredits } from '../middlewares/saasCreditMiddleware.js';
 
@@ -29,6 +29,6 @@ router.get('/news', apiLimiter, marketController.getNews);
 router.get('/fundamental', requireAuth, requireCredits('analise_fundamental', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalAnalysis);
 router.get('/fundamental-entry', requireAuth, requireCredits('analise_simples', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalEntryAnalysis);
 router.get('/fundamental-scan', requireAuth, requireCredits('scan_fundamental', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalScan);
-router.get('/logs', marketController.getLogs);
+router.get('/logs', requireAdmin, marketController.getLogs);
 
 export default router;

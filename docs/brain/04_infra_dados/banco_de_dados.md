@@ -2,6 +2,18 @@
 
 Nota de banco e persistencia.
 
+## 2026-06-25 - User schema alinhado ao auth backend
+
+- `backend/src/models/User.js` agora possui campos `password`, `otpCode` e `otpExpires`.
+- O campo `uid` continua obrigatorio e unico; para cadastro por e-mail/senha, `authService.register()` cria UID interno `email:<email_normalizado>`.
+- Isso evita falha de validacao no Mongo/Mongoose e impede que senha/OTP sejam descartados pelo schema.
+- Validacao: `npm.cmd test` aprovado com 296/296; `npm.cmd run build` aprovado.
+
+Links:
+- [[auth_login]]
+- [[seguranca]]
+- [[changelog]]
+
 ## Areas
 
 - Usuarios.

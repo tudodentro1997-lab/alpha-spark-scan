@@ -89,7 +89,10 @@ class AuthService {
   }
 
   async register(email, password, name) {
-    const existing = await User.findOne({ email });
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail) throw new Error('E-mail obrigatorio.');
+
+    const existing = await User.findOne({ email: normalizedEmail });
     if (existing) throw new Error('E-mail já cadastrado.');
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -97,14 +100,16 @@ class AuthService {
     const otpExpires = new Date(Date.now() + 5 * 60 * 1000);
 
     const user = await User.create({
-      email,
+      uid: `email:${normalizedEmail}`,
+      email: normalizedEmail,
       password: hashedPassword,
       name,
       otpCode,
-      otpExpires
+      otpExpires,
+      isVerified: false
     });
 
-    await this.sendOTPEmail(email, otpCode);
+    await this.sendOTPEmail(normalizedEmail, otpCode);
     return user;
   }
 

@@ -45,6 +45,23 @@ const mapFirebaseToProfile = async (fbUser: FirebaseUser) => {
   };
 };
 
+const normalizeBackendUser = (raw: any, fallbackEmail = ""): PublicUser => {
+  const email = raw?.email || fallbackEmail;
+  return {
+    id: raw?.id || raw?._id || raw?.uid || email,
+    nome: raw?.nome || raw?.name || email || "Usuario",
+    email,
+    dataCriacao: raw?.dataCriacao || raw?.createdAt || new Date().toISOString(),
+    plano: String(raw?.plano || "free").toLowerCase() as PublicUser["plano"],
+    analisesHoje: Number(raw?.analisesHoje || 0),
+    ultimaAnalise: raw?.ultimaAnalise || null,
+    creditBalance: raw?.creditBalance,
+    autoSignalsEnabled: raw?.autoSignalsEnabled,
+    alphaRadarEnabled: raw?.alphaRadarEnabled,
+    onboardingCompleted: raw?.onboardingCompleted,
+  };
+};
+
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -63,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!profile) return;
       setUser((current) => current ? {
         ...current,
-        ...profile,
+        ...normalizeBackendUser(profile, current.email),
         plano: isAdmin ? "ultra" : (profile.plano || current.plano)
       } : current);
     } catch (error) {
@@ -94,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (res.success) {
             const isAdmin = fbUser.email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
             const baseUser = {
-              ...res.user,
+              ...normalizeBackendUser(res.user, fbUser.email || ""),
               plano: isAdmin ? "ultra" : (res.user.plano || "free")
             };
             setUser(baseUser);
@@ -104,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               if (fullProfile) {
                 setUser((current) => current ? {
                   ...current,
-                  ...fullProfile,
+                  ...normalizeBackendUser(fullProfile, current.email),
                   plano: isAdmin ? "ultra" : (fullProfile.plano || current.plano)
                 } : current);
               }
@@ -151,16 +168,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('auth_token', res.token);
       const isAdmin = email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
       setUser({
-          ...res.user,
-          plano: isAdmin ? "ultra" : (res.user.plano || "free")
+        ...normalizeBackendUser(res.user, email),
+        plano: isAdmin ? "ultra" : (res.user?.plano || "free")
       });
     }
     return res;
   };
 
   const registerWithEmail = async (name: string, email: string, pass: string) => {
-    const res = await authApi.register(name, email, pass);
-    if (!res.success) throw new Error(res.error || "Erro no cadastro");
+    await authApi.register(name, email, pass);
   };
 
   const verifyEmailCode = async (email: string, code: string) => {
@@ -169,8 +185,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('auth_token', res.tokens.accessToken);
       const isAdmin = email === (import.meta.env.VITE_ADMIN_EMAIL || 'admin@alphaspark.com');
       setUser({
-          ...res.user,
-          plano: isAdmin ? "ultra" : (res.user.plano || "free")
+        ...normalizeBackendUser(res.user, email),
+        plano: isAdmin ? "ultra" : (res.user?.plano || "free")
       });
     } else {
       throw new Error(res.error || "Código inválido");

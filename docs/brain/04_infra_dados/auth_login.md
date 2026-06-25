@@ -2,6 +2,41 @@
 
 Nota de autenticacao e usuarios.
 
+## 2026-06-25 - Frontend AuthModal alinhado ao backend
+
+- `src/components/AuthModal.tsx` deixou de usar `register()`/`login()` locais de `src/lib/auth.ts` para criar sessao e plano no `localStorage`.
+- Login e cadastro por e-mail agora chamam `AuthContext.loginWithEmail()`, `registerWithEmail()` e `verifyEmailCode()`, todos conectados a `src/lib/auth-api.ts` e ao backend.
+- O login/cadastro por e-mail exige OTP quando o backend solicitar; o usuario so entra apos validacao do codigo.
+- O login com Google continua via `AuthContext.loginWithGoogle()` e sincronizacao backend/Firebase.
+- O login com Facebook foi desativado no app publico porque ainda nao existe fluxo backend seguro equivalente; nao cria mais usuario local falso.
+- `UpgradeModal` deixou de simular plano ULTRA/localStorage e agora apenas abre o modal oficial de planos.
+- Validacao: `npm.cmd run build` aprovado; `npm.cmd test` aprovado com 296/296.
+
+Risco restante:
+- `src/pages/Login.tsx` ainda existe como pagina legada com `@ts-nocheck`; antes da Play Store, deve ser removida do roteamento ou alinhada ao mesmo fluxo do `AuthModal`.
+- `src/lib/auth.ts` permanece como fonte de tipos/validacoes legadas; deve ser separado futuramente em arquivo de tipos/validadores para evitar confusao.
+
+Links:
+- [[planos_e_creditos]]
+- [[seguranca]]
+- [[infraestrutura]]
+
+## 2026-06-25 - Cadastro backend por e-mail corrigido
+
+- `backend/src/models/User.js` passou a persistir `password`, `otpCode` e `otpExpires`, campos usados pelo fluxo backend de e-mail/senha.
+- `backend/src/services/auth/index.js` agora normaliza e-mail no cadastro, gera `uid` interno no formato `email:<email>` e cria o usuario com `isVerified: false`.
+- Motivo: o schema exigia `uid`, mas `register()` criava usuario sem UID; tambem tentava salvar senha/OTP em campos que nao existiam no schema.
+- Google/Firebase continua podendo sincronizar `uid` real no login social.
+- Validacao: `npm.cmd test` aprovado com 296/296; `npm.cmd run build` aprovado.
+
+Risco restante:
+- O frontend ainda possui fluxo legado em `src/lib/auth.ts`/`AuthModal.tsx`; antes da Play Store, o login publico precisa ser unificado no fluxo backend/Firebase e remover simulacoes locais de plano.
+
+Links:
+- [[banco_de_dados]]
+- [[seguranca]]
+- [[changelog]]
+
 ## Branding Atual
 
 - E-mails de OTP e recuperacao de senha usam remetente e assunto **Nexus**.

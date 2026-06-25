@@ -1,5 +1,19 @@
 # Varredura Automática (Autoscan) e Nexus Radar
 
+## 2026-06-25 - Isolamento de scan publico e snapshot vencido
+
+- `backend/src/services/scanner/scannerV2.js` deixou de chamar `radarService.addToRadar(analysis)` quando `options.isolated === true`.
+- Resultado pratico: varreduras HTTP/sob demanda de usuarios comuns retornam candidatos na propria resposta, mas nao contaminam o Radar global usado pelo Nexus operacional/admin.
+- Scans globais nao isolados continuam podendo publicar no Radar operacional.
+- `backend/src/services/autoSignalFeedService.js` corrigiu `safeTp3`, que referenciava a propria variavel antes da inicializacao.
+- Snapshots do feed automatico com mais de 45 minutos agora retornam `status: STALE` e ocultam `signals`/`watchlist`, evitando exibir oportunidades antigas como ativas.
+- Validacao: `npm.cmd test` aprovado com 296/296; `npm.cmd run build` aprovado.
+
+Links:
+- [[bugs_resolvidos]]
+- [[seguranca]]
+- [[changelog]]
+
 ## 2026-06-22 - WhatsApp removido do produto
 
 - A opcao de alertas por WhatsApp foi removida da interface, API e fluxo de varredura.

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Crown, Zap, Check, ShieldCheck, Star, X, Loader2 } from 'lucide-react';
 import { Button } from './ui/button';
-import { authFetch, getApiBaseUrl } from '@/lib/exchange-hub-api';
 import { toast } from 'sonner';
+import { startBillingCheckout, isAndroidNativeBilling, type BillingProductId } from '@/lib/billing';
 
 interface PricingModalProps {
   onClose: () => void;
@@ -11,24 +11,11 @@ interface PricingModalProps {
 
 export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan = 'FREE' }) => {
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
 
-  const handleCheckout = async (planType: string) => {
+  const handleCheckout = async (planType: BillingProductId) => {
     try {
       setLoadingPlan(planType);
-      const response = await authFetch(`${getApiBaseUrl()}/stripe/create-checkout-session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planType })
-      });
-      
-      const responseData = await response.json();
-      if (!response.ok) {
-        throw new Error(responseData.error || 'Erro ao iniciar checkout');
-      }
-
-      // Redirecionar para o Stripe
-      window.location.href = responseData.data.url;
+      await startBillingCheckout(planType);
     } catch (error: any) {
       toast.error(error.message);
       setLoadingPlan(null);
@@ -46,17 +33,15 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
     return { price: '297,90', detail: 'Pagamento mensal standard' };
   };
 
-  const getCheckoutPlanType = (plan: 'plus' | 'pro' | 'ultra') => {
+  const getCheckoutPlanType = (plan: 'plus' | 'pro') => {
     return plan;
   };
 
   const plusPrice = getPlanPrice('plus');
   const proPrice = getPlanPrice('pro');
-  const ultraPrice = getPlanPrice('ultra');
-
   const isPlusLoading = loadingPlan?.startsWith('plus');
   const isProLoading = loadingPlan?.startsWith('pro');
-  const isUltraLoading = loadingPlan?.startsWith('ultra');
+  const androidBilling = isAndroidNativeBilling();
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
@@ -69,7 +54,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               Nexus <span className="text-[#00D1FF]">Plans</span>
             </h2>
             <p className="text-xs md:text-sm text-[#9CA3D4]/70 font-bold mt-1 uppercase tracking-widest">
-              Escolha seu nível de acesso institucional
+              {androidBilling ? 'Compras Android via Google Play Billing' : 'Escolha seu nível de acesso institucional'}
             </p>
           </div>
           <button 
@@ -98,7 +83,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Radar</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> ICO Scanner</li>
               </ul>
-              <Button disabled={currentPlan === 'FREE'} onClick={() => currentPlan !== 'FREE' && handleCheckout('free')} className={`w-full font-black uppercase tracking-wider ${currentPlan === 'FREE' ? 'bg-[#141432] text-[#9CA3D4]' : 'bg-gray-500/10 text-gray-400 border border-gray-500/30 hover:bg-gray-500/20'}`}>
+              <Button disabled className={`w-full font-black uppercase tracking-wider ${currentPlan === 'FREE' ? 'bg-[#141432] text-[#9CA3D4]' : 'bg-gray-500/10 text-gray-400 border border-gray-500/30'}`}>
                 {currentPlan === 'FREE' ? 'Plano Atual' : 'Downgrade'}
               </Button>
             </div>

@@ -1,5 +1,78 @@
 # Bugs Resolvidos
 
+## 2026-06-25 - Frontend podia criar sessao/plano local sem backend
+
+Severidade: CRITICO
+Status: RESOLVIDO NO FLUXO PRINCIPAL
+Modulo: Auth / Planos / Play Store
+Arquivos:
+- `src/components/AuthModal.tsx`
+- `src/components/PricingModal.tsx`
+- `src/lib/billing.ts`
+
+Problemas:
+- `AuthModal` ainda usava login/cadastro local de `src/lib/auth.ts` em parte do fluxo.
+- Login social Facebook criava usuario e sessao em `localStorage`.
+- `UpgradeModal` simulava compra Play Store e alterava o plano para ULTRA no `localStorage`.
+- Modal de planos chamava Stripe diretamente tambem no app Android nativo, o que nao e adequado para Play Store.
+
+Correcoes:
+- Login/cadastro por e-mail passaram para `AuthContext` + backend + OTP.
+- Facebook foi desativado no fluxo publico ate existir backend seguro.
+- Upgrade local falso foi removido.
+- Criada camada `src/lib/billing.ts`: web usa Stripe; Android bloqueia ate Play Billing real com recibo.
+
+Risco restante:
+- `src/pages/Login.tsx` e `src/lib/auth.ts` ainda precisam ser removidos/isolados ou alinhados para nao reintroduzir fluxo legado.
+- Play Billing real ainda exige plugin nativo, produtos no Play Console, restore purchases e validacao backend de recibo.
+
+Validacao:
+- `npm.cmd run build`: aprovado.
+- `npm.cmd test`: 296/296 aprovados.
+
+Links:
+- [[auth_login]]
+- [[planos_e_creditos]]
+- [[seguranca]]
+- [[infraestrutura]]
+
+## 2026-06-25 - Bloqueadores criticos pre-lancamento em feed, logs, auth e Radar
+
+Severidade: CRITICO/ALTO
+Status: RESOLVIDO
+Modulo: Autoscan / Radar / Auth / Seguranca
+Arquivos:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/routes/marketRoutes.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/models/User.js`
+- `backend/src/services/auth/index.js`
+
+Problemas:
+- `safeTp3` referenciava a propria constante antes da inicializacao e quebrava a suite `autoSignalFeedService`.
+- Snapshot antigo do feed automatico podia continuar como `ACTIVE` dentro do mesmo dia.
+- `/api/market/logs` estava exposta sem autenticação admin.
+- Scan isolado de usuario comum podia publicar no Radar operacional global.
+- Cadastro backend por e-mail criava usuario sem `uid` e tentava salvar senha/OTP fora do schema.
+
+Correcoes:
+- `safeTp3` passou a usar `tp3`.
+- Snapshot com mais de 45 minutos agora retorna `STALE` e oculta sinais.
+- Logs de mercado passaram por `requireAdmin`.
+- `scannerV2` nao chama `radarService.addToRadar()` quando `isolatedScan` e verdadeiro.
+- `User` ganhou campos `password`, `otpCode`, `otpExpires`; `register()` gera `uid` interno e inicia usuario nao verificado.
+
+Validacao:
+- `npm.cmd test`: 296/296 aprovados.
+- `npm.cmd run build`: aprovado.
+
+Links:
+- [[varredura_automatica]]
+- [[auth_login]]
+- [[banco_de_dados]]
+- [[seguranca]]
+- [[changelog]]
+
 ## 2026-06-23 - Market Intelligence podia tratar mock como analise confiavel
 
 Severidade: ALTO

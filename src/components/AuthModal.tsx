@@ -1,8 +1,7 @@
-import { useState, useEffect, type FormEvent } from "react";
-import { register, login, validateEmail, validatePassword, validateNome } from "@/lib/auth";
+﻿import { useState, useEffect, type FormEvent } from "react";
+import { validateEmail, validatePassword, validateNome } from "@/lib/auth";
 import { useAuth } from "@/context/AuthContext";
 import { IS_GOOGLE_CONFIGURED, IS_FACEBOOK_CONFIGURED, GOOGLE_CLIENT_ID, FACEBOOK_APP_ID } from "@/lib/auth-config";
-import type { PublicUser } from "@/lib/auth";
 import {
   Eye, EyeOff, Loader2, CheckCircle2, AlertCircle,
   Zap, Chrome, Facebook, ArrowRight, Shield,
@@ -10,7 +9,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
-// ─── Design Tokens ────────────────────────────────────────────────────────────
+// â”€â”€â”€ Design Tokens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const BG     = "#080c14";
 const CARD   = "#141c2e";
 const BORDER = "#1e2d47";
@@ -21,30 +20,9 @@ const SUCCESS = "#10b981";
 const ERROR  = "#ef4444";
 const GOLD   = "#f59e0b";
 
-// ─── Social User creation helper (no password needed) ────────────────────────
+// â”€â”€â”€ Social User creation helper (no password needed) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-function createSocialUser(profile: { id: string; name: string; email: string; picture?: string }): PublicUser {
-  const users: PublicUser[] = JSON.parse(localStorage.getItem("alpha_spark_users") ?? "[]");
-  const existing = users.find((u) => (u as { email: string }).email === profile.email);
-  if (existing) return existing;
-
-  const newUser: PublicUser = {
-    id: profile.id || crypto.randomUUID(),
-    nome: profile.name,
-    email: profile.email,
-    dataCriacao: new Date().toISOString(),
-    plano: "free",
-    analisesHoje: 0,
-    ultimaAnalise: null,
-  };
-  localStorage.setItem("alpha_spark_users", JSON.stringify([...users, newUser]));
-  // Store session
-  const token = btoa(JSON.stringify({ sub: newUser.id, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
-  localStorage.setItem("alpha_spark_session", JSON.stringify({ token, userId: newUser.id, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
-  return newUser;
-}
-
-// ─── Facebook SDK Loader ─────────────────────────────────────────────────────
+// â”€â”€â”€ Facebook SDK Loader â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 declare global {
   interface Window {
@@ -91,7 +69,7 @@ function loadGoogleSDK(): Promise<void> {
   });
 }
 
-// ─── Shared UI ────────────────────────────────────────────────────────────────
+// â”€â”€â”€ Shared UI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function GradientText({ children }: { children: string }) {
   return (
@@ -175,7 +153,7 @@ function Divider() {
   );
 }
 
-// ─── Setup Required Banner ───────────────────────────────────────────────────
+// â”€â”€â”€ Setup Required Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function SetupBanner({ provider }: { provider: string }) {
   const { t } = useI18n();
@@ -195,9 +173,9 @@ function SetupBanner({ provider }: { provider: string }) {
   );
 }
 
-// ─── Google Login Button ─────────────────────────────────────────────────────
+// â”€â”€â”€ Google Login Button â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: any) => void; onError: (msg: string) => void }) {
+function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: () => void; onError: (msg: string) => void }) {
   const [loading, setLoading] = useState(false);
   const { t } = useI18n();
   const { loginWithGoogle } = useAuth();
@@ -206,9 +184,7 @@ function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: any) => void
     setLoading(true);
     try {
       await loginWithGoogle();
-      // O loginWithGoogle já faz o setUser no contexto. 
-      // Chamamos onSuccess para fechar o modal.
-      onSuccess(null as any); 
+      onSuccess(); 
     } catch (err: any) {
       console.error("Google Login Error:", err);
       onError(t("google_error") || "Falha ao entrar com Google");
@@ -233,56 +209,32 @@ function GoogleLoginBtn({ onSuccess, onError }: { onSuccess: (user: any) => void
   );
 }
 
-// ─── Facebook Login Button ────────────────────────────────────────────────────
+// â”€â”€â”€ Facebook Login Button â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-function FacebookLoginBtn({ onSuccess, onError }: { onSuccess: (user: PublicUser) => void; onError: (msg: string) => void }) {
-  const [loading, setLoading] = useState(false);
-  const [sdkReady, setSdkReady] = useState(false);
-
-  useEffect(() => {
-    if (!IS_FACEBOOK_CONFIGURED) return;
-    loadFacebookSDK().then(() => setSdkReady(true));
-  }, []);
-
-  if (!IS_FACEBOOK_CONFIGURED) return <SetupBanner provider="Facebook" />;
-
+function FacebookLoginBtn({ onError }: { onSuccess: () => void; onError: (msg: string) => void }) {
   const handleFacebook = () => {
-    if (!sdkReady) { onError("SDK do Facebook ainda carregando. Tente novamente."); return; }
-    setLoading(true);
-    window.FB.login((response) => {
-      if (!response.authResponse) { onError("Login com Facebook cancelado."); setLoading(false); return; }
-      window.FB.api("/me?fields=name,email,id,picture.width(200)", (userInfo) => {
-        const user = createSocialUser({
-          id: userInfo.id,
-          name: userInfo.name,
-          email: userInfo.email || `fb_${userInfo.id}@noemail.com`,
-          picture: userInfo.picture?.data?.url,
-        });
-        setLoading(false);
-        onSuccess(user);
-      });
-    }, { scope: "public_profile,email" });
+    onError("Login com Facebook estÃ¡ desativado no app pÃºblico. Use Google ou e-mail.");
   };
 
   return (
-    <button type="button" onClick={handleFacebook} disabled={loading || !sdkReady} style={{
+    <button type="button" onClick={handleFacebook} style={{
       flex: 1, padding: "11px 8px", borderRadius: "10px",
       background: "rgba(255,255,255,0.04)", border: `1px solid ${BORDER}`,
-      cursor: loading ? "not-allowed" : "pointer", color: TEXT, fontWeight: 600, fontSize: "13px",
+      cursor: "pointer", color: TEXT, fontWeight: 600, fontSize: "13px",
       display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",
       transition: "all 0.2s", fontFamily: "'Inter', sans-serif",
     }}
-    onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.borderColor = "#1877f2"; e.currentTarget.style.background = "#1877f212"; } }}
+    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#1877f2"; e.currentTarget.style.background = "#1877f212"; }}
     onMouseLeave={(e) => { e.currentTarget.style.borderColor = BORDER; e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}>
-      {loading ? <Loader2 size={15} style={{ animation: "spin 0.8s linear infinite" }} /> : <Facebook size={17} color="#1877f2" />}
+      <Facebook size={17} color="#1877f2" />
       Facebook
     </button>
   );
 }
 
-// ─── Social Section ───────────────────────────────────────────────────────────
+// â”€â”€â”€ Social Section â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-function SocialSection({ onSuccess }: { onSuccess: (user: PublicUser) => void }) {
+function SocialSection({ onSuccess }: { onSuccess: () => void }) {
   const [socialError, setSocialError] = useState("");
   const hasSocial = IS_GOOGLE_CONFIGURED || IS_FACEBOOK_CONFIGURED;
 
@@ -304,36 +256,60 @@ function SocialSection({ onSuccess }: { onSuccess: (user: PublicUser) => void })
   );
 }
 
-// ─── Login Form ───────────────────────────────────────────────────────────────
+// â”€â”€â”€ Login Form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function LoginForm({ onSwitch }: { onSwitch: () => void }) {
-  const { setUser } = useAuth();
+  const { loginWithEmail, verifyEmailCode } = useAuth();
   const { t } = useI18n();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpPending, setOtpPending] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
 
-  const handleSocialSuccess = (user: PublicUser) => {
+  const handleSocialSuccess = () => {
     setDone(true);
-    setTimeout(() => setUser(user), 800);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
     const eErr = validateEmail(email); if (eErr) errs.email = eErr;
-    if (!password) errs.password = "Senha é obrigatória";
+    if (!password) errs.password = "Senha Ã© obrigatÃ³ria";
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setErrors({}); setGlobalError(""); setIsLoading(true);
     try {
-      const result = await login(email, password);
-      if (!result.success) { setGlobalError(result.error!); return; }
+      const result = await loginWithEmail(email, password);
+      if (result.requireOTP) {
+        setOtpPending(true);
+        setGlobalError("");
+        return;
+      }
       setDone(true);
-      setTimeout(() => setUser(result.user!), 900);
+    } catch (error: any) {
+      setGlobalError(error?.message || "Falha ao entrar. Verifique suas credenciais.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleOtpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!otpCode.trim()) {
+      setGlobalError("Informe o cÃ³digo enviado ao seu e-mail.");
+      return;
+    }
+    setGlobalError("");
+    setIsLoading(true);
+    try {
+      await verifyEmailCode(email, otpCode.trim());
+      setDone(true);
+    } catch (error: any) {
+      setGlobalError(error?.message || "CÃ³digo invÃ¡lido.");
     } finally {
       setIsLoading(false);
     }
@@ -351,6 +327,21 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
     <>
       <SocialSection onSuccess={handleSocialSuccess} />
       <Divider />
+      {otpPending ? (
+      <form onSubmit={handleOtpSubmit} noValidate>
+        <InputField label="CÃ³digo de verificaÃ§Ã£o" value={otpCode} onChange={setOtpCode} error={errors.otp} placeholder="000000" autoComplete="one-time-code" />
+        <p style={{ margin: "0 0 14px", color: MUTED, fontSize: "12px", lineHeight: 1.5 }}>
+          Enviamos um cÃ³digo para {email}. Confirme para liberar a sessÃ£o no backend.
+        </p>
+        {globalError && (
+          <div style={{ padding: "10px 14px", background: `${ERROR}12`, border: `1px solid ${ERROR}35`, borderRadius: "8px", marginBottom: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
+            <AlertCircle size={14} color={ERROR} />
+            <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
+          </div>
+        )}
+        <SubmitBtn isLoading={isLoading}><span>Verificar cÃ³digo</span> <ArrowRight size={15} /></SubmitBtn>
+      </form>
+      ) : (
       <form onSubmit={handleSubmit} noValidate>
         <InputField label="Email" type="email" value={email} onChange={setEmail} error={errors.email} placeholder="seu@email.com" autoComplete="email" />
         <InputField label="Senha" type={showPw ? "text" : "password"} value={password} onChange={setPassword} error={errors.password} placeholder={t("password")} autoComplete="current-password" rightAdorn={<EyeBtn show={showPw} toggle={() => setShowPw(v => !v)} />} />
@@ -363,6 +354,7 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
         )}
         <SubmitBtn isLoading={isLoading}><span>{t("do_login")}</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
+      )}
       <p style={{ textAlign: "center", marginTop: "16px", fontSize: "12px", color: MUTED }}>
         {t("no_account")}{" "}
         <button type="button" onClick={onSwitch} style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, fontWeight: 600, fontSize: "12px" }}>
@@ -373,15 +365,17 @@ function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   );
 }
 
-// ─── Register Form ────────────────────────────────────────────────────────────
+// â”€â”€â”€ Register Form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
-  const { setUser } = useAuth();
+  const { registerWithEmail, verifyEmailCode } = useAuth();
   const { t } = useI18n();
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpPending, setOtpPending] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [showCf, setShowCf] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -389,9 +383,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
 
-  const handleSocialSuccess = (user: PublicUser) => {
+  const handleSocialSuccess = () => {
     setDone(true);
-    setTimeout(() => setUser(user), 800);
   };
 
   const validate = () => {
@@ -400,7 +393,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
     const eErr = validateEmail(email); if (eErr) errs.email = eErr;
     const pErr = validatePassword(password); if (pErr) errs.password = pErr;
     if (!confirm) errs.confirm = "Confirme sua senha";
-    else if (confirm !== password) errs.confirm = "As senhas não coincidem";
+    else if (confirm !== password) errs.confirm = "As senhas nÃ£o coincidem";
     return errs;
   };
 
@@ -410,10 +403,28 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setErrors({}); setGlobalError(""); setIsLoading(true);
     try {
-      const result = await register(nome, email, password);
-      if (!result.success) { setGlobalError(result.error!); return; }
+      await registerWithEmail(nome, email, password);
+      setOtpPending(true);
+    } catch (error: any) {
+      setGlobalError(error?.message || "Falha ao criar conta.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleOtpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!otpCode.trim()) {
+      setGlobalError("Informe o cÃ³digo enviado ao seu e-mail.");
+      return;
+    }
+    setGlobalError("");
+    setIsLoading(true);
+    try {
+      await verifyEmailCode(email, otpCode.trim());
       setDone(true);
-      setTimeout(() => setUser(result.user!), 1200);
+    } catch (error: any) {
+      setGlobalError(error?.message || "CÃ³digo invÃ¡lido.");
     } finally {
       setIsLoading(false);
     }
@@ -431,6 +442,21 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
     <>
       <SocialSection onSuccess={handleSocialSuccess} />
       <Divider />
+      {otpPending ? (
+      <form onSubmit={handleOtpSubmit} noValidate>
+        <InputField label="CÃ³digo de verificaÃ§Ã£o" value={otpCode} onChange={setOtpCode} error={errors.otp} placeholder="000000" autoComplete="one-time-code" />
+        <p style={{ margin: "0 0 14px", color: MUTED, fontSize: "12px", lineHeight: 1.5 }}>
+          Enviamos um cÃ³digo para {email}. Confirme para ativar sua conta.
+        </p>
+        {globalError && (
+          <div style={{ padding: "10px 14px", background: `${ERROR}12`, border: `1px solid ${ERROR}35`, borderRadius: "8px", marginBottom: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
+            <AlertCircle size={14} color={ERROR} />
+            <span style={{ fontSize: "12px", color: ERROR }}>{globalError}</span>
+          </div>
+        )}
+        <SubmitBtn isLoading={isLoading}><span>Verificar cÃ³digo</span> <ArrowRight size={15} /></SubmitBtn>
+      </form>
+      ) : (
       <form onSubmit={handleSubmit} noValidate>
         <InputField label="Nome" value={nome} onChange={setNome} error={errors.nome} placeholder="Seu nome" autoComplete="name" />
         <InputField label="Email" type="email" value={email} onChange={setEmail} error={errors.email} placeholder="seu@email.com" autoComplete="email" />
@@ -445,6 +471,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
         )}
         <SubmitBtn isLoading={isLoading}><span>{t("create_free_account")}</span> <ArrowRight size={15} /></SubmitBtn>
       </form>
+      )}
       <p style={{ textAlign: "center", marginTop: "16px", fontSize: "12px", color: MUTED }}>
         {t("already_have_account")}{" "}
         <button type="button" onClick={onSwitch} style={{ background: "none", border: "none", cursor: "pointer", color: BLUE, fontWeight: 600, fontSize: "12px" }}>
@@ -455,7 +482,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   );
 }
 
-// ─── Auth Modal (Full-page gate) ──────────────────────────────────────────────
+// â”€â”€â”€ Auth Modal (Full-page gate) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 interface AuthModalProps {
   defaultMode?: "login" | "register";
@@ -541,10 +568,10 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
 
         <div style={{ marginTop: "18px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", background: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.2)", borderRadius: "20px" }}>
           <Star size={13} color={BLUE} />
-          <span style={{ fontSize: "12px", color: BLUE }}>Plano Free incluído · Upgrade disponível</span>
+          <span style={{ fontSize: "12px", color: BLUE }}>Plano Free incluÃ­do Â· Upgrade disponÃ­vel</span>
         </div>
         <p style={{ marginTop: "14px", fontSize: "11px", color: "#334155", textAlign: "center" }}>
-          Sem cartão necessário · Dados protegidos localmente
+          Sem cartÃ£o necessÃ¡rio Â· Dados protegidos localmente
         </p>
       </div>
 
@@ -558,7 +585,7 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
   );
 }
 
-// ─── Plan Badge ───────────────────────────────────────────────────────────────
+// â”€â”€â”€ Plan Badge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function PlanBadge({ plano }: { plano: "free" | "plus" | "pro" | "ultra" | "premium" | "admin" }) {
   if (plano === "admin") return (
@@ -583,74 +610,49 @@ export function PlanBadge({ plano }: { plano: "free" | "plus" | "pro" | "ultra" 
   );
 }
 
-// ─── Upgrade Modal ────────────────────────────────────────────────────────────
+// â”€â”€â”€ Upgrade Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function UpgradeModal({ onClose }: { onClose: () => void }) {
-  const [simulating, setSimulating] = useState(false);
-  const [done, setDone] = useState(false);
-  const { user, setUser } = useAuth();
   const { t } = useI18n();
 
-  const handleUpgrade = async () => {
-    setSimulating(true);
-    // TODO: Integrar @revenuecat/purchases-capacitor ou in-app-purchase da Play Store aqui.
-    // Como os produtos ainda não foram criados na Google Play Console, vamos simular
-    // o retorno de sucesso para que você possa testar o aplicativo completo.
-    setTimeout(() => {
-      const users = JSON.parse(localStorage.getItem("alpha_spark_users") ?? "[]");
-      const updated = users.map((u: { id: string }) => u.id === user?.id ? { ...u, plano: "ultra" } : u);
-      localStorage.setItem("alpha_spark_users", JSON.stringify(updated));
-      if (user) setUser({ ...user, plano: "ultra" });
-      setSimulating(false);
-      setDone(true);
-    }, 2000);
+  const openPricing = () => {
+    window.dispatchEvent(new CustomEvent("open-pricing-modal"));
+    onClose();
   };
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", padding: "16px", fontFamily: "'Inter', sans-serif" }}>
       <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: "20px", padding: "36px 32px", maxWidth: "420px", width: "100%", position: "relative" }}>
         <button onClick={onClose} style={{ position: "absolute", top: "16px", right: "16px", background: "none", border: "none", cursor: "pointer", color: MUTED }}><X size={18} /></button>
-        {done ? (
-          <div style={{ textAlign: "center", padding: "20px 0" }}>
-            <Crown size={52} color={GOLD} style={{ marginBottom: "14px" }} />
-            <h3 style={{ margin: "0 0 8px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>Compra Aprovada!</h3>
-            <p style={{ margin: "0 0 20px", color: MUTED }}>Sua assinatura via Play Store foi confirmada. Bem-vindo ao ULTRA!</p>
-            <button onClick={onClose} style={{ padding: "12px 32px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700 }}>{t("continue")}</button>
-          </div>
-        ) : (
-          <>
-            <div style={{ textAlign: "center", marginBottom: "24px" }}>
-              <Crown size={40} color={GOLD} style={{ marginBottom: "12px" }} />
-              <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade")} ULTRA</h3>
-              <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Acesse via Google Play</p>
+        <div style={{ textAlign: "center", marginBottom: "24px" }}>
+          <Crown size={40} color={GOLD} style={{ marginBottom: "12px" }} />
+          <h3 style={{ margin: "0 0 6px", color: TEXT, fontSize: "20px", fontWeight: 800 }}>{t("upgrade")}</h3>
+          <p style={{ margin: 0, color: MUTED, fontSize: "13px" }}>Escolha PLUS ou PRO nos planos oficiais.</p>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
+          {[
+            { plan: "Free", color: MUTED, features: [t("limit_10_daily"), t("active_market"), t("news")] },
+            { plan: "PRO", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), "Live Pro"] },
+          ].map((p) => (
+            <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "10px" }}>
+              <p style={{ margin: "0 0 8px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
+              {p.features.map((f) => <div key={f} style={{ display: "flex", gap: "5px", alignItems: "center", marginBottom: "4px" }}><CheckCircle2 size={10} color={p.color} /><span style={{ fontSize: "11px", color: MUTED }}>{f}</span></div>)}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
-              {[
-                { plan: "Free", color: MUTED, features: [t("limit_10_daily"), t("active_market"), t("news")] },
-                { plan: "ULTRA", color: GOLD, features: [t("unlimited"), t("fundamental_analysis"), "Live Pro (Tempo Real)"] },
-              ].map((p) => (
-                <div key={p.plan} style={{ padding: "14px", background: "rgba(255,255,255,0.03)", border: `1px solid ${p.color}30`, borderRadius: "10px" }}>
-                  <p style={{ margin: "0 0 8px", fontSize: "12px", fontWeight: 700, color: p.color }}>{p.plan}</p>
-                  {p.features.map((f) => <div key={f} style={{ display: "flex", gap: "5px", alignItems: "center", marginBottom: "4px" }}><CheckCircle2 size={10} color={p.color} /><span style={{ fontSize: "11px", color: MUTED }}>{f}</span></div>)}
-                </div>
-              ))}
-            </div>
-            <div style={{ padding: "10px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "16px", textAlign: "center" }}>
-              <span style={{ fontSize: "10px", color: GOLD }}>Cobrado de forma segura pela Google Play Store.</span>
-            </div>
-            <button onClick={handleUpgrade} disabled={simulating} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: simulating ? "#1e2d47" : `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: simulating ? "not-allowed" : "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", fontFamily: "'Inter', sans-serif" }}>
-              {simulating ? <><Loader2 size={16} style={{ animation: "spin 0.8s linear infinite" }} /> Conectando à Play Store...</> : <><Crown size={16} /> Assinar com Google Play</>}
-            </button>
-          </>
-        )}
+          ))}
+        </div>
+        <div style={{ padding: "10px", background: "rgba(245,158,11,0.06)", border: "1px solid rgba(245,158,11,0.15)", borderRadius: "8px", marginBottom: "16px", textAlign: "center" }}>
+          <span style={{ fontSize: "10px", color: GOLD }}>Android usara Google Play Billing quando os produtos forem publicados. Sem simulacao de plano.</span>
+        </div>
+        <button onClick={openPricing} style={{ width: "100%", padding: "13px", borderRadius: "10px", background: `linear-gradient(135deg, ${GOLD}, #f97316)`, border: "none", cursor: "pointer", color: "white", fontWeight: 700, fontSize: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", fontFamily: "'Inter', sans-serif" }}>
+          <Crown size={16} /> Ver planos
+        </button>
       </div>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }
 
-// ─── Login Wall ───────────────────────────────────────────────────────────────
-
+// Login Wall
 export function LoginWall({ feature }: { feature: string }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const { t } = useI18n();
@@ -682,17 +684,17 @@ export function LoginWall({ feature }: { feature: string }) {
   );
 }
 
-// ─── Upgrade Wall ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Upgrade Wall â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function UpgradeWall({ feature, requiredPlan = "PLUS" }: { feature: string; requiredPlan?: "PLUS" | "PRO" }) {
   const plans = requiredPlan === "PRO"
     ? [
-        { name: "PLUS", color: "#00D1FF", locked: true,  price: "R$ 29,90/mês", features: ["Sinais automáticos", "Live Pro", "Análise Institucional"] },
-        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mês", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
+        { name: "PLUS", color: "#00D1FF", locked: true,  price: "R$ 29,90/mÃªs", features: ["Sinais automÃ¡ticos", "Live Pro", "AnÃ¡lise Institucional"] },
+        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mÃªs", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
       ]
     : [
-        { name: "PLUS", color: "#00D1FF", locked: false, price: "R$ 29,90/mês", features: ["Sinais automáticos", "Live Pro", "Análise Institucional"] },
-        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mês", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
+        { name: "PLUS", color: "#00D1FF", locked: false, price: "R$ 29,90/mÃªs", features: ["Sinais automÃ¡ticos", "Live Pro", "AnÃ¡lise Institucional"] },
+        { name: "PRO",  color: "#4F46E5", locked: false, price: "R$ 49,90/mÃªs", features: ["Tudo do PLUS", "Nexus Motor", "ICO Scanner"] },
       ];
 
   return (
@@ -707,9 +709,9 @@ export function UpgradeWall({ feature, requiredPlan = "PLUS" }: { feature: strin
           Recurso exclusivo para assinantes
         </h3>
         <p style={{ margin: "0 0 28px", fontSize: "13px", color: MUTED, lineHeight: 1.7 }}>
-          <strong style={{ color: "#00D1FF" }}>{feature}</strong> está disponível nos planos{" "}
+          <strong style={{ color: "#00D1FF" }}>{feature}</strong> estÃ¡ disponÃ­vel nos planos{" "}
           {requiredPlan === "PRO" ? <strong style={{ color: "#4F46E5" }}>PRO</strong> : <><strong style={{ color: "#00D1FF" }}>PLUS</strong> e <strong style={{ color: "#4F46E5" }}>PRO</strong></>}.
-          Faça upgrade e desbloqueie todas as ferramentas profissionais.
+          FaÃ§a upgrade e desbloqueie todas as ferramentas profissionais.
         </p>
 
         {/* Mini plan cards */}
@@ -754,7 +756,7 @@ export function UpgradeWall({ feature, requiredPlan = "PLUS" }: { feature: strin
         </button>
 
         <p style={{ marginTop: "14px", fontSize: "11px", color: "#334155" }}>
-          Cancele quando quiser · Pagamento seguro
+          Cancele quando quiser Â· Pagamento seguro
         </p>
       </div>
     </div>

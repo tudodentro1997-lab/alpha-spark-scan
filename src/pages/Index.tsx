@@ -57,6 +57,7 @@ import { OnboardingModal } from "@/components/OnboardingModal";
 import { AutoSignalFeed } from "@/components/AutoSignalFeed";
 import { authApi } from "@/lib/auth-api";
 import { DevLocalControlPanel } from "@/components/DevLocalControlPanel";
+import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 
 const PublicNexusComingSoon = () => (
   <div className="py-16 text-center rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/5 via-white/[0.02] to-cyan-400/5 px-6">
@@ -826,7 +827,12 @@ const Index = () => {
 
         {/* Render Active Content directly on mobile, or via TabsContent on desktop */}
         <div className="relative z-10">
-          {activeTab === 'overview' && <MarketMacroDashboard onAnalyze={triggerManualAnalysis} />}
+          {activeTab === 'overview' && (
+            <div className="space-y-6">
+              <MarketMacroDashboard onAnalyze={triggerManualAnalysis} />
+              <DisclaimerBanner />
+            </div>
+          )}
           {activeTab === 'signals' && (
             <div className="space-y-6 md:space-y-10">
               {/* Section title */}
@@ -1038,6 +1044,7 @@ const Index = () => {
                    </div>
                  </div>
               )}
+              <DisclaimerBanner />
             </div>
           )}
 
@@ -1047,90 +1054,96 @@ const Index = () => {
 
 
           <div className={cn(activeTab === 'nexus' ? "block" : "hidden")}>
-            {(!isAuthenticated) ? (
-              <LoginWall feature="Motor Institucional Nexus" />
-            ) : (!isAdmin && (!user?.plano || ['free'].includes((user?.plano || '').toLowerCase()))) ? (
-              <div className="py-20 text-center">
-                <Crown size={50} className="mx-auto text-amber-500 mb-4" />
-                <h2 className="text-2xl font-black text-white mb-2">NEXUS REQUER PLANO PLUS OU PRO</h2>
-                <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes dos planos <strong>PLUS</strong> e <strong>PRO</strong>. Faça upgrade e tenha acesso ao Nexus Radar.</p>
-                <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-12 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)]">
-                  FAZER UPGRADE
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-8">
-                {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
-                {isAdmin && (
-                  <div className="flex justify-center">
-                    <NexusHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
-                  </div>
-                )}
-
-                {isAdmin && <DevLocalControlPanel />}
-
-                <div className="flex justify-center">
-                  <Tabs defaultValue="monitor" className="w-full max-w-6xl">
-                    <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
-                      <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
-                      <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-5" : "grid-cols-2")}>
-                        <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                          <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
-                        </TabsTrigger>
-                        <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                          <Radar size={14} /> Nexus Radar
-                        </TabsTrigger>
-                        {isAdmin && (
-                          <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                            <BarChart3 size={14} /> Auditoria
-                          </TabsTrigger>
-                        )}
-                        {isAdmin && (
-                          <TabsTrigger value="auto-audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                            <BarChart3 size={14} /> Auditoria Auto
-                          </TabsTrigger>
-                        )}
-                        {isAdmin && (
-                          <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                            <History size={14} /> Historico
-                          </TabsTrigger>
-                        )}
-                      </TabsList>
-                    </div>
-                    
-                    <div className="mt-8">
-                      <TabsContent value="monitor">
-                        {isAdmin ? <TradeMonitorPanel /> : <PublicNexusComingSoon />}
-                      </TabsContent>
-                      <TabsContent value="radar">
-                        <RadarPanel onAnalyzeAsset={triggerManualAnalysis} maxCoins={!isAdmin && (user?.plano || '').toLowerCase() === 'plus' ? 5 : undefined} />
-                      </TabsContent>
-                      {isAdmin && (
-                        <TabsContent value="audit">
-                          <RadarAuditPanel />
-                        </TabsContent>
-                      )}
-                      {isAdmin && (
-                        <TabsContent value="auto-audit">
-                          <AutoSignalsAuditPanel />
-                        </TabsContent>
-                      )}
-                      {isAdmin && (
-                        <TabsContent value="history">
-                          <NexusHistory />
-                        </TabsContent>
-                      )}
-                    </div>
-                  </Tabs>
+            <div className="space-y-8">
+              {(!isAuthenticated) ? (
+                <LoginWall feature="Motor Institucional Nexus" />
+              ) : (!isAdmin && (!user?.plano || ['free'].includes((user?.plano || '').toLowerCase()))) ? (
+                <div className="py-20 text-center">
+                  <Crown size={50} className="mx-auto text-amber-500 mb-4" />
+                  <h2 className="text-2xl font-black text-white mb-2">NEXUS REQUER PLANO PLUS OU PRO</h2>
+                  <p className="text-sm text-gray-400 mb-6">O Motor Institucional Nexus é exclusivo para assinantes dos planos <strong>PLUS</strong> e <strong>PRO</strong>. Faça upgrade e tenha acesso ao Nexus Radar.</p>
+                  <Button onClick={() => window.dispatchEvent(new CustomEvent('open-pricing-modal'))} className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black w-full max-w-xs h-12 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)]">
+                    FAZER UPGRADE
+                  </Button>
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="space-y-8">
+                  {/* Painel de Operação Persistente (Não desmota ao trocar de aba) */}
+                  {isAdmin && (
+                    <div className="flex justify-center">
+                      <NexusHero active={isBotActive} rightSlot={<TradingBotSettings onStatusChange={setIsBotActive} />} />
+                    </div>
+                  )}
+
+                  {isAdmin && <DevLocalControlPanel />}
+
+                  <div className="flex justify-center">
+                    <Tabs defaultValue="monitor" className="w-full max-w-6xl">
+                      <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
+                        <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
+                        <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-5" : "grid-cols-2")}>
+                          <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
+                          </TabsTrigger>
+                          <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <Radar size={14} /> Nexus Radar
+                          </TabsTrigger>
+                          {isAdmin && (
+                            <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                              <BarChart3 size={14} /> Auditoria
+                            </TabsTrigger>
+                          )}
+                          {isAdmin && (
+                            <TabsTrigger value="auto-audit" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                              <BarChart3 size={14} /> Auditoria Auto
+                            </TabsTrigger>
+                          )}
+                          {isAdmin && (
+                            <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                              <History size={14} /> Historico
+                            </TabsTrigger>
+                          )}
+                        </TabsList>
+                      </div>
+                      
+                      <div className="mt-8">
+                        <TabsContent value="monitor">
+                          {isAdmin ? <TradeMonitorPanel /> : <PublicNexusComingSoon />}
+                        </TabsContent>
+                        <TabsContent value="radar">
+                          <RadarPanel onAnalyzeAsset={triggerManualAnalysis} maxCoins={!isAdmin && (user?.plano || '').toLowerCase() === 'plus' ? 5 : undefined} />
+                        </TabsContent>
+                        {isAdmin && (
+                          <TabsContent value="audit">
+                            <RadarAuditPanel />
+                          </TabsContent>
+                        )}
+                        {isAdmin && (
+                          <TabsContent value="auto-audit">
+                            <AutoSignalsAuditPanel />
+                          </TabsContent>
+                        )}
+                        {isAdmin && (
+                          <TabsContent value="history">
+                            <NexusHistory />
+                          </TabsContent>
+                        )}
+                      </div>
+                    </Tabs>
+                  </div>
+                </div>
+              )}
+              <DisclaimerBanner />
+            </div>
           </div>
 
           {activeTab === 'live' && (
-             isAuthenticated ? (
-               ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Live Pro (Tempo Real)" /> : <LiveTradingEngine />
-             ) : <LoginWall feature="Live Pro (Sinais em Tempo Real)" />
+            <div className="space-y-6">
+              {isAuthenticated ? (
+                ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Live Pro (Tempo Real)" /> : <LiveTradingEngine />
+              ) : <LoginWall feature="Live Pro (Sinais em Tempo Real)" />}
+              <DisclaimerBanner />
+            </div>
           )}
 
           {activeTab === 'analysis' && (
@@ -1138,14 +1151,23 @@ const Index = () => {
               {isAuthenticated ? (
                 ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
               ) : <LoginWall feature="Análise Institucional" />}
+              <DisclaimerBanner />
             </div>
           )}
           {activeTab === 'ico' && (
-            isAuthenticated ? (
-              ['free', 'plus'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="ICO & Pre-Sales Scanner" requiredPlan="PRO" /> : <ICOScanner />
-            ) : <LoginWall feature={t("ico_analysis")} />
+            <div className="space-y-6">
+              {isAuthenticated ? (
+                ['free', 'plus'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="ICO & Pre-Sales Scanner" requiredPlan="PRO" /> : <ICOScanner />
+              ) : <LoginWall feature={t("ico_analysis")} />}
+              <DisclaimerBanner isRigid={true} />
+            </div>
           )}
-          {activeTab === 'news' && <NewsMonitor />}
+          {activeTab === 'news' && (
+            <div className="space-y-6">
+              <NewsMonitor />
+              <DisclaimerBanner />
+            </div>
+          )}
         </div>
       </main>
 

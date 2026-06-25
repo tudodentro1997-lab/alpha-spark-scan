@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { useEffect, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   createChart,
   type IChartApi,
@@ -113,6 +114,37 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const macdRef = useRef<HTMLDivElement>(null);
   const volRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
+
+  const toggleFullscreen = useCallback(() => {
+    const element = workspaceRef.current;
+    if (!element) return;
+
+    if (!document.fullscreenElement) {
+      element.requestFullscreen().catch((err) => {
+        console.error("Erro ao entrar em modo tela cheia:", err);
+        setIsFullscreen(true);
+      });
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch((err) => {
+          console.error("Erro ao sair do modo tela cheia:", err);
+          setIsFullscreen(false);
+        });
+      } else {
+        setIsFullscreen(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement === workspaceRef.current);
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    };
+  }, []);
 
   // lightweight-charts instance refs
   const mainChartRef = useRef<IChartApi | null>(null);
@@ -453,18 +485,18 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     candleSeriesRef.current = candleSeries;
 
     // EMA series
-    ema14Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema14, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-    ema24Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema24, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-    ema100Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema100, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-    ema200Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema200, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    ema14Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema14, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showEMA14 });
+    ema24Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema24, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showEMA24 });
+    ema100Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema100, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showEMA100 });
+    ema200Ref.current = mainChart.addLineSeries({ color: EMA_COLORS.ema200, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showEMA200 });
 
     // Bollinger Bands
-    bbUpperRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.4)", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
-    bbLowerRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.4)", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
-    bbMiddleRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.2)", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    bbUpperRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.4)", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, visible: showBB });
+    bbLowerRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.4)", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, visible: showBB });
+    bbMiddleRef.current = mainChart.addLineSeries({ color: "rgba(33, 150, 243, 0.2)", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, visible: showBB });
 
     // VWAP
-    vwapRef.current = mainChart.addLineSeries({ color: "#ffeb3b", lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "VWAP" });
+    vwapRef.current = mainChart.addLineSeries({ color: "#ffeb3b", lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "VWAP", visible: showVWAP });
 
     mainChartRef.current = mainChart;
 
@@ -677,7 +709,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       candleSeriesRef.current = null;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobile]);
+  }, [isMobile, isFullscreen]);
 
 
 
@@ -798,7 +830,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         });
       }
     }
-  }, [chartData, interval, isMobile]);
+  }, [chartData, interval, isMobile, isFullscreen]);
 
   // ── AI Analysis Logic (Leitura Automática) ────────────────────────────────
   useEffect(() => {
@@ -919,35 +951,33 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       });
     }
 
-  }, [analysis, showLiquidity, showOrderBlocks, showFVG]);
-
-  // ── Toggle EMA visibility ────────────────────────────────────────────────
+  }, [analysis, showLiquidity, showOrderBlocks, showFVG, isFullscreen]);
 
   useEffect(() => {
     ema14Ref.current?.applyOptions({ visible: showEMA14 });
-  }, [showEMA14]);
+  }, [showEMA14, isFullscreen]);
 
   useEffect(() => {
     ema24Ref.current?.applyOptions({ visible: showEMA24 });
-  }, [showEMA24]);
+  }, [showEMA24, isFullscreen]);
 
   useEffect(() => {
     ema100Ref.current?.applyOptions({ visible: showEMA100 });
-  }, [showEMA100]);
+  }, [showEMA100, isFullscreen]);
 
   useEffect(() => {
     ema200Ref.current?.applyOptions({ visible: showEMA200 });
-  }, [showEMA200]);
+  }, [showEMA200, isFullscreen]);
 
   useEffect(() => {
     bbUpperRef.current?.applyOptions({ visible: showBB });
     bbLowerRef.current?.applyOptions({ visible: showBB });
     bbMiddleRef.current?.applyOptions({ visible: showBB });
-  }, [showBB]);
+  }, [showBB, isFullscreen]);
 
   useEffect(() => {
     vwapRef.current?.applyOptions({ visible: showVWAP });
-  }, [showVWAP]);
+  }, [showVWAP, isFullscreen]);
 
   // ── Trade Markers ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -1018,7 +1048,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     }
 
     // ── Cockpit Zones & Entry (Removed to keep chart clean) ──
-  }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis]);
+  }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis, isFullscreen]);
 
   // ── POC Visualization (Removed to keep chart clean) ───────────────────
   useEffect(() => {
@@ -1029,7 +1059,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       candleSeriesRef.current.removePriceLine(pocLineRef.current);
       pocLineRef.current = null;
     }
-  }, [analysis]);
+  }, [analysis, isFullscreen]);
 
   // ── Liquidation Markers ──────────────────────────────────────────────────
   useEffect(() => {
@@ -1048,7 +1078,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
     }));
 
     candleSeriesRef.current.setMarkers(markers);
-  }, [chartData.liquidations, showLiquidations]);
+  }, [chartData.liquidations, showLiquidations, isFullscreen]);
 
   // ── Reset first-load flag on interval or symbol change (triggers full reload + fitContent) ──
   useEffect(() => {
@@ -1078,7 +1108,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     const timers = [0, 120, 360, 800].map((delay) => window.setTimeout(recoverLayout, delay));
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [chartData.candles.length, isMobile, symbol, interval]);
+  }, [chartData.candles.length, isMobile, symbol, interval, isFullscreen]);
 
   // ── Drawing tools helpers ────────────────────────────────────────────────
 
@@ -1097,10 +1127,10 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const hasCandles = chartData.candles.length > 0;
 
   if (isMobile) {
-    return (
+    const mobileContent = (
       <div ref={workspaceRef} className={cn(
         "flex flex-col w-full transition-all duration-300",
-        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f]" : "h-[430px] min-h-[430px]"
+        isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] bg-[#080b0f] rounded-none" : "h-[430px] min-h-[430px]"
       )} style={{ background: CHART_THEME.background }}>
         {/* Compact Mobile Top Bar */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-white/5">
@@ -1117,7 +1147,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         <div className="relative min-h-0 flex-1">
           {/* Floating Expand Button - Highly Visible */}
           <button 
-            onClick={() => setIsFullscreen(!isFullscreen)}
+            onClick={toggleFullscreen}
             className={cn(
               "absolute top-4 right-4 z-[60] flex items-center gap-2 px-3 py-2 rounded-xl transition-all shadow-2xl",
               "bg-primary/20 border border-primary/40 text-primary backdrop-blur-md hover:bg-primary hover:text-black",
@@ -1146,9 +1176,14 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
       </div>
     );
+
+    if (isFullscreen) {
+      return createPortal(mobileContent, document.body);
+    }
+    return mobileContent;
   }
 
-  return (
+  const desktopContent = (
     <div ref={workspaceRef} className={cn(
       "flex flex-col w-full transition-all duration-300",
       isFullscreen ? "fixed inset-0 z-[9999] h-[100dvh] rounded-none" : "rounded-lg overflow-hidden border"
@@ -1311,7 +1346,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
             <button onClick={() => setDrawings([])} title="Limpar desenhos" style={{ background: "transparent", border: "none", color: "#8b949e", cursor: "pointer", padding: "4px" }}>
               <Eraser size={16} />
             </button>
-            <button onClick={() => setIsFullscreen(!isFullscreen)} title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"} style={{ background: "#21262d", border: "1px solid #30363d", borderRadius: "6px", color: "#e6edf3", cursor: "pointer", padding: "4px 8px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
+            <button onClick={toggleFullscreen} title={isFullscreen ? "Sair da Tela Cheia" : "Expandir Gráfico"} style={{ background: "#21262d", border: "1px solid #30363d", borderRadius: "6px", color: "#e6edf3", cursor: "pointer", padding: "4px 8px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
               {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               {isFullscreen ? "Sair" : "Expandir"}
             </button>
@@ -1323,7 +1358,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       </div>
 
       {/* ── Main Candlestick Chart ─────────────────────────────────────────── */}
-      <div style={{ position: "relative" }}>
+      <div className={cn("relative", isFullscreen ? "flex-1 min-h-0" : "")}>
         {/* Floating Drawing Editor Bar */}
         {selectedDrawingId && (() => {
           const drawing = drawings.find(d => d.id === selectedDrawingId);
@@ -1686,7 +1721,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
           />
         )}
 
-        <div ref={mainRef} style={{ width: "100%", height: "380px" }} />
+        <div ref={mainRef} style={{ width: "100%", height: isFullscreen ? "100%" : "380px" }} />
         
         {/* Dynamic Legend Overlays */}
         <div ref={indValuesRef} className="absolute top-2 left-4 z-50 flex flex-col gap-1 pointer-events-none">
@@ -1736,4 +1771,9 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
+
+  if (isFullscreen) {
+    return createPortal(desktopContent, document.body);
+  }
+  return desktopContent;
 }

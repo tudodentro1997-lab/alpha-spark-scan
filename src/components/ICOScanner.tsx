@@ -8,6 +8,7 @@ import { ICODetailView } from "./ICODetailView";
 import { useI18n } from "@/lib/i18n";
 import { FeatureCostBadge } from "./FeatureCostBadge";
 import { useAuth } from "@/context/AuthContext";
+import { DisclaimerBanner } from "./DisclaimerBanner";
 
 export function ICOScanner() {
   const [isScanning, setIsScanning] = useState(false);
@@ -39,6 +40,7 @@ export function ICOScanner() {
 
   return (
     <div className="space-y-6">
+      <DisclaimerBanner isRigid={true} />
       <div className="glass-card p-6 flex flex-col md:flex-row items-center justify-between gap-4">
         <div>
           <h3 className="text-lg font-semibold text-foreground flex items-center gap-2 flex-wrap">

@@ -445,6 +445,21 @@ export function FundamentalAnalysis() {
       : result.holdTiming?.status === 'WAIT_STABILIZATION' || result.holdTiming?.status === 'NOT_APPLICABLE' ? '#ef5350'
         : '#4a90e2';
 
+  // ATH calculations
+  const athValue = result.ath;
+  const priceValue = result.preco;
+  let distanceToAthPct = result.athChangePct ?? null;
+  let returnMultiplier: number | null = null;
+  let returnPercentage: number | null = null;
+
+  if (athValue && priceValue && priceValue > 0) {
+    if (distanceToAthPct === null) {
+      distanceToAthPct = ((priceValue - athValue) / athValue) * 100;
+    }
+    returnMultiplier = athValue / priceValue;
+    returnPercentage = (returnMultiplier - 1) * 100;
+  }
+
   return (
     <div style={{ fontFamily: "'Inter', sans-serif", color: TEXT, maxWidth: "1000px", margin: "0 auto", paddingBottom: "80px" }}>
       <style>{`
@@ -510,20 +525,71 @@ export function FundamentalAnalysis() {
               text={result.conclusion.tipoAtivo || "Dados Insuficientes"} 
               color={vereditoColor} 
             />
-          </div>
-          {result.preco !== null && (
-            <div className="flex items-center gap-3 mb-3">
-              <span className="text-3xl font-black text-foreground tracking-tight">{formatUSD(result.preco, result.preco < 1 ? 6 : 2)}</span>
-              {result.change24h !== null && (
-                <span className={`text-sm font-bold flex items-center gap-1 ${result.change24h >= 0 ? "text-success" : "text-destructive"}`}>
-                  {result.change24h >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
-                  {result.change24h >= 0 ? "+" : ""}{result.change24h.toFixed(2)}%
-                </span>
-              )}
+            {result.marketSentiment && (
               <Badge text={result.marketSentiment.label} color={sentCol} />
+            )}
+          </div>
+
+          {result.preco !== null && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mt-4 p-4 rounded-xl bg-black/20 border border-border/40">
+              {/* Preço Atual */}
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Preço Atual</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xl font-extrabold text-foreground tracking-tight">
+                    {formatUSD(result.preco, result.preco < 1 ? 6 : 2)}
+                  </span>
+                  {result.change24h !== null && (
+                    <span className={`text-xs font-bold flex items-center gap-0.5 ${result.change24h >= 0 ? "text-success" : "text-destructive"}`}>
+                      {result.change24h >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                      {result.change24h >= 0 ? "+" : ""}{result.change24h.toFixed(2)}%
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Máxima Histórica (ATH) */}
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Máxima Histórica (ATH)</span>
+                <div>
+                  <span className="text-base font-extrabold text-foreground tracking-tight block">
+                    {result.ath !== null && result.ath !== undefined ? formatUSD(result.ath, result.ath < 1 ? 6 : 2) : "Sem dados"}
+                  </span>
+                  {result.athDate && (
+                    <span className="text-[10px] text-muted-foreground block">
+                      {new Date(result.athDate).toLocaleDateString("pt-BR")}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Distância da ATH */}
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Distância do Topo</span>
+                <div>
+                  <span className="text-base font-extrabold text-destructive tracking-tight block">
+                    {distanceToAthPct !== null ? `${distanceToAthPct.toFixed(2)}%` : "Sem dados"}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground block">Em relação ao ATH</span>
+                </div>
+              </div>
+
+              {/* Potencial de Upside */}
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Potencial até ATH</span>
+                <div>
+                  <span className="text-base font-extrabold text-success tracking-tight block">
+                    {returnPercentage !== null && returnMultiplier !== null 
+                      ? `+${returnPercentage.toFixed(0)}% (${returnMultiplier.toFixed(1)}x)` 
+                      : "Sem dados"}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground block">Retorno ao topo</span>
+                </div>
+              </div>
             </div>
           )}
-          <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl m-0">
+
+          <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl m-0 mt-4">
             {result.descricao.slice(0, 240)}{result.descricao.length > 240 ? "..." : ""}
           </p>
           {/* Social Links */}
@@ -633,6 +699,71 @@ export function FundamentalAnalysis() {
           Scores heurísticos ainda não validados como previsão de retorno. Use-os para comparar evidências, risco e cobertura de dados.
         </p>
       </div>
+
+      {/* ── TESE DE INVESTIMENTO E DETALHES FUNDAMENTAIS ────────────────── */}
+      {(result.conclusion.utilidadeAtivo || result.conclusion.porQueComprarAgora || result.conclusion.potencialUpside || result.conclusion.projecaoCenario) && (
+        <div className="bg-card/40 backdrop-blur-md rounded-xl border border-border/50 p-6 mb-6 shadow-xl space-y-6">
+          <div>
+            <p className="m-0 mb-3 text-[11px] font-black uppercase tracking-[0.2em] text-[#00D1FF] flex items-center gap-1.5">
+              <Shield size={14} /> Tese de Investimento & Projeções
+            </p>
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Utilidade e Descrição */}
+            {result.conclusion.utilidadeAtivo && (
+              <div className="space-y-2">
+                <h4 className="m-0 text-sm font-extrabold text-foreground flex items-center gap-1.5">
+                  <Coins size={15} className="text-blue-400" /> Sobre o Ativo & Utilidade
+                </h4>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground bg-black/20 p-4 rounded-lg border border-border/40">
+                  {result.conclusion.utilidadeAtivo}
+                </p>
+              </div>
+            )}
+
+            {/* Projeção de Cenário */}
+            {result.conclusion.projecaoCenario && (
+              <div className="space-y-2">
+                <h4 className="m-0 text-sm font-extrabold text-foreground flex items-center gap-1.5">
+                  <BarChart3 size={15} className="text-purple-400" /> Projeção de Cenário & Roadmap
+                </h4>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground bg-black/20 p-4 rounded-lg border border-border/40">
+                  {result.conclusion.projecaoCenario}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            {/* Por que comprar agora? */}
+            {result.conclusion.porQueComprarAgora && (
+              <div className="space-y-2">
+                <h4 className="m-0 text-sm font-extrabold text-foreground flex items-center gap-1.5">
+                  <Zap size={15} className="text-amber-400" /> Gatilho de Compra: Por que comprar agora?
+                </h4>
+                <div className="m-0 text-xs leading-relaxed text-amber-200/90 bg-amber-500/10 p-4 rounded-lg border border-amber-500/20 flex gap-3 items-start">
+                  <Flame size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                  <span>{result.conclusion.porQueComprarAgora}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Potencial de Valorização */}
+            {result.conclusion.potencialUpside && (
+              <div className="space-y-2">
+                <h4 className="m-0 text-sm font-extrabold text-foreground flex items-center gap-1.5">
+                  <TrendingUp size={15} className="text-success" /> Potencial de Valorização Projetado
+                </h4>
+                <div className="m-0 text-xs leading-relaxed text-emerald-200/90 bg-success/10 p-4 rounded-lg border border-success/20 flex gap-3 items-start">
+                  <Target size={16} className="text-success shrink-0 mt-0.5" />
+                  <span>{result.conclusion.potencialUpside}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {fundamentalV2 && (
         <div className="mb-6 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.035] p-5 shadow-xl">

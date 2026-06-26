@@ -34,6 +34,22 @@ describe('autoSignalFeedService', () => {
     assert.equal(item.riskReward, 2);
   });
 
+  it('aceita registros congelados do journal com direction em vez de rawSignal', () => {
+    const item = buildAutoSignalFeedItem({
+      symbol: 'BTC/USDT',
+      marketType: 'spot',
+      direction: 'LONG',
+      signalStage: 'ENTRY',
+      score: 82,
+      entry: 65000,
+      stopLoss: 64000,
+      takeProfit1: 67000,
+    }, { market: 'spot', generatedAt: '2026-06-18T12:00:00.000Z' });
+
+    assert.equal(item.direction, 'LONG');
+    assert.equal(item.readyToTrade, true);
+  });
+
   it('rejeita WATCHING, sinal bloqueado e plano com geometria invalida', () => {
     assert.equal(buildAutoSignalFeedItem({ ...validLong, signalStage: 'WATCHING' }), null);
     assert.equal(buildAutoSignalFeedItem({ ...validLong, blockedByGuard: true }), null);

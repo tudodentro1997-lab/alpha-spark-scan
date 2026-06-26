@@ -187,6 +187,10 @@ export async function runStreamingScan(options = {}) {
 
             // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva (Apenas Score 85+)
             const eliteByUnifiedRule = shouldQueueForNexus && getEliteSignals([analysis], 85).length > 0;
+            logger.info(`🎯 [SCAN] Oportunidade encontrada: ${analysis.symbol} (${analysis.signal}) Score: ${analysis.confidenceScore}`);
+            // Análise fundamentalista removida para priorizar velocidade e trades rápidos (conforme solicitado)
+
+            // 🤖 [AUTOMAÇÃO] Execução Ultrasseletiva
             if (eliteByUnifiedRule) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {

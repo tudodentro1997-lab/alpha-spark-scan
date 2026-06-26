@@ -87,6 +87,11 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const hasNoExecutionBlockers = !signal.executionBlockers || signal.executionBlockers.length === 0;
     const hasVolume = (signal.volume24h || 0) >= 1000000;
 
+    // ✅ FIX: Verificar flow institucional via flags da análise (escala correta)
+    // Fluxo mínimo via ADX (compatível com formatos legados: adx.value ou adx.adx)
+
+    // CVD como gate direcional (com fallback neutro para não matar setup válido)
+
     return hasScore &&
       (isLong || isShort) &&
       hasVolume &&

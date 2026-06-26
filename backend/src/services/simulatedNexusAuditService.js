@@ -3,6 +3,7 @@ import { Settings } from '../models/Settings.js';
 import { SimulatedNexusTrade } from '../models/SimulatedNexusTrade.js';
 import { NexusDailyAudit } from '../models/NexusDailyAudit.js';
 import { exchange } from './exchange.js';
+import { buildAutoSignalFeedItem } from './autoSignalFeedService.js';
 
 const SAO_PAULO_TZ = 'America/Sao_Paulo';
 const VALID_DECISION_STATUSES = new Set(['PUBLISHED', 'EXECUTABLE']);
@@ -10,6 +11,16 @@ const EXCLUDED_STATUSES = new Set(['REJECTED', 'VISUAL_ONLY', 'NO_TRADE', 'EXECU
 const EXCLUDED_STAGES = new Set(['BLOCKED_OR_REJECTED', 'NEUTRAL']);
 const DEFAULT_MONITOR_LIMIT = 80;
 const AUDIT_RESET_SETTING_KEY = 'nexus_sim_audit_started_at';
+const AUTO_SIGNAL_FEED_SOURCES = new Set([
+  'scheduler_boot',
+  'scheduler_scan',
+  'futures_fast_discovery',
+  'public_spot_boot',
+  'public_spot_scheduler',
+  'scheduler_traditional_boot',
+  'scheduler_traditional_scan'
+]);
+const TRADITIONAL_MARKETS = new Set(['forex', 'stock', 'commodity']);
 
 function round(value, digits = 4) {
   const number = Number(value);
@@ -59,17 +70,27 @@ function sourceGroupFromRecord(record = {}) {
   if (source.includes('manual') || mode.includes('manual')) return 'manual';
   if (source.includes('radar')) return 'radar';
   if (source.includes('execution') || source.includes('executor') || record.executionOutcome) return 'execution';
-  if (
-    source.includes('scan') ||
-    source.includes('scheduler') ||
-    source.includes('websocket') ||
-    source.includes('streaming') ||
-    source.includes('fast_discovery') ||
-    source.includes('public_spot')
-  ) {
-    return 'autoscan';
-  }
+  if (AUTO_SIGNAL_FEED_SOURCES.has(source)) return 'autoscan';
   return 'other';
+}
+
+function isAutoSignalFeedEligibleRecord(record = {}) {
+  const source = String(record.source || '').toLowerCase();
+  if (!AUTO_SIGNAL_FEED_SOURCES.has(source)) return false;
+  const item = buildAutoSignalFeedItem(record, {
+    market: record.marketType,
+    generatedAt: new Date(Number(record.timestamp || Date.now())).toISOString()
+  });
+  return Boolean(item?.readyToTrade);
+}
+
+function applySourceGroupFilter(filter, sourceGroup) {
+  if (sourceGroup === 'autoscan') {
+    filter.source = { $in: [...AUTO_SIGNAL_FEED_SOURCES] };
+    return filter;
+  }
+  if (sourceGroup !== 'all') filter.sourceGroup = sourceGroup;
+  return filter;
 }
 
 function normalizeStrategy(record = {}) {
@@ -102,6 +123,9 @@ export function isEligibleSimulatedNexusSignal(record = {}) {
   }
   if (decisionStatus && !VALID_DECISION_STATUSES.has(decisionStatus)) {
     return { eligible: false, reason: 'UNSUPPORTED_DECISION_STATUS' };
+  }
+  if (sourceGroupFromRecord(record) === 'autoscan' && !isAutoSignalFeedEligibleRecord(record)) {
+    return { eligible: false, reason: 'NOT_IN_AUTO_SIGNAL_FEED' };
   }
   if (!(entry > 0 && stopLoss > 0 && takeProfit > 0)) {
     return { eligible: false, reason: 'MISSING_ENTRY_STOP_OR_TP' };
@@ -262,15 +286,17 @@ export function evaluateTradeOnCandles(tradeLike, candles = []) {
 }
 
 async function fetchClosedCandlesAfterTrade(trade) {
-  const marketType = ['spot', 'futures'].includes(String(trade.marketType || '').toLowerCase())
-    ? trade.marketType
+  const rawMarketType = String(trade.marketType || '').toLowerCase();
+  const marketType = ['spot', 'futures', 'forex', 'stock', 'commodity'].includes(rawMarketType)
+    ? rawMarketType
     : 'futures';
   const timeframe = ['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'].includes(String(trade.timeframe))
     ? trade.timeframe
     : '5m';
   const normalized = exchange.normalizeSymbol(trade.symbol, marketType);
   const since = Math.max(0, new Date(trade.openedAt).getTime() - 60_000);
-  const candles = await exchange.fetchOHLCV(normalized, timeframe, DEFAULT_MONITOR_LIMIT, 'binance', marketType, since);
+  const source = TRADITIONAL_MARKETS.has(marketType) ? 'yahoo' : 'binance';
+  const candles = await exchange.fetchOHLCV(normalized, timeframe, DEFAULT_MONITOR_LIMIT, source, marketType, since);
   const openedAtMs = new Date(trade.openedAt).getTime();
   return (candles || []).filter(candle => Number(candle.time || candle.openTime || 0) >= openedAtMs);
 }
@@ -401,7 +427,7 @@ export async function buildAndSaveDailyAudit({ date = getAuditDayKey(), sourceGr
   const filter = { dayKey: date };
   const cutoff = await getAuditStartedAt();
   if (cutoff) filter.openedAt = { $gte: cutoff };
-  if (sourceGroup !== 'all') filter.sourceGroup = sourceGroup;
+  applySourceGroupFilter(filter, sourceGroup);
   const trades = await SimulatedNexusTrade.find(filter).sort({ openedAt: 1 });
   const summary = buildDailyAuditSummary(trades, { date, sourceGroup });
   return await NexusDailyAudit.findOneAndUpdate(
@@ -441,7 +467,7 @@ export async function getSimulatedAuditDashboard({ sourceGroup = 'all', date = g
   const tradeFilter = { dayKey: date };
   const cutoff = await getAuditStartedAt();
   if (cutoff) tradeFilter.openedAt = { $gte: cutoff };
-  if (sourceGroup !== 'all') tradeFilter.sourceGroup = sourceGroup;
+  applySourceGroupFilter(tradeFilter, sourceGroup);
   const [trades, history] = await Promise.all([
     SimulatedNexusTrade.find(tradeFilter).sort({ openedAt: -1 }).limit(limit).lean(),
     NexusDailyAudit.find(sourceGroup === 'all' ? {} : { sourceGroup }).sort({ date: -1 }).limit(14).lean()

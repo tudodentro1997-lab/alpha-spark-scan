@@ -70,3 +70,15 @@ A aba Sinais atua como o ponto de entrada das seguintes especializações do cé
 - [[motor_de_analise]]
 - [[nexus_dashboard]]
 - [[live_pro]]
+
+## 2026-06-26 - Auditoria Auto alinhada ao Feed de Sinais
+
+- A Auditoria Auto deve auditar a mesma regua do `AutoSignalFeed`: fontes oficiais do scheduler, `ENTRY`/`EXECUTABLE`, score minimo, entrada, stop, TP e geometria valida.
+- Registros genericos do `signal_journal` vindos de WebSocket, scan manual, rejeicao, cooldown ou setup apenas observado nao podem aparecer como sinal automatico auditado.
+- Fontes aceitas como `autoscan`: `scheduler_boot`, `scheduler_scan`, `futures_fast_discovery`, `public_spot_boot`, `public_spot_scheduler`, `scheduler_traditional_boot` e `scheduler_traditional_scan`.
+- O monitor de trades simulados busca candles via Yahoo para Forex, Acoes e Commodities, preservando o modo apenas analitico desses mercados.
+
+Links:
+- [[nexus_dashboard]]
+- [[varredura_automatica]]
+- [[bugs_resolvidos]]

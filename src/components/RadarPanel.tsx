@@ -230,45 +230,45 @@ const ROUTE_VIEW: Record<RouteKey, {
   color: 'green' | 'red' | 'cyan' | 'amber' | 'slate';
 }> = {
   TREND: {
-    title: 'Continuacao de tendencia',
-    initialTitle: 'Continuidade em formacao',
-    explanation: 'O movimento ja tem direcao. A entrada boa depende de retomada ou pullback com risco controlado.',
-    watchFor: 'pullback saudavel, retomada da direcao e volume apoiando o movimento',
+    title: 'Continuação de tendência',
+    initialTitle: 'Continuidade em formação',
+    explanation: 'O movimento já tem direção. A entrada boa depende de retomada ou pullback com risco controlado.',
+    watchFor: 'pullback saudável, retomada da direção e volume apoiando o movimento',
     color: 'green',
   },
   REVERSAL: {
-    title: 'Possivel reversao',
-    initialTitle: 'Virada em observacao',
-    explanation: 'A tendencia anterior pode estar cansando, mas reversao precisa confirmar antes de virar ordem.',
-    watchFor: 'varredura de liquidez, mudanca de estrutura e rejeicao clara',
+    title: 'Possível reversão',
+    initialTitle: 'Virada em observação',
+    explanation: 'A tendência anterior pode estar cansando, mas a reversão precisa confirmar antes de virar ordem.',
+    watchFor: 'varredura de liquidez, mudança de estrutura e rejeição clara',
     color: 'amber',
   },
   BREAKOUT: {
-    title: 'Rompimento em preparacao',
+    title: 'Rompimento em preparação',
     initialTitle: 'Rompimento monitorado',
-    explanation: 'O preco esta testando uma barreira. O Nexus espera provar que nao e falso rompimento.',
-    watchFor: 'fechamento fora do nivel, reteste ou aceitacao com volume',
+    explanation: 'O preço está testando uma barreira. O Nexus espera provar que não é falso rompimento.',
+    watchFor: 'fechamento fora do nível, reteste ou aceitação com volume',
     color: 'cyan',
   },
   SQUEEZE: {
-    title: 'Compressao antes da explosao',
-    initialTitle: 'Compressao detectada',
-    explanation: 'O preco esta apertado em uma faixa. Ainda nao e entrada, mas pode nascer um movimento rapido ao romper.',
-    watchFor: 'expansao, rompimento da faixa e volume entrando na direcao da saida',
+    title: 'Compressão antes da explosão',
+    initialTitle: 'Compressão detectada',
+    explanation: 'O preço está apertado em uma faixa. Ainda não é entrada, mas pode nascer um movimento rápido ao romper.',
+    watchFor: 'expansão, rompimento da faixa e volume entrando na direção da saída',
     color: 'cyan',
   },
   RANGE: {
-    title: 'Lateralizacao em vigilancia',
+    title: 'Lateralização em vigilância',
     initialTitle: 'Range detectado',
-    explanation: 'O preco esta preso. So existe vantagem real perto das bordas ou depois de uma varredura clara.',
-    watchFor: 'rejeicao na borda, varredura de liquidez ou rompimento confirmado',
+    explanation: 'O preço está preso. Só existe vantagem real perto das bordas ou depois de uma varredura clara.',
+    watchFor: 'rejeição na borda, varredura de liquidez ou rompimento confirmado',
     color: 'slate',
   },
   UNKNOWN: {
-    title: 'Tese em avaliacao',
+    title: 'Tese em avaliação',
     initialTitle: 'Tese identificada',
     explanation: 'O Radar encontrou sinais iniciais, mas ainda precisa definir o tipo de oportunidade.',
-    watchFor: 'direcao, estrutura e risco mais claros',
+    watchFor: 'direção, estrutura e risco mais claros',
     color: 'slate',
   },
 };
@@ -716,7 +716,7 @@ function RadarOpportunityCard({
 
   return (
     <article
-      aria-label={`Analisar grafico de ${asset.base || asset.symbol.split('/')[0] || asset.symbol}`}
+      aria-label={`Analisar gráfico de ${asset.base || asset.symbol.split('/')[0] || asset.symbol}`}
       className={cn(
         'group relative cursor-pointer overflow-hidden rounded-lg border bg-[#071217] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60',
         cardTone.border,
@@ -893,12 +893,12 @@ function RadarOpportunityCard({
         {pattern?.name && (
           <p className="mt-3 flex items-center gap-2 text-[10px] text-white/55">
             <Activity size={12} className="text-cyan-300" />
-            Padrao observado: <span className="font-bold text-white/75">{pattern.name}</span>
+            Padrão observado: <span className="font-bold text-white/75">{pattern.name}</span>
           </p>
         )}
         {reasons.length > 0 && (
           <div className="mt-3 border-t border-white/10 pt-3">
-            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300/80">Por que ainda nao entrou</p>
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-300/80">Por que ainda não entrou</p>
             <p className="mt-1 text-[10px] leading-relaxed text-white/55">{reasons.join(' ')}</p>
           </div>
         )}
@@ -913,7 +913,7 @@ function RadarOpportunityCard({
             variant="ghost"
           >
             <ArrowRight size={14} className="mr-2" />
-            Abrir analise
+            Abrir análise
           </Button>
           <Button
             aria-label={`Cancelar monitoramento de ${asset.base || asset.symbol}`}
@@ -1128,7 +1128,7 @@ function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingP
   }
   return {
     tag: 'STANDARD_CONFIRMATION',
-    label: 'Confirmacao padrao',
+    label: 'Confirmação padrão',
     radarTone: 'neutral',
     priority: 50,
     shouldHighlight: false,

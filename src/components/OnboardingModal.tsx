@@ -42,7 +42,7 @@ const objectives: Array<{
   {
     id: "signals",
     title: "Encontrar oportunidade agora",
-    description: "Abre a varredura grafica e mostra sinais com entrada, stop e alvos.",
+    description: "Abre a varredura gráfica e mostra sinais com entrada, stop e alvos.",
     tab: "signals",
     icon: Radar,
   },
@@ -56,27 +56,27 @@ const objectives: Array<{
   {
     id: "hold",
     title: "Buscar moedas para hold",
-    description: "Abre a analise fundamentalista para avaliar projeto, liquidez e risco.",
+    description: "Abre a análise fundamentalista para avaliar projeto, liquidez e risco.",
     tab: "analysis",
     icon: Target,
   },
   {
     id: "nexus",
     title: "Acompanhar Radar Nexus",
-    description: "Mostra oportunidades em observacao, scouts e gatilhos ainda pendentes.",
+    description: "Mostra oportunidades em observação, scouts e gatilhos ainda pendentes.",
     tab: "nexus",
     icon: ShieldCheck,
   },
   {
     id: "ico",
-    title: "Procurar ICO e pre-listagem",
-    description: "Abre o scanner de projetos nao lancados ou em fase inicial.",
+    title: "Procurar ICO e pré-listagem",
+    description: "Abre o scanner de projetos não lançados ou em fase inicial.",
     tab: "ico",
     icon: Sparkles,
   },
   {
     id: "live",
-    title: "Ver grafico profissional",
+    title: "Ver gráfico profissional",
     description: "Abre o Live Pro para acompanhar candles, indicadores e leitura visual.",
     tab: "live",
     icon: LineChart,
@@ -96,12 +96,12 @@ const riskProfiles: Array<{
   {
     id: "moderate",
     title: "Moderado",
-    description: "Equilibrio entre quantidade de oportunidades e qualidade do sinal.",
+    description: "Equilíbrio entre quantidade de oportunidades e qualidade do sinal.",
   },
   {
     id: "aggressive",
     title: "Agressivo",
-    description: "Mais oportunidades, maior risco de ruido e falso rompimento.",
+    description: "Mais oportunidades, maior risco de ruído e falso rompimento.",
   },
 ];
 
@@ -131,7 +131,7 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
       <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-[#4F46E5]/30 bg-[#090919] shadow-[0_30px_100px_rgba(0,0,0,0.55)]">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#090919]/95 px-5 py-4 backdrop-blur-md">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.24em] text-[#00D1FF]">Guia rapido</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.24em] text-[#00D1FF]">Guia rápido</p>
             <h2 className="mt-1 text-xl font-black text-white">Configure seu primeiro uso</h2>
           </div>
           <button onClick={onClose} className="rounded-lg p-2 text-white/50 hover:bg-white/5 hover:text-white" aria-label="Fechar">
@@ -158,8 +158,8 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
               <div className="mb-4 flex items-start gap-3">
                 <Compass size={20} className="mt-0.5 text-[#00D1FF]" />
                 <div>
-                  <h3 className="text-sm font-black uppercase tracking-widest text-white">O que voce quer fazer primeiro?</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-white/50">O app abre direto no modulo certo. Voce pode trocar depois a qualquer momento.</p>
+                  <h3 className="text-sm font-black uppercase tracking-widest text-white">O que você quer fazer primeiro?</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-white/55">O app abre direto no módulo certo. Você pode trocar depois a qualquer momento.</p>
                 </div>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
@@ -196,8 +196,8 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
               <div className="mb-4 flex items-start gap-3">
                 <BarChart3 size={20} className="mt-0.5 text-[#00D1FF]" />
                 <div>
-                  <h3 className="text-sm font-black uppercase tracking-widest text-white">Mercado e nivel de filtro</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-white/50">Publico usa spot. Futuros ficam liberados apenas para admin.</p>
+                  <h3 className="text-sm font-black uppercase tracking-widest text-white">Mercado e nível de filtro</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-white/50">Público usa spot. Futuros ficam liberados apenas para admin.</p>
                 </div>
               </div>
 
@@ -205,8 +205,8 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
                 <div className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
                   <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-white/45">Mercado</p>
                   <div className="grid gap-2">
-                    <ChoiceButton active={market === "spot"} onClick={() => setMarket("spot")} title="Spot" description="Compra de ativo. Publico fica aqui." />
-                    <ChoiceButton active={market === "futures"} onClick={() => isAdmin && setMarket("futures")} title="Futures" description={isAdmin ? "Liberado para sua conta admin." : "Bloqueado para usuarios publicos."} disabled={!isAdmin} />
+                    <ChoiceButton active={market === "spot"} onClick={() => setMarket("spot")} title="Spot" description="Compra de ativo. Público fica aqui." />
+                    <ChoiceButton active={market === "futures"} onClick={() => isAdmin && setMarket("futures")} title="Futures" description={isAdmin ? "Liberado para sua conta admin." : "Bloqueado para usuários públicos."} disabled={!isAdmin} />
                   </div>
                 </div>
 
@@ -242,7 +242,7 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
               </div>
 
               <div className="rounded-xl border border-amber-400/20 bg-amber-400/8 p-4 text-xs leading-relaxed text-amber-100/75">
-                O Nexus entrega leitura, radar, entrada sugerida, stop e alvos. Isso nao e recomendacao financeira. Execucao automatica publica continua em breve.
+                O Nexus entrega leitura, radar, entrada sugerida, stop e alvos. Isso não é recomendação financeira. Execução automática pública continua em breve.
               </div>
             </section>
           )}
@@ -264,7 +264,7 @@ export function OnboardingModal({ open, isAdmin, onClose, onComplete }: Onboardi
               ) : (
                 <Button onClick={finish} className="bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] font-black">
                   <Check size={16} className="mr-2" />
-                  Comecar agora
+                  Começar agora
                 </Button>
               )}
             </div>

@@ -102,7 +102,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
     )}>
       <div className="flex flex-col items-center gap-4 text-center pt-2">
         <p className="text-[9px] font-black uppercase tracking-[0.22em] text-primary/75">
-          {officialAnalysis ? 'Leitura oficial do Nexus' : officialAnalysisLoading ? 'Consultando Nexus' : 'Previa visual local'}
+          {officialAnalysis ? 'Leitura oficial do Nexus' : officialAnalysisLoading ? 'Consultando Nexus' : 'Prévia visual local'}
         </p>
         <div className="relative">
           <CircularScore score={score} />
@@ -111,7 +111,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
               'text-[10px] font-black uppercase tracking-widest',
               direction === 'LONG' ? 'text-emerald-400' : direction === 'SHORT' ? 'text-red-400' : 'text-white/50'
             )}>
-              {direction ? `${direction} em analise` : 'Aguardando oportunidade'}
+              {direction ? `${direction} em análise` : 'Aguardando oportunidade'}
             </span>
           </div>
         </div>
@@ -120,7 +120,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
       <div className="mt-8 space-y-2">
         <div className="flex items-center gap-2 mb-4">
           <Zap size={14} className="text-primary" />
-          <h3 className="text-[10px] font-black text-white uppercase tracking-[0.3em]">Linha de decisao</h3>
+          <h3 className="text-[10px] font-black text-white uppercase tracking-[0.3em]">Linha de decisão</h3>
         </div>
         <StepItem
           step="01"

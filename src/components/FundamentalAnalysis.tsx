@@ -1602,7 +1602,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
       {top.length > 0 && (
         <div className="mt-5 grid grid-cols-1 gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-200">Tambem aprovados pelo filtro conservador: {top.length}</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-200">Também aprovados pelo filtro conservador: {top.length}</span>
             <span className="text-[10px] font-bold text-white/35">Escaneadas: {scan.scanned}</span>
           </div>
           {top.map((item, index) => (
@@ -1674,7 +1674,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
                   disabled={Boolean(activeAuditTarget)}
                   className="ml-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-100 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {isAuditing(auditTargetFor(item)) ? 'Abrindo analise...' : 'Abrir analise completa'}
+                  {isAuditing(auditTargetFor(item)) ? 'Abrindo análise...' : 'Abrir análise completa'}
                 </button>
               </div>
               <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-[10px] text-white/45">

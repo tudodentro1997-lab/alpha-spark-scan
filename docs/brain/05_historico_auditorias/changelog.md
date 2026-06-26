@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-06-26 - Aumento de 30% nos créditos e concessões de planos
+
+Tipo: feat, planos, precificação
+Módulo: SaaS / Financeiro / Backend / Frontend
+Arquivos alterados:
+- `backend/src/config/saasRules.js`
+- `backend/src/models/UserCredit.js`
+- `backend/src/services/saasManager.js`
+- `backend/src/services/auth/index.js`
+- `backend/src/services/schedulerService.js`
+- `src/components/PricingModal.tsx`
+- `docs/brain/04_infra_dados/planos_e_creditos.md`
+
+Resumo:
+- Aumentada a concessão de créditos diários e mensais em 30% para todos os planos para dar mais fôlego ao uso padrão de feed de Sinais Automáticos (Autoscan).
+- FREE: Limite mensal de 25 para 35 créditos; inicial de 50 para 65 créditos; resets diários de 5 para 7 créditos.
+- PLUS: Limite mensal de 100 para 130 créditos; resets diários de 20 para 26 créditos (permitindo até 5.2 horas de feed diário).
+- PRO: Limite mensal de 300 para 390 créditos; resets diários de 30 para 39 créditos (permitindo até 7.8 horas de feed diário).
+- ULTRA: Limite mensal de 1500 para 1950 créditos; resets diários de 50 para 65 créditos.
+- Atualizado o bônus diário geral no `schedulerService` de 5 para 7 créditos.
+- Atualizada a interface visual do modal de precificação (`PricingModal.tsx`) para refletir os novos valores de concessoes e resets.
+
 ## 2026-06-26 - Alinhamento do feed e radar do Nexus para usuários comuns
 
 Tipo: feat, user-experience, limites, planos

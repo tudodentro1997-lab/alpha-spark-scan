@@ -18,7 +18,7 @@ export function FeatureCostBadge({ feature, className }: FeatureCostBadgeProps) 
         className
       )}
     >
-      {isAdmin ? "Incluido para admin" : `${FEATURE_COSTS[feature]} Creditos`}
+      {isAdmin ? "Incluído para admin" : `${FEATURE_COSTS[feature]} Créditos`}
     </span>
   );
 }

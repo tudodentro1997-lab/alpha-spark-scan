@@ -1,7 +1,7 @@
 export const PLAN_LIMITS = {
   FREE: {
-    monthlyCredits: 25,
-    dailyCredits: 5,
+    monthlyCredits: 35,
+    dailyCredits: 7,
     maxCoins: 3,
     historyLimit: 3,
     autoExecution: false,
@@ -10,8 +10,8 @@ export const PLAN_LIMITS = {
     marketIntelligence: false
   },
   PLUS: {
-    monthlyCredits: 100,
-    dailyCredits: 20,
+    monthlyCredits: 130,
+    dailyCredits: 26,
     maxCoins: 10,
     historyLimit: 20,
     autoExecution: false,
@@ -20,8 +20,8 @@ export const PLAN_LIMITS = {
     marketIntelligence: true
   },
   PRO: {
-    monthlyCredits: 300,
-    dailyCredits: 30,
+    monthlyCredits: 390,
+    dailyCredits: 39,
     maxCoins: 30,
     historyLimit: 100,
     autoExecution: false,
@@ -30,8 +30,8 @@ export const PLAN_LIMITS = {
     marketIntelligence: true
   },
   ULTRA: {
-    monthlyCredits: 1500,
-    dailyCredits: 50,
+    monthlyCredits: 1950,
+    dailyCredits: 65,
     maxCoins: 999, // Ilimitado na prática, ou 100+
     historyLimit: 9999,
     autoExecution: true,

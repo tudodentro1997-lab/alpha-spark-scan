@@ -77,8 +77,8 @@ class SaasManager {
       const planLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS['FREE'];
       wallet = await UserCredit.create({
         userId,
-        monthlyCredits: userPlan === 'FREE' ? 50 : planLimits.monthlyCredits,
-        dailyCredits: planLimits.dailyCredits || 5,
+        monthlyCredits: userPlan === 'FREE' ? 65 : planLimits.monthlyCredits,
+        dailyCredits: planLimits.dailyCredits || 7,
         purchasedCredits: 0,
         lastDailyReset: new Date()
       });

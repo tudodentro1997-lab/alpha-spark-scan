@@ -144,7 +144,7 @@ class AuthService {
       const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
       wallet = await UserCredit.create({
         userId: user._id,
-        monthlyCredits: (user.plano === 'free' || !user.plano) ? 50 : planLimits.monthlyCredits,
+        monthlyCredits: (user.plano === 'free' || !user.plano) ? 65 : planLimits.monthlyCredits,
         purchasedCredits: 0,
         lastDailyReset: new Date()
       });
@@ -229,7 +229,7 @@ class AuthService {
       const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
       wallet = await UserCredit.create({
         userId: user._id,
-        monthlyCredits: (user.plano === 'free' || !user.plano) ? 50 : planLimits.monthlyCredits,
+        monthlyCredits: (user.plano === 'free' || !user.plano) ? 65 : planLimits.monthlyCredits,
         purchasedCredits: 0,
         lastDailyReset: new Date()
       });
@@ -288,7 +288,7 @@ class AuthService {
       const planLimits = PLAN_LIMITS[user.plano?.toUpperCase() || 'FREE'] || PLAN_LIMITS['FREE'];
       wallet = await UserCredit.create({
         userId: user._id,
-        monthlyCredits: (user.plano === 'free' || !user.plano) ? 50 : planLimits.monthlyCredits,
+        monthlyCredits: (user.plano === 'free' || !user.plano) ? 65 : planLimits.monthlyCredits,
         purchasedCredits: 0,
         lastDailyReset: new Date()
       });

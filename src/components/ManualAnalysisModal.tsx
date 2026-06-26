@@ -617,7 +617,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                 <MetricCard label="Dados reais" value={isDataLoaded ? "PRONTOS" : "COLETANDO"} highlight />
               </div>
               <p className="text-[9px] text-slate-500 font-mono">
-                Progresso ilustrativo. O servidor retorna apenas o resultado final da analise.
+                Progresso ilustrativo. O servidor retorna apenas o resultado final da análise.
               </p>
 
               {/* CANDLESTICK CHART SCANNER */}

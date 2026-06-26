@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-06-26 - Alinhamento do feed e radar do Nexus para usuários comuns
+
+Tipo: feat, user-experience, limites, planos
+Módulo: Nexus / Radar / Feed de Sinais / Backend
+Arquivos alterados:
+- `backend/src/routes/radarRoutes.js`
+- `backend/src/controllers/marketController.js`
+- `src/pages/Index.tsx`
+- `src/components/AutoSignalFeed.tsx`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/04_infra_dados/planos_e_creditos.md`
+
+Resumo:
+- Removida a restrição no backend e no frontend que impedia usuários comuns de ver o mercado de Futuros no feed automático do Nexus e no Radar.
+- Usuários normais agora podem acessar e visualizar sinais de Futuros (seguindo o mesmo modo da conta Admin) para evitar a escassez de dados encontrada no mercado Spot.
+- Implementado fatiamento (slice) dinâmico baseado nos limites de cada plano (`maxCoins` em `PLAN_LIMITS`) no backend do feed de sinais (`getAutoSignals`) e no Radar (`radarRoutes.js`) para garantir conformidade com as regras do produto.
+- Usuários premium (PLUS/PRO/ULTRA/ADMIN) agora têm o mercado padrão configurado como `'futures'` no painel inicial do Nexus.
+
+Validação:
+- Executada a suíte de testes do feed de sinais com sucesso: `npm run test:auto-signal-feed`
+- Executado frontend build.
+
 ## 2026-06-26 - Auditoria Auto alinhada ao feed da aba Sinais
 
 Tipo: fix, auditoria, sinais, multi-mercado

@@ -64,7 +64,7 @@ const normalizeScreenshotMarket = (value = 'spot') => {
 
 const normalizeMarketForUser = (req, value = 'spot') => {
   const requested = normalizeScreenshotMarket(value);
-  if (requested === 'futures' && !isAdminUser(req.user)) return 'spot';
+  // Normal users can access futures as well to follow the same mode as admin.
   return requested;
 };
 
@@ -989,6 +989,25 @@ export const getAutoSignals = async (req, res) => {
     } else {
       feed.refreshing = false;
     }
+
+    // Limit returned signals and watchlist according to the user's plan
+    if (!isAdmin && feed) {
+      const { PLAN_LIMITS } = await import('../config/saasRules.js');
+      const rawPlan = String(user?.plano || 'free').toUpperCase();
+      const plan = rawPlan === 'PREMIUM' ? 'ULTRA' : rawPlan;
+      const limits = PLAN_LIMITS[plan] || PLAN_LIMITS.FREE;
+      const maxCoins = limits.maxCoins || 3;
+
+      if (Array.isArray(feed.signals)) {
+        feed.signals = feed.signals.slice(0, maxCoins);
+      }
+      if (Array.isArray(feed.watchlist)) {
+        feed.watchlist = feed.watchlist.slice(0, maxCoins);
+      }
+      feed.published = feed.signals ? feed.signals.length : 0;
+      feed.watching = feed.watchlist ? feed.watchlist.length : 0;
+    }
+
     sendSuccess(res, feed);
   } catch (error) {
     sendError(res, error);

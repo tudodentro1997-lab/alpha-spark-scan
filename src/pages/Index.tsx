@@ -127,8 +127,9 @@ const Index = () => {
   const onboardingKey = `alpha_spark_onboarding_v1_${user?.email || 'anonymous'}`;
 
   useEffect(() => {
-    setMarketType(isAdmin ? 'futures' : 'spot');
-  }, [isAdmin]);
+    const isPremiumUser = isAdmin || (user?.plano && ['plus', 'pro', 'ultra', 'premium'].includes(user.plano.toLowerCase()));
+    setMarketType(isPremiumUser ? 'futures' : 'spot');
+  }, [isAdmin, user?.plano]);
 
   useEffect(() => {
     const loadCryptoSymbols = async () => {
@@ -174,10 +175,10 @@ const Index = () => {
 
   const completeOnboarding = useCallback((result: { tab: string; marketType: 'spot' | 'futures'; scanMode: 'safe' | 'aggressive' }) => {
     setActiveTab(result.tab);
-    setMarketType(isAdmin ? result.marketType : 'spot');
+    setMarketType(result.marketType);
     setScanMode(result.scanMode);
     closeOnboarding(result);
-  }, [closeOnboarding, isAdmin]);
+  }, [closeOnboarding]);
 
   useEffect(() => {
     if (!isAdmin) return;

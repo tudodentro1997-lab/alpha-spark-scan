@@ -16,49 +16,51 @@ import java.util.Map;
 public class MainActivity extends BridgeActivity {
 
     @Override
-    public void onCreate(Bundle savedInstanceState) {
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         // Sobrescreve o WebViewClient para bypassar o aviso do ngrok
-        this.bridge.getWebView().setWebViewClient(new com.getcapacitor.BridgeWebViewClient(this.bridge) {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-
-                // Aplica bypass apenas para URLs do ngrok
-                if (url.contains("ngrok-free") || url.contains("ngrok.io") || url.contains("ngrok.app")) {
-                    return interceptNgrokRequest(request);
+        this.bridge.getWebView().setWebViewClient(
+            new com.getcapacitor.BridgeWebViewClient(this.bridge) {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    String url = request.getUrl().toString();
+                    String method = request.getMethod();
+                    
+                    // Intercepta apenas requisições GET que não sejam de API (/api/) para bypassar o aviso do ngrok
+                    if ("GET".equalsIgnoreCase(method) && 
+                        !url.contains("/api/") && 
+                        (url.contains("ngrok-free") || url.contains("ngrok.io") || url.contains("ngrok.app"))) {
+                        return makeNgrokRequest(request);
+                    }
+                    return super.shouldInterceptRequest(view, request);
                 }
-                return super.shouldInterceptRequest(view, request);
             }
-        });
+        );
     }
 
-    /**
-     * Refaz a request HTTP adicionando o header ngrok-skip-browser-warning
-     * para bypassar a página de aviso do ngrok no Android WebView
-     */
-    private WebResourceResponse interceptNgrokRequest(WebResourceRequest request) {
+    private WebResourceResponse makeNgrokRequest(WebResourceRequest request) {
+        HttpURLConnection connection = null;
         try {
             URL url = new URL(request.getUrl().toString());
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod(request.getMethod());
 
-            // Copia os headers originais
             for (Map.Entry<String, String> entry : request.getRequestHeaders().entrySet()) {
                 connection.setRequestProperty(entry.getKey(), entry.getValue());
             }
 
             // Headers para bypassar o ngrok
             connection.setRequestProperty("ngrok-skip-browser-warning", "true");
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 TitanApp/1.0 Android");
-            connection.setRequestMethod(request.getMethod());
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(true);
             connection.connect();
 
             int statusCode = connection.getResponseCode();
             String contentType = connection.getContentType();
-            if (contentType == null) contentType = "text/html";
+            if (contentType == null) contentType = "text/html; charset=utf-8";
 
             String mimeType = contentType.split(";")[0].trim();
             String charset = "utf-8";
@@ -66,29 +68,26 @@ public class MainActivity extends BridgeActivity {
                 charset = contentType.split("charset=")[1].trim();
             }
 
-            // Copia os headers de resposta
             Map<String, String> responseHeaders = new HashMap<>();
             for (Map.Entry<String, List<String>> entry : connection.getHeaderFields().entrySet()) {
                 if (entry.getKey() != null && !entry.getValue().isEmpty()) {
                     responseHeaders.put(entry.getKey(), entry.getValue().get(0));
                 }
             }
+            responseHeaders.remove("X-Frame-Options");
 
-            InputStream inputStream = statusCode >= 400
-                    ? connection.getErrorStream()
-                    : connection.getInputStream();
+            InputStream inputStream;
+            try {
+                inputStream = connection.getInputStream();
+            } catch (IOException e) {
+                inputStream = connection.getErrorStream();
+            }
 
-            return new WebResourceResponse(
-                    mimeType,
-                    charset,
-                    statusCode,
-                    statusCode == 200 ? "OK" : "Error",
-                    responseHeaders,
-                    inputStream
-            );
+            return new WebResourceResponse(mimeType, charset, statusCode, "OK", responseHeaders, inputStream);
 
         } catch (IOException e) {
-            return null; // Deixa o WebView tratar normalmente em caso de erro
+            if (connection != null) connection.disconnect();
+            return null;
         }
     }
 }

@@ -372,7 +372,7 @@ export async function fetchAssetAnalysis(
     return normalizeCryptoAsset(data);
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
-      throw new Error('Tempo limite da analise excedido. A exchange ou o servidor demorou mais de 120 segundos.');
+      throw new Error('Tempo limite da análise excedido. A exchange ou o servidor demorou mais de 120 segundos.');
     }
     console.error(`⚠️ Erro ao analisar ${symbol} no Hub:`, error);
     throw error; // Re-lança para que o Index.tsx possa mostrar o erro real no toast

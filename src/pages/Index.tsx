@@ -64,10 +64,10 @@ const PublicNexusComingSoon = () => (
     <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 shadow-[0_0_24px_rgba(0,255,156,0.12)]">
       <ShieldCheck size={28} className="text-primary" />
     </div>
-    <h2 className="text-xl font-black text-white mb-2 uppercase tracking-widest">Execucao automatica em breve</h2>
+    <h2 className="text-xl font-black text-white mb-2 uppercase tracking-widest">Execução automática em breve</h2>
     <p className="mx-auto max-w-xl text-sm leading-6 text-white/55">
-      O Nexus ja entrega radar, sinais, analise, entrada sugerida, stop e alvos.
-      A automacao completa fica em desenvolvimento para uma proxima etapa.
+      O Nexus já entrega radar, sinais, análise, entrada sugerida, stop e alvos.
+      A automação completa fica em desenvolvimento para uma próxima etapa.
     </p>
   </div>
 );
@@ -430,7 +430,7 @@ const Index = () => {
       return;
     }
 
-    // Usuario publico usa HTTP autenticado. WebSocket de controle e restrito ao admin.
+    // Usuário público usa HTTP autenticado. WebSocket de controle é restrito ao admin.
     scanTransportRef.current = 'http';
     const controller = new AbortController();
     httpScanAbortRef.current = controller;
@@ -512,7 +512,7 @@ const Index = () => {
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         const message = httpScanCancelledRef.current
-          ? 'Varredura cancelada pelo usuario.'
+          ? 'Varredura cancelada pelo usuário.'
           : 'Tempo limite da varredura atingido. Tente novamente em alguns segundos.';
         setScanLogs(prev => [
           ...prev,
@@ -526,7 +526,7 @@ const Index = () => {
         ].slice(-50));
         if (!httpScanCancelledRef.current) toast.error(message);
       } else {
-        toast.error(`Falha na varredura: ${err.message || "Erro de conexao com o Hub"}`);
+        toast.error(`Falha na varredura: ${err.message || "Erro de conexão com o Hub"}`);
       }
     } finally {
       window.clearInterval(progressTimer);
@@ -745,9 +745,9 @@ const Index = () => {
                         <Crown size={14} className="text-amber-400 group-hover:scale-110 transition-transform" />
                         <span className="text-[10px] md:text-[11px] font-black text-amber-400">UPGRADE</span>
                       </button>
-                      <button title="Meu plano e creditos" onClick={() => setIsAccountPlanOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#00D1FF]/10 to-[#4F46E5]/10 border border-[#00D1FF]/30 hover:border-[#00D1FF] transition-colors group">
+                      <button title="Meu plano e créditos" onClick={() => setIsAccountPlanOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#00D1FF]/10 to-[#4F46E5]/10 border border-[#00D1FF]/30 hover:border-[#00D1FF] transition-colors group">
                          <Zap size={14} className="text-[#00D1FF] group-hover:scale-110 transition-transform" />
-                         <span className="text-[11px] font-black text-white">{isAdmin ? "INCLUIDO" : (user?.creditBalance ?? 0)} <span className="text-[#9CA3D4]">{isAdmin ? "ADMIN" : "SPARK CREDITS"}</span></span>
+                         <span className="text-[11px] font-black text-white">{isAdmin ? "INCLUÍDO" : (user?.creditBalance ?? 0)} <span className="text-[#9CA3D4]">{isAdmin ? "ADMIN" : "SPARK CREDITS"}</span></span>
                       </button>
                     </>
                   )}
@@ -755,7 +755,7 @@ const Index = () => {
                     <LanguageSelector />
                   )}
                   
-                  <button title="Guia rapido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white">
+                  <button title="Guia rápido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white">
                      <Info size={16} />
                   </button>
                   <button className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white relative">
@@ -1101,7 +1101,7 @@ const Index = () => {
                           )}
                           {isAdmin && (
                             <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
-                              <History size={14} /> Historico
+                              <History size={14} /> Histórico
                             </TabsTrigger>
                           )}
                         </TabsList>
@@ -1150,7 +1150,7 @@ const Index = () => {
           {activeTab === 'analysis' && (
             <div className="space-y-6 md:space-y-8">
               {isAuthenticated ? (
-                ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Analise Institucional" /> : <FundamentalAnalysis />
+                ['free'].includes((user?.plano || '').toLowerCase()) ? <UpgradeWall feature="Análise Institucional" /> : <FundamentalAnalysis />
               ) : <LoginWall feature="Análise Institucional" />}
               <DisclaimerBanner />
             </div>

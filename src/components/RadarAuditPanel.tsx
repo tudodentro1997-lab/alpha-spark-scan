@@ -143,13 +143,13 @@ const SCORE_LABELS: Record<string, string> = {
 
 const SOURCE_GROUP_LABELS: Record<string, string> = {
   radar: 'Radar Nexus',
-  manual: 'Analise manual',
-  scan: 'Varredura automatica',
-  fast_discovery: 'Descoberta rapida',
-  public_spot: 'Spot publico',
+  manual: 'Análise manual',
+  scan: 'Varredura automática',
+  fast_discovery: 'Descoberta rápida',
+  public_spot: 'Spot público',
   scheduler: 'Scheduler operacional',
   realtime: 'Tempo real/WebSocket',
-  execution: 'Execucao Nexus',
+  execution: 'Execução Nexus',
   other: 'Outros',
 };
 

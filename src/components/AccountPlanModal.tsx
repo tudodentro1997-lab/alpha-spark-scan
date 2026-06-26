@@ -31,21 +31,21 @@ type WalletData = {
 };
 
 const FEATURE_LABELS: Record<string, string> = {
-  analise_simples: "Analise grafica manual",
-  analise_fundamental: "Analise fundamentalista",
+  analise_simples: "Análise gráfica manual",
+  analise_fundamental: "Análise fundamentalista",
   sinal_print: "Sinal por print",
-  scan_simples: "Varredura grafica global",
+  scan_simples: "Varredura gráfica global",
   scan_fundamental: "Varredura de hold",
   scan_icos: "Scanner de ICO",
-  backtest_basico: "Backtest basico",
-  backtest_avancado: "Backtest avancado",
-  relatorio_premium: "Relatorio premium",
+  backtest_basico: "Backtest básico",
+  backtest_avancado: "Backtest avançado",
+  relatorio_premium: "Relatório premium",
 };
 
 const TYPE_LABELS: Record<string, string> = {
-  monthly_grant: "Credito concedido",
-  daily_grant: "Creditos diarios",
-  purchase: "Compra de creditos",
+  monthly_grant: "Crédito concedido",
+  daily_grant: "Créditos diários",
+  purchase: "Compra de créditos",
   usage: "Recurso utilizado",
   adjustment: "Ajuste de saldo",
 };
@@ -104,8 +104,8 @@ export function AccountPlanModal({
             <>
               <div className="grid gap-3 md:grid-cols-3">
                 <SummaryCard icon={<Crown size={17} />} label="Plano atual" value={plan} detail={isAdmin ? "Acesso administrativo" : "Assinatura ativa"} />
-                <SummaryCard icon={<Zap size={17} />} label="Saldo disponivel" value={isAdmin ? "Incluido" : String(balance)} detail={isAdmin ? "Sem consumo para admin" : "Nexus Credits"} />
-                <SummaryCard icon={<CalendarDays size={17} />} label="Creditos diarios" value={isAdmin ? "Incluido" : `+${wallet?.planLimits.dailyCredits || 0}`} detail="Acumulados diariamente" />
+                <SummaryCard icon={<Zap size={17} />} label="Saldo disponível" value={isAdmin ? "Incluído" : String(balance)} detail={isAdmin ? "Sem consumo para admin" : "Nexus Credits"} />
+                <SummaryCard icon={<CalendarDays size={17} />} label="Créditos diários" value={isAdmin ? "Incluído" : `+${wallet?.planLimits.dailyCredits || 0}`} detail="Acumulados diariamente" />
               </div>
 
               {!isAdmin && (
@@ -113,7 +113,7 @@ export function AccountPlanModal({
                   <div>
                     <p className="text-xs font-black uppercase tracking-widest text-white">Detalhes do saldo</p>
                     <p className="mt-1 text-xs text-white/55">
-                      Plano e creditos diarios: {wallet?.balance.monthlyCredits || 0}. Comprados: {wallet?.balance.purchasedCredits || 0}.
+                      Plano e créditos diários: {wallet?.balance.monthlyCredits || 0}. Comprados: {wallet?.balance.purchasedCredits || 0}.
                     </p>
                   </div>
                   <Button onClick={() => { onClose(); onOpenPricing(); }} className="bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] font-black">
@@ -131,7 +131,7 @@ export function AccountPlanModal({
                   {Object.entries(wallet?.featureCosts || {}).filter(([key]) => FEATURE_LABELS[key]).map(([key, cost]) => (
                     <div key={key} className="flex items-center justify-between rounded-lg border border-white/8 bg-white/[0.025] px-3 py-2.5">
                       <span className="text-xs font-semibold text-white/65">{FEATURE_LABELS[key]}</span>
-                      <span className="text-xs font-black text-amber-300">{isAdmin ? "Incluido" : `${cost} cr.`}</span>
+                      <span className="text-xs font-black text-amber-300">{isAdmin ? "Incluído" : `${cost} cr.`}</span>
                     </div>
                   ))}
                 </div>
@@ -140,7 +140,7 @@ export function AccountPlanModal({
               <section>
                 <div className="mb-3 flex items-center gap-2">
                   <History size={16} className="text-[#00D1FF]" />
-                  <h3 className="text-xs font-black uppercase tracking-[0.2em] text-white">Historico recente</h3>
+                  <h3 className="text-xs font-black uppercase tracking-[0.2em] text-white">Histórico recente</h3>
                 </div>
                 {wallet?.transactions.length ? (
                   <div className="overflow-hidden rounded-xl border border-white/10">
@@ -159,14 +159,14 @@ export function AccountPlanModal({
                   </div>
                 ) : (
                   <div className="rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-white/40">
-                    Nenhuma movimentacao de creditos registrada ainda.
+                    Nenhuma movimentação de créditos registrada ainda.
                   </div>
                 )}
               </section>
 
               <div className="flex items-start gap-2 rounded-xl border border-cyan-400/15 bg-cyan-400/5 p-3 text-[11px] leading-relaxed text-white/50">
                 <Sparkles size={14} className="mt-0.5 shrink-0 text-cyan-300" />
-                O custo aparece antes de cada recurso. A execucao automatica publica permanece em breve e nao faz parte do consumo atual.
+                O custo aparece antes de cada recurso. A execução automática pública permanece em breve e não faz parte do consumo atual.
               </div>
             </>
           )}

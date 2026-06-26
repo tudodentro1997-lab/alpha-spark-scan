@@ -185,18 +185,18 @@ export function SimulatedNexusAuditPanel({
   }, [load]);
 
   const resetHistory = useCallback(async () => {
-    const ok = window.confirm('Zerar o historico da auditoria simulada? Trades reais e journal bruto nao serao apagados.');
+    const ok = window.confirm('Zerar o histórico da auditoria simulada? Trades reais e journal bruto não serão apagados.');
     if (!ok) return;
     setRunning(true);
     try {
       const response = await authFetch(`${getApiBaseUrl()}/bot/simulated-audit/reset`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok || data.success === false) throw new Error(data.error || 'Falha ao resetar auditoria simulada.');
-      toast.success('Historico simulado zerado. A auditoria comeca a partir de agora.');
+      toast.success('Histórico simulado zerado. A auditoria começa a partir de agora.');
       await load();
     } catch (error) {
       console.error(error);
-      toast.error('Falha ao resetar historico simulado.');
+      toast.error('Falha ao resetar histórico simulado.');
     } finally {
       setRunning(false);
     }

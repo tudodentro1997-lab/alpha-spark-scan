@@ -421,7 +421,7 @@ export const AutoSignalsAuditPanel = () => {
       <SimulatedNexusAuditPanel
         scope="autoscan"
         title="Auditoria Auto em tempo real"
-        subtitle="Cada sinal automatico com plano completo vira um trade simulado e fica monitorado ate bater o TP principal ou o stop."
+        subtitle="Cada sinal automático com plano completo vira um trade simulado e fica monitorado até bater o TP principal ou o stop."
       />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">

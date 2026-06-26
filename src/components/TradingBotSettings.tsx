@@ -258,7 +258,7 @@ export const TradingBotSettings = ({ onStatusChange }: { onStatusChange?: (activ
       }
     } catch (e) {
       setIsBotActive(originalState);
-      toast.error(e instanceof Error ? e.message : "Erro ao alterar status do bot. Verifique sua conexao.");
+      toast.error(e instanceof Error ? e.message : "Erro ao alterar status do bot. Verifique sua conexão.");
     } finally {
       setIsPending(false);
     }

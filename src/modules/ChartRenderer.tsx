@@ -220,23 +220,23 @@ function clampPopoverPosition(x: number, y: number) {
 }
 const TOOL_HINTS: Record<DrawingTool, string> = {
   cursor: 'Selecione, mova e ajuste desenhos.',
-  trendline: 'Arraste entre dois pontos da tendencia.',
+  trendline: 'Arraste entre dois pontos da tendência.',
   ray: 'Linha que continua para frente a partir do ponto inicial.',
-  extendedline: 'Linha infinita atravessando todo o grafico.',
-  hline: 'Marque suporte, resistencia, alvo ou alerta de preco.',
-  vline: 'Marque candle, horario, noticia ou evento.',
-  channel: 'Desenhe a inclinacao do canal e a faixa paralela.',
-  rectangle: 'Marque range, acumulacao ou zona de interesse.',
-  support: 'Marque zona onde compradores defenderam preco.',
-  resistance: 'Marque zona onde vendedores defenderam preco.',
+  extendedline: 'Linha infinita atravessando todo o gráfico.',
+  hline: 'Marque suporte, resistência, alvo ou alerta de preço.',
+  vline: 'Marque candle, horário, notícia ou evento.',
+  channel: 'Desenhe a inclinação do canal e a faixa paralela.',
+  rectangle: 'Marque range, acumulação ou zona de interesse.',
+  support: 'Marque zona onde compradores defenderam preço.',
+  resistance: 'Marque zona onde vendedores defenderam preço.',
   fibonacci: 'Meça retrações do movimento.',
-  fibextension: 'Projete alvos de extensao do movimento.',
-  measure: 'Meça preco, percentual e tempo entre dois pontos.',
+  fibextension: 'Projete alvos de extensão do movimento.',
+  measure: 'Meça preço, percentual e tempo entre dois pontos.',
   long: 'Visualize risco e retorno para compra.',
   short: 'Visualize risco e retorno para venda.',
-  arrow: 'Aponte rejeicao, rompimento ou reteste.',
+  arrow: 'Aponte rejeição, rompimento ou reteste.',
   brush: 'Desenho livre.',
-  text: 'Anotacao no grafico.',
+  text: 'Anotação no gráfico.',
 };
 
 function id() {
@@ -505,7 +505,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         }
         if (indValuesContainer) {
           indValuesContainer.innerHTML = `
-            <div class="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
+            <div class="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando gráfico</div>
           `;
         }
         return;
@@ -1454,7 +1454,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               'flex items-center gap-2 rounded-md border px-2.5 py-2 text-[9px] font-black uppercase tracking-wider transition-colors sm:px-3 sm:text-[10px]',
               showNexusOverlay ? 'bg-primary/10 border-primary/30 text-primary' : 'border-white/10 text-white/45'
             )}
-            title="Mostrar leitura oficial do Nexus no grafico"
+            title="Mostrar leitura oficial do Nexus no gráfico"
           >
             <Brain size={13} />
             <span>Nexus<span className="hidden sm:inline"> Overlay</span></span>
@@ -1588,7 +1588,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
             >
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-[8px] font-black uppercase tracking-[0.18em] text-primary">Padrao da ferramenta</div>
+                  <div className="text-[8px] font-black uppercase tracking-[0.18em] text-primary">Padrão da ferramenta</div>
                   <div className="mt-1 text-[12px] font-black text-white">{toolLabel}</div>
                 </div>
                 <button
@@ -1663,7 +1663,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               </div>
 
               <p className="mt-3 rounded-xl bg-white/[0.035] px-3 py-2 text-[10px] leading-relaxed text-white/42">
-                Clique na ferramenta para usar. Segure por 3s para ajustar esse padrao.
+                Clique na ferramenta para usar. Segure por 3s para ajustar esse padrão.
               </p>
             </div>
           );
@@ -1684,7 +1684,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                 {officialAnalysis.setup?.name || officialAnalysis.signalReason || 'Monitorando estrutura'}
               </p>
               <p className="mt-1 hidden text-[10px] leading-relaxed text-white/55 sm:block">
-                {officialAnalysis.executionBlockers?.[0] || officialAnalysis.detailedAnalysis?.operationalPlan?.requiredConfirmation || 'Zonas oficiais exibidas no grafico.'}
+                {officialAnalysis.executionBlockers?.[0] || officialAnalysis.detailedAnalysis?.operationalPlan?.requiredConfirmation || 'Zonas oficiais exibidas no gráfico.'}
               </p>
             </div>
           )}
@@ -1798,7 +1798,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           <div ref={chartContainerRef} className="w-full h-full" />
 
           <div ref={indValuesRef} className="pointer-events-none absolute left-2 top-14 z-20 flex max-w-[calc(100%-16px)] flex-col gap-1 sm:left-3 sm:top-3">
-            <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando grafico</div>
+            <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando gráfico</div>
           </div>
         </main>
       </div>

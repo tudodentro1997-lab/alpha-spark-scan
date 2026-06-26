@@ -228,10 +228,10 @@ function statusTone(status: string) {
 function inferPattern(candles: NormalizedCandle[], status: string, strength: number) {
   if (candles.length < 24) {
     return {
-      name: "Sem padrao dominante",
+      name: "Sem padrão dominante",
       status: "Dados limitados",
       type: "neutral",
-      explanation: "Ainda faltam candles suficientes para desenhar um padrao confiavel.",
+      explanation: "Ainda faltam candles suficientes para desenhar um padrão confiável.",
     };
   }
 
@@ -252,42 +252,42 @@ function inferPattern(candles: NormalizedCandle[], status: string, strength: num
 
   if (compressed && bullishPressure) {
     return {
-      name: "Compressao abaixo da resistencia",
+      name: "Compressão abaixo da resistência",
       status: "Aguardando rompimento",
       type: "squeeze_long",
-      explanation: "O BTC esta comprimido perto da borda superior. Se romper com fechamento e volume, favorece continuacao de alta.",
+      explanation: "O BTC está comprimido perto da borda superior. Se romper com fechamento e volume, favorece continuação de alta.",
     };
   }
   if (compressed && bearishPressure) {
     return {
-      name: "Compressao sobre suporte",
+      name: "Compressão sobre suporte",
       status: "Aguardando perda do suporte",
       type: "squeeze_short",
-      explanation: "O BTC esta pressionando a parte baixa do range. A perda do suporte pode acelerar a queda.",
+      explanation: "O BTC está pressionando a parte baixa do range. A perda do suporte pode acelerar a queda.",
     };
   }
   if (status === "BULLISH" && impulsePct > 1 && strength >= 55) {
     return {
-      name: "Pullback de continuacao",
+      name: "Pullback de continuação",
       status: "Em desenvolvimento",
       type: "bull_flag",
-      explanation: "A estrutura ainda favorece alta, mas o ideal e buscar entrada em pullback ou rompimento confirmado.",
+      explanation: "A estrutura ainda favorece alta, mas o ideal é buscar entrada em pullback ou rompimento confirmado.",
     };
   }
   if (status === "BEARISH" && impulsePct < -1 && strength >= 55) {
     return {
-      name: "Pullback de continuacao bearish",
+      name: "Pullback de continuação bearish",
       status: "Em desenvolvimento",
       type: "bear_flag",
-      explanation: "A estrutura favorece queda. Repique fraco contra a tendencia pode virar nova pernada de baixa.",
+      explanation: "A estrutura favorece queda. Repique fraco contra a tendência pode virar nova pernada de baixa.",
     };
   }
 
   return {
-    name: "Range tecnico",
-    status: "Sem confirmacao",
+    name: "Range técnico",
+    status: "Sem confirmação",
     type: "range",
-    explanation: "O BTC esta sem padrao dominante forte. O melhor e esperar rompimento, reteste ou perda clara de uma borda.",
+    explanation: "O BTC está sem padrão dominante forte. O melhor é esperar rompimento, reteste ou perda clara de uma borda.",
   };
 }
 
@@ -843,14 +843,14 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <InfoBlock
                 icon={Layers}
-                title="Padrao detectado"
+                title="Padrão detectado"
                 value={pattern.name}
                 subtitle={`Status: ${pattern.status}`}
                 toneClass="text-sky-300"
               />
               <InfoBlock
                 icon={Activity}
-                title="O que esta acontecendo"
+                title="O que está acontecendo"
                 value={pattern.explanation}
                 subtitle={data?.summary?.explanation || trendText}
                 toneClass={selectedTone.text}

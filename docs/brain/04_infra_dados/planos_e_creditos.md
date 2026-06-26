@@ -42,11 +42,11 @@ Links:
 
 ## Preços de Planos e Assinaturas (Mensal apenas)
 
-| Plano | Valor Mensal |
-| --- | ---: |
-| FREE | Grátis |
-| PLUS | R$ 29,90 |
-| PRO | R$ 49,90 |
+| Plano | Valor Mensal | Crédito Inicial / Assinatura | Créditos Diários (Resets) |
+| --- | :---: | :---: | :---: |
+| FREE | Grátis | 65 | 7 |
+| PLUS | R$ 29,90 | 130 | 26 |
+| PRO | R$ 49,90 | 390 | 39 |
 
 *Nota: Planos ULTRA, trimestrais e anuais foram removidos temporariamente por decisão do produto.*
 

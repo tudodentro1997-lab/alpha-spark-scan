@@ -49,7 +49,7 @@ const normalizeBackendUser = (raw: any, fallbackEmail = ""): PublicUser => {
   const email = raw?.email || fallbackEmail;
   return {
     id: raw?.id || raw?._id || raw?.uid || email,
-    nome: raw?.nome || raw?.name || email || "Usuario",
+    nome: raw?.nome || raw?.name || email || "Usuário",
     email,
     dataCriacao: raw?.dataCriacao || raw?.createdAt || new Date().toISOString(),
     plano: String(raw?.plano || "free").toLowerCase() as PublicUser["plano"],

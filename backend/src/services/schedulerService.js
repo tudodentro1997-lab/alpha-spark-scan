@@ -359,8 +359,8 @@ class SchedulerService {
           try {
             // 💸 DISTRIBUIÇÃO DIÁRIA DE CRÉDITOS (RENOVAÇÃO)
             const { UserCredit } = await import('../models/UserCredit.js');
-            const result = await UserCredit.updateMany({}, { $inc: { monthlyCredits: 5 } });
-            logger.info(`[SAAS] Bônus Diário: ${result.modifiedCount} usuários receberam +5 Nexus Credits.`);
+            const result = await UserCredit.updateMany({}, { $inc: { monthlyCredits: 7 } });
+            logger.info(`[SAAS] Bônus Diário: ${result.modifiedCount} usuários receberam +7 Nexus Credits.`);
 
             const status = riskGuard.getRiskStatus();
             const openTrades = await Trade.countDocuments({ status: 'OPEN' });

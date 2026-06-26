@@ -60,10 +60,10 @@ export function PersonalNexusSetup() {
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-300/20 bg-emerald-300/10">
           <ShieldCheck size={26} className="text-emerald-300" />
         </div>
-        <h2 className="text-lg font-black uppercase tracking-widest">Conexao por API em breve</h2>
+        <h2 className="text-lg font-black uppercase tracking-widest">Conexão por API em breve</h2>
         <p className="mt-3 text-sm leading-6 text-white/55">
-          O app publico usa o Nexus para radar, sinais, entrada sugerida, stop e alvos.
-          A automacao completa fica em desenvolvimento para uma proxima etapa.
+          O app público usa o Nexus para radar, sinais, entrada sugerida, stop e alvos.
+          A automação completa fica em desenvolvimento para uma próxima etapa.
         </p>
       </div>
     </section>
@@ -85,7 +85,7 @@ export function PersonalNexusSetup() {
       setRisk(result.settings?.riskConfig || DEFAULT_RISK);
       setProfile(result.settings?.tradingProfile || "MODERATE");
     } catch (error) {
-      toast.error(error.message || "Nao foi possivel carregar Meu Nexus.");
+      toast.error(error.message || "Não foi possível carregar Meu Nexus.");
     } finally {
       setLoading(false);
     }
@@ -96,7 +96,7 @@ export function PersonalNexusSetup() {
   const account = dashboard?.account;
   const enabled = dashboard?.settings?.enabled === true;
   const readyForKeys = dashboard?.credentialStorageReady === true;
-  const paperLabel = enabled ? "PREPARADO PARA SIMULACAO" : "NAO CONFIGURADO";
+  const paperLabel = enabled ? "PREPARADO PARA SIMULAÇÃO" : "NÃO CONFIGURADO";
   const canSaveKeys = readyForKeys && apiKey.trim().length >= 10 && apiSecret.trim().length >= 10;
 
   const saveKeys = async () => {
@@ -105,7 +105,7 @@ export function PersonalNexusSetup() {
       await savePersonalBinanceCredentials(apiKey, apiSecret);
       setApiKey("");
       setApiSecret("");
-      toast.success("Conta salva. Agora teste a conexao.");
+      toast.success("Conta salva. Agora teste a conexão.");
       await load();
     } catch (error) {
       toast.error(error.message);
@@ -146,7 +146,7 @@ export function PersonalNexusSetup() {
     try {
       const result = await updatePersonalNexusSettings({ enabled: next });
       setDashboard(result);
-      toast.success(next ? "Configuracao de simulacao habilitada." : "Configuracao de simulacao pausada.");
+      toast.success(next ? "Configuração de simulação habilitada." : "Configuração de simulação pausada.");
     } catch (error) {
       toast.error(error.message);
     } finally {
@@ -185,7 +185,7 @@ export function PersonalNexusSetup() {
           <div>
             <h2 className="text-base font-semibold">Meu Nexus</h2>
               <p className="mt-1 max-w-xl text-xs leading-5 text-white/55">
-              Sua conexao Spot e seus limites ficam separados dos demais usuarios. Compras e vendas reais ainda estao bloqueadas nesta etapa segura.
+              Sua conexão Spot e seus limites ficam separados dos demais usuários. Compras e vendas reais ainda estão bloqueadas nesta etapa segura.
             </p>
           </div>
         </div>
@@ -202,7 +202,7 @@ export function PersonalNexusSetup() {
           <div className="mb-5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <KeyRound size={16} className="text-emerald-300" />
-              <h3 className="text-sm font-medium">Conta de negociacao</h3>
+              <h3 className="text-sm font-medium">Conta de negociação</h3>
             </div>
             <StatusBadge status={account?.connectionStatus} />
           </div>
@@ -234,7 +234,7 @@ export function PersonalNexusSetup() {
           {!readyForKeys && (
             <div className="mb-4 flex gap-2 rounded-md border border-amber-400/25 bg-amber-400/[0.06] px-3 py-3 text-xs leading-5 text-amber-100/90">
               <LockKeyhole size={15} className="mt-0.5 shrink-0 text-amber-300" />
-              Conexao de contas aguardando ativacao segura no servidor. Nenhuma chave pode ser salva sem protecao.
+              Conexão de contas aguardando ativação segura no servidor. Nenhuma chave pode ser salva sem proteção.
             </div>
           )}
 
@@ -258,7 +258,7 @@ export function PersonalNexusSetup() {
           <div className="mt-5 flex flex-wrap gap-2">
             <Button size="sm" onClick={saveKeys} disabled={!canSaveKeys || busy !== ""} className="bg-emerald-500 text-black hover:bg-emerald-400">
               {busy === "save-keys" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
-              Salvar conexao
+              Salvar conexão
             </Button>
             {account?.hasCredentials && (
               <>
@@ -277,10 +277,10 @@ export function PersonalNexusSetup() {
         <div className="p-5">
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-medium">Configuracao pessoal</h3>
-              <p className="mt-1 text-xs text-white/50">Preparacao segura; nenhuma ordem real sera enviada.</p>
+              <h3 className="text-sm font-medium">Configuração pessoal</h3>
+              <p className="mt-1 text-xs text-white/50">Preparação segura; nenhuma ordem real será enviada.</p>
             </div>
-            <Switch checked={enabled} onCheckedChange={togglePaper} disabled={busy !== ""} aria-label="Preparar configuracao de simulacao" />
+            <Switch checked={enabled} onCheckedChange={togglePaper} disabled={busy !== ""} aria-label="Preparar configuração de simulação" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -293,13 +293,13 @@ export function PersonalNexusSetup() {
               </select>
             </label>
             <RiskInput label="Risco por trade (%)" value={risk.riskPerTradePct} step="0.1" onChange={(value) => setRisk({ ...risk, riskPerTradePct: value })} />
-            <RiskInput label="Perda diaria max. (%)" value={risk.maxDailyLossPct} step="0.1" onChange={(value) => setRisk({ ...risk, maxDailyLossPct: value })} />
-            <RiskInput label="Trades simultaneos" value={risk.maxConcurrentTrades} step="1" onChange={(value) => setRisk({ ...risk, maxConcurrentTrades: value })} />
+            <RiskInput label="Perda diária máx. (%)" value={risk.maxDailyLossPct} step="0.1" onChange={(value) => setRisk({ ...risk, maxDailyLossPct: value })} />
+            <RiskInput label="Trades simultâneos" value={risk.maxConcurrentTrades} step="1" onChange={(value) => setRisk({ ...risk, maxConcurrentTrades: value })} />
             <RiskInput label="Trades por dia" value={risk.maxTradesPerDay} step="1" onChange={(value) => setRisk({ ...risk, maxTradesPerDay: value })} />
           </div>
 
           <label className="mt-4 flex items-center justify-between rounded-md border border-white/8 bg-white/[0.025] px-3 py-3 text-xs text-white/70">
-            Permitir entradas pequenas de observacao
+            Permitir entradas pequenas de observação
             <Switch checked={risk.allowScout} onCheckedChange={(value) => setRisk({ ...risk, allowScout: value })} />
           </label>
 
@@ -333,18 +333,18 @@ export function PersonalNexusHistory() {
       .finally(() => setLoading(false));
   }, []);
 
-  const title = useMemo(() => trades.length === 1 ? "1 operacao pessoal" : `${trades.length} operacoes pessoais`, [trades.length]);
+  const title = useMemo(() => trades.length === 1 ? "1 operação pessoal" : `${trades.length} operações pessoais`, [trades.length]);
 
   return (
     <section className="rounded-lg border border-white/10 bg-[#090e14] p-5 text-white">
       <header className="mb-5 flex items-center gap-2">
         <History size={17} className="text-emerald-300" />
-        <h2 className="text-sm font-medium">Historico do Meu Nexus</h2>
+        <h2 className="text-sm font-medium">Histórico do Meu Nexus</h2>
         <span className="ml-auto text-xs text-white/45">{loading ? "Carregando..." : title}</span>
       </header>
       {!loading && trades.length === 0 ? (
         <div className="rounded-md border border-dashed border-white/10 px-4 py-10 text-center text-sm text-white/45">
-          Nenhuma operacao pessoal registrada. Operacoes globais nao aparecem aqui.
+          Nenhuma operação pessoal registrada. Operações globais não aparecem aqui.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -352,7 +352,7 @@ export function PersonalNexusHistory() {
             <thead className="text-white/45">
               <tr className="border-b border-white/10">
                 <th className="pb-3 font-medium">Ativo</th>
-                <th className="pb-3 font-medium">Direcao</th>
+                <th className="pb-3 font-medium">Direção</th>
                 <th className="pb-3 font-medium">Status</th>
                 <th className="pb-3 font-medium">Modo</th>
                 <th className="pb-3 text-right font-medium">Resultado</th>
@@ -364,7 +364,7 @@ export function PersonalNexusHistory() {
                   <td className="py-3 font-medium">{trade.symbol}</td>
                   <td className="py-3">{trade.type}</td>
                   <td className="py-3">{trade.status}</td>
-                  <td className="py-3">{trade.mode === "REAL" ? "Real" : "Simulacao"}</td>
+                  <td className="py-3">{trade.mode === "REAL" ? "Real" : "Simulação"}</td>
                   <td className={cn("py-3 text-right", Number(trade.pnl) >= 0 ? "text-emerald-300" : "text-rose-300")}>{Number(trade.pnl || 0).toFixed(2)}</td>
                 </tr>
               ))}

@@ -85,11 +85,11 @@ export const ChartScreenshotSignal = () => {
   const handleFile = (file?: File | null) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      toast.error("Envie uma imagem do grafico.");
+      toast.error("Envie uma imagem do gráfico.");
       return;
     }
     if (file.size > 6 * 1024 * 1024) {
-      toast.error("Print muito pesado. Use uma imagem de ate 6 MB.");
+      toast.error("Print muito pesado. Use uma imagem de até 6 MB.");
       return;
     }
 
@@ -98,13 +98,13 @@ export const ChartScreenshotSignal = () => {
       setImagePreview(String(reader.result || ""));
       setResult(null);
     };
-    reader.onerror = () => toast.error("Nao consegui ler esse arquivo.");
+    reader.onerror = () => toast.error("Não consegui ler esse arquivo.");
     reader.readAsDataURL(file);
   };
 
   const analyze = async () => {
     if (!imagePreview) {
-      toast.info("Envie primeiro uma captura do grafico.");
+      toast.info("Envie primeiro uma captura do gráfico.");
       return;
     }
 
@@ -120,7 +120,7 @@ export const ChartScreenshotSignal = () => {
       void refreshProfile();
       setResult(analysis);
       if (analysis.available === false) {
-        toast.info("Analise visual retornou em modo seguro.");
+        toast.info("Análise visual retornou em modo seguro.");
       } else {
         toast.success("Print analisado com sucesso.");
       }
@@ -151,7 +151,7 @@ export const ChartScreenshotSignal = () => {
                 <FeatureCostBadge feature="screenshotSignal" />
               </div>
               <p className="mt-0.5 text-[9px] font-bold text-[#9CA3D4]/70 md:text-[10px]">
-                Envie uma captura do grafico para receber uma leitura operacional
+                Envie uma captura do gráfico para receber uma leitura operacional
               </p>
             </div>
           </div>
@@ -179,15 +179,15 @@ export const ChartScreenshotSignal = () => {
               {imagePreview ? (
                 <img
                   src={imagePreview}
-                  alt="Captura do grafico"
+                  alt="Captura do gráfico"
                   className="max-h-[300px] w-full rounded-xl object-contain"
                 />
               ) : (
                 <>
                   <Upload size={30} className="mb-3 text-[#00D1FF]" />
-                  <p className="text-sm font-black text-white">Enviar captura do grafico</p>
+                  <p className="text-sm font-black text-white">Enviar captura do gráfico</p>
                   <p className="mt-1 max-w-sm text-xs font-medium leading-relaxed text-[#9CA3D4]">
-                    Use um print com candles, volume e escala visiveis. Pode arrastar a imagem aqui.
+                    Use um print com candles, volume e escala visíveis. Pode arrastar a imagem aqui.
                   </p>
                 </>
               )}
@@ -246,7 +246,7 @@ export const ChartScreenshotSignal = () => {
             <Textarea
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
-              placeholder="Opcional: diga o que voce quer avaliar. Ex: ja subiu muito, quero saber se ainda da entrada."
+              placeholder="Opcional: diga o que você quer avaliar. Ex: já subiu muito, quero saber se ainda dá entrada."
               className="min-h-[86px] rounded-xl border-[#4F46E5]/20 bg-[#080817]/60 text-xs font-semibold text-white placeholder:text-[#9CA3D4]/45 focus-visible:border-[#00D1FF]/50"
             />
 
@@ -343,7 +343,7 @@ export const ChartScreenshotSignal = () => {
 
                 <ListBlock title="O que falta confirmar" items={result.needsConfirmation} />
                 <ListBlock title="Avisos importantes" items={result.warnings} />
-                <ListBlock title="Observacoes do grafico" items={result.observations} />
+                <ListBlock title="Observações do gráfico" items={result.observations} />
 
                 {result.checklist?.length > 0 && (
                   <div className="grid gap-2 sm:grid-cols-3">

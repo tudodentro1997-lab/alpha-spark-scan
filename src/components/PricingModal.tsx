@@ -76,9 +76,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[#9CA3D4] font-black tracking-widest text-sm uppercase mb-2">FREE</div>
               <div className="text-4xl font-black text-white mb-6">Grátis</div>
               <ul className="space-y-4 mb-8 flex-1">
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> 50 Nexus Credits Iniciais</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> 25 Nexus Credits/mês</li>
-                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> +5 Créditos Diários</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-primary shrink-0" /> 65 Nexus Credits Iniciais</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> 35 Nexus Credits/mês</li>
+                <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> +7 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]"><Check size={14} className="text-primary shrink-0" /> Monitoramento de até 3 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> Nexus Radar</li>
                 <li className="flex items-center gap-3 text-xs text-[#9CA3D4]/40 line-through"><X size={14} className="text-destructive/40 shrink-0" /> ICO Scanner</li>
@@ -98,8 +98,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[10px] text-[#00D1FF] font-black uppercase tracking-wider mb-2">{plusPrice.detail}</div>
               <div className="text-xs text-[#9CA3D4] mb-6">Para analistas manuais</div>
               <ul className="space-y-4 mb-8 flex-1">
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> 100 Nexus Credits/mês</li>
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> +20 Créditos Diários</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> 130 Nexus Credits/mês</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> +26 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Monitoramento de até 10 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#00D1FF] shrink-0" /> Análise de Fundamentos Completa</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#00D1FF] shrink-0" /> Nexus Radar: limite de 5 moedas</li>
@@ -128,8 +128,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
               <div className="text-[10px] text-[#4F46E5] font-black uppercase tracking-wider mb-2">{proPrice.detail}</div>
               <div className="text-xs text-[#9CA3D4] mb-6">Para traders ativos</div>
               <ul className="space-y-4 mb-8 flex-1">
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> 300 Nexus Credits/mês</li>
-                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> +30 Créditos Diários</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> 390 Nexus Credits/mês</li>
+                <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> +39 Créditos Diários</li>
                 <li className="flex items-center gap-3 text-xs text-white"><Check size={14} className="text-[#4F46E5] shrink-0" /> Monitoramento de até 30 moedas</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> Nexus Radar: acesso ilimitado</li>
                 <li className="flex items-center gap-3 text-xs text-white font-bold"><Check size={14} className="text-[#4F46E5] shrink-0" /> ICO & Pre-Sales Scanner</li>

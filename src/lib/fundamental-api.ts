@@ -723,7 +723,7 @@ export async function analyzeFundamentals(query: string): Promise<FundamentalRes
 
   const detail = beData;
   if (!detail.score || !detail.dataQuality || !detail.holdAssessment || !detail.conclusion) {
-    throw new Error("A analise fundamentalista retornou um contrato incompleto. Nenhuma recomendacao foi exibida.");
+    throw new Error("A análise fundamentalista retornou um contrato incompleto. Nenhuma recomendação foi exibida.");
   }
   const tokenomics: TokenomicsData = detail.tokenomics;
   const liquidity: LiquidityData = detail.liquidity;
@@ -820,7 +820,7 @@ export async function scanFundamentalHoldOpportunities(limit = 12): Promise<Fund
 export async function analyzeFundamentalEntry(symbol: string): Promise<FundamentalEntryAnalysis> {
   const url = `${getApiBaseUrl()}/market/fundamental-entry?symbol=${encodeURIComponent(symbol)}`;
   const data = await fetchJson<FundamentalEntryAnalysis>(url, 120000);
-  if (!data) throw new Error('Nao foi possivel concluir a analise grafica 1D/1W/1M.');
+  if (!data) throw new Error('Não foi possível concluir a análise gráfica 1D/1W/1M.');
   return data;
 }
 

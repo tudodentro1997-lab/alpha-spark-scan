@@ -5,9 +5,9 @@ const config: CapacitorConfig = {
   appName: "Nexus",
   webDir: "dist",
   server: {
-    // Usar 'http' resolve problemas de CORS e bloqueio de scripts locais em alguns dispositivos Android
-    androidScheme: "http",
+    url: "https://shindig-grandson-chrome.ngrok-free.dev",
     cleartext: true,
+    androidScheme: "https",
   },
   android: {
     buildOptions: {
@@ -22,7 +22,6 @@ const config: CapacitorConfig = {
       overlaysWebView: false,
     },
     SplashScreen: {
-      // Reduzir o tempo do splash para o mínimo para evitar sensação de travamento
       launchShowDuration: 500,
       launchAutoHide: true,
       backgroundColor: "#0d1117",

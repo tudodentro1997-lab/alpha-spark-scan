@@ -154,7 +154,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com";
   const isAdminUser = isAdmin || user?.email === adminEmail;
   const isEnabled = Boolean(user?.autoSignalsEnabled);
-  const effectiveMarket = ['forex', 'stock', 'commodity'].includes(market)
+  const effectiveMarket = ['forex', 'stock', 'commodity', 'futures'].includes(market)
     ? market
     : (isAdminUser ? market : "spot");
   const isFreePlan = !isAdminUser && (!user?.plano || user?.plano.toLowerCase() === 'free');

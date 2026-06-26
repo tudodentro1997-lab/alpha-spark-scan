@@ -74,7 +74,7 @@ Links:
 | Alpha News | ✅ | ✅ | ✅ | ✅ |
 
 *FREE vê a aba Sinais mas o Autoscan exibe CTA de upgrade.
-**PLUS tem acesso ao Nexus Radar com limite de até 5 moedas; PRO tem acesso ilimitado ao Radar. Sub-abas de Controle/Histórico/Auditoria são exclusivas de Admin.
+**PLUS tem acesso ao Nexus Radar e Feed (incluindo mercado de Futuros para evitar escassez) com limite de até 5 moedas no radar e 10 no feed; PRO tem acesso ilimitado ao Radar e 30 moedas no feed. Sub-abas de Controle/Histórico/Auditoria são exclusivas de Admin.
 
 Implementação: `src/pages/Index.tsx` (gates por `user?.plano`) e `src/components/AutoSignalFeed.tsx` (`isFreePlan`).
 

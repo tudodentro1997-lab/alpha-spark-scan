@@ -97,8 +97,9 @@ O Nexus Radar agora possui um botão de ligar/desligar com cobrança de crédito
    - O middleware de cobrança aplica a política de estorno (`refundOnFailure`). Em caso de falha majoritária nas APIs públicas ou se o scanner retornar erro de rede, o saldo de créditos do usuário é reembolsado instantaneamente.
 2. **Rejeição por Spread**:
    - A varredura descarta ativos com spread de bid/ask excessivo: limite máximo de **0,6%** para varredura comum e **0,9%** no modo fast discovery. Essa rejeição atua como barreira rígida (hard blocker).
-3. **Limitação de Resultados Públicos**:
-   - O radar de sinais exibe no máximo **5 ativos simultâneos** para usuários do plano PRO, e acesso total ilimitado para usuários ULTRA (Admin).
+3. Limitação de Resultados Públicos (Modo Admin Alinhado):
+   - O radar e feed de sinais automáticos exibem resultados de Futuros e Spot alinhados com o modo da conta Admin para evitar escassez de dados.
+   - A exibição respeita os limites de cada plano: plano PLUS exibe até 5 moedas no radar (fatiamento de até 10 no feed do backend), plano PRO tem limite de 30 moedas, e usuários ULTRA/Admin possuem acesso ilimitado.
 4. **Política Anti-Lookahead e Cooldown**:
    - Varreduras completas executadas no backend respeitam intervalos mínimos de cooldown por ativo para poupar recursos do servidor e proteger contra lookahead bias em dados de replay.
 

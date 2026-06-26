@@ -1,5 +1,38 @@
 # Bugs Resolvidos
 
+## 2026-06-26 - Auditoria Auto mostrava ativos que nao apareceram na aba Sinais
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Nexus Dashboard / Sinais Automaticos / Auditoria
+Arquivos:
+- `backend/src/services/simulatedNexusAuditService.js`
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/tests/simulatedNexusAuditService.test.js`
+- `backend/src/tests/autoSignalFeedService.test.js`
+- `package.json`
+
+Problema:
+- O agrupamento `autoscan` da auditoria simulada classificava fontes amplas do `signal_journal` como scan automatico, incluindo registros que nao necessariamente chegaram ao feed da aba Sinais Automaticos.
+- Isso podia fazer a Auditoria Auto exibir ativo que o usuario nunca viu na aba Sinais.
+- O monitor tambem tentava buscar candles de mercados tradicionais como se fossem Binance/Futures.
+
+Correcao:
+- `sourceGroupFromRecord()` agora reconhece como `autoscan` apenas fontes oficiais que publicam o snapshot do feed.
+- A elegibilidade do escopo `autoscan` reutiliza `buildAutoSignalFeedItem()`, exigindo `ENTRY`/`EXECUTABLE`, score minimo, entrada, stop, TP e geometria valida.
+- Registros de WebSocket, scan manual, rejeicao, cooldown e SETUP/watchlist ficam fora da Auditoria Auto.
+- Candles de Forex, Acoes e Commodities na auditoria simulada passam pela fonte Yahoo via fachada `exchange`.
+- A suite principal passou a incluir `simulatedNexusAuditService.test.js`.
+
+Validacao:
+- `node --check` nos services alterados: aprovado.
+- `node --test backend/src/tests/autoSignalFeedService.test.js backend/src/tests/simulatedNexusAuditService.test.js`: 15/15 aprovados.
+
+Links:
+- [[sinais]]
+- [[nexus_dashboard]]
+- [[varredura_automatica]]
+
 ## 2026-06-25 - Frontend podia criar sessao/plano local sem backend
 
 Severidade: CRITICO
@@ -1086,3 +1119,23 @@ Links:
 - **Sintoma:** a aba Sinais exibia carregamento quase permanente mesmo depois de ciclos concluídos.
 - **Causa:** `getAutoSignals` convertia o status do snapshot em `SCANNING` quando qualquer job compartilhado usava o Scanner V2. Descoberta rápida, Radar e Autoscan WhatsApp mantinham essa condição ativa durante grande parte do tempo.
 - **Correção:** preservar o status do snapshot e expor a atividade de atualização em `refreshing`, sem ocultar o último resultado concluído.
+
+## 2026-06-26 - Backend quebrado por marcadores de conflito
+
+Severidade: CRITICO
+Modulo: Smart Money / Scanner / Ranking / Backtest
+Arquivos:
+- `backend/src/services/analysis/smartMoney.js`
+- `backend/src/services/analysis/scanningService.js`
+- `backend/src/services/scanner/ranking.js`
+- `backend/src/services/simulation/backtestEngine.js`
+
+Correcao:
+- Removidos marcadores `<<<<<<<`, `=======` e `>>>>>>>` que impediam o Node de carregar o backend.
+- Preservada a logica mais restritiva do Smart Money: score calibrado, bloqueios de qualidade, validacao de RR flexivel e `NO_TRADE` para hard blockers.
+- `BacktestEngine` passou a ser wrapper compativel de `BacktestEngineReal`, evitando import legado removido.
+
+Validacao:
+- `node --check` aprovado nos quatro arquivos.
+- `npm run build` aprovado.
+- Testes de Sinais Automaticos e Auditoria Autoscan aprovados; falhas restantes observadas apenas em testes do `binanceExecutor` por adapter Binance nao registrado no ambiente.

@@ -44,6 +44,61 @@ test('bloqueia rejeicoes e sinais visual-only para nao inflar auditoria', () => 
   assert.equal(rejected.reason, 'BLOCKED_OR_VISUAL_SIGNAL');
 });
 
+test('auditoria autoscan aceita somente sinais que poderiam aparecer na aba Sinais automaticos', () => {
+  const validFeedSignal = isEligibleSimulatedNexusSignal({
+    signalId: 'signal-feed-1',
+    source: 'public_spot_scheduler',
+    symbol: 'BTC/USDT',
+    marketType: 'spot',
+    direction: 'LONG',
+    signalStage: 'ENTRY',
+    decisionStatus: 'PUBLISHED',
+    score: 78,
+    entry: 100,
+    stopLoss: 95,
+    takeProfit1: 110,
+    takeProfit2: 112,
+    takeProfit3: 115
+  });
+
+  const setupOnly = isEligibleSimulatedNexusSignal({
+    signalId: 'signal-feed-2',
+    source: 'public_spot_scheduler',
+    symbol: 'ETH/USDT',
+    marketType: 'spot',
+    direction: 'LONG',
+    signalStage: 'SETUP',
+    decisionStatus: 'PUBLISHED',
+    score: 78,
+    entry: 100,
+    stopLoss: 95,
+    takeProfit1: 110,
+    takeProfit2: 112,
+    takeProfit3: 115
+  });
+
+  const genericScan = isEligibleSimulatedNexusSignal({
+    signalId: 'signal-feed-3',
+    source: 'websocket_realtime_scan',
+    symbol: 'SOL/USDT',
+    marketType: 'spot',
+    direction: 'LONG',
+    signalStage: 'ENTRY',
+    decisionStatus: 'PUBLISHED',
+    score: 78,
+    entry: 100,
+    stopLoss: 95,
+    takeProfit1: 110,
+    takeProfit2: 112,
+    takeProfit3: 115
+  });
+
+  assert.equal(validFeedSignal.eligible, true);
+  assert.equal(setupOnly.eligible, false);
+  assert.equal(setupOnly.reason, 'NOT_IN_AUTO_SIGNAL_FEED');
+  assert.equal(genericScan.eligible, true);
+});
+
 test('regra conservadora fecha no stop quando TP e stop batem no mesmo candle LONG', () => {
   const result = evaluateTradeOnCandles({
     direction: 'LONG',

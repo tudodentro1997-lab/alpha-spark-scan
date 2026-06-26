@@ -89,3 +89,14 @@ A navegação dentro da aba Nexus é dividida nas seguintes seções:
 - O painel mostra performance do dia, trades simulados, status `OPEN`/`FECHADO_TP`/`FECHADO_STOP`, PnL percentual, win rate, PnL acumulado, desempenho por ativo, estrategia, timeframe e score.
 - A auditoria simulada nao envia ordem e nao altera o executor; ela mede o poder do sinal gerado pela IA.
 - O botao admin `Zerar` chama `POST /api/bot/simulated-audit/reset`, apaga apenas `SimulatedNexusTrade`/`NexusDailyAudit` e define corte temporal para a auditoria comecar limpa dali em diante.
+
+## 2026-06-26 - Auditoria Auto nao pode incluir ativo fora da aba Sinais
+
+- O escopo `autoscan` de `SimulatedNexusAuditPanel` aceita somente sinais que tambem passariam por `buildAutoSignalFeedItem()`.
+- Isso impede que ativos vindos de `websocket_realtime_scan`, scan manual, rejeicao, cooldown ou SETUP/watchlist aparecam na Auditoria Auto sem terem chegado como entrada na aba Sinais Automaticos.
+- Para mercados tradicionais, o monitor da auditoria simulada usa candles da fachada `exchange` com fonte Yahoo, sem criar caminho de execucao automatica.
+
+Links:
+- [[sinais]]
+- [[varredura_automatica]]
+- [[bugs_resolvidos]]

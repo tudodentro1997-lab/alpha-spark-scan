@@ -749,6 +749,9 @@ export function calculateFinalScore(stages = {}, klines = [], htfBias = null, ma
     0,
     10
   );
+  // 5. ADX FILTER (evita continuidade em mercado morto)
+
+  // 6. EXAUSTÃO / REVERSAL CONTEXT
 
   return {
     rawScore: calibratedScore,
@@ -1138,6 +1141,7 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       executionBlocker: 'HARD_CHOP_REGIME',
       executionQuality: noTradeQuality('hard_chop')
     };
+
   }
 
   if (directionalDecision?.signal === 'LONG' || directionalDecision?.signal === 'SHORT') {
@@ -1423,6 +1427,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
 
   let tp1AdjustedForMinimum = false;
+  if (!tp2 || (signal === 'LONG' ? tp2 < tp1 : tp2 > tp1)) tp2 = signal === 'LONG' ? tp1 + (riskAmount * 1.5) : tp1 - (riskAmount * 1.5);
+  if (!tp3 || (signal === 'LONG' ? tp3 < tp2 : tp3 > tp2)) tp3 = signal === 'LONG' ? tp2 + (riskAmount * 1.5) : tp2 - (riskAmount * 1.5);
 
   // Validação final de Sanidade (TP > Entry para Long, etc)
   if (signal === 'LONG') {

@@ -137,6 +137,7 @@ function directionOf(signal = {}) {
   const value = String(
     signal.rawSignal ||
     signal.executionPlan?.direction ||
+    signal.direction ||
     signal.signal ||
     ''
   ).toUpperCase();
@@ -177,7 +178,7 @@ function calculateRiskReward(direction, entry, stop, target) {
 export function buildAutoSignalFeedItem(signal = {}, context = {}) {
   const direction = directionOf(signal);
   const stage = stageOf(signal);
-  const score = Number(signal.confidenceScore || signal.score100 || signal.qualityScore || 0);
+  const score = Number(signal.confidenceScore || signal.score100 || signal.qualityScore || signal.score || 0);
   const entry = numberOrNull(
     signal.entryPrice,
     signal.entry,

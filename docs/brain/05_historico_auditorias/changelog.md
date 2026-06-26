@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-06-26 - Auditoria Auto alinhada ao feed da aba Sinais
+
+Tipo: fix, auditoria, sinais, multi-mercado
+Modulo: Nexus Dashboard / Sinais Automaticos / Auditoria
+Arquivos alterados:
+- `backend/src/services/simulatedNexusAuditService.js`
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/tests/simulatedNexusAuditService.test.js`
+- `backend/src/tests/autoSignalFeedService.test.js`
+- `package.json`
+- `docs/brain/02_abas_produto/02_sinais/sinais.md`
+- `docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md`
+- `docs/brain/05_historico_auditorias/bugs_resolvidos.md`
+
+Resumo:
+- A Auditoria Auto deixou de tratar qualquer `scan/scheduler/websocket` do `signal_journal` como sinal automatico da aba Sinais.
+- O escopo `autoscan` agora aceita apenas fontes oficiais do scheduler que publicam o snapshot do feed.
+- A elegibilidade reutiliza `buildAutoSignalFeedItem()`: `ENTRY`/`EXECUTABLE`, score minimo, entrada, stop, TP e geometria valida.
+- Registros de WebSocket, scan manual, rejeicao, cooldown e `SETUP`/watchlist nao entram como trade simulado da Auditoria Auto.
+- O monitor de auditoria simulada passou a buscar candles Yahoo para Forex, Acoes e Commodities.
+
+Validacao:
+- `node --check backend/src/services/autoSignalFeedService.js`
+- `node --check backend/src/services/simulatedNexusAuditService.js`
+- `node --test backend/src/tests/autoSignalFeedService.test.js backend/src/tests/simulatedNexusAuditService.test.js`
+
+Links:
+- [[sinais]]
+- [[nexus_dashboard]]
+- [[varredura_automatica]]
+- [[bugs_resolvidos]]
+
 ## 2026-06-25 - Auth frontend unificado e Play Billing preparado
 
 Tipo: fix, seguranca, planos, Play Store
@@ -2760,3 +2792,9 @@ Links:
 - O endpoint de sinais deixou de sobrescrever o snapshot concluído com `SCANNING` sempre que o scanner Futures compartilhado está ocupado.
 - A atividade corrente agora é informada separadamente por `refreshing`, preservando sinais, watchlist e o resultado vazio do último ciclo.
 - A interface não troca mais o resultado concluído pelo card animado `Varredura em andamento`.
+
+## 2026-06-26 - Correcao de conflitos no backend
+
+- Removidos marcadores de merge em `smartMoney.js`, `scanningService.js`, `ranking.js` e `backtestEngine.js`.
+- O backend volta a carregar sem `SyntaxError: Unexpected token '<<'`.
+- Mantida a regra de Auditoria Autoscan focada apenas nos sinais que poderiam aparecer na aba Sinais Automaticos.

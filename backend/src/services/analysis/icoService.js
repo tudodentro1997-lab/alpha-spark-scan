@@ -1,11 +1,26 @@
 import axios from 'axios';
+import mongoose from 'mongoose';
 import logger from '../../utils/logger.js';
 import { config } from '../../config/env.js';
 import { exchange } from '../exchange.js';
 import fs from 'node:fs';
+import { ICOProject } from '../../models/ICOProject.js';
+import { ICOScanSnapshot } from '../../models/ICOScanSnapshot.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NexusScanner/2.0';
 const TIMEOUT = 15000;
+const EVM_CHAIN_IDS = {
+  ethereum: 1,
+  eth: 1,
+  bsc: 56,
+  binance: 56,
+  arbitrum: 42161,
+  polygon: 137,
+  optimism: 10,
+  avalanche: 43114,
+  fantom: 250,
+  base: 8453
+};
 
 /**
  * ============================================================
@@ -39,6 +54,217 @@ class ICOService {
     }
   }
 
+  isMongoReady() {
+    return mongoose.connection.readyState === 1;
+  }
+
+  normalizeName(value = '') {
+    return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  normalizeContractAddress(value = '') {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  normalizeChainKey(value = '') {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw) return 'unknown';
+    return String(EVM_CHAIN_IDS[raw] || raw);
+  }
+
+  extractWebsiteHost(item = {}) {
+    const website = item.links?.website || item.website || '';
+    if (!website) return '';
+    try {
+      const urlStr = String(website).trim();
+      const parsed = new URL(urlStr.startsWith('http') ? urlStr : `https://${urlStr}`);
+      return parsed.hostname.replace(/^www\./, '').toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  buildProjectKey(item = {}) {
+    const contractAddress = this.normalizeContractAddress(
+      item.contract?.address || item.contractAddress || (String(item.id || '').startsWith('dex-') ? String(item.id).slice(4) : '')
+    );
+    const chain = this.normalizeChainKey(item.contract?.chainId || item.contract?.chain || item.blockchain || item.chain || 'unknown');
+    if (contractAddress) return `contract:${chain}:${contractAddress}`;
+
+    const symbol = String(item.symbol || '').trim().toLowerCase();
+    const websiteHost = this.extractWebsiteHost(item);
+    if (symbol && websiteHost) return `web:${symbol}:${websiteHost}`;
+
+    const normalizedName = this.normalizeName(item.name || item.id || 'unknown');
+    return `name:${symbol || 'unknown'}:${normalizedName || 'unknown'}`;
+  }
+
+  buildProjectPersistence(item = {}, nowDate = new Date()) {
+    const projectKey = this.buildProjectKey(item);
+    const contractAddress = this.normalizeContractAddress(item.contract?.address || item.contractAddress || '');
+    const sourceType = item.sourceType || this.getSourceType(item);
+    const dueDiligence = item.dueDiligence || {};
+    const marketData = item.marketData || {};
+    const security = item.security || {};
+    return {
+      projectKey,
+      symbol: String(item.symbol || '').toUpperCase(),
+      name: item.name || '',
+      normalizedName: this.normalizeName(item.name || ''),
+      websiteHost: this.extractWebsiteHost(item),
+      sourceType,
+      projectType: dueDiligence.projectType || this.inferProjectType(item),
+      contractAddress,
+      chain: item.contract?.chain || item.blockchain || '',
+      chainId: item.contract?.chainId || null,
+      pairAddress: item.contract?.pairAddress || marketData.pairAddress || '',
+      sources: item._sources || [item.source].filter(Boolean),
+      sourceCount: item._sourceCount || 1,
+      consensusLevel: item._consensusLevel || 'BAIXA',
+      score: item.score ?? null,
+      qualityScore: item.qualityScore ?? item.score ?? null,
+      confidenceScore: item.confidenceScore ?? dueDiligence.confidenceScore ?? null,
+      riskScore: item.riskScore ?? dueDiligence.riskScore ?? null,
+      evidenceScore: item.evidenceScore ?? dueDiligence.evidenceScore ?? null,
+      verdict: item.verdict || item.recommendation || '',
+      status: item.status || '',
+      rugPullRisk: security.rugPullRisk || '',
+      hardBlockers: item.hardBlockers || dueDiligence.hardBlockers || [],
+      missingCriticalData: item.dataQuality?.missingCriticalData || [],
+      links: item.links || {},
+      contract: item.contract || null,
+      marketData,
+      security,
+      dueDiligence,
+      data: item,
+      lastSeenAt: nowDate,
+      lastScanAt: nowDate,
+    };
+  }
+
+  buildGlobalChangeLog(existing = null, next = {}, nowDate = new Date()) {
+    if (!existing) {
+      return [{ at: nowDate, type: 'FIRST_SEEN', message: 'Projeto registrado no radar global de ICOs.' }];
+    }
+
+    const changes = [];
+    const prev = existing.toObject ? existing.toObject() : existing;
+    const add = (type, from, to, message) => changes.push({ at: nowDate, type, from, to, message });
+
+    if ((prev.verdict || '') !== (next.verdict || '')) add('VERDICT_CHANGED', prev.verdict || null, next.verdict || null, 'Veredito do projeto mudou.');
+    if (Math.abs(Number(prev.score || 0) - Number(next.score || 0)) >= 1.5) add('SCORE_CHANGED', prev.score ?? null, next.score ?? null, 'Score mudou de forma relevante.');
+    if (Math.abs(Number(prev.confidenceScore || 0) - Number(next.confidenceScore || 0)) >= 15) add('CONFIDENCE_CHANGED', prev.confidenceScore ?? null, next.confidenceScore ?? null, 'Confianca da auditoria mudou de forma relevante.');
+    if (Math.abs(Number(prev.riskScore || 0) - Number(next.riskScore || 0)) >= 15) add('RISK_CHANGED', prev.riskScore ?? null, next.riskScore ?? null, 'Risco agregado mudou de forma relevante.');
+
+    const prevLiquidity = Number(prev.marketData?.liquidityUsd || 0);
+    const nextLiquidity = Number(next.marketData?.liquidityUsd || 0);
+    if (prevLiquidity > 0 && nextLiquidity > 0 && nextLiquidity <= prevLiquidity * 0.7) {
+      add('LIQUIDITY_DROP', prevLiquidity, nextLiquidity, 'Liquidez caiu 30% ou mais desde a ultima auditoria.');
+    }
+
+    const prevBlockers = new Set((prev.hardBlockers || []).map(b => `${b.code}:${b.severity}`));
+    for (const blocker of next.hardBlockers || []) {
+      const key = `${blocker.code}:${blocker.severity}`;
+      if (blocker.severity === 'critical' && !prevBlockers.has(key)) {
+        add('NEW_CRITICAL_BLOCKER', null, blocker.code, blocker.message || 'Novo bloqueador critico encontrado.');
+      }
+    }
+
+    return changes;
+  }
+
+  hydrateGlobalProject(project = {}) {
+    const data = project.data || {};
+    return {
+      ...data,
+      globalProjectId: String(project._id || ''),
+      projectKey: project.projectKey,
+      firstSeenAt: project.firstSeenAt,
+      lastSeenAt: project.lastSeenAt,
+      lastScanAt: project.lastScanAt,
+      scanCount: project.scanCount || 0,
+      globalChangeLog: project.changeLog || [],
+      globalCache: true,
+    };
+  }
+
+  async getFreshGlobalICOs({ maxAgeMs = this.CACHE_DURATION, limit = 120 } = {}) {
+    if (!this.isMongoReady()) return [];
+    const cutoff = new Date(Date.now() - maxAgeMs);
+    const projects = await ICOProject.find({ lastScanAt: { $gte: cutoff } })
+      .sort({ score: -1, confidenceScore: -1, lastScanAt: -1 })
+      .limit(limit)
+      .lean();
+    return projects.map(project => this.hydrateGlobalProject(project));
+  }
+
+  async getLatestGlobalICOs({ limit = 120 } = {}) {
+    if (!this.isMongoReady()) return [];
+    const projects = await ICOProject.find({})
+      .sort({ lastScanAt: -1, score: -1 })
+      .limit(limit)
+      .lean();
+    return projects.map(project => this.hydrateGlobalProject(project));
+  }
+
+  async persistGlobalResults(items = [], nowDate = new Date()) {
+    if (!this.isMongoReady() || !Array.isArray(items) || items.length === 0) return items;
+
+    const persisted = [];
+    for (const item of items) {
+      const next = this.buildProjectPersistence(item, nowDate);
+      try {
+        const existing = await ICOProject.findOne({ projectKey: next.projectKey });
+        const changes = this.buildGlobalChangeLog(existing, next, nowDate);
+        const currentLog = existing?.changeLog || [];
+        const changeLog = [...changes, ...currentLog].slice(0, 40);
+        const project = await ICOProject.findOneAndUpdate(
+          { projectKey: next.projectKey },
+          {
+            $set: { ...next, changeLog },
+            $setOnInsert: { firstSeenAt: nowDate },
+            $inc: { scanCount: 1 }
+          },
+          { new: true, upsert: true, setDefaultsOnInsert: true }
+        );
+
+        await ICOScanSnapshot.create({
+          project: project._id,
+          projectKey: next.projectKey,
+          symbol: next.symbol,
+          name: next.name,
+          sourceType: next.sourceType,
+          score: next.score,
+          qualityScore: next.qualityScore,
+          confidenceScore: next.confidenceScore,
+          riskScore: next.riskScore,
+          evidenceScore: next.evidenceScore,
+          verdict: next.verdict,
+          status: next.status,
+          rugPullRisk: next.rugPullRisk,
+          sources: next.sources,
+          sourceCount: next.sourceCount,
+          links: next.links,
+          contract: next.contract,
+          marketData: next.marketData,
+          security: next.security,
+          dueDiligence: next.dueDiligence,
+          evidence: item.evidence || next.dueDiligence?.evidence || [],
+          hardBlockers: next.hardBlockers,
+          data: item,
+          capturedAt: nowDate,
+        });
+
+        persisted.push(this.hydrateGlobalProject(project.toObject()));
+      } catch (error) {
+        logger.warn(`[ico] Falha ao persistir projeto global ${next.projectKey}: ${error.message}`);
+        persisted.push(item);
+      }
+    }
+
+    return persisted;
+  }
+
   async getICOs() {
     const now = Date.now();
     if (this.cache.data && (now - this.cache.timestamp < this.CACHE_DURATION)) {
@@ -53,6 +279,16 @@ class ICOService {
 
     this.activeRefresh = (async () => {
       try {
+        const globalCached = await this.getFreshGlobalICOs().catch(error => {
+          logger.warn(`[ico] Cache global indisponivel: ${error.message}`);
+          return [];
+        });
+        if (globalCached.length > 0) {
+          logger.info(`[ico] Cache global Mongo valido - ${globalCached.length} projetos`);
+          this.cache = { data: globalCached, timestamp: Date.now() };
+          return globalCached;
+        }
+
         logger.info('[ico] Buscando dados frescos em todas as fontes...');
         const sources = await Promise.allSettled([
           this.fetchCryptoRank(),
@@ -96,11 +332,16 @@ class ICOService {
         });
 
         if (filtered.length > 0) {
-          this.cache = { data: filtered, timestamp: Date.now() };
-          return filtered;
+          const persisted = await this.persistGlobalResults(filtered).catch(error => {
+            logger.warn(`[ico] Falha na persistencia global; retornando resultado em memoria: ${error.message}`);
+            return filtered;
+          });
+          this.cache = { data: persisted, timestamp: Date.now() };
+          return persisted;
         } else {
-          logger.warn('[ico] Todas as fontes falharam, retornaram vazio ou foram filtradas por estarem na exchange. Tentando retornar cache anterior.');
-          return this.cache.data || [];
+          logger.warn('[ico] Todas as fontes falharam, retornaram vazio ou foram filtradas por estarem na exchange. Tentando retornar cache anterior/global.');
+          const latestGlobal = await this.getLatestGlobalICOs().catch(() => []);
+          return this.cache.data || latestGlobal || [];
         }
       } finally {
         this.activeRefresh = null;
@@ -349,6 +590,14 @@ class ICOService {
       description: i.short_description || i.description || `${i.name} ICO via Foundico.`,
       source: 'Foundico',
       foundicoScore: i.ico_score,
+      contract: i.contract_address ? {
+        address: i.contract_address,
+        chain: i.platform || null,
+        chainId: EVM_CHAIN_IDS[String(i.platform || '').toLowerCase()] || null,
+        pairAddress: null,
+        dexId: null,
+        explorerUrl: null
+      } : null,
       links: {
         website:     i.website  || null,
         twitter:     i.twitter  || null,
@@ -401,6 +650,14 @@ class ICOService {
       description: item.description || item.shortDescription || `${item.name} — via ICODrops.`,
       source: 'ICODrops (Apify)',
       icodropsInterest: item.interest,
+      contract: item.contractAddress ? {
+        address: item.contractAddress,
+        chain: item.blockchain || item.platform || null,
+        chainId: EVM_CHAIN_IDS[String(item.blockchain || item.platform || '').toLowerCase()] || null,
+        pairAddress: null,
+        dexId: null,
+        explorerUrl: null
+      } : null,
       links: {
         website:     item.website    || null,
         twitter:     item.twitter    || null,
@@ -463,21 +720,10 @@ class ICOService {
       }
 
       // Group addresses by chainId to perform batch requests to GoPlus
-      const CHAIN_MAP = {
-        'ethereum': 1,
-        'bsc': 56,
-        'arbitrum': 42161,
-        'polygon': 137,
-        'optimism': 10,
-        'avalanche': 43114,
-        'fantom': 250,
-        'base': 8453
-      };
-
       const groups = {};
       for (const pair of uniquePairs) {
         const chainKey = pair.chainId?.toLowerCase();
-        const chainId = CHAIN_MAP[chainKey];
+        const chainId = EVM_CHAIN_IDS[chainKey];
         if (!chainId) continue;
         if (!groups[chainId]) groups[chainId] = [];
         groups[chainId].push(pair.baseToken.address);
@@ -524,6 +770,25 @@ class ICOService {
           sourceType: 'DEX_NEW_LISTING',
           description: profile.description || `Novo token lançado na DEX ${pair.dexId}. Liquidez inicial reportada: $${this._fmt(pair.liquidity?.usd || 0)}`,
           source: 'DexScreener Latest',
+          contract: {
+            address: pair.baseToken.address,
+            chain: pair.chainId || null,
+            chainId: EVM_CHAIN_IDS[pair.chainId?.toLowerCase?.()] || null,
+            pairAddress: pair.pairAddress || null,
+            dexId: pair.dexId || null,
+            explorerUrl: pair.url || null
+          },
+          marketData: {
+            priceUsd: Number(pair.priceUsd || 0) || null,
+            liquidityUsd: Number(pair.liquidity?.usd || 0) || 0,
+            fdv: Number(pair.fdv || 0) || null,
+            marketCap: Number(pair.marketCap || 0) || null,
+            volume24h: Number(pair.volume?.h24 || 0) || 0,
+            buys24h: Number(pair.txns?.h24?.buys || 0),
+            sells24h: Number(pair.txns?.h24?.sells || 0),
+            pairCreatedAt: pair.pairCreatedAt || null,
+            ageHours: pair.pairCreatedAt ? Math.max(0, (Date.now() - Number(pair.pairCreatedAt)) / 36e5) : null
+          },
           links: {
             website: profile.links?.find(l => l.label?.toLowerCase() === 'website' || !l.type)?.url || pair.info?.websites?.[0]?.url || null,
             twitter: profile.links?.find(l => l.type === 'twitter')?.url || pair.info?.socials?.find(s => s.type === 'twitter')?.url || null,
@@ -677,7 +942,162 @@ class ICOService {
     return 'ICO_AGGREGATOR';
   }
 
-  applyConservativeCaps({ item, rawScore, linkAudit, rugPullRisk, hasTokenomics, hasVesting, hasContract }) {
+  evidence({ key, label, status, confidence = 0, source = 'system', value = null, risk = null, note = null }) {
+    return {
+      key,
+      label,
+      status,
+      confidence: Math.max(0, Math.min(100, Math.round(confidence))),
+      source,
+      value,
+      risk,
+      note,
+      checkedAt: new Date().toISOString()
+    };
+  }
+
+  inferProjectType(item = {}) {
+    const haystack = `${item.name || ''} ${item.symbol || ''} ${item.description || ''}`.toLowerCase();
+    if (/\b(inu|dog|cat|pepe|meme|elon|shib|baby|wif|bonk|safu|moon|trump|harris|kabosu|floki|frog|bome|people|neiro|brett|popcat)\b/i.test(haystack)) return 'MEMECOIN';
+    if (/\b(defi|dex|swap|finance|yield|lending|borrow|liquidity|staking)\b/i.test(haystack)) return 'DEFI';
+    if (/\b(game|gamefi|play|metaverse|nft|arena|guild)\b/i.test(haystack)) return 'GAMEFI/NFT';
+    if (/\b(ai|intelligence|gpt|bot|neural|agent|artificial)\b/i.test(haystack)) return 'IA';
+    return 'TOKEN';
+  }
+
+  buildDueDiligence({ item, linkAudit, sourceType, sourceCount, hasTokenomics, hasVesting, hasContract, rugPullRisk }) {
+    const goPlus = item.security?.goPlusData || null;
+    const market = item.marketData || {};
+    const contract = item.contract || {};
+    const evidence = [];
+    const hardBlockers = [];
+    const warnings = [];
+    const addBlocker = (code, severity, message) => hardBlockers.push({ code, severity, message });
+
+    evidence.push(this.evidence({
+      key: 'source_consensus',
+      label: 'Consenso entre fontes',
+      status: sourceCount >= 2 ? 'verified' : 'weak',
+      confidence: Math.min(100, sourceCount * 35),
+      source: (item._sources || [item.source]).join(', '),
+      value: sourceCount,
+      risk: sourceCount < 2 ? 'Projeto visto em fonte unica.' : null
+    }));
+
+    for (const [key, label] of [
+      ['website', 'Site oficial'],
+      ['whitepaper', 'Whitepaper/docs'],
+      ['twitter', 'X/Twitter'],
+      ['telegram', 'Telegram']
+    ]) {
+      const present = Boolean(item.links?.[key]);
+      const suspicious = linkAudit.suspiciousLinks.some(reason => reason.toLowerCase().includes(label.toLowerCase().split('/')[0].toLowerCase()));
+      evidence.push(this.evidence({
+        key,
+        label,
+        status: !present ? 'missing' : suspicious ? 'suspicious' : 'present',
+        confidence: !present ? 0 : suspicious ? 35 : 65,
+        source: item.source,
+        value: item.links?.[key] || null,
+        risk: !present ? `${label} ausente.` : suspicious ? `${label} suspeito ou pouco confiavel.` : null
+      }));
+    }
+
+    evidence.push(this.evidence({
+      key: 'contract',
+      label: 'Contrato',
+      status: hasContract ? (goPlus ? 'verified' : 'present') : 'missing',
+      confidence: goPlus ? 90 : hasContract ? 55 : 0,
+      source: goPlus ? 'GoPlus/DexScreener' : item.source,
+      value: contract.address || item.contractAddress || null,
+      risk: !hasContract ? 'Contrato indisponivel para auditoria.' : !goPlus && sourceType === 'DEX_NEW_LISTING' ? 'Contrato presente, mas GoPlus ainda nao validou.' : null
+    }));
+
+    evidence.push(this.evidence({
+      key: 'tokenomics',
+      label: 'Tokenomics',
+      status: hasTokenomics ? 'present' : 'missing',
+      confidence: hasTokenomics ? 60 : 0,
+      source: item.source,
+      value: item.tokenomics || item.sale || null,
+      risk: !hasTokenomics ? 'Sem distribuicao, FDV ou alocacao verificavel.' : null
+    }));
+
+    evidence.push(this.evidence({
+      key: 'vesting',
+      label: 'Vesting/unlocks',
+      status: hasVesting ? 'present' : 'missing',
+      confidence: hasVesting ? 60 : 0,
+      source: item.source,
+      value: item.vesting || item.tokenomics?.vesting || item.institutionalData?.unlockTimeline || null,
+      risk: !hasVesting ? 'Sem calendario de desbloqueio; risco de dump nao mensurado.' : null
+    }));
+
+    if (sourceType === 'DEX_NEW_LISTING') {
+      evidence.push(this.evidence({
+        key: 'liquidity',
+        label: 'Liquidez DEX',
+        status: market.liquidityUsd >= 50000 ? 'present' : market.liquidityUsd > 0 ? 'weak' : 'missing',
+        confidence: market.liquidityUsd >= 50000 ? 70 : market.liquidityUsd > 0 ? 35 : 0,
+        source: 'DexScreener',
+        value: market.liquidityUsd || 0,
+        risk: market.liquidityUsd < 10000 ? 'Liquidez muito baixa; slippage e rug pull ficam mais provaveis.' : null
+      }));
+      evidence.push(this.evidence({
+        key: 'pair_age',
+        label: 'Idade do par',
+        status: market.ageHours == null ? 'missing' : market.ageHours >= 72 ? 'present' : 'weak',
+        confidence: market.ageHours == null ? 0 : Math.min(80, Math.round(market.ageHours)),
+        source: 'DexScreener',
+        value: market.ageHours == null ? null : Number(market.ageHours.toFixed(1)),
+        risk: market.ageHours != null && market.ageHours < 24 ? 'Par extremamente novo; risco operacional elevado.' : null
+      }));
+    }
+
+    if (goPlus?.isHoneypot) addBlocker('HONEYPOT', 'critical', 'GoPlus marcou o contrato como honeypot.');
+    if (goPlus?.cannotSellAll) addBlocker('CANNOT_SELL_ALL', 'critical', 'Contrato pode impedir venda integral.');
+    if (goPlus?.transferable === false) addBlocker('NON_TRANSFERABLE', 'critical', 'Contrato bloqueia transferencias.');
+    if ((goPlus?.buyTax || 0) >= 0.1 || (goPlus?.sellTax || 0) >= 0.1) addBlocker('ABUSIVE_TAX', 'critical', 'Taxa de compra/venda igual ou acima de 10%.');
+    if (goPlus?.lpLocked === false) addBlocker('LP_NOT_LOCKED', 'critical', 'Liquidez DEX nao esta trancada.');
+    if (sourceType === 'DEX_NEW_LISTING' && !goPlus) addBlocker('GOPLUS_PENDING', 'high', 'Listagem DEX sem validacao GoPlus disponivel.');
+    if (sourceType === 'DEX_NEW_LISTING' && market.liquidityUsd > 0 && market.liquidityUsd < 10000) addBlocker('LOW_LIQUIDITY', 'high', 'Liquidez DEX abaixo de US$ 10k.');
+    if (!item.links?.website) addBlocker('NO_WEBSITE', 'high', 'Sem site oficial confirmado.');
+    if (!hasContract && sourceType !== 'MARKET_TRENDING') addBlocker('NO_CONTRACT', 'high', 'Contrato nao disponivel para auditoria.');
+    if (!hasTokenomics) warnings.push('Tokenomics nao verificado.');
+    if (!hasVesting) warnings.push('Vesting/unlocks nao verificados.');
+    if (linkAudit.suspiciousLinks.length) warnings.push(...linkAudit.suspiciousLinks);
+
+    const evidenceScore = evidence.length
+      ? Math.round(evidence.reduce((sum, item) => sum + item.confidence, 0) / evidence.length)
+      : 0;
+    const blockerPenalty = hardBlockers.reduce((sum, b) => sum + (b.severity === 'critical' ? 30 : 15), 0);
+    const confidenceScore = Math.max(0, Math.min(100, evidenceScore - blockerPenalty + Math.min(20, sourceCount * 5)));
+    const riskScore = Math.max(0, Math.min(100,
+      (rugPullRisk === 'CRITICO' ? 95 : rugPullRisk === 'ALTO' ? 75 : rugPullRisk === 'MEDIO' || rugPullRisk === 'MÃ‰DIO' ? 50 : 25)
+      + hardBlockers.length * 10
+      + (!hasTokenomics ? 10 : 0)
+      + (!hasVesting ? 10 : 0)
+    ));
+
+    return {
+      version: 'ico-due-diligence-v2',
+      projectType: this.inferProjectType(item),
+      sourceType,
+      evidence,
+      evidenceScore,
+      confidenceScore,
+      riskScore,
+      hardBlockers,
+      warnings: [...new Set(warnings)],
+      summary: hardBlockers.some(b => b.severity === 'critical')
+        ? 'Bloqueadores criticos encontrados; nao tratar como oportunidade.'
+        : confidenceScore < 45
+          ? 'Dados insuficientes para recomendacao forte.'
+          : 'Dossie basico consistente, ainda exige validacao manual.'
+    };
+  }
+
+  applyConservativeCaps({ item, rawScore, linkAudit, rugPullRisk, hasTokenomics, hasVesting, hasContract, dueDiligence = null }) {
     const sourceCount = item._sourceCount || 1;
     const sourceType = this.getSourceType(item);
     const reasons = [];
@@ -714,6 +1134,14 @@ class ICOService {
     if (item.security?.goPlusData?.slippageModifiable || item.security?.goPlusData?.isProxy) {
       applyCap(4.0, 'Contrato modificavel (Proxy/Slippage modificado pelo proprietario)');
     }
+    if (dueDiligence?.hardBlockers?.some(b => b.severity === 'critical')) {
+      applyCap(2.0, 'Bloqueador critico de due diligence');
+    } else if (dueDiligence?.hardBlockers?.length > 0) {
+      applyCap(4.0, 'Bloqueadores fortes de due diligence');
+    }
+    if (dueDiligence && dueDiligence.confidenceScore < 35) {
+      applyCap(3.5, 'Confianca insuficiente nas evidencias');
+    }
     return {
       score: parseFloat(Math.min(rawScore, cap).toFixed(1)),
       cap,
@@ -721,7 +1149,7 @@ class ICOService {
     };
   }
 
-  resolveConservativeVerdict({ score, linkAudit, sourceCount, sourceType, hasTokenomics, hasVesting, rugPullRisk, securityCritical, item }) {
+  resolveConservativeVerdict({ score, linkAudit, sourceCount, sourceType, hasTokenomics, hasVesting, rugPullRisk, securityCritical, item, dueDiligence = null }) {
     const nameLower = (item?.name || '').toLowerCase();
     const symbolLower = (item?.symbol || '').toLowerCase();
     const descLower = (item?.description || '').toLowerCase();
@@ -776,7 +1204,7 @@ class ICOService {
         const sourceType = this.getSourceType(item);
         const sourceCount = item._sourceCount || 1;
         const isAudited = Boolean(item.security?.audited);
-        const hasContract = Boolean(item.security?.contractAvailable);
+        const hasContract = Boolean(item.security?.contractAvailable || item.contract?.address || item.contractAddress);
         const hasTokenomics = this.hasRealTokenomics(item);
         const hasVesting = this.hasRealVesting(item);
         const securityCritical = Boolean(item.security?.goPlusData?.isScam);
@@ -812,6 +1240,16 @@ class ICOService {
           (hypeScore * 1) +
           (securityScore * 4)
         ) / 9;
+        const dueDiligence = this.buildDueDiligence({
+          item,
+          linkAudit,
+          sourceType,
+          sourceCount,
+          hasTokenomics,
+          hasVesting,
+          hasContract,
+          rugPullRisk
+        });
 
         const capped = this.applyConservativeCaps({
           item,
@@ -820,10 +1258,11 @@ class ICOService {
           rugPullRisk,
           hasTokenomics,
           hasVesting,
-          hasContract
+          hasContract,
+          dueDiligence
         });
         const score = securityCritical ? 0 : capped.score;
-        const verdict = this.resolveConservativeVerdict({
+        const legacyVerdict = this.resolveConservativeVerdict({
           score,
           linkAudit,
           sourceCount,
@@ -832,8 +1271,20 @@ class ICOService {
           hasVesting,
           rugPullRisk,
           securityCritical,
-          item
+          item,
+          dueDiligence
         });
+        const hasCriticalBlocker = dueDiligence.hardBlockers.some(b => b.severity === 'critical');
+        const hasHighBlocker = dueDiligence.hardBlockers.some(b => b.severity === 'high');
+        const verdict = hasCriticalBlocker || securityCritical
+          ? 'RISCO CRITICO'
+          : (hasHighBlocker || dueDiligence.confidenceScore < 45 || !hasTokenomics || !hasVesting || sourceCount < 2)
+              ? 'AGUARDAR DADOS'
+              : (score < 3.5 || rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2)
+                ? 'EVITAR'
+                : (score >= 7.0 && dueDiligence.confidenceScore >= 70)
+                  ? 'POTENCIAL - VALIDAR'
+                  : legacyVerdict;
         const goPlusData = item.security?.goPlusData;
         const isScamSuspicion = securityCritical || rugPullRisk === 'ALTO' || linkAudit.suspiciousLinks.length >= 2 || goPlusData?.lpLocked === false || goPlusData?.slippageModifiable;
         const contractRisks = [
@@ -852,6 +1303,10 @@ class ICOService {
           status: item.status || (sourceType === 'DEX_NEW_LISTING' ? 'DEX_NEW_LISTING' : 'AGUARDANDO_DADOS'),
           sourceType,
           score,
+          qualityScore: score,
+          confidenceScore: dueDiligence.confidenceScore,
+          riskScore: dueDiligence.riskScore,
+          evidenceScore: dueDiligence.evidenceScore,
           scoreCap: capped.cap,
           scoreCapReasons: capped.reasons,
           scores: {
@@ -866,11 +1321,17 @@ class ICOService {
           isGem: false,
           missingLinks,
           linkAudit,
+          dueDiligence,
+          evidence: dueDiligence.evidence,
+          hardBlockers: dueDiligence.hardBlockers,
           isScamSuspicion,
           dataQuality: {
             sourceType,
             sourceCount,
             consensusLevel: item._consensusLevel || 'BAIXA',
+            confidenceScore: dueDiligence.confidenceScore,
+            evidenceScore: dueDiligence.evidenceScore,
+            riskScore: dueDiligence.riskScore,
             hasTokenomics,
             hasVesting,
             hasContract,
@@ -892,6 +1353,8 @@ class ICOService {
             ...(item.risks || []),
             ...linkAudit.warnings,
             ...capped.reasons,
+            ...dueDiligence.warnings,
+            ...dueDiligence.hardBlockers.map(b => b.message),
           ])],
           institutionalData: {
             isSimulated: false,

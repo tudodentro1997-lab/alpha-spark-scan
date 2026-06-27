@@ -305,6 +305,167 @@ describe('ICO Scanner service updates', () => {
     assert.ok(res.risks.includes('Indexacao de seguranca GoPlus pendente (Aguardar validacao)'));
   });
 
+  it('produces due diligence evidence and blocks critical honeypot contracts', () => {
+    const item = {
+      symbol: 'HNY',
+      name: 'Honey Trap',
+      source: 'DexScreener Latest',
+      sourceType: 'DEX_NEW_LISTING',
+      links: {
+        website: 'https://honeytrap.io',
+        twitter: 'https://x.com/honeytrap',
+        telegram: 'https://t.me/honeytrap',
+        whitepaper: 'https://honeytrap.io/docs.pdf'
+      },
+      contract: { address: '0x0000000000000000000000000000000000000001', chain: 'ethereum', chainId: 1 },
+      marketData: { liquidityUsd: 250000, volume24h: 50000, ageHours: 120 },
+      tokenomics: { supplyDistribution: { community: 50 } },
+      vesting: { cliff: '12m' },
+      security: {
+        audited: false,
+        contractAvailable: true,
+        goPlusData: {
+          isScam: true,
+          isHoneypot: true,
+          cannotSellAll: false,
+          transferable: true,
+          buyTax: 0,
+          sellTax: 0,
+          lpLocked: true
+        }
+      },
+      metrics: { fundamentals: 8, tokenomics: 8, engagement: 8 }
+    };
+
+    const [res] = icoService.scoreAndSort([item]);
+
+    assert.equal(res.verdict, 'RISCO CRITICO');
+    assert.equal(res.score, 0);
+    assert.ok(res.dueDiligence);
+    assert.ok(res.hardBlockers.some(b => b.code === 'HONEYPOT'));
+    assert.ok(res.evidence.some(e => e.key === 'contract' && e.status === 'verified'));
+  });
+
+  it('separates apparent quality from confidence when critical data is missing', () => {
+    const item = {
+      symbol: 'PROM',
+      name: 'Promising Protocol',
+      source: 'Foundico',
+      links: {
+        website: 'https://promising.io',
+        twitter: 'https://x.com/promising',
+        telegram: null,
+        whitepaper: null
+      },
+      security: {
+        audited: false,
+        contractAvailable: false
+      },
+      metrics: { fundamentals: 9, tokenomics: 9, engagement: 9 }
+    };
+
+    const [res] = icoService.scoreAndSort([item]);
+
+    assert.equal(res.verdict, 'AGUARDAR DADOS');
+    assert.ok(res.confidenceScore < 45);
+    assert.ok(res.score <= 3.5);
+    assert.ok(res.dataQuality.missingCriticalData.includes('Tokenomics'));
+    assert.ok(res.dueDiligence.warnings.includes('Tokenomics nao verificado.'));
+  });
+
+  it('builds stable global project keys from contract, website and name fallback', () => {
+    const byContractA = icoService.buildProjectKey({
+      symbol: 'ABC',
+      contract: { address: '0xABCDEF0000000000000000000000000000000001', chainId: 1 }
+    });
+    const byContractB = icoService.buildProjectKey({
+      symbol: 'ABC',
+      contract: { address: '0xabcdef0000000000000000000000000000000001', chain: 'ethereum' }
+    });
+    const byWebsite = icoService.buildProjectKey({
+      symbol: 'XYZ',
+      name: 'Xyz Protocol',
+      links: { website: 'https://www.xyzprotocol.io/app' }
+    });
+    const byName = icoService.buildProjectKey({
+      symbol: 'NOURL',
+      name: 'No URL Token!'
+    });
+
+    assert.equal(byContractA, byContractB);
+    assert.equal(byContractA, 'contract:1:0xabcdef0000000000000000000000000000000001');
+    assert.equal(byWebsite, 'web:xyz:xyzprotocol.io');
+    assert.equal(byName, 'name:nourl:nourltoken');
+  });
+
+  it('detects relevant global project changes for institutional history', () => {
+    const previous = {
+      verdict: 'MONITORAR',
+      score: 7.2,
+      confidenceScore: 75,
+      riskScore: 25,
+      marketData: { liquidityUsd: 100000 },
+      hardBlockers: []
+    };
+    const next = {
+      verdict: 'RISCO CRITICO',
+      score: 2.0,
+      confidenceScore: 42,
+      riskScore: 88,
+      marketData: { liquidityUsd: 60000 },
+      hardBlockers: [{ code: 'HONEYPOT', severity: 'critical', message: 'GoPlus marcou o contrato como honeypot.' }]
+    };
+
+    const changes = icoService.buildGlobalChangeLog(previous, next, new Date('2026-06-27T12:00:00Z'));
+    const types = changes.map(change => change.type);
+
+    assert.ok(types.includes('VERDICT_CHANGED'));
+    assert.ok(types.includes('SCORE_CHANGED'));
+    assert.ok(types.includes('CONFIDENCE_CHANGED'));
+    assert.ok(types.includes('RISK_CHANGED'));
+    assert.ok(types.includes('LIQUIDITY_DROP'));
+    assert.ok(types.includes('NEW_CRITICAL_BLOCKER'));
+  });
+
+  it('reuses fresh global cache before calling external ICO sources', async () => {
+    icoService.cache = { data: null, timestamp: 0 };
+    let sourceCalled = false;
+    const globalItems = [{
+      id: 'global-1',
+      symbol: 'GLB',
+      name: 'Global Cache Token',
+      score: 6.1,
+      globalCache: true
+    }];
+
+    const originalGetFreshGlobalICOs = icoService.getFreshGlobalICOs;
+    const originalFetchCryptoRank = icoService.fetchCryptoRank;
+    const originalFetchFoundico = icoService.fetchFoundico;
+    const originalFetchApify = icoService.fetchApifyICODrops;
+    const originalFetchDexScreener = icoService.fetchDexScreener;
+
+    try {
+      icoService.getFreshGlobalICOs = async () => globalItems;
+      icoService.fetchCryptoRank = async () => { sourceCalled = true; return []; };
+      icoService.fetchFoundico = async () => { sourceCalled = true; return []; };
+      icoService.fetchApifyICODrops = async () => { sourceCalled = true; return []; };
+      icoService.fetchDexScreener = async () => { sourceCalled = true; return []; };
+
+      const results = await icoService.getICOs();
+
+      assert.equal(results.length, 1);
+      assert.equal(results[0].symbol, 'GLB');
+      assert.equal(results[0].globalCache, true);
+      assert.equal(sourceCalled, false);
+    } finally {
+      icoService.getFreshGlobalICOs = originalGetFreshGlobalICOs;
+      icoService.fetchCryptoRank = originalFetchCryptoRank;
+      icoService.fetchFoundico = originalFetchFoundico;
+      icoService.fetchApifyICODrops = originalFetchApify;
+      icoService.fetchDexScreener = originalFetchDexScreener;
+    }
+  });
+
   it('groups concurrent requests into a single-flight fetch execution', async () => {
     icoService.cache = { data: null, timestamp: 0 };
     let callCount = 0;

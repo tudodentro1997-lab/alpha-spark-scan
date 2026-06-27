@@ -50,3 +50,43 @@ A interface do ICO Scanner, implementada em `ICOScanner.tsx`, contém:
 - [[ico_scanner_melhorias]]
 - [[bugs_abertos]]
 - [[bugs_resolvidos]]
+
+---
+
+## 2026-06-27 - Due diligence sem API paga
+
+O ICO Scanner agora trabalha com uma camada de dossie institucional leve, sem depender de APIs pagas adicionais.
+
+Campos novos retornados pelo backend:
+- `qualityScore`: nota final de qualidade aparente.
+- `confidenceScore`: nivel de confianca nas evidencias disponiveis.
+- `riskScore`: risco agregado do projeto.
+- `evidenceScore`: media da qualidade das evidencias.
+- `dueDiligence`: resumo auditavel com evidencias, bloqueadores, avisos e tipo do projeto.
+- `hardBlockers`: bloqueadores fortes/criticos como honeypot, taxa abusiva, venda bloqueada, LP destravada, contrato ausente, GoPlus pendente em DEX nova e liquidez muito baixa.
+
+Regras atualizadas:
+- Categoria (`MEMECOIN`, `DEFI`, `GAMEFI/NFT`, `IA`, `TOKEN`) nao substitui mais veredito de risco.
+- Vereditos explicitos voltam a ser usados: `RISCO CRITICO`, `EVITAR`, `AGUARDAR DADOS`, `MONITORAR`, `POTENCIAL - VALIDAR`.
+- Projeto com boa aparencia, mas baixa confianca ou dados criticos ausentes, fica em `AGUARDAR DADOS`.
+- Projeto com bloqueador critico fica em `RISCO CRITICO`, mesmo que outros campos parecam bons.
+- Custo real da rota `scan_icos`: 30 Nexus Credits.
+
+Enriquecimento gratuito:
+- DexScreener agora preserva contrato, chain, chainId, pairAddress, dexId, URL, preco, liquidez, FDV, market cap, volume 24h, compras/vendas e idade aproximada do par quando esses campos existem.
+- Foundico e ICODrops preservam `contract.address` quando a fonte fornece contrato.
+
+## 2026-06-27 - Persistencia global para produto publico
+
+O ICO Scanner passou a gravar projetos e snapshots no MongoDB em colecoes globais, nao vinculadas a um usuario especifico.
+
+Novos models:
+- `ICOProject`: registro canonico global do projeto, deduplicado por contrato + rede, site oficial + simbolo, ou fallback por nome normalizado.
+- `ICOScanSnapshot`: historico imutavel de cada auditoria executada para o projeto.
+
+Regras de arquitetura:
+- Auditorias frescas sao reaproveitadas globalmente por ate 12h antes de chamar fontes externas novamente.
+- Se o MongoDB estiver indisponivel, o scanner continua usando o fluxo antigo em memoria e fontes externas.
+- Cada projeto guarda `firstSeenAt`, `lastSeenAt`, `lastScanAt`, `scanCount` e `globalChangeLog`.
+- O historico registra mudancas relevantes de veredito, score, confianca, risco, queda de liquidez e novos bloqueadores criticos.
+- A persistencia global e compartilhada entre usuarios; preferencias, favoritos e interacoes por usuario devem ficar em outra camada futura.

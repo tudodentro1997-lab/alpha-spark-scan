@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-06-27 - ICO Scanner com persistencia global compartilhada
+
+Tipo: Arquitetura, ICO Scanner, Produto Publico
+
+- Criados os models `ICOProject` e `ICOScanSnapshot` para manter base global de projetos e historico de auditorias.
+- `icoService.getICOs()` agora consulta cache global Mongo fresco antes de acionar fontes externas, reduzindo chamadas duplicadas entre usuarios.
+- Resultados frescos passam a ser persistidos com chave canonica global, snapshots e log de mudancas relevantes.
+- A camada foi desenhada com fallback: se MongoDB estiver offline, o scanner segue retornando pelo fluxo em memoria/fontes externas.
+- Adicionados testes para chave global, deteccao de mudancas institucionais e reaproveitamento de cache global.
+
 ## 2026-06-26 - Aumento de 30% nos créditos e concessões de planos
 
 Tipo: feat, planos, precificação
@@ -2842,3 +2852,26 @@ Links:
 - Removidos marcadores de merge em `smartMoney.js`, `scanningService.js`, `ranking.js` e `backtestEngine.js`.
 - O backend volta a carregar sem `SyntaxError: Unexpected token '<<'`.
 - Mantida a regra de Auditoria Autoscan focada apenas nos sinais que poderiam aparecer na aba Sinais Automaticos.
+
+## 2026-06-27 - ICO Scanner com due diligence sem API paga
+
+Tipo: feat, seguranca, ico-scanner
+Modulo: ICO Scanner / Backend / Frontend
+Arquivos alterados:
+- `backend/src/services/analysis/icoService.js`
+- `backend/src/tests/icoService.test.js`
+- `src/components/ICODetailView.tsx`
+- `src/lib/ico-analyzer.ts`
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md`
+
+Resumo:
+- Adicionada camada `dueDiligence` com evidencias, confianca, risco, hard blockers e resumo auditavel.
+- Separados `qualityScore`, `confidenceScore`, `riskScore` e `evidenceScore`.
+- Vereditos de risco voltaram a ser explicitos (`RISCO CRITICO`, `EVITAR`, `AGUARDAR DADOS`, `MONITORAR`, `POTENCIAL - VALIDAR`).
+- DexScreener agora preserva contrato, chain, pair address, DEX, liquidez, FDV, market cap, volume 24h, compras/vendas e idade do par quando disponivel.
+- UI da ficha ICO exibe matriz de evidencia e bloqueadores de due diligence.
+
+Validacao:
+- `node --test backend/src/tests/icoService.test.js` aprovado.
+- `node --check backend/src/services/analysis/icoService.js` aprovado.
+- `npm run build` aprovado.

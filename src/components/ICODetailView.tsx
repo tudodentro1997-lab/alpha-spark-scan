@@ -73,6 +73,19 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
     return "from-muted/20 via-muted/5 to-transparent border-border/30 text-muted-foreground";
   };
 
+  const getEvidenceTone = (status: string) => {
+    if (status === "verified") return "text-success border-success/25 bg-success/10";
+    if (status === "present") return "text-primary border-primary/25 bg-primary/10";
+    if (status === "weak") return "text-warning border-warning/25 bg-warning/10";
+    return "text-destructive border-destructive/25 bg-destructive/10";
+  };
+
+  const confidence = ico.confidenceScore ?? ico.dueDiligence?.confidenceScore ?? 0;
+  const risk = ico.riskScore ?? ico.dueDiligence?.riskScore ?? 0;
+  const evidenceScore = ico.evidenceScore ?? ico.dueDiligence?.evidenceScore ?? 0;
+  const hardBlockers = ico.hardBlockers || ico.dueDiligence?.hardBlockers || [];
+  const evidence = ico.evidence || ico.dueDiligence?.evidence || [];
+
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-6 max-w-6xl mx-auto">
       {/* Header Bar */}
@@ -164,6 +177,50 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
               </div>
 
               {/* Descrição Narrativa */}
+              <div className="glass-premium p-6 rounded-3xl border border-border/30 space-y-4">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <h3 className="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">
+                    <ShieldCheck size={16} className="text-primary" /> Matriz de Evidencia
+                  </h3>
+                  <span className="text-[10px] text-muted-foreground font-bold uppercase">
+                    {ico.dueDiligence?.summary || "Classificacao baseada em dados publicos e regras conservadoras."}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div className="p-4 rounded-2xl bg-[#0a0a1a]/60 border border-border/40">
+                    <span className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">Qualidade</span>
+                    <div className="text-2xl font-black text-white mt-1">{(ico.qualityScore ?? ico.score).toFixed(1)}<span className="text-xs text-muted-foreground">/10</span></div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[#0a0a1a]/60 border border-border/40">
+                    <span className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">Confianca</span>
+                    <div className={`text-2xl font-black mt-1 ${confidence >= 70 ? "text-success" : confidence >= 45 ? "text-warning" : "text-destructive"}`}>{confidence}<span className="text-xs text-muted-foreground">/100</span></div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[#0a0a1a]/60 border border-border/40">
+                    <span className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">Risco</span>
+                    <div className={`text-2xl font-black mt-1 ${risk >= 70 ? "text-destructive" : risk >= 45 ? "text-warning" : "text-success"}`}>{risk}<span className="text-xs text-muted-foreground">/100</span></div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[#0a0a1a]/60 border border-border/40">
+                    <span className="text-[9px] text-muted-foreground font-black uppercase tracking-widest">Evidencias</span>
+                    <div className={`text-2xl font-black mt-1 ${evidenceScore >= 70 ? "text-success" : evidenceScore >= 45 ? "text-warning" : "text-destructive"}`}>{evidenceScore}<span className="text-xs text-muted-foreground">/100</span></div>
+                  </div>
+                </div>
+
+                {hardBlockers.length > 0 && (
+                  <div className="rounded-2xl border border-destructive/25 bg-destructive/10 p-4 space-y-2">
+                    <h4 className="text-xs font-black text-destructive uppercase tracking-widest flex items-center gap-2">
+                      <ShieldAlert size={15} /> Bloqueadores de Due Diligence
+                    </h4>
+                    {hardBlockers.map((blocker, idx) => (
+                      <div key={`${blocker.code}-${idx}`} className="text-xs text-destructive/90 flex items-start gap-2">
+                        <XCircle size={13} className="mt-0.5 shrink-0" />
+                        <span><strong>{blocker.severity.toUpperCase()}:</strong> {blocker.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="glass-premium p-6 rounded-3xl space-y-4 border border-border/30">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Activity size={18} className="text-primary" /> Análise Qualitativa
@@ -677,6 +734,26 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
                 {renderLink("Telegram da Comunidade", ico.links.telegram)}
                 {renderLink(getAggregatorLabel(ico.links.cryptototem), ico.links.cryptototem, false)}
               </div>
+
+              {evidence.length > 0 && (
+                <div className="pt-4 mt-4 border-t border-border/30 space-y-2">
+                  <h4 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Evidencias do Dossie</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {evidence.map((item) => (
+                      <div key={item.key} className={`rounded-xl border p-3 text-xs ${getEvidenceTone(item.status)}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black uppercase tracking-wider">{item.label}</span>
+                          <span className="font-mono text-[10px]">{item.confidence}/100</span>
+                        </div>
+                        <div className="text-[10px] opacity-80 mt-1">
+                          {item.status.toUpperCase()} via {item.source}
+                        </div>
+                        {item.risk && <div className="text-[10px] mt-1 font-semibold">{item.risk}</div>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Missing Links risk explanation */}

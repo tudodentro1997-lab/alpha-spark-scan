@@ -20,6 +20,39 @@ export type ICOSecurity = {
   contractRisks?: string[];
 };
 
+export type ICOEvidenceStatus = 'verified' | 'present' | 'weak' | 'missing' | 'suspicious';
+
+export interface ICOEvidenceItem {
+  key: string;
+  label: string;
+  status: ICOEvidenceStatus;
+  confidence: number;
+  source: string;
+  value: unknown;
+  risk?: string | null;
+  note?: string | null;
+  checkedAt: string;
+}
+
+export interface ICOHardBlocker {
+  code: string;
+  severity: 'critical' | 'high';
+  message: string;
+}
+
+export interface ICODueDiligence {
+  version: string;
+  projectType: string;
+  sourceType: string;
+  evidence: ICOEvidenceItem[];
+  evidenceScore: number;
+  confidenceScore: number;
+  riskScore: number;
+  hardBlockers: ICOHardBlocker[];
+  warnings: string[];
+  summary: string;
+}
+
 export type ICOMetrics = {
   fundamentals: number; // 0-10
   tokenomics: number; // 0-10
@@ -80,17 +113,25 @@ export interface ICOProject {
 
 export interface ICOAnalysisResult extends ICOProject {
   score: number;
+  qualityScore?: number;
+  confidenceScore?: number;
+  riskScore?: number;
+  evidenceScore?: number;
   scores: {
     hype: number;
     security: number;
     tokenomics: number;
     fundamentals: number;
+    linkQuality?: number;
   };
   verdict: ICOVerdict;
   missingLinks: string[];
   isScamSuspicion: boolean;
   isGem: boolean;
   institutionalData: ICOInstitutionalData;
+  dueDiligence?: ICODueDiligence;
+  evidence?: ICOEvidenceItem[];
+  hardBlockers?: ICOHardBlocker[];
   _sourceCount?: number;
   _sources?: string[];
   _consensusLevel?: 'ALTA' | 'MÉDIA' | 'BAIXA';

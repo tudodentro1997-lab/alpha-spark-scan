@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 import { authFetch, fetchCandles, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { cn } from "@/lib/utils";
+import { useRealMarketData } from "@/hooks/useRealMarketData";
+import { BTCCompassChart } from "@/components/BTCCompassChart";
+import { generateBTCCompassProjection } from "@/utils/projection";
+import { detectSupportResistance } from "@/utils/supportResistance";
+import { calculateRSIArray, calculateATR, calculateVolumeRatio } from "@/utils/indicators";
 
 const API_BASE = getApiBaseUrl();
 const MACRO_CACHE_VERSION = "v2";
@@ -295,10 +300,9 @@ function getLevelData(candles: NormalizedCandle[]) {
   const recent = candles.slice(-36);
   const last = recent[recent.length - 1];
   if (!last) return { support: 0, resistance: 0, high: 0, low: 0, changePct: 0 };
-  const support = Math.min(...recent.map((c) => c.low));
-  const resistance = Math.max(...recent.map((c) => c.high));
+  const levels = detectSupportResistance(recent);
   const changePct = recent.length > 1 ? ((last.close - recent[0].open) / Math.max(recent[0].open, 1)) * 100 : 0;
-  return { support, resistance, high: resistance, low: support, changePct };
+  return { support: levels.support, resistance: levels.resistance, high: levels.resistance, low: levels.support, changePct };
 }
 
 function nearestBelow(values: Array<number | undefined | null>, price: number) {
@@ -315,289 +319,18 @@ function nearestAbove(values: Array<number | undefined | null>, price: number) {
     .sort((a, b) => a - b)[0];
 }
 
-function buildMacroProjection(candles: NormalizedCandle[], data: CompassData | null, status: string, selected?: TimeframeData) {
-  const lastPrice = candles[candles.length - 1]?.close || data?.timeframes?.daily?.lastClose || 0;
-  const levels = getLevelData(candles);
-  const supports = [
-    levels.support,
-    data?.timeframes?.daily?.support,
-    data?.timeframes?.weekly?.support,
-    data?.timeframes?.monthly?.support,
-  ];
-  const resistances = [
-    levels.resistance,
-    data?.timeframes?.daily?.resistance,
-    data?.timeframes?.weekly?.resistance,
-    data?.timeframes?.monthly?.resistance,
-  ];
-  const macroLow = candles.length ? Math.min(...candles.slice(-120).map((c) => c.low)) : lastPrice * 0.82;
-  const macroHigh = candles.length ? Math.max(...candles.slice(-120).map((c) => c.high)) : lastPrice * 1.18;
-  const bearProb = Number(data?.scenario?.probability?.bearish ?? data?.summary?.bearScore ?? 0);
-  const bullProb = Number(data?.scenario?.probability?.bullish ?? data?.summary?.bullScore ?? 0);
-
-  if (!lastPrice) {
-    return {
-      title: "Projecao indisponivel",
-      bias: "Aguardando dados",
-      primaryTarget: 0,
-      bottomLow: 0,
-      bottomHigh: 0,
-      invalidation: 0,
-      confirmation: "Aguardando candles macro suficientes.",
-      narrative: "Sem preco atual e sem candles suficientes para calcular uma zona macro confiavel.",
-      confidence: 0,
-      direction: "neutral",
-    };
-  }
-
-  if (selected?.reading) {
-    const reading = selected.reading;
-    const direction = reading.bias === "LONG" ? "bullish" : reading.bias === "SHORT" ? "bearish" : "neutral";
-    const fallbackTarget = direction === "bullish" ? selected.resistance : direction === "bearish" ? selected.support : lastPrice;
-    const fallbackInvalidation = direction === "bullish" ? selected.support : direction === "bearish" ? selected.resistance : selected.resistance;
-    return {
-      title: reading.title,
-      bias: reading.bias,
-      primaryTarget: reading.target || fallbackTarget,
-      bottomLow: reading.interestZone.low,
-      bottomHigh: reading.interestZone.high,
-      invalidation: reading.invalidation || fallbackInvalidation,
-      confirmation: reading.confirmation,
-      narrative: reading.narrative,
-      confidence: selected.strength,
-      direction,
-    };
-  }
-
-  if (status === "BEARISH" || bearProb > bullProb + 12) {
-    const firstSupport = nearestBelow(supports, lastPrice) || lastPrice * 0.88;
-    const deepSupport = nearestBelow([data?.timeframes?.monthly?.support, data?.timeframes?.weekly?.support, macroLow, lastPrice * 0.7], firstSupport * 0.995) || firstSupport * 0.82;
-    const bottomMid = Math.min(firstSupport, deepSupport);
-    const invalidation = nearestAbove(resistances, lastPrice) || lastPrice * 1.08;
-    return {
-      title: "Cenario de queda ate suporte macro",
-      bias: "Risco de queda dominante",
-      primaryTarget: firstSupport,
-      bottomLow: bottomMid * 0.975,
-      bottomHigh: bottomMid * 1.035,
-      invalidation,
-      confirmation: "Possivel fundo so ganha peso com defesa da zona, sweep de liquidez e recuperacao acima da media/estrutura diaria.",
-      narrative: `Se o BTC perder a defesa atual, a leitura macro projeta primeiro ${formatPrice(firstSupport)}. A zona de fundo provavel fica perto de ${formatPrice(bottomMid)}, mas precisa de resposta compradora clara para confirmar fim de tendencia.`,
-      confidence: Math.max(35, Math.min(88, bearProb || data?.summary?.strength || 50)),
-      direction: "bearish",
-    };
-  }
-
-  if (status === "BULLISH" || bullProb > bearProb + 12) {
-    const firstResistance = nearestAbove(resistances, lastPrice) || lastPrice * 1.1;
-    const extension = nearestAbove([data?.timeframes?.monthly?.resistance, data?.timeframes?.weekly?.resistance, macroHigh, lastPrice * 1.22], firstResistance * 1.005) || firstResistance * 1.12;
-    const invalidation = nearestBelow(supports, lastPrice) || lastPrice * 0.92;
-    return {
-      title: "Cenario de continuacao ate resistencia macro",
-      bias: "Alta ainda tem vantagem",
-      primaryTarget: firstResistance,
-      bottomLow: invalidation * 0.985,
-      bottomHigh: invalidation * 1.025,
-      invalidation,
-      confirmation: "Continuidade fica mais forte com fechamento acima da resistencia, reteste segurando e volume/OI acompanhando.",
-      narrative: `Enquanto o BTC respeitar a estrutura, o alvo macro mais proximo fica em ${formatPrice(firstResistance)}. A extensao possivel fica perto de ${formatPrice(extension)} se houver rompimento confirmado.`,
-      confidence: Math.max(35, Math.min(88, bullProb || data?.summary?.strength || 50)),
-      direction: "bullish",
-    };
-  }
-
-  const lower = nearestBelow(supports, lastPrice) || lastPrice * 0.92;
-  const upper = nearestAbove(resistances, lastPrice) || lastPrice * 1.08;
-  return {
-    title: "Cenario lateral entre zonas macro",
-    bias: "Aguardar definicao",
-    primaryTarget: lower,
-    bottomLow: lower * 0.985,
-    bottomHigh: lower * 1.025,
-    invalidation: upper,
-    confirmation: "O fim da lateralizacao depende de rompimento confirmado de uma borda e reteste sem rejeicao forte.",
-    narrative: `O BTC esta entre suporte macro em ${formatPrice(lower)} e resistencia em ${formatPrice(upper)}. A melhor leitura e esperar uma das bordas resolver.`,
-    confidence: Math.max(28, Math.min(70, data?.summary?.strength || 42)),
-    direction: "neutral",
-  };
-}
-
-function BTCCompassChart({
-  candles,
-  status,
-  pattern,
-  projection,
-}: {
-  candles: NormalizedCandle[];
-  status: string;
-  pattern: ReturnType<typeof inferPattern>;
-  projection: ReturnType<typeof buildMacroProjection>;
-}) {
-  const chartCandles = candles.slice(-54);
-  const tone = statusTone(status);
-
-  if (chartCandles.length < 6) {
-    return (
-      <div className="h-[340px] rounded-2xl border border-white/10 bg-black/30 flex items-center justify-center">
-        <div className="text-center">
-          <BarChart3 className="mx-auto mb-3 text-white/20" size={38} />
-          <p className="text-xs font-bold text-white/50">Candles do BTC indisponiveis no momento.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const width = 960;
-  const height = 360;
-  const padX = 34;
-  const padY = 28;
-  const volumeHeight = 54;
-  const priceHeight = height - volumeHeight - padY * 1.6;
-  const projectionPrices = [projection.primaryTarget, projection.bottomLow, projection.bottomHigh, projection.invalidation]
-    .filter((value) => Number.isFinite(value) && value > 0);
-  const highs = [...chartCandles.map((c) => c.high), ...projectionPrices];
-  const lows = [...chartCandles.map((c) => c.low), ...projectionPrices];
-  const maxPrice = Math.max(...highs);
-  const minPrice = Math.min(...lows);
-  const priceRange = Math.max(maxPrice - minPrice, maxPrice * 0.002);
-  const maxVolume = Math.max(...chartCandles.map((c) => c.volume), 1);
-  const xStep = (width - padX * 2) / Math.max(chartCandles.length - 1, 1);
-  const bodyWidth = Math.max(4, Math.min(11, xStep * 0.58));
-  const y = (price: number) => padY + ((maxPrice - price) / priceRange) * priceHeight;
-  const x = (index: number) => padX + index * xStep;
-  const { support, resistance } = getLevelData(chartCandles);
-  const supportY = y(support);
-  const resistanceY = y(resistance);
-  const last = chartCandles[chartCandles.length - 1];
-  const first = chartCandles[0];
-  const midIndex = Math.floor(chartCandles.length / 2);
-  const trendColor = last.close >= first.open ? "#22c55e" : "#fb7185";
-  const trajectory = chartCandles.map((c, i) => `${x(i)},${y(c.close)}`).join(" ");
-  const upperStart = y(Math.max(...chartCandles.slice(0, midIndex).map((c) => c.high)));
-  const upperEnd = y(Math.max(...chartCandles.slice(midIndex).map((c) => c.high)));
-  const lowerStart = y(Math.min(...chartCandles.slice(0, midIndex).map((c) => c.low)));
-  const lowerEnd = y(Math.min(...chartCandles.slice(midIndex).map((c) => c.low)));
-  const patternIsBear = pattern.type.includes("short") || pattern.type.includes("bear");
-  const patternColor = patternIsBear ? "#fb7185" : pattern.type === "range" ? "#38bdf8" : "#22c55e";
-  const projectionColor = projection.direction === "bearish" ? "#fb7185" : projection.direction === "bullish" ? "#22c55e" : "#facc15";
-  const projectionY = y(projection.primaryTarget);
-  const bottomTopY = y(projection.bottomHigh);
-  const bottomBottomY = y(projection.bottomLow);
-
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#050912]">
-      <div className="absolute left-4 top-4 z-10 flex flex-wrap gap-2">
-        <span className={cn("rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-widest", tone.bg, tone.border, tone.text)}>
-          {tone.label}
-        </span>
-        <span className="rounded-full border border-sky-400/20 bg-sky-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-sky-300">
-          {pattern.status}
-        </span>
-      </div>
-
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-[340px] w-full">
-        <defs>
-          <linearGradient id="btc-chart-bg" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#101827" />
-            <stop offset="100%" stopColor="#050912" />
-          </linearGradient>
-          <linearGradient id="range-zone" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0%" stopColor={patternColor} stopOpacity="0.04" />
-            <stop offset="50%" stopColor={patternColor} stopOpacity="0.16" />
-            <stop offset="100%" stopColor={patternColor} stopOpacity="0.04" />
-          </linearGradient>
-          <filter id="soft-glow">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
-        <rect width={width} height={height} fill="url(#btc-chart-bg)" />
-
-        {[0.2, 0.4, 0.6, 0.8].map((p) => (
-          <line key={p} x1={padX} x2={width - padX} y1={padY + priceHeight * p} y2={padY + priceHeight * p} stroke="rgba(255,255,255,0.06)" strokeDasharray="5 7" />
-        ))}
-
-        <rect x={padX} y={resistanceY} width={width - padX * 2} height={Math.max(8, supportY - resistanceY)} fill="url(#range-zone)" opacity={pattern.type === "range" ? 1 : 0.65} />
-        <line x1={padX} x2={width - padX} y1={resistanceY} y2={resistanceY} stroke="#fb7185" strokeWidth="1.5" strokeDasharray="7 6" />
-        <line x1={padX} x2={width - padX} y1={supportY} y2={supportY} stroke="#22c55e" strokeWidth="1.5" strokeDasharray="7 6" />
-        {projection.primaryTarget > 0 && (
-          <>
-            <rect
-              x={padX}
-              y={Math.min(bottomTopY, bottomBottomY)}
-              width={width - padX * 2}
-              height={Math.max(8, Math.abs(bottomBottomY - bottomTopY))}
-              fill={projectionColor}
-              opacity="0.12"
-            />
-            <line x1={padX} x2={width - padX} y1={projectionY} y2={projectionY} stroke={projectionColor} strokeWidth="2" strokeDasharray="10 7" opacity="0.9" />
-            <text x={padX + 8} y={projectionY - 8} fill={projectionColor} fontSize="12" fontWeight="900">
-              Projecao {formatPrice(projection.primaryTarget)}
-            </text>
-            <text x={padX + 8} y={Math.min(bottomTopY, bottomBottomY) + 16} fill={projectionColor} fontSize="11" fontWeight="900">
-              Zona possivel de fundo
-            </text>
-          </>
-        )}
-
-        <text x={width - padX - 4} y={resistanceY - 7} fill="#fb7185" fontSize="12" fontWeight="800" textAnchor="end">
-          Resist. {formatPrice(resistance)}
-        </text>
-        <text x={width - padX - 4} y={supportY + 16} fill="#22c55e" fontSize="12" fontWeight="800" textAnchor="end">
-          Suporte {formatPrice(support)}
-        </text>
-
-        <line x1={x(0)} y1={upperStart} x2={x(chartCandles.length - 1)} y2={upperEnd} stroke={patternColor} strokeWidth="2" opacity="0.72" />
-        <line x1={x(0)} y1={lowerStart} x2={x(chartCandles.length - 1)} y2={lowerEnd} stroke={patternColor} strokeWidth="2" opacity="0.72" />
-        <polyline points={trajectory} fill="none" stroke={trendColor} strokeWidth="2.5" opacity="0.72" filter="url(#soft-glow)" />
-
-        {chartCandles.map((c, i) => {
-          const bullish = c.close >= c.open;
-          const color = bullish ? "#00D4A1" : "#FB7185";
-          const candleX = x(i);
-          const openY = y(c.open);
-          const closeY = y(c.close);
-          const highY = y(c.high);
-          const lowY = y(c.low);
-          const top = Math.min(openY, closeY);
-          const candleHeight = Math.max(2, Math.abs(closeY - openY));
-          const volH = (c.volume / maxVolume) * volumeHeight;
-          return (
-            <g key={`${c.time}-${i}`}>
-              <line x1={candleX} x2={candleX} y1={highY} y2={lowY} stroke={color} strokeWidth="1.4" opacity="0.85" />
-              <rect x={candleX - bodyWidth / 2} y={top} width={bodyWidth} height={candleHeight} rx="1.5" fill={color} opacity="0.9" />
-              <rect x={candleX - bodyWidth / 2} y={height - padY - volH} width={bodyWidth} height={volH} rx="1" fill={color} opacity="0.22" />
-            </g>
-          );
-        })}
-
-        <g>
-          <circle cx={x(chartCandles.length - 1)} cy={y(last.close)} r="5" fill={tone.hex} filter="url(#soft-glow)" />
-          <line x1={x(chartCandles.length - 1)} x2={width - padX} y1={y(last.close)} y2={y(last.close)} stroke={tone.hex} strokeDasharray="3 5" opacity="0.72" />
-          <text x={width - padX - 4} y={y(last.close) - 10} fill={tone.hex} fontSize="13" fontWeight="900" textAnchor="end">
-            BTC {formatPrice(last.close)}
-          </text>
-        </g>
-
-        <g transform={`translate(${padX + 8}, ${height - 22})`}>
-          <text fill="#8B9CAD" fontSize="10" fontWeight="800">Volume</text>
-        </g>
-      </svg>
-    </div>
-  );
-}
-
 export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   const [data, setData] = useState<CompassData | null>(null);
-  const [candles, setCandles] = useState<NormalizedCandle[]>([]);
   const [timeframe, setTimeframe] = useState<CompassTimeframe>("4h");
   const [loading, setLoading] = useState(true);
-  const [candlesLoading, setCandlesLoading] = useState(false);
   const [analysisStep, setAnalysisStep] = useState(0);
+
+  // Hook customizado com dados em tempo real e fallbacks resilientes
+  const {
+    candles,
+    loading: candlesLoading,
+    source: marketSource
+  } = useRealMarketData(timeframe, candleLimitFor(timeframe));
 
   useEffect(() => {
     let alive = true;
@@ -635,44 +368,6 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   }, []);
 
   useEffect(() => {
-    let alive = true;
-    const key = candlesCacheKey(timeframe);
-
-    const loadCandles = async (force = false) => {
-      const cached = readFreshCache<NormalizedCandle[]>(key);
-      if (!force && Array.isArray(cached) && cached.length) {
-        setCandles(cached);
-        setCandlesLoading(false);
-        return;
-      }
-
-      if (!force) setCandles([]);
-      setCandlesLoading(true);
-      try {
-        const candleRes = await fetchCandles("BTCUSDT", timeframe, candleLimitFor(timeframe));
-        if (!alive) return;
-        const normalized = Array.isArray(candleRes)
-          ? candleRes.map(normalizeCandle).filter((c) => Number.isFinite(c.close))
-          : [];
-        setCandles(normalized);
-        if (normalized.length) writeFreshCache(key, normalized);
-      } catch (e) {
-        console.error(`Erro ao carregar candles BTC ${timeframe}:`, e);
-      } finally {
-        if (alive) setCandlesLoading(false);
-      }
-    };
-
-    loadCandles();
-    const refreshInterval = window.setInterval(() => loadCandles(true), COMPASS_REFRESH_MS);
-
-    return () => {
-      alive = false;
-      window.clearInterval(refreshInterval);
-    };
-  }, [timeframe]);
-
-  useEffect(() => {
     if (!loading && !candlesLoading) {
       setAnalysisStep(0);
       return;
@@ -694,8 +389,28 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
   const analysisCandles = useMemo(() => closedCandles(candles, timeframe), [candles, timeframe]);
   const levels = useMemo(() => getLevelData(analysisCandles), [analysisCandles]);
   const pattern = useMemo(() => inferPattern(analysisCandles, selectedStatus, Number(selectedData?.strength || 0)), [analysisCandles, selectedStatus, selectedData?.strength]);
-  const projection = useMemo(() => buildMacroProjection(analysisCandles, data, selectedStatus, selectedData), [analysisCandles, data, selectedStatus, selectedData]);
+  
   const lastPrice = candles[candles.length - 1]?.close || vitals?.price || data?.timeframes?.daily?.lastClose || 0;
+
+  const projection = useMemo(() => {
+    const support = selectedData?.support || levels.support;
+    const resistance = selectedData?.resistance || levels.resistance;
+    const atr = selectedData?.atr || calculateATR(analysisCandles, 14) || lastPrice * 0.015;
+    const volumeRatio = selectedData?.volumeRatio || calculateVolumeRatio(analysisCandles);
+    const rsiValues = calculateRSIArray(analysisCandles, 14);
+    const rsiVal = rsiValues[rsiValues.length - 1] ?? 50;
+
+    return generateBTCCompassProjection(
+      analysisCandles,
+      timeframe,
+      support,
+      resistance,
+      selectedStatus,
+      atr,
+      volumeRatio,
+      rsiVal
+    );
+  }, [analysisCandles, selectedData, selectedStatus, levels.support, levels.resistance, lastPrice, timeframe]);
   const changePct = levels.changePct;
   const trendText = selectedStatus === "BULLISH" ? "Tendência do timeframe favorece compras seletivas." : selectedStatus === "BEARISH" ? "Tendência do timeframe exige cautela com longs." : "Timeframe sem direção clara; evitar perseguir candle.";
   const operationalBias = selectedStatus === "BULLISH"
@@ -781,27 +496,34 @@ export const BTCMacroCompass = ({ vitals }: { vitals?: any }) => {
         {candlesLoading || analysisCandles.length === 0 ? (
           <MacroAnalysisLoading timeframe={timeframe} activeStep={analysisStep} />
         ) : (
-          <BTCCompassChart candles={analysisCandles} status={selectedStatus} pattern={pattern} projection={projection} />
+          <BTCCompassChart
+            candles={analysisCandles}
+            status={selectedStatus}
+            pattern={pattern}
+            projection={projection}
+            source={marketSource}
+            timeframeLabel={timeframeLabel(timeframe)}
+          />
         )}
 
         <div className="mt-5 rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.055] to-white/[0.02] p-5">
           <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-5">
             <div className="max-w-2xl">
               <div className="flex items-center gap-2 mb-2">
-                <ShieldAlert size={16} className={projection.direction === "bearish" ? "text-rose-400" : projection.direction === "bullish" ? "text-emerald-400" : "text-amber-300"} />
+                <ShieldAlert size={16} className={projection.direction === "SHORT" ? "text-rose-400" : projection.direction === "LONG" ? "text-emerald-400" : "text-amber-300"} />
                 <h4 className="text-[10px] font-black uppercase tracking-[0.22em] text-[#8B9CAD]">
                   BTC {timeframeLabel(timeframe)} · {selectedReading?.status === "CENARIO_ATIVO" ? "Cenário ativo" : "Em observação"}
                 </h4>
               </div>
-              <h3 className="text-xl font-black text-white leading-tight">{projection.title}</h3>
-              <p className="mt-2 text-sm text-[#8B9CAD] leading-relaxed">{projection.narrative}</p>
+              <h3 className="text-xl font-black text-white leading-tight">{projection.scenario}</h3>
+              <p className="mt-2 text-sm text-[#8B9CAD] leading-relaxed">{projection.explanation}</p>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 xl:min-w-[560px]">
-              <ProjectionMetric label="Região de interesse" value={`${formatPrice(projection.bottomLow)} - ${formatPrice(projection.bottomHigh)}`} tone="text-sky-300" />
-              <ProjectionMetric label="Alvo condicional" value={selectedReading?.target ? formatPrice(selectedReading.target) : "Aguardar rompimento"} tone={projection.direction === "bearish" ? "text-rose-400" : projection.direction === "bullish" ? "text-emerald-400" : "text-amber-300"} />
-              <ProjectionMetric label="Invalidação" value={selectedReading?.invalidation ? formatPrice(selectedReading.invalidation) : "Fora do range"} tone="text-white" />
-              <ProjectionMetric label="Força técnica" value={`${Math.round(selectedData?.strength || 0)}%`} tone={selectedTone.text} />
+              <ProjectionMetric label="Região de interesse" value={selectedReading?.interestZone ? `${formatPrice(selectedReading.interestZone.low)} - ${formatPrice(selectedReading.interestZone.high)}` : `${formatPrice(levels.support)} - ${formatPrice(levels.resistance)}`} tone="text-sky-300" />
+              <ProjectionMetric label="Alvo condicional" value={formatPrice(projection.target)} tone={projection.direction === "SHORT" ? "text-rose-400" : projection.direction === "LONG" ? "text-emerald-400" : "text-amber-300"} />
+              <ProjectionMetric label="Invalidação" value={formatPrice(projection.invalidation)} tone="text-white" />
+              <ProjectionMetric label="Força técnica" value={`${projection.confidence}%`} tone={selectedTone.text} />
             </div>
           </div>
 

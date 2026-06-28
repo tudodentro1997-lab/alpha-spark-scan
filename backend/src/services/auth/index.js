@@ -413,6 +413,10 @@ class AuthService {
       const isAdmin = userEmail === adminEmail;
 
       if (!isAdmin) {
+        const rawPlan = String(user.plano || 'free').toLowerCase();
+        if (rawPlan === 'free') {
+          throw new Error('Sinais automáticos exigem plano PLUS ou PRO.');
+        }
         // Verificar e cobrar
         const balance = await saasManager.getBalance(user._id);
         if (balance.total < 5) {
@@ -470,7 +474,7 @@ class AuthService {
     const user = await User.findOne({ email: authUser?.email });
     if (!user) throw new Error('Usuário não encontrado.');
 
-    if (!['crypto', 'forex', 'stock', 'commodity'].includes(activeSegment)) {
+    if (!['all', 'crypto', 'forex', 'stock', 'commodity'].includes(activeSegment)) {
       throw new Error('Segmento de mercado inválido.');
     }
 

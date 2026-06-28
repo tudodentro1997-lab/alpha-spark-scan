@@ -76,6 +76,24 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
     ? "border-emerald-400/35 bg-emerald-400/10 text-emerald-300"
     : "border-rose-400/35 bg-rose-400/10 text-rose-300";
 
+  const marketLabel = (() => {
+    const m = String(signal.market || '').toLowerCase();
+    if (m === 'spot' || m === 'futures' || m === 'crypto') return 'CRIPTO';
+    if (m === 'forex') return 'FOREX';
+    if (m === 'stock') return 'AÇÃO';
+    if (m === 'commodity') return 'COMMODITY';
+    return m.toUpperCase();
+  })();
+
+  const marketBadgeTone = (() => {
+    const m = String(signal.market || '').toLowerCase();
+    if (m === 'spot' || m === 'futures' || m === 'crypto') return 'border-purple-500/20 bg-purple-500/10 text-purple-300';
+    if (m === 'forex') return 'border-blue-400/20 bg-blue-400/10 text-blue-300';
+    if (m === 'stock') return 'border-amber-500/20 bg-amber-500/10 text-amber-300';
+    if (m === 'commodity') return 'border-pink-500/20 bg-pink-500/10 text-pink-300';
+    return 'border-white/10 bg-white/5 text-white/50';
+  })();
+
   return (
     <article className={cn(
       "relative overflow-hidden rounded-2xl border bg-[#080B12]/90 p-4 shadow-[0_12px_35px_rgba(0,0,0,0.28)]",
@@ -87,6 +105,7 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-lg font-black text-white tracking-tight">{signal.symbol}</h4>
+            <span className={cn("rounded border px-1.5 py-0.5 text-[8px] font-black uppercase", marketBadgeTone)}>{marketLabel}</span>
             <span className="rounded border border-sky-400/20 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-black uppercase text-sky-300">AI</span>
             <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8px] font-black uppercase text-white/50">{signal.stage}</span>
           </div>
@@ -154,7 +173,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
   const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || "admin@alphaspark.com";
   const isAdminUser = isAdmin || user?.email === adminEmail;
   const isEnabled = Boolean(user?.autoSignalsEnabled);
-  const effectiveMarket = ['forex', 'stock', 'commodity', 'futures'].includes(market)
+  const effectiveMarket = ['forex', 'stock', 'commodity', 'futures', 'all', 'todos'].includes(market)
     ? market
     : (isAdminUser ? market : "spot");
   const isFreePlan = !isAdminUser && (!user?.plano || user?.plano.toLowerCase() === 'free');
@@ -203,6 +222,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
 
   useEffect(() => {
     if (!isAuthenticated || !isEnabled) return;
+    setFeed(null); // Clear feed state immediately upon market switch
     void loadFeed(true);
     const poll = window.setInterval(() => void loadFeed(false), 60_000);
     return () => window.clearInterval(poll);

@@ -12,13 +12,27 @@ function feedKey(market, mode) {
 }
 
 function normalizeMarket(value) {
-  const normalized = String(value || 'spot').trim().toLowerCase();
-  if (normalized === 'future') return 'futures';
-  if (normalized === 'stocks') return 'stock';
-  if (normalized === 'commodities') return 'commodity';
-  return ['spot', 'futures', 'forex', 'stock', 'commodity'].includes(normalized)
-    ? normalized
-    : 'spot';
+  if (!value) {
+    logger.warn('[AUTO-SIGNAL-FEED] Tipo de mercado nulo ou indefinido recebido.');
+    return null;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  const alias = {
+    'future': 'futures',
+    'stocks': 'stock',
+    'commodities': 'commodity',
+    'spot': 'spot',
+    'futures': 'futures',
+    'forex': 'forex',
+    'stock': 'stock',
+    'commodity': 'commodity'
+  };
+  const result = alias[normalized];
+  if (!result) {
+    logger.error(`[AUTO-SIGNAL-FEED] Tipo de mercado desconhecido/inválido recebido: "${value}"`);
+    return null;
+  }
+  return result;
 }
 
 function normalizeMode(value) {
@@ -233,6 +247,10 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
 
 export function buildAutoSignalSnapshot({ market = 'spot', mode = 'safe', scanResult = {}, source = 'scheduler', now = new Date() } = {}) {
   const normalizedMarket = normalizeMarket(market);
+  if (!normalizedMarket) {
+    logger.error(`[AUTO-SIGNAL-FEED] buildAutoSignalSnapshot abortado: mercado inválido "${market}"`);
+    throw new Error(`Mercado inválido para snapshot: ${market}`);
+  }
   const normalizedMode = normalizeMode(mode);
   const generatedAt = now.toISOString();
   const rawResults = Array.isArray(scanResult.results) ? scanResult.results : [];
@@ -281,6 +299,11 @@ export async function publishAutoSignalFeed(options = {}) {
   }
 
   const now = options.now || new Date();
+  const normalizedMarket = normalizeMarket(options.market);
+  if (!normalizedMarket) {
+    logger.error(`[AUTO-SIGNAL-FEED] publishAutoSignalFeed abortado: mercado inválido "${options.market}"`);
+    throw new Error(`Mercado inválido para publicação: ${options.market}`);
+  }
   const snapshot = buildAutoSignalSnapshot({ ...options, now });
   const key = feedKey(snapshot.market, snapshot.mode);
 
@@ -307,6 +330,10 @@ export async function publishAutoSignalFeed(options = {}) {
 
 export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = new Date() } = {}) {
   const normalizedMarket = normalizeMarket(market);
+  if (!normalizedMarket) {
+    logger.error(`[AUTO-SIGNAL-FEED] getAutoSignalFeed abortado: mercado inválido "${market}"`);
+    throw new Error(`Mercado inválido para feed: ${market}`);
+  }
   const normalizedMode = normalizeMode(mode);
   const stored = await Settings.findOne({ key: feedKey(normalizedMarket, normalizedMode) }).lean();
   const snapshot = stored?.value || null;

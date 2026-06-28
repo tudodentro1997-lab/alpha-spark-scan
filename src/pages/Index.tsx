@@ -851,6 +851,7 @@ const Index = () => {
                 <div className="relative p-[1.5px] rounded-2xl bg-gradient-to-r from-[#4F46E5]/30 via-[#00D1FF]/30 to-[#7C3AED]/30 shadow-[0_0_24px_rgba(79,70,229,0.15)] max-w-2xl w-full">
                   <div className="flex items-center justify-between bg-[#0a0a1a]/85 backdrop-blur-xl p-1.5 rounded-2xl gap-1">
                     {[
+                      { id: 'all', label: 'Todos', icon: LayoutDashboard, color: 'from-teal-500 to-emerald-500' },
                       { id: 'crypto', label: 'Cripto', icon: Zap, color: 'from-[#4F46E5] to-[#7C3AED]' },
                       { id: 'forex', label: 'Forex', icon: Globe, color: 'from-[#00D1FF] to-[#4F46E5]' },
                       { id: 'stock', label: 'Ações', icon: BarChart3, color: 'from-amber-500 to-orange-500' },
@@ -1017,7 +1018,7 @@ const Index = () => {
               </div>
 
               <AutoSignalFeed
-                market={['forex', 'stock', 'commodity'].includes((user as any)?.activeSegment || 'crypto') ? ((user as any)?.activeSegment || 'crypto') : marketType}
+                market={['forex', 'stock', 'commodity', 'all'].includes((user as any)?.activeSegment || 'crypto') ? ((user as any)?.activeSegment || 'crypto') : marketType}
                 isAdmin={isAdmin}
                 isAuthenticated={isAuthenticated}
                 onAnalyzeAsset={(symbol) => triggerManualAnalysis(symbol, { source: 'radar' })}

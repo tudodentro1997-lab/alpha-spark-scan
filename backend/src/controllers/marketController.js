@@ -956,11 +956,21 @@ export const getAutoSignals = async (req, res) => {
     const userEmail = (req.user?.email || '').toLowerCase();
     const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
 
-    let activeSegment = 'crypto';
     const { User } = await import('../models/User.js');
     const user = await User.findOne({ 
       $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
     });
+
+    const rawPlan = String(user?.plano || 'free').toLowerCase();
+
+    // 1. Plan Gate: Block free plan users from accessing the API directly
+    if (!isAdmin && rawPlan === 'free') {
+      return res.status(403).json({
+        success: false,
+        error: 'Sinais automáticos exigem plano pago (PLUS ou PRO).',
+        code: 'AUTO_SIGNALS_PLAN_GATE'
+      });
+    }
 
     if (!isAdmin) {
       if (!user || !user.autoSignalsEnabled) {
@@ -972,29 +982,91 @@ export const getAutoSignals = async (req, res) => {
       }
     }
 
+    // 2. Strict Market Parameter Validation
+    const queryMarket = String(req.query.market || '').toLowerCase().trim();
+    if (queryMarket && !['spot', 'futures', 'forex', 'stock', 'commodity', 'all', 'todos'].includes(queryMarket)) {
+      return res.status(400).json({
+        success: false,
+        error: `Mercado inválido solicitado: ${req.query.market}`
+      });
+    }
+
+    let activeSegment = 'crypto';
     if (user) {
       activeSegment = user.settings?.activeSegment || 'crypto';
     }
 
-    const market = ['forex', 'stock', 'commodity'].includes(activeSegment)
-      ? activeSegment
-      : normalizeMarketForUser(req, req.query.market || 'spot');
-
+    const isAll = queryMarket === 'all' || queryMarket === 'todos' || activeSegment === 'all';
     const mode = req.query.mode === 'aggressive' ? 'aggressive' : 'safe';
-    const feed = await getAutoSignalFeed({ market, mode });
-    if (market === 'futures') {
+    let feed;
+
+    if (isAll) {
+      // 3. Consolidated View ("Todos") Lógica:
+      const marketsToFetch = ['spot', 'futures', 'forex', 'stock', 'commodity'];
+      const feeds = await Promise.all(
+        marketsToFetch.map(m => getAutoSignalFeed({ market: m, mode }).catch(() => null))
+      );
+
+      let consolidatedSignals = [];
+      let consolidatedWatchlist = [];
+      let totalAnalyzed = 0;
+      let totalUniverse = 0;
+      let totalCandidates = 0;
+
+      for (const f of feeds) {
+        if (f) {
+          const m = f.market;
+          // Normalizar e adicionar badge do mercado nos itens de sinal
+          const signalsWithMarket = (f.signals || []).map(s => ({ ...s, market: s.market || m }));
+          const watchlistWithMarket = (f.watchlist || []).map(w => ({ ...w, market: w.market || m }));
+
+          consolidatedSignals.push(...signalsWithMarket);
+          consolidatedWatchlist.push(...watchlistWithMarket);
+          totalAnalyzed += f.analyzed || 0;
+          totalUniverse += f.universe || 0;
+          totalCandidates += f.candidates || 0;
+        }
+      }
+
+      // Ordenar por score decrescente
+      consolidatedSignals.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+      consolidatedWatchlist.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+
       const { isRotatingScannerRunning } = await import('../services/scanner/scannerV2.js');
-      // Preserve the last completed snapshot while shared background jobs run.
-      feed.refreshing = isRotatingScannerRunning();
+      const isRefreshing = isRotatingScannerRunning();
+
+      feed = {
+        market: 'all',
+        mode,
+        status: feeds.some(f => f && f.status === 'ACTIVE') ? 'ACTIVE' : 'STALE',
+        generatedAt: new Date().toISOString(),
+        analyzed: totalAnalyzed,
+        universe: totalUniverse,
+        candidates: totalCandidates,
+        signals: consolidatedSignals,
+        watchlist: consolidatedWatchlist,
+        published: consolidatedSignals.length,
+        watching: consolidatedWatchlist.length,
+        refreshing: isRefreshing
+      };
     } else {
-      feed.refreshing = false;
+      const market = ['forex', 'stock', 'commodity'].includes(activeSegment)
+        ? activeSegment
+        : normalizeMarketForUser(req, req.query.market || 'spot');
+
+      feed = await getAutoSignalFeed({ market, mode });
+      if (market === 'futures') {
+        const { isRotatingScannerRunning } = await import('../services/scanner/scannerV2.js');
+        feed.refreshing = isRotatingScannerRunning();
+      } else {
+        feed.refreshing = false;
+      }
     }
 
     // Limit returned signals and watchlist according to the user's plan
     if (!isAdmin && feed) {
       const { PLAN_LIMITS } = await import('../config/saasRules.js');
-      const rawPlan = String(user?.plano || 'free').toUpperCase();
-      const plan = rawPlan === 'PREMIUM' ? 'ULTRA' : rawPlan;
+      const plan = rawPlan.toUpperCase() === 'PREMIUM' ? 'ULTRA' : rawPlan.toUpperCase();
       const limits = PLAN_LIMITS[plan] || PLAN_LIMITS.FREE;
       const maxCoins = limits.maxCoins || 3;
 

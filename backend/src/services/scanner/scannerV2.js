@@ -1,6 +1,7 @@
 import { webSocketService } from '../websocket/index.js';
 import { exchange } from '../exchange.js';
 import * as analysisService from '../analysis/index.js';
+import { analyzeMarketAsset } from '../analysis/marketIntelligenceService.js';
 import { Settings } from '../../models/Settings.js';
 import { Trade } from '../../models/Trade.js';
 import logger from '../../utils/logger.js';
@@ -599,6 +600,51 @@ export async function runRotatingScanner(options = {}) {
       }
     }, 'scans');
 
+        : null;
+      const fastMomentumCandidate = isHotMover(item.asset) && fastScreen?.momentumCandidate === true;
+      if (screen.pass || fastMomentumCandidate) {
+        passedStage1.push({
+          asset: item.asset,
+          klines1h: item.klines,
+          structure: screen.structure,
+          isFocused,
+          fastMomentumCandidate,
+          fastExecutionTimeframe: fastMomentumCandidate ? '15m' : null,
+          fastMomentum: fastMomentumCandidate ? fastScreen.momentum : null,
+          prefilterScoutCandidate: screen.scoutCandidate === true || fastMomentumCandidate,
+          prefilterScoutReason: fastMomentumCandidate
+            ? 'Movimento nascendo no 15m. Radar vai monitorar para entrada pequena, sem perseguir topo.'
+            : screen.scoutCandidateReason || null,
+          prefilterReversalCandidate: screen.turningPointCandidate === true,
+          prefilterTurningPoint: screen.turningPoint || null,
+          prefilterMomentumCandidate: screen.momentumCandidate === true || fastMomentumCandidate,
+          prefilterMomentum: fastMomentumCandidate ? fastScreen.momentum : screen.momentum || null
+        });
+      }
+    }
+
+    logger.info(`🎯 [SCAN-V2] ${passedStage1.length} ativos passaram na triagem estrutural.`);
+    if (fullScan && candidates.length > 0 && h1Data.every(item => !item.success)) {
+      throw new Error(`Nenhum candle 1H retornou para ${marketType}. A varredura nao pode ser considerada concluida.`);
+    }
+
+    broadcastScan('SCAN_UPDATE', {
+      status: 'INDICADORES',
+      detail: `${passedStage1.length} estruturas institucionais validadas de ${candidates.length} candidatos.`,
+      stats: {
+        analyzed: batch.length,
+        total: batch.length,
+        routeSize: batch.length,
+        universe: rotationEngine.masterList.length,
+        candidates: candidates.length,
+        finalists: passedStage1.length,
+        signals: 0,
+        executable: 0,
+        avgQuality: 0,
+        progressPercent: 35
+      }
+    }, 'scans');
+
 
     // 5. Estágio 2: Análise Profunda dos Finalistas
     const publishedSignals = [];
@@ -637,70 +683,91 @@ export async function runRotatingScanner(options = {}) {
             return;
           }
 
-          // Fetch outros TFs em paralelo para o finalista (sem fetchTrades)
-          let timeoutId;
-          const timeoutPromise = new Promise((_, reject) => {
-            const timeoutMs = traditionalMarket ? 45000 : 25000;
-            timeoutId = setTimeout(() => reject(new Error(`Analise profunda excedeu o limite de ${timeoutMs / 1000} segundos`)), timeoutMs);
-          });
+          let analysis;
+          if (traditionalMarket) {
+            broadcastScan('SCAN_UPDATE', {
+              status: 'DADOS',
+              symbol: finalist.asset.base,
+              detail: `Analisando tradicional ${finalist.asset.base} com motor especialista...`
+            }, 'scans');
 
-          const fetchPromise = (async () => {
-            const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
-              exchange.fetchTicker(symbolFormatted, finalist.asset.source, marketType),
-              exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
-              exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
-              exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),
-              exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
-              exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
-              exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
-                { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
-              ))
-            ]);
-            try {
-              derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, finalist.asset.source, marketType);
-            } catch (flowErr) {
-              derivatives.orderFlow = { available: false, reason: flowErr.message };
-            }
-            return { ticker, k5m, k15m, k4h, k1d, k1w, derivatives };
-          })();
+            const rawAnalysis = await analyzeMarketAsset(symbolFormatted, marketType, {
+              skipAI: true,
+              source: 'scanner_traditional'
+            });
 
-          const { ticker, k5m, k15m, k4h, k1d, k1w, derivatives } = await Promise.race([
-            fetchPromise,
-            timeoutPromise
-          ]).finally(() => clearTimeout(timeoutId));
+            analysis = adaptTraditionalAnalysisToSignal(rawAnalysis, marketType, symbolFormatted);
+            analysis.asset = {
+              marketType: analysis.marketType,
+              base: finalist.asset.base,
+              source: finalist.asset.source
+            };
+          } else {
+            // Fetch outros TFs em paralelo para o finalista (sem fetchTrades) - Cripto
+            let timeoutId;
+            const timeoutPromise = new Promise((_, reject) => {
+              const timeoutMs = 25000;
+              timeoutId = setTimeout(() => reject(new Error(`Analise profunda excedeu o limite de ${timeoutMs / 1000} segundos`)), timeoutMs);
+            });
 
-          const analysisData = {
-            ticker: {
-              lastPrice: ticker.last,
-              priceChangePercent: ticker.percentage,
-              quoteVolume: ticker.quoteVolume || finalist.asset.volume24h
-            },
-            klines5m: k5m,
-            klines15m: k15m,
-            klines1h: finalist.klines1h,
-            klines4h: k4h,
-            klines1d: k1d,
-            klines1w: k1w,
-            derivatives
-          };
+            const fetchPromise = (async () => {
+              const [ticker, k5m, k15m, k4h, k1d, k1w, derivatives] = await Promise.all([
+                exchange.fetchTicker(symbolFormatted, finalist.asset.source, marketType),
+                exchange.fetchOHLCV(symbolFormatted, '5m', 50, finalist.asset.source, marketType),
+                exchange.fetchOHLCV(symbolFormatted, '15m', 50, finalist.asset.source, marketType),
+                exchange.fetchOHLCV(symbolFormatted, '4h', 150, finalist.asset.source, marketType),
+                exchange.fetchOHLCV(symbolFormatted, '1d', 200, finalist.asset.source, marketType),
+                exchange.fetchOHLCV(symbolFormatted, '1w', 52, finalist.asset.source, marketType),
+                exchange.fetchDerivatives(symbolFormatted, finalist.asset.source, marketType).catch(() => (
+                  { fundingRate: 0, openInterest: 0, openInterestUsd: 0, oiHistory: [], oiChangePct: 0 }
+                ))
+              ]);
+              try {
+                derivatives.orderFlow = await exchange.fetchAggressorFlow(symbolFormatted, finalist.asset.source, marketType);
+              } catch (flowErr) {
+                derivatives.orderFlow = { available: false, reason: flowErr.message };
+              }
+              return { ticker, k5m, k15m, k4h, k1d, k1w, derivatives };
+            })();
 
-          // Emitir log detalhado para o terminal premium
-          const structureLabel = finalist.structure?.type || 'Estrutura';
-          broadcastScan('SCAN_UPDATE', {
-            status: 'DADOS',
-            symbol: finalist.asset.base,
-            detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.`
-          }, 'scans');
+            const { ticker, k5m, k15m, k4h, k1d, k1w, derivatives } = await Promise.race([
+              fetchPromise,
+              timeoutPromise
+            ]).finally(() => clearTimeout(timeoutId));
 
-          const targetTimeframe = finalist.fastExecutionTimeframe || 'multi';
-          const analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, targetTimeframe, {
-            skipAI: true,
-            source: fastDiscovery ? 'scanner_fast_discovery' : finalist.fastMomentumCandidate ? 'scanner_fast_momentum' : 'scanner_deep',
-            useMtfConfluence: true,
-            fastMomentumLane: finalist.fastMomentumCandidate === true
-          });
-          analysis.marketType = marketType;
-          analysis.asset = { ...(analysis.asset || {}), marketType: analysis.marketType };
+            const analysisData = {
+              ticker: {
+                lastPrice: ticker.last,
+                priceChangePercent: ticker.percentage,
+                quoteVolume: ticker.quoteVolume || finalist.asset.volume24h
+              },
+              klines5m: k5m,
+              klines15m: k15m,
+              klines1h: finalist.klines1h,
+              klines4h: k4h,
+              klines1d: k1d,
+              klines1w: k1w,
+              derivatives
+            };
+
+            // Emitir log detalhado para o terminal premium
+            const structureLabel = finalist.structure?.type || 'Estrutura';
+            broadcastScan('SCAN_UPDATE', {
+              status: 'DADOS',
+              symbol: finalist.asset.base,
+              detail: `Escaneando ${finalist.asset.base} (Multi-TF)... ${structureLabel} detectado.`
+            }, 'scans');
+
+            const targetTimeframe = finalist.fastExecutionTimeframe || 'multi';
+            analysis = await analysisService.analyzeAsset(symbolFormatted, analysisData, finalist.asset.source, marketType, targetTimeframe, {
+              skipAI: true,
+              source: fastDiscovery ? 'scanner_fast_discovery' : finalist.fastMomentumCandidate ? 'scanner_fast_momentum' : 'scanner_deep',
+              useMtfConfluence: true,
+              fastMomentumLane: finalist.fastMomentumCandidate === true
+            });
+            analysis.marketType = marketType;
+            analysis.asset = { ...(analysis.asset || {}), marketType: analysis.marketType };
+          }
           if (traditionalMarket) {
             analysis.executionVenue = 'analysis_only';
             analysis.isExecutable = false;
@@ -712,6 +779,7 @@ export async function runRotatingScanner(options = {}) {
               'Mercado tradicional em modo de analise. Execucao automatica nao habilitada.'
             ];
           }
+
           if (fastDiscovery) {
             analysis.discoveryLane = 'FAST_DISCOVERY';
             analysis.executionWarnings = [
@@ -719,6 +787,7 @@ export async function runRotatingScanner(options = {}) {
               'Descoberta rapida: oportunidade observada cedo; entrada depende do Trigger/Risk Guard.'
             ];
           }
+
           if (finalist.prefilterScoutCandidate || finalist.fastMomentumCandidate) {
             analysis.prefilterScoutCandidate = true;
             analysis.prefilterScoutReason = finalist.prefilterScoutReason;
@@ -1337,4 +1406,114 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
     logger.error(`❌ [REAL-TIME SCAN] Erro na varredura em tempo real para ${symbol}: ${err.message}`);
     return null;
   }
+}
+
+function adaptTraditionalAnalysisToSignal(rawAnalysis = {}, marketType = 'forex', symbol = '') {
+  const finalBias = String(rawAnalysis.finalBias || 'neutral').toUpperCase();
+  const direction = finalBias === 'BULLISH' ? 'LONG' : finalBias === 'BEARISH' ? 'SHORT' : 'NEUTRAL';
+  const score = Number(rawAnalysis.finalScore || rawAnalysis.technicalAnalysis?.score || 70);
+
+  const price = Number(
+    rawAnalysis.technicalAnalysis?.indicators?.price ?? 
+    rawAnalysis.technicalAnalysis?.price ?? 
+    0
+  );
+
+  const supportResistance = (rawAnalysis.technicalAnalysis?.supportResistance || [])
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+
+  let stopLoss = 0;
+  let takeProfit1 = 0;
+
+  // Small buffer multiplier based on market type
+  const isForex = marketType === 'forex';
+  const isStock = marketType === 'stock';
+  const bufferMult = isForex ? 0.0015 : isStock ? 0.015 : 0.01; // 0.15% forex, 1.5% stocks, 1% commodities
+
+  if (direction === 'LONG' && price > 0) {
+    const supports = supportResistance.filter(lv => lv < price);
+    stopLoss = supports.length > 0 
+      ? supports[supports.length - 1] * (1 - 0.0005) 
+      : price * (1 - bufferMult);
+      
+    const resistances = supportResistance.filter(lv => lv > price);
+    takeProfit1 = resistances.length > 0 
+      ? resistances[0] 
+      : price * (1 + bufferMult * 1.5);
+  } else if (direction === 'SHORT' && price > 0) {
+    const resistances = supportResistance.filter(lv => lv > price);
+    stopLoss = resistances.length > 0 
+      ? resistances[0] * (1 + 0.0005) 
+      : price * (1 + bufferMult);
+
+    const supports = supportResistance.filter(lv => lv < price);
+    takeProfit1 = supports.length > 0 
+      ? supports[supports.length - 1] 
+      : price * (1 - bufferMult * 1.5);
+  }
+
+  // Ensure geometry is mathematically valid
+  if (direction === 'LONG' && price > 0) {
+    if (stopLoss >= price) stopLoss = price * 0.99;
+    if (takeProfit1 <= price) takeProfit1 = price * 1.015;
+  } else if (direction === 'SHORT' && price > 0) {
+    if (stopLoss <= price) stopLoss = price * 1.01;
+    if (takeProfit1 >= price) takeProfit1 = price * 0.985;
+  }
+
+  const risk = Math.abs(price - stopLoss);
+  const reward = Math.abs(takeProfit1 - price);
+  const riskReward = risk > 0 ? Number((reward / risk).toFixed(2)) : 1.5;
+
+  const takeProfit2 = direction === 'LONG' 
+    ? price + risk * 1.5 
+    : price - risk * 1.5;
+  const takeProfit3 = direction === 'LONG' 
+    ? price + risk * 2.5 
+    : price - risk * 2.5;
+
+  const setupType = marketType === 'forex' ? 'Carry Trade / FX Setup' 
+    : marketType === 'stock' ? 'Earnings / Equity Setup' 
+    : 'Macro Commodity Setup';
+
+  const invalidationReason = direction === 'LONG'
+    ? `Invalidação do viés de alta se o preço cruzar abaixo do stop em ${stopLoss}.`
+    : `Invalidação do viés de baixa se o preço cruzar acima do stop em ${stopLoss}.`;
+
+  const reason = rawAnalysis.aiSummary || rawAnalysis.technicalAnalysis?.summary || 'Confluência macro/técnica aprovada pelo Autoscan.';
+
+  const isExecutable = false;
+  const signalStage = score >= 80 ? 'ENTRY' : 'SETUP';
+
+  return {
+    symbol,
+    marketType,
+    direction,
+    rawSignal: direction,
+    signalStage,
+    isExecutable,
+    confidenceScore: score,
+    score,
+    setupType,
+    timeframe: '1d',
+    entryPrice: price,
+    entry: price,
+    stopLoss,
+    takeProfit1,
+    takeProfit2,
+    takeProfit3,
+    riskReward,
+    invalidation: invalidationReason,
+    invalidationReason,
+    reason,
+    signalReason: reason,
+    detectedAt: new Date().toISOString(),
+    blockedByGuard: false,
+    executionBlockers: [],
+    executionWarnings: ['Mercado tradicional. Apenas sinais informativos.'],
+    isMock: rawAnalysis.isMock || false,
+    source: rawAnalysis.source || 'yahoo_finance_adapter'
+  };
 }

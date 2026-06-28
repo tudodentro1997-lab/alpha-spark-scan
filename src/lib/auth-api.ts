@@ -181,7 +181,7 @@ export const authApi = {
         return handleAuthResponse(response);
     },
 
-    async updateActiveSegment(activeSegment: 'crypto' | 'forex' | 'stock' | 'commodity') {
+    async updateActiveSegment(activeSegment: 'crypto' | 'forex' | 'stock' | 'commodity' | 'all') {
         const token = localStorage.getItem('auth_token');
         const response = await fetch(`${API_BASE_URL}/me/active-segment`, {
             method: 'POST',

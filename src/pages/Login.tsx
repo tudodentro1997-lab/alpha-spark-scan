@@ -185,14 +185,36 @@ const Login = () => {
         e.preventDefault();
     };
 
+    const AndrosLogo = ({ className = "w-6 h-6" }: { className?: string }) => (
+      <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="logo-gold" x1="50" y1="35" x2="50" y2="75" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFE57F" />
+            <stop offset="40%" stopColor="#D4AF37" />
+            <stop offset="100%" stopColor="#8C6D0F" />
+          </linearGradient>
+          <linearGradient id="logo-silver" x1="50" y1="15" x2="50" y2="75" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="35%" stopColor="#BFC5CE" />
+            <stop offset="100%" stopColor="#4A525E" />
+          </linearGradient>
+        </defs>
+        <path d="M47,15 L18,72 L36,72 L46,62 L38,62 L48,32 Z" fill="url(#logo-silver)" />
+        <path d="M52,22 L82,72 L62,72 L54,62 L62,62 L52,42 Z" fill="url(#logo-silver)" />
+        <path d="M50,35 L54,72 L46,72 Z" fill="url(#logo-gold)" />
+      </svg>
+    );
+
     return (
-        <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4 text-white">
-            <Card className="w-full max-w-md bg-[#161b22] border-[#30363d] text-white">
+        <div className="min-h-screen bg-background flex items-center justify-center p-4 text-white relative">
+            {/* Subtle animated grid overlay */}
+            <div className="absolute inset-0 pointer-events-none z-0 bg-[linear-gradient(to_bottom,rgba(28,39,52,0.04)_1px,transparent_1px),linear-gradient(to_right,rgba(28,39,52,0.04)_1px,transparent_1px)] bg-[size:80px_80px]" />
+            <Card className="w-full max-w-md bg-card border-border text-white relative z-10 shadow-2xl">
                 <CardHeader className="text-center">
-                    <div className="mx-auto w-16 h-16 rounded-2xl border border-white/10 flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.4)] mb-4 overflow-hidden">
-                        <img src="/alpha-logo.png" alt="Nexus" className="w-full h-full object-cover" />
+                    <div className="mx-auto w-16 h-16 rounded-xl border border-border bg-background flex items-center justify-center mb-4 p-1.5 overflow-hidden">
+                        <img src="/alpha-logo.png" alt="ANDROS Logo" className="w-full h-full object-contain" />
                     </div>
-                    <CardTitle className="text-2xl font-bold">Nexus</CardTitle>
+                    <CardTitle className="text-xl font-black uppercase tracking-wider text-white">ANDROS AI</CardTitle>
                     <CardDescription className="text-gray-400">
                         {step === 'login' ? 'Acesse sua conta' : step === 'register' ? 'Crie sua conta gratuita' : step === 'forgot' ? 'Recuperação de Conta' : step === 'reset' ? 'Nova Senha' : 'Confirme sua identidade'}
                     </CardDescription>

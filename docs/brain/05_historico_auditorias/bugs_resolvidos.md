@@ -1,5 +1,36 @@
 # Bugs Resolvidos
 
+## 2026-06-28 - Analise manual tradicional integrada ao plano dedicado por mercado
+
+Severidade: ALTO
+Status: RESOLVIDO
+Modulo: Analise manual / Market Intelligence / Motor de Analise
+Arquivos:
+- `backend/src/controllers/marketController.js`
+- `backend/src/services/analysis/traditionalTradePlanEngine.js`
+- `backend/src/tests/traditionalTradePlanEngine.test.js`
+
+Problema:
+- A varredura tradicional ja usava `traditionalTradePlanEngine.js`, mas a analise manual de Forex, Acoes e Commodities ainda podia exibir entrada, stop e alvo vindos do motor grafico principal, que nasceu para cripto/SMC.
+- Isso deixava ativos como GOLD, pares Forex e acoes sujeitos a planos operacionais com premissas de cripto, sem guardrail dedicado de pips, custos, ruido e geometria por mercado.
+
+Correcao:
+- `marketController.js` agora aplica `traditionalTradePlanEngine.js` tambem na analise manual de `forex`, `stock` e `commodity`.
+- Planos tradicionais invalidos sao rebaixados para `WATCHING`, com `isExecutable: false`, `blockedByGuard: true` e blocker `TRADITIONAL_MANUAL_PLAN_NOT_OPERATIONAL`.
+- A analise tecnica continua existindo como leitura, mas o plano operacional exibido passa pelo guardrail dedicado por mercado.
+- A aba Hold/Fundamentalista nao foi alterada.
+
+Validacao:
+- `node --check backend/src/controllers/marketController.js`: aprovado.
+- `node --check backend/src/services/analysis/traditionalTradePlanEngine.js`: aprovado.
+- `node --test backend/src/tests/traditionalTradePlanEngine.test.js`: 3/3 aprovados.
+- `npm.cmd run build`: aprovado.
+
+Links:
+- [[analise_manual]]
+- [[motor_de_analise]]
+- [[market_intelligence_engine]]
+
 ## 2026-06-26 - Auditoria Auto mostrava ativos que nao apareceram na aba Sinais
 
 Severidade: ALTO

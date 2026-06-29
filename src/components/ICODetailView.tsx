@@ -87,7 +87,7 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
   const evidence = ico.evidence || ico.dueDiligence?.evidence || [];
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-6 max-w-6xl mx-auto">
+    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-6 max-w-none w-full">
       {/* Header Bar */}
       <div className="flex items-center gap-4 bg-[#141432]/40 p-4 rounded-2xl border border-border/40 backdrop-blur-xl">
         <Button 

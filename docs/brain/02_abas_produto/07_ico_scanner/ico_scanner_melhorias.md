@@ -62,6 +62,23 @@ Essas correções resolvem os problemas urgentes identificados na auditoria de 2
 
 ---
 
+### 2.4 Discovery gratuito extra via GeckoTerminal e CoinGecko
+* **Status**: IMPLEMENTADO em 2026-06-29.
+* **Componente**: `backend/src/services/analysis/icoService.js`.
+* **Resultado**: `getICOs()` agora consulta `GeckoTerminal New Pools` e ativa `fetchCoinGeckoFallback()` dentro do funil normal.
+* **Protecao**: Resultados continuam passando por deduplicacao, score, caps conservadores, filtro de CEX e due diligence. Novo pool DEX nao vira recomendacao automaticamente.
+* **Proximo passo**: adicionar launchpads/fair launches gratuitos e heuristicas de site/whitepaper/comunidade sem API paga.
+
+### 2.5 Funding discovery e evidencia publica sem API paga
+* **Status**: IMPLEMENTADO em 2026-06-29.
+* **Componente**: `backend/src/services/analysis/icoService.js`.
+* **Resultado**: adicionadas fontes `CoinPaprika New Assets` e `DeFiLlama Raises`.
+* **Protecao**: `MARKET_DISCOVERY` e `FUNDING_DISCOVERY` ficam capados e entram como radar de pesquisa, nao como recomendacao.
+* **Due diligence**: criado `publicEvidence` para medir site dedicado, docs, comunidade, referencia externa e evidencia institucional.
+* **Proximo passo**: integrar fontes reais de launchpad/fair launch quando houver endpoint publico estavel ou contrato on-chain confiavel para consulta.
+
+---
+
 ## 🔵 PRIORIDADE 3 — FUNCIONALIDADES PREMIUM (Sprint 3 / Versão Pro)
 
 ### 3.1 Tokenomics Interativo e Timeline de Vesting

@@ -45,13 +45,13 @@ export const PricingModal: React.FC<PricingModalProps> = ({ onClose, currentPlan
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="bg-[#0a0a1a] border border-[#4F46E5]/30 rounded-2xl md:rounded-[32px] w-full max-w-6xl max-h-[90vh] overflow-y-auto relative shadow-[0_0_100px_rgba(79,70,229,0.15)] flex flex-col">
+      <div className="bg-background border border-border rounded-2xl md:rounded-[24px] w-full max-w-6xl max-h-[90vh] overflow-y-auto relative shadow-2xl flex flex-col">
         
         {/* Header */}
-        <div className="sticky top-0 bg-[#0a0a1a]/95 backdrop-blur-md z-10 px-6 py-4 md:px-10 md:py-6 border-b border-[#4F46E5]/15 flex justify-between items-center">
+        <div className="sticky top-0 bg-background/95 backdrop-blur-md z-10 px-6 py-4 md:px-10 md:py-6 border-b border-border flex justify-between items-center">
           <div>
-            <h2 className="text-xl md:text-3xl font-black uppercase tracking-wider bg-gradient-to-r from-white to-[#9CA3D4] bg-clip-text text-transparent">
-              Nexus <span className="text-[#00D1FF]">Plans</span>
+            <h2 className="text-xl md:text-2xl font-black uppercase tracking-wider text-white">
+              ANDROS <span className="text-primary">Plans</span>
             </h2>
             <p className="text-xs md:text-sm text-[#9CA3D4]/70 font-bold mt-1 uppercase tracking-widest">
               {androidBilling ? 'Compras Android via Google Play Billing' : 'Escolha seu nível de acesso institucional'}

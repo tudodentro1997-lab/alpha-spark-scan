@@ -145,3 +145,17 @@ Links:
 - Quando nao houver candles retornados pela API, a tela passa a exibir mensagem clara em vez de area preta.
 - Nenhuma regra de analise, entrada, stop ou alvo foi alterada.
 - Validacao: build Vite de producao aprovado.
+
+## 2026-06-28 - Plano operacional dedicado para mercados tradicionais
+
+- A analise manual de Forex, Acoes e Commodities agora passa por `traditionalTradePlanEngine.js` apos a leitura tecnica principal.
+- O motor grafico continua gerando contexto, direcao e explicacao, mas entrada, stop, alvo e RR informativos de mercados tradicionais precisam passar pelo guardrail dedicado por mercado.
+- Planos invalidos ficam em `WATCHING`, com `isExecutable: false`, `blockedByGuard: true` e blocker `TRADITIONAL_MANUAL_PLAN_NOT_OPERATIONAL`.
+- O objetivo e impedir que GOLD, pares Forex e acoes recebam plano operacional com stop/alvo generico de cripto.
+- A aba Hold/Fundamentalista nao foi alterada.
+- Validacao: `node --check backend/src/controllers/marketController.js`, `node --test backend/src/tests/traditionalTradePlanEngine.test.js` e build Vite aprovados.
+
+Links:
+- [[motor_de_analise]]
+- [[market_intelligence_engine]]
+- [[bugs_resolvidos]]

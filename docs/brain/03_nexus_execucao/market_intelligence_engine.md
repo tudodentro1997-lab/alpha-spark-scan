@@ -235,3 +235,29 @@ Arquivos principais:
 - `src/components/MarketIntelligencePanel.tsx`
 - `src/pages/Index.tsx`
 - `src/components/MobileBottomNav.tsx`
+
+## 2026-06-28 - Guardrail de plano operacional para mercados tradicionais
+
+- `analyzeMarketAsset()` continua sendo a fonte de viés e blocos informativos por mercado.
+- A conversao desses blocos para sinal do Autoscan agora passa por `traditionalTradePlanEngine.js` quando o mercado e `forex`, `stock` ou `commodity`.
+- A analise manual tradicional tambem passa pelo mesmo guardrail em `marketController.js`, para que GOLD, Forex e Acoes nao exibam entrada/stop/alvo com premissas de cripto.
+- O plano tradicional valida:
+  - geometria LONG/SHORT;
+  - distancia minima de stop contra ruido;
+  - alvo minimo apos custo estimado;
+  - RR bruto e RR liquido;
+  - fonte do stop/alvo (`structure`, `volatility_floor`, `volatility_projection`).
+- Se o plano nao passar, o sinal tradicional deve ficar em `WATCHING` com blockers e nao ser exibido como entrada operacional.
+- Esta mudanca nao altera a aba Hold/Fundamentalista validada pelo usuario.
+
+Arquivos principais:
+- `backend/src/services/analysis/traditionalTradePlanEngine.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/controllers/marketController.js`
+- `backend/src/tests/traditionalTradePlanEngine.test.js`
+
+Links:
+- [[motor_de_analise]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[changelog]]

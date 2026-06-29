@@ -406,7 +406,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
 
         {/* Futuristic Header */}
-        <header className="relative z-10 px-4 pt-4 pb-3 border-b border-[#4F46E5]/15 bg-gradient-to-b from-[#0a0a1a]/95 to-[#05060f]/70 backdrop-blur-xl">
+        <header className="relative z-10 px-4 pt-safe pt-4 pb-3 border-b border-[#4F46E5]/15 bg-gradient-to-b from-[#0a0a1a]/95 to-[#05060f]/70 backdrop-blur-xl">
           <div className="absolute bottom-0 left-4 right-4 h-px bg-gradient-to-r from-transparent via-[#00D1FF]/60 to-transparent" />
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0">
@@ -667,7 +667,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             </div>
             
             <div className={cn(
-              "flex-1 overflow-y-auto px-4 pb-10 space-y-4 transition-opacity duration-300",
+              "flex-1 overflow-y-auto px-4 pb-safe pb-24 space-y-4 transition-opacity duration-300",
               isBottomSheetCollapsed ? "opacity-0 pointer-events-none" : "opacity-100"
             )}>
               {asset.cockpit ? (
@@ -851,18 +851,24 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   }
 
 
-  return (
-    <div className="space-y-4">
-      <button onClick={onBack} className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
-        ← {t('back')}
-      </button>
 
-      {rawAsset.isMultiTimeframe && (
-        <div className="relative z-10 p-[1px] rounded-2xl bg-gradient-to-r from-[#4F46E5]/20 via-[#00D1FF]/20 to-[#7C3AED]/20 shadow-[0_4px_30px_rgba(0,0,0,0.3)] mb-4">
-          <div className="bg-[#0a0a1a]/85 backdrop-blur-xl rounded-2xl p-2.5 flex items-center gap-3">
-            <div className="px-4 py-2 border-r border-[#4F46E5]/15 shrink-0">
-              <span className="text-[10px] font-black text-[#9CA3D4] uppercase tracking-[0.2em] block mb-0.5">Timeframe</span>
-              <span className="text-xs font-black text-white uppercase tracking-wider">Multi-Painel SMC</span>
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between border-b border-border pb-4">
+        <button onClick={onBack} className="text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5 font-semibold">
+          ← {t('back')}
+        </button>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">Status da Análise</span>
+          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+        </div>
+      </div>
+            {rawAsset.isMultiTimeframe && (
+        <div className="relative z-10 p-[1px] rounded-2xl bg-border shadow-sm mb-4">
+          <div className="bg-card rounded-2xl p-2.5 flex items-center gap-3">
+            <div className="px-4 py-2 border-r border-border shrink-0">
+              <span className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] block mb-0.5">Timeframe</span>
+              <span className="text-xs font-black text-foreground uppercase tracking-wider">Multi-Painel SMC</span>
             </div>
             <div className="flex-1 flex gap-3 overflow-x-auto no-scrollbar">
               {["5m", "15m", "1h", "4h", "1d"].map((tf) => {
@@ -874,17 +880,17 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                     key={tf}
                     onClick={() => setActiveTF(tf)}
                     className={cn(
-                      "flex-1 py-3 px-4 rounded-xl border backdrop-blur-xl transition-all duration-300 flex items-center justify-between gap-3 group relative overflow-hidden",
+                      "flex-1 py-3 px-4 rounded-xl border transition-all duration-300 flex items-center justify-between gap-3 group relative overflow-hidden",
                       isActive
-                        ? "bg-[#141432]/95 border-[#4F46E5] shadow-[0_0_20px_rgba(79,70,229,0.35)] scale-[1.01]"
+                        ? "bg-secondary border-border shadow-md scale-[1.01]"
                         : "bg-white/[0.02] border-white/5 hover:border-white/10 hover:bg-white/[0.04]"
                     )}
                   >
                     <div className="flex flex-col items-start gap-0.5">
-                      <span className="text-xs font-black tracking-widest text-[#9CA3D4] uppercase">
+                      <span className="text-xs font-black tracking-widest text-muted-foreground uppercase">
                         {tf.toUpperCase()}
                       </span>
-                      <span className="text-[9px] font-mono text-[#9CA3D4]/50 leading-none">
+                      <span className="text-[9px] font-mono text-muted-foreground/50 leading-none">
                         Estrutura SMC
                       </span>
                     </div>
@@ -892,7 +898,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                       {styles.label}
                     </div>
                     {isActive && (
-                      <div className="absolute bottom-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#4F46E5] to-[#00D1FF]" />
+                      <div className="absolute bottom-0 inset-x-0 h-[2px] bg-primary" />
                     )}
                   </button>
                 );
@@ -912,6 +918,11 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
       )}
 
+      {/* ─── GRID: Coluna Esquerda 2/3 + Coluna Direita 1/3 ─── */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+
+        {/* ── COLUNA DIREITA: card rápido (aparece 2º no desktop via xl:order-2) ── */}
+        <div className="space-y-6 xl:order-2">
       {/* Resumo operacional: leitura rapida antes dos detalhes tecnicos */}
       <section className="glass-card overflow-hidden border border-white/10 p-0">
         <div className="flex flex-col gap-4 border-b border-white/10 px-5 py-4 md:flex-row md:items-center md:justify-between">
@@ -987,6 +998,76 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
       </section>
 
+      {/* 1️⃣1️⃣ FILTRO DE DECISÃO - O MAIS IMPORTANTE */}
+      <div className={`glass-card p-6 border-2 ${asset.decisionFilter.action === "Entrar" ? "border-success/30" : asset.decisionFilter.action === "Esperar" ? "border-warning/30" : "border-destructive/30"}`}>
+        <div className="flex items-center gap-3 mb-4">
+          <span className="text-3xl">{actionEmoji}</span>
+          <div>
+            <h3 className={`text-xl font-bold ${actionColor}`}>
+              {asset.decisionFilter.action === "Entrar" ? t('enter') : asset.decisionFilter.action === "Esperar" ? t('wait') : t('avoid')}
+            </h3>
+            <p className="text-xs text-muted-foreground">{t('decision_filter')}</p>
+          </div>
+        </div>
+        <ul className="space-y-2">
+          {decisionFilterReasons.map((r, i) => (
+            <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
+              {asset.decisionFilter.action === "Entrar" ? <CheckCircle2 size={16} className="text-success shrink-0 mt-0.5" /> :
+               asset.decisionFilter.action === "Esperar" ? <Clock size={16} className="text-warning shrink-0 mt-0.5" /> :
+               <XCircle size={16} className="text-destructive shrink-0 mt-0.5" />}
+              {r}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Consenso Timeframes */}
+      <CollapsibleSection title="Consenso por Timeframe" icon={<BarChart3 size={18} className="text-primary" />} isOpen={expandedSections.has("tf")} onToggle={() => toggle("tf")}>
+        <div className="space-y-3">
+          {mtfComposite && (
+            <div className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
+              <span className="text-xs text-muted-foreground">Resultado MTF</span>
+              <SignalBadge signal={mtfComposite.signal || asset.timeframeConsensus?.composite || "Aguardar"} size="sm" />
+              <span className="text-xs number-mono text-primary">{mtfComposite.confidence || 0}/100</span>
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                Gatilho {String(asset.executionTF || mtfComposite.executionTimeframe || "1h").toUpperCase()}
+              </span>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3">
+            {timeframeRows.map(tf => (
+              <div key={tf.label} className={cn(
+                "flex items-center gap-2 p-2 rounded-lg bg-secondary/30 border",
+                tf.selected ? "border-primary/40" : "border-transparent"
+              )}>
+                <span className="text-xs text-muted-foreground">{tf.label}</span>
+                <SignalBadge signal={tf.value} size="sm" />
+                {tf.confidence > 0 && <span className="text-[10px] number-mono text-muted-foreground">{tf.confidence}%</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </CollapsibleSection>
+
+      {/* 1️⃣2️⃣ PASSO A PASSO */}
+      <div className="glass-card p-5">
+        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
+          <ListChecks size={18} className="text-primary" />
+          Passo a Passo para o Usuário
+        </h3>
+        <div className="space-y-2">
+          {stepByStepItems.map((step, i) => (
+            <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/20">
+              <BookOpen size={14} className="text-primary shrink-0 mt-0.5" />
+              <p className="text-sm text-muted-foreground">{step}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+        </div>
+
+        {/* ── COLUNA ESQUERDA: gráficos e análise técnica (xl:col-span-2 xl:order-1) ── */}
+        <div className="xl:col-span-2 xl:order-1 space-y-6">
       <section className="glass-card overflow-hidden border border-white/10 p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-3">
           <div className="flex items-center gap-2">
@@ -1013,6 +1094,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           />
         </PremiumGate>
       </section>
+
 
       <div className="hidden">
         <div className="hidden">
@@ -1176,28 +1258,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
       )}
 
-      {/* 1️⃣1️⃣ FILTRO DE DECISÃO - O MAIS IMPORTANTE */}
-      <div className={`glass-card p-6 border-2 ${asset.decisionFilter.action === "Entrar" ? "border-success/30" : asset.decisionFilter.action === "Esperar" ? "border-warning/30" : "border-destructive/30"}`}>
-        <div className="flex items-center gap-3 mb-4">
-          <span className="text-3xl">{actionEmoji}</span>
-          <div>
-            <h3 className={`text-xl font-bold ${actionColor}`}>
-              {asset.decisionFilter.action === "Entrar" ? t('enter') : asset.decisionFilter.action === "Esperar" ? t('wait') : t('avoid')}
-            </h3>
-            <p className="text-xs text-muted-foreground">{t('decision_filter')}</p>
-          </div>
-        </div>
-        <ul className="space-y-2">
-          {decisionFilterReasons.map((r, i) => (
-            <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
-              {asset.decisionFilter.action === "Entrar" ? <CheckCircle2 size={16} className="text-success shrink-0 mt-0.5" /> :
-               asset.decisionFilter.action === "Esperar" ? <Clock size={16} className="text-warning shrink-0 mt-0.5" /> :
-               <XCircle size={16} className="text-destructive shrink-0 mt-0.5" />}
-              {r}
-            </li>
-          ))}
-        </ul>
-      </div>
+
 
       {/* 🎨 REPLAY VISUAL PREMIUM DO SETUP */}
       {asset.visualReplayDataUri && (
@@ -2748,50 +2809,6 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </CollapsibleSection>
       )}
 
-      {/* Consenso Timeframes */}
-      <CollapsibleSection title="Consenso por Timeframe" icon={<BarChart3 size={18} className="text-primary" />} isOpen={expandedSections.has("tf")} onToggle={() => toggle("tf")}>
-        <div className="space-y-3">
-          {mtfComposite && (
-            <div className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
-              <span className="text-xs text-muted-foreground">Resultado MTF</span>
-              <SignalBadge signal={mtfComposite.signal || asset.timeframeConsensus?.composite || "Aguardar"} size="sm" />
-              <span className="text-xs number-mono text-primary">{mtfComposite.confidence || 0}/100</span>
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                Gatilho {String(asset.executionTF || mtfComposite.executionTimeframe || "1h").toUpperCase()}
-              </span>
-            </div>
-          )}
-          <div className="flex flex-wrap gap-3">
-            {timeframeRows.map(tf => (
-              <div key={tf.label} className={cn(
-                "flex items-center gap-2 p-2 rounded-lg bg-secondary/30 border",
-                tf.selected ? "border-primary/40" : "border-transparent"
-              )}>
-                <span className="text-xs text-muted-foreground">{tf.label}</span>
-                <SignalBadge signal={tf.value} size="sm" />
-                {tf.confidence > 0 && <span className="text-[10px] number-mono text-muted-foreground">{tf.confidence}%</span>}
-              </div>
-            ))}
-          </div>
-        </div>
-      </CollapsibleSection>
-
-      {/* 1️⃣2️⃣ PASSO A PASSO */}
-      <div className="glass-card p-5">
-        <h3 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
-          <ListChecks size={18} className="text-primary" />
-          Passo a Passo para o Usuário
-        </h3>
-        <div className="space-y-2">
-          {stepByStepItems.map((step, i) => (
-            <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/20">
-              <BookOpen size={14} className="text-primary shrink-0 mt-0.5" />
-              <p className="text-sm text-muted-foreground">{step}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* 🧠 MARKET INTELLIGENCE — Desktop */}
       <div className="relative rounded-2xl border border-[#4F46E5]/15 bg-[#0a0a1a]/60 backdrop-blur-md overflow-hidden">
         {/* Glow de fundo */}
@@ -2841,6 +2858,9 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           </div>
         )}
       </div>
+        </div>
+
+      </div>{/* /grid */}
 
       {/* ISENÇÃO DE RESPONSABILIDADE */}
       <div className="mt-6 p-4 rounded-lg bg-secondary/20 border border-border/40 text-center">

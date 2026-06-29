@@ -395,12 +395,12 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             </div>
           </div>
 
-          <h2 style={{ margin: '0 0 10px', fontSize: '22px', fontWeight: 900, color: '#f1f5f9' }}>Nexus Radar</h2>
+          <h2 style={{ margin: '0 0 10px', fontSize: '20px', fontWeight: 900, color: '#f1f5f9' }}>ANDROS Radar</h2>
           <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#94a3b8', lineHeight: 1.7 }}>
             Monitoramento inteligente do mercado em tempo real — o Radar varre dezenas de ativos e entrega as teses mais relevantes antes que o movimento aconteça.
           </p>
           <p style={{ margin: '0 0 28px', fontSize: '12px', color: '#475569', lineHeight: 1.7 }}>
-            ⚡ Custo: <strong style={{ color: '#22d3ee' }}>5 Nexus Credits por hora</strong> enquanto ativo.
+            ⚡ Custo: <strong style={{ color: 'var(--primary)' }}>5 créditos por hora</strong> enquanto ativo.
             A varredura é rigorosa — pode não encontrar muitas oportunidades por hora. Gerencie seus créditos.
           </p>
 
@@ -435,7 +435,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             }}
           >
             {toggling ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Power size={18} />}
-            {toggling ? 'Ativando...' : 'Ligar Nexus Radar — 5 créditos/hora'}
+            {toggling ? 'Ativando...' : 'Ligar ANDROS Radar — 5 créditos/hora'}
           </button>
 
           <p style={{ marginTop: '14px', fontSize: '11px', color: '#334155' }}>
@@ -458,22 +458,22 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
 
   return (
     <div className="space-y-7">
-      <div className="overflow-hidden rounded-lg border border-cyan-400/20 bg-[#07151b]">
-        <div className="flex flex-col gap-5 border-b border-white/10 p-5 md:flex-row md:items-center md:justify-between md:p-7">
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="flex flex-col gap-5 border-b border-border p-5 md:flex-row md:items-center md:justify-between md:p-7">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-cyan-400/25 bg-cyan-400/10">
-              <Radar size={24} className="text-cyan-300" />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-background">
+              <Radar size={24} className="text-primary" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-black text-white">Nexus Radar</h2>
-                <span className="flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[9px] font-black text-cyan-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                <h2 className="text-xl font-black text-white">ANDROS Radar</h2>
+                <span className="flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[9px] font-black text-primary">
+                  <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
                   ATIVO · 5 créditos/hora
                 </span>
               </div>
-              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/60">
-                Teses que o Nexus esta acompanhando antes da ordem. Compressao, movimento nascendo e gatilho pronto ficam em destaque para nao passar despercebidos.
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+                Teses que a ANDROS está acompanhando antes da ordem. Compressão, movimento nascendo e gatilho pronto ficam em destaque para não passar despercebidos.
               </p>
             </div>
           </div>

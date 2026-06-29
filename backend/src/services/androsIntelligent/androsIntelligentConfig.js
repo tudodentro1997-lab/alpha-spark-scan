@@ -1,0 +1,85 @@
+import { Settings } from '../../models/Settings.js';
+
+export const ANDROS_INTELLIGENT_TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d'];
+
+export const ANDROS_INTELLIGENT_FIXED_ASSETS = Object.freeze({
+  crypto: [
+    'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',
+    'DOGE/USDT', 'ADA/USDT', 'AVAX/USDT', 'LINK/USDT', 'DOT/USDT',
+    'NEAR/USDT', 'SUI/USDT', 'SEI/USDT', 'ARB/USDT', 'OP/USDT',
+    'INJ/USDT', 'FET/USDT', 'WIF/USDT', 'PEPE/USDT', 'FLOKI/USDT'
+  ],
+  forex: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 'USD/CAD', 'NZD/USD', 'EUR/JPY', 'GBP/JPY', 'XAU/USD'],
+  stock: ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMZN', 'META', 'GOOGL', 'PETR4.SA', 'VALE3.SA', 'ITUB4.SA'],
+  commodity: ['GC=F', 'SI=F', 'CL=F', 'NG=F', 'KC=F', 'ZS=F', 'ZC=F']
+});
+
+export const ANDROS_INTELLIGENT_PROVIDER_PRIORITY = Object.freeze({
+  crypto: ['binance', 'bybit'],
+  forex: ['yahoo'],
+  stock: ['yahoo'],
+  commodity: ['yahoo']
+});
+
+export const ANDROS_INTELLIGENT_MARKET_TYPE = Object.freeze({
+  crypto: 'spot',
+  forex: 'forex',
+  stock: 'stock',
+  commodity: 'commodity'
+});
+
+export function isAndrosIntelligentEnabled() {
+  return String(process.env.ANDROS_INTELLIGENT_ENABLED || 'true').toLowerCase() !== 'false';
+}
+
+export async function getAndrosIntelligentEnabledSetting() {
+  try {
+    const setting = await Settings.findOne({ key: 'andros_intelligent_enabled' }).lean();
+    if (!setting) {
+      await Settings.findOneAndUpdate(
+        { key: 'andros_intelligent_enabled' },
+        { key: 'andros_intelligent_enabled', value: true },
+        { upsert: true }
+      );
+      return true;
+    }
+    return String(setting.value).toLowerCase() !== 'false';
+  } catch {
+    return isAndrosIntelligentEnabled();
+  }
+}
+
+export async function setAndrosIntelligentEnabledSetting(enabled) {
+  const value = Boolean(enabled);
+  await Settings.findOneAndUpdate(
+    { key: 'andros_intelligent_enabled' },
+    { key: 'andros_intelligent_enabled', value },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+  return value;
+}
+
+export function getAndrosIntelligentCycleMinutes() {
+  const raw = Number(process.env.ANDROS_INTELLIGENT_INTERVAL_MINUTES || 5);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 5;
+}
+
+export function getAndrosIntelligentMaxAssetsPerCycle() {
+  const raw = Number(process.env.ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE || 8);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 8;
+}
+
+export function timeframeToMs(timeframe) {
+  const value = String(timeframe || '').trim();
+  const n = Number(value.slice(0, -1));
+  const unit = value.slice(-1);
+  if (!Number.isFinite(n) || n <= 0) return 60_000;
+  if (unit === 'm') return n * 60_000;
+  if (unit === 'h') return n * 60 * 60_000;
+  if (unit === 'd') return n * 24 * 60 * 60_000;
+  return 60_000;
+}
+
+export function normalizeAndrosAssetSymbol(symbol) {
+  return String(symbol || '').trim().toUpperCase();
+}

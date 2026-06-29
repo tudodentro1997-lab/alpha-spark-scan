@@ -1,5 +1,317 @@
 # Changelog
 
+## 2026-06-29 - Andros IA Inteligente com eventos focados e estatisticas aprendidas
+
+Tipo: feature, IA, observacao de mercado, admin, banco
+Modulo: Andros IA Inteligente
+Arquivos criados/alterados:
+- `backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `backend/src/models/AndrosIntelligentLearningStat.js`
+- `backend/src/services/androsIntelligent/androsIntelligentStatsService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/04_infra_dados/banco_de_dados.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criado classificador observacional para eventos focados: range, pullback, breakout/breakdown, falso rompimento, reversao confirmada e exaustao.
+- Eventos continuam sem entrada, stop, TP ou ordem.
+- Criada colecao `AndrosIntelligentLearningStat`.
+- Ao criar timeline, o sistema agora atualiza estatisticas por mercado, ativo, timeframe, evento, indicador, papel e regime.
+- Criado endpoint `GET /api/admin/andros-intelligent/learning-stats`.
+- Painel admin exibe `Estatisticas aprendidas`, com ocorrencias, confirmacao, falha, indicador, papel, regime, move medio, MFE e MAE.
+- Corrigida direcao esperada de eventos ambiguos para evitar aprendizado invertido.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `node --check backend/src/models/AndrosIntelligentLearningStat.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentStatsService.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --check backend/src/routes/androsIntelligentRoutes.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-learning-stats`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[banco_de_dados]]
+
+## 2026-06-29 - Andros IA Inteligente sempre ativo ate desligamento admin
+
+Tipo: feature, scheduler, admin, IA
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `.env.example`
+- `backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/services/schedulerService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Andros IA Inteligente passou a ser ativo por padrao.
+- Estado operacional agora e persistido em `Settings.andros_intelligent_enabled`.
+- Se a configuracao nao existir, o backend assume/cria `true`.
+- Criado endpoint `POST /api/admin/andros-intelligent/enabled`.
+- Painel admin recebeu botao `Desligar` / `Ligar Andros IA`.
+- Scheduler inicia o timer automaticamente e so para quando o admin desliga.
+- Ao desligar, intervalo e boot timeout pendente sao limpos.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `node --check backend/src/services/schedulerService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --check backend/src/routes/androsIntelligentRoutes.js`
+- `node --input-type=module -e "await import('./backend/src/app.js'); console.log('APP_IMPORT_OK'); process.exit(0);"`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-toggle`
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-06-29 - Binance market data isolada de API key privada
+
+Tipo: fix, exchange, market data, circuit breaker
+Modulo: ExchangeService / Binance
+Arquivos alterados:
+- `backend/src/services/exchange.js`
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/tests/exchangePublicClient.test.js`
+- `docs/brain/04_infra_dados/api_exchanges.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Corrigida causa da cascata `Invalid API-key, IP, or permissions for action` (`code -2015`) em dados publicos da Binance.
+- `binanceSpot` e `binanceFutures` agora sao clientes publicos sem API key para `loadMarkets`, candles, tickers e overview.
+- Criados `binanceSpotPrivate` e `binanceFuturesPrivate` para fallback legado autenticado.
+- O fallback do `binanceExecutor` passou a usar `binanceFuturesPrivate` quando precisar de cliente privado fora do `ExchangeRegistry`.
+- O circuit breaker ignora erro de credencial como falha de market data, evitando abrir circuito spot/futures por chave invalida.
+
+Validacao:
+- `node --check backend/src/services/exchange.js`
+- `node --check backend/src/services/binanceExecutor.js`
+- `node --test backend/src/tests/exchangePublicClient.test.js`
+- `node --input-type=module -e "await import('./backend/src/app.js'); console.log('APP_IMPORT_OK'); process.exit(0);"`
+
+Observacao:
+- O teste real de `initExchange()` com chaves invalidas nao retornou `-2015`; retornou `fetch failed` ao chamar `exchangeInfo`, indicando conectividade/bloqueio externo na rede usada pelo teste.
+- `node --test backend/src/tests/binanceExecutor.test.js` ainda falha neste ambiente porque o registry esta em modo REAL sem adaptador inicializado nos testes; isso e independente da separacao de market data.
+
+Links:
+- [[api_exchanges]]
+
+## 2026-06-29 - Andros IA Inteligente com Candle vs Indicadores
+
+Tipo: feature, IA, observacao de mercado, refinamento de motor
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/models/AndrosIntelligentTimeline.js`
+- `backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- A timeline do Andros IA passou a registrar movimento do candle versus indicadores.
+- Cada janela salva direcao do candle, tipo de movimento, corpo/range/pavios, RSI, MACD, ADX, volume, EMAs e estrutura.
+- Criado `candleIndicatorRead`, que resume o que os indicadores mostravam antes, durante e depois do movimento dos candles.
+- O painel admin exibe a leitura `Candle vs indicadores`.
+- Essa camada serve como base de refinamento futuro do motor de sinais, mas nao gera sinal nem altera regra automaticamente.
+
+Validacao:
+- `node --check backend/src/models/AndrosIntelligentTimeline.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-candle-indicator-read`
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-06-29 - Historico por ativo no painel Andros IA Inteligente
+
+Tipo: feature, admin, IA, observacao de mercado
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criado endpoint `GET /api/admin/andros-intelligent/assets/history`.
+- O painel admin agora mostra, por ativo monitorado, observacoes totais, movimentos resolvidos, taxa de confirmacao, eventos historicos mais recorrentes e ultimo movimento resolvido.
+- A tela deixa de mostrar apenas a lista de moedas monitoradas e passa a mostrar o que cada moeda ja ensinou ao Andros IA.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --check backend/src/routes/androsIntelligentRoutes.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-asset-history`
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-06-29 - Andros IA Inteligente com Movement Timeline
+
+Tipo: feature, IA, observacao de mercado, backend, admin
+Modulo: Andros IA Inteligente
+Arquivos criados/alterados:
+- `backend/src/models/AndrosIntelligentTimeline.js`
+- `backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/04_infra_dados/banco_de_dados.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada a timeline de movimento do Andros IA Inteligente.
+- Ao resolver um outcome, o sistema compara snapshots de T-60m, T-30m, T-15m, T0, T+15m, T+30m, T+60m e T+240m.
+- A timeline classifica RSI, MACD, EMAs, ADX, volume, estrutura e candle como `anticipated`, `confirmed`, `lagged`, `failed` ou `neutral`.
+- O painel admin agora mostra timelines recentes, movimento, MFE/MAE e quais indicadores anteciparam, confirmaram ou atrasaram.
+- A timeline nao gera sinal, nao opera e nao altera o motor principal; ela e uma camada de aprendizado por observacao.
+
+Validacao:
+- `node --check backend/src/models/AndrosIntelligentTimeline.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-timeline`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[banco_de_dados]]
+
+## 2026-06-29 - Andros IA Inteligente com cerebro privado de observacao
+
+Tipo: feature, IA, observacao de mercado, backend, admin
+Modulo: Andros IA Inteligente
+Arquivos criados/alterados:
+- `backend/src/models/AndrosIntelligentAsset.js`
+- `backend/src/models/AndrosIntelligentCandle.js`
+- `backend/src/models/AndrosIntelligentSnapshot.js`
+- `backend/src/models/AndrosIntelligentObservation.js`
+- `backend/src/models/AndrosIntelligentOutcome.js`
+- `backend/src/models/AndrosIntelligentPattern.js`
+- `backend/src/models/AndrosIntelligentReport.js`
+- `backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `backend/src/services/androsIntelligent/androsIntelligentRateLimiter.js`
+- `backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `backend/src/app.js`
+- `backend/src/services/schedulerService.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `.env.example`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/mapa_mental.md`
+- `docs/brain/04_infra_dados/api_exchanges.md`
+- `docs/brain/04_infra_dados/banco_de_dados.md`
+- `docs/brain/04_infra_dados/seguranca.md`
+- `docs/brain/05_historico_auditorias/decisoes_importantes.md`
+
+Resumo:
+- Criado cerebro privado do Andros IA Inteligente, separado do Andros visual e do motor oficial do Nexus.
+- O modulo observa ativos, salva candles fechados, snapshots multi-timeframe, observacoes, outcomes posteriores, padroes aprendidos e relatorios privados.
+- Rotas admin adicionadas em `/api/admin/andros-intelligent/*`.
+- Scheduler opcional foi integrado, mas permanece desligado por padrao com `ANDROS_INTELLIGENT_ENABLED=false`.
+- Rate limit/backoff/cache foram adicionados para reduzir risco de ban de API.
+- O modulo nao gera sinais, nao executa ordens e nao altera o motor principal automaticamente.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --check backend/src/routes/androsIntelligentRoutes.js`
+- `node --check backend/src/services/schedulerService.js`
+- `node --check backend/src/app.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[api_exchanges]]
+- [[banco_de_dados]]
+- [[seguranca]]
+
+## 2026-06-29 - Painel admin do Andros IA Inteligente e ativacao local
+
+Tipo: feature, admin, frontend, scheduler
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `src/components/AndrosIntelligentPanel.tsx`
+- `src/pages/Index.tsx`
+- `.env`
+- `backend/.env`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- O painel do Andros IA Inteligente ficou visivel para administradores dentro da area Nexus, em uma aba propria `Andros IA`.
+- O painel consome `/api/admin/andros-intelligent/*` e permite consultar status, observacoes, padroes, chat privado, semear ativos, rodar ciclo manual e gerar relatorio.
+- `ANDROS_INTELLIGENT_ENABLED=true` foi configurado no env raiz e no `backend/.env`.
+- O dev server foi reiniciado e o log confirmou o scheduler do Andros IA ativo a cada 5 minutos.
+
+Validacao:
+- `node --check backend/src/services/schedulerService.js`
+- `node --input-type=module -e "await import('./backend/src/app.js'); console.log('APP_IMPORT_OK'); process.exit(0)"`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-panel`
+- Tail de log confirmou `Andros IA Inteligente iniciado (5m, observador privado, sem sinais)`.
+
+Risco restante:
+- O ambiente local registrou `Operation settings.findOne() buffering timed out after 10000ms`; o painel e a persistencia dependem do Mongo conectar corretamente.
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-06-28 - Plano tradicional de TP/SL para varredura multi-mercado
+
+Tipo: fix, motor de analise, varredura, multi-mercado
+Modulo: Market Intelligence / Autoscan / Motor de Analise
+Arquivos alterados:
+- `backend/src/services/analysis/traditionalTradePlanEngine.js` [NEW]
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/tests/traditionalTradePlanEngine.test.js` [NEW]
+- `docs/brain/03_nexus_execucao/motor_de_analise.md`
+- `docs/brain/03_nexus_execucao/market_intelligence_engine.md`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/05_historico_auditorias/bugs_abertos.md`
+
+Resumo:
+- A varredura de `forex`, `stock` e `commodity` deixou de criar stop e alvo por percentual fixo direto dentro de `adaptTraditionalAnalysisToSignal`.
+- Criado `traditionalTradePlanEngine.js` para montar plano informativo por mercado com suporte/resistencia, distancia minima de ruido, custo estimado, RR bruto e RR liquido.
+- Sinais tradicionais com plano fraco agora ficam em `WATCHING` e recebem blockers como `TRADITIONAL_TRADE_PLAN_NOT_OPERATIONAL`, em vez de parecerem entrada operacional.
+- `tradeStrategy.traditionalTradePlan` preserva fonte do stop/alvo, RR liquido, custo estimado, blockers e warnings para auditoria.
+
+Validacao:
+- `node --check backend/src/services/analysis/traditionalTradePlanEngine.js`
+- `node --check backend/src/services/scanner/scannerV2.js`
+- `node --test backend/src/tests/traditionalTradePlanEngine.test.js`
+
+Atualizacao:
+- A analise manual de mercados tradicionais foi integrada ao mesmo plano dedicado ainda em 2026-06-28.
+
 ## 2026-06-27 - ICO Scanner com persistencia global compartilhada
 
 Tipo: Arquitetura, ICO Scanner, Produto Publico
@@ -1315,6 +1627,55 @@ Resumo:
 Links:
 - [[ico_scanner]]
 - [[ico_scanner_melhorias]]
+
+## 2026-06-29 - Cerebro tecnico dividido por responsabilidade
+
+Tipo: documentacao, brain, arquitetura
+Modulo: Obsidian Brain / Regras para IA
+Arquivos alterados:
+- `AGENTS.md`
+- `docs/brain/README.md`
+- `docs/brain/mapa_mental.md`
+- `docs/brain/01_central/regras_para_ia.md`
+- `docs/brain/03_nexus_execucao/motor_de_analise.md`
+
+Novas notas criadas:
+- `motor_visao_geral.md`
+- `motor_reversao.md`
+- `motor_continuacao.md`
+- `motor_pullback.md`
+- `motor_breakout_squeeze.md`
+- `score_e_filtros.md`
+- `entrada_stop_tp.md`
+- `multi_timeframe.md`
+- `spot_vs_futures.md`
+- `risk_guard.md`
+- `trade_monitor.md`
+- `execution_watcher.md`
+- `modo_test.md`
+- `auditoria_simulada.md`
+- `replay_30d_90d.md`
+- `metricas_radar.md`
+- `oportunidades_perdidas.md`
+- `play_billing.md`
+- `deploy_ngrok_render.md`
+- `riscos_conhecidos.md`
+
+Resumo:
+- O brain deixou de concentrar regras do motor em uma nota unica.
+- `mapa_mental.md` e `README.md` foram reescritos como indices modulares em ASCII limpo.
+- `AGENTS.md` passou a exigir leitura de `motor_visao_geral.md` e direcionar mudancas para notas especificas.
+- `decisoes_importantes.md` continua reservado para decisoes estruturais, nao changelog comum.
+- Nenhum codigo de producao foi alterado nesta reorganizacao.
+
+Validacao:
+- Conferencia de arquivos e links principais via PowerShell/rg.
+
+Links:
+- [[mapa_mental]]
+- [[regras_para_ia]]
+- [[motor_visao_geral]]
+- [[changelog]]
 - [[bugs_resolvidos]]
 
 ## 2026-06-15 - Implementação de Segurança e Resiliência (Prioridade 1 & 2) — ICO Scanner
@@ -2875,3 +3236,86 @@ Validacao:
 - `node --test backend/src/tests/icoService.test.js` aprovado.
 - `node --check backend/src/services/analysis/icoService.js` aprovado.
 - `npm run build` aprovado.
+
+## 2026-06-28 - Analise manual tradicional com plano operacional dedicado
+
+Tipo: correcao, market-intelligence, analise-manual
+Modulo: Analise Manual / Market Intelligence / Motor de Analise
+Arquivos alterados:
+- `backend/src/controllers/marketController.js`
+- `backend/src/services/analysis/traditionalTradePlanEngine.js`
+- `backend/src/tests/traditionalTradePlanEngine.test.js`
+- `docs/brain/02_abas_produto/03_analise_manual/analise_manual.md`
+- `docs/brain/03_nexus_execucao/motor_de_analise.md`
+- `docs/brain/03_nexus_execucao/market_intelligence_engine.md`
+- `docs/brain/05_historico_auditorias/bugs_abertos.md`
+- `docs/brain/05_historico_auditorias/bugs_resolvidos.md`
+
+Resumo:
+- A analise manual de Forex, Acoes e Commodities passou a aplicar `traditionalTradePlanEngine.js` por timeframe.
+- Entrada, stop, alvo e RR informativos desses mercados deixam de depender apenas do plano gerado pelo motor grafico de cripto.
+- Planos tradicionais invalidos ficam como `WATCHING`, com blocker `TRADITIONAL_MANUAL_PLAN_NOT_OPERATIONAL`.
+- A aba Hold/Fundamentalista nao foi alterada.
+
+Validacao:
+- `node --check backend/src/controllers/marketController.js` aprovado.
+- `node --check backend/src/services/analysis/traditionalTradePlanEngine.js` aprovado.
+- `node --test backend/src/tests/traditionalTradePlanEngine.test.js` aprovado.
+- `npm.cmd run build` aprovado.
+
+Links:
+- [[analise_manual]]
+- [[motor_de_analise]]
+- [[market_intelligence_engine]]
+- [[bugs_resolvidos]]
+
+## 2026-06-29 - ICO Scanner com GeckoTerminal e fallback CoinGecko ativo
+
+Tipo: melhoria, ico-scanner, discovery
+Modulo: ICO Scanner / Backend
+Arquivos alterados:
+- `backend/src/services/analysis/icoService.js`
+- `backend/src/tests/icoService.test.js`
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md`
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner_melhorias.md`
+
+Resumo:
+- `getICOs()` passou a consultar `GeckoTerminal New Pools` como fonte gratuita de novos pools DEX.
+- O fallback `fetchCoinGeckoFallback()` agora participa do funil real quando fontes principais estao vazias.
+- A normalizacao do GeckoTerminal preserva contrato, rede, pair address, DEX, preco, liquidez, FDV, market cap, volume 24h, compras/vendas e idade aproximada.
+- A deduplicacao passou a considerar contrato + rede para fontes alem do DexScreener.
+- A aba Hold/Fundamentalista nao foi alterada.
+
+Validacao:
+- `node --check backend/src/services/analysis/icoService.js` aprovado.
+- `node --test backend/src/tests/icoService.test.js` aprovado com 15 testes.
+
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]
+
+## 2026-06-29 - ICO Scanner com funding discovery e evidencias publicas
+
+Tipo: melhoria, ico-scanner, discovery, seguranca
+Modulo: ICO Scanner / Backend
+Arquivos alterados:
+- `backend/src/services/analysis/icoService.js`
+- `backend/src/tests/icoService.test.js`
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md`
+- `docs/brain/02_abas_produto/07_ico_scanner/ico_scanner_melhorias.md`
+
+Resumo:
+- Adicionada fonte gratuita `CoinPaprika New Assets` para descobrir ativos novos/sem rank consolidado.
+- Adicionada fonte gratuita `DeFiLlama Raises` para descobrir projetos com funding/raises recentes.
+- Criado `publicEvidence` no due diligence para medir site dedicado, docs/whitepaper, redes sociais, referencia externa e evidencia institucional.
+- `MARKET_DISCOVERY` e `FUNDING_DISCOVERY` recebem caps conservadores e nao viram recomendacao automatica.
+- A aba Hold/Fundamentalista nao foi alterada.
+
+Validacao:
+- `node --check backend/src/services/analysis/icoService.js` aprovado.
+- `node --test backend/src/tests/icoService.test.js` aprovado com 18 testes.
+- `npm.cmd run build` aprovado.
+
+Links:
+- [[ico_scanner]]
+- [[ico_scanner_melhorias]]

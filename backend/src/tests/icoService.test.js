@@ -98,12 +98,20 @@ describe('ICO Scanner service updates', () => {
     const originalFetchFoundico = icoService.fetchFoundico;
     const originalFetchApify = icoService.fetchApifyICODrops;
     const originalFetchDexScreener = icoService.fetchDexScreener;
+    const originalFetchGeckoTerminal = icoService.fetchGeckoTerminalNewPools;
+    const originalFetchCoinPaprika = icoService.fetchCoinPaprikaNewAssets;
+    const originalFetchDefiLlama = icoService.fetchDefiLlamaRaises;
+    const originalFetchCoinGecko = icoService.fetchCoinGeckoFallback;
 
     try {
       icoService.fetchCryptoRank = async () => { throw new Error('API down'); };
       icoService.fetchFoundico = async () => { throw new Error('API down'); };
       icoService.fetchApifyICODrops = async () => { throw new Error('API down'); };
       icoService.fetchDexScreener = async () => { throw new Error('API down'); };
+      icoService.fetchGeckoTerminalNewPools = async () => { throw new Error('API down'); };
+      icoService.fetchCoinPaprikaNewAssets = async () => { throw new Error('API down'); };
+      icoService.fetchDefiLlamaRaises = async () => { throw new Error('API down'); };
+      icoService.fetchCoinGeckoFallback = async () => { throw new Error('API down'); };
 
       // Expira cache para forçar tentativa de refresh
       icoService.cache.timestamp = Date.now() - icoService.CACHE_DURATION - 1000;
@@ -118,6 +126,10 @@ describe('ICO Scanner service updates', () => {
       icoService.fetchFoundico = originalFetchFoundico;
       icoService.fetchApifyICODrops = originalFetchApify;
       icoService.fetchDexScreener = originalFetchDexScreener;
+      icoService.fetchGeckoTerminalNewPools = originalFetchGeckoTerminal;
+      icoService.fetchCoinPaprikaNewAssets = originalFetchCoinPaprika;
+      icoService.fetchDefiLlamaRaises = originalFetchDefiLlama;
+      icoService.fetchCoinGeckoFallback = originalFetchCoinGecko;
     }
   });
 
@@ -251,6 +263,10 @@ describe('ICO Scanner service updates', () => {
     const originalFetchFoundico = icoService.fetchFoundico;
     const originalFetchApify = icoService.fetchApifyICODrops;
     const originalFetchDexScreener = icoService.fetchDexScreener;
+    const originalFetchGeckoTerminal = icoService.fetchGeckoTerminalNewPools;
+    const originalFetchCoinPaprika = icoService.fetchCoinPaprikaNewAssets;
+    const originalFetchDefiLlama = icoService.fetchDefiLlamaRaises;
+    const originalFetchCoinGecko = icoService.fetchCoinGeckoFallback;
 
     try {
       exchange.binanceSpot = { markets: null };
@@ -260,6 +276,10 @@ describe('ICO Scanner service updates', () => {
       icoService.fetchFoundico = async () => items;
       icoService.fetchApifyICODrops = async () => [];
       icoService.fetchDexScreener = async () => [];
+      icoService.fetchGeckoTerminalNewPools = async () => [];
+      icoService.fetchCoinPaprikaNewAssets = async () => [];
+      icoService.fetchDefiLlamaRaises = async () => [];
+      icoService.fetchCoinGeckoFallback = async () => [];
 
       const results = await icoService.getICOs();
 
@@ -273,6 +293,10 @@ describe('ICO Scanner service updates', () => {
       icoService.fetchFoundico = originalFetchFoundico;
       icoService.fetchApifyICODrops = originalFetchApify;
       icoService.fetchDexScreener = originalFetchDexScreener;
+      icoService.fetchGeckoTerminalNewPools = originalFetchGeckoTerminal;
+      icoService.fetchCoinPaprikaNewAssets = originalFetchCoinPaprika;
+      icoService.fetchDefiLlamaRaises = originalFetchDefiLlama;
+      icoService.fetchCoinGeckoFallback = originalFetchCoinGecko;
     }
   });
 
@@ -443,6 +467,10 @@ describe('ICO Scanner service updates', () => {
     const originalFetchFoundico = icoService.fetchFoundico;
     const originalFetchApify = icoService.fetchApifyICODrops;
     const originalFetchDexScreener = icoService.fetchDexScreener;
+    const originalFetchGeckoTerminal = icoService.fetchGeckoTerminalNewPools;
+    const originalFetchCoinPaprika = icoService.fetchCoinPaprikaNewAssets;
+    const originalFetchDefiLlama = icoService.fetchDefiLlamaRaises;
+    const originalFetchCoinGecko = icoService.fetchCoinGeckoFallback;
 
     try {
       icoService.getFreshGlobalICOs = async () => globalItems;
@@ -450,6 +478,10 @@ describe('ICO Scanner service updates', () => {
       icoService.fetchFoundico = async () => { sourceCalled = true; return []; };
       icoService.fetchApifyICODrops = async () => { sourceCalled = true; return []; };
       icoService.fetchDexScreener = async () => { sourceCalled = true; return []; };
+      icoService.fetchGeckoTerminalNewPools = async () => { sourceCalled = true; return []; };
+      icoService.fetchCoinPaprikaNewAssets = async () => { sourceCalled = true; return []; };
+      icoService.fetchDefiLlamaRaises = async () => { sourceCalled = true; return []; };
+      icoService.fetchCoinGeckoFallback = async () => { sourceCalled = true; return []; };
 
       const results = await icoService.getICOs();
 
@@ -463,6 +495,10 @@ describe('ICO Scanner service updates', () => {
       icoService.fetchFoundico = originalFetchFoundico;
       icoService.fetchApifyICODrops = originalFetchApify;
       icoService.fetchDexScreener = originalFetchDexScreener;
+      icoService.fetchGeckoTerminalNewPools = originalFetchGeckoTerminal;
+      icoService.fetchCoinPaprikaNewAssets = originalFetchCoinPaprika;
+      icoService.fetchDefiLlamaRaises = originalFetchDefiLlama;
+      icoService.fetchCoinGeckoFallback = originalFetchCoinGecko;
     }
   });
 
@@ -474,6 +510,10 @@ describe('ICO Scanner service updates', () => {
     const originalFetchFoundico = icoService.fetchFoundico;
     const originalFetchApify = icoService.fetchApifyICODrops;
     const originalFetchDexScreener = icoService.fetchDexScreener;
+    const originalFetchGeckoTerminal = icoService.fetchGeckoTerminalNewPools;
+    const originalFetchCoinPaprika = icoService.fetchCoinPaprikaNewAssets;
+    const originalFetchDefiLlama = icoService.fetchDefiLlamaRaises;
+    const originalFetchCoinGecko = icoService.fetchCoinGeckoFallback;
 
     try {
       icoService.fetchCryptoRank = async () => [];
@@ -484,6 +524,10 @@ describe('ICO Scanner service updates', () => {
       };
       icoService.fetchApifyICODrops = async () => [];
       icoService.fetchDexScreener = async () => [];
+      icoService.fetchGeckoTerminalNewPools = async () => [];
+      icoService.fetchCoinPaprikaNewAssets = async () => [];
+      icoService.fetchDefiLlamaRaises = async () => [];
+      icoService.fetchCoinGeckoFallback = async () => [];
 
       const [res1, res2] = await Promise.all([
         icoService.getICOs(),
@@ -500,6 +544,218 @@ describe('ICO Scanner service updates', () => {
       icoService.fetchFoundico = originalFetchFoundico;
       icoService.fetchApifyICODrops = originalFetchApify;
       icoService.fetchDexScreener = originalFetchDexScreener;
+      icoService.fetchGeckoTerminalNewPools = originalFetchGeckoTerminal;
+      icoService.fetchCoinPaprikaNewAssets = originalFetchCoinPaprika;
+      icoService.fetchDefiLlamaRaises = originalFetchDefiLlama;
+      icoService.fetchCoinGeckoFallback = originalFetchCoinGecko;
     }
+  });
+
+  it('normalizes GeckoTerminal new pools with GoPlus security evidence', async () => {
+    const originalGet = axios.get;
+    try {
+      axios.get = async (url) => {
+        if (String(url).includes('geckoterminal.com/api/v2/networks/new_pools')) {
+          return {
+            data: {
+              data: [{
+                id: 'base_0xpair123',
+                attributes: {
+                  name: 'SPARK / WETH',
+                  address: '0xpair123',
+                  base_token_price_usd: '0.0042',
+                  reserve_in_usd: '125000',
+                  fdv_usd: '420000',
+                  market_cap_usd: '210000',
+                  volume_usd: { h24: '55000' },
+                  transactions: { h24: { buys: 240, sells: 90 } },
+                  pool_created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+                },
+                relationships: {
+                  network: { data: { id: 'base' } },
+                  dex: { data: { id: 'uniswap-v3-base' } },
+                  base_token: { data: { id: 'base_0xTokenABC' } }
+                }
+              }]
+            }
+          };
+        }
+        if (String(url).includes('gopluslabs.io')) {
+          return {
+            data: {
+              result: {
+                '0xTokenABC': {
+                  is_honeypot: '0',
+                  is_blacklisted: '0',
+                  cannot_sell_all: '0',
+                  buy_tax: '0',
+                  sell_tax: '0',
+                  is_open_source: '1',
+                  owner_address: '0x0000000000000000000000000000000000000000',
+                  is_mintable: '0',
+                  is_proxy: '0',
+                  lp_holders: [{ address: '0x000000000000000000000000000000000000dead', percent: '0.8' }]
+                }
+              }
+            }
+          };
+        }
+        throw new Error(`unexpected url ${url}`);
+      };
+
+      const results = await icoService.fetchGeckoTerminalNewPools();
+
+      assert.equal(results.length, 1);
+      assert.equal(results[0].source, 'GeckoTerminal New Pools');
+      assert.equal(results[0].sourceType, 'DEX_NEW_LISTING');
+      assert.equal(results[0].symbol, 'SPARK');
+      assert.equal(results[0].contract.chainId, 8453);
+      assert.equal(results[0].contract.address, '0xtokenabc');
+      assert.equal(results[0].marketData.liquidityUsd, 125000);
+      assert.equal(results[0].security.contractVerified, true);
+      assert.equal(results[0].security.goPlusData.isScam, false);
+    } finally {
+      axios.get = originalGet;
+    }
+  });
+
+  it('includes CoinGecko fallback in getICOs when primary sources are empty', async () => {
+    const originalBinanceSpot = exchange.binanceSpot;
+    const originalBybitSpot = exchange.bybitSpot;
+    const originalCexFallback = icoService.cexFallback;
+    const originalFetchCryptoRank = icoService.fetchCryptoRank;
+    const originalFetchFoundico = icoService.fetchFoundico;
+    const originalFetchApify = icoService.fetchApifyICODrops;
+    const originalFetchDexScreener = icoService.fetchDexScreener;
+    const originalFetchGeckoTerminal = icoService.fetchGeckoTerminalNewPools;
+    const originalFetchCoinPaprika = icoService.fetchCoinPaprikaNewAssets;
+    const originalFetchDefiLlama = icoService.fetchDefiLlamaRaises;
+    const originalFetchCoinGecko = icoService.fetchCoinGeckoFallback;
+
+    icoService.cache = { data: null, timestamp: 0 };
+    try {
+      exchange.binanceSpot = { markets: null };
+      exchange.bybitSpot = { markets: null };
+      icoService.cexFallback = [];
+      icoService.fetchCryptoRank = async () => [];
+      icoService.fetchFoundico = async () => [];
+      icoService.fetchApifyICODrops = async () => [];
+      icoService.fetchDexScreener = async () => [];
+      icoService.fetchGeckoTerminalNewPools = async () => [];
+      icoService.fetchCoinPaprikaNewAssets = async () => [];
+      icoService.fetchDefiLlamaRaises = async () => [];
+      icoService.fetchCoinGeckoFallback = async () => [{
+        id: 'cg-unique-test-token',
+        symbol: 'UNIQUECGTEST',
+        name: 'Unique CG Test',
+        source: 'CoinGecko Trending',
+        sourceType: 'MARKET_TRENDING',
+        links: { website: 'https://www.coingecko.com/en/coins/unique-test-token' },
+        security: { contractAvailable: false, rugPullRisk: 'MEDIO', anomaliesFound: [] },
+        metrics: { fundamentals: 5, tokenomics: 5, team: 4, engagement: 6, securityAndAudit: 3 },
+        risks: ['Fonte de suporte.']
+      }];
+
+      const results = await icoService.getICOs();
+
+      assert.equal(results.length, 1);
+      assert.equal(results[0].symbol, 'UNIQUECGTEST');
+      assert.equal(results[0].sourceType, 'MARKET_TRENDING');
+    } finally {
+      exchange.binanceSpot = originalBinanceSpot;
+      exchange.bybitSpot = originalBybitSpot;
+      icoService.cexFallback = originalCexFallback;
+      icoService.fetchCryptoRank = originalFetchCryptoRank;
+      icoService.fetchFoundico = originalFetchFoundico;
+      icoService.fetchApifyICODrops = originalFetchApify;
+      icoService.fetchDexScreener = originalFetchDexScreener;
+      icoService.fetchGeckoTerminalNewPools = originalFetchGeckoTerminal;
+      icoService.fetchCoinPaprikaNewAssets = originalFetchCoinPaprika;
+      icoService.fetchDefiLlamaRaises = originalFetchDefiLlama;
+      icoService.fetchCoinGeckoFallback = originalFetchCoinGecko;
+    }
+  });
+
+  it('normalizes CoinPaprika new assets as conservative market discovery', async () => {
+    const originalGet = axios.get;
+    try {
+      axios.get = async (url) => {
+        assert.ok(String(url).includes('coinpaprika.com/v1/coins'));
+        return {
+          data: [
+            { id: 'old-token', name: 'Old Token', symbol: 'OLD', is_active: true, is_new: false, rank: 100 },
+            { id: 'new-token', name: 'New Token', symbol: 'NWT', is_active: true, is_new: true, rank: 0, type: 'token' }
+          ]
+        };
+      };
+
+      const results = await icoService.fetchCoinPaprikaNewAssets();
+
+      assert.equal(results.length, 1);
+      assert.equal(results[0].source, 'CoinPaprika New Assets');
+      assert.equal(results[0].sourceType, 'MARKET_DISCOVERY');
+      assert.equal(results[0].symbol, 'NWT');
+      assert.equal(results[0].security.contractAvailable, false);
+      assert.match(results[0].risks[0], /Sem contrato/);
+    } finally {
+      axios.get = originalGet;
+    }
+  });
+
+  it('normalizes DeFiLlama raises as funding discovery only', async () => {
+    const originalGet = axios.get;
+    try {
+      axios.get = async (url) => {
+        assert.ok(String(url).includes('api.llama.fi/raises'));
+        return {
+          data: {
+            raises: [{
+              name: 'Funding Lab',
+              symbol: 'FLAB',
+              amount: 2500000,
+              round: 'Seed',
+              date: new Date().toISOString(),
+              chain: 'Ethereum',
+              website: 'https://fundinglab.example',
+              investors: ['Example Ventures']
+            }]
+          }
+        };
+      };
+
+      const results = await icoService.fetchDefiLlamaRaises();
+
+      assert.equal(results.length, 1);
+      assert.equal(results[0].source, 'DeFiLlama Raises');
+      assert.equal(results[0].sourceType, 'FUNDING_DISCOVERY');
+      assert.equal(results[0].sale.amountUsd, 2500000);
+      assert.equal(results[0].institutionalData.investors[0], 'Example Ventures');
+      assert.equal(results[0].security.contractAvailable, false);
+    } finally {
+      axios.get = originalGet;
+    }
+  });
+
+  it('builds public evidence profile without treating weak presence as validation', () => {
+    const linkAudit = icoService.validateProjectLinks({
+      links: {
+        website: 'https://project.example',
+        twitter: 'https://x.com/project',
+        telegram: 'https://t.me/project'
+      }
+    });
+    const profile = icoService.buildPublicEvidenceProfile({
+      source: 'Unit Test',
+      links: {
+        website: 'https://project.example',
+        twitter: 'https://x.com/project',
+        telegram: 'https://t.me/project'
+      }
+    }, linkAudit);
+
+    assert.equal(profile.dedicatedWebsite, true);
+    assert.equal(profile.docsAvailable, false);
+    assert.equal(profile.socialCount, 2);
+    assert.ok(profile.score < 70);
   });
 });

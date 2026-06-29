@@ -1,5 +1,6 @@
 import { exchange } from '../services/exchange.js';
 import { analyzeAsset } from '../services/analysis/index.js';
+import { buildTraditionalTradePlan } from '../services/analysis/traditionalTradePlanEngine.js';
 import { runRotatingScanner } from '../services/scanner/scannerV2.js';
 import { GLOBAL_AUTOSCAN_PROFILE } from '../services/scanner/automaticScanProfile.js';
 import { tickerPrefilter, structurePrefilter } from '../services/scanner/prefilter.js';
@@ -66,6 +67,91 @@ const normalizeMarketForUser = (req, value = 'spot') => {
   const requested = normalizeScreenshotMarket(value);
   // Normal users can access futures as well to follow the same mode as admin.
   return requested;
+};
+
+const isTraditionalMarketType = (marketType = '') => (
+  ['forex', 'stock', 'stocks', 'commodity', 'commodities'].includes(String(marketType || '').toLowerCase())
+);
+
+const buildSupportResistanceFromCandles = (candles = [], marketType = 'stock', symbol = '') => {
+  const valid = (candles || [])
+    .filter(c => [c?.high, c?.low].every(value => Number.isFinite(Number(value))));
+  if (valid.length === 0) return [];
+  const highs = valid.map(c => Number(c.high));
+  const lows = valid.map(c => Number(c.low));
+  const maxHigh = Math.max(...highs);
+  const minLow = Math.min(...lows);
+  const mid = (maxHigh + minLow) / 2;
+  const isForex = String(marketType).toLowerCase() === 'forex';
+  const isJpy = isForex && String(symbol || '').toUpperCase().includes('JPY');
+  const precision = isForex ? (isJpy ? 3 : 5) : 2;
+  return [minLow, mid, maxHigh].map(value => Number(value.toFixed(precision)));
+};
+
+const applyTraditionalManualPlan = (analysis = {}, context = {}) => {
+  const { marketType, symbol, price, candles = [] } = context;
+  if (!isTraditionalMarketType(marketType)) return analysis;
+
+  const direction = directionFromAnalysis(analysis);
+  const levels = buildSupportResistanceFromCandles(candles, marketType, symbol);
+  const plan = buildTraditionalTradePlan({
+    marketType,
+    symbol,
+    direction,
+    price: Number(analysis.analysisPrice || analysis.price || analysis.entryPrice || price || 0),
+    supportResistance: levels
+  });
+
+  const executionBlockers = plan.valid
+    ? (analysis.executionBlockers || [])
+    : [
+        ...(analysis.executionBlockers || []),
+        'TRADITIONAL_MANUAL_PLAN_NOT_OPERATIONAL',
+        ...(plan.blockers || [])
+      ];
+  const executionWarnings = [
+    ...(analysis.executionWarnings || []),
+    'Mercado tradicional. Plano informativo validado por regras especificas do mercado.',
+    ...(plan.warnings || [])
+  ];
+  const shouldDowngrade = !plan.valid && direction !== 'NO_TRADE';
+
+  return {
+    ...analysis,
+    signalStage: shouldDowngrade ? 'WATCHING' : analysis.signalStage,
+    isExecutable: false,
+    blockedByGuard: shouldDowngrade ? true : analysis.blockedByGuard,
+    executionBlockers,
+    executionWarnings,
+    noTradeReason: shouldDowngrade
+      ? 'Plano tradicional nao possui entrada/stop/alvo com qualidade operacional suficiente.'
+      : analysis.noTradeReason,
+    entryPrice: plan.entry || analysis.entryPrice,
+    entry: plan.entry || analysis.entry,
+    stopLoss: plan.stopLoss || analysis.stopLoss,
+    takeProfit1: plan.takeProfit1 || analysis.takeProfit1,
+    takeProfit2: plan.takeProfit2 || analysis.takeProfit2,
+    takeProfit3: plan.takeProfit3 || analysis.takeProfit3,
+    riskReward: plan.riskReward || analysis.riskReward,
+    tradeStrategy: {
+      ...(analysis.tradeStrategy || {}),
+      entry: plan.entry || analysis.tradeStrategy?.entry || analysis.entryPrice,
+      plannedEntry: plan.entry || analysis.tradeStrategy?.plannedEntry || analysis.entryPrice,
+      stopLoss: plan.stopLoss || analysis.tradeStrategy?.stopLoss || analysis.stopLoss,
+      takeProfit: plan.takeProfit1 || analysis.tradeStrategy?.takeProfit || analysis.takeProfit1,
+      takeProfit2: plan.takeProfit2 || analysis.tradeStrategy?.takeProfit2 || analysis.takeProfit2,
+      takeProfit3: plan.takeProfit3 || analysis.tradeStrategy?.takeProfit3 || analysis.takeProfit3,
+      riskReward: plan.riskReward || analysis.tradeStrategy?.riskReward || analysis.riskReward,
+      netRiskReward: plan.netRiskReward || analysis.tradeStrategy?.netRiskReward || 0,
+      tpSource: plan.targetSource || analysis.tradeStrategy?.tpSource || 'traditional_manual_plan',
+      stopLossReason: `Plano manual tradicional por ${plan.stopSource || 'estrutura indisponivel'}.`,
+      takeProfitReason: `Alvo manual tradicional por ${plan.targetSource || 'estrutura indisponivel'}.`,
+      hasStructuralTarget: plan.targetSource === 'structure',
+      hasStructuralTP1: plan.targetSource === 'structure',
+      traditionalTradePlan: plan
+    },
+    traditionalManualPlan: plan
+  };
 };
 
 const directionFromVisual = (result = {}) => {
@@ -606,6 +692,13 @@ export const getAnalyze = async (req, res) => {
     };
 
     const targetTimeframes = ['5m', '15m', '1h', '4h', '1d'];
+    const candlesByTimeframe = {
+      '5m': k5m,
+      '15m': k15m,
+      '1h': k1h,
+      '4h': k4h,
+      '1d': k1d
+    };
     const analyses = {};
     const summary = {};
     const base = finalSymbol.includes('/') ? finalSymbol.split('/')[0] : finalSymbol.replace(/USDT.*$/i, '');
@@ -651,7 +744,7 @@ export const getAnalyze = async (req, res) => {
     try {
       await limitConcurrency(2, targetTimeframes, async (tf) => {
         try {
-          const analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, tf, {
+          let analysis = await analyzeAsset(finalSymbol, analysisData, activeExchange, marketType, tf, {
             ...sharedAnalysisOptions,
             requestedTimeframe: tf,
             manualSelectedTimeframe: tf,
@@ -671,6 +764,15 @@ export const getAnalyze = async (req, res) => {
             microTrigger: manualMicroTrigger,
             marketType
           });
+
+          if (traditionalMarket) {
+            analysis = applyTraditionalManualPlan(analysis, {
+              marketType,
+              symbol: finalSymbol,
+              price: ticker.last,
+              candles: candlesByTimeframe[tf] || []
+            });
+          }
 
           const [scannerLike, sharedEnrichments] = await Promise.all([
             scannerLikePromise,

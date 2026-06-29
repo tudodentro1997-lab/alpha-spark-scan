@@ -48,15 +48,13 @@ export function useCapacitor(): CapacitorState {
 
     setupNetworkListener();
 
-    // Back button Android — previne fechar o app acidentalmente
+    // Back button Android — dispara evento customizado para tratamento no React
     const setupBackButton = async () => {
       try {
         const { App } = await import("@capacitor/app");
-        App.addListener("backButton", ({ canGoBack }) => {
-          if (!canGoBack) {
-            // Se não há tela para voltar, não fecha o app
-            // O usuário deve usar o botão home do Android
-          }
+        App.addListener("backButton", () => {
+          // Dispara evento customizado para o React tratar a navegação interna
+          window.dispatchEvent(new CustomEvent("android-back-button"));
         });
       } catch (e) {
         // Plugin não disponível

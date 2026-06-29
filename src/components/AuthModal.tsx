@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { validateEmail, validatePassword, validateNome } from "@/lib/auth";
 import { useAuth } from "@/context/AuthContext";
 import { IS_GOOGLE_CONFIGURED, IS_FACEBOOK_CONFIGURED, GOOGLE_CLIENT_ID, FACEBOOK_APP_ID } from "@/lib/auth-config";
@@ -10,15 +10,35 @@ import {
 import { useI18n } from "@/lib/i18n";
 
 // â”€â”€â”€ Design Tokens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-const BG     = "#080c14";
-const CARD   = "#141c2e";
-const BORDER = "#1e2d47";
-const TEXT   = "#e2e8f0";
-const MUTED  = "#64748b";
-const BLUE   = "#3b82f6";
-const SUCCESS = "#10b981";
-const ERROR  = "#ef4444";
-const GOLD   = "#f59e0b";
+const BG     = "#05070B";
+const CARD   = "#0B1118";
+const BORDER = "#1C2734";
+const TEXT   = "#F5F7FA";
+const MUTED  = "#92A2B5";
+const BLUE   = "#0088FF";
+const SUCCESS = "#22C55E";
+const ERROR  = "#EF4444";
+const GOLD   = "#D4AF37";
+
+const AndrosLogo = ({ className = "w-6 h-6" }: { className?: string }) => (
+  <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="logo-gold" x1="50" y1="35" x2="50" y2="75" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFE57F" />
+        <stop offset="40%" stopColor="#D4AF37" />
+        <stop offset="100%" stopColor="#8C6D0F" />
+      </linearGradient>
+      <linearGradient id="logo-silver" x1="50" y1="15" x2="50" y2="75" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFFFFF" />
+        <stop offset="35%" stopColor="#BFC5CE" />
+        <stop offset="100%" stopColor="#4A525E" />
+      </linearGradient>
+    </defs>
+    <path d="M47,15 L18,72 L36,72 L46,62 L38,62 L48,32 Z" fill="url(#logo-silver)" />
+    <path d="M52,22 L82,72 L62,72 L54,62 L62,62 L52,42 Z" fill="url(#logo-silver)" />
+    <path d="M50,35 L54,72 L46,72 Z" fill="url(#logo-gold)" />
+  </svg>
+);
 
 // â”€â”€â”€ Social User creation helper (no password needed) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -502,12 +522,12 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
     }}>
 
       {/* Left branding panel */}
-      <div style={{ flex: 1, display: "none", flexDirection: "column", justifyContent: "center", padding: "60px", background: "linear-gradient(135deg, #0f172a 0%, #0c1220 100%)", borderRight: "1px solid rgba(255,255,255,0.05)" }} className="auth-left">
+      <div style={{ flex: 1, display: "none", flexDirection: "column", justifyContent: "center", padding: "60px", background: "linear-gradient(135deg, #0B1118 0%, #05070B 100%)", borderRight: "1px solid #1C2734" }} className="auth-left">
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "60px" }}>
-          <div style={{ width: "44px", height: "44px", borderRadius: "12px", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 8px 24px rgba(0,0,0,0.3)", overflow: "hidden" }}>
-            <img src="/alpha-logo.png" alt="Nexus" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <div style={{ width: "40px", height: "40px", borderRadius: "10px", background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #1C2734", overflow: "hidden", padding: "4px" }}>
+            <img src="/alpha-logo.png" alt="ANDROS AI" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
           </div>
-          <span style={{ fontSize: "20px", fontWeight: 800, color: TEXT }}>Nexus</span>
+          <span style={{ fontSize: "20px", fontWeight: 900, color: TEXT }}>ANDROS AI</span>
         </div>
         <h2 style={{ margin: "0 0 16px", fontSize: "36px", fontWeight: 800, color: TEXT, lineHeight: 1.2 }}>
           {t("auth_panel_title")}
@@ -532,10 +552,10 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
       <div style={{ width: "100%", maxWidth: "480px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "32px 24px", margin: "0 auto", overflowY: "auto" }}>
         {/* Mobile logo */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "28px" }}>
-          <div style={{ width: "40px", height: "40px", borderRadius: "11px", background: "rgba(255,255,255,0.05)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 6px 20px rgba(0,0,0,0.3)", overflow: "hidden" }}>
-            <img src="/alpha-logo.png" alt="Nexus" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <div style={{ width: "36px", height: "36px", borderRadius: "9px", background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #1C2734", overflow: "hidden", padding: "4px" }}>
+            <img src="/alpha-logo.png" alt="ANDROS AI" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
           </div>
-          <span style={{ fontSize: "18px", fontWeight: 800, color: TEXT }}>Nexus</span>
+          <span style={{ fontSize: "18px", fontWeight: 800, color: TEXT }}>ANDROS AI</span>
         </div>
 
         <div style={{ width: "100%", background: CARD, border: `1px solid ${BORDER}`, borderRadius: "18px", padding: "28px 28px", boxShadow: "0 24px 80px rgba(0,0,0,0.4)" }}>

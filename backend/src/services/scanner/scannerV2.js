@@ -2,6 +2,7 @@ import { webSocketService } from '../websocket/index.js';
 import { exchange } from '../exchange.js';
 import * as analysisService from '../analysis/index.js';
 import { analyzeMarketAsset } from '../analysis/marketIntelligenceService.js';
+import { buildTraditionalTradePlan } from '../analysis/traditionalTradePlanEngine.js';
 import { Settings } from '../../models/Settings.js';
 import { Trade } from '../../models/Trade.js';
 import logger from '../../utils/logger.js';
@@ -600,50 +601,6 @@ export async function runRotatingScanner(options = {}) {
       }
     }, 'scans');
 
-        : null;
-      const fastMomentumCandidate = isHotMover(item.asset) && fastScreen?.momentumCandidate === true;
-      if (screen.pass || fastMomentumCandidate) {
-        passedStage1.push({
-          asset: item.asset,
-          klines1h: item.klines,
-          structure: screen.structure,
-          isFocused,
-          fastMomentumCandidate,
-          fastExecutionTimeframe: fastMomentumCandidate ? '15m' : null,
-          fastMomentum: fastMomentumCandidate ? fastScreen.momentum : null,
-          prefilterScoutCandidate: screen.scoutCandidate === true || fastMomentumCandidate,
-          prefilterScoutReason: fastMomentumCandidate
-            ? 'Movimento nascendo no 15m. Radar vai monitorar para entrada pequena, sem perseguir topo.'
-            : screen.scoutCandidateReason || null,
-          prefilterReversalCandidate: screen.turningPointCandidate === true,
-          prefilterTurningPoint: screen.turningPoint || null,
-          prefilterMomentumCandidate: screen.momentumCandidate === true || fastMomentumCandidate,
-          prefilterMomentum: fastMomentumCandidate ? fastScreen.momentum : screen.momentum || null
-        });
-      }
-    }
-
-    logger.info(`🎯 [SCAN-V2] ${passedStage1.length} ativos passaram na triagem estrutural.`);
-    if (fullScan && candidates.length > 0 && h1Data.every(item => !item.success)) {
-      throw new Error(`Nenhum candle 1H retornou para ${marketType}. A varredura nao pode ser considerada concluida.`);
-    }
-
-    broadcastScan('SCAN_UPDATE', {
-      status: 'INDICADORES',
-      detail: `${passedStage1.length} estruturas institucionais validadas de ${candidates.length} candidatos.`,
-      stats: {
-        analyzed: batch.length,
-        total: batch.length,
-        routeSize: batch.length,
-        universe: rotationEngine.masterList.length,
-        candidates: candidates.length,
-        finalists: passedStage1.length,
-        signals: 0,
-        executable: 0,
-        avgQuality: 0,
-        progressPercent: 35
-      }
-    }, 'scans');
 
 
     // 5. Estágio 2: Análise Profunda dos Finalistas
@@ -1424,55 +1381,18 @@ function adaptTraditionalAnalysisToSignal(rawAnalysis = {}, marketType = 'forex'
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
 
-  let stopLoss = 0;
-  let takeProfit1 = 0;
-
-  // Small buffer multiplier based on market type
-  const isForex = marketType === 'forex';
-  const isStock = marketType === 'stock';
-  const bufferMult = isForex ? 0.0015 : isStock ? 0.015 : 0.01; // 0.15% forex, 1.5% stocks, 1% commodities
-
-  if (direction === 'LONG' && price > 0) {
-    const supports = supportResistance.filter(lv => lv < price);
-    stopLoss = supports.length > 0 
-      ? supports[supports.length - 1] * (1 - 0.0005) 
-      : price * (1 - bufferMult);
-      
-    const resistances = supportResistance.filter(lv => lv > price);
-    takeProfit1 = resistances.length > 0 
-      ? resistances[0] 
-      : price * (1 + bufferMult * 1.5);
-  } else if (direction === 'SHORT' && price > 0) {
-    const resistances = supportResistance.filter(lv => lv > price);
-    stopLoss = resistances.length > 0 
-      ? resistances[0] * (1 + 0.0005) 
-      : price * (1 + bufferMult);
-
-    const supports = supportResistance.filter(lv => lv < price);
-    takeProfit1 = supports.length > 0 
-      ? supports[supports.length - 1] 
-      : price * (1 - bufferMult * 1.5);
-  }
-
-  // Ensure geometry is mathematically valid
-  if (direction === 'LONG' && price > 0) {
-    if (stopLoss >= price) stopLoss = price * 0.99;
-    if (takeProfit1 <= price) takeProfit1 = price * 1.015;
-  } else if (direction === 'SHORT' && price > 0) {
-    if (stopLoss <= price) stopLoss = price * 1.01;
-    if (takeProfit1 >= price) takeProfit1 = price * 0.985;
-  }
-
-  const risk = Math.abs(price - stopLoss);
-  const reward = Math.abs(takeProfit1 - price);
-  const riskReward = risk > 0 ? Number((reward / risk).toFixed(2)) : 1.5;
-
-  const takeProfit2 = direction === 'LONG' 
-    ? price + risk * 1.5 
-    : price - risk * 1.5;
-  const takeProfit3 = direction === 'LONG' 
-    ? price + risk * 2.5 
-    : price - risk * 2.5;
+  const tradePlan = buildTraditionalTradePlan({
+    marketType,
+    symbol,
+    direction,
+    price,
+    supportResistance
+  });
+  const stopLoss = tradePlan.stopLoss || 0;
+  const takeProfit1 = tradePlan.takeProfit1 || 0;
+  const takeProfit2 = tradePlan.takeProfit2 || 0;
+  const takeProfit3 = tradePlan.takeProfit3 || 0;
+  const riskReward = tradePlan.riskReward || 0;
 
   const setupType = marketType === 'forex' ? 'Carry Trade / FX Setup' 
     : marketType === 'stock' ? 'Earnings / Equity Setup' 
@@ -1485,7 +1405,18 @@ function adaptTraditionalAnalysisToSignal(rawAnalysis = {}, marketType = 'forex'
   const reason = rawAnalysis.aiSummary || rawAnalysis.technicalAnalysis?.summary || 'Confluência macro/técnica aprovada pelo Autoscan.';
 
   const isExecutable = false;
-  const signalStage = score >= 80 ? 'ENTRY' : 'SETUP';
+  const signalStage = tradePlan.valid
+    ? (score >= 80 ? 'ENTRY' : 'SETUP')
+    : 'WATCHING';
+  const executionBlockers = tradePlan.valid
+    ? []
+    : ['TRADITIONAL_TRADE_PLAN_NOT_OPERATIONAL', ...(tradePlan.blockers || [])];
+  const executionWarnings = [
+    'Mercado tradicional. Apenas sinais informativos.',
+    ...(tradePlan.warnings || []),
+    ...(tradePlan.targetSource === 'volatility_projection' ? ['TRADITIONAL_TARGET_PROJECTED_NOT_STRUCTURAL'] : []),
+    ...(String(tradePlan.stopSource || '').includes('volatility') ? ['TRADITIONAL_STOP_PROJECTED_NOT_STRUCTURAL'] : [])
+  ];
 
   return {
     symbol,
@@ -1498,21 +1429,37 @@ function adaptTraditionalAnalysisToSignal(rawAnalysis = {}, marketType = 'forex'
     score,
     setupType,
     timeframe: '1d',
-    entryPrice: price,
-    entry: price,
+    entryPrice: tradePlan.entry || price,
+    entry: tradePlan.entry || price,
     stopLoss,
     takeProfit1,
     takeProfit2,
     takeProfit3,
     riskReward,
+    tradeStrategy: {
+      entry: tradePlan.entry || price,
+      plannedEntry: tradePlan.entry || price,
+      stopLoss,
+      takeProfit: takeProfit1,
+      takeProfit2,
+      takeProfit3,
+      riskReward,
+      netRiskReward: tradePlan.netRiskReward || 0,
+      tpSource: tradePlan.targetSource || 'traditional_plan',
+      stopLossReason: `Plano tradicional por ${tradePlan.stopSource || 'estrutura indisponivel'}.`,
+      takeProfitReason: `Alvo tradicional por ${tradePlan.targetSource || 'estrutura indisponivel'}.`,
+      hasStructuralTarget: tradePlan.targetSource === 'structure',
+      hasStructuralTP1: tradePlan.targetSource === 'structure',
+      traditionalTradePlan: tradePlan
+    },
     invalidation: invalidationReason,
     invalidationReason,
     reason,
     signalReason: reason,
     detectedAt: new Date().toISOString(),
-    blockedByGuard: false,
-    executionBlockers: [],
-    executionWarnings: ['Mercado tradicional. Apenas sinais informativos.'],
+    blockedByGuard: executionBlockers.length > 0,
+    executionBlockers,
+    executionWarnings,
     isMock: rawAnalysis.isMock || false,
     source: rawAnalysis.source || 'yahoo_finance_adapter'
   };

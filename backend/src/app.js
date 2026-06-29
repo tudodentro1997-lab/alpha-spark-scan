@@ -14,6 +14,7 @@ import systemRoutes from './routes/systemRoutes.js';
 import stripeRoutes from './routes/stripeRoutes.js';
 import chartRoutes from './routes/chartRoutes.js';
 import holdListRoutes from './routes/holdListRoutes.js';
+import androsIntelligentRoutes from './routes/androsIntelligentRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
 import { apiLimiter } from './middlewares/rateLimiter.js';
 import path from 'path';
@@ -65,6 +66,7 @@ app.use('/api/system', systemRoutes);
 app.use('/api/stripe', stripeRoutes);
 app.use('/api/chart', chartRoutes);
 app.use('/api/hold-list', holdListRoutes);
+app.use('/api/admin/andros-intelligent', androsIntelligentRoutes);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---
 const distPath = path.join(__dirname, '../../dist');

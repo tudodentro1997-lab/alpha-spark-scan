@@ -14,11 +14,12 @@ Leitura minima obrigatoria:
 4. `docs/brain/01_central/regras_para_ia.md`
 5. `docs/brain/01_central/arquitetura_atual.md`
 6. `docs/brain/03_nexus_execucao/motor_de_analise.md`
-7. `docs/brain/03_nexus_execucao/regras_nexus.md`
-8. `docs/brain/03_nexus_execucao/backtest.md`
-9. `docs/brain/05_historico_auditorias/bugs_abertos.md`
-10. `docs/brain/05_historico_auditorias/changelog.md`
-11. `docs/brain/05_historico_auditorias/decisoes_importantes.md`
+7. `docs/brain/03_nexus_execucao/motor_visao_geral.md`
+8. `docs/brain/03_nexus_execucao/regras_nexus.md`
+9. `docs/brain/03_nexus_execucao/backtest.md`
+10. `docs/brain/05_historico_auditorias/bugs_abertos.md`
+11. `docs/brain/05_historico_auditorias/changelog.md`
+12. `docs/brain/05_historico_auditorias/decisoes_importantes.md`
 
 Leitura complementar obrigatoria conforme a tarefa:
 
@@ -29,6 +30,8 @@ Leitura complementar obrigatoria conforme a tarefa:
 - Analise manual: `docs/brain/02_abas_produto/03_analise_manual/analise_manual.md`.
 - Nexus dashboard / frontend: `docs/brain/02_abas_produto/08_nexus_dashboard/nexus_dashboard.md`.
 - Nexus execucao / TEST / REAL / monitor: `docs/brain/03_nexus_execucao/nexus_execucao.md`.
+- Motor de analise / regimes: comece por `docs/brain/03_nexus_execucao/motor_visao_geral.md` e depois leia a nota especifica: `motor_reversao.md`, `motor_continuacao.md`, `motor_pullback.md`, `motor_breakout_squeeze.md`, `score_e_filtros.md`, `entrada_stop_tp.md`, `multi_timeframe.md` ou `spot_vs_futures.md`.
+- Risk Guard / monitor / watcher / auditoria simulada: leia `risk_guard.md`, `trade_monitor.md`, `execution_watcher.md`, `modo_test.md` ou `auditoria_simulada.md` conforme o escopo.
 - Planos / creditos / assinatura: `docs/brain/04_infra_dados/planos_e_creditos.md`.
 - Login / cadastro / usuario: `docs/brain/04_infra_dados/auth_login.md`.
 - Banco / modelos / persistencia: `docs/brain/04_infra_dados/banco_de_dados.md`.
@@ -70,8 +73,11 @@ Depois de qualquer alteracao relevante:
 - Mudanca de analise manual vai em [[analise_manual]].
 - Mudanca de Nexus dashboard vai em [[nexus_dashboard]].
 - Mudanca de motor de analise, regimes, score tecnico, leitura grafica, reversao, pullback, continuacao, squeeze, breakout ou long/short vai em [[motor_de_analise]].
+- Preferencialmente registre mudancas do motor nas notas modulares: [[motor_reversao]], [[motor_continuacao]], [[motor_pullback]], [[motor_breakout_squeeze]], [[score_e_filtros]], [[entrada_stop_tp]], [[multi_timeframe]] ou [[spot_vs_futures]].
 - Mudanca de Nexus/execucao vai em [[regras_nexus]] ou [[nexus_execucao]].
+- Mudanca de Risk Guard, monitor, watcher, TEST ou auditoria simulada vai em [[risk_guard]], [[trade_monitor]], [[execution_watcher]], [[modo_test]] ou [[auditoria_simulada]].
 - Mudanca de backtest/replay vai em [[backtest]].
+- Resultado especifico de replay 30/90 dias vai em [[replay_30d_90d]]; metricas do Radar vao em [[metricas_radar]]; oportunidades perdidas vao em [[oportunidades_perdidas]].
 - Mudanca de planos/creditos vai em [[planos_e_creditos]].
 - Mudanca de login/auth vai em [[auth_login]].
 - Mudanca de banco vai em [[banco_de_dados]].
@@ -79,6 +85,7 @@ Depois de qualquer alteracao relevante:
 - Mudanca de exchanges/fontes de mercado vai em [[api_exchanges]].
 - Mudanca de ICO scanner vai em [[ico_scanner]].
 - Mudanca de infraestrutura, deploy, Android ou Play Store vai em [[infraestrutura]] ou [[testes_pre_lancamento]].
+- Mudanca de ngrok/Render/dev remoto vai em [[deploy_ngrok_render]]; Play Billing vai em [[play_billing]].
 
 ## Higiene de Trabalho
 

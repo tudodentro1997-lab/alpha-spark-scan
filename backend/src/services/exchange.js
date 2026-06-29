@@ -52,6 +52,10 @@ class RequestQueueAndCircuitBreaker {
 
   recordFailure(exchangeName, marketType, error) {
     const key = `${exchangeName}:${marketType}`;
+    if (isAuthCredentialError(error)) {
+      logger.warn(`[CIRCUIT-BREAKER] Erro de credencial ignorado para circuit breaker de market data ${key}: ${error.message}`);
+      return;
+    }
     this.consecutiveFailures[key] = (this.consecutiveFailures[key] || 0) + 1;
     
     const isRateLimit = error.message?.includes('429') || 
@@ -132,10 +136,6 @@ class ExchangeService {
       ...commonConfig,
       options: { defaultType: 'spot', fetchMarkets: { types: ['spot'] } }
     };
-    if (process.env.BINANCE_API_KEY) {
-      binanceSpotConfig.apiKey = process.env.BINANCE_API_KEY;
-      binanceSpotConfig.secret = process.env.BINANCE_API_SECRET;
-    }
     this.binanceSpot = new ccxt.binance(binanceSpotConfig);
 
     // 2. Configuração da Binance Futures
@@ -143,11 +143,9 @@ class ExchangeService {
       ...commonConfig, 
       options: { defaultType: 'future', fetchMarkets: { types: ['linear'] } } 
     };
-    if (process.env.BINANCE_API_KEY) {
-      binanceFuturesConfig.apiKey = process.env.BINANCE_API_KEY;
-      binanceFuturesConfig.secret = process.env.BINANCE_API_SECRET;
-    }
     this.binanceFutures = new ccxt.binance(binanceFuturesConfig);
+    this.binanceSpotPrivate = this.createPrivateBinanceClient('spot', commonConfig);
+    this.binanceFuturesPrivate = this.createPrivateBinanceClient('futures', commonConfig);
 
     // 3. Configuração da ByBit Spot
     const bybitSpotConfig = { ...commonConfig };
@@ -201,6 +199,22 @@ class ExchangeService {
     // Resetar flag de mercados para forçar recarregamento se chaves mudaram
     this.marketsLoaded = false;
     logger.info('🔄 [ENGINE] Conectores de exchange atualizados com chaves do ambiente.');
+  }
+
+  createPrivateBinanceClient(marketType, commonConfig) {
+    const isFutures = marketType === 'futures';
+    const config = {
+      ...commonConfig,
+      options: {
+        defaultType: isFutures ? 'future' : 'spot',
+        fetchMarkets: { types: [isFutures ? 'linear' : 'spot'] }
+      }
+    };
+    if (process.env.BINANCE_API_KEY && process.env.BINANCE_API_SECRET) {
+      config.apiKey = process.env.BINANCE_API_KEY;
+      config.secret = process.env.BINANCE_API_SECRET;
+    }
+    return new ccxt.binance(config);
   }
 
   // Seletor de motor aprimorado
@@ -752,6 +766,17 @@ class ExchangeService {
       return list;
     }
   }
+}
+
+function isAuthCredentialError(error) {
+  const message = String(error?.message || '').toLowerCase();
+  const code = String(error?.code || error?.constructor?.name || '');
+  return code.includes('-2015') ||
+    message.includes('"code":-2015') ||
+    message.includes('invalid api-key') ||
+    message.includes('invalid api key') ||
+    message.includes('ip, or permissions') ||
+    message.includes('permissions for action');
 }
 
 export const exchange = new ExchangeService();

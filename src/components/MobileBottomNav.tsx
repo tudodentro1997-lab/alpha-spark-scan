@@ -1,5 +1,5 @@
 import React from "react";
-import { Home, TrendingUp, BarChart3, Zap, ShieldCheck } from "lucide-react";
+import { Home, TrendingUp, Zap, ShieldCheck, Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
@@ -11,18 +11,18 @@ interface MobileBottomNavProps {
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onTabChange }) => {
   const { t } = useI18n();
   const navItems = [
-    { id: "overview", label: t("home"), icon: Home },
-    { id: "signals", label: t("market"), icon: TrendingUp },
-    { id: "analysis", label: t("analysis"), icon: BarChart3 },
-    { id: "live", label: t("live_pro"), icon: Zap },
-    { id: "ico", label: t("gems"), icon: ShieldCheck },
+    { id: "overview", label: t("home") || "Início", icon: Home },
+    { id: "signals", label: "Sinais", icon: TrendingUp },
+    { id: "nexus", label: "Nexus", icon: ShieldCheck },
+    { id: "live", label: t("live_pro") || "Live", icon: Zap },
+    { id: "more", label: "Mais", icon: Menu },
   ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-[100] bg-[#0B0F14]/90 backdrop-blur-xl border-t border-white/5 pb-safe pt-2 px-2 md:hidden block shadow-[0_-10px_40px_rgba(0,0,0,0.5)]">
       <div className="max-w-md mx-auto flex items-center justify-around">
         {navItems.map((item) => {
-          const isActive = activeTab === item.id;
+          const isActive = activeTab === item.id || (item.id === 'more' && ['analysis', 'ico', 'news'].includes(activeTab));
           return (
             <button
               key={item.id}

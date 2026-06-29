@@ -132,7 +132,7 @@ class BinanceExecutor {
       // Fallback para testes / compatibilidade retrógrada com mocks
       logger.warn(`[EXECUTOR] Registry falhou para ${name}, usando fallback compativel de mock/paper. Motivo: ${e.message}`);
       
-      const client = name === 'binance' ? exchange.binanceFutures : exchange.getClient(name, 'futures');
+      const client = name === 'binance' ? (exchange.binanceFuturesPrivate || exchange.binanceFutures) : exchange.getClient(name, 'futures');
       
       // Cria um adaptador mock "on-the-fly" que delega para o client mockado
       return {

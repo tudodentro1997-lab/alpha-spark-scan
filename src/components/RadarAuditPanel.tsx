@@ -377,7 +377,7 @@ export const RadarAuditPanel = () => {
 
   if (!audit?.available || !report) {
     return (
-      <div className="mx-auto max-w-6xl space-y-6 pb-20">
+      <div className="w-full max-w-none space-y-6 pb-20">
         <SimulatedNexusAuditPanel
           scope="radar"
           title="Auditoria em tempo real"
@@ -400,7 +400,7 @@ export const RadarAuditPanel = () => {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-20 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="w-full max-w-none space-y-6 pb-20 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <div className="mb-2 flex items-center gap-3">

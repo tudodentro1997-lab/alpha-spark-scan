@@ -12,7 +12,7 @@ interface NexusHeroProps {
  */
 export function NexusHero({ active = true, rightSlot }: NexusHeroProps) {
   return (
-    <div className="relative w-full max-w-4xl overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-6 md:p-8 shadow-[0_0_60px_rgba(0,255,156,0.08)]">
+    <div className="relative w-full max-w-none overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-6 md:p-8 shadow-[0_0_60px_rgba(0,255,156,0.08)]">
       {/* Background grid */}
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.07]"

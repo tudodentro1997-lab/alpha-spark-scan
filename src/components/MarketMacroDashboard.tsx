@@ -71,7 +71,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
 
     return (
       <>
-        <div ref={ref} className={`space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-1000 max-w-[1400px] mx-auto pb-12 ${className || ""}`} {...props}>
+        <div ref={ref} className={`space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-1000 w-full max-w-none pb-12 ${className || ""}`} {...props}>
 
           {/* HERO HEADER */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 px-1">
@@ -103,7 +103,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
           </div>
 
-          {/* BTC CORE + LIQUIDATION MAP */}
+          {/* ── LINHA 1: Score + Tendência Macro | Compass + Liquidez ── */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             <div className="xl:col-span-3 space-y-4">
               <MarketScoreGaugeCard data={scoreData} loading={loading} compact />
@@ -119,14 +119,11 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
           </div>
 
-          {/* SUMMARY */}
-          <SmartSummary sentiment={sentimentAdapter} />
-
-          {/* MARKET ANALYSIS GRID */}
-          <div className="space-y-6">
-            <div className="flex items-center gap-3 px-1">
-              <Layers size={18} className="text-primary" />
-              <h3 className="text-[12px] font-black text-white/40 uppercase tracking-[0.2em] font-heading">{t("market_analysis")}</h3>
+          {/* ── LINHA 2: Análise de Mercado — abaixo da Tendência Macro, largura total ── */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 border-b border-border pb-3">
+              <Layers size={16} className="text-primary" />
+              <h3 className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.25em] font-heading">{t("market_analysis")}</h3>
             </div>
             <MetricsGrid
               sentiment={sentimentAdapter}
@@ -136,6 +133,9 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
               longShortRatio={data?.longShortRatio}
             />
           </div>
+
+          {/* ── LINHA 3: Resumo Inteligente ── */}
+          <SmartSummary sentiment={sentimentAdapter} />
 
         </div>
 

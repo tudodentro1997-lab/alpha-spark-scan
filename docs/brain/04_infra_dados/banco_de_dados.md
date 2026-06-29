@@ -1,5 +1,12 @@
 # Banco de Dados
 
+## 2026-06-29 - Persistencia do Andros IA Inteligente
+
+- Criadas colecoes `AndrosIntelligent*` para manter o cerebro privado do [[andros_ia_inteligente]] separado de Radar, sinais, executor e auditoria simulada.
+- `AndrosIntelligentTimeline` salva a leitura antes/durante/depois de cada observacao resolvida, usando snapshots ja persistidos para classificar indicadores como antecipados, confirmados, atrasados ou falhos.
+- A persistencia cobre ativos monitorados, candles fechados, snapshots multi-timeframe, observacoes, outcomes, padroes aprendidos e relatorios.
+- O modulo nao altera colecoes `Radar`, `Trade` ou `SimulatedNexusTrade`.
+
 Nota de banco e persistencia.
 
 ## 2026-06-25 - User schema alinhado ao auth backend

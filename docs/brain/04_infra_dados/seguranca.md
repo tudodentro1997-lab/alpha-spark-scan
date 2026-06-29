@@ -1,5 +1,12 @@
 # Seguranca
 
+## 2026-06-29 - Guardrails do Andros IA Inteligente
+
+- O [[andros_ia_inteligente]] e admin-only e suas rotas ficam em `/api/admin/andros-intelligent/*`.
+- O scheduler permanece desligado por padrao com `ANDROS_INTELLIGENT_ENABLED=false`.
+- O modulo e observador privado: nao envia sinais, nao executa ordens, nao promete lucro e nao altera o motor principal sozinho.
+- Respostas do chat admin devem usar somente dados salvos; quando a amostra for pequena, o resultado deve ser tratado como hipotese.
+
 Nota de seguranca.
 
 ## 2026-06-25 - Remocao de auth/plano local falso no fluxo principal

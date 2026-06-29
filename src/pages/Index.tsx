@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { ICOScanner } from "@/components/ICOScanner";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { NewsMonitor } from "@/components/NewsMonitor";
 import { FundamentalAnalysis } from "@/components/FundamentalAnalysis";
 import { MarketMacroDashboard } from "@/components/MarketMacroDashboard";
@@ -99,6 +100,7 @@ const Index = () => {
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState("overview");
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [marketType, setMarketType] = useState<'spot' | 'futures'>('spot');
   const [scanMode, setScanMode] = useState<'safe' | 'aggressive'>('safe');
   const [searchQuery, setSearchQuery] = useState("");
@@ -630,6 +632,44 @@ const Index = () => {
     }
   }, [pendingManualResult]);
 
+  // Escuta o botão voltar físico do Android e trata navegação
+  useEffect(() => {
+    const handleBackButton = () => {
+      if (isScanModalOpen) {
+        handleCancelScan();
+      } else if (isManualAnalysisOpen) {
+        setIsManualAnalysisOpen(false);
+      } else if (isPricingOpen) {
+        setIsPricingOpen(false);
+      } else if (isAccountPlanOpen) {
+        setIsAccountPlanOpen(false);
+      } else if (isOnboardingOpen) {
+        setIsOnboardingOpen(false);
+      } else if (isMoreMenuOpen) {
+        setIsMoreMenuOpen(false);
+      } else if (selectedAsset) {
+        setSelectedAsset(null);
+      } else {
+        // Se estiver na tela principal e sem modais, minimiza ou fecha o app
+        import("@capacitor/app").then(({ App }) => {
+          App.exitApp();
+        }).catch(() => {});
+      }
+    };
+
+    window.addEventListener("android-back-button", handleBackButton);
+    return () => window.removeEventListener("android-back-button", handleBackButton);
+  }, [
+    selectedAsset,
+    isScanModalOpen,
+    isManualAnalysisOpen,
+    isPricingOpen,
+    isAccountPlanOpen,
+    isOnboardingOpen,
+    isMoreMenuOpen,
+    handleCancelScan
+  ]);
+
   if (selectedAsset) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#0a0a1a] via-[#0d0d24] to-[#05060f]">
@@ -663,7 +703,7 @@ const Index = () => {
             />
           </div>
         )}
-        {!isMobile && <AIBrain ref={aiBrainRef} asset={selectedAsset} />}
+        <AIBrain ref={aiBrainRef} asset={selectedAsset} />
       </div>
     );
   }
@@ -681,28 +721,28 @@ const Index = () => {
       <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-[#00D1FF]/8 blur-[160px] rounded-full pointer-events-none z-0" />
       <div className="absolute top-[60%] left-0 w-[500px] h-[500px] bg-[#7C3AED]/8 blur-[160px] rounded-full pointer-events-none z-0" />
 
-      <header className="border-b border-[#4F46E5]/15 bg-[#0a0a1a]/70 backdrop-blur-2xl sticky top-0 z-50 py-2.5 md:py-4 relative">
+      <header className="border-b border-[#4F46E5]/15 bg-[#0a0a1a]/70 backdrop-blur-2xl sticky top-0 z-50 py-2.5 md:py-4 relative pt-safe">
         {/* Top gradient line */}
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#4F46E5]/60 to-transparent" />
         <div className="max-w-[1400px] mx-auto px-4 md:px-10 flex items-center justify-between">
           
           {/* Logo & Status Left Section */}
-          <div className="flex items-center gap-2.5 md:gap-5">
+          <div className="flex items-center gap-2 md:gap-4">
             <div className="relative">
               <div className="absolute inset-0 bg-[#4F46E5]/40 blur-md rounded-xl md:rounded-2xl" />
-              <div className="relative w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-[#141432] border border-[#4F46E5]/40 flex items-center justify-center shadow-[0_8px_20px_rgba(79,70,229,0.25)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
+              <div className="relative w-8 h-8 md:w-10 md:h-12 rounded-xl md:rounded-2xl bg-[#141432] border border-[#4F46E5]/40 flex items-center justify-center shadow-[0_8px_20px_rgba(79,70,229,0.25)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
                 <img src="/alpha-logo.png" alt="Nexus" className="w-full h-full object-cover" />
               </div>
             </div>
             <div className="space-y-0.5 md:space-y-1">
               <h1 className="text-[11px] xs:text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
-                 Nexus
+                 {isMobile ? "ANDROS" : "ANDROS AI"}
               </h1>
               <div className="flex items-center gap-2">
                  <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-[#4F46E5]/10 border border-[#4F46E5]/20">
                     <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
                     <span className={`text-[8px] md:text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
-                      {isLive ? t("ai_active_status") : t("http_mode")}
+                      {isMobile ? (isLive ? "LIVE" : "HTTP") : (isLive ? t("ai_active_status") : t("http_mode"))}
                     </span>
                  </div>
                  {!isMobile && (
@@ -847,9 +887,9 @@ const Index = () => {
               </div>
 
               {/* Seletor de Segmento Ativo */}
-              <div className="flex justify-center my-4">
+              <div className="flex justify-center my-4 font-heading">
                 <div className="relative p-[1.5px] rounded-2xl bg-gradient-to-r from-[#4F46E5]/30 via-[#00D1FF]/30 to-[#7C3AED]/30 shadow-[0_0_24px_rgba(79,70,229,0.15)] max-w-2xl w-full">
-                  <div className="flex items-center justify-between bg-[#0a0a1a]/85 backdrop-blur-xl p-1.5 rounded-2xl gap-1">
+                  <div className="flex items-center bg-[#0a0a1a]/85 backdrop-blur-xl p-1.5 rounded-2xl gap-1 overflow-x-auto no-scrollbar">
                     {[
                       { id: 'all', label: 'Todos', icon: LayoutDashboard, color: 'from-teal-500 to-emerald-500' },
                       { id: 'crypto', label: 'Cripto', icon: Zap, color: 'from-[#4F46E5] to-[#7C3AED]' },
@@ -864,7 +904,7 @@ const Index = () => {
                           key={seg.id}
                           onClick={() => handleSegmentChange(seg.id as any)}
                           className={cn(
-                            "flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-[10px] md:text-xs font-black uppercase tracking-widest transition-all border border-transparent whitespace-nowrap text-[#9CA3D4] hover:text-white",
+                            "flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl text-[10px] md:text-xs font-black uppercase tracking-widest transition-all border border-transparent whitespace-nowrap text-[#9CA3D4] hover:text-white shrink-0",
                             isActive 
                               ? `bg-gradient-to-br ${seg.color} text-white shadow-lg shadow-black/35 scale-[1.02] border-[#ffffff]/10` 
                               : "hover:bg-[#141432]/40"
@@ -884,7 +924,7 @@ const Index = () => {
                  <div className="relative group">
                    <div className="absolute -inset-px rounded-2xl bg-gradient-to-br from-[#4F46E5]/40 via-transparent to-[#00D1FF]/30 opacity-60 group-hover:opacity-100 transition-opacity pointer-events-none" />
                    <div className="relative glass-premium p-4 md:p-7 h-full">
-                      <div className="flex items-center justify-between mb-4 md:mb-6">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 md:mb-6">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-lg bg-[#4F46E5]/15 border border-[#4F46E5]/30 flex items-center justify-center">
                             <Radar size={15} className="text-[#00D1FF]" />
@@ -897,7 +937,7 @@ const Index = () => {
                             </div>
                           </div>
                         </div>
-                        <div className={cn("text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md border", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/30' : 'bg-primary/10 text-primary border-primary/30')}>
+                        <div className={cn("text-[9px] font-black uppercase tracking-widest px-2.5 py-1.5 rounded-md border self-start sm:self-auto", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/30' : 'bg-primary/10 text-primary border-primary/30')}>
                           {scanMode === 'aggressive' ? 'AGRESSIVO' : 'SEGURO'}
                         </div>
                       </div>
@@ -1173,7 +1213,109 @@ const Index = () => {
         </div>
       </main>
 
-      {isMobile && <MobileBottomNav activeTab={activeTab} onTabChange={setActiveTab} />}
+      {isMobile && (
+        <MobileBottomNav 
+          activeTab={activeTab} 
+          onTabChange={(tab) => {
+            if (tab === 'more') {
+              setIsMoreMenuOpen(true);
+            } else {
+              setActiveTab(tab);
+            }
+          }} 
+        />
+      )}
+
+      {/* Drawer com mais opções no mobile */}
+      <Sheet open={isMoreMenuOpen} onOpenChange={setIsMoreMenuOpen}>
+        <SheetContent side="bottom" className="bg-[#0B0F14]/95 border-white/10 rounded-t-[24px] pb-10 pt-6 px-6 text-white shadow-2xl z-[150]">
+          <SheetHeader className="text-left border-b border-white/5 pb-4 mb-4 font-heading">
+            <SheetTitle className="text-white text-base font-black tracking-widest uppercase">Mais Opções</SheetTitle>
+            <SheetDescription className="text-[#8B9CAD] text-xs font-semibold">Acesse os recursos adicionais do Andros AI.</SheetDescription>
+          </SheetHeader>
+          <div className="grid grid-cols-2 gap-3 pb-safe font-heading">
+            <button 
+              onClick={() => {
+                setActiveTab('analysis');
+                setIsMoreMenuOpen(false);
+              }}
+              className={cn(
+                "flex flex-col items-center justify-center gap-2 p-4 rounded-xl border transition-all text-[#8B9CAD] hover:text-white",
+                activeTab === 'analysis' ? "bg-[#4F46E5]/10 border-[#4F46E5]/30 text-white" : "bg-white/5 border-white/5"
+              )}
+            >
+              <BarChart3 size={20} className={activeTab === 'analysis' ? "text-[#00D1FF]" : ""} />
+              <span className="text-[10px] font-black uppercase tracking-widest">Análise</span>
+            </button>
+
+            <button 
+              onClick={() => {
+                setActiveTab('ico');
+                setIsMoreMenuOpen(false);
+              }}
+              className={cn(
+                "flex flex-col items-center justify-center gap-2 p-4 rounded-xl border transition-all text-[#8B9CAD] hover:text-white",
+                activeTab === 'ico' ? "bg-[#4F46E5]/10 border-[#4F46E5]/30 text-white" : "bg-white/5 border-white/5"
+              )}
+            >
+              <ShieldCheck size={20} className={activeTab === 'ico' ? "text-[#00D1FF]" : ""} />
+              <span className="text-[10px] font-black uppercase tracking-widest">ICO Scanner</span>
+            </button>
+
+            <button 
+              onClick={() => {
+                setActiveTab('news');
+                setIsMoreMenuOpen(false);
+              }}
+              className={cn(
+                "flex flex-col items-center justify-center gap-2 p-4 rounded-xl border transition-all text-[#8B9CAD] hover:text-white",
+                activeTab === 'news' ? "bg-[#4F46E5]/10 border-[#4F46E5]/30 text-white" : "bg-white/5 border-white/5"
+              )}
+            >
+              <Newspaper size={20} className={activeTab === 'news' ? "text-[#00D1FF]" : ""} />
+              <span className="text-[10px] font-black uppercase tracking-widest">Alpha News</span>
+            </button>
+
+            <button 
+              onClick={() => {
+                setIsPricingOpen(true);
+                setIsMoreMenuOpen(false);
+              }}
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-gradient-to-br from-amber-500/10 to-orange-500/10 border-amber-500/20 text-amber-400 hover:brightness-110 transition-all"
+            >
+              <Crown size={20} />
+              <span className="text-[10px] font-black uppercase tracking-widest">Upgrade</span>
+            </button>
+            
+            <button 
+              onClick={() => {
+                setIsAccountPlanOpen(true);
+                setIsMoreMenuOpen(false);
+              }}
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-white/5 border-white/5 text-[#8B9CAD] hover:text-white transition-all"
+            >
+              <Zap size={20} />
+              <span className="text-[10px] font-black uppercase tracking-widest">Créditos</span>
+            </button>
+
+            <button 
+              onClick={() => {
+                setIsOnboardingOpen(true);
+                setIsMoreMenuOpen(false);
+              }}
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-white/5 border-white/5 text-[#8B9CAD] hover:text-white transition-all"
+            >
+              <Info size={20} />
+              <span className="text-[10px] font-black uppercase tracking-widest">Guia Rápido</span>
+            </button>
+            
+            <div className="col-span-2 mt-2 flex items-center justify-between p-3 rounded-xl border border-white/5 bg-white/5">
+              <span className="text-xs font-bold text-[#8B9CAD]">Alterar Idioma</span>
+              <LanguageSelector />
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <AIBrain asset={scanResults?.[0] ?? undefined} />
       {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}

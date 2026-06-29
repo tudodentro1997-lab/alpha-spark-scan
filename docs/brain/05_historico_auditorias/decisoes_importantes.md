@@ -1,5 +1,28 @@
 # Decisoes Importantes
 
+## 2026-06-29 - Andros IA Inteligente tem cerebro separado e nao operacional
+
+Contexto:
+- O usuario pediu um agente privado chamado Andros IA Inteligente para observar mercados, registrar indicadores, candles, padroes, rejeicoes, continuacoes e reversoes ate formar conhecimento por repeticao.
+- O produto ja usa Andros/ANDROS AI como marca/interface, e o Nexus/Radar possui motor oficial proprio.
+
+Decisao:
+- Criar o Andros IA Inteligente como cerebro privado separado, com namespace `androsIntelligent` e models Mongo `AndrosIntelligent*`.
+- O modulo e observacional: nao gera sinal para usuario, nao executa ordem, nao altera o motor oficial e nao promete lucro.
+- O scheduler fica desligado por padrao via `ANDROS_INTELLIGENT_ENABLED=false`.
+- Qualquer uso futuro dos padroes aprendidos no motor principal exige auditoria, replay/walk-forward e aprovacao explicita.
+
+Consequencias:
+- O sistema pode aprender por observacao sem contaminar Radar, autoscan, analise manual, executor ou auditoria simulada.
+- O admin pode consultar observacoes, padroes e relatorios privados.
+- Baixa amostra continua sendo hipotese, nunca regra operacional.
+
+Links:
+- [[andros_ia_inteligente]]
+- [[arquitetura_atual]]
+- [[motor_de_analise]]
+- [[api_exchanges]]
+
 ## 2026-06-23 - Marca publica passa de Alpha Spark Scan para Nexus
 
 Contexto:

@@ -1,5 +1,23 @@
 # Varredura Automática (Autoscan) e Nexus Radar
 
+## 2026-06-28 - Guardrail de entrada/stop/alvo para mercados tradicionais
+
+- `scannerV2.js` deixou de calcular plano tradicional por percentual fixo simples dentro de `adaptTraditionalAnalysisToSignal`.
+- Forex, Acoes e Commodities agora usam `backend/src/services/analysis/traditionalTradePlanEngine.js` para montar plano informativo com:
+  - suporte/resistencia;
+  - distancia minima contra ruido;
+  - custo estimado por mercado;
+  - RR bruto e RR liquido;
+  - blockers quando stop/alvo nao compensam.
+- Quando o plano tradicional nao passa, o resultado fica em `WATCHING` e recebe `TRADITIONAL_TRADE_PLAN_NOT_OPERATIONAL`.
+- A mudanca reduz o risco de mostrar entrada, stop e TP artificiais para GOLD, forex ou acoes.
+- Validacao focada: `node --check` no helper e no scanner; `node --test backend/src/tests/traditionalTradePlanEngine.test.js`.
+
+Links:
+- [[motor_de_analise]]
+- [[market_intelligence_engine]]
+- [[changelog]]
+
 ## 2026-06-25 - Isolamento de scan publico e snapshot vencido
 
 - `backend/src/services/scanner/scannerV2.js` deixou de chamar `radarService.addToRadar(analysis)` quando `options.isolated === true`.

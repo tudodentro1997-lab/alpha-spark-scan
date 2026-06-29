@@ -208,7 +208,7 @@ export const MarketIntelligence: React.FC = () => {
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-8 relative z-10">
+    <div className="w-full max-w-none space-y-8 relative z-10">
       
       {/* HUD de Entrada & Busca */}
       <div className="relative group">

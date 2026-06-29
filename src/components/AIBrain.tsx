@@ -12,6 +12,7 @@ import { simulateAIResponse } from "@/lib/ai-mock";
 import { analyzeImageLocally, analyzeImageByText, analysisResultToImageReading, extractRichImageData } from "@/lib/image-analyzer";
 import { PaperTradingPanel } from "./PaperTradingPanel";
 import { useI18n } from "@/lib/i18n";
+import { useIsMobile } from "@/hooks/use-mobile";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface AIBrainProps {
@@ -186,6 +187,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
   ({ asset: assetProp }, ref) => {
   const asset = assetProp ?? DEFAULT_ASSET;
   const { t } = useI18n();
+  const isMobile = useIsMobile();
   const isDefaultMode = !assetProp; // true quando nenhuma moeda foi pesquisada
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>(isDefaultMode ? "oracle" : "analise");
@@ -396,7 +398,7 @@ export const AIBrain = React.forwardRef<HTMLDivElement, AIBrainProps>(
       <button
         onClick={() => setIsOpen(true)}
         style={{
-          position: "fixed", bottom: "24px", right: "24px",
+          position: "fixed", bottom: isMobile ? "90px" : "24px", right: "24px",
           width: "60px", height: "60px", borderRadius: "50%",
           background: "linear-gradient(135deg, #1f6feb, #7c3aed)",
           border: "none", cursor: "pointer", zIndex: 40,

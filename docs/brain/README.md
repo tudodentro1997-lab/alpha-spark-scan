@@ -1,83 +1,120 @@
-# Nexus Brain 🧠
+# Nexus Brain
 
-Este diretório é o cérebro técnico do **Nexus**. Ele está organizado em subpastas estruturadas por função para evitar conflitos de regras e simplificar o desenvolvimento.
-
-Use este vault no Obsidian para manter contexto unificado entre IAs (Codex, Antigravity, Gemini, ChatGPT) e a equipe de desenvolvimento.
+Este diretorio e o cerebro tecnico do **Nexus**. Ele organiza regras, historico e decisoes por modulo para que Codex, Antigravity, Gemini, ChatGPT ou qualquer outra IA trabalhe sem perder contexto.
 
 ---
 
-## 📂 Organização das Pastas do Cérebro
+## Estrutura
 
-```
+```txt
 docs/brain/
-├── 01_central/                  # Núcleo de diretrizes e arquitetura geral do app
-│   ├── memoria_principal.md     # Regras fixas e limites de admin vs público
-│   ├── regras_para_ia.md        # Higiene de desenvolvimento e processos obrigatórios
-│   ├── arquitetura_atual.md     # Camadas de dados, frontend e backend
-│   └── roadmap.md               # Sprints e metas de evolução do produto
-│
-├── 02_abas_produto/             # Mapeamento técnico e regras por aba do painel
-│   ├── 01_overview/             # Cockpit central e logs do servidor
-│   │   └── overview.md
-│   ├── 02_sinais/               # Radar de setups, planos de execução e buscas
-│   │   ├── sinais.md
-│   │   ├── varredura_automatica.md
-│   │   └── busca_manual.md
-│   ├── 03_analise_manual/       # Análise avulsa de ativos a pedido do usuário
-│   │   └── analise_manual.md
-│   ├── 04_analise_fundamentalista/ # Hold Scan e auditorias fundamentalistas
-│   │   └── analise_fundamentalista.md
-│   ├── 05_live_pro/             # Gráfico avançado, popover de indicadores, alertas
-│   │   └── live_pro.md
-│   ├── 06_alpha_news/           # Sentimento de notícias do mercado e filtros
-│   │   └── alpha_news.md
-│   ├── 07_ico_scanner/          # Lançamentos pré-vendas e novos tokens em DEX
-│   │   ├── ico_scanner.md
-│   │   └── ico_scanner_melhorias.md
-│   └── 08_nexus_dashboard/      # Configurações do robô pessoal e auditoria do Radar
-│       └── nexus_dashboard.md
-│
-├── 03_nexus_execucao/           # O motor de decisão operacional e simulação
-│   ├── motor_de_analise.md      # Regimes de mercado e cálculo de scores
-│   ├── market_intelligence_engine.md # Contrato e validação de análises multi-mercado
-│   ├── regras_nexus.md          # Estados operacionais e regras de risco do robô
-│   ├── nexus_execucao.md        # Logs de ciclo de trigger e conexões com exchange
-│   └── backtest.md              # Regras anti-lookahead e resultados de replays
-│
-├── 04_infra_dados/              # Configurações de banco, exchanges e SaaS
-│   ├── banco_de_dados.md        # Modelos e persistência MongoDB
-│   ├── api_exchanges.md         # Integrações CCXT, Binance e Bybit
-│   ├── seguranca.md             # API keys, tokens e secrets
-│   ├── planos_e_creditos.md     # Consumo e estornos de Nexus Credits
-│   ├── auth_login.md            # Autenticação e cadastro de usuários
-│   └── infraestrutura.md        # Deploy no Render e Play Store
-│
-└── 05_historico_auditorias/     # Logs de erros, relatórios de replays e bugs
-    ├── bugs_abertos.md          # Bugs detectados pendentes de correção
-    ├── bugs_resolvidos.md       # Histórico de correções aplicadas
-    ├── changelog.md             # Linha do tempo de alterações
-    ├── decisoes_importantes.md  # Decisões técnicas e de arquitetura aprovadas
-    └── auditorias_sinais...     # Relatórios passados de replays de 90 dias
+  mapa_mental.md
+  README.md
+
+  01_central/
+    memoria_principal.md
+    regras_para_ia.md
+    arquitetura_atual.md
+    roadmap.md
+    prompt_mestre_para_ia.md
+
+  02_abas_produto/
+    01_overview/overview.md
+    02_sinais/sinais.md
+    02_sinais/varredura_automatica.md
+    02_sinais/busca_manual.md
+    03_analise_manual/analise_manual.md
+    04_analise_fundamentalista/analise_fundamentalista.md
+    05_live_pro/live_pro.md
+    06_alpha_news/alpha_news.md
+    07_ico_scanner/ico_scanner.md
+    07_ico_scanner/ico_scanner_melhorias.md
+    08_nexus_dashboard/nexus_dashboard.md
+
+  03_nexus_execucao/
+    motor_de_analise.md
+    motor_visao_geral.md
+    motor_reversao.md
+    motor_continuacao.md
+    motor_pullback.md
+    motor_breakout_squeeze.md
+    score_e_filtros.md
+    entrada_stop_tp.md
+    multi_timeframe.md
+    spot_vs_futures.md
+    market_intelligence_engine.md
+    regras_nexus.md
+    nexus_execucao.md
+    risk_guard.md
+    trade_monitor.md
+    execution_watcher.md
+    modo_test.md
+    auditoria_simulada.md
+    backtest.md
+
+  04_infra_dados/
+    api_exchanges.md
+    yahoo_finance.md
+    mercado_cripto.md
+    mercado_forex.md
+    mercado_acoes.md
+    mercado_commodities.md
+    banco_de_dados.md
+    planos_e_creditos.md
+    auth_login.md
+    seguranca.md
+    infraestrutura.md
+    deploy_ngrok_render.md
+    play_billing.md
+    testes_pre_lancamento.md
+
+  05_historico_auditorias/
+    changelog.md
+    bugs_abertos.md
+    bugs_resolvidos.md
+    riscos_conhecidos.md
+    decisoes_importantes.md
+    replay_30d_90d.md
+    metricas_radar.md
+    oportunidades_perdidas.md
 ```
 
 ---
 
-## 🛠️ Como Usar (Fluxo Obrigatório)
+## Como usar
 
-### Antes de alterar qualquer arquivo de código ou cérebro:
-1. Leia `docs/brain/README.md` para entender a árvore de pastas.
-2. Leia [[memoria_principal]] e [[regras_para_ia]].
-3. Entre na pasta correspondente à aba ou recurso a ser modificado (ex: [docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md](file:///c:/Users/rob-s/OneDrive/Desktop/Projeto%20titan/alpha-spark-scan/docs/brain/02_abas_produto/07_ico_scanner/ico_scanner.md)) e entenda as regras em vigor.
+Antes de alterar qualquer arquivo:
 
-### Após realizar a alteração:
-1. Atualize [[changelog]] (na pasta `05_historico_auditorias/`).
-2. Atualize a nota específica do módulo alterado (dentro de sua pasta correspondente).
-3. Se corrigiu um bug, retire-o de [[bugs_abertos]] e registre a resolução em [[bugs_resolvidos]].
+1. Leia [[memoria_principal]] e [[regras_para_ia]].
+2. Abra [[mapa_mental]] para encontrar a nota correta.
+3. Leia a nota especifica do modulo afetado.
+4. Edite o codigo/documentacao.
+5. Valide.
+6. Atualize a nota especifica e [[changelog]].
 
 ---
 
-## 🔗 Conexões Globais Obsidian
-* [[mapa_mental]]
-* [[memoria_principal]]
-* [[regras_para_ia]]
-* [[changelog]]
+## Onde registrar mudancas
+
+- UI/aba especifica: nota da aba em `02_abas_produto`.
+- Motor de analise: nota especifica em `03_nexus_execucao`.
+- Execucao/Risk Guard/monitor: [[nexus_execucao]], [[risk_guard]], [[trade_monitor]] ou [[execution_watcher]].
+- Backtest/replay: [[backtest]] e [[replay_30d_90d]].
+- Radar e metricas: [[varredura_automatica]], [[metricas_radar]] e [[oportunidades_perdidas]].
+- Infra/Play Store/ngrok: [[infraestrutura]], [[deploy_ngrok_render]], [[play_billing]].
+- Bug reproduzivel: [[bugs_abertos]] ou [[bugs_resolvidos]].
+- Decisao estrutural: [[decisoes_importantes]].
+
+[[decisoes_importantes]] nao deve virar changelog comum.
+
+---
+
+## Links globais
+
+- [[mapa_mental]]
+- [[memoria_principal]]
+- [[regras_para_ia]]
+- [[arquitetura_atual]]
+- [[motor_visao_geral]]
+- [[regras_nexus]]
+- [[changelog]]

@@ -90,3 +90,45 @@ Regras de arquitetura:
 - Cada projeto guarda `firstSeenAt`, `lastSeenAt`, `lastScanAt`, `scanCount` e `globalChangeLog`.
 - O historico registra mudancas relevantes de veredito, score, confianca, risco, queda de liquidez e novos bloqueadores criticos.
 - A persistencia global e compartilhada entre usuarios; preferencias, favoritos e interacoes por usuario devem ficar em outra camada futura.
+
+## 2026-06-29 - Cobertura gratuita ampliada de discovery
+
+O ICO Scanner passou a usar duas fontes gratuitas adicionais dentro do funil existente:
+
+- `GeckoTerminal New Pools`: monitora novos pools DEX e normaliza contrato, rede, par, DEX, preco, liquidez, FDV, market cap, volume 24h, compras/vendas e idade aproximada.
+- `CoinGecko Trending`: fallback gratuito que ja existia no codigo, mas agora participa de `getICOs()` quando as fontes principais nao retornam projetos.
+
+Regras mantidas:
+
+- Novos pools DEX entram como `DEX_NEW_LISTING`, nao como recomendacao de compra.
+- Quando houver contrato EVM suportado, o scanner tenta anexar evidencias da GoPlus em lote.
+- Fonte sem contrato, site, whitepaper, equipe ou tokenomics deve permanecer com baixa confianca e score conservador.
+- A deduplicacao agora considera contrato + rede tambem para fontes alem do DexScreener.
+- A aba Hold/Fundamentalista nao foi alterada.
+
+Validacao:
+
+- `node --check backend/src/services/analysis/icoService.js`
+- `node --test backend/src/tests/icoService.test.js` com 15 testes aprovados.
+
+## 2026-06-29 - Launch/funding discovery gratuito e evidencias publicas
+
+O ICO Scanner recebeu uma segunda camada sem custo para aumentar descoberta inicial sem depender de APIs pagas:
+
+- `CoinPaprika New Assets`: identifica ativos novos ou sem rank consolidado como `MARKET_DISCOVERY`.
+- `DeFiLlama Raises`: identifica projetos com rounds/funding recentes como `FUNDING_DISCOVERY`.
+- `publicEvidence`: perfil leve de evidencias publicas com site dedicado, docs/whitepaper, redes sociais, referencia externa e evidencia institucional.
+
+Regras de seguranca:
+
+- `MARKET_DISCOVERY` e `FUNDING_DISCOVERY` recebem caps conservadores de score.
+- Funding/raise nao valida contrato, tokenomics, liquidez ou seguranca.
+- Ativo novo em agregador nao prova que e seguro ou bom; serve apenas como radar de pesquisa.
+- Presenca publica fraca reduz confianca e entra no due diligence; nao vira aprovacao automatica.
+- A aba Hold/Fundamentalista continua fora do escopo e nao foi alterada.
+
+Validacao:
+
+- `node --check backend/src/services/analysis/icoService.js`
+- `node --test backend/src/tests/icoService.test.js` com 18 testes aprovados.
+- `npm.cmd run build` aprovado.

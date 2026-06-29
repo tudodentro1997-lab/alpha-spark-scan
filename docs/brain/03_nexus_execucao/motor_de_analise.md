@@ -12,6 +12,20 @@ Registrar como o motor deve identificar leituras de mercado, regimes, direcao, s
 - Nao usar `server/utils/AnalysisEngine.js` para auditar o Nexus atual; ele pertence a arvore legada `server/`.
 - `src/lib/trading-brain.ts` pode ajudar UI/explicacao, mas nao substitui o motor oficial.
 
+## Divisao modular atual
+
+Esta nota fica como historico central. Mudancas novas devem ir primeiro na nota especifica:
+
+- [[motor_visao_geral]]
+- [[motor_reversao]]
+- [[motor_continuacao]]
+- [[motor_pullback]]
+- [[motor_breakout_squeeze]]
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+- [[multi_timeframe]]
+- [[spot_vs_futures]]
+
 Links:
 - [[arquitetura_atual]]
 - [[regras_nexus]]
@@ -254,6 +268,20 @@ Regra:
 - Analise grafica pode mostrar direcao SHORT mesmo em spot, mas a UI deve explicar que para publico isso significa evitar compra, realizar lucro, proteger posicao ou aguardar.
 
 ## Registro de mudancas do modulo
+
+### 2026-06-28 - Plano de trade dedicado para varredura tradicional
+
+- Criado `backend/src/services/analysis/traditionalTradePlanEngine.js` para impedir que Forex, Acoes e Commodities recebam entrada, stop e alvo por percentual fixo simples.
+- O plano tradicional calcula stop/alvo informativos por mercado usando suporte/resistencia disponivel, distancia minima de ruido, custo estimado e RR liquido.
+- Sinal tradicional com plano fraco deve permanecer em `WATCHING` com blockers, nao virar `ENTRY`.
+- O plano ainda nao substitui o motor grafico oficial de cripto; ele atua como guardrail da adaptacao multi-mercado do Autoscan.
+- A analise manual de mercados tradicionais tambem foi integrada ao mesmo plano dedicado em `marketController.js`.
+
+Links:
+- [[market_intelligence_engine]]
+- [[varredura_automatica]]
+- [[analise_manual]]
+- [[changelog]]
 
 ### 2026-06-10 - Criada nota central do motor de analise
 

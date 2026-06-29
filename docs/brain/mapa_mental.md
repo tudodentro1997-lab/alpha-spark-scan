@@ -1,75 +1,107 @@
-# Mapa Mental do Cérebro Técnico 🗺️
+# Mapa Mental do Cerebro Tecnico
 
-Este mapa mental representa o grafo de conexões de conhecimento do **Nexus**. Todos os arquivos apontam de volta para o núcleo central.
-
----
-
-## 🏛️ 1. Núcleo Central (Central & Core)
-* [[memoria_principal]] (Regras fixas e permissões de produto)
-* [[regras_para_ia]] (Boas práticas e fluxo obrigatório de agentes)
-* [[arquitetura_atual]] (Diagrama de camadas e fontes de verdade)
-* [[roadmap]] (Metas de evolução)
-* [[prompt_mestre_para_ia]] (Prompt de contexto global)
+Este mapa mental representa o grafo de conhecimento do **Nexus**. Ele deve ser usado como indice principal no Obsidian.
 
 ---
 
-## 💻 2. Abas do Produto (Product Tabs & Views)
-* [[overview]] (Painel central, sentimentos macro e créditos SaaS)
-* [[sinais]] (Radar de setups e planos estruturais operacionais)
-* [[varredura_automatica]] (Motor do Radar de varreduras em segundo plano)
-* [[busca_manual]] (Análise rápida manual de Spot vs Futuros sob demanda)
-* [[analise_manual]] (Ficha detalhada de ativos, modal de progresso e chat Gemini)
-* [[analise_fundamentalista]] (Hold Scan, hold list pessoal e radar Defi)
-* [[live_pro]] (Gráfico avançado, popover de indicadores, alertas e cockpit)
-* [[alpha_news]] (Filtro e análise de sentimento de notícias)
-* [[ico_scanner]] (Scanner de pré-vendas e segurança contra honeypots em DEX)
-* [[ico_scanner_melhorias]] (Roteiro de melhorias e mitigação de honeypots)
-* [[nexus_dashboard]] (Dashboard frontend do Nexus: Controle, Radar, Auditoria, Histórico)
+## 1. Nucleo Central
+
+- [[memoria_principal]] - Regras fixas, marca, admin vs publico.
+- [[regras_para_ia]] - Fluxo obrigatorio para agentes.
+- [[arquitetura_atual]] - Camadas, fontes de verdade e legado.
+- [[roadmap]] - Metas de evolucao.
+- [[prompt_mestre_para_ia]] - Prompt global para IAs.
 
 ---
 
-## ⚡ 3. Motor de Execução e Testes (Nexus Engine & Backtest)
-* [[motor_de_analise]] (Definição de regimes de mercado, volume e scores)
-* [[market_intelligence_engine]] (Contrato padrão de análises unificadas multi-mercado)
-* [[regras_nexus]] (Gerenciamento de risco e estados de sinal do robô)
-* [[nexus_execucao]] (Ciclos de trigger e conexão real vs test com exchange)
-* [[backtest]] (Regras anti-lookahead, profit factor e replays de 90 dias)
+## 2. Abas do Produto
+
+- [[overview]] - Painel central, macro, creditos e resumo.
+- [[sinais]] - Radar de setups e planos estruturais.
+- [[varredura_automatica]] - Autoscan, feed e Radar.
+- [[busca_manual]] - Busca rapida por ativo.
+- [[analise_manual]] - Ficha detalhada de ativo.
+- [[analise_fundamentalista]] - Hold Scan e fundamentos.
+- [[live_pro]] - Grafico avancado e ferramentas visuais.
+- [[alpha_news]] - Noticias e sentimento.
+- [[ico_scanner]] - ICO, pre-vendas, new pools e seguranca.
+- [[ico_scanner_melhorias]] - Roadmap tecnico do ICO Scanner.
+- [[nexus_dashboard]] - Controle, Auditoria, Historico e painel Nexus.
 
 ---
 
-## 🔌 4. Dados e Infraestrutura (Infrastructure & Data)
-* [[api_exchanges]] (Mecanismos de conexão CCXT com Binance e Bybit)
-* [[yahoo_finance]] (Yahoo Finance Adapter e integração de cotações)
-* [[mercado_cripto]] (Configurações e funcionamento 24/7 de Cripto)
-* [[mercado_forex]] (Horários e precisão decimal de Forex)
-* [[mercado_acoes]] (Bolsas americanas e B3 brasileira)
-* [[mercado_commodities]] (Contratos futuros e janelas operacionais CME/ICE)
-* [[banco_de_dados]] (Modelagem MongoDB e persistência local)
-* [[planos_e_creditos]] (Tiers de assinatura e estornos de créditos)
-* [[auth_login]] (Controle de acessos e logins de usuários)
-* [[seguranca]] (Proteção de chaves de API, secrets e tokens)
-* [[infraestrutura]] (Deploy no Render e Play Store)
-* [[testes_pre_lancamento]] (Verificações antes de atualizações de app)
+## 3. Motor de Analise
+
+- [[motor_de_analise]] - Nota historica central do motor.
+- [[motor_visao_geral]] - Indice modular do motor tecnico.
+- [[motor_reversao]] - Reversao, topo, fundo, exaustao e CHOCH.
+- [[motor_continuacao]] - Continuacao de tendencia e inicio de movimento.
+- [[motor_pullback]] - Pullbacks saudaveis.
+- [[motor_breakout_squeeze]] - Breakout, breakdown, squeeze e fakeout.
+- [[score_e_filtros]] - Scores, caps, filtros e blockers.
+- [[entrada_stop_tp]] - Entrada, stop loss, take profit e RR.
+- [[multi_timeframe]] - Papel de 1D, 4H, 1H, 15m, 5m e 1m.
+- [[spot_vs_futures]] - Publico Spot vs admin Futures.
+- [[market_intelligence_engine]] - Analises multi-mercado.
+- [[andros_ia_inteligente]] - Cerebro privado de observacao e aprendizado de mercado.
 
 ---
 
-## 📜 5. Histórico e Relatórios (History & Audits)
-* [[changelog]] (Registro cronológico de alterações)
-* [[bugs_abertos]] (Relatório de erros e vulnerabilidades pendentes)
-* [[bugs_resolvidos]] (Log de bugs resolvidos e validados)
-* [[decisoes_importantes]] (Mudanças críticas de regras ou arquitetura)
-* [[handoff_troca_conta_2026_06_08]] (Guia de transição de sessão de IA)
-* *Relatórios de Auditoria Relacionados*:
-  * [[auditoria_radar_nexus_2026_06_11]]
-  * [[plano_correcao_radar_nexus_2026_06_11]]
-  * [[verificacao_execucao_nexus_2026_06_12]]
-  * [[auditoria_sinais_2026_06_12]]
-  * [[auditoria_sinais_2026_06_13]]
-  * [[calibracao_motor_sinais_2026_06_14]]
+## 4. Nexus, Execucao e Simulacao
+
+- [[regras_nexus]] - Regras operacionais do Nexus.
+- [[nexus_execucao]] - Ciclos, execucao, exchange e logs.
+- [[risk_guard]] - Guardas de risco e bloqueios.
+- [[trade_monitor]] - Monitoramento, MFE/MAE e saidas.
+- [[execution_watcher]] - Scout, micro trigger e fila prioritaria.
+- [[modo_test]] - Simulacao operacional sem ordem real.
+- [[auditoria_simulada]] - Sinais publicados medidos como trades simulados.
+- [[backtest]] - Regras gerais anti-lookahead.
 
 ---
 
-## 📌 Diretrizes do Grafo (Obsidian Graph View)
-1. Ao criar qualquer nova nota no cérebro, ela **deve** ser adicionada a esta lista.
-2. Toda nota importante deve ter pelo menos um link apontando de volta para [[README]] ou [[memoria_principal]].
-3. Use sempre links Obsidian no formato `[[nome_da_nota]]` para manter o grafo conexo.
+## 5. Dados, Mercados e Infraestrutura
+
+- [[api_exchanges]] - Binance, Bybit, CCXT e candles.
+- [[yahoo_finance]] - Adapter Yahoo Finance.
+- [[mercado_cripto]] - Regras de cripto.
+- [[mercado_forex]] - Regras de Forex.
+- [[mercado_acoes]] - Regras de acoes.
+- [[mercado_commodities]] - Regras de commodities.
+- [[banco_de_dados]] - Modelos e persistencia.
+- [[planos_e_creditos]] - Planos, creditos e custos.
+- [[auth_login]] - Login, cadastro e auth.
+- [[seguranca]] - Secrets, tokens e protecoes.
+- [[infraestrutura]] - Render, deploy e Play Store.
+- [[deploy_ngrok_render]] - Ngrok local, Render e scripts remotos.
+- [[play_billing]] - Google Play Billing.
+- [[testes_pre_lancamento]] - Checklist antes de publicar.
+
+---
+
+## 6. Historico, Auditorias e Riscos
+
+- [[changelog]] - Linha do tempo de mudancas.
+- [[bugs_abertos]] - Bugs pendentes.
+- [[bugs_resolvidos]] - Bugs corrigidos.
+- [[riscos_conhecidos]] - Riscos ainda nao viraram bug reproduzivel.
+- [[decisoes_importantes]] - Decisoes estruturais.
+- [[replay_30d_90d]] - Replays historicos.
+- [[metricas_radar]] - TP, stop, PnL e acerto do Radar.
+- [[oportunidades_perdidas]] - Movimentos nao capturados.
+- [[handoff_troca_conta_2026_06_08]] - Continuidade entre sessoes.
+- [[auditoria_radar_nexus_2026_06_11]]
+- [[plano_correcao_radar_nexus_2026_06_11]]
+- [[verificacao_execucao_nexus_2026_06_12]]
+- [[auditoria_sinais_2026_06_12]]
+- [[auditoria_sinais_2026_06_13]]
+- [[calibracao_motor_sinais_2026_06_14]]
+
+---
+
+## Regras do Graph View
+
+1. Toda nova nota deve entrar neste mapa.
+2. Toda nota importante deve linkar para [[memoria_principal]] ou [[motor_visao_geral]] quando fizer sentido.
+3. Use links Obsidian no formato `[[nome_da_nota]]`.
+4. Mudancas comuns vao para a nota especifica do modulo e para [[changelog]], nao para [[decisoes_importantes]].

@@ -5,6 +5,12 @@ import { riskGuard } from './riskGuard.js';
 import { Trade } from '../models/Trade.js';
 import { AUTO_SIGNAL_INTERVAL_MINUTES } from './autoSignalFeedService.js';
 import { GLOBAL_AUTOSCAN_PROFILE } from './scanner/automaticScanProfile.js';
+import {
+  getAndrosIntelligentCycleMinutes,
+  getAndrosIntelligentMaxAssetsPerCycle,
+  getAndrosIntelligentEnabledSetting,
+  isAndrosIntelligentEnabled
+} from './androsIntelligent/androsIntelligentConfig.js';
 
 class SchedulerService {
   constructor() {
@@ -27,6 +33,8 @@ class SchedulerService {
     this.traditionalMarketsTimer = null;
     this.simulatedAuditMonitorTimer = null;
     this.simulatedAuditDailyTimer = null;
+    this.androsIntelligentTimer = null;
+    this.androsIntelligentBootTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.publicSpotScanIntervalMinutes = 15;
@@ -83,6 +91,8 @@ class SchedulerService {
     if (this.traditionalMarketsTimer) { clearInterval(this.traditionalMarketsTimer); this.traditionalMarketsTimer = null; }
     if (this.simulatedAuditMonitorTimer) { clearInterval(this.simulatedAuditMonitorTimer); this.simulatedAuditMonitorTimer = null; }
     if (this.simulatedAuditDailyTimer) { clearInterval(this.simulatedAuditDailyTimer); this.simulatedAuditDailyTimer = null; }
+    if (this.androsIntelligentTimer) { clearInterval(this.androsIntelligentTimer); this.androsIntelligentTimer = null; }
+    if (this.androsIntelligentBootTimer) { clearTimeout(this.androsIntelligentBootTimer); this.androsIntelligentBootTimer = null; }
   }
 
   start() {
@@ -452,6 +462,58 @@ class SchedulerService {
       }, 15 * 60 * 1000); // A cada 15 minutos
       logger.info('[SCHEDULER] Varredura de mercados tradicionais agendada (15m, dias de semana).');
     }
+
+    void this.refreshAndrosIntelligentScheduler();
+  }
+
+  async refreshAndrosIntelligentScheduler() {
+    const enabled = await getAndrosIntelligentEnabledSetting();
+    if (enabled) {
+      this.startAndrosIntelligentScheduler();
+      return true;
+    }
+    this.stopAndrosIntelligentScheduler();
+    logger.info('[SCHEDULER] Andros IA Inteligente desativado por controle admin.');
+    return false;
+  }
+
+  startAndrosIntelligentScheduler() {
+    if (this.androsIntelligentTimer) return;
+    const intervalMs = getAndrosIntelligentCycleMinutes() * 60 * 1000;
+    const runCycle = async () => {
+      try {
+        const { androsIntelligentService } = await import('./androsIntelligent/androsIntelligentService.js');
+        await androsIntelligentService.runObservationCycle({
+          maxAssets: getAndrosIntelligentMaxAssetsPerCycle()
+        });
+      } catch (e) {
+        logger.error(`[ANDROS-IA-INTELIGENTE] Erro no ciclo agendado: ${e.message}`);
+      }
+    };
+    this.androsIntelligentTimer = setInterval(runCycle, intervalMs);
+    this.androsIntelligentBootTimer = setTimeout(() => {
+      this.androsIntelligentBootTimer = null;
+      if (this.androsIntelligentTimer) void runCycle();
+    }, 20_000);
+    logger.info(`[SCHEDULER] Andros IA Inteligente iniciado (${getAndrosIntelligentCycleMinutes()}m, sempre ativo ate desligamento admin).`);
+  }
+
+  stopAndrosIntelligentScheduler() {
+    if (this.androsIntelligentTimer) {
+      clearInterval(this.androsIntelligentTimer);
+      this.androsIntelligentTimer = null;
+    }
+    if (this.androsIntelligentBootTimer) {
+      clearTimeout(this.androsIntelligentBootTimer);
+      this.androsIntelligentBootTimer = null;
+    }
+  }
+
+  async setAndrosIntelligentEnabled(enabled) {
+    const { setAndrosIntelligentEnabledSetting } = await import('./androsIntelligent/androsIntelligentConfig.js');
+    await setAndrosIntelligentEnabledSetting(enabled);
+    await this.refreshAndrosIntelligentScheduler();
+    return this.getStatus();
   }
 
   async runPublicSpotSignalScan(source) {
@@ -517,7 +579,8 @@ class SchedulerService {
         periodicEvaluator: Boolean(this.periodicEvaluatorTimer),
         traditionalMarkets: Boolean(this.traditionalMarketsTimer),
         simulatedAuditMonitor: Boolean(this.simulatedAuditMonitorTimer),
-        simulatedAuditDaily: Boolean(this.simulatedAuditDailyTimer)
+        simulatedAuditDaily: Boolean(this.simulatedAuditDailyTimer),
+        androsIntelligent: Boolean(this.androsIntelligentTimer)
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,
@@ -525,7 +588,9 @@ class SchedulerService {
         minMacroIntervalMinutes: this.minMacroIntervalMinutes,
         setupWatcherIntervalMs: this.setupWatcherIntervalMs,
         triggerEngineIntervalMs: this.triggerEngineIntervalMs,
-        futuresFastDiscoveryIntervalMs: this.futuresFastDiscoveryIntervalMs
+        futuresFastDiscoveryIntervalMs: this.futuresFastDiscoveryIntervalMs,
+        androsIntelligentEnabled: isAndrosIntelligentEnabled(),
+        androsIntelligentIntervalMinutes: getAndrosIntelligentCycleMinutes()
       }
     };
   }

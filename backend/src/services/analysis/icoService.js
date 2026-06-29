@@ -16,8 +16,10 @@ const EVM_CHAIN_IDS = {
   binance: 56,
   arbitrum: 42161,
   polygon: 137,
+  polygon_pos: 137,
   optimism: 10,
   avalanche: 43114,
+  avax: 43114,
   fantom: 250,
   base: 8453
 };
@@ -31,7 +33,10 @@ const EVM_CHAIN_IDS = {
  *  2. Foundico      → ICO direto com score e filtros (API KEYS)
  *  3. Apify         → ICODrops scraper profissional (TOKEN)
  *  4. DexScreener   → validação pós-lançamento DEX (gratuito)
- *  5. CoinGecko     → fallback trending + low caps (gratuito)
+ *  5. GeckoTerminal → novos pools DEX por rede (gratuito)
+ *  6. CoinPaprika   → novos ativos de mercado (gratuito)
+ *  7. DeFiLlama     → raises/funding discovery (gratuito)
+ *  8. CoinGecko     → fallback trending + low caps (gratuito)
  * ============================================================
  */
 class ICOService {
@@ -295,9 +300,13 @@ class ICOService {
           this.fetchFoundico(),
           this.fetchApifyICODrops(),
           this.fetchDexScreener(),
+          this.fetchGeckoTerminalNewPools(),
+          this.fetchCoinPaprikaNewAssets(),
+          this.fetchDefiLlamaRaises(),
+          this.fetchCoinGeckoFallback(),
         ]);
 
-        const sourceNames = ['CryptoRank', 'Foundico', 'Apify/ICODrops', 'DexScreener'];
+        const sourceNames = ['CryptoRank', 'Foundico', 'Apify/ICODrops', 'DexScreener', 'GeckoTerminal', 'CoinPaprika', 'DeFiLlama Raises', 'CoinGecko'];
         const allItems = [];
 
         sources.forEach((r, i) => {
@@ -828,7 +837,279 @@ class ICOService {
   }
 
   // =========================================================
-  // FONTE 5 — CoinGecko (fallback gratuito)
+  // FONTE 5 - GeckoTerminal (new DEX pools gratuito)
+  // =========================================================
+  async fetchGeckoTerminalNewPools() {
+    try {
+      const { data } = await axios.get('https://api.geckoterminal.com/api/v2/networks/new_pools', {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        timeout: TIMEOUT,
+      });
+
+      const pools = Array.isArray(data?.data) ? data.data.slice(0, 30) : [];
+      if (pools.length === 0) return [];
+
+      const normalizedPools = pools.map(pool => {
+        const attributes = pool.attributes || {};
+        const relationships = pool.relationships || {};
+        const networkId = relationships.network?.data?.id || attributes.network || String(pool.id || '').split('_')[0] || 'unknown';
+        const baseTokenId = relationships.base_token?.data?.id || '';
+        const baseTokenAddress = attributes.base_token_address || String(baseTokenId).split('_').pop() || '';
+        const pairAddress = attributes.address || String(pool.id || '').split('_').pop() || '';
+        const nameParts = String(attributes.name || '').split('/');
+        const symbol = String(nameParts[0] || attributes.symbol || 'NEW').trim().split(' ')[0].toUpperCase();
+        const name = String(nameParts[0] || attributes.name || symbol || 'New DEX Token').trim();
+        const chainKey = String(networkId || '').toLowerCase();
+        return {
+          pool,
+          attributes,
+          networkId,
+          chainId: EVM_CHAIN_IDS[chainKey] || null,
+          tokenAddress: this.normalizeContractAddress(baseTokenAddress),
+          pairAddress,
+          symbol,
+          name,
+        };
+      });
+
+      const groups = {};
+      for (const item of normalizedPools) {
+        if (!item.chainId || !item.tokenAddress) continue;
+        if (!groups[item.chainId]) groups[item.chainId] = [];
+        groups[item.chainId].push(item.tokenAddress);
+      }
+
+      const securityMap = {};
+      const batchResults = await Promise.all(
+        Object.entries(groups).map(([chainId, addresses]) => this.checkGoPlusSecurityBatch(Number(chainId), addresses))
+      );
+      for (const batchResult of batchResults) Object.assign(securityMap, batchResult);
+
+      return normalizedPools
+        .filter(item => item.symbol && item.symbol !== 'NEW')
+        .map(item => {
+          const attrs = item.attributes;
+          const tokenAddress = item.tokenAddress;
+          const securityCheck = tokenAddress ? securityMap[tokenAddress] || null : null;
+          const isVerified = securityCheck?.isOpenSource ?? false;
+          const liquidityUsd = Number(attrs.reserve_in_usd || 0) || 0;
+          const volume24h = Number(attrs.volume_usd?.h24 || 0) || 0;
+          const buyCount = Number(attrs.transactions?.h24?.buys || 0) || 0;
+          const sellCount = Number(attrs.transactions?.h24?.sells || 0) || 0;
+          const createdAt = attrs.pool_created_at || null;
+          const poolUrl = item.pairAddress ? `https://www.geckoterminal.com/${item.networkId}/pools/${item.pairAddress}` : null;
+
+          let rugRisk = 'ALTO';
+          if (securityCheck) {
+            if (securityCheck.isScam) rugRisk = 'CRITICO';
+            else if (securityCheck.ownershipRenounced && !securityCheck.hasMint && liquidityUsd >= 50000) rugRisk = 'MEDIO';
+            else rugRisk = 'ALTO';
+          } else if (liquidityUsd >= 100000) {
+            rugRisk = 'MEDIO';
+          }
+
+          return {
+            id: `gt-${item.networkId}-${item.pairAddress || tokenAddress || item.symbol}`,
+            name: item.name || item.symbol,
+            symbol: item.symbol,
+            category: 'GeckoTerminal New Pool',
+            blockchain: item.networkId,
+            status: 'DEX_NEW_LISTING',
+            sourceType: 'DEX_NEW_LISTING',
+            description: `Novo pool detectado no GeckoTerminal em ${item.networkId}. Liquidez reportada: $${this._fmt(liquidityUsd)}.`,
+            source: 'GeckoTerminal New Pools',
+            contract: {
+              address: tokenAddress || null,
+              chain: item.networkId,
+              chainId: item.chainId,
+              pairAddress: item.pairAddress || null,
+              dexId: item.pool.relationships?.dex?.data?.id || null,
+              explorerUrl: poolUrl,
+            },
+            marketData: {
+              priceUsd: Number(attrs.base_token_price_usd || attrs.token_price_usd || 0) || null,
+              liquidityUsd,
+              fdv: Number(attrs.fdv_usd || 0) || null,
+              marketCap: Number(attrs.market_cap_usd || 0) || null,
+              volume24h,
+              buys24h: buyCount,
+              sells24h: sellCount,
+              pairCreatedAt: createdAt,
+              ageHours: createdAt ? Math.max(0, (Date.now() - new Date(createdAt).getTime()) / 36e5) : null,
+            },
+            links: {
+              website: null,
+              twitter: null,
+              telegram: null,
+              whitepaper: null,
+              cryptototem: poolUrl,
+            },
+            security: {
+              audited: false,
+              auditorList: [],
+              auditLinks: {},
+              contractAvailable: Boolean(tokenAddress),
+              contractVerified: isVerified,
+              rugPullRisk: rugRisk,
+              anomaliesFound: securityCheck?.isScam ? ['Contrato marcado como scam/honeypot pela GoPlus.'] : [],
+              goPlusData: securityCheck,
+            },
+            metrics: {
+              fundamentals: 1,
+              tokenomics: 1,
+              team: 1,
+              engagement: Math.min(8, Math.max(2, Math.round((buyCount + sellCount) / 50))),
+              securityAndAudit: securityCheck?.isScam ? 0 : (isVerified ? 4 : 1),
+            },
+            risks: securityCheck?.isScam
+              ? ['ALERTA CRITICO: GoPlus marcou risco forte de scam/honeypot.']
+              : ['Pool DEX recem-criado. Use apenas como descoberta inicial; exige validacao de contrato, liquidez, site oficial e comunidade.'],
+          };
+        });
+    } catch (e) {
+      logger.warn('[ico] GeckoTerminal new pools fetch falhou: ' + e.message);
+      return [];
+    }
+  }
+
+  // =========================================================
+  // =========================================================
+  // FONTE 6 - CoinPaprika (new assets gratuito)
+  // =========================================================
+  async fetchCoinPaprikaNewAssets() {
+    try {
+      const { data } = await axios.get('https://api.coinpaprika.com/v1/coins', {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        timeout: Math.min(TIMEOUT, 8000),
+      });
+
+      const coins = Array.isArray(data) ? data : [];
+      return coins
+        .filter(c => c?.is_active !== false)
+        .filter(c => c?.is_new === true || Number(c?.rank || 0) === 0)
+        .slice(0, 30)
+        .map(c => ({
+          id: `cp-${c.id}`,
+          name: c.name,
+          symbol: String(c.symbol || '').toUpperCase(),
+          category: c.type === 'token' ? 'New Token' : 'New Asset',
+          blockchain: 'N/A',
+          status: 'MARKET_DISCOVERY',
+          sourceType: 'MARKET_DISCOVERY',
+          description: `${c.name} aparece como ativo novo/sem rank consolidado no CoinPaprika. Use como descoberta inicial, nao como validacao de qualidade.`,
+          source: 'CoinPaprika New Assets',
+          links: {
+            website: `https://coinpaprika.com/coin/${c.id}`,
+            twitter: null,
+            telegram: null,
+            whitepaper: null,
+            cryptototem: null,
+          },
+          security: {
+            audited: false,
+            auditorList: [],
+            auditLinks: {},
+            contractAvailable: false,
+            rugPullRisk: 'MEDIO',
+            anomaliesFound: [],
+          },
+          metrics: {
+            fundamentals: 3,
+            tokenomics: 2,
+            team: 2,
+            engagement: 4,
+            securityAndAudit: 1,
+          },
+          risks: ['Fonte de descoberta de ativo novo. Sem contrato, tokenomics ou equipe confirmados nesta fonte.'],
+        }));
+    } catch (e) {
+      logger.warn('[ico] CoinPaprika new assets fetch falhou: ' + e.message);
+      return [];
+    }
+  }
+
+  // =========================================================
+  // FONTE 7 - DeFiLlama raises/funding discovery gratuito
+  // =========================================================
+  async fetchDefiLlamaRaises() {
+    try {
+      const { data } = await axios.get('https://api.llama.fi/raises', {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        timeout: Math.min(TIMEOUT, 8000),
+      });
+
+      const rows = Array.isArray(data?.raises) ? data.raises : Array.isArray(data) ? data : [];
+      const cutoff = Date.now() - (120 * 24 * 60 * 60 * 1000);
+      return rows
+        .filter(item => item?.name || item?.project)
+        .filter(item => {
+          const rawDate = item.date || item.roundDate || item.timestamp;
+          const time = rawDate ? new Date(rawDate).getTime() : Date.now();
+          return !Number.isFinite(time) || time >= cutoff;
+        })
+        .slice(0, 30)
+        .map(item => {
+          const name = item.name || item.project;
+          const symbol = String(item.symbol || name?.replace(/[^A-Za-z0-9]/g, '').slice(0, 6) || 'RAISE').toUpperCase();
+          const amount = Number(item.amount || item.amountRaised || item.raiseAmount || 0) || null;
+          const round = item.round || item.type || item.category || 'Funding';
+          const date = item.date || item.roundDate || item.timestamp || null;
+          const sourceUrl = item.source || item.url || item.article || null;
+          return {
+            id: `llama-raise-${this.normalizeName(name)}-${date || round}`,
+            name,
+            symbol,
+            category: round,
+            blockchain: item.chain || item.ecosystem || 'N/A',
+            status: 'FUNDING_DISCOVERY',
+            sourceType: 'FUNDING_DISCOVERY',
+            description: `${name} teve round/funding reportado pela DeFiLlama${amount ? ` (~US$ ${this._fmt(amount)})` : ''}. Isso indica descoberta institucional, nao token aprovado.`,
+            source: 'DeFiLlama Raises',
+            sale: {
+              round,
+              amountUsd: amount,
+              date,
+              investors: Array.isArray(item.investors) ? item.investors : [],
+            },
+            links: {
+              website: item.website || sourceUrl || null,
+              twitter: item.twitter || null,
+              telegram: null,
+              whitepaper: null,
+              cryptototem: sourceUrl,
+            },
+            institutionalData: {
+              investors: Array.isArray(item.investors) ? item.investors : [],
+              fundingSource: 'DeFiLlama Raises',
+              round,
+              amountUsd: amount,
+            },
+            security: {
+              audited: false,
+              auditorList: [],
+              auditLinks: {},
+              contractAvailable: false,
+              rugPullRisk: 'MEDIO',
+              anomaliesFound: [],
+            },
+            metrics: {
+              fundamentals: amount && amount >= 1000000 ? 6 : 4,
+              tokenomics: 1,
+              team: Array.isArray(item.investors) && item.investors.length ? 5 : 3,
+              engagement: 4,
+              securityAndAudit: 1,
+            },
+            risks: ['Funding/raise nao confirma tokenomics, contrato, liquidez ou seguranca. Usar apenas como radar de pesquisa.'],
+          };
+        });
+    } catch (e) {
+      logger.warn('[ico] DeFiLlama raises fetch falhou: ' + e.message);
+      return [];
+    }
+  }
+
+  // =========================================================
+  // FONTE 8 - CoinGecko (fallback gratuito)
   // =========================================================
   async fetchCoinGeckoFallback() {
     const { data } = await axios.get('https://api.coingecko.com/api/v3/search/trending', {
@@ -917,6 +1198,35 @@ class ICOService {
     };
   }
 
+  buildPublicEvidenceProfile(item = {}, linkAudit = {}) {
+    const links = item.links || {};
+    const present = new Set(linkAudit.presentLinks || []);
+    const dedicatedWebsite = Boolean(links.website) && !(linkAudit.suspiciousLinks || []).some(reason => reason.startsWith('Site Oficial'));
+    const docsAvailable = Boolean(links.whitepaper);
+    const socialCount = Number(Boolean(links.twitter)) + Number(Boolean(links.telegram));
+    const externalReference = Boolean(links.cryptototem || item.sourceUrl || item.url || item.marketData?.pairAddress || item.contract?.explorerUrl);
+    const institutionalEvidence = Boolean(item.institutionalData?.investors?.length || item.sale?.amountUsd || item.foundicoScore || item.icodropsInterest);
+    const score = Math.max(0, Math.min(100,
+      (dedicatedWebsite ? 25 : 0) +
+      (docsAvailable ? 20 : 0) +
+      Math.min(20, socialCount * 10) +
+      (externalReference ? 15 : 0) +
+      (institutionalEvidence ? 20 : 0)
+    ));
+
+    return {
+      score,
+      dedicatedWebsite,
+      docsAvailable,
+      socialCount,
+      externalReference,
+      institutionalEvidence,
+      presentLinks: [...present],
+      missingLinks: linkAudit.missingLinks || [],
+      suspiciousLinks: linkAudit.suspiciousLinks || [],
+    };
+  }
+
   hasRealTokenomics(item = {}) {
     return Boolean(
       item.tokenomics?.supplyDistribution ||
@@ -938,6 +1248,9 @@ class ICOService {
   getSourceType(item = {}) {
     if (item.sourceType) return item.sourceType;
     if (item.source === 'DexScreener Latest') return 'DEX_NEW_LISTING';
+    if (item.source === 'GeckoTerminal New Pools') return 'DEX_NEW_LISTING';
+    if (item.source === 'CoinPaprika New Assets') return 'MARKET_DISCOVERY';
+    if (item.source === 'DeFiLlama Raises') return 'FUNDING_DISCOVERY';
     if (item.source === 'CoinGecko Trending') return 'MARKET_TRENDING';
     return 'ICO_AGGREGATOR';
   }
@@ -969,6 +1282,7 @@ class ICOService {
     const goPlus = item.security?.goPlusData || null;
     const market = item.marketData || {};
     const contract = item.contract || {};
+    const publicEvidence = this.buildPublicEvidenceProfile(item, linkAudit);
     const evidence = [];
     const hardBlockers = [];
     const warnings = [];
@@ -1002,6 +1316,16 @@ class ICOService {
         risk: !present ? `${label} ausente.` : suspicious ? `${label} suspeito ou pouco confiavel.` : null
       }));
     }
+
+    evidence.push(this.evidence({
+      key: 'public_presence',
+      label: 'Presenca publica',
+      status: publicEvidence.score >= 70 ? 'verified' : publicEvidence.score >= 40 ? 'weak' : 'missing',
+      confidence: publicEvidence.score,
+      source: item.source,
+      value: publicEvidence,
+      risk: publicEvidence.score < 40 ? 'Pouca presenca publica verificavel: site/docs/comunidade/fonte externa insuficientes.' : null
+    }));
 
     evidence.push(this.evidence({
       key: 'contract',
@@ -1087,6 +1411,8 @@ class ICOService {
       evidenceScore,
       confidenceScore,
       riskScore,
+      publicEvidenceScore: publicEvidence.score,
+      publicEvidence,
       hardBlockers,
       warnings: [...new Set(warnings)],
       summary: hardBlockers.some(b => b.severity === 'critical')
@@ -1118,6 +1444,8 @@ class ICOService {
     if (!hasContract || rugPullRisk === 'ALTO') applyCap(5.0, 'Contrato ausente, nao verificado ou alto risco');
     if (sourceType === 'DEX_NEW_LISTING') applyCap(5.5, 'DexScreener e listagem nova, nao pre-venda validada');
     if (sourceType === 'MARKET_TRENDING') applyCap(5.0, 'CoinGecko Trending mede atencao, nao fundamento de hold');
+    if (sourceType === 'MARKET_DISCOVERY') applyCap(5.0, 'Ativo novo em agregador de mercado ainda nao prova contrato, liquidez ou seguranca');
+    if (sourceType === 'FUNDING_DISCOVERY') applyCap(6.0, 'Funding/raise indica pesquisa, mas nao valida tokenomics, contrato ou liquidez');
     if (item.security?.goPlusData?.isScam || rugPullRisk === 'CRITICO' || rugPullRisk === 'CRÃ TICO') {
       applyCap(2.0, 'GoPlus/contrato indicou risco critico');
     }
@@ -1332,6 +1660,7 @@ class ICOService {
             confidenceScore: dueDiligence.confidenceScore,
             evidenceScore: dueDiligence.evidenceScore,
             riskScore: dueDiligence.riskScore,
+            publicEvidenceScore: dueDiligence.publicEvidenceScore,
             hasTokenomics,
             hasVesting,
             hasContract,
@@ -1381,10 +1710,11 @@ class ICOService {
       const nameClean = item.name?.toLowerCase().replace(/[^a-z0-9]/g, '') || '';
       if (!sym) continue;
       
-      let contractAddr = '';
-      if (item.id && item.id.startsWith('dex-')) {
+      let contractAddr = this.normalizeContractAddress(item.contract?.address || item.contractAddress || '');
+      if (!contractAddr && item.id && item.id.startsWith('dex-')) {
         contractAddr = item.id.substring(4).toLowerCase();
       }
+      const chainKey = this.normalizeChainKey(item.contract?.chainId || item.contract?.chain || item.blockchain || item.chain || 'unknown');
       
       let websiteHost = '';
       if (item.links?.website) {
@@ -1396,7 +1726,7 @@ class ICOService {
       }
       
       const key = contractAddr 
-        ? `contract-${contractAddr}` 
+        ? `contract-${chainKey}-${contractAddr}` 
         : (websiteHost ? `${sym}-web-${websiteHost}` : `${sym}-name-${nameClean}`);
       
       if (!seen.has(key)) {

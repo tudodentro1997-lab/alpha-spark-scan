@@ -551,6 +551,13 @@ export interface PersonalHoldAsset {
   logoUrl: string;
   website: string;
   priceWhenAdded: number | null;
+  quantity?: number | null;
+  lastObservedPrice?: number | null;
+  lastObservedAt?: string | null;
+  lastObservedChangePct?: number | null;
+  lastObservedChangeUsd?: number | null;
+  lastObservedStatus?: "PROFIT" | "LOSS" | "FLAT" | "UNKNOWN";
+  lastObserved24hChangePct?: number | null;
   scoreWhenAdded: number | null;
   riskScoreWhenAdded: number | null;
   recommendationWhenAdded: string;
@@ -851,6 +858,7 @@ export async function savePersonalHoldAsset(asset: {
   logoUrl?: string;
   website?: string;
   price?: number | null;
+  quantity?: number | null;
   score?: number | null;
   riskScore?: number | null;
   recommendation?: string;

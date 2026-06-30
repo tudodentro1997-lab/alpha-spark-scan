@@ -613,6 +613,7 @@ class AndrosIntelligentService {
     const assetReports = buildDailyAssetReports({ assets, observations, timelines, marketStatePatterns });
     const assetClassReports = buildDailyAssetClassReports(assetReports);
     const sequenceSimilarityStats = buildSequenceSimilarityStats(assetReports, assetClassReports);
+    const bestIndicatorConfigurations = collectBestIndicatorConfigurations(assetReports).slice(0, 20);
     const summary = [
       `Andros IA Inteligente gerou relatorio diario com ${observations.length} analises/observacoes e ${timelines.length || outcomes.length} movimentos resolvidos no dia.`,
       `Cobertura: ${assetReports.length} ativos e ${assetClassReports.length} classes de mercado.`,
@@ -639,6 +640,7 @@ class AndrosIntelligentService {
         assetReports,
         assetClassReports,
         sequenceSimilarityStats,
+        bestIndicatorConfigurations,
         generatedAt: new Date(),
         summary
       },
@@ -738,6 +740,11 @@ function buildDailyAssetReports({ assets = [], observations = [], timelines = []
     const similarity = calculateReportSimilarity(assetPatterns);
     const leadLag = aggregateReportLeadLag(assetTimelines);
     const topEvents = countBy(assetObservations.map(item => item.eventType)).slice(0, 8);
+    const bestIndicatorConfigurations = assetPatterns
+      .map(pattern => buildIndicatorConfiguration(pattern, { market, symbol, assetClass }))
+      .filter(Boolean)
+      .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+      .slice(0, 5);
 
     return {
       market,
@@ -759,6 +766,7 @@ function buildDailyAssetReports({ assets = [], observations = [], timelines = []
       avgFailureRate: similarity.avgFailureRate,
       topEvents,
       leadLag,
+      bestIndicatorConfigurations,
       topSimilarSequences: assetPatterns.slice(0, 6).map(pattern => compactReportPattern(pattern)),
       reportSummary: buildAssetReportSummary({
         symbol,
@@ -789,6 +797,9 @@ function buildDailyAssetClassReports(assetReports = []) {
     const indicatorSimilarityRate = weightedAverage(reports, 'indicatorSimilarityRate', 'learnedSequences');
     const avgConfirmationRate = weightedAverage(reports, 'avgConfirmationRate', 'learnedSequences');
     const avgMismatchRate = weightedAverage(reports, 'avgMismatchRate', 'learnedSequences');
+    const bestIndicatorConfigurations = collectBestIndicatorConfigurations(reports)
+      .filter(item => item.assetClass === assetClass)
+      .slice(0, 8);
     return {
       assetClass,
       assets: reports.length,
@@ -801,6 +812,7 @@ function buildDailyAssetClassReports(assetReports = []) {
       indicatorSimilarityRate,
       avgConfirmationRate,
       avgMismatchRate,
+      bestIndicatorConfigurations,
       strongestAssets: reports
         .filter(item => item.learnedSequences > 0)
         .sort((a, b) => Number(b.sequenceSimilarityRate || 0) - Number(a.sequenceSimilarityRate || 0))
@@ -829,7 +841,8 @@ function buildSequenceSimilarityStats(assetReports = [], assetClassReports = [])
     avgSequenceSimilarityRate: weightedAverage(assetReports, 'sequenceSimilarityRate', 'learnedSequences'),
     avgIndicatorSimilarityRate: weightedAverage(assetReports, 'indicatorSimilarityRate', 'learnedSequences'),
     avgConfirmationRate: weightedAverage(assetReports, 'avgConfirmationRate', 'learnedSequences'),
-    avgMismatchRate: weightedAverage(assetReports, 'avgMismatchRate', 'learnedSequences')
+    avgMismatchRate: weightedAverage(assetReports, 'avgMismatchRate', 'learnedSequences'),
+    topIndicatorConfigurations: collectBestIndicatorConfigurations(assetReports).slice(0, 10)
   };
 }
 
@@ -870,6 +883,144 @@ function calculateIndicatorAgreement(pattern = {}) {
   }
   if (total > 0) return aligned / total;
   return Math.max(0, 1 - Number(pattern.mismatchRate || 0));
+}
+
+function buildIndicatorConfiguration(pattern = {}, context = {}) {
+  const occurrences = Number(pattern.occurrences || 0);
+  if (occurrences <= 0) return null;
+  const confirmationRate = Number(pattern.confirmationRate || 0);
+  const failureRate = Number(pattern.failureRate || 0);
+  const mismatchRate = Number(pattern.mismatchRate || 0);
+  const indicatorSimilarityRate = calculateIndicatorAgreement(pattern);
+  const sequenceSimilarityRate = Math.max(0, 1 - mismatchRate);
+  const beforeStats = pattern.sequenceStats?.before || pattern.indicatorStats?.before || {};
+  const anchorStats = pattern.sequenceStats?.anchor || pattern.indicatorStats?.anchor || {};
+  const afterStats = pattern.sequenceStats?.after || {};
+  const before = pattern.state?.before || {};
+  const anchor = pattern.state?.anchor || {};
+  const leadLag = pattern.sequenceStats?.leadLag || {};
+  const score = (
+    confirmationRate * 0.42
+    + indicatorSimilarityRate * 0.22
+    + sequenceSimilarityRate * 0.2
+    + Math.min(1, occurrences / 80) * 0.16
+    - failureRate * 0.22
+  );
+
+  return {
+    market: context.market || pattern.market,
+    symbol: context.symbol || pattern.symbol,
+    assetClass: context.assetClass || pattern.assetClass,
+    eventType: pattern.eventType,
+    timeframe: pattern.timeframe,
+    expectedDirection: pattern.expectedDirection,
+    score: clamp01(score),
+    occurrences,
+    confirmationRate,
+    failureRate,
+    mismatchRate,
+    indicatorSimilarityRate,
+    sequenceSimilarityRate,
+    adaptiveStatus: pattern.adaptiveStatus || 'collecting',
+    sampleStage: pattern.sampleStage,
+    regime: pattern.regime,
+    configuration: {
+      beforeMove: {
+        rsi: statRangeObject(beforeStats.rsi),
+        macdHistogram: statRangeObject(beforeStats.macdHistogram),
+        volumeRatio: statRangeObject(beforeStats.volumeRatio),
+        adx: statRangeObject(beforeStats.adx),
+        atrPct: statRangeObject(beforeStats.atrPct),
+        emaState: before.emaState || 'unknown',
+        trend: before.trend || 'unknown',
+        structureBias: before.structureBias || 'unknown',
+        candleMove: before.candleMove || 'unknown'
+      },
+      triggerCandle: {
+        rsi: statRangeObject(anchorStats.rsi),
+        macdHistogram: statRangeObject(anchorStats.macdHistogram),
+        volumeRatio: statRangeObject(anchorStats.volumeRatio),
+        adx: statRangeObject(anchorStats.adx),
+        atrPct: statRangeObject(anchorStats.atrPct),
+        bodyPct: statRangeObject(anchorStats.bodyPct),
+        rangePct: statRangeObject(anchorStats.rangePct),
+        emaState: anchor.emaState || 'unknown',
+        candleMove: anchor.candleMove || 'unknown',
+        candlePattern: anchor.candlePattern || 'none',
+        structureBias: anchor.structureBias || 'unknown'
+      },
+      afterConfirmation: {
+        rsi: statRangeObject(afterStats.rsi),
+        macdHistogram: statRangeObject(afterStats.macdHistogram),
+        volumeRatio: statRangeObject(afterStats.volumeRatio),
+        adx: statRangeObject(afterStats.adx)
+      }
+    },
+    indicatorRoles: summarizeIndicatorRoles(leadLag),
+    readableRule: buildReadableIndicatorRule({ pattern, beforeStats, anchorStats, afterStats, before, anchor })
+  };
+}
+
+function collectBestIndicatorConfigurations(assetReports = []) {
+  return (assetReports || [])
+    .flatMap(report => (report.bestIndicatorConfigurations || []).map(item => ({
+      ...item,
+      market: item.market || report.market,
+      symbol: item.symbol || report.symbol,
+      assetClass: item.assetClass || report.assetClass
+    })))
+    .sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+}
+
+function summarizeIndicatorRoles(leadLag = {}) {
+  return Object.entries(leadLag).map(([indicator, stats]) => {
+    const total = Number(stats?.total || 0);
+    return {
+      indicator,
+      anticipatedRate: total ? Number(stats?.anticipated || 0) / total : 0,
+      confirmedRate: total ? Number(stats?.confirmed || 0) / total : 0,
+      laggedRate: total ? Number(stats?.lagged || 0) / total : 0,
+      failedRate: total ? Number(stats?.failed || 0) / total : 0,
+      total
+    };
+  }).sort((a, b) => (b.anticipatedRate + b.confirmedRate) - (a.anticipatedRate + a.confirmedRate));
+}
+
+function buildReadableIndicatorRule({ pattern, beforeStats, anchorStats, afterStats, before, anchor }) {
+  return [
+    `${pattern.symbol || 'Ativo'} ${pattern.timeframe || ''} ${pattern.eventType || 'movimento'}: melhor configuracao observada teve ${Number(pattern.occurrences || 0)} ocorrencias e ${Math.round(Number(pattern.confirmationRate || 0) * 100)}% de acerto.`,
+    `Antes do movimento: RSI ${formatStatRangeText(beforeStats.rsi)}, MACD hist ${formatStatRangeText(beforeStats.macdHistogram)}, volume ${formatStatRangeText(beforeStats.volumeRatio)}x, EMA ${before.emaState || '-'}, estrutura ${before.structureBias || '-'}.`,
+    `Candle/trigger: ${anchor.candleMove || '-'}, RSI ${formatStatRangeText(anchorStats.rsi)}, ADX ${formatStatRangeText(anchorStats.adx)}, volume ${formatStatRangeText(anchorStats.volumeRatio)}x.`,
+    `Depois confirmou melhor quando RSI ficou ${formatStatRangeText(afterStats.rsi)} e MACD ${formatStatRangeText(afterStats.macdHistogram)}.`
+  ].join(' ');
+}
+
+function statRangeObject(stat) {
+  if (!stat) return null;
+  return {
+    p25: numberOrNullReport(stat.p25),
+    median: numberOrNullReport(stat.median),
+    p75: numberOrNullReport(stat.p75),
+    avg: numberOrNullReport(stat.avg),
+    min: numberOrNullReport(stat.min),
+    max: numberOrNullReport(stat.max)
+  };
+}
+
+function formatStatRangeText(stat) {
+  if (!stat || !Number.isFinite(Number(stat.p25)) || !Number.isFinite(Number(stat.p75))) return '-';
+  return `${Number(stat.p25).toFixed(2)}-${Number(stat.p75).toFixed(2)}`;
+}
+
+function numberOrNullReport(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function clamp01(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
 }
 
 function compactReportPattern(pattern = {}) {

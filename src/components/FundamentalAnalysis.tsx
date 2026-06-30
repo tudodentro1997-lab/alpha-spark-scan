@@ -41,6 +41,7 @@ type HoldAssetInput = {
   logoUrl?: string;
   website?: string;
   price?: number | null;
+  quantity?: number | null;
   score?: number | null;
   riskScore?: number | null;
   recommendation?: string;
@@ -251,7 +252,7 @@ export function FundamentalAnalysis() {
         if (active) setPersonalHoldAssets(assets);
       })
       .catch((err) => {
-        if (active) toast.error(err instanceof Error ? err.message : "Falha ao carregar sua lista de hold.");
+        if (active) toast.error(err instanceof Error ? err.message : "Falha ao carregar sua carteira.");
       })
       .finally(() => {
         if (active) setIsHoldListLoading(false);
@@ -268,14 +269,21 @@ export function FundamentalAnalysis() {
       if (savedHoldIds.has(asset.coinGeckoId)) {
         await removePersonalHoldAsset(asset.coinGeckoId);
         setPersonalHoldAssets((current) => current.filter((item) => item.coinGeckoId !== asset.coinGeckoId));
-        toast.success(`${asset.symbol} removida da sua lista de hold.`);
+        toast.success(`${asset.symbol} removida da sua carteira.`);
       } else {
-        const saved = await savePersonalHoldAsset(asset);
+        const rawQuantity = window.prompt(`Quantidade de ${asset.symbol} que você tem na carteira:`, "1");
+        if (rawQuantity === null) return;
+        const quantity = Number(String(rawQuantity).replace(",", "."));
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          toast.error("Quantidade inválida. Informe um número maior que zero.");
+          return;
+        }
+        const saved = await savePersonalHoldAsset({ ...asset, quantity });
         setPersonalHoldAssets((current) => [saved, ...current.filter((item) => item.coinGeckoId !== saved.coinGeckoId)]);
-        toast.success(`${asset.symbol} adicionada à sua lista de hold.`);
+        toast.success(`${asset.symbol} adicionada à sua carteira.`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Falha ao atualizar sua lista de hold.");
+      toast.error(err instanceof Error ? err.message : "Falha ao atualizar sua carteira.");
     } finally {
       setHoldMutationTarget(null);
     }
@@ -498,7 +506,7 @@ export function FundamentalAnalysis() {
             className="inline-flex items-center gap-2 rounded-xl border border-purple-300/25 bg-purple-300/10 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-purple-100 transition hover:bg-purple-300/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Coins size={15} />
-            {savedHoldIds.has(result.canonicalIdentity.coinGeckoId) ? 'Remover da minha lista' : 'Adicionar à minha lista'}
+            {savedHoldIds.has(result.canonicalIdentity.coinGeckoId) ? 'Remover da Carteira' : 'Adicionar à Carteira'}
           </button>
         )}
         <button
@@ -1300,16 +1308,16 @@ function PersonalHoldListPanel({ assets, isLoading, onSelectSymbol, onRemove, mu
           <Coins size={18} className="text-purple-200" />
         </div>
         <div>
-          <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-purple-200">Minha lista de hold</p>
-          <p className="m-0 mt-1 text-xs leading-relaxed text-white/45">Lista pessoal salva na sua conta. O radar de descobertas continua compartilhado.</p>
+          <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-purple-200">Carteira</p>
+          <p className="m-0 mt-1 text-xs leading-relaxed text-white/45">Ativos de hold salvos na sua conta. O Andros acompanha lucro/prejuízo usando o preço do momento em que você adicionou.</p>
         </div>
       </div>
 
       {isLoading ? (
-        <p className="m-0 mt-4 text-[11px] text-white/45">Carregando sua lista...</p>
+        <p className="m-0 mt-4 text-[11px] text-white/45">Carregando sua carteira...</p>
       ) : assets.length === 0 ? (
         <p className="m-0 mt-4 rounded-xl border border-white/10 bg-black/10 p-3 text-[11px] text-white/45">
-          Sua lista ainda está vazia. Adicione projetos encontrados no radar ou depois de uma auditoria completa.
+          Sua carteira ainda está vazia. Adicione projetos encontrados no radar ou depois de uma auditoria completa.
         </p>
       ) : (
         <div className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -1356,7 +1364,7 @@ function HoldListButton({ asset, saved, mutationTarget, onToggle, compact = fals
       }}
       className={`${compact ? 'px-2 py-1 text-[8px]' : 'px-2.5 py-1.5 text-[9px]'} shrink-0 rounded-md border border-purple-300/20 bg-purple-300/10 font-black uppercase text-purple-100 hover:bg-purple-300/20 disabled:cursor-not-allowed disabled:opacity-50`}
     >
-      {mutationTarget === asset.coinGeckoId ? 'Salvando...' : saved ? 'Remover hold' : 'Salvar hold'}
+      {mutationTarget === asset.coinGeckoId ? 'Salvando...' : saved ? 'Remover Carteira' : 'Salvar Carteira'}
     </button>
   );
 }
@@ -1398,7 +1406,7 @@ function HoldScanPanel({ onScan, isScanning, scan, onSelectSymbol, activeAuditTa
             <Target size={18} className="text-cyan-300" />
           </div>
           <div>
-            <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Varredura fundamentalista de hold</p>
+            <p className="m-0 text-[10px] font-black uppercase tracking-[0.25em] text-cyan-300">Varredura Análise Hold</p>
             <h3 className="m-0 mt-1 text-lg font-black text-white">Descobrir projetos menores com fundamentos</h3>
             <p className="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-white/50">
               Busca dinamicamente projetos fora dos gigantes, filtra liquidez e excesso de alta, e depois audita fundamentos e riscos. Nao promete que o ativo vai subir.

@@ -5,21 +5,21 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-semibold tracking-[-0.01em] ring-offset-background transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-0 disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold tracking-[-0.01em] ring-offset-background transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-0 disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "border border-primary/40 bg-primary text-primary-foreground shadow-andros-sm hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-andros-md active:translate-y-0",
-        destructive: "border border-destructive/35 bg-destructive text-destructive-foreground shadow-andros-sm hover:-translate-y-0.5 hover:bg-destructive/90",
-        outline: "border border-border/80 bg-card/60 text-foreground shadow-andros-xs hover:-translate-y-0.5 hover:border-primary/35 hover:bg-muted/70",
-        secondary: "border border-border/70 bg-secondary text-secondary-foreground shadow-andros-xs hover:-translate-y-0.5 hover:bg-secondary/80",
-        ghost: "text-muted-foreground hover:bg-muted/55 hover:text-foreground",
-        link: "text-primary underline-offset-4 hover:text-primary/80 hover:underline",
+        default: "border border-white bg-white text-black shadow-andros-sm hover:-translate-y-px hover:bg-white/92 hover:shadow-andros-md active:translate-y-0",
+        destructive: "border border-destructive/30 bg-destructive/90 text-destructive-foreground shadow-andros-sm hover:-translate-y-px hover:bg-destructive",
+        outline: "border border-white/12 bg-black/35 text-foreground shadow-andros-xs hover:-translate-y-px hover:border-white/24 hover:bg-white/[0.06]",
+        secondary: "border border-white/10 bg-[#06070B] text-secondary-foreground shadow-andros-xs hover:-translate-y-px hover:bg-[#0B0D12]",
+        ghost: "text-muted-foreground hover:bg-white/[0.055] hover:text-foreground",
+        link: "text-white/72 underline-offset-4 hover:text-white hover:underline",
       },
       size: {
         default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-md px-3 text-xs",
-        lg: "h-11 rounded-lg px-7",
+        sm: "h-9 rounded-lg px-3 text-xs",
+        lg: "h-12 rounded-xl px-7",
         icon: "h-10 w-10",
       },
     },

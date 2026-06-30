@@ -4,6 +4,8 @@ import {
   getAndrosIntelligentAssetHistories,
   getAndrosIntelligentDashboard,
   getAndrosIntelligentLearningStats,
+  getAndrosIntelligentLearningSummary,
+  getAndrosIntelligentMarketStatePatterns,
   getAndrosIntelligentObservations,
   getAndrosIntelligentPatterns,
   getAndrosIntelligentStatus,
@@ -29,6 +31,8 @@ router.get('/observations', requireAdmin, getAndrosIntelligentObservations);
 router.get('/patterns', requireAdmin, getAndrosIntelligentPatterns);
 router.get('/timelines', requireAdmin, getAndrosIntelligentTimelines);
 router.get('/learning-stats', requireAdmin, getAndrosIntelligentLearningStats);
+router.get('/market-state-patterns', requireAdmin, getAndrosIntelligentMarketStatePatterns);
+router.get('/learning-summary', requireAdmin, getAndrosIntelligentLearningSummary);
 router.post('/reports/daily', requireAdmin, postAndrosIntelligentDailyReport);
 router.post('/chat', requireAdmin, postAndrosIntelligentChat);
 

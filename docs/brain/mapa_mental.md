@@ -44,6 +44,7 @@ Este mapa mental representa o grafo de conhecimento do **Nexus**. Ele deve ser u
 - [[spot_vs_futures]] - Publico Spot vs admin Futures.
 - [[market_intelligence_engine]] - Analises multi-mercado.
 - [[andros_ia_inteligente]] - Cerebro privado de observacao e aprendizado de mercado.
+- [[andros_ia_index|Andros IA - Cerebro Expandido]] - Indice modular do cerebro observacional.
 
 ---
 

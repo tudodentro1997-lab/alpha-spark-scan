@@ -14,6 +14,10 @@ const androsIntelligentReportSchema = new mongoose.Schema({
   failedPatterns: { type: [mongoose.Schema.Types.Mixed], default: [] },
   bestTeachingAssets: { type: [mongoose.Schema.Types.Mixed], default: [] },
   indicatorLeadLagStats: { type: mongoose.Schema.Types.Mixed, default: {} },
+  assetReports: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  assetClassReports: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  sequenceSimilarityStats: { type: mongoose.Schema.Types.Mixed, default: {} },
+  generatedAt: { type: Date, default: Date.now },
   summary: { type: String, default: '' },
 }, { timestamps: true });
 

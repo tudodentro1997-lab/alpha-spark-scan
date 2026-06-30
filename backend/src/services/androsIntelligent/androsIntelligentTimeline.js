@@ -374,6 +374,10 @@ function indicatorsContradictingDirection(window, direction) {
 
 function expectedDirectionForEvent(eventType) {
   const value = String(eventType || '').toLowerCase();
+  if (/downtrend_weakening|bottom_reaction_watch|reversal_attempt_up/.test(value)) return 'up';
+  if (/uptrend_weakening|top_reaction_watch|reversal_attempt_down/.test(value)) return 'down';
+  if (/observed_strong_down_move/.test(value)) return 'down';
+  if (/observed_strong_up_move/.test(value)) return 'up';
   if (/exhaustion_up|false_breakout_down|breakdown|reversal_down|pullback_trend_down/.test(value)) return 'down';
   if (/exhaustion_down|false_breakout_up|breakout|reversal_up|pullback_trend_up/.test(value)) return 'up';
   if (/down|resistance|bearish|queda/.test(value)) return 'down';

@@ -1,0 +1,31 @@
+<svg width="620" height="760" viewBox="0 0 620 760" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ANDROS vertical logo">
+  <defs>
+    <linearGradient id="metal" x1="160" y1="80" x2="458" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.2" stop-color="#DDE2E7"/>
+      <stop offset="0.52" stop-color="#9CA7B2"/>
+      <stop offset="0.78" stop-color="#F6F7F8"/>
+      <stop offset="1" stop-color="#77818B"/>
+    </linearGradient>
+    <linearGradient id="word" x1="92" y1="500" x2="528" y2="575" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="0.45" stop-color="#B8C0C9"/>
+      <stop offset="1" stop-color="#F7F8F9"/>
+    </linearGradient>
+    <filter id="depth" x="80" y="40" width="460" height="450" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="4" flood-color="#000000" flood-opacity="0.5"/>
+      <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#FFFFFF" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+  <rect width="620" height="760" rx="44" fill="#070A0F"/>
+  <rect x="1" y="1" width="618" height="758" rx="43" stroke="#FFFFFF" stroke-opacity="0.06"/>
+  <g transform="translate(110 50) scale(4)" filter="url(#depth)">
+    <path d="M47 15L18 72H36L46 62H38L48 32L47 15Z" fill="url(#metal)"/>
+    <path d="M52 22L82 72H62L54 62H62L52 42V22Z" fill="url(#metal)"/>
+    <path d="M50 35L54 72H46L50 35Z" fill="url(#metal)"/>
+  </g>
+  <text x="90" y="562" fill="url(#word)" font-family="Inter, Arial, sans-serif" font-size="70" font-weight="650" letter-spacing="20">ANDROS</text>
+  <line x1="115" y1="600" x2="505" y2="600" stroke="#C7CDD4" stroke-opacity="0.28"/>
+  <text x="118" y="638" fill="#A8B0BA" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="500" letter-spacing="7">INTELIGENCIA  ESTRATEGIA</text>
+  <text x="218" y="675" fill="#A8B0BA" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="500" letter-spacing="7">RESULTADOS</text>
+</svg>

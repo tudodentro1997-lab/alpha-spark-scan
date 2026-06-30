@@ -6,6 +6,7 @@ import { AndrosIntelligentOutcome } from '../../models/AndrosIntelligentOutcome.
 import { AndrosIntelligentPattern } from '../../models/AndrosIntelligentPattern.js';
 import { AndrosIntelligentReport } from '../../models/AndrosIntelligentReport.js';
 import { AndrosIntelligentTimeline } from '../../models/AndrosIntelligentTimeline.js';
+import { AndrosIntelligentMarketStatePattern } from '../../models/AndrosIntelligentMarketStatePattern.js';
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
 import {
@@ -31,6 +32,10 @@ import {
   listLearningStats,
   updateLearningStatsFromTimeline
 } from './androsIntelligentStatsService.js';
+import {
+  listMarketStatePatterns,
+  updateMarketStatePatternsFromTimeline
+} from './androsIntelligentMarketStateService.js';
 
 class AndrosIntelligentService {
   constructor() {
@@ -172,19 +177,36 @@ class AndrosIntelligentService {
       return { snapshot: null, observations: 0 };
     }
 
+    const previousSnapshot = await AndrosIntelligentSnapshot.findOne({
+      market: asset.market,
+      symbol: asset.symbol,
+      timestamp: { $lt: snapshotPayload.timestamp }
+    }).sort({ timestamp: -1 }).lean();
+
     const snapshot = await AndrosIntelligentSnapshot.create(snapshotPayload);
-    const events = detectAndrosIntelligentObservations(snapshotPayload)
-      .map(event => ({ ...event, snapshotId: snapshot._id }));
+    const events = detectAndrosIntelligentObservations(snapshotPayload, previousSnapshot)
+      .map(event => ({
+        ...event,
+        snapshotId: snapshot._id,
+        assetTags: asset.tags || buildAssetTags(asset.market, asset.symbol),
+        evidence: {
+          ...(event.evidence || {}),
+          assetTags: asset.tags || buildAssetTags(asset.market, asset.symbol)
+        }
+      }));
 
     let inserted = 0;
     for (const event of events) {
+      const dedupeMs = String(event.eventType || '').startsWith('observed_strong_')
+        ? timeframeToMs(event.primaryTimeframe)
+        : timeframeToMs(event.primaryTimeframe) * 3;
       const exists = await AndrosIntelligentObservation.findOne({
         market: event.market,
         symbol: event.symbol,
         primaryTimeframe: event.primaryTimeframe,
         eventType: event.eventType,
         status: 'open',
-        createdAt: { $gte: new Date(Date.now() - timeframeToMs(event.primaryTimeframe) * 3) }
+        createdAt: { $gte: new Date(Date.now() - dedupeMs) }
       }).lean();
       if (exists) continue;
       await AndrosIntelligentObservation.create(event);
@@ -252,6 +274,7 @@ class AndrosIntelligentService {
       );
       const timeline = await this.createMovementTimeline({ observation, outcome });
       await updateLearningStatsFromTimeline(timeline);
+      await updateMarketStatePatternsFromTimeline(timeline, observation);
       resolved += 1;
     }
     return resolved;
@@ -335,7 +358,7 @@ class AndrosIntelligentService {
   }
 
   async getDashboard() {
-    const [enabled, assets, observationsOpen, observationsToday, timelinesToday, patterns, reports, recentTimelines] = await Promise.all([
+    const [enabled, assets, observationsOpen, observationsToday, timelinesToday, patterns, reports, latestReport, recentTimelines] = await Promise.all([
       getAndrosIntelligentEnabledSetting(),
       AndrosIntelligentAsset.countDocuments({ enabled: true }),
       AndrosIntelligentObservation.countDocuments({ status: 'open' }),
@@ -343,9 +366,10 @@ class AndrosIntelligentService {
       AndrosIntelligentTimeline.countDocuments({ createdAt: { $gte: startOfDay() } }),
       AndrosIntelligentPattern.find({}).sort({ occurrences: -1, confirmationRate: -1 }).limit(10).lean(),
       AndrosIntelligentReport.find({}).sort({ createdAt: -1 }).limit(3).lean(),
+      AndrosIntelligentReport.findOne({ type: 'daily', market: 'all', symbol: null }).sort({ generatedAt: -1, createdAt: -1 }).lean(),
       AndrosIntelligentTimeline.find({}).sort({ anchorTime: -1 }).limit(5).lean()
     ]);
-    return { status: { ...this.getStatus(), enabled, settingEnabled: enabled }, assets, observationsOpen, observationsToday, timelinesToday, topPatterns: patterns, recentReports: reports, recentTimelines };
+    return { status: { ...this.getStatus(), enabled, settingEnabled: enabled }, assets, observationsOpen, observationsToday, timelinesToday, topPatterns: patterns, recentReports: reports, latestReport, recentTimelines };
   }
 
   async listObservations(query = {}) {
@@ -373,6 +397,112 @@ class AndrosIntelligentService {
 
   async listLearningStats(query = {}) {
     return listLearningStats(query);
+  }
+
+  async listMarketStatePatterns(query = {}) {
+    return listMarketStatePatterns(query);
+  }
+
+  async getLearningSummary(query = {}) {
+    const sinceMinutes = Math.max(15, Math.min(24 * 60, Number(query.sinceMinutes || 60)));
+    const since = new Date(Date.now() - sinceMinutes * 60_000);
+    const limit = Math.max(1, Math.min(80, Number(query.limit || 24)));
+    const market = query.market ? String(query.market).toLowerCase() : null;
+    const symbol = query.symbol ? normalizeAndrosAssetSymbol(query.symbol) : null;
+    const baseFilter = {};
+    if (market) baseFilter.market = market;
+    if (symbol) baseFilter.symbol = symbol;
+
+    const [snapshotCounts, observationCounts, learnedStates] = await Promise.all([
+      AndrosIntelligentSnapshot.aggregate([
+        { $match: { ...baseFilter, timestamp: { $gte: since } } },
+        {
+          $group: {
+            _id: { market: '$market', symbol: '$symbol' },
+            readsLastWindow: { $sum: 1 },
+            lastReadAt: { $max: '$timestamp' }
+          }
+        }
+      ]),
+      AndrosIntelligentObservation.aggregate([
+        { $match: { ...baseFilter, timestamp: { $gte: since } } },
+        {
+          $group: {
+            _id: { market: '$market', symbol: '$symbol', eventType: '$eventType' },
+            count: { $sum: 1 },
+            lastSeenAt: { $max: '$timestamp' }
+          }
+        },
+        { $sort: { count: -1, lastSeenAt: -1 } }
+      ]),
+      listMarketStatePatterns({ ...query, limit: 300 })
+    ]);
+
+    const observationsByAsset = new Map();
+    for (const item of observationCounts) {
+      const key = `${item._id.market}:${item._id.symbol}`;
+      if (!observationsByAsset.has(key)) observationsByAsset.set(key, []);
+      observationsByAsset.get(key).push({
+        eventType: item._id.eventType,
+        count: item.count,
+        lastSeenAt: item.lastSeenAt
+      });
+    }
+
+    const statesByAsset = new Map();
+    for (const pattern of learnedStates) {
+      const key = `${pattern.market}:${pattern.symbol}`;
+      if (!statesByAsset.has(key)) statesByAsset.set(key, { up: [], down: [] });
+      const direction = pattern.expectedDirection === 'down' ? 'down' : pattern.expectedDirection === 'up' ? 'up' : null;
+      if (!direction) continue;
+      statesByAsset.get(key)[direction].push(compactLearnedState(pattern));
+    }
+
+    const rows = snapshotCounts
+      .map(item => {
+        const key = `${item._id.market}:${item._id.symbol}`;
+        const states = statesByAsset.get(key) || { up: [], down: [] };
+        const bestUp = pickBestLearnedState(states.up);
+        const bestDown = pickBestLearnedState(states.down);
+        const recentEvents = observationsByAsset.get(key) || [];
+        return {
+          market: item._id.market,
+          symbol: item._id.symbol,
+          sinceMinutes,
+          readsLastWindow: item.readsLastWindow,
+          lastReadAt: item.lastReadAt,
+          recentEvents: recentEvents.slice(0, 4),
+          bestUpState: bestUp,
+          bestDownState: bestDown,
+          strongestState: pickBestLearnedState([bestUp, bestDown].filter(Boolean)),
+          summary: buildLearningSummaryText({
+            symbol: item._id.symbol,
+            sinceMinutes,
+            readsLastWindow: item.readsLastWindow,
+            bestUp,
+            bestDown,
+            recentEvents
+          })
+        };
+      })
+      .sort((a, b) => {
+        const aScore = Number(a.strongestState?.occurrences || 0) * Number(a.strongestState?.confirmationRate || 0);
+        const bScore = Number(b.strongestState?.occurrences || 0) * Number(b.strongestState?.confirmationRate || 0);
+        return b.readsLastWindow - a.readsLastWindow || bScore - aScore;
+      })
+      .slice(0, limit);
+
+    return {
+      sinceMinutes,
+      generatedAt: new Date(),
+      assets: rows,
+      totals: {
+        assetsObserved: rows.length,
+        reads: rows.reduce((sum, item) => sum + Number(item.readsLastWindow || 0), 0),
+        withLearnedUpState: rows.filter(item => item.bestUpState).length,
+        withLearnedDownState: rows.filter(item => item.bestDownState).length
+      }
+    };
   }
 
   async listAssetHistories(query = {}) {
@@ -470,15 +600,23 @@ class AndrosIntelligentService {
     const dateKey = toDateKey(date);
     const start = new Date(`${dateKey}T00:00:00.000Z`);
     const end = new Date(start.getTime() + 24 * 60 * 60_000);
-    const [observations, outcomes, patterns] = await Promise.all([
+    const [assets, observations, outcomes, timelines, patterns, marketStatePatterns] = await Promise.all([
+      AndrosIntelligentAsset.find({ enabled: true }).sort({ market: 1, symbol: 1 }).lean(),
       AndrosIntelligentObservation.find({ createdAt: { $gte: start, $lt: end } }).lean(),
       AndrosIntelligentOutcome.find({ createdAt: { $gte: start, $lt: end } }).lean(),
-      AndrosIntelligentPattern.find({ lastUpdatedAt: { $gte: start, $lt: end } }).sort({ confirmations: -1 }).limit(20).lean()
+      AndrosIntelligentTimeline.find({ createdAt: { $gte: start, $lt: end } }).lean(),
+      AndrosIntelligentPattern.find({ lastUpdatedAt: { $gte: start, $lt: end } }).sort({ confirmations: -1 }).limit(40).lean(),
+      AndrosIntelligentMarketStatePattern.find({}).sort({ occurrences: -1, confirmationRate: -1 }).limit(2000).lean()
     ]);
 
     const bestTeachingAssets = summarizeAssets(observations);
+    const assetReports = buildDailyAssetReports({ assets, observations, timelines, marketStatePatterns });
+    const assetClassReports = buildDailyAssetClassReports(assetReports);
+    const sequenceSimilarityStats = buildSequenceSimilarityStats(assetReports, assetClassReports);
     const summary = [
-      `Andros IA Inteligente observou ${observations.length} eventos e resolveu ${outcomes.length} desfechos.`,
+      `Andros IA Inteligente gerou relatorio diario com ${observations.length} analises/observacoes e ${timelines.length || outcomes.length} movimentos resolvidos no dia.`,
+      `Cobertura: ${assetReports.length} ativos e ${assetClassReports.length} classes de mercado.`,
+      `Similaridade media das sequencias aprendidas: ${Math.round((sequenceSimilarityStats.avgSequenceSimilarityRate || 0) * 100)}%.`,
       patterns.length ? `Padroes atualizados: ${patterns.slice(0, 5).map(p => `${p.symbolScope}/${p.eventType}`).join(', ')}.` : 'Nenhum padrao ganhou amostra suficiente hoje.'
     ].join(' ');
 
@@ -497,7 +635,11 @@ class AndrosIntelligentService {
         confirmedPatterns: patterns.filter(p => p.confirmationRate >= 0.55).slice(0, 20),
         failedPatterns: patterns.filter(p => p.failureRate >= 0.45).slice(0, 20),
         bestTeachingAssets,
-        indicatorLeadLagStats: {},
+        indicatorLeadLagStats: aggregateReportLeadLag(timelines),
+        assetReports,
+        assetClassReports,
+        sequenceSimilarityStats,
+        generatedAt: new Date(),
         summary
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -535,6 +677,293 @@ class AndrosIntelligentService {
       }
     };
   }
+}
+
+function compactLearnedState(pattern) {
+  if (!pattern) return null;
+  return {
+    symbol: pattern.symbol,
+    market: pattern.market,
+    eventType: pattern.eventType,
+    timeframe: pattern.timeframe,
+    expectedDirection: pattern.expectedDirection,
+    occurrences: Number(pattern.occurrences || 0),
+    confirmationRate: Number(pattern.confirmationRate || 0),
+    failureRate: Number(pattern.failureRate || 0),
+    sampleStage: pattern.sampleStage,
+    regime: pattern.regime,
+    state: pattern.state,
+    indicatorStats: pattern.indicatorStats || {},
+    timeframeContext: pattern.timeframeContext,
+    learnedSummary: pattern.learnedSummary,
+    lastUpdatedAt: pattern.lastUpdatedAt
+  };
+}
+
+function pickBestLearnedState(states = []) {
+  return (states || [])
+    .filter(Boolean)
+    .sort((a, b) => {
+      const aScore = Number(a.occurrences || 0) * Math.max(0.01, Number(a.confirmationRate || 0));
+      const bScore = Number(b.occurrences || 0) * Math.max(0.01, Number(b.confirmationRate || 0));
+      return bScore - aScore || Number(b.occurrences || 0) - Number(a.occurrences || 0);
+    })[0] || null;
+}
+
+function buildLearningSummaryText({ symbol, sinceMinutes, readsLastWindow, bestUp, bestDown, recentEvents }) {
+  const parts = [`${symbol} teve ${readsLastWindow} leituras nos ultimos ${sinceMinutes} min.`];
+  if (bestUp) {
+    parts.push(`Alta: ${Math.round(bestUp.confirmationRate * 100)}% em ${bestUp.occurrences} ocorrencias quando RSI ${rangeText(bestUp.indicatorStats?.before?.rsi)}, MACD ${rangeText(bestUp.indicatorStats?.before?.macdHistogram)}, EMA ${bestUp.state?.before?.emaState || '-'} e volume ${rangeText(bestUp.indicatorStats?.before?.volumeRatio)}x.`);
+  }
+  if (bestDown) {
+    parts.push(`Queda: ${Math.round(bestDown.confirmationRate * 100)}% em ${bestDown.occurrences} ocorrencias quando RSI ${rangeText(bestDown.indicatorStats?.before?.rsi)}, MACD ${rangeText(bestDown.indicatorStats?.before?.macdHistogram)}, EMA ${bestDown.state?.before?.emaState || '-'} e volume ${rangeText(bestDown.indicatorStats?.before?.volumeRatio)}x.`);
+  }
+  if (!bestUp && !bestDown) {
+    parts.push('Ainda sem padrao estatistico resolvido para alta/queda; apenas acumulando leitura.');
+  }
+  if ((recentEvents || []).length) {
+    parts.push(`Eventos recentes: ${recentEvents.slice(0, 3).map(item => `${item.eventType} x${item.count}`).join(', ')}.`);
+  }
+  return parts.join(' ');
+}
+
+function buildDailyAssetReports({ assets = [], observations = [], timelines = [], marketStatePatterns = [] }) {
+  return assets.map(asset => {
+    const symbol = asset.symbol;
+    const market = asset.market;
+    const assetPatterns = marketStatePatterns.filter(pattern => pattern.market === market && pattern.symbol === symbol);
+    const assetObservations = observations.filter(item => item.market === market && item.symbol === symbol);
+    const assetTimelines = timelines.filter(item => item.market === market && item.symbol === symbol);
+    const assetClass = assetPatterns[0]?.assetClass || classifyReportAssetClass(market, symbol, asset.tags);
+    const similarity = calculateReportSimilarity(assetPatterns);
+    const leadLag = aggregateReportLeadLag(assetTimelines);
+    const topEvents = countBy(assetObservations.map(item => item.eventType)).slice(0, 8);
+
+    return {
+      market,
+      symbol,
+      assetClass,
+      tags: asset.tags || [],
+      analysesToday: assetObservations.length,
+      resolvedMovementsToday: assetTimelines.length,
+      confirmedToday: assetTimelines.filter(item => item.confirmed).length,
+      failedToday: assetTimelines.filter(item => item.failed).length,
+      inconclusiveToday: assetTimelines.filter(item => item.inconclusive).length,
+      learnedSequences: assetPatterns.length,
+      stableSequences: assetPatterns.filter(item => item.adaptiveStatus === 'stable').length,
+      unstableSequences: assetPatterns.filter(item => ['unstable', 'needs_reclustering'].includes(item.adaptiveStatus)).length,
+      sequenceSimilarityRate: similarity.sequenceSimilarityRate,
+      indicatorSimilarityRate: similarity.indicatorSimilarityRate,
+      avgConfirmationRate: similarity.avgConfirmationRate,
+      avgMismatchRate: similarity.avgMismatchRate,
+      avgFailureRate: similarity.avgFailureRate,
+      topEvents,
+      leadLag,
+      topSimilarSequences: assetPatterns.slice(0, 6).map(pattern => compactReportPattern(pattern)),
+      reportSummary: buildAssetReportSummary({
+        symbol,
+        assetClass,
+        analysesToday: assetObservations.length,
+        resolvedMovementsToday: assetTimelines.length,
+        similarity,
+        patterns: assetPatterns
+      })
+    };
+  });
+}
+
+function buildDailyAssetClassReports(assetReports = []) {
+  const grouped = new Map();
+  for (const report of assetReports) {
+    const key = report.assetClass || report.market || 'unknown';
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(report);
+  }
+  return [...grouped.entries()].map(([assetClass, reports]) => {
+    const analysesToday = sum(reports.map(item => item.analysesToday));
+    const resolvedMovementsToday = sum(reports.map(item => item.resolvedMovementsToday));
+    const learnedSequences = sum(reports.map(item => item.learnedSequences));
+    const stableSequences = sum(reports.map(item => item.stableSequences));
+    const unstableSequences = sum(reports.map(item => item.unstableSequences));
+    const sequenceSimilarityRate = weightedAverage(reports, 'sequenceSimilarityRate', 'learnedSequences');
+    const indicatorSimilarityRate = weightedAverage(reports, 'indicatorSimilarityRate', 'learnedSequences');
+    const avgConfirmationRate = weightedAverage(reports, 'avgConfirmationRate', 'learnedSequences');
+    const avgMismatchRate = weightedAverage(reports, 'avgMismatchRate', 'learnedSequences');
+    return {
+      assetClass,
+      assets: reports.length,
+      analysesToday,
+      resolvedMovementsToday,
+      learnedSequences,
+      stableSequences,
+      unstableSequences,
+      sequenceSimilarityRate,
+      indicatorSimilarityRate,
+      avgConfirmationRate,
+      avgMismatchRate,
+      strongestAssets: reports
+        .filter(item => item.learnedSequences > 0)
+        .sort((a, b) => Number(b.sequenceSimilarityRate || 0) - Number(a.sequenceSimilarityRate || 0))
+        .slice(0, 6)
+        .map(item => ({
+          symbol: item.symbol,
+          analysesToday: item.analysesToday,
+          learnedSequences: item.learnedSequences,
+          sequenceSimilarityRate: item.sequenceSimilarityRate,
+          indicatorSimilarityRate: item.indicatorSimilarityRate
+        })),
+      reportSummary: `${assetClass}: ${analysesToday} analises hoje, ${learnedSequences} sequencias aprendidas, similaridade media ${Math.round((sequenceSimilarityRate || 0) * 100)}%, indicadores parecidos ${Math.round((indicatorSimilarityRate || 0) * 100)}%.`
+    };
+  }).sort((a, b) => Number(b.analysesToday || 0) - Number(a.analysesToday || 0));
+}
+
+function buildSequenceSimilarityStats(assetReports = [], assetClassReports = []) {
+  return {
+    assetsCovered: assetReports.length,
+    classesCovered: assetClassReports.length,
+    totalAnalysesToday: sum(assetReports.map(item => item.analysesToday)),
+    totalResolvedMovementsToday: sum(assetReports.map(item => item.resolvedMovementsToday)),
+    totalLearnedSequences: sum(assetReports.map(item => item.learnedSequences)),
+    totalStableSequences: sum(assetReports.map(item => item.stableSequences)),
+    totalUnstableSequences: sum(assetReports.map(item => item.unstableSequences)),
+    avgSequenceSimilarityRate: weightedAverage(assetReports, 'sequenceSimilarityRate', 'learnedSequences'),
+    avgIndicatorSimilarityRate: weightedAverage(assetReports, 'indicatorSimilarityRate', 'learnedSequences'),
+    avgConfirmationRate: weightedAverage(assetReports, 'avgConfirmationRate', 'learnedSequences'),
+    avgMismatchRate: weightedAverage(assetReports, 'avgMismatchRate', 'learnedSequences')
+  };
+}
+
+function calculateReportSimilarity(patterns = []) {
+  const learned = patterns.filter(Boolean);
+  return {
+    sequenceSimilarityRate: averageWeighted(learned.map(pattern => ({
+      value: 1 - Number(pattern.mismatchRate || 0),
+      weight: Number(pattern.occurrences || 1)
+    }))),
+    indicatorSimilarityRate: averageWeighted(learned.map(pattern => ({
+      value: calculateIndicatorAgreement(pattern),
+      weight: Number(pattern.occurrences || 1)
+    }))),
+    avgConfirmationRate: averageWeighted(learned.map(pattern => ({
+      value: Number(pattern.confirmationRate || 0),
+      weight: Number(pattern.occurrences || 1)
+    }))),
+    avgMismatchRate: averageWeighted(learned.map(pattern => ({
+      value: Number(pattern.mismatchRate || 0),
+      weight: Number(pattern.occurrences || 1)
+    }))),
+    avgFailureRate: averageWeighted(learned.map(pattern => ({
+      value: Number(pattern.failureRate || 0),
+      weight: Number(pattern.occurrences || 1)
+    })))
+  };
+}
+
+function calculateIndicatorAgreement(pattern = {}) {
+  const leadLag = pattern.sequenceStats?.leadLag || {};
+  let total = 0;
+  let aligned = 0;
+  for (const stats of Object.values(leadLag)) {
+    const itemTotal = Number(stats?.total || 0);
+    total += itemTotal;
+    aligned += Number(stats?.anticipated || 0) + Number(stats?.confirmed || 0);
+  }
+  if (total > 0) return aligned / total;
+  return Math.max(0, 1 - Number(pattern.mismatchRate || 0));
+}
+
+function compactReportPattern(pattern = {}) {
+  return {
+    eventType: pattern.eventType,
+    timeframe: pattern.timeframe,
+    expectedDirection: pattern.expectedDirection,
+    occurrences: Number(pattern.occurrences || 0),
+    confirmationRate: Number(pattern.confirmationRate || 0),
+    failureRate: Number(pattern.failureRate || 0),
+    mismatchRate: Number(pattern.mismatchRate || 0),
+    sequenceSimilarityRate: Math.max(0, 1 - Number(pattern.mismatchRate || 0)),
+    indicatorSimilarityRate: calculateIndicatorAgreement(pattern),
+    adaptiveStatus: pattern.adaptiveStatus || 'collecting',
+    sampleStage: pattern.sampleStage,
+    before: pattern.state?.before || {},
+    anchor: pattern.state?.anchor || {},
+    sequenceStats: {
+      before: pattern.sequenceStats?.before || {},
+      anchor: pattern.sequenceStats?.anchor || {},
+      after: pattern.sequenceStats?.after || {},
+      leadLag: pattern.sequenceStats?.leadLag || {}
+    },
+    learnedSummary: pattern.learnedSummary,
+    reorganizationNote: pattern.lastReorganizationNote || null
+  };
+}
+
+function buildAssetReportSummary({ symbol, assetClass, analysesToday, resolvedMovementsToday, similarity, patterns }) {
+  const top = patterns[0];
+  if (!patterns.length) {
+    return `${symbol} (${assetClass}) teve ${analysesToday} analises hoje e ${resolvedMovementsToday} movimentos resolvidos, mas ainda nao tem sequencias aprendidas suficientes para comparar indicadores parecidos.`;
+  }
+  return `${symbol} (${assetClass}) teve ${analysesToday} analises hoje, ${resolvedMovementsToday} movimentos resolvidos e ${patterns.length} sequencias aprendidas. Similaridade das sequencias: ${Math.round((similarity.sequenceSimilarityRate || 0) * 100)}%; indicadores parecidos: ${Math.round((similarity.indicatorSimilarityRate || 0) * 100)}%. Sequencia mais forte: ${top.eventType}/${top.timeframe} com ${top.occurrences} ocorrencias e ${Math.round((top.confirmationRate || 0) * 100)}% de confirmacao.`;
+}
+
+function aggregateReportLeadLag(timelines = []) {
+  const stats = {};
+  for (const timeline of timelines || []) {
+    for (const item of timeline.leadLag || []) {
+      const key = item.indicator || 'unknown';
+      if (!stats[key]) stats[key] = { anticipated: 0, confirmed: 0, lagged: 0, failed: 0, neutral: 0, total: 0 };
+      if (stats[key][item.status] == null) stats[key][item.status] = 0;
+      stats[key][item.status] += 1;
+      stats[key].total += 1;
+    }
+  }
+  return stats;
+}
+
+function classifyReportAssetClass(market, symbol, tags = []) {
+  const normalizedMarket = String(market || 'unknown').toLowerCase();
+  const value = String(symbol || '').toUpperCase();
+  const tagSet = new Set((tags || []).map(tag => String(tag).toLowerCase()));
+  if (normalizedMarket !== 'crypto') return normalizedMarket;
+  if (value === 'BTC/USDT' || tagSet.has('btc')) return 'crypto_btc';
+  if (value === 'ETH/USDT' || tagSet.has('eth')) return 'crypto_eth';
+  if (tagSet.has('memecoin') || ['DOGE/USDT', 'WIF/USDT', 'PEPE/USDT', 'FLOKI/USDT'].includes(value)) return 'crypto_memecoin';
+  if (tagSet.has('large_cap')) return 'crypto_large_cap';
+  if (tagSet.has('ai')) return 'crypto_ai';
+  return 'crypto_altcoin';
+}
+
+function countBy(values = []) {
+  const map = new Map();
+  for (const value of values.filter(Boolean)) map.set(value, Number(map.get(value) || 0) + 1);
+  return [...map.entries()].map(([eventType, count]) => ({ eventType, count })).sort((a, b) => b.count - a.count);
+}
+
+function weightedAverage(items = [], valueKey, weightKey) {
+  return averageWeighted(items.map(item => ({ value: item[valueKey], weight: item[weightKey] })));
+}
+
+function averageWeighted(items = []) {
+  let totalWeight = 0;
+  let total = 0;
+  for (const item of items) {
+    const value = Number(item.value);
+    const weight = Math.max(0, Number(item.weight || 0));
+    if (!Number.isFinite(value) || weight <= 0) continue;
+    total += value * weight;
+    totalWeight += weight;
+  }
+  return totalWeight > 0 ? total / totalWeight : 0;
+}
+
+function sum(values = []) {
+  return values.reduce((total, value) => total + Number(value || 0), 0);
+}
+
+function rangeText(stat) {
+  if (!stat || !Number.isFinite(Number(stat.p25)) || !Number.isFinite(Number(stat.p75))) return '-';
+  const avg = Number.isFinite(Number(stat.avg)) ? ` med ${Number(stat.avg).toFixed(2)}` : '';
+  return `${Number(stat.p25).toFixed(2)}-${Number(stat.p75).toFixed(2)}${avg}`;
 }
 
 function normalizeMarkets(value) {

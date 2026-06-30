@@ -13,6 +13,11 @@ export default {
       },
     },
     extend: {
+      fontFamily: {
+        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        display: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        mono: ["JetBrains Mono", "SFMono-Regular", "ui-monospace", "Menlo", "monospace"],
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
@@ -65,11 +70,43 @@ export default {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        andros: {
+          obsidian: "hsl(var(--andros-obsidian))",
+          graphite: "hsl(var(--andros-graphite))",
+          slate: "hsl(var(--andros-slate))",
+          steel: "hsl(var(--andros-steel))",
+          ivory: "hsl(var(--andros-ivory))",
+          blue: "hsl(var(--andros-blue))",
+          cyan: "hsl(var(--andros-cyan))",
+          green: "hsl(var(--andros-green))",
+          amber: "hsl(var(--andros-amber))",
+          red: "hsl(var(--andros-red))",
+        },
       },
       borderRadius: {
+        "2xl": "var(--radius-2xl)",
+        xl: "var(--radius-xl)",
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        md: "var(--radius-md)",
+        sm: "var(--radius-sm)",
+      },
+      boxShadow: {
+        "andros-xs": "var(--shadow-andros-xs)",
+        "andros-sm": "var(--shadow-andros-sm)",
+        "andros-md": "var(--shadow-andros-md)",
+        "andros-lg": "var(--shadow-andros-lg)",
+        "andros-focus": "var(--shadow-andros-focus)",
+      },
+      spacing: {
+        "andros-1": "var(--space-1)",
+        "andros-2": "var(--space-2)",
+        "andros-3": "var(--space-3)",
+        "andros-4": "var(--space-4)",
+        "andros-5": "var(--space-5)",
+        "andros-6": "var(--space-6)",
+        "andros-8": "var(--space-8)",
+        "andros-10": "var(--space-10)",
+        "andros-12": "var(--space-12)",
       },
       keyframes: {
         "accordion-down": {

@@ -1,0 +1,19 @@
+<svg width="960" height="540" viewBox="0 0 960 540" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ANDROS loading screen">
+  <defs>
+    <linearGradient id="metal" x1="398" y1="138" x2="562" y2="340" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#AEB7C0"/>
+      <stop offset="1" stop-color="#F4F6F7"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" fill="#070A0F"/>
+  <circle cx="480" cy="258" r="124" stroke="#FFFFFF" stroke-opacity="0.05"/>
+  <g transform="translate(378 124) scale(2.04)">
+    <path d="M47 15L18 72H36L46 62H38L48 32L47 15Z" fill="url(#metal)"/>
+    <path d="M52 22L82 72H62L54 62H62L52 42V22Z" fill="url(#metal)"/>
+    <path d="M50 35L54 72H46L50 35Z" fill="url(#metal)"/>
+  </g>
+  <text x="480" y="402" text-anchor="middle" fill="#E9ECEF" font-family="Inter, Arial, sans-serif" font-size="36" font-weight="650" letter-spacing="12">ANDROS</text>
+  <rect x="392" y="432" width="176" height="3" rx="1.5" fill="#1B2430"/>
+  <rect x="392" y="432" width="70" height="3" rx="1.5" fill="#C7CDD4"/>
+</svg>

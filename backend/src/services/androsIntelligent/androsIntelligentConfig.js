@@ -65,8 +65,8 @@ export function getAndrosIntelligentCycleMinutes() {
 }
 
 export function getAndrosIntelligentMaxAssetsPerCycle() {
-  const raw = Number(process.env.ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE || 8);
-  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 8;
+  const raw = Number(process.env.ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE || 60);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 60;
 }
 
 export function timeframeToMs(timeframe) {

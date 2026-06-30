@@ -56,6 +56,16 @@ export async function getAndrosIntelligentLearningStats(req, res) {
   res.json({ success: true, data });
 }
 
+export async function getAndrosIntelligentMarketStatePatterns(req, res) {
+  const data = await androsIntelligentService.listMarketStatePatterns(req.query || {});
+  res.json({ success: true, data });
+}
+
+export async function getAndrosIntelligentLearningSummary(req, res) {
+  const data = await androsIntelligentService.getLearningSummary(req.query || {});
+  res.json({ success: true, data });
+}
+
 export async function postAndrosIntelligentDailyReport(req, res) {
   const report = await androsIntelligentService.generateDailyReport(req.body?.date ? new Date(req.body.date) : new Date());
   res.json({ success: true, data: report });

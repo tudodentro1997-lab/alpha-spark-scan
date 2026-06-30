@@ -1,4 +1,5 @@
 import { UserHoldAsset } from '../models/UserHoldAsset.js';
+import { fundamentalService } from './fundamentalService.js';
 
 const TEXT_LIMITS = {
   coinGeckoId: 100,
@@ -37,8 +38,61 @@ function tenantId(uid) {
   return requiredText(uid, 'Usuario', 200);
 }
 
+const HOLD_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+function buildPerformance(asset, priceData = null, observedAt = new Date()) {
+  const currentPrice = optionalNumber(priceData?.price);
+  const basePrice = optionalNumber(asset.priceWhenAdded);
+  const quantity = optionalNumber(asset.quantity) ?? 1;
+  const changeUsd = currentPrice !== null && basePrice !== null ? (currentPrice - basePrice) * quantity : null;
+  const changePct = currentPrice !== null && basePrice > 0 ? ((currentPrice - basePrice) / basePrice) * 100 : null;
+  const status = changePct === null ? 'UNKNOWN' : Math.abs(changePct) < 0.01 ? 'FLAT' : changePct > 0 ? 'PROFIT' : 'LOSS';
+  return {
+    lastObservedPrice: currentPrice,
+    lastObservedAt: currentPrice !== null ? observedAt : asset.lastObservedAt || null,
+    lastObservedChangeUsd: changeUsd,
+    lastObservedChangePct: changePct,
+    lastObservedStatus: status,
+    lastObserved24hChangePct: optionalNumber(priceData?.change24h)
+  };
+}
+
+function shouldRefresh(asset, now = Date.now()) {
+  if (optionalNumber(asset.priceWhenAdded) === null) return false;
+  if (!asset.lastObservedAt || asset.lastObservedPrice === null || asset.lastObservedPrice === undefined) return true;
+  return now - new Date(asset.lastObservedAt).getTime() >= HOLD_REFRESH_INTERVAL_MS;
+}
+
+async function enrichHoldAssetsWithPerformance(assets = []) {
+  const now = Date.now();
+  const staleAssets = assets.filter((asset) => shouldRefresh(asset, now));
+  if (staleAssets.length) {
+    const prices = await fundamentalService.fetchSimplePrices(staleAssets.map((asset) => asset.coinGeckoId));
+    const observedAt = new Date();
+    const performanceById = new Map();
+    const operations = staleAssets
+      .map((asset) => {
+        const performance = buildPerformance(asset, prices[asset.coinGeckoId], observedAt);
+        if (performance.lastObservedPrice === null) return null;
+        performanceById.set(String(asset._id), performance);
+        return {
+          updateOne: {
+            filter: { _id: asset._id },
+            update: { $set: performance }
+          }
+        };
+      })
+      .filter(Boolean);
+    if (operations.length) await UserHoldAsset.bulkWrite(operations);
+    return assets.map((asset) => ({ ...asset, ...(performanceById.get(String(asset._id)) || {}) }));
+  }
+  return assets;
+}
+
 export async function listUserHoldAssets(uid) {
-  return UserHoldAsset.find({ uid: tenantId(uid) }).sort({ updatedAt: -1 }).lean();
+  const assets = await UserHoldAsset.find({ uid: tenantId(uid) }).sort({ updatedAt: -1 }).lean();
+  if (!assets.length) return assets;
+  return enrichHoldAssetsWithPerformance(assets);
 }
 
 export async function saveUserHoldAsset(uid, input = {}) {
@@ -59,6 +113,12 @@ export async function saveUserHoldAsset(uid, input = {}) {
         logoUrl: optionalText(input.logoUrl, TEXT_LIMITS.logoUrl),
         website: optionalText(input.website, TEXT_LIMITS.website),
         priceWhenAdded: optionalNumber(input.price),
+        quantity: optionalNumber(input.quantity) ?? 1,
+        lastObservedPrice: optionalNumber(input.price),
+        lastObservedAt: optionalNumber(input.price) !== null ? new Date() : null,
+        lastObservedChangePct: 0,
+        lastObservedChangeUsd: 0,
+        lastObservedStatus: optionalNumber(input.price) !== null ? 'FLAT' : 'UNKNOWN',
         scoreWhenAdded: optionalNumber(input.score),
         riskScoreWhenAdded: optionalNumber(input.riskScore),
         recommendationWhenAdded: optionalText(input.recommendation, TEXT_LIMITS.recommendation),

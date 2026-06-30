@@ -17,6 +17,7 @@ const androsIntelligentReportSchema = new mongoose.Schema({
   assetReports: { type: [mongoose.Schema.Types.Mixed], default: [] },
   assetClassReports: { type: [mongoose.Schema.Types.Mixed], default: [] },
   sequenceSimilarityStats: { type: mongoose.Schema.Types.Mixed, default: {} },
+  bestIndicatorConfigurations: { type: [mongoose.Schema.Types.Mixed], default: [] },
   generatedAt: { type: Date, default: Date.now },
   summary: { type: String, default: '' },
 }, { timestamps: true });

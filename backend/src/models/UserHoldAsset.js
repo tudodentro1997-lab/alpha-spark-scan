@@ -8,6 +8,16 @@ const userHoldAssetSchema = new mongoose.Schema({
   logoUrl: { type: String, default: '' },
   website: { type: String, default: '' },
   priceWhenAdded: { type: Number, default: null },
+  quantity: { type: Number, default: 1 },
+  lastObservedPrice: { type: Number, default: null },
+  lastObservedAt: { type: Date, default: null },
+  lastObservedChangePct: { type: Number, default: null },
+  lastObservedChangeUsd: { type: Number, default: null },
+  lastObservedStatus: {
+    type: String,
+    enum: ['PROFIT', 'LOSS', 'FLAT', 'UNKNOWN'],
+    default: 'UNKNOWN'
+  },
   scoreWhenAdded: { type: Number, default: null },
   riskScoreWhenAdded: { type: Number, default: null },
   recommendationWhenAdded: { type: String, default: '' },

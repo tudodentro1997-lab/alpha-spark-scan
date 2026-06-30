@@ -104,14 +104,14 @@ export function AndrosIntelligentPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-3xl border border-cyan-400/20 bg-gradient-to-br from-[#06131f] via-[#0D1117] to-[#050816] p-6 shadow-[0_0_40px_rgba(0,209,255,0.08)]">
+      <div className="relative overflow-hidden rounded-3xl border border-white/[0.075] bg-[#020305]/96 p-6 shadow-andros-md">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-4">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/30 bg-cyan-400/10">
-              <Brain className={cn("text-cyan-300", running && "animate-pulse")} size={28} />
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.055]">
+              <Brain className={cn("text-white/72", running && "animate-pulse")} size={28} />
             </div>
             <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.32em] text-cyan-300">Admin privado</p>
+              <p className="text-[10px] font-black uppercase tracking-[0.32em] text-white/42">Admin privado</p>
               <h2 className="mt-1 text-2xl font-black uppercase tracking-tight text-white">Andros IA Inteligente</h2>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-white/55">
                 Cerebro separado de observacao. Estuda candles, indicadores, padroes, rejeicoes, continuacoes e outcomes posteriores. Nao envia sinal, nao opera e nao altera o motor principal.
@@ -124,11 +124,11 @@ export function AndrosIntelligentPanel() {
               {runningAction === "disable" || runningAction === "enable" ? <Loader2 size={15} className="animate-spin" /> : <Brain size={15} />}
               {enabled ? "Desligar" : "Ligar Andros IA"}
             </Button>
-            <Button onClick={() => runAction("seed", () => androsRequest("/assets/seed", { method: "POST", body: "{}" }), "Ativos fixos semeados.")} disabled={Boolean(runningAction)} className="rounded-xl bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">
+            <Button onClick={() => runAction("seed", () => androsRequest("/assets/seed", { method: "POST", body: "{}" }), "Ativos fixos semeados.")} disabled={Boolean(runningAction)} variant="outline" className="rounded-xl border-white/10 bg-white/[0.045] text-white hover:bg-white/[0.075]">
               {runningAction === "seed" ? <Loader2 size={15} className="animate-spin" /> : <Database size={15} />}
               Semear ativos
             </Button>
-            <Button onClick={() => runAction("cycle", () => androsRequest("/cycle", { method: "POST", body: JSON.stringify({ maxAssets: 60 }) }), "Ciclo observacional concluido.")} disabled={Boolean(runningAction) || running} className="rounded-xl bg-primary text-black hover:bg-primary/90">
+            <Button onClick={() => runAction("cycle", () => androsRequest("/cycle", { method: "POST", body: JSON.stringify({ maxAssets: 60 }) }), "Ciclo observacional concluido.")} disabled={Boolean(runningAction) || running} className="rounded-xl bg-white text-black hover:bg-white/92">
               {runningAction === "cycle" || running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
               Rodar ciclo agora
             </Button>
@@ -490,18 +490,23 @@ function DailyReportSection({ report }: { report: any | null }) {
   const totals = report.sequenceSimilarityStats || {};
   const classes = Array.isArray(report.assetClassReports) ? report.assetClassReports : [];
   const assets = Array.isArray(report.assetReports) ? report.assetReports : [];
+  const bestConfigs = Array.isArray(report.bestIndicatorConfigurations)
+    ? report.bestIndicatorConfigurations
+    : Array.isArray(totals.topIndicatorConfigurations)
+      ? totals.topIndicatorConfigurations
+      : [];
 
   return (
     <Section title="Relatorio diario de aprendizado" icon={<RefreshCw size={18} />}>
-      <div className="rounded-2xl border border-cyan-400/10 bg-cyan-400/[0.035] p-4">
+      <div className="rounded-2xl border border-white/[0.075] bg-[#050609]/92 p-4">
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.28em] text-cyan-200">
+            <p className="text-[10px] font-black uppercase tracking-[0.28em] text-white/42">
               {report.dateKey || "Hoje"} / gerado {formatDateTime(report.generatedAt || report.updatedAt)}
             </p>
             <p className="mt-2 text-sm leading-6 text-white/65">{report.summary}</p>
           </div>
-          <span className="w-fit rounded-full bg-cyan-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-cyan-100">
+          <span className="w-fit rounded-full bg-white/[0.055] px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white/62">
             {totals.assetsCovered ?? assets.length} ativos
           </span>
         </div>
@@ -512,6 +517,29 @@ function DailyReportSection({ report }: { report: any | null }) {
           <MiniMetric label="Seq. aprendidas" value={totals.totalLearnedSequences ?? 0} />
           <MiniMetric label="Similaridade media" value={formatRate(totals.avgSequenceSimilarityRate)} />
         </div>
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-white/[0.075] bg-white/[0.032] p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.24em] text-white/48">Configuração que mais acertou movimento</p>
+            <p className="mt-2 text-xs leading-5 text-white/50">
+              Estas são as combinações de indicadores/candles que mais repetiram resultado confirmado. Use como base de calibração, não como regra definitiva sem amostra.
+            </p>
+          </div>
+          <span className="rounded-full bg-success/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-success">
+            Top {Math.min(bestConfigs.length, 3)}
+          </span>
+        </div>
+        {bestConfigs.length === 0 ? (
+          <p className="mt-3 text-xs text-white/45">Ainda não há configuração vencedora. Precisa de sequências resolvidas com indicadores parecidos.</p>
+        ) : (
+          <div className="mt-4 grid gap-3 xl:grid-cols-3">
+            {bestConfigs.slice(0, 3).map((config: any, index: number) => (
+              <IndicatorConfigCard key={`${config.symbol}:${config.eventType}:${config.timeframe}:${index}`} config={config} />
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mt-4 grid gap-3 xl:grid-cols-2">
@@ -536,6 +564,11 @@ function DailyReportSection({ report }: { report: any | null }) {
                     <MiniMetric label="Conf." value={formatRate(item.avgConfirmationRate)} />
                     <MiniMetric label="Diverg." value={formatRate(item.avgMismatchRate)} />
                   </div>
+                  {(item.bestIndicatorConfigurations || []).slice(0, 1).map((config: any, index: number) => (
+                    <div key={`${item.assetClass}:config:${index}`} className="mt-3">
+                      <IndicatorConfigCard config={config} compact />
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
@@ -581,6 +614,11 @@ function DailyReportSection({ report }: { report: any | null }) {
                         </p>
                       </div>
                     ))}
+                    {(asset.bestIndicatorConfigurations || []).slice(0, 2).map((config: any, index: number) => (
+                      <div key={`${asset.symbol}:best-config:${index}`} className="mt-3">
+                        <IndicatorConfigCard config={config} compact />
+                      </div>
+                    ))}
                   </div>
                 ))}
             </div>
@@ -598,6 +636,71 @@ function MetricCard({ label, value, tone = "cyan" }: { label: string; value: any
     amber: "text-amber-200 border-amber-400/15 bg-amber-400/5"
   };
   return <div className={cn("rounded-2xl border p-4", tones[tone])}><p className="text-[10px] font-black uppercase tracking-[0.24em] opacity-70">{label}</p><p className="mt-2 text-xl font-black text-white">{value}</p></div>;
+}
+
+function IndicatorConfigCard({ config, compact = false }: { config: any; compact?: boolean }) {
+  const before = config.configuration?.beforeMove || {};
+  const trigger = config.configuration?.triggerCandle || {};
+  const roles = Array.isArray(config.indicatorRoles) ? config.indicatorRoles : [];
+  return (
+    <div className={cn("rounded-xl border border-white/[0.075] bg-black/22 p-3", !compact && "min-h-full")}>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-[9px] font-black uppercase tracking-widest text-white/45">
+            {config.symbol || "-"} / {config.timeframe || "-"} / {config.expectedDirection || "-"}
+          </p>
+          <p className="mt-1 text-xs font-black uppercase tracking-widest text-white/75">{config.eventType || "setup observado"}</p>
+        </div>
+        <span className="rounded-full bg-success/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-success">
+          score {formatRate(config.score)}
+        </span>
+      </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <MiniMetric label="Acerto" value={formatRate(config.confirmationRate)} />
+        <MiniMetric label="Ocorr." value={config.occurrences ?? 0} />
+        <MiniMetric label="Diverg." value={formatRate(config.mismatchRate)} />
+      </div>
+
+      <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-2">
+        <p className="text-[9px] font-black uppercase tracking-widest text-white/40">Antes do movimento</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <MiniMetric label="RSI" value={formatConfigRange(before.rsi)} />
+          <MiniMetric label="MACD hist." value={formatConfigRange(before.macdHistogram)} />
+          <MiniMetric label="Volume" value={formatConfigRange(before.volumeRatio, "x")} />
+          <MiniMetric label="ADX" value={formatConfigRange(before.adx)} />
+          <MiniMetric label="EMA" value={before.emaState || "-"} />
+          <MiniMetric label="Estrutura" value={before.structureBias || "-"} />
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-2">
+        <p className="text-[9px] font-black uppercase tracking-widest text-white/40">Candle / trigger</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <MiniMetric label="Candle" value={trigger.candleMove || "-"} />
+          <MiniMetric label="Padrão" value={trigger.candlePattern || "-"} />
+          <MiniMetric label="RSI" value={formatConfigRange(trigger.rsi)} />
+          <MiniMetric label="Volume" value={formatConfigRange(trigger.volumeRatio, "x")} />
+          <MiniMetric label="ADX" value={formatConfigRange(trigger.adx)} />
+          <MiniMetric label="Corpo" value={formatConfigRange(trigger.bodyPct, "%")} />
+        </div>
+      </div>
+
+      {roles.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1">
+          {roles.slice(0, 4).map((role: any) => (
+            <span key={role.indicator} className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
+              {role.indicator}: ant. {formatRate(role.anticipatedRate)} conf. {formatRate(role.confirmedRate)}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {!compact && config.readableRule && (
+        <p className="mt-3 text-xs leading-5 text-white/55">{config.readableRule}</p>
+      )}
+    </div>
+  );
 }
 
 function MiniMetric({ label, value }: { label: string; value: any }) {
@@ -653,7 +756,7 @@ function LearnedStateCard({ title, state, tone }: { title: string; state: any; t
 }
 
 function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return <div className="rounded-3xl border border-white/10 bg-[#0D1117]/80 p-5 shadow-[0_0_30px_rgba(0,0,0,0.18)]"><div className="mb-4 flex items-center gap-2 text-white"><span className="text-cyan-300">{icon}</span><h3 className="text-sm font-black uppercase tracking-[0.22em]">{title}</h3></div>{children}</div>;
+  return <div className="rounded-3xl border border-white/[0.075] bg-[#0D1117]/82 p-5 shadow-andros-sm"><div className="mb-4 flex items-center gap-2 text-white"><span className="text-white/52">{icon}</span><h3 className="text-sm font-black uppercase tracking-[0.22em]">{title}</h3></div>{children}</div>;
 }
 
 function EmptyState({ text }: { text: string }) {
@@ -699,6 +802,18 @@ function labelAssetClass(value: any) {
   };
   const key = String(value || "unknown");
   return labels[key] || key.replace(/_/g, " ");
+}
+
+function formatConfigRange(range: any, suffix = "") {
+  if (!range) return "-";
+  const p25 = Number(range.p25);
+  const p75 = Number(range.p75);
+  const median = Number(range.median ?? range.avg);
+  if (Number.isFinite(p25) && Number.isFinite(p75)) {
+    return `${p25.toFixed(2)}-${p75.toFixed(2)}${suffix}`;
+  }
+  if (Number.isFinite(median)) return `${median.toFixed(2)}${suffix}`;
+  return "-";
 }
 
 function formatRatio(value: any) {

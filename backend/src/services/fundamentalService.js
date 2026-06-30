@@ -163,6 +163,7 @@ class FundamentalService {
     this.coinSearchCache = new Map();
     this.coinDetailCache = new Map();
     this.priceHistoryCache = new Map();
+    this.simplePriceCache = new Map();
     this.marketHistoryCache = new Map();
     this.holdScanCache = new Map();
     this.defiLlamaProtocolsCache = null;
@@ -405,6 +406,29 @@ class FundamentalService {
     const data = await this.fetchJson(`${COINGECKO_BASE}/coins/${id}/market_chart?vs_currency=usd&days=${days}`);
     const prices = data?.prices?.map((p) => p[1]) ?? null;
     if (prices) this.priceHistoryCache.set(cacheKey, { timestamp: Date.now(), data: prices });
+    return prices;
+  }
+
+  async fetchSimplePrices(ids = []) {
+    const normalizedIds = [...new Set((ids || []).map((id) => String(id || '').trim().toLowerCase()).filter(Boolean))];
+    if (!normalizedIds.length) return {};
+    const cacheKey = normalizedIds.sort().join(',');
+    const cached = this.simplePriceCache.get(cacheKey);
+    if (cached && (Date.now() - cached.timestamp < 15 * 60 * 1000)) return cached.data;
+
+    const data = await this.fetchJson(
+      `${COINGECKO_BASE}/simple/price?ids=${encodeURIComponent(cacheKey)}&vs_currencies=usd&include_24hr_change=true`,
+      12000
+    );
+    const prices = {};
+    for (const id of normalizedIds) {
+      const item = data?.[id];
+      prices[id] = {
+        price: Number.isFinite(Number(item?.usd)) ? Number(item.usd) : null,
+        change24h: Number.isFinite(Number(item?.usd_24h_change)) ? Number(item.usd_24h_change) : null
+      };
+    }
+    this.simplePriceCache.set(cacheKey, { timestamp: Date.now(), data: prices });
     return prices;
   }
 

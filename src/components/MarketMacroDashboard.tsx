@@ -8,6 +8,7 @@ import { MarketScoreGaugeCard } from "./MarketScore";
 import { BTCMacroCompass } from "./BTCMacroCompass";
 import { MacroTrendCard } from "./MacroTrendCard";
 import { LiquidityMap } from "./LiquidityMap";
+import { HoldPortfolioPanel } from "./HoldPortfolioPanel";
 import { 
   X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
   Layers 
@@ -112,6 +113,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
                 description={scoreData?.insight || t("macro_market_desc")} 
                 compact
               />
+              <HoldPortfolioPanel onAnalyze={onAnalyze} />
             </div>
             <div className="xl:col-span-9 space-y-6">
               <BTCMacroCompass vitals={scoreData?.rawData} />

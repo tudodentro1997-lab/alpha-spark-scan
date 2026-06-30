@@ -16,13 +16,14 @@ import { PricingModal } from "@/components/PricingModal";
 import { RadarPanel } from "@/components/RadarPanel";
 import { RadarAuditPanel } from "@/components/RadarAuditPanel";
 import { AutoSignalsAuditPanel } from "@/components/AutoSignalsAuditPanel";
+import { AndrosIntelligentPanel } from "@/components/AndrosIntelligentPanel";
 import { 
   Zap, Shield, Star, Crown, Settings, 
   TrendingUp, TrendingDown, Clock, Search, 
   BarChart3, LayoutDashboard, History, Wallet, 
   Globe, Info, MessageSquare, Newspaper, 
   Maximize2, ChevronRight, Menu, X, Filter,
-  ArrowRight, Download, Share2, Eye, EyeOff,
+  ArrowRight, Download, Share2, Eye, EyeOff, Brain,
   Bell, Radar, Loader2, ShieldCheck
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -72,6 +73,80 @@ const PublicNexusComingSoon = () => (
     </p>
   </div>
 );
+
+const AndrosBrandRail = () => {
+  const features = [
+    { icon: Brain, title: "Analise inteligente", text: "IA privada para ler contexto, risco e estrutura de mercado." },
+    { icon: TrendingUp, title: "Sinais filtrados", text: "Oportunidades com entrada, stop, alvos e invalidacao." },
+    { icon: ShieldCheck, title: "Gestao de risco", text: "Disciplina operacional antes de qualquer decisao." },
+    { icon: Radar, title: "Radar continuo", text: "Mercado monitorado para separar ruido de setup real." },
+  ];
+
+  return (
+    <aside className="hidden xl:flex w-[360px] 2xl:w-[410px] shrink-0 flex-col overflow-hidden rounded-[34px] border border-white/10 bg-[linear-gradient(155deg,rgba(255,255,255,0.075),rgba(255,255,255,0.018)_42%,rgba(199,168,95,0.08))] shadow-[0_30px_90px_rgba(0,0,0,0.58)] min-h-[calc(100vh-40px)] sticky top-5">
+      <div className="relative flex flex-1 flex-col px-8 py-9">
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full bg-white/10 blur-[90px]" />
+          <div className="absolute bottom-12 right-[-80px] h-72 w-72 rounded-full bg-[#C7A85F]/12 blur-[100px]" />
+          <img src="/brand/andros-watermark.svg" alt="" className="absolute bottom-24 left-[-90px] w-[360px] opacity-[0.035]" />
+        </div>
+
+        <div className="relative flex flex-col items-center text-center">
+          <img src="/brand/andros-logo-vertical.svg" alt="ANDROS" className="w-52 drop-shadow-[0_18px_40px_rgba(255,255,255,0.08)]" />
+          <div className="mt-7 h-px w-36 bg-gradient-to-r from-transparent via-[#C7A85F]/80 to-transparent" />
+          <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.46em] text-white/45">Inteligencia - Estrategia - Resultado</p>
+          <h2 className="mt-8 max-w-[300px] text-3xl font-black uppercase leading-[1.05] tracking-[-0.04em] text-white">
+            Inteligencia que <span className="text-[#D6B66C]">transforma</span> o mercado
+          </h2>
+          <p className="mt-5 max-w-[290px] text-sm leading-6 text-white/55">
+            Uma plataforma premium para analisar, filtrar e executar decisoes com mais clareza.
+          </p>
+        </div>
+
+        <div className="relative mt-10 grid grid-cols-2 gap-3">
+          {features.map((feature) => (
+            <div key={feature.title} className="rounded-2xl border border-white/10 bg-black/22 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <feature.icon size={18} className="mb-3 text-[#D6B66C]" />
+              <h3 className="text-[10px] font-black uppercase tracking-[0.18em] text-white">{feature.title}</h3>
+              <p className="mt-2 text-[11px] leading-5 text-white/45">{feature.text}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="relative mt-auto overflow-hidden rounded-3xl border border-[#D6B66C]/25 bg-gradient-to-br from-[#D6B66C]/12 via-white/[0.025] to-black/20 p-5">
+          <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-[#D6B66C]/20 blur-2xl" />
+          <p className="text-[10px] font-black uppercase tracking-[0.36em] text-[#D6B66C]">Plano - Execute - Evolua</p>
+          <p className="mt-3 text-sm font-semibold leading-6 text-white/70">
+            Mente forte. Estrategia afiada. Resultados extraordinarios.
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+};
+
+const AndrosExecutiveStrip = ({ activeTab, isLive, isAdmin, user }) => {
+  const stats = [
+    { label: "Modulo ativo", value: activeTab === "overview" ? "Dashboard" : activeTab.toUpperCase(), delta: "online" },
+    { label: "Status do motor", value: isLive ? "Live" : "HTTP", delta: isLive ? "tempo real" : "fallback" },
+    { label: "Perfil", value: isAdmin ? "Admin" : ((user as any)?.plano?.toUpperCase?.() || "FREE"), delta: isAdmin ? "incluido" : "plano" },
+    { label: "Radar", value: "Qualidade", delta: "gate ativo" },
+  ];
+
+  return (
+    <div className="hidden lg:grid grid-cols-4 gap-3">
+      {stats.map((item) => (
+        <div key={item.label} className="rounded-2xl border border-white/10 bg-[#0B0F14]/78 px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+          <p className="text-[10px] font-black uppercase tracking-[0.24em] text-white/38">{item.label}</p>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <span className="text-2xl font-black tracking-[-0.04em] text-white">{item.value}</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-300/80">{item.delta}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const SEGMENT_SUGGESTIONS: Record<string, string[]> = {
   crypto: [
@@ -695,7 +770,7 @@ const Index = () => {
             </div>
           </div>
         ) : (
-          <div className="max-w-[1400px] mx-auto px-6 py-12">
+          <div className="w-full max-w-none px-4 md:px-6 lg:px-8 py-8">
             <CoinDetailView 
               asset={selectedAsset} 
               onBack={() => setSelectedAsset(null)} 
@@ -709,29 +784,33 @@ const Index = () => {
   }
 
   return (
-    <div className="min-h-screen bg-transparent text-white selection:bg-primary/30 no-select pb-20 relative overflow-x-hidden">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_18%_12%,rgba(255,255,255,0.08),transparent_28%),radial-gradient(circle_at_85%_8%,rgba(199,168,95,0.12),transparent_28%),linear-gradient(135deg,#020304_0%,#090B10_42%,#050608_100%)] text-white selection:bg-[#C7A85F]/30 no-select pb-20 relative overflow-x-hidden">
       <MarketTicker />
       {/* 🌐 Futuristic World Map background — rotates per active tab */}
       <TechWorldMap
         rotationIndex={['overview','signals','nexus','live','analysis','ico','news'].indexOf(activeTab)}
         total={7}
       />
-      {/* Ambient indigo glows */}
-      <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-[#4F46E5]/10 blur-[140px] rounded-full pointer-events-none z-0" />
-      <div className="absolute top-[20%] right-0 w-[400px] h-[600px] bg-[#00D1FF]/8 blur-[160px] rounded-full pointer-events-none z-0" />
-      <div className="absolute top-[60%] left-0 w-[500px] h-[500px] bg-[#7C3AED]/8 blur-[160px] rounded-full pointer-events-none z-0" />
+      {/* Institutional ambient light */}
+      <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-white/[0.035] blur-[140px] rounded-full pointer-events-none z-0" />
+      <div className="absolute top-[18%] right-0 w-[460px] h-[620px] bg-[#C7A85F]/10 blur-[170px] rounded-full pointer-events-none z-0" />
+      <div className="absolute top-[62%] left-0 w-[520px] h-[520px] bg-[#68717D]/10 blur-[170px] rounded-full pointer-events-none z-0" />
 
-      <header className="border-b border-[#4F46E5]/15 bg-[#0a0a1a]/70 backdrop-blur-2xl sticky top-0 z-50 py-2.5 md:py-4 relative pt-safe">
+      <div className={cn("relative z-10 mx-auto flex w-full max-w-[1760px] gap-5 px-3 py-3 md:px-5 md:py-5", isMobile && "block px-0 py-0")}>
+        <AndrosBrandRail />
+        <div className="min-w-0 flex-1 overflow-hidden border-white/10 bg-[#070A0F]/88 shadow-[0_35px_110px_rgba(0,0,0,0.62)] backdrop-blur-2xl lg:rounded-[34px] lg:border">
+
+      <header className="border-b border-white/10 bg-[#070A0F]/88 backdrop-blur-2xl sticky top-0 z-50 py-2.5 md:py-4 relative pt-safe">
         {/* Top gradient line */}
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#4F46E5]/60 to-transparent" />
-        <div className="max-w-[1400px] mx-auto px-4 md:px-10 flex items-center justify-between">
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+        <div className="w-full max-w-none px-4 md:px-6 lg:px-8 flex items-center justify-between">
           
           {/* Logo & Status Left Section */}
           <div className="flex items-center gap-2 md:gap-4">
             <div className="relative">
-              <div className="absolute inset-0 bg-[#4F46E5]/40 blur-md rounded-xl md:rounded-2xl" />
-              <div className="relative w-8 h-8 md:w-10 md:h-12 rounded-xl md:rounded-2xl bg-[#141432] border border-[#4F46E5]/40 flex items-center justify-center shadow-[0_8px_20px_rgba(79,70,229,0.25)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
-                <img src="/alpha-logo.png" alt="Nexus" className="w-full h-full object-cover" />
+              <div className="absolute inset-0 bg-white/12 blur-md rounded-xl md:rounded-2xl" />
+              <div className="relative w-8 h-8 md:w-10 md:h-12 rounded-xl md:rounded-2xl bg-[#101318] border border-white/10 flex items-center justify-center shadow-[0_10px_24px_rgba(0,0,0,0.35)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
+                <img src="/brand/andros-mark.svg" alt="ANDROS" className="w-6 h-6 md:w-8 md:h-8 object-contain" />
               </div>
             </div>
             <div className="space-y-0.5 md:space-y-1">
@@ -739,14 +818,14 @@ const Index = () => {
                  {isMobile ? "ANDROS" : "ANDROS AI"}
               </h1>
               <div className="flex items-center gap-2">
-                 <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-[#4F46E5]/10 border border-[#4F46E5]/20">
+                 <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-white/[0.035] border border-white/10">
                     <div className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-primary' : 'bg-amber-400'} animate-pulse`} />
                     <span className={`text-[8px] md:text-[10px] font-black uppercase tracking-widest ${isLive ? 'text-primary' : 'text-amber-400'}`}>
                       {isMobile ? (isLive ? "LIVE" : "HTTP") : (isLive ? t("ai_active_status") : t("http_mode"))}
                     </span>
                  </div>
                  {!isMobile && (
-                   <span className="text-[10px] font-black text-[#9CA3D4]/60 uppercase tracking-[0.2em]">{t("hub_online")}</span>
+                   <span className="text-[10px] font-black text-white/35 uppercase tracking-[0.2em]">{t("hub_online")}</span>
                  )}
               </div>
             </div>
@@ -795,10 +874,10 @@ const Index = () => {
                     <LanguageSelector />
                   )}
                   
-                  <button title="Guia rápido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white">
+                  <button title="Guia rápido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/10 bg-white/[0.035] hover:bg-white/[0.07] hover:border-white/20 transition-all text-white/45 hover:text-white">
                      <Info size={16} />
                   </button>
-                  <button className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-[#4F46E5]/15 bg-[#141432]/40 hover:bg-[#4F46E5]/10 hover:border-[#4F46E5]/40 transition-all text-[#9CA3D4] hover:text-white relative">
+                  <button className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/10 bg-white/[0.035] hover:bg-white/[0.07] hover:border-white/20 transition-all text-white/45 hover:text-white relative">
                      <Bell size={16} />
                      <div className="absolute top-1.5 md:top-2 right-1.5 md:right-2 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0a0a1a] animate-pulse" />
                   </button>
@@ -816,8 +895,8 @@ const Index = () => {
                     </div>
                   )}
                   <div className="relative">
-                    <div className="absolute inset-0 bg-gradient-to-br from-[#4F46E5] to-[#00D1FF] blur-md opacity-50 rounded-full" />
-                    <div className="relative w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-br from-[#4F46E5]/20 to-[#00D1FF]/20 border-2 border-[#4F46E5]/40 flex items-center justify-center text-[11px] md:text-[13px] font-black text-white group-hover:scale-105 transition-all">
+                    <div className="absolute inset-0 bg-gradient-to-br from-white/30 to-[#C7A85F]/20 blur-md opacity-50 rounded-full" />
+                    <div className="relative w-9 h-9 md:w-11 md:h-11 rounded-full bg-gradient-to-br from-white/10 to-[#C7A85F]/10 border-2 border-white/15 flex items-center justify-center text-[11px] md:text-[13px] font-black text-white group-hover:scale-105 transition-all">
                       {isAdmin ? 'AS' : (user?.displayName || (user as any)?.name || user?.email || 'U').substring(0, 2).toUpperCase()}
                     </div>
                   </div>
@@ -827,15 +906,22 @@ const Index = () => {
       </header>
 
 
-      <main className={cn("max-w-[1400px] mx-auto space-y-6 md:space-y-12", isMobile ? "px-4 py-6" : "px-10 py-12")}>
+      <main className={cn("w-full max-w-none space-y-6 md:space-y-8", isMobile ? "px-4 py-6" : "px-4 md:px-6 lg:px-8 py-6")}>
         {/* 🚀 Navigation Tabs - Hidden on Mobile (using BottomNav instead) */}
         {!isMobile && (
-          <Tabs defaultValue="overview" className="w-full space-y-12 relative z-10" onValueChange={setActiveTab} value={activeTab}>
-            <div className="flex items-center justify-center relative">
-              <div className="absolute -inset-10 bg-[#4F46E5]/15 blur-[80px] rounded-full opacity-60 pointer-events-none" />
-              {/* Gradient ring wrapper */}
-              <div className="relative z-10 p-[1px] rounded-full bg-gradient-to-r from-[#4F46E5]/40 via-[#00D1FF]/40 to-[#7C3AED]/40 shadow-[0_0_30px_rgba(79,70,229,0.25)]">
-                <TabsList className="bg-[#0a0a1a]/85 backdrop-blur-xl border-0 p-1.5 rounded-full h-auto gap-1">
+          <Tabs defaultValue="overview" className="w-full space-y-6 relative z-10" onValueChange={setActiveTab} value={activeTab}>
+            <div className="flex items-center justify-between gap-4 rounded-3xl border border-white/10 bg-[#0B0F14]/78 p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <div className="hidden lg:flex items-center gap-3 pl-3 pr-5 border-r border-white/10">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C7A85F]/25 bg-[#C7A85F]/10">
+                  <LayoutDashboard size={16} className="text-[#D6B66C]" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-[0.26em] text-white/35">Workspace</p>
+                  <p className="text-sm font-black text-white">ANDROS Terminal</p>
+                </div>
+              </div>
+              <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar">
+                <TabsList className="bg-transparent border-0 p-0 rounded-none h-auto gap-1 justify-start">
                   {[
                     { id: 'overview', label: "OVERVIEW", icon: Eye },
                     { id: 'signals', label: "SINAIS", icon: TrendingUp },
@@ -849,10 +935,10 @@ const Index = () => {
                       key={tab.id}
                       value={tab.id} 
                       className={cn(
-                        "px-5 py-3 rounded-full text-[10px] font-black uppercase tracking-widest transition-all gap-2 border border-transparent whitespace-nowrap text-[#9CA3D4] hover:text-white",
+                        "px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all gap-2 border border-transparent whitespace-nowrap text-white/45 hover:text-white hover:bg-white/[0.045]",
                         tab.isBot 
-                          ? "data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_8px_24px_rgba(0,255,156,0.35)]" 
-                          : "data-[state=active]:bg-gradient-to-br data-[state=active]:from-[#4F46E5] data-[state=active]:to-[#7C3AED] data-[state=active]:text-white data-[state=active]:shadow-[0_8px_24px_rgba(79,70,229,0.45)]"
+                          ? "data-[state=active]:bg-[#D6B66C] data-[state=active]:text-black data-[state=active]:shadow-[0_14px_34px_rgba(214,182,108,0.22)]" 
+                          : "data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:border-white/12 data-[state=active]:shadow-[0_14px_34px_rgba(0,0,0,0.28)]"
                       )}
                     >
                       <tab.icon size={14} />
@@ -862,6 +948,7 @@ const Index = () => {
                 </TabsList>
               </div>
             </div>
+            <AndrosExecutiveStrip activeTab={activeTab} isLive={isLive} isAdmin={isAdmin} user={user} />
           </Tabs>
         )}
 
@@ -1123,7 +1210,7 @@ const Index = () => {
                     <Tabs defaultValue="monitor" className="w-full max-w-6xl">
                       <div className="relative rounded-2xl border border-primary/20 bg-gradient-to-br from-[#0a1814] via-[#0D1117] to-[#0a0f1a] p-1.5 shadow-[0_0_30px_rgba(0,255,156,0.08)] overflow-hidden">
                         <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-primary to-transparent animate-nexus-scan" />
-                        <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-5" : "grid-cols-2")}>
+                        <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-6" : "grid-cols-2")}>
                           <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                             <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                           </TabsTrigger>
@@ -1143,6 +1230,11 @@ const Index = () => {
                           {isAdmin && (
                             <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                               <History size={14} /> Histórico
+                            </TabsTrigger>
+                          )}
+                          {isAdmin && (
+                            <TabsTrigger value="andros-ai" className="relative rounded-xl data-[state=active]:bg-gradient-to-br data-[state=active]:from-primary data-[state=active]:to-accent data-[state=active]:text-black data-[state=active]:shadow-[0_0_20px_rgba(0,255,156,0.4)] text-white/50 hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                              <Brain size={14} /> Andros IA
                             </TabsTrigger>
                           )}
                         </TabsList>
@@ -1168,6 +1260,11 @@ const Index = () => {
                         {isAdmin && (
                           <TabsContent value="history">
                             <NexusHistory />
+                          </TabsContent>
+                        )}
+                        {isAdmin && (
+                          <TabsContent value="andros-ai">
+                            <AndrosIntelligentPanel />
                           </TabsContent>
                         )}
                       </div>
@@ -1212,6 +1309,8 @@ const Index = () => {
           )}
         </div>
       </main>
+        </div>
+      </div>
 
       {isMobile && (
         <MobileBottomNav 

@@ -1,0 +1,29 @@
+<svg width="1170" height="2532" viewBox="0 0 1170 2532" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ANDROS splash screen">
+  <defs>
+    <radialGradient id="bg" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(585 220) rotate(90) scale(1200 760)">
+      <stop stop-color="#151D28"/>
+      <stop offset="1" stop-color="#070A0F"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="420" y1="842" x2="750" y2="1250" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#AEB7C0"/>
+      <stop offset="0.82" stop-color="#F4F6F7"/>
+      <stop offset="1" stop-color="#77818B"/>
+    </linearGradient>
+  </defs>
+  <rect width="1170" height="2532" fill="url(#bg)"/>
+  <g opacity="0.14">
+    <path d="M0 560H1170" stroke="#FFFFFF"/>
+    <path d="M0 760H1170" stroke="#FFFFFF"/>
+    <path d="M0 960H1170" stroke="#FFFFFF"/>
+    <path d="M0 1160H1170" stroke="#FFFFFF"/>
+    <path d="M0 1360H1170" stroke="#FFFFFF"/>
+  </g>
+  <g transform="translate(385 770) scale(4)" opacity="0.96">
+    <path d="M47 15L18 72H36L46 62H38L48 32L47 15Z" fill="url(#metal)"/>
+    <path d="M52 22L82 72H62L54 62H62L52 42V22Z" fill="url(#metal)"/>
+    <path d="M50 35L54 72H46L50 35Z" fill="url(#metal)"/>
+  </g>
+  <text x="585" y="1280" text-anchor="middle" fill="#E9ECEF" font-family="Inter, Arial, sans-serif" font-size="70" font-weight="650" letter-spacing="22">ANDROS</text>
+  <text x="585" y="1344" text-anchor="middle" fill="#A8B0BA" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="500" letter-spacing="9">INTELIGENCIA FINANCEIRA</text>
+</svg>

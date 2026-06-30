@@ -2,6 +2,11 @@
 
 Nota tecnica do agente privado **Andros IA Inteligente**.
 
+Brain expandido no Obsidian:
+
+- [[andros_ia_index|Andros IA - Cerebro Expandido]]
+- Pasta: `docs/brain/03_nexus_execucao/andros_ia/`
+
 ## Objetivo
 
 O Andros IA Inteligente e um cerebro separado de observacao e aprendizado de mercado.
@@ -39,6 +44,7 @@ Models Mongo isolados:
 - `AndrosIntelligentOutcome`
 - `AndrosIntelligentTimeline`
 - `AndrosIntelligentLearningStat`
+- `AndrosIntelligentMarketStatePattern`
 - `AndrosIntelligentPattern`
 - `AndrosIntelligentReport`
 
@@ -54,6 +60,7 @@ Rotas privadas admin:
 - `GET /api/admin/andros-intelligent/patterns`
 - `GET /api/admin/andros-intelligent/timelines`
 - `GET /api/admin/andros-intelligent/learning-stats`
+- `GET /api/admin/andros-intelligent/market-state-patterns`
 - `POST /api/admin/andros-intelligent/reports/daily`
 - `POST /api/admin/andros-intelligent/chat`
 
@@ -83,10 +90,12 @@ Variaveis:
 ```env
 ANDROS_INTELLIGENT_ENABLED=true
 ANDROS_INTELLIGENT_INTERVAL_MINUTES=5
-ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=8
+ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=60
 ```
 
 Ativo por padrao. O desligamento operacional deve ser feito pelo painel admin, que persiste `andros_intelligent_enabled=false` em `Settings`.
+
+Nota de calibragem: o valor padrao `60` existe para tentar cobrir o universo fixo inteiro em cada ciclo de 5 minutos. O valor antigo `8` era insuficiente para estudar movimentos de 15 minutos em muitos ativos, porque um ativo poderia demorar varios ciclos para voltar a ser observado.
 
 ## Aprendizado por observacao
 
@@ -129,6 +138,118 @@ Eventos focados adicionados em 2026-06-29:
 - `exhaustion_down`
 
 Esses eventos continuam sendo observacionais. Eles nao possuem entrada, stop, take profit ou ordem.
+
+Eventos de movimento forte observado adicionados em 2026-06-30:
+
+- `observed_strong_up_move`
+- `observed_strong_down_move`
+
+Esses eventos existem para o caso principal de estudo: o ativo andou forte em candle fechado e o Andros IA precisa arquivar o que RSI, MACD, ADX, volume, EMAs, ATR, candle, estrutura e timeframes maiores estavam mostrando antes/durante/depois do movimento.
+
+Regra inicial:
+
+- corpo do candle >= 2.5%; ou
+- range do candle >= 3%; ou
+- corpo >= 0.8%, range >= 1.2% e volume relativo >= 0.9.
+
+Para esses eventos, a deduplicacao foi reduzida para 1 candle do timeframe principal. Isso evita perder uma sequencia de movimentos fortes por causa de uma janela de deduplicacao longa demais.
+
+Limitacao honesta: o Andros IA Inteligente ainda nao e stream tick-a-tick. Ele trabalha com ciclos e candles fechados. Se o scheduler estiver rodando, o provedor responder e os candles estiverem disponiveis, ele deve ter snapshots anteriores para eventos como BTC +5% em 15 minutos. Se a API falhar, o ciclo atrasar ou o ativo nao estiver no universo observado, nao existe garantia absoluta de snapshot imediatamente anterior.
+
+Eventos de transicao de estado adicionados em 2026-06-30:
+
+- `downtrend_weakening`
+- `bottom_reaction_watch`
+- `reversal_attempt_up`
+- `uptrend_weakening`
+- `top_reaction_watch`
+- `reversal_attempt_down`
+
+Esses eventos comparam o snapshot atual com o snapshot anterior do mesmo ativo. O objetivo e registrar quando o mercado muda de fase, por exemplo:
+
+```txt
+BTC vinha caindo
+-> RSI/MACD comecam a melhorar
+-> candle reage perto do suporte/fundo
+-> Andros IA registra downtrend_weakening ou bottom_reaction_watch
+-> outcome posterior mede se virou reversao, repique fraco ou falha
+-> timeline salva T-60/T-30/T-15/T0/T+...
+-> memoria estatistica agrega estados parecidos
+```
+
+Isso aproxima o comportamento desejado: aprender por observacao repetida o que os indicadores estavam mostrando antes de queda, alta, fundo, topo, pullback, continuacao e reversao.
+
+## 2026-06-30 - Resumo visual de aprendizado
+
+O painel admin do Andros IA exibe no topo a secao `Resumo de aprendizado agora`.
+
+Essa secao cruza:
+
+- quantidade de snapshots/leitura por ativo na ultima janela;
+- eventos recentes detectados por ativo;
+- melhor estado aprendido que antecedeu alta;
+- melhor estado aprendido que antecedeu queda;
+- RSI, MACD, EMA, volume, regime, evento, ocorrencias, taxa de confirmacao e taxa de falha.
+
+Objetivo: o admin nao precisa abrir cada timeline para entender o que o Andros IA esta aprendendo. A tela ja mostra frases do tipo:
+
+```txt
+BTC teve 15 leituras nos ultimos 60 min.
+Alta: 70% em 20 ocorrencias quando RSI neutral, MACD positive, EMA bullish e volume above_average.
+Queda: 64% em 14 ocorrencias quando RSI weak, MACD negative, EMA bearish e volume surge.
+```
+
+Observacao: esse resumo nao e sinal operacional. Ele e uma leitura estatistica do que ja foi observado/resolvido.
+
+## 2026-06-30 - Faixas numericas para calibragem
+
+O Andros IA passou a salvar estatisticas numericas dos indicadores dentro de `AndrosIntelligentMarketStatePattern`.
+
+Campos:
+
+- `indicatorSamples`: ultimas amostras numericas do estado antes, no evento e delta;
+- `indicatorStats`: distribuicao calculada por indicador.
+
+Indicadores/ranges salvos:
+
+- RSI antes/evento/delta;
+- MACD histograma antes/evento/delta;
+- ADX antes/evento/delta;
+- ATR percentual antes/evento/delta;
+- volume relativo antes/evento/delta;
+- corpo do candle;
+- range do candle;
+- pavio superior/inferior;
+- preco e variacao.
+
+Cada estatistica guarda:
+
+- quantidade;
+- minimo;
+- p25;
+- mediana;
+- p75;
+- maximo;
+- media.
+
+Isso permite calibrar o motor com faixas reais, por exemplo:
+
+```txt
+BTC reversao para alta 15m
+RSI antes: p25 38.4 / mediana 42.1 / p75 46.8
+MACD hist antes: p25 -0.12 / mediana -0.05 / p75 0.01
+Volume antes: p25 1.20x / mediana 1.43x / p75 1.80x
+Delta RSI: p25 +3.2 / mediana +5.7 / p75 +8.1
+```
+
+Uso correto:
+
+- comparar as regras atuais do motor oficial com as faixas reais aprendidas;
+- descobrir se o motor entra atrasado;
+- descobrir se filtros de RSI, MACD, volume ou ADX estao frouxos ou duros demais;
+- propor mudancas apenas depois de amostra suficiente, replay e walk-forward.
+
+Limitacao: padroes antigos sem `indicatorSamples` so passam a ter faixas quando forem atualizados por novos outcomes ou por um backfill controlado.
 
 ## Criterio de confianca
 
@@ -344,6 +465,121 @@ node --check backend/src/controllers/androsIntelligentController.js
 node --check backend/src/routes/androsIntelligentRoutes.js
 node --test backend/src/tests/androsIntelligentBrain.test.js
 node node_modules/vite/bin/vite.js build --outDir C:\tmp\alpha-spark-build-check-andros-learning-stats
+```
+
+## 2026-06-29 - Market State Pattern Memory
+
+Objetivo:
+
+- aprender o estado completo do mercado antes/durante um movimento;
+- agrupar repeticoes parecidas por ativo, timeframe, evento e direcao esperada;
+- responder perguntas do tipo: "nas vezes em que BTC fez pullback e subiu, como estavam RSI, MACD, EMAs, ADX, volume, candle e timeframes maiores?";
+- manter isso como memoria privada de estudo, sem gerar sinal operacional.
+
+Arquivos:
+
+- `backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+
+Entrada:
+
+- timeline resolvida;
+- observacao original;
+- janelas T-30/T-15/T0 quando disponiveis;
+- contexto multi-timeframe salvo na evidencia da observacao.
+
+Estado normalizado:
+
+- RSI por faixa: `oversold`, `weak`, `neutral`, `strong`, `overbought`;
+- MACD: `positive`, `negative`, `flat`;
+- ADX: `weak`, `developing`, `strong`, `very_strong`;
+- EMAs: `bullish`, `bearish`, `mixed`, `unknown`;
+- volume relativo: `below_average`, `normal`, `above_average`, `surge`;
+- ATR: `compressed`, `normal`, `expanded`;
+- candle: direcao, tipo de movimento, corpo, range e pavio;
+- tendencia, estrutura e volatilidade;
+- contexto 1m, 5m, 15m, 1h, 4h e 1d quando presente.
+
+Chave de agrupamento:
+
+```txt
+mercado + classe do ativo + ativo + timeframe + evento + direcao esperada + assinatura do estado completo
+```
+
+Segmentacao por classe de ativo:
+
+- `crypto_btc`
+- `crypto_eth`
+- `crypto_large_cap`
+- `crypto_altcoin`
+- `crypto_memecoin`
+- `crypto_ai`
+- `forex`
+- `stock`
+- `commodity`
+
+Motivo: BTC, ETH, altcoins, memecoins, acoes, forex e commodities nao devem compartilhar o mesmo padrao estatistico. O mesmo estado de RSI/MACD/volume pode ter comportamento diferente em cada classe.
+
+Campos agregados:
+
+- ocorrencias;
+- confirmacoes;
+- falhas;
+- inconclusivos;
+- taxa de confirmacao;
+- taxa de falha;
+- movimento medio;
+- MFE medio;
+- MAE medio;
+- estagio da amostra;
+- resumo aprendido.
+
+Endpoint:
+
+- `GET /api/admin/andros-intelligent/market-state-patterns`
+
+Filtros aceitos:
+
+- `market`
+- `assetClass`
+- `assetTag`
+- `symbol`
+- `timeframe`
+- `eventType`
+- `expectedDirection`
+- `regime`
+
+Painel:
+
+- nova secao `Estados completos aprendidos`;
+- mostra ocorrencias, confirmacao, falha, classe do ativo, tags, estado antes, estado no evento, regime, movimento medio e contexto multi-timeframe.
+
+Uso correto:
+
+- descobrir estados recorrentes antes de alta, queda, pullback, correcao, rompimento, falso rompimento e reversao;
+- comparar como indicadores estavam posicionados antes do movimento;
+- separar comportamento frequente de caso isolado.
+
+Uso proibido:
+
+- converter diretamente em entrada/stop/TP;
+- dizer que o Andros "sabe operar" com pouca amostra;
+- aplicar regra no motor principal sem replay, backtest e walk-forward.
+
+Validacao:
+
+```powershell
+node --check backend/src/models/AndrosIntelligentMarketStatePattern.js
+node --check backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js
+node --check backend/src/services/androsIntelligent/androsIntelligentService.js
+node --check backend/src/controllers/androsIntelligentController.js
+node --check backend/src/routes/androsIntelligentRoutes.js
+node --test backend/src/tests/androsIntelligentBrain.test.js
+node node_modules/vite/bin/vite.js build --outDir C:\tmp\alpha-spark-build-check-andros-market-state
 ```
 - Objetivo: deixar claro quais movimentos cada moeda ja tem na base, em vez de mostrar apenas que ela esta sendo monitorada.
 

@@ -9,7 +9,10 @@ import {
   calcVolumeMomentum
 } from '../analysis/indicators.js';
 import { detectPatterns } from '../analysis/patternEngine.js';
-import { classifyAndrosIntelligentEvents } from './androsIntelligentEventClassifier.js';
+import {
+  classifyAndrosIntelligentEvents,
+  classifyAndrosIntelligentStateTransitions
+} from './androsIntelligentEventClassifier.js';
 
 const TF_WEIGHT = { '1m': 1, '5m': 2, '15m': 3, '1h': 4, '4h': 5, '1d': 6 };
 
@@ -101,7 +104,7 @@ export function buildAndrosIntelligentSnapshot({ market, symbol, candlesByTimefr
   };
 }
 
-export function detectAndrosIntelligentObservations(snapshot) {
+export function detectAndrosIntelligentObservations(snapshot, previousSnapshot = null) {
   const tf = snapshot?.primaryTimeframe || '15m';
   const primary = snapshot?.timeframes?.[tf] || snapshot?.timeframes?.['15m'];
   if (!primary?.ohlcv?.close) return [];
@@ -156,6 +159,17 @@ export function detectAndrosIntelligentObservations(snapshot) {
       item.evidence || {}
     ));
   events.push(...classified);
+
+  const transitions = classifyAndrosIntelligentStateTransitions(snapshot, previousSnapshot)
+    .map(item => buildObservation(
+      snapshot,
+      item.eventType,
+      item.price ?? price,
+      item.confidenceInitial ?? 0.5,
+      item.hypothesis,
+      item.evidence || {}
+    ));
+  events.push(...transitions);
 
   return dedupeEvents(events);
 }
@@ -355,6 +369,10 @@ function dedupeEvents(events) {
 
 function expectedDirectionForEvent(type) {
   const value = String(type || '').toLowerCase();
+  if (/downtrend_weakening|bottom_reaction_watch|reversal_attempt_up/.test(value)) return 'up';
+  if (/uptrend_weakening|top_reaction_watch|reversal_attempt_down/.test(value)) return 'down';
+  if (/observed_strong_down_move/.test(value)) return 'down';
+  if (/observed_strong_up_move/.test(value)) return 'up';
   if (/exhaustion_up|false_breakout_down|breakdown|reversal_down|pullback_trend_down/.test(value)) return 'down';
   if (/exhaustion_down|false_breakout_up|breakout|reversal_up|pullback_trend_up/.test(value)) return 'up';
   if (/down|resistance|bearish|queda/.test(value)) return 'down';

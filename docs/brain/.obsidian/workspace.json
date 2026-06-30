@@ -4,11 +4,11 @@
     "type": "split",
     "children": [
       {
-        "id": "d5ed0faa9b7f451b",
+        "id": "af9ec07b0c67f3f2",
         "type": "tabs",
         "children": [
           {
-            "id": "dc800706e2bcc281",
+            "id": "ef401ab93e0db917",
             "type": "leaf",
             "state": {
               "type": "graph",
@@ -17,7 +17,8 @@
               "title": "Visualização em gráfico"
             }
           }
-        ]
+        ],
+        "stacked": true
       }
     ],
     "direction": "vertical"
@@ -74,8 +75,7 @@
       }
     ],
     "direction": "horizontal",
-    "width": 200,
-    "collapsed": true
+    "width": 200
   },
   "right": {
     "id": "09b994e530e961b0",
@@ -91,7 +91,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "collapseAll": false,
+                "collapseAll": true,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
                 "showSearch": false,
@@ -178,8 +178,20 @@
       "bases:Criar nova base": false
     }
   },
-  "active": "dc800706e2bcc281",
+  "active": "ef401ab93e0db917",
   "lastOpenFiles": [
+    "Sem título 1.base",
+    "03_nexus_execucao/andros_ia/andros_ia_index.md",
+    "Sem título 1.canvas",
+    "03_nexus_execucao/andros_ia/andros_ia_relatorios.md",
+    "03_nexus_execucao/andros_ia/andros_ia_exaustao.md",
+    "03_nexus_execucao/andros_ia/andros_ia_lateralizacao.md",
+    "03_nexus_execucao/andros_ia/andros_ia_falsos_rompimentos.md",
+    "03_nexus_execucao/andros_ia/andros_ia_rompimentos.md",
+    "03_nexus_execucao/andros_ia/andros_ia_reversao.md",
+    "03_nexus_execucao/andros_ia_inteligente.md",
+    "03_nexus_execucao/andros_ia/andros_ia_pullback.md",
+    "Sem título.base",
     "04_infra_dados/mercado_acoes.md",
     "04_infra_dados/mercado_cripto.md",
     "04_infra_dados/mercado_commodities.md",
@@ -198,16 +210,6 @@
     "05_historico_auditorias/handoff_troca_conta_2026_06_08.md",
     "05_historico_auditorias/calibracao_motor_sinais_2026_06_14.md",
     "05_historico_auditorias/auditoria_sinais_2026_06_13.md",
-    "05_historico_auditorias/auditoria_sinais_2026_06_12.md",
-    "05_historico_auditorias/verificacao_execucao_nexus_2026_06_12.md",
-    "05_historico_auditorias/plano_correcao_radar_nexus_2026_06_11.md",
-    "05_historico_auditorias/auditoria_radar_nexus_2026_06_11.md",
-    "05_historico_auditorias/decisoes_importantes.md",
-    "05_historico_auditorias/changelog.md",
-    "05_historico_auditorias/bugs_resolvidos.md",
-    "05_historico_auditorias/bugs_abertos.md",
-    "04_infra_dados/testes_pre_lancamento.md",
-    "04_infra_dados/infraestrutura.md",
     "05_historico_auditorias",
     "04_infra_dados",
     "03_nexus_execucao",
@@ -215,8 +217,6 @@
     "02_abas_produto/06_alpha_news",
     "02_abas_produto/05_live_pro",
     "02_abas_produto/04_analise_fundamentalista",
-    "02_abas_produto/03_analise_manual",
-    "02_abas_produto/02_sinais",
-    "Sem título 1.canvas"
+    "02_abas_produto/03_analise_manual"
   ]
 }

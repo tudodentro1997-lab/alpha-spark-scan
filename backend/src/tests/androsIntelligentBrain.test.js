@@ -6,11 +6,15 @@ import {
   detectAndrosIntelligentObservations,
   evaluateAndrosIntelligentOutcome
 } from '../services/androsIntelligent/androsIntelligentBrain.js';
-import { classifyAndrosIntelligentEvents } from '../services/androsIntelligent/androsIntelligentEventClassifier.js';
+import {
+  classifyAndrosIntelligentEvents,
+  classifyAndrosIntelligentStateTransitions
+} from '../services/androsIntelligent/androsIntelligentEventClassifier.js';
 import {
   buildLearningStatRecordsFromTimeline,
   classifySampleStage
 } from '../services/androsIntelligent/androsIntelligentStatsService.js';
+import { buildMarketStatePatternRecord } from '../services/androsIntelligent/androsIntelligentMarketStateService.js';
 import { buildAndrosMovementTimeline } from '../services/androsIntelligent/androsIntelligentTimeline.js';
 
 test('Andros IA Inteligente carrega o servico completo isolado', async () => {
@@ -159,6 +163,103 @@ test('Andros IA Inteligente classifica eventos focados sem virar sinal operacion
   assert.ok(events.every(event => !('entry' in event) && !('stopLoss' in event) && !('takeProfit' in event)));
 });
 
+test('Andros IA Inteligente registra movimento forte observado para estudar antecedentes', () => {
+  const snapshot = {
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    timeframes: {
+      '15m': {
+        price: 105,
+        ohlcv: { open: 100, high: 106, low: 99.8, close: 105, volume: 2500 },
+        rsi: 67,
+        macd: { histogram: 0.35 },
+        adx: { value: 31 },
+        volumeRatio: 1.6,
+        emas: { ema9: 103, ema21: 101 },
+        trend: 'bullish',
+        volatility: 'expanding',
+        structure: { bias: 'bullish' },
+        distanceToSupportPct: 4,
+        distanceToResistancePct: 0.9
+      },
+      '1h': {
+        trend: 'bullish_context',
+        rsi: 61,
+        structure: { bias: 'bullish' },
+        volatility: 'normal'
+      }
+    }
+  };
+
+  const events = classifyAndrosIntelligentEvents(snapshot);
+  const strongMove = events.find(event => event.eventType === 'observed_strong_up_move');
+  assert.ok(strongMove);
+  assert.equal(strongMove.evidence.direction, 'up');
+  assert.ok(strongMove.evidence.bodyRead.bodyPct >= 2.5);
+  assert.ok(!('entry' in strongMove));
+});
+
+test('Andros IA Inteligente registra enfraquecimento de queda e reacao de fundo por transicao de estado', () => {
+  const previousSnapshot = {
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    timeframes: {
+      '15m': {
+        price: 100,
+        ohlcv: { open: 102, high: 102.2, low: 99.4, close: 100, volume: 1800 },
+        rsi: 34,
+        macd: { histogram: -0.18 },
+        adx: { value: 29 },
+        volumeRatio: 1.4,
+        emas: { ema9: 101, ema21: 103 },
+        trend: 'bearish',
+        volatility: 'normal',
+        structure: { bias: 'bearish' },
+        distanceToSupportPct: 1.4,
+        distanceToResistancePct: 5
+      }
+    }
+  };
+  const currentSnapshot = {
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    timeframes: {
+      '15m': {
+        price: 101.2,
+        ohlcv: { open: 99.8, high: 101.5, low: 98.9, close: 101.2, volume: 2100 },
+        rsi: 42,
+        macd: { histogram: -0.08 },
+        adx: { value: 25 },
+        volumeRatio: 1.5,
+        emas: { ema9: 100.8, ema21: 102.4 },
+        trend: 'bearish',
+        volatility: 'normal',
+        structure: { bias: 'bearish' },
+        distanceToSupportPct: 0.6,
+        distanceToResistancePct: 4.2
+      },
+      '1h': {
+        trend: 'bearish_context',
+        rsi: 39,
+        structure: { bias: 'bearish' },
+        volatility: 'normal'
+      }
+    }
+  };
+
+  const transitions = classifyAndrosIntelligentStateTransitions(currentSnapshot, previousSnapshot);
+  assert.ok(transitions.some(event => event.eventType === 'downtrend_weakening'));
+  assert.ok(transitions.some(event => event.eventType === 'bottom_reaction_watch'));
+  const bottom = transitions.find(event => event.eventType === 'bottom_reaction_watch');
+  assert.equal(bottom.evidence.nearSupport, true);
+  assert.ok(bottom.evidence.delta.rsi > 0);
+  assert.ok(bottom.evidence.delta.macdHistogram > 0);
+  assert.ok(!('entry' in bottom));
+});
+
 test('Andros IA Inteligente gera registros estatisticos por indicador sem inflar amostra', () => {
   assert.equal(classifySampleStage(1), 'initial_observation');
   assert.equal(classifySampleStage(15), 'forming_hypothesis');
@@ -191,6 +292,227 @@ test('Andros IA Inteligente gera registros estatisticos por indicador sem inflar
     ['rsi:anticipated:bearish_trend', 'macd:confirmed:bearish_trend']
   );
   assert.equal(records[0].confirmed, true);
+});
+
+test('Andros IA Inteligente resume estado completo antes do movimento', () => {
+  const timeline = {
+    _id: 'timeline_state_1',
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    eventType: 'pullback_trend_up',
+    expectedDirection: 'up',
+    movementClass: 'medium',
+    confirmed: true,
+    failed: false,
+    inconclusive: false,
+    movePct: 1.6,
+    maxFavorableMovePct: 2.1,
+    maxAdverseMovePct: 0.3,
+    windows: [
+      {
+        available: true,
+        offsetMinutes: -15,
+        candleMove: 'bullish_normal',
+        candleDirection: 'bullish',
+        rsi: 48,
+        macdHistogram: -0.01,
+        adx: 22,
+        atrPct: 0.8,
+        emaState: 'bullish',
+        volumeRatio: 1.1,
+        structureBias: 'bullish',
+        trend: 'bullish',
+        volatility: 'normal'
+      },
+      {
+        available: true,
+        offsetMinutes: 0,
+        candleMove: 'bullish_volume_breakout',
+        candleDirection: 'bullish',
+        bodyPct: 0.52,
+        rangePct: 0.86,
+        upperWickPct: 0.08,
+        lowerWickPct: 0.14,
+        rsi: 56,
+        macdHistogram: 0.12,
+        adx: 28,
+        atrPct: 0.9,
+        emaState: 'bullish',
+        volumeRatio: 1.45,
+        structureBias: 'bullish',
+        trend: 'bullish',
+        volatility: 'normal',
+        candlePattern: 'bullish_continuation',
+        chartPattern: null
+      }
+    ]
+  };
+  const observation = {
+    evidence: {
+      context: [
+        { timeframe: '15m', trend: 'bullish', rsi: 56, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '1h', trend: 'bullish_context', rsi: 61, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '4h', trend: 'bullish_context', rsi: 58, structure: 'bullish', volatility: 'normal' }
+      ]
+    }
+  };
+
+  const record = buildMarketStatePatternRecord(timeline, observation);
+  assert.equal(record.eventType, 'pullback_trend_up');
+  assert.equal(record.assetClass, 'crypto_btc');
+  assert.deepEqual(record.assetTags, ['crypto', 'btc']);
+  assert.equal(record.state.before.rsiZone, 'neutral');
+  assert.equal(record.numericSample.before.rsi, 48);
+  assert.equal(record.numericSample.before.macdHistogram, -0.01);
+  assert.equal(record.numericSample.anchor.rsi, 56);
+  assert.equal(record.numericSample.anchor.volumeRatio, 1.45);
+  assert.equal(record.numericSample.delta.rsi, 8);
+  assert.equal(record.state.before.emaState, 'bullish');
+  assert.equal(record.state.anchor.macdState, 'positive');
+  assert.equal(record.state.anchor.volumeState, 'above_average');
+  assert.equal(record.timeframeContext['1h'].trend, 'bullish_context');
+  assert.match(record.stateSignature, /before=/);
+  assert.match(record.stateSignature, /assetClass=crypto_btc/);
+  assert.match(record.stateSignature, /mtf=/);
+  assert.equal(record.confirmed, true);
+});
+
+test('Andros IA Inteligente cria assinatura de sequencia before-anchor-after para comparar movimentos parecidos', () => {
+  const timeline = {
+    _id: 'timeline_sequence_1',
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    eventType: 'downtrend_weakening',
+    expectedDirection: 'up',
+    outcomeLabel: 'confirmed_up_reversal',
+    movementClass: 'medium',
+    confirmed: true,
+    failed: false,
+    inconclusive: false,
+    movePct: 3.1,
+    maxFavorableMovePct: 3.6,
+    maxAdverseMovePct: 0.4,
+    leadLag: [
+      { indicator: 'rsi', status: 'anticipated', firstOffsetMinutes: -15 },
+      { indicator: 'macd', status: 'confirmed', firstOffsetMinutes: 0 },
+      { indicator: 'volume', status: 'lagged', firstOffsetMinutes: 15 }
+    ],
+    windows: [
+      {
+        available: true,
+        offsetMinutes: -15,
+        price: 100,
+        candleMove: 'bearish_small',
+        candleDirection: 'bearish',
+        rsi: 34,
+        macdHistogram: -0.16,
+        adx: 29,
+        atrPct: 0.9,
+        emaState: 'bearish',
+        volumeRatio: 1.1,
+        structureBias: 'bearish',
+        trend: 'bearish',
+        volatility: 'normal'
+      },
+      {
+        available: true,
+        offsetMinutes: 0,
+        price: 100.8,
+        candleMove: 'bullish_rejection',
+        candleDirection: 'bullish',
+        bodyPct: 0.42,
+        rangePct: 1.1,
+        lowerWickPct: 0.7,
+        upperWickPct: 0.08,
+        rsi: 42,
+        macdHistogram: -0.05,
+        adx: 24,
+        atrPct: 1.0,
+        emaState: 'bearish',
+        volumeRatio: 1.4,
+        structureBias: 'bearish',
+        trend: 'bearish',
+        volatility: 'normal',
+        candlePattern: 'bullish_rejection'
+      },
+      {
+        available: true,
+        offsetMinutes: 15,
+        price: 102.6,
+        candleMove: 'bullish_normal',
+        candleDirection: 'bullish',
+        bodyPct: 0.55,
+        rangePct: 0.8,
+        rsi: 51,
+        macdHistogram: 0.04,
+        adx: 22,
+        atrPct: 0.95,
+        emaState: 'mixed',
+        volumeRatio: 1.6,
+        structureBias: 'neutral',
+        trend: 'range',
+        volatility: 'normal'
+      }
+    ]
+  };
+
+  const record = buildMarketStatePatternRecord(timeline, {
+    evidence: {
+      context: [
+        { timeframe: '15m', trend: 'bearish', rsi: 42, structure: 'bearish', volatility: 'normal' },
+        { timeframe: '1h', trend: 'bearish_context', rsi: 39, structure: 'bearish', volatility: 'normal' }
+      ]
+    }
+  });
+
+  assert.equal(record.sequenceSample.before.rsi, 34);
+  assert.equal(record.sequenceSample.anchor.candleMove, 'bullish_rejection');
+  assert.equal(record.sequenceSample.after.rsiZone, 'neutral');
+  assert.equal(record.sequenceSample.outcome.movePct, 3.1);
+  assert.match(record.sequenceSignature, /before=bearish\/bearish\/weak\/negative/);
+  assert.match(record.sequenceSignature, /after=bullish_normal\/neutral\/positive/);
+  assert.match(record.sequenceSignature, /rsi:anticipated:-15/);
+});
+
+test('Andros IA Inteligente separa memoria por classe de ativo', () => {
+  const baseTimeline = {
+    _id: 'timeline_state_2',
+    market: 'crypto',
+    primaryTimeframe: '15m',
+    eventType: 'pullback_trend_up',
+    expectedDirection: 'up',
+    movementClass: 'small',
+    confirmed: true,
+    windows: [
+      {
+        available: true,
+        offsetMinutes: 0,
+        candleMove: 'bullish_normal',
+        candleDirection: 'bullish',
+        rsi: 54,
+        macdHistogram: 0.05,
+        adx: 21,
+        atrPct: 0.7,
+        emaState: 'bullish',
+        volumeRatio: 1.2,
+        structureBias: 'bullish',
+        trend: 'bullish',
+        volatility: 'normal'
+      }
+    ]
+  };
+
+  const btc = buildMarketStatePatternRecord({ ...baseTimeline, symbol: 'BTC/USDT' }, {});
+  const memecoin = buildMarketStatePatternRecord({ ...baseTimeline, symbol: 'PEPE/USDT' }, {});
+  const altcoin = buildMarketStatePatternRecord({ ...baseTimeline, symbol: 'ADA/USDT' }, {});
+
+  assert.equal(btc.assetClass, 'crypto_btc');
+  assert.equal(memecoin.assetClass, 'crypto_memecoin');
+  assert.equal(altcoin.assetClass, 'crypto_altcoin');
+  assert.notEqual(btc.stateSignature, memecoin.stateSignature);
+  assert.notEqual(memecoin.stateSignature, altcoin.stateSignature);
 });
 
 test('Andros Movement Timeline separa indicadores antecipados, confirmados e atrasados', () => {

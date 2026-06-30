@@ -28,7 +28,10 @@ export function AndrosIntelligentPanel() {
   const [patterns, setPatterns] = useState<any[]>([]);
   const [timelines, setTimelines] = useState<any[]>([]);
   const [learningStats, setLearningStats] = useState<any[]>([]);
+  const [marketStatePatterns, setMarketStatePatterns] = useState<any[]>([]);
+  const [learningSummary, setLearningSummary] = useState<any | null>(null);
   const [assetHistories, setAssetHistories] = useState<any[]>([]);
+  const [latestReport, setLatestReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
@@ -37,12 +40,14 @@ export function AndrosIntelligentPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [dashboardData, observationData, patternData, timelineData, learningStatData, assetHistoryData] = await Promise.all([
+      const [dashboardData, observationData, patternData, timelineData, learningStatData, marketStatePatternData, learningSummaryData, assetHistoryData] = await Promise.all([
         androsRequest("/dashboard"),
         androsRequest("/observations?limit=8"),
         androsRequest("/patterns?limit=8"),
         androsRequest("/timelines?limit=6"),
         androsRequest("/learning-stats?limit=12"),
+        androsRequest("/market-state-patterns?limit=10"),
+        androsRequest("/learning-summary?sinceMinutes=60&limit=12"),
         androsRequest("/assets/history?limit=60")
       ]);
       setDashboard(dashboardData);
@@ -50,7 +55,10 @@ export function AndrosIntelligentPanel() {
       setPatterns(Array.isArray(patternData) ? patternData : []);
       setTimelines(Array.isArray(timelineData) ? timelineData : []);
       setLearningStats(Array.isArray(learningStatData) ? learningStatData : []);
+      setMarketStatePatterns(Array.isArray(marketStatePatternData) ? marketStatePatternData : []);
+      setLearningSummary(learningSummaryData || null);
       setAssetHistories(Array.isArray(assetHistoryData) ? assetHistoryData : []);
+      setLatestReport(dashboardData?.latestReport || dashboardData?.recentReports?.[0] || null);
     } catch (error) {
       console.error("Erro ao carregar Andros IA Inteligente:", error);
       toast.error(error instanceof Error ? error.message : "Nao foi possivel carregar o Andros IA Inteligente.");
@@ -68,9 +76,10 @@ export function AndrosIntelligentPanel() {
   const runAction = async (action: string, fn: () => Promise<any>, success: string) => {
     setRunningAction(action);
     try {
-      await fn();
+      const result = await fn();
       toast.success(success);
       await load();
+      return result;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Acao do Andros falhou.");
     } finally {
@@ -119,11 +128,15 @@ export function AndrosIntelligentPanel() {
               {runningAction === "seed" ? <Loader2 size={15} className="animate-spin" /> : <Database size={15} />}
               Semear ativos
             </Button>
-            <Button onClick={() => runAction("cycle", () => androsRequest("/cycle", { method: "POST", body: JSON.stringify({ maxAssets: 8 }) }), "Ciclo observacional concluido.")} disabled={Boolean(runningAction) || running} className="rounded-xl bg-primary text-black hover:bg-primary/90">
+            <Button onClick={() => runAction("cycle", () => androsRequest("/cycle", { method: "POST", body: JSON.stringify({ maxAssets: 60 }) }), "Ciclo observacional concluido.")} disabled={Boolean(runningAction) || running} className="rounded-xl bg-primary text-black hover:bg-primary/90">
               {runningAction === "cycle" || running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
               Rodar ciclo agora
             </Button>
-            <Button onClick={() => runAction("report", () => androsRequest("/reports/daily", { method: "POST", body: "{}" }), "Relatorio diario gerado.")} disabled={Boolean(runningAction)} variant="outline" className="rounded-xl border-white/10 bg-white/5 text-white hover:bg-white/10">
+            <Button onClick={() => runAction("report", async () => {
+              const report = await androsRequest("/reports/daily", { method: "POST", body: "{}" });
+              setLatestReport(report);
+              return report;
+            }, "Relatorio diario gerado.")} disabled={Boolean(runningAction)} variant="outline" className="rounded-xl border-white/10 bg-white/5 text-white hover:bg-white/10">
               {runningAction === "report" ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
               Gerar relatorio
             </Button>
@@ -144,6 +157,55 @@ export function AndrosIntelligentPanel() {
           </div>
         )}
       </div>
+
+      <DailyReportSection report={latestReport} />
+
+      <Section title="Resumo de aprendizado agora" icon={<Brain size={18} />}>
+        {!learningSummary?.assets?.length ? (
+          <EmptyState text="Ainda nao ha leituras suficientes na ultima hora. Assim que o Andros IA observar os ativos, este bloco mostra quantas vezes cada moeda foi lida e quais estados mais antecederam alta ou queda." />
+        ) : (
+          <>
+            <div className="mb-4 grid gap-3 md:grid-cols-4">
+              <MiniMetric label="Janela" value={`${learningSummary.sinceMinutes || 60} min`} />
+              <MiniMetric label="Ativos lidos" value={learningSummary.totals?.assetsObserved ?? 0} />
+              <MiniMetric label="Leituras" value={learningSummary.totals?.reads ?? 0} />
+              <MiniMetric label="Com padrao" value={`${learningSummary.totals?.withLearnedUpState ?? 0}/${learningSummary.totals?.withLearnedDownState ?? 0}`} />
+            </div>
+            <div className="grid gap-3 xl:grid-cols-2">
+              {learningSummary.assets.map((asset: any) => (
+                <div key={`${asset.market}:${asset.symbol}`} className="rounded-2xl border border-cyan-400/10 bg-cyan-400/[0.035] p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <strong className="text-base text-white">{asset.symbol}</strong>
+                      <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-cyan-200">{asset.market} / ultima hora</p>
+                    </div>
+                    <span className="rounded-full bg-cyan-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-cyan-100">
+                      {asset.readsLastWindow} leituras
+                    </span>
+                  </div>
+
+                  <p className="mt-3 text-xs leading-5 text-white/55">{asset.summary}</p>
+
+                  <div className="mt-4 grid gap-3 md:grid-cols-2">
+                    <LearnedStateCard title="Quando antecedeu alta" state={asset.bestUpState} tone="green" />
+                    <LearnedStateCard title="Quando antecedeu queda" state={asset.bestDownState} tone="red" />
+                  </div>
+
+                  {(asset.recentEvents || []).length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      {asset.recentEvents.map((event: any) => (
+                        <span key={event.eventType} className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">
+                          {event.eventType} x{event.count}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Section>
 
       <Section title="Ativos monitorados e historico" icon={<Database size={18} />}>
         {assetHistories.length === 0 ? <EmptyState text="Ainda nao ha ativos semeados ou o Mongo nao retornou historico. Use Semear ativos e aguarde os ciclos." /> : (
@@ -288,6 +350,55 @@ export function AndrosIntelligentPanel() {
       </div>
 
       <div className="grid gap-5 xl:grid-cols-2">
+        <Section title="Estados completos aprendidos" icon={<Brain size={18} />}>
+          {marketStatePatterns.length === 0 ? <EmptyState text="Ainda nao ha padroes de estado completo. Eles aparecem quando timelines resolvidas repetem estados parecidos antes do movimento." /> : (
+            <div className="space-y-3">
+              {marketStatePatterns.map((pattern) => (
+                <div key={`${pattern.market}:${pattern.assetClass}:${pattern.symbol}:${pattern.timeframe}:${pattern.eventType}:${pattern.expectedDirection}:${pattern.stateSignature}`} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <strong className="text-sm text-white">{pattern.symbol}</strong>
+                      <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-white/35">{pattern.eventType} / {pattern.timeframe} / {pattern.expectedDirection}</p>
+                    </div>
+                    <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-emerald-200">{pattern.assetClass || "unknown"}</span>
+                  </div>
+                  <p className="mt-3 text-xs leading-5 text-white/55">{pattern.learnedSummary}</p>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <MiniMetric label="Ocorr." value={pattern.occurrences ?? 0} />
+                    <MiniMetric label="Conf." value={formatRate(pattern.confirmationRate)} />
+                    <MiniMetric label="Falha" value={formatRate(pattern.failureRate)} />
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <MiniMetric label="Antes RSI" value={pattern.state?.before?.rsiZone || "-"} />
+                    <MiniMetric label="Antes MACD" value={pattern.state?.before?.macdState || "-"} />
+                    <MiniMetric label="Antes EMA" value={pattern.state?.before?.emaState || "-"} />
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <MiniMetric label="Evento" value={pattern.state?.anchor?.candleMove || "-"} />
+                    <MiniMetric label="Regime" value={pattern.regime || "-"} />
+                    <MiniMetric label="Move med." value={formatPct(pattern.avgMovePct)} />
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    {(pattern.assetTags || []).map((tag: string) => (
+                      <span key={tag} className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/45">{tag}</span>
+                    ))}
+                    <span className="rounded-full bg-emerald-400/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-emerald-100">{pattern.sampleStage}</span>
+                  </div>
+                  {pattern.timeframeContext && Object.keys(pattern.timeframeContext).length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      {Object.entries(pattern.timeframeContext).map(([timeframe, ctx]: any) => (
+                        <span key={timeframe} className="rounded-full bg-cyan-400/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-100">
+                          {timeframe}: {ctx.trend}/{ctx.rsiZone}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+
         <Section title="Estatisticas aprendidas" icon={<Brain size={18} />}>
           {learningStats.length === 0 ? <EmptyState text="Ainda nao ha estatistica consolidada. Ela nasce quando uma observacao vira timeline com outcome posterior." /> : (
             <div className="space-y-3">
@@ -367,6 +478,119 @@ export function AndrosIntelligentPanel() {
   );
 }
 
+function DailyReportSection({ report }: { report: any | null }) {
+  if (!report) {
+    return (
+      <Section title="Relatorio diario de aprendizado" icon={<RefreshCw size={18} />}>
+        <EmptyState text="Nenhum relatorio diario gerado ainda. Clique em Gerar relatorio para consolidar leituras por ativo, classe e sequencias parecidas." />
+      </Section>
+    );
+  }
+
+  const totals = report.sequenceSimilarityStats || {};
+  const classes = Array.isArray(report.assetClassReports) ? report.assetClassReports : [];
+  const assets = Array.isArray(report.assetReports) ? report.assetReports : [];
+
+  return (
+    <Section title="Relatorio diario de aprendizado" icon={<RefreshCw size={18} />}>
+      <div className="rounded-2xl border border-cyan-400/10 bg-cyan-400/[0.035] p-4">
+        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.28em] text-cyan-200">
+              {report.dateKey || "Hoje"} / gerado {formatDateTime(report.generatedAt || report.updatedAt)}
+            </p>
+            <p className="mt-2 text-sm leading-6 text-white/65">{report.summary}</p>
+          </div>
+          <span className="w-fit rounded-full bg-cyan-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-cyan-100">
+            {totals.assetsCovered ?? assets.length} ativos
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-2 md:grid-cols-4">
+          <MiniMetric label="Analises hoje" value={totals.totalAnalysesToday ?? report.observationsCount ?? 0} />
+          <MiniMetric label="Mov. resolvidos" value={totals.totalResolvedMovementsToday ?? report.resolvedOutcomesCount ?? 0} />
+          <MiniMetric label="Seq. aprendidas" value={totals.totalLearnedSequences ?? 0} />
+          <MiniMetric label="Similaridade media" value={formatRate(totals.avgSequenceSimilarityRate)} />
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 xl:grid-cols-2">
+        <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+          <p className="text-[10px] font-black uppercase tracking-[0.24em] text-white/45">Por tipo de ativo</p>
+          {classes.length === 0 ? (
+            <p className="mt-3 text-xs text-white/45">Sem classes consolidadas ainda.</p>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {classes.map((item: any) => (
+                <div key={item.assetClass} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-sm uppercase tracking-widest text-white">{labelAssetClass(item.assetClass)}</strong>
+                    <span className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/50">{item.assets} ativos</span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-white/50">{item.reportSummary}</p>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <MiniMetric label="Analises" value={item.analysesToday ?? 0} />
+                    <MiniMetric label="Seq." value={item.learnedSequences ?? 0} />
+                    <MiniMetric label="Parecido" value={formatRate(item.sequenceSimilarityRate)} />
+                    <MiniMetric label="Indicadores" value={formatRate(item.indicatorSimilarityRate)} />
+                    <MiniMetric label="Conf." value={formatRate(item.avgConfirmationRate)} />
+                    <MiniMetric label="Diverg." value={formatRate(item.avgMismatchRate)} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+          <p className="text-[10px] font-black uppercase tracking-[0.24em] text-white/45">Por ativo individual</p>
+          {assets.length === 0 ? (
+            <p className="mt-3 text-xs text-white/45">Sem ativos consolidados ainda.</p>
+          ) : (
+            <div className="mt-3 max-h-[520px] space-y-3 overflow-y-auto pr-1">
+              {assets
+                .slice()
+                .sort((a: any, b: any) => Number(b.analysesToday || 0) - Number(a.analysesToday || 0) || Number(b.learnedSequences || 0) - Number(a.learnedSequences || 0))
+                .map((asset: any) => (
+                  <div key={`${asset.market}:${asset.symbol}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <strong className="text-sm text-white">{asset.symbol}</strong>
+                        <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">{labelAssetClass(asset.assetClass)} / {asset.market}</p>
+                      </div>
+                      <span className={cn("rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-widest", asset.unstableSequences > 0 ? "bg-amber-400/10 text-amber-100" : "bg-emerald-400/10 text-emerald-100")}>
+                        {asset.unstableSequences > 0 ? "revisar" : "ok"}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs leading-5 text-white/50">{asset.reportSummary}</p>
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      <MiniMetric label="Analises" value={asset.analysesToday ?? 0} />
+                      <MiniMetric label="Seq." value={asset.learnedSequences ?? 0} />
+                      <MiniMetric label="Parecido" value={formatRate(asset.sequenceSimilarityRate)} />
+                      <MiniMetric label="Indic." value={formatRate(asset.indicatorSimilarityRate)} />
+                      <MiniMetric label="Conf." value={formatRate(asset.avgConfirmationRate)} />
+                      <MiniMetric label="Diverg." value={formatRate(asset.avgMismatchRate)} />
+                    </div>
+                    {(asset.topSimilarSequences || []).slice(0, 2).map((seq: any, index: number) => (
+                      <div key={`${seq.eventType}:${seq.timeframe}:${index}`} className="mt-3 rounded-lg border border-cyan-400/10 bg-cyan-400/5 p-2">
+                        <p className="text-[9px] font-black uppercase tracking-widest text-cyan-100">
+                          {seq.eventType} / {seq.timeframe} / {seq.adaptiveStatus}
+                        </p>
+                        <p className="mt-1 text-[11px] leading-4 text-white/45">
+                          Ocorr. {seq.occurrences}; parecido {formatRate(seq.sequenceSimilarityRate)}; indicadores {formatRate(seq.indicatorSimilarityRate)}; falha {formatRate(seq.failureRate)}.
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function MetricCard({ label, value, tone = "cyan" }: { label: string; value: any; tone?: "cyan" | "green" | "amber" }) {
   const tones = {
     cyan: "text-cyan-200 border-cyan-400/15 bg-cyan-400/5",
@@ -378,6 +602,54 @@ function MetricCard({ label, value, tone = "cyan" }: { label: string; value: any
 
 function MiniMetric({ label, value }: { label: string; value: any }) {
   return <div className="rounded-xl border border-white/10 bg-black/20 p-2"><p className="text-[9px] font-black uppercase tracking-widest text-white/35">{label}</p><p className="text-sm font-black text-white">{value}</p></div>;
+}
+
+function LearnedStateCard({ title, state, tone }: { title: string; state: any; tone: "green" | "red" }) {
+  const toneClass = tone === "green"
+    ? "border-emerald-400/15 bg-emerald-400/5 text-emerald-100"
+    : "border-red-400/15 bg-red-400/5 text-red-100";
+  if (!state) {
+    return (
+      <div className={cn("rounded-xl border p-3", toneClass)}>
+        <p className="text-[9px] font-black uppercase tracking-widest opacity-80">{title}</p>
+        <p className="mt-2 text-xs leading-5 text-white/45">Sem amostra resolvida ainda.</p>
+      </div>
+    );
+  }
+  const before = state.state?.before || {};
+  const anchor = state.state?.anchor || {};
+  const beforeStats = state.indicatorStats?.before || {};
+  const anchorStats = state.indicatorStats?.anchor || {};
+  const deltaStats = state.indicatorStats?.delta || {};
+  return (
+    <div className={cn("rounded-xl border p-3", toneClass)}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[9px] font-black uppercase tracking-widest opacity-80">{title}</p>
+        <span className="rounded-full bg-black/25 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/70">
+          {formatRate(state.confirmationRate)}
+        </span>
+      </div>
+      <p className="mt-2 text-xs font-black uppercase tracking-widest text-white/70">{state.eventType}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <MiniMetric label="Ocorr." value={state.occurrences ?? 0} />
+        <MiniMetric label="Falha" value={formatRate(state.failureRate)} />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <MiniMetric label="RSI antes" value={formatStatRange(beforeStats.rsi)} />
+        <MiniMetric label="MACD antes" value={formatStatRange(beforeStats.macdHistogram)} />
+        <MiniMetric label="Vol antes" value={formatStatRange(beforeStats.volumeRatio, "x")} />
+        <MiniMetric label="ADX evento" value={formatStatRange(anchorStats.adx)} />
+        <MiniMetric label="ATR evento" value={formatStatRange(anchorStats.atrPct, "%")} />
+        <MiniMetric label="Delta RSI" value={formatStatRange(deltaStats.rsi)} />
+      </div>
+      <p className="mt-3 text-xs leading-5 text-white/55">
+        Zonas: RSI {before.rsiZone || "-"}, MACD {before.macdState || "-"}, EMA {before.emaState || "-"}, volume {before.volumeState || "-"}.
+      </p>
+      <p className="mt-2 text-xs leading-5 text-white/45">
+        Evento: {anchor.candleMove || "-"} / regime {state.regime || "-"} / amostra {state.sampleStage || "-"}.
+      </p>
+    </div>
+  );
 }
 
 function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
@@ -406,7 +678,36 @@ function formatRate(value: any) {
   return Number.isFinite(n) ? `${Math.round(n * 100)}%` : "-";
 }
 
+function formatDateTime(value: any) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function labelAssetClass(value: any) {
+  const labels: Record<string, string> = {
+    crypto_btc: "BTC",
+    crypto_eth: "ETH",
+    crypto_memecoin: "Memecoins",
+    crypto_large_cap: "Cripto large cap",
+    crypto_altcoin: "Altcoins",
+    crypto_ai: "Cripto IA",
+    forex: "Forex",
+    stock: "Acoes",
+    commodity: "Commodities"
+  };
+  const key = String(value || "unknown");
+  return labels[key] || key.replace(/_/g, " ");
+}
+
 function formatRatio(value: any) {
   const n = Number(value);
   return Number.isFinite(n) ? `${n.toFixed(2)}x` : "-";
+}
+
+function formatStatRange(stat: any, suffix = "") {
+  if (!stat || !Number.isFinite(Number(stat.p25)) || !Number.isFinite(Number(stat.p75))) return "-";
+  const avg = Number.isFinite(Number(stat.avg)) ? `m${Number(stat.avg).toFixed(2)}` : "";
+  return `${Number(stat.p25).toFixed(2)}-${Number(stat.p75).toFixed(2)}${suffix}${avg ? ` ${avg}${suffix}` : ""}`;
 }

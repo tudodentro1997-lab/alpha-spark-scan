@@ -11,6 +11,8 @@ import { Mail, Lock, LogIn, ShieldCheck, MailWarning, Chrome, UserPlus, ArrowLef
 import { useToast } from '@/hooks/use-toast';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { getApiBaseUrl } from "@/lib/exchange-hub-api";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { TechWorldMap } from "@/components/TechWorldMap";
 
 const Login = () => {
     const [email, setEmail] = useState('');
@@ -26,6 +28,7 @@ const Login = () => {
     const { setUser, loginWithGoogle } = useAuth();
     const { toast } = useToast();
     const navigate = useNavigate();
+    const isMobile = useIsMobile();
 
     // Timer para reenvio de OTP
     React.useEffect(() => {
@@ -206,10 +209,11 @@ const Login = () => {
     );
 
     return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-4 text-white relative">
-            {/* Subtle animated grid overlay */}
-            <div className="absolute inset-0 pointer-events-none z-0 bg-[linear-gradient(to_bottom,rgba(28,39,52,0.04)_1px,transparent_1px),linear-gradient(to_right,rgba(28,39,52,0.04)_1px,transparent_1px)] bg-[size:80px_80px]" />
-            <Card className="w-full max-w-md bg-card border-border text-white relative z-10 shadow-2xl">
+        <div className="min-h-screen bg-[#0B0F14] flex items-center justify-center p-4 text-white relative overflow-hidden">
+            {/* Dotted Andros Logo background */}
+            <TechWorldMap rotationIndex={1} total={7} />
+
+            <Card className="w-full max-w-md bg-[#0B1118]/85 border-border text-white relative z-10 shadow-2xl backdrop-blur-md">
                 <CardHeader className="text-center">
                     <div className="mx-auto w-16 h-16 rounded-xl border border-border bg-background flex items-center justify-center mb-4 p-1.5 overflow-hidden">
                         <img src="/alpha-logo.png" alt="ANDROS Logo" className="w-full h-full object-contain" />

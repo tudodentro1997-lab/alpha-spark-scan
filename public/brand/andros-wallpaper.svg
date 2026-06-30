@@ -1,0 +1,31 @@
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ANDROS wallpaper">
+  <defs>
+    <radialGradient id="bg" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(960 70) rotate(90) scale(980 1240)">
+      <stop stop-color="#17202B"/>
+      <stop offset="1" stop-color="#070A0F"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="770" y1="330" x2="1135" y2="720" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="0.52" stop-color="#AEB7C0"/>
+      <stop offset="0.82" stop-color="#F4F6F7"/>
+      <stop offset="1" stop-color="#77818B"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <g opacity="0.09">
+    <path d="M0 220H1920" stroke="#FFFFFF"/>
+    <path d="M0 420H1920" stroke="#FFFFFF"/>
+    <path d="M0 620H1920" stroke="#FFFFFF"/>
+    <path d="M0 820H1920" stroke="#FFFFFF"/>
+    <path d="M360 0V1080" stroke="#FFFFFF"/>
+    <path d="M760 0V1080" stroke="#FFFFFF"/>
+    <path d="M1160 0V1080" stroke="#FFFFFF"/>
+    <path d="M1560 0V1080" stroke="#FFFFFF"/>
+  </g>
+  <g transform="translate(760 270) scale(4)" opacity="0.2">
+    <path d="M47 15L18 72H36L46 62H38L48 32L47 15Z" fill="url(#metal)"/>
+    <path d="M52 22L82 72H62L54 62H62L52 42V22Z" fill="url(#metal)"/>
+    <path d="M50 35L54 72H46L50 35Z" fill="url(#metal)"/>
+  </g>
+  <text x="960" y="845" text-anchor="middle" fill="#DDE2E7" fill-opacity="0.22" font-family="Inter, Arial, sans-serif" font-size="62" font-weight="650" letter-spacing="24">ANDROS</text>
+</svg>

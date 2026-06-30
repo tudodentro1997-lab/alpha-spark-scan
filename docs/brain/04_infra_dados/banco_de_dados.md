@@ -4,6 +4,8 @@
 
 - Criadas colecoes `AndrosIntelligent*` para manter o cerebro privado do [[andros_ia_inteligente]] separado de Radar, sinais, executor e auditoria simulada.
 - `AndrosIntelligentTimeline` salva a leitura antes/durante/depois de cada observacao resolvida, usando snapshots ja persistidos para classificar indicadores como antecipados, confirmados, atrasados ou falhos.
+- `AndrosIntelligentLearningStat` agrega estatisticas por mercado, ativo, timeframe, evento, indicador, papel e regime, sem gerar sinal operacional.
+- `AndrosIntelligentMarketStatePattern` agrega repeticoes de estados completos antes/do evento, incluindo classe do ativo, tags, faixas de RSI, MACD, ADX, EMAs, volume, ATR, candle, estrutura, regime e contexto multi-timeframe.
 - A persistencia cobre ativos monitorados, candles fechados, snapshots multi-timeframe, observacoes, outcomes, padroes aprendidos e relatorios.
 - O modulo nao altera colecoes `Radar`, `Trade` ou `SimulatedNexusTrade`.
 

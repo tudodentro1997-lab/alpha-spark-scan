@@ -1,5 +1,238 @@
 # Changelog
 
+## 2026-06-30 - Andros IA captura movimentos fortes observados
+
+Tipo: fix, IA, observacao de mercado, aprendizado estatistico
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_fluxo_de_aprendizado.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- O limite padrao de ativos por ciclo passou de 8 para 60 para tentar cobrir o universo fixo inteiro a cada ciclo de 5 minutos.
+- Criados eventos observacionais `observed_strong_up_move` e `observed_strong_down_move`.
+- O classificador agora marca candles fechados com corpo/range forte para estudar o que indicadores e timeframes mostravam antes, durante e depois do deslocamento.
+- A deduplicacao desses eventos fortes foi reduzida para 1 candle do timeframe principal.
+- Brain e timeline passaram a mapear esses eventos para direcao esperada de estudo, sem transformar isso em sinal operacional.
+- Teste cobre o caso BTC/USDT com alta forte de 15m e valida que nao ha entrada, stop ou take profit no evento.
+
+Limitacao:
+- Continua sendo observacao por ciclos e candles fechados, nao stream tick-a-tick. A captura depende do scheduler ativo, dados do provedor e snapshots persistidos.
+
+Links:
+- [[andros_ia_inteligente]]
+- [[andros_ia_fluxo_de_aprendizado]]
+
+## 2026-06-30 - Andros IA registra transicoes de estado
+
+Tipo: feature, IA, observacao continua, aprendizado estatistico
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_fluxo_de_aprendizado.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- O ciclo de observacao agora busca o snapshot anterior do mesmo ativo antes de criar o novo snapshot.
+- O classificador compara snapshot anterior versus atual para registrar transicoes de estado.
+- Novos eventos: `downtrend_weakening`, `bottom_reaction_watch`, `reversal_attempt_up`, `uptrend_weakening`, `top_reaction_watch`, `reversal_attempt_down`.
+- Esses eventos registram momentos como queda perdendo forca, reacao de fundo, topo enfraquecendo e tentativa de reversao.
+- Brain e timeline mapeiam esses eventos para a direcao esperada apenas para estudo estatistico de outcome, nao para sinal operacional.
+- Teste cobre um caso BTC/USDT em queda, com RSI/MACD melhorando e reacao em suporte, gerando `downtrend_weakening` e `bottom_reaction_watch`.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentTimeline.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[andros_ia_fluxo_de_aprendizado]]
+
+## 2026-06-30 - Painel mostra resumo de aprendizado por ativo
+
+Tipo: feature, admin, IA, observabilidade
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criado endpoint admin `GET /api/admin/andros-intelligent/learning-summary`.
+- O endpoint cruza leituras/snapshots da ultima janela, eventos recentes e estados completos aprendidos por ativo.
+- O painel agora mostra no topo `Resumo de aprendizado agora`.
+- Cada ativo exibe quantidade de leituras na ultima hora, melhor estado que antecedeu alta, melhor estado que antecedeu queda, ocorrencias, confirmacao, falha, RSI, MACD, EMA, volume, evento e regime.
+- O botao manual `Rodar ciclo agora` passou de `maxAssets: 8` para `maxAssets: 60`, alinhado ao autoscan global do Andros IA.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --check backend/src/routes/androsIntelligentRoutes.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-learning-summary`
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-06-30 - Andros IA salva faixas numericas de indicadores
+
+Tipo: fix, IA, calibragem, estatistica
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- A memoria `AndrosIntelligentMarketStatePattern` passou a guardar `indicatorSamples` e `indicatorStats`.
+- Cada padrao aprendido agora pode acumular valores numericos antes/no evento/delta.
+- Estatisticas calculadas: minimo, p25, mediana, p75, maximo e media.
+- Indicadores cobertos: RSI, MACD histograma, ADX, ATR percentual, volume relativo, candle body/range, pavios e variacao de preco.
+- O resumo no painel passou a exibir ranges numericos em vez de apenas zonas qualitativas.
+- O teste do Andros IA valida que o registro de estado completo preserva valores numericos de RSI, MACD, volume e delta.
+
+Validacao:
+- `node --check backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-indicator-ranges`
+
+Limitacao:
+- Padroes antigos sem `indicatorSamples` so terao ranges apos novos outcomes ou backfill controlado.
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-06-29 - Brain expandido do Andros IA no Obsidian
+
+Tipo: docs, brain, IA, Obsidian
+Modulo: Andros IA Inteligente
+Arquivos criados:
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_index.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_visao_geral.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_fluxo_de_aprendizado.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_classes_de_ativos.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_btc.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_eth.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_altcoins.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_memecoins.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_forex.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_acoes.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_commodities.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_continuacao.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_pullback.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_reversao.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_rompimentos.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_falsos_rompimentos.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_lateralizacao.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_exaustao.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_relatorios.md`
+
+Resumo:
+- Criada pasta propria para o cerebro expandido do Andros IA.
+- Separadas notas por classe de ativo, tipo de movimento e rotina de aprendizado.
+- O arquivo central `andros_ia_inteligente.md` passou a linkar o indice expandido.
+- O `mapa_mental.md` passou a expor o indice modular do Andros IA.
+- As notas deixam claro que a memoria ainda esta em fase inicial e nao deve virar sinal sem amostra, replay e walk-forward.
+
+Links:
+- [[andros_ia_index|Andros IA - Cerebro Expandido]]
+- [[andros_ia_inteligente]]
+
+## 2026-06-29 - Andros IA segmenta memoria por classe de ativo
+
+Tipo: fix, IA, aprendizado estatistico, dados
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/04_infra_dados/banco_de_dados.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- A memoria de estados completos passou a gravar `assetClass` e `assetTags`.
+- A chave unica agora separa mercado, classe do ativo, ativo, timeframe, evento, direcao e assinatura do estado.
+- Classes iniciais: `crypto_btc`, `crypto_eth`, `crypto_large_cap`, `crypto_altcoin`, `crypto_memecoin`, `crypto_ai`, `forex`, `stock`, `commodity`.
+- As observacoes criadas pelo ciclo passam a carregar tags do ativo em `evidence.assetTags`.
+- O painel admin mostra classe e tags nos estados completos aprendidos.
+- Isso evita misturar padroes de BTC, ETH, altcoins, memecoins, acoes, forex e commodities.
+
+Validacao:
+- `node --check backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-asset-class`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[banco_de_dados]]
+
+## 2026-06-29 - Andros IA Inteligente com Market State Pattern Memory
+
+Tipo: feature, IA, observacao de mercado, aprendizado estatistico, admin
+Modulo: Andros IA Inteligente
+Arquivos criados/alterados:
+- `backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/04_infra_dados/banco_de_dados.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada memoria estatistica de estados completos do mercado.
+- Cada timeline resolvida passa a gerar uma assinatura com estado antes/do evento: RSI, MACD, ADX, EMAs, volume, ATR, candle, estrutura, tendencia, volatilidade e contexto multi-timeframe.
+- Criada colecao `AndrosIntelligentMarketStatePattern`.
+- Criado endpoint `GET /api/admin/andros-intelligent/market-state-patterns`.
+- Painel admin recebeu a secao `Estados completos aprendidos`.
+- Essa camada permite observar repeticoes como: "em pullbacks de BTC que confirmaram alta, o estado comum era RSI neutro, MACD positivo, EMA bullish, volume acima da media e 1h/4h bullish".
+- Continua proibido converter essa memoria diretamente em sinal sem replay/backtest/walk-forward.
+
+Validacao:
+- `node --check backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `node --check backend/src/controllers/androsIntelligentController.js`
+- `node --check backend/src/routes/androsIntelligentRoutes.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+- `node node_modules/vite/bin/vite.js build --outDir C:\\tmp\\alpha-spark-build-check-andros-market-state`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[banco_de_dados]]
+
 ## 2026-06-29 - Andros IA Inteligente com eventos focados e estatisticas aprendidas
 
 Tipo: feature, IA, observacao de mercado, admin, banco

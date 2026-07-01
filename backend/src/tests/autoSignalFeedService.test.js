@@ -160,4 +160,33 @@ describe('autoSignalFeedService', () => {
       Settings.findOne = originalFindOne;
     }
   });
+
+  it('oculta item antigo mesmo quando o snapshot foi atualizado depois', async () => {
+    const originalFindOne = Settings.findOne;
+    Settings.findOne = () => ({
+      lean: async () => ({
+        value: {
+          ...buildAutoSignalSnapshot({
+            market: 'spot',
+            scanResult: { results: [] },
+            now: new Date('2026-06-18T18:00:00.000Z'),
+          }),
+          signals: [
+            buildAutoSignalFeedItem({
+              ...validLong,
+              detectedAt: '2026-06-18T10:44:00.000Z',
+            }, { market: 'spot', generatedAt: '2026-06-18T10:44:00.000Z' }),
+          ],
+        },
+      }),
+    });
+
+    try {
+      const feed = await getAutoSignalFeed({ market: 'spot', now: new Date('2026-06-18T18:00:00.000Z') });
+      assert.equal(feed.status, 'ACTIVE');
+      assert.equal(feed.signals.length, 0);
+    } finally {
+      Settings.findOne = originalFindOne;
+    }
+  });
 });

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-07-01 - Auditoria simulada separa tese monitorada de trade operacional
+
+Tipo: fix, Radar, auditoria simulada, metricas
+Modulo: Sinais / Radar / Periodic Evaluator
+Arquivos alterados:
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/tests/periodicEvaluator.test.js`
+- `docs/brain/03_nexus_execucao/auditoria_simulada.md`
+- `docs/brain/05_historico_auditorias/metricas_radar.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Diagnostico mostrou que registros `radar_first_detection` com `WATCHING`, `NEUTRAL`, blockers e Quality Gate podiam ser fechados como `LOSS_SL`/`WIN_TP*` pelo avaliador periodico.
+- Criada elegibilidade explicita para resultado operacional: somente `EXECUTED`, `EXECUTABLE`, Spot confirmado nao executado ou stages executaveis/Scout liberado podem gravar `outcome`, `pnl` e `resolvedAt`.
+- Teses monitoradas/bloqueadas continuam recebendo MFE/MAE, `missedOpportunity`, `correctlyAvoided` e `observedTerminal`, mas nao contaminam win rate, stop rate ou PnL realizado.
+
+Validacao:
+- `node --check backend/src/services/periodicEvaluator.js`
+- `node --test backend/src/tests/periodicEvaluator.test.js`
+
+Links:
+- [[auditoria_simulada]]
+- [[metricas_radar]]
+- [[varredura_automatica]]
+
 ## 2026-06-30 - Andros IA captura movimentos fortes observados
 
 Tipo: fix, IA, observacao de mercado, aprendizado estatistico

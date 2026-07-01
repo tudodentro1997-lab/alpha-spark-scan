@@ -217,6 +217,8 @@ class SaasManager {
    * Se o saldo for insuficiente, desativa automaticamente a funcionalidade.
    */
   async processAutoSignalsBilling() {
+    // Disable hourly billing per user request: billing is now per signal unlock (10 credits)
+    return;
     const activeUsers = await User.find({ autoSignalsEnabled: true });
     const now = new Date();
 

@@ -9,11 +9,11 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "border border-white bg-white text-black shadow-andros-sm hover:-translate-y-px hover:bg-white/92 hover:shadow-andros-md active:translate-y-0",
-        destructive: "border border-destructive/30 bg-destructive/90 text-destructive-foreground shadow-andros-sm hover:-translate-y-px hover:bg-destructive",
-        outline: "border border-white/12 bg-black/35 text-foreground shadow-andros-xs hover:-translate-y-px hover:border-white/24 hover:bg-white/[0.06]",
-        secondary: "border border-white/10 bg-[#06070B] text-secondary-foreground shadow-andros-xs hover:-translate-y-px hover:bg-[#0B0D12]",
-        ghost: "text-muted-foreground hover:bg-white/[0.055] hover:text-foreground",
+        default: "bg-gradient-to-b from-white to-[#E2E8F0] text-slate-950 font-bold border border-white hover:from-slate-100 hover:to-[#CBD5E1] shadow-[0_2px_10px_rgba(255,255,255,0.1)] hover:shadow-[0_4px_20px_rgba(255,255,255,0.25)] hover:-translate-y-px active:translate-y-0 transition-all duration-200",
+        destructive: "border border-rose-500/30 bg-rose-600/90 text-white hover:bg-rose-600 hover:shadow-[0_0_15px_rgba(239,68,68,0.2)] hover:-translate-y-px active:translate-y-0 transition-all duration-200",
+        outline: "border border-white/20 bg-white/[0.04] text-white hover:bg-white/[0.1] hover:border-white/40 hover:shadow-[0_0_15px_rgba(255,255,255,0.05)] hover:-translate-y-px active:translate-y-0 transition-all duration-200",
+        secondary: "border border-white/15 bg-white/[0.08] text-white hover:bg-white/[0.16] hover:border-white/30 hover:shadow-[0_0_15px_rgba(255,255,255,0.08)] hover:-translate-y-px active:translate-y-0 transition-all duration-200",
+        ghost: "text-white/70 hover:bg-white/[0.08] hover:text-white transition-all duration-200",
         link: "text-white/72 underline-offset-4 hover:text-white hover:underline",
       },
       size: {

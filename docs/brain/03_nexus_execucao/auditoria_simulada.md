@@ -14,6 +14,8 @@ Nota especifica para medir sinais publicados como trades simulados.
 - Monitorar apenas candles/preco posteriores ao sinal.
 - Se TP e stop tocarem no mesmo candle sem granularidade menor, contar stop de forma conservadora.
 - Rejeitados, `NO_TRADE`, visual-only ou sem geometria valida nao viram trade.
+- Teses em `WATCHING`, `MONITORED`, `CONTEXT_BLOCKED` ou bloqueadas pelo Quality Gate podem alimentar `missedOpportunity`/`correctlyAvoided`, mas nao podem ser fechadas como `WIN_TP*` ou `LOSS_SL` operacional.
+- Resultado operacional so deve ser gravado para sinal executavel/executado, Scout liberado ou Spot confirmado mas nao executado por limitacao do produto.
 
 ## Metricas esperadas
 

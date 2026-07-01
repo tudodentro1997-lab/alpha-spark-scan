@@ -407,7 +407,6 @@ class AuthService {
     const { saasManager } = await import('../saasManager.js');
 
     if (targetEnabled) {
-      // Ativar: cobrar 5 créditos imediatamente (se não for admin)
       const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
       const userEmail = (user.email || '').toLowerCase();
       const isAdmin = userEmail === adminEmail;
@@ -417,12 +416,6 @@ class AuthService {
         if (rawPlan === 'free') {
           throw new Error('Sinais automáticos exigem plano PLUS ou PRO.');
         }
-        // Verificar e cobrar
-        const balance = await saasManager.getBalance(user._id);
-        if (balance.total < 5) {
-          throw new Error('Saldo de Nexus Credits insuficiente (mínimo 5 créditos por hora).');
-        }
-        await saasManager.consumeCredits(user._id, 'auto_signals_hourly', 'auto_signals_activation');
       }
 
       user.autoSignalsEnabled = true;
@@ -448,17 +441,6 @@ class AuthService {
     const { saasManager } = await import('../saasManager.js');
 
     if (targetEnabled) {
-      const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
-      const isAdmin = (user.email || '').toLowerCase() === adminEmail;
-
-      if (!isAdmin) {
-        const balance = await saasManager.getBalance(user._id);
-        if (balance.total < 5) {
-          throw new Error('Saldo de Nexus Credits insuficiente (mínimo 5 créditos por hora).');
-        }
-        await saasManager.consumeCredits(user._id, 'alpha_radar_hourly', 'alpha_radar_activation');
-      }
-
       user.alphaRadarEnabled = true;
       user.lastAlphaRadarBilling = new Date();
     } else {

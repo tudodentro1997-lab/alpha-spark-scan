@@ -428,7 +428,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={onBack}
-                className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.03] border border-white/10 text-white/60 hover:text-white hover:border-[#00D1FF]/40 hover:bg-[#4F46E5]/10 transition-all"
+                className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.08] border border-white/15 text-white/70 hover:text-white hover:border-[#00D1FF]/40 hover:bg-[#4F46E5]/10 transition-all"
                 aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
@@ -924,7 +924,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
                 "text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl border transition-all flex items-center gap-1.5",
                 intelligenceOpen
                   ? "bg-primary/20 border-primary text-white shadow-[0_0_15px_rgba(79,70,229,0.35)] text-primary-foreground hover:bg-primary/30"
-                  : "bg-white/5 border-white/10 text-white/60 hover:text-white"
+                  : "bg-white/[0.08] border-white/15 text-white/70 hover:text-white hover:bg-white/[0.15] hover:border-white/30"
               )}
             >
               <Zap size={14} className={cn("text-[#00D1FF]", intelligenceOpen && "animate-pulse")} />
@@ -933,7 +933,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
 
             <button 
               onClick={onBack} 
-              className="text-xs text-white/70 hover:text-white transition-colors flex items-center gap-1.5 font-black uppercase tracking-wider bg-white/5 border border-white/10 px-3.5 py-2 rounded-xl hover:bg-white/10"
+              className="text-xs text-white/70 hover:text-white transition-all flex items-center gap-1.5 font-black uppercase tracking-wider bg-white/[0.08] border border-white/15 px-3.5 py-2 rounded-xl hover:bg-white/[0.15] hover:border-white/30 active:scale-95"
             >
               ← {t('back')}
             </button>
@@ -1739,12 +1739,12 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           <div className="flex items-center gap-4">
              <button 
               onClick={onSimulate}
-              className="px-8 py-4 rounded-2xl bg-primary text-white font-black uppercase tracking-widest text-xs hover:shadow-[0_0_30px_rgba(31,111,235,0.4)] transition-all active:scale-95 flex items-center gap-3"
+              className="px-8 py-4 rounded-2xl bg-white text-slate-950 font-black uppercase tracking-widest text-xs hover:shadow-[0_0_30px_rgba(255,255,255,0.25)] hover:bg-white/90 transition-all active:scale-95 flex items-center gap-3"
              >
                <Play size={18} fill="currentColor" />
                Simular Operação Institucional
              </button>
-             <button className="px-8 py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-black uppercase tracking-widest text-xs hover:bg-white/10 transition-all active:scale-95">
+             <button className="px-8 py-4 rounded-2xl bg-white/[0.08] border border-white/15 text-white font-black uppercase tracking-widest text-xs hover:bg-white/[0.15] hover:border-white/30 transition-all active:scale-95">
                Adicionar Alerta
              </button>
           </div>

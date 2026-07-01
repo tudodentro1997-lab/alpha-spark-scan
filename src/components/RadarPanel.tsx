@@ -388,13 +388,91 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
     return (
       <div style={{ padding: '48px 16px', fontFamily: "'Inter', sans-serif" }}>
         <div style={{ maxWidth: '520px', margin: '0 auto', textAlign: 'center' }}>
-          {/* Ícone */}
-          <div style={{ position: 'relative', width: '72px', height: '72px', margin: '0 auto 24px' }}>
-            <div style={{ width: '72px', height: '72px', borderRadius: '20px', background: 'linear-gradient(135deg, #06b6d4, #0891b2)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 12px 36px rgba(6,182,212,0.35)' }}>
-              <Radar size={32} color="white" />
+          {/* Concentric Rotating Radar Animation */}
+          <div style={{ position: 'relative', width: '130px', height: '130px', margin: '0 auto 30px' }}>
+            {/* Inject keyframes dynamically */}
+            <style>{`
+              @keyframes radar-sweep {
+                from { transform: rotate(0deg); }
+                to { transform: rotate(360deg); }
+              }
+              @keyframes radar-ping {
+                0% { transform: scale(0.8); opacity: 0.5; }
+                100% { transform: scale(1.3); opacity: 0; }
+              }
+            `}</style>
+            
+            {/* Concentric expanding wave effect */}
+            <div style={{
+              position: 'absolute', inset: 0, borderRadius: '50%',
+              border: '2px solid rgba(6, 182, 212, 0.3)',
+              animation: 'radar-ping 2.5s infinite linear'
+            }} />
+            <div style={{
+              position: 'absolute', inset: '15px', borderRadius: '50%',
+              border: '1.5px solid rgba(6, 182, 212, 0.2)',
+              animation: 'radar-ping 2.5s infinite linear',
+              animationDelay: '1.2s'
+            }} />
+
+            {/* Radar Screen Container */}
+            <div style={{
+              width: '130px', height: '130px', borderRadius: '50%',
+              background: 'radial-gradient(circle, rgba(15, 23, 42, 0.9) 30%, rgba(6, 182, 212, 0.15) 100%)',
+              border: '2.5px solid rgba(6, 182, 212, 0.65)',
+              boxShadow: '0 0 35px rgba(6, 182, 212, 0.45)',
+              position: 'relative', overflow: 'hidden',
+              display: 'flex', alignItems: 'center', justifyContent: 'center'
+            }}>
+              {/* Grid Lines */}
+              <div style={{ position: 'absolute', inset: 0, border: '1px solid rgba(6, 182, 212, 0.08)', borderRadius: '50%' }} />
+              <div style={{ position: 'absolute', inset: '25%', border: '1px solid rgba(6, 182, 212, 0.12)', borderRadius: '50%' }} />
+              <div style={{ position: 'absolute', inset: '50%', border: '1px solid rgba(6, 182, 212, 0.15)', borderRadius: '50%' }} />
+              
+              {/* Crosshair lines */}
+              <div style={{ position: 'absolute', width: '100%', height: '1px', background: 'rgba(6, 182, 212, 0.18)' }} />
+              <div style={{ position: 'absolute', width: '1px', height: '100%', background: 'rgba(6, 182, 212, 0.18)' }} />
+
+              {/* Rotating Sweep Line & Gradient */}
+              <div style={{
+                position: 'absolute', inset: 0,
+                background: 'conic-gradient(from 0deg, rgba(6, 182, 212, 0.5) 0deg, rgba(6, 182, 212, 0.1) 45deg, transparent 180deg)',
+                animation: 'radar-sweep 4s infinite linear',
+                transformOrigin: 'center center',
+                borderRadius: '50%'
+              }} />
+
+              {/* Center Beacon dot */}
+              <div style={{
+                width: '8px', height: '8px', borderRadius: '50%',
+                background: '#22d3ee', zIndex: 10,
+                boxShadow: '0 0 12px #22d3ee'
+              }} />
+
+              {/* Glowing Targets */}
+              <div style={{
+                position: 'absolute', top: '25%', left: '35%',
+                width: '6px', height: '6px', borderRadius: '50%',
+                background: '#22d3ee', opacity: 0.75,
+                boxShadow: '0 0 8px #22d3ee', zIndex: 5
+              }} />
+              <div style={{
+                position: 'absolute', bottom: '30%', right: '25%',
+                width: '5px', height: '5px', borderRadius: '50%',
+                background: '#a855f7', opacity: 0.6,
+                boxShadow: '0 0 6px #a855f7', zIndex: 5
+              }} />
             </div>
-            <div style={{ position: 'absolute', bottom: '-4px', right: '-4px', width: '24px', height: '24px', background: '#1e293b', borderRadius: '50%', border: '2px solid #475569', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Lock size={11} color="#94a3b8" />
+
+            {/* Locked Badge at bottom right of Radar */}
+            <div style={{
+              position: 'absolute', bottom: '4px', right: '4px',
+              width: '28px', height: '28px', background: '#0f172a',
+              borderRadius: '50%', border: '2px solid rgba(6, 182, 212, 0.6)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.5)', zIndex: 15
+            }}>
+              <Lock size={12} color="#22d3ee" />
             </div>
           </div>
 
@@ -403,8 +481,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             Monitoramento inteligente do mercado em tempo real — o Radar varre dezenas de ativos e entrega as teses mais relevantes antes que o movimento aconteça.
           </p>
           <p style={{ margin: '0 0 28px', fontSize: '12px', color: '#475569', lineHeight: 1.7 }}>
-            ⚡ Custo: <strong style={{ color: 'var(--primary)' }}>5 créditos por hora</strong> enquanto ativo.
-            A varredura é rigorosa — pode não encontrar muitas oportunidades por hora. Gerencie seus créditos.
+            ⚡ Atenção: A varredura busca antecipar movimentos gráficos e encontrar mais ativos no começo da tendência, porém com maior risco envolvido. A ativação é gratuita.
           </p>
 
           {/* Cards de benefícios */}
@@ -438,11 +515,11 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
             }}
           >
             {toggling ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Power size={18} />}
-            {toggling ? 'Ativando...' : 'Ligar ANDROS Radar — 5 créditos/hora'}
+            {toggling ? 'Ativando...' : 'Ligar ANDROS Radar'}
           </button>
 
           <p style={{ marginTop: '14px', fontSize: '11px', color: '#334155' }}>
-            Desative quando quiser · Créditos cobrados a cada hora ativa
+            Desative quando quiser · Ativação gratuita
           </p>
         </div>
       </div>
@@ -472,7 +549,7 @@ export const RadarPanel = ({ onAnalyzeAsset, maxCoins }: RadarPanelProps) => {
                 <h2 className="text-xl font-black text-white">ANDROS Radar</h2>
                 <span className="flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[9px] font-black text-primary">
                   <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                  ATIVO · 5 créditos/hora
+                  ATIVO
                 </span>
               </div>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">

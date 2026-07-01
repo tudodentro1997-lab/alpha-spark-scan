@@ -27,6 +27,21 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
   const executionBlocked = asset.blockedByGuard || (asset.executionBlockers?.length ?? 0) > 0;
   const executionBlockReasonRaw = asset.guardReason || asset.executionBlockers?.[0] || "";
   const executionBlockReason = humanizeDecisionReason(executionBlockReasonRaw);
+  const isActionable = stage === "EXECUTABLE" && !executionBlocked;
+  const decisionVerdict = isActionable
+    ? "Sinal acionavel"
+    : executionBlocked
+      ? "Nao operar agora"
+      : stage === "ENTRY"
+        ? "Aguardar gatilho"
+        : "Em observacao";
+  const decisionHint = isActionable
+    ? "Entrada, stop e alvo devem estar no plano antes de executar."
+    : executionBlocked
+      ? executionBlockReason || "Bloqueado pelo guard de risco."
+      : stage === "ENTRY"
+        ? "Trade so fica bom se confirmar entrada e invalidacao."
+        : "Priorizar como radar; nao antecipar operacao.";
   const stageClass = stage === "EXECUTABLE"
     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
     : stage === "ENTRY"
@@ -101,6 +116,12 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
              <div className="w-1 h-1 rounded-full bg-white/10" />
              <span className="text-[10px] text-white/40 font-bold uppercase tracking-wider">Score: {movementScore}</span>
           </div>
+          <p className={cn(
+            "text-[9px] font-black uppercase tracking-wider",
+            isActionable ? "text-emerald-300" : executionBlocked ? "text-amber-300" : "text-sky-300"
+          )}>
+            {decisionVerdict}
+          </p>
         </div>
 
         <div className="flex flex-col items-end gap-1">
@@ -204,6 +225,26 @@ export const CryptoCard = React.forwardRef<HTMLDivElement, CryptoCardProps>(
             {movementScore}/100
           </p>
         </div>
+      </div>
+
+      <div className={cn(
+        "mb-3 rounded-lg border px-3 py-2",
+        isActionable
+          ? "border-emerald-400/20 bg-emerald-400/[0.06]"
+          : executionBlocked
+            ? "border-amber-400/20 bg-amber-400/[0.06]"
+            : "border-sky-400/15 bg-sky-400/[0.045]"
+      )}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[9px] font-black uppercase tracking-widest text-white/35">Veredito Andros</span>
+          <span className={cn(
+            "text-[9px] font-black uppercase",
+            isActionable ? "text-emerald-300" : executionBlocked ? "text-amber-300" : "text-sky-300"
+          )}>
+            {decisionVerdict}
+          </span>
+        </div>
+        <p className="mt-1 line-clamp-2 text-[10px] font-semibold leading-relaxed text-white/55">{decisionHint}</p>
       </div>
 
       <div className="flex items-center justify-between pt-3 border-t border-border/50">

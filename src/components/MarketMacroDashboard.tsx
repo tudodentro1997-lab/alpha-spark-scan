@@ -60,11 +60,11 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
     }, []);
 
     const sentimentAdapter: MarketSentiment = {
-      fearGreedIndex: data?.fearGreed || 50,
-      fearGreedLabel: data?.fearGreed && data.fearGreed > 50 ? t("greed") : t("fear"),
-      btcDominance: data?.btcDominance || 0,
-      totalMarketCap: data?.marketCap || 0,
-      total24hVolume: data?.volume24h || 0,
+      fearGreedIndex: data?.fearGreed ?? 0,
+      fearGreedLabel: data?.fearGreed == null ? "Indisponivel" : data.fearGreed > 50 ? t("greed") : t("fear"),
+      btcDominance: data?.btcDominance ?? 0,
+      totalMarketCap: data?.marketCap ?? 0,
+      total24hVolume: data?.volume24h ?? 0,
       topGainers: data?.topGainers?.length || 0,
       topLosers: data?.topLosers?.length || 0,
       longShortRatio: data?.longShortRatio ?? 0,
@@ -121,7 +121,9 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
             </div>
           </div>
 
-          {/* ── LINHA 2: Análise de Mercado — abaixo da Tendência Macro, largura total ── */}
+
+
+          {/* ── LINHA 3: Resumo Inteligente ── */}
           <div className="space-y-4">
             <div className="flex items-center gap-3 border-b border-border pb-3">
               <Layers size={16} className="text-primary" />
@@ -133,10 +135,10 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
               fundingRate={data?.fundingRate}
               openInterest={data?.openInterest}
               longShortRatio={data?.longShortRatio}
+              volatilityIndex={data?.volatilityIndex}
             />
           </div>
 
-          {/* ── LINHA 3: Resumo Inteligente ── */}
           <SmartSummary sentiment={sentimentAdapter} />
 
         </div>

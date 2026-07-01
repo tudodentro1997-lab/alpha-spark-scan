@@ -345,6 +345,19 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     || asset.detailedAnalysis?.operationalPlan?.requiredConfirmation
     || asset.entryConditions?.whenToEnter
     || "Aguardar um gatilho confirmado antes de considerar entrada.";
+  const androsVerdict = canEnterNow
+    ? "Entrada liberada com plano completo"
+    : asset.decisionFilter?.action === "Evitar"
+      ? "Nao operar agora"
+      : "Setup em validacao";
+  const androsNowAction = canEnterNow
+    ? "Operar somente dentro da zona planejada, com stop ativo e tamanho de risco definido."
+    : asset.decisionFilter?.action === "Evitar"
+      ? "Ficar fora. A leitura atual nao entrega assimetria suficiente para uma entrada profissional."
+      : "Aguardar confirmacao. A ideia existe, mas ainda precisa provar gatilho, timing e risco/retorno.";
+  const tradeGetsGoodIf = canEnterNow
+    ? "Entrada respeitar a zona indicada, candle confirmar o gatilho e o risco/retorno continuar valido."
+    : requiredConfirmation;
   const validationPlan = asset.validationPlan || null;
   const validationLongLabel = validationPlan?.longScenario?.label || "Cenário LONG válido se";
   const validationShortLabel = validationPlan?.shortScenario?.label || (asset.marketType === "spot" ? "Risco de queda / proteção se" : "Cenário SHORT válido se");
@@ -353,6 +366,9 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     || asset.entryConditions?.whenNotToEnter
     || asset.tradeStrategy?.stopLossReason
     || "A operação perde validade ao romper a proteção indicada.";
+  const doNotOperateIf = asset.decisionFilter?.action === "Evitar"
+    ? invalidationReason
+    : `Nao operar se: ${invalidationReason}`;
   const chartAnalysisContext = {
     ...(asset.detailedAnalysis || {}),
     cockpit: asset.cockpit,
@@ -520,6 +536,25 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] p-2">
               <p className="text-[8px] font-black uppercase tracking-wider text-emerald-300">Alvo 1</p>
               <p className="mt-1 truncate text-[11px] font-black number-mono text-white">{plannedTargets[0] ? formatCurrency(plannedTargets[0]) : pendingLevelLabel}</p>
+            </div>
+          </div>
+          <div className="mt-3 rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-[9px] font-black uppercase tracking-[0.18em] text-cyan-200">Veredito Andros</p>
+              <span className={cn("rounded-md border px-2 py-0.5 text-[8px] font-black uppercase", operationTone)}>
+                {androsVerdict}
+              </span>
+            </div>
+            <p className="text-[11px] font-semibold leading-relaxed text-white/75">{androsNowAction}</p>
+            <div className="mt-3 grid gap-2">
+              <div className="rounded-lg border border-amber-300/15 bg-amber-400/[0.05] p-2">
+                <p className="text-[8px] font-black uppercase tracking-wider text-amber-200">Trade so fica bom se</p>
+                <p className="mt-1 text-[10px] leading-relaxed text-white/65">{tradeGetsGoodIf}</p>
+              </div>
+              <div className="rounded-lg border border-red-400/15 bg-red-500/[0.05] p-2">
+                <p className="text-[8px] font-black uppercase tracking-wider text-red-200">Nao operar se</p>
+                <p className="mt-1 text-[10px] leading-relaxed text-white/65">{doNotOperateIf}</p>
+              </div>
             </div>
           </div>
           {validationPlan && !canEnterNow && (
@@ -862,7 +897,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           {/* Left: Andros Logo, Title & Subtext */}
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-xl border border-white/15 bg-background flex items-center justify-center p-1.5 shadow-[0_0_15px_rgba(79,70,229,0.25)] shrink-0">
-              <img src="/alpha-logo.png" alt="ANDROS Logo" className="w-full h-full object-contain" />
+              <img src="/alpha-logo.png?v=10" alt="ANDROS Logo" className="w-full h-full object-contain" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -1027,6 +1062,21 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             <span className="rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] font-bold text-muted-foreground">
               Confianca <span className="text-foreground">{asset.confidenceScore || 0}/100</span>
             </span>
+          </div>
+        </div>
+        <div className="grid gap-3 border-b border-white/10 bg-cyan-300/[0.035] px-5 py-4 lg:grid-cols-[1.1fr_1fr_1fr]">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-200">Veredito Andros</p>
+            <p className="mt-1 text-base font-black text-white">{androsVerdict}</p>
+            <p className="mt-1 text-xs leading-relaxed text-white/60">{androsNowAction}</p>
+          </div>
+          <div className="rounded-lg border border-amber-300/15 bg-amber-400/[0.05] p-3">
+            <p className="text-[10px] font-black uppercase tracking-wider text-amber-200">Trade so fica bom se</p>
+            <p className="mt-1 text-xs leading-relaxed text-white/65">{tradeGetsGoodIf}</p>
+          </div>
+          <div className="rounded-lg border border-red-400/15 bg-red-500/[0.05] p-3">
+            <p className="text-[10px] font-black uppercase tracking-wider text-red-200">Nao operar se</p>
+            <p className="mt-1 text-xs leading-relaxed text-white/65">{doNotOperateIf}</p>
           </div>
         </div>
         <div className="grid gap-px bg-white/10 sm:grid-cols-2 lg:grid-cols-4">
@@ -1272,7 +1322,10 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
         </div>
 
         {/* 3. Gráfico do Plano Operacional (Replay) & Padrões Gráficos (Padrões Técnicos) side-by-side (50% / 50%) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div className={cn(
+          "grid grid-cols-1 gap-6 items-start",
+          technicalPatterns.length === 0 && "lg:grid-cols-2"
+        )}>
           <div className="w-full">
                   {/* 🎨 REPLAY VISUAL PREMIUM DO SETUP */}
       {asset.visualReplayDataUri && (

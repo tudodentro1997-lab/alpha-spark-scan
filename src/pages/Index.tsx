@@ -1,7 +1,7 @@
 // @ts-nocheck
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { mockSentiment, normalizeCryptoAsset, type CryptoAsset } from "@/lib/crypto-data";
-import { authFetch, fetchMarketScan, fetchAssetAnalysis } from "@/lib/exchange-hub-api";
+import { authFetch, fetchMarketScan, fetchAssetAnalysis, fetchMarketOverview } from "@/lib/exchange-hub-api";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/lib/i18n";
 import { CryptoCard } from "@/components/CryptoCard";
@@ -92,8 +92,12 @@ const AndrosBrandRail = () => {
         </div>
 
         <div className="relative flex flex-col items-center text-center">
-          <img src="/brand/andros-logo-vertical.svg" alt="ANDROS" className="w-44 drop-shadow-[0_18px_40px_rgba(255,255,255,0.07)]" />
-          <div className="mt-6 h-px w-28 bg-gradient-to-r from-transparent via-[#C7A85F]/60 to-transparent" />
+          <div className="relative -mx-6 -mt-7 h-[286px] w-[calc(100%+48px)] overflow-hidden">
+            <img src="/andros-overview-logo.png?v=3" alt="ANDROS" className="h-full w-full object-cover object-center opacity-95 mix-blend-screen" />
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,transparent_45%,rgba(5,6,9,0.34)_72%,rgba(5,6,9,0.82)_100%)]" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-[#050609]" />
+          </div>
+          <div className="mt-2 h-px w-28 bg-gradient-to-r from-transparent via-[#C7A85F]/60 to-transparent" />
           <p className="mt-5 text-[9px] font-semibold uppercase tracking-[0.38em] text-white/42">Inteligencia - Estrategia - Resultado</p>
           <h2 className="mt-7 max-w-[260px] text-[26px] font-black uppercase leading-[1.05] tracking-[-0.045em] text-white">
             Inteligencia que <span className="text-[#D6B66C]">transforma</span> o mercado
@@ -130,24 +134,36 @@ const AndrosBrandRail = () => {
 };
 
 const AndrosExecutiveStrip = ({ activeTab, isLive, isAdmin, user }) => {
-  const stats = [
-    { label: "Modulo ativo", value: activeTab === "overview" ? "Dashboard" : activeTab.toUpperCase(), delta: "online" },
-    { label: "Status do motor", value: isLive ? "Live" : "HTTP", delta: isLive ? "tempo real" : "fallback" },
-    { label: "Perfil", value: isAdmin ? "Admin" : ((user as any)?.plano?.toUpperCase?.() || "FREE"), delta: isAdmin ? "incluido" : "plano" },
-    { label: "Radar", value: "Qualidade", delta: "gate ativo" },
-  ];
+  const [data, setData] = useState<any>(null);
+
+  useEffect(() => {
+    fetchMarketOverview().then(setData).catch(console.error);
+    const timer = setInterval(() => {
+      fetchMarketOverview().then(setData).catch(console.error);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const sentimentAdapter = {
+    fearGreedIndex: data?.fearGreed || 50,
+    fearGreedLabel: data?.fearGreed && data.fearGreed > 50 ? "Ganância" : "Medo",
+    btcDominance: data?.btcDominance || 0,
+    totalMarketCap: data?.marketCap || 0,
+    total24hVolume: data?.volume24h || 0,
+    topGainers: data?.topGainers?.length || 0,
+    topLosers: data?.topLosers?.length || 0,
+    longShortRatio: data?.longShortRatio ?? 0,
+  };
 
   return (
-    <div className="hidden lg:grid grid-cols-4 gap-3">
-      {stats.map((item) => (
-        <div key={item.label} className="rounded-2xl border border-white/10 bg-[#050609]/86 px-5 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-          <p className="text-[10px] font-black uppercase tracking-[0.24em] text-white/38">{item.label}</p>
-          <div className="mt-2 flex items-end justify-between gap-3">
-            <span className="text-2xl font-black tracking-[-0.04em] text-white">{item.value}</span>
-            <span className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-300/80">{item.delta}</span>
-          </div>
-        </div>
-      ))}
+    <div className="w-full mt-4">
+      <MetricsGrid
+        sentiment={sentimentAdapter}
+        proMode={true}
+        fundingRate={data?.fundingRate}
+        openInterest={data?.openInterest}
+        longShortRatio={data?.longShortRatio}
+      />
     </div>
   );
 };
@@ -811,15 +827,34 @@ const Index = () => {
           
           {/* Logo & Status Left Section */}
           <div className="flex items-center gap-2 md:gap-4">
-            <div className="relative">
-              <div className="absolute inset-0 bg-white/12 blur-md rounded-xl md:rounded-2xl" />
-              <div className="relative w-8 h-8 md:w-10 md:h-12 rounded-xl md:rounded-2xl bg-[#101318] border border-white/10 flex items-center justify-center shadow-[0_10px_24px_rgba(0,0,0,0.35)] transition-transform hover:scale-105 active:scale-95 cursor-pointer overflow-hidden">
-                <img src="/brand/andros-mark.svg" alt="ANDROS" className="w-6 h-6 md:w-8 md:h-8 object-contain" />
-              </div>
-            </div>
             <div className="space-y-0.5 md:space-y-1">
-              <h1 className="text-[11px] xs:text-sm md:text-xl font-black tracking-tightest uppercase leading-none font-heading">
-                 {isMobile ? "ANDROS" : "ANDROS AI"}
+              <style dangerouslySetInnerHTML={{__html: `
+                @keyframes textShine {
+                  0% { background-position: 200% 0; }
+                  100% { background-position: -200% 0; }
+                }
+                .shimmer-text-andros {
+                  background: linear-gradient(120deg, #ffffff 40%, #00e5ff 50%, #ffffff 60%);
+                  background-size: 200% auto;
+                  -webkit-background-clip: text;
+                  -webkit-text-fill-color: transparent;
+                  animation: textShine 4s linear infinite;
+                }
+                .shimmer-text-sub {
+                  background: linear-gradient(120deg, rgba(255,255,255,0.4) 40%, #00e5ff 50%, rgba(255,255,255,0.4) 60%);
+                  background-size: 200% auto;
+                  -webkit-background-clip: text;
+                  -webkit-text-fill-color: transparent;
+                  animation: textShine 4s linear infinite;
+                }
+              `}} />
+              <h1 className="font-heading uppercase leading-none select-none flex items-baseline gap-1.5 md:gap-2">
+                <span className="shimmer-text-andros text-sm xs:text-base md:text-2xl font-black tracking-tightest drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
+                  ANDROS
+                </span>
+                <span className="shimmer-text-sub text-[10px] xs:text-[12px] md:text-lg font-bold tracking-tight">
+                  AI Market Intelligence
+                </span>
               </h1>
               <div className="flex items-center gap-2">
                  <div className="flex items-center gap-1.5 px-1.5 md:px-2 py-0.5 rounded-md bg-black/45 border border-white/10">

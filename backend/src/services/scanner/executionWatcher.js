@@ -715,6 +715,7 @@ function buildScoutDecision({
   volume,
   rr,
   structuralTarget,
+  operationalTarget,
   timingScore,
   brokeLevel,
   acceptedWithoutPattern,
@@ -838,10 +839,10 @@ function buildScoutDecision({
 
   const isHunter = options.operationalMode === 'HUNTER_STANDARD';
   const hunterRrOk = isHunter && (volume?.flowScore >= 50 || volume?.dirFlowScore >= 4) && !/CHOP|RANGE/.test(regime) && rr >= 0.8;
-  const rrGoodEnoughForScout = rr >= 1.0 || structuralTarget === true || hunterRrOk;
+  const rrGoodEnoughForScout = rr >= 1.0 || operationalTarget === true || hunterRrOk;
   const rrGoodEnoughForMicro = useMicroScout && microEligibleRoute && (
     rr >= (smallProfitScoutContext ? 0.45 : 0.5) ||
-    structuralTarget === true ||
+    operationalTarget === true ||
     hunterRrOk
   );
   if (!rrGoodEnoughForScout && !rrGoodEnoughForMicro) denied.push('SCOUT_RR_TOO_LOW');
@@ -887,6 +888,7 @@ function buildScoutCandidateDecision({
   blockers,
   volume,
   structuralTarget,
+  operationalTarget,
   timingScore,
   breakInfo,
   invalidated,
@@ -917,7 +919,7 @@ function buildScoutCandidateDecision({
     breakInfo?.level ||
     volume.flowScore >= 35 ||
     timingScore >= 40 ||
-    structuralTarget === true ||
+    operationalTarget === true ||
     /TREND|BREAKOUT|REVERSAL|SQUEEZE|RANGE/.test(regime);
   if (!hasCandidateContext) denied.push('NO_EARLY_EDGE_CONTEXT');
 
@@ -929,6 +931,7 @@ function buildScoutCandidateDecision({
   if (volume.flowScore >= 35) reasons.push('partial_flow_context');
   if (timingScore >= 40) reasons.push('timing_watchable');
   if (structuralTarget) reasons.push('structural_target_visible');
+  else if (operationalTarget) reasons.push('qualified_operational_target_visible');
   if (/TREND|BREAKOUT|REVERSAL|SQUEEZE|RANGE/.test(regime)) reasons.push(`regime_${regime.toLowerCase()}_watchable`);
   if (score >= scoutMinScore && scout?.ready !== true) reasons.push('score_near_scout_but_waiting_trigger');
 
@@ -1024,7 +1027,12 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
   const structuralTarget = analysis?.tradeStrategy?.hasStructuralTarget === true
     || analysis?.tradeStrategy?.hasStructuralTP1 === true
     || analysis?.hasStructuralTarget === true;
-  const rrOk = rr >= 1.4 && structuralTarget;
+  const operationalTarget = structuralTarget
+    || analysis?.tradeStrategy?.hasOperationalTarget === true
+    || analysis?.hasOperationalTarget === true
+    || analysis?.tradeStrategy?.qualifiedSetupAwareTP === true
+    || analysis?.tradeStrategy?.qualifiedMathematicalTP === true;
+  const rrOk = rr >= 1.4 && operationalTarget;
   const invalidated = direction !== 'NO_TRADE' && (
     patternState === 'INVALIDATED' ||
     isDirectionallyInvalidated(direction, price, invalidationInfo.level)
@@ -1057,6 +1065,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       volume,
       rr,
       structuralTarget,
+      operationalTarget,
       timingScore,
       brokeLevel,
       acceptedWithoutPattern,
@@ -1094,6 +1103,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       volume,
       rr,
       structuralTarget,
+      operationalTarget,
       timingScore,
       brokeLevel,
       acceptedWithoutPattern,
@@ -1119,6 +1129,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       volume,
       rr,
       structuralTarget,
+      operationalTarget,
       timingScore,
       brokeLevel,
       acceptedWithoutPattern,
@@ -1131,7 +1142,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       reasons.push('SCOUT_READY_WITH_REDUCED_RR');
     } else {
       state = STATES.WAIT_RR;
-      reasons.push(!structuralTarget ? 'STRUCTURAL_TARGET_REQUIRED' : 'RISK_REWARD_TOO_LOW');
+      reasons.push(!operationalTarget ? 'OPERATIONAL_TARGET_REQUIRED' : 'RISK_REWARD_TOO_LOW');
     }
   } else if (analysis.isExecutable === true && scoutExecutionScore >= alphaEntryScore) {
     state = STATES.READY_TO_EXECUTE;
@@ -1147,6 +1158,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       volume,
       rr,
       structuralTarget,
+      operationalTarget,
       timingScore,
       brokeLevel,
       acceptedWithoutPattern,
@@ -1175,6 +1187,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
       volume,
       rr,
       structuralTarget,
+      operationalTarget,
       timingScore,
       brokeLevel,
       acceptedWithoutPattern,
@@ -1191,6 +1204,7 @@ export function buildExecutionWatcherDecision(analysis = {}, previousPlan = null
     blockers,
     volume,
     structuralTarget,
+    operationalTarget,
     timingScore,
     breakInfo,
     invalidated,

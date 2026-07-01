@@ -364,6 +364,9 @@ export function applyRegimeExecutionPlanToSignal({
     takeProfitReason: `Alvos por R minimo do regime (${plan.profile}).`,
     hasStructuralTarget: analysis.tradeStrategy?.hasStructuralTarget === true,
     hasStructuralTP1: analysis.tradeStrategy?.hasStructuralTP1 === true,
+    hasOperationalTarget: true,
+    targetPlanType: 'regime_execution_plan',
+    qualifiedSetupAwareTP: true,
     regimeExecutionPlan: plan
   };
 

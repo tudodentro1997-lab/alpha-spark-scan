@@ -1252,6 +1252,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ...(aiResult.tradeQuality?.grade === 'poor' ? ['TRADE_QUALITY_POOR'] : []),
     ];
     const hasStructuralTarget = aiResult.hasStructuralTP === true;
+    const hasOperationalTarget = hasStructuralTarget ||
+      aiResult.qualifiedSetupAwareTP === true ||
+      aiResult.qualifiedMathematicalTP === true ||
+      aiResult.hasOperationalTarget === true;
     const scoreCalibration = calibrateFinalScore({
       baseScore: preCalibrationScore100,
       technicalConfluence: scoreComponents.technicalConfluence,
@@ -1263,7 +1267,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       aiResult,
       executionBlockers,
       hardBlockers: smcScoreObj?.hardBlockers || [],
-      hasStructuralTarget,
+      hasStructuralTarget: hasOperationalTarget,
       realCvd,
       derivatives
     });
@@ -1308,7 +1312,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       && !blockedByGuard
       && !reducedToScoutOnly
       && executionBlockers.length === 0
-      && hasStructuralTarget;
+      && hasOperationalTarget;
     const entryThreshold = Math.max(60, requiredMinScore - 5);
     // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
     // para que o usuário entenda que o score é técnico mas a execução está pausada
@@ -1552,6 +1556,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       scoreComponents,
       scoreCalibration,
       executionQuality,
+      hasOperationalTarget,
+      targetPlanType: aiResult.targetPlanType || (hasStructuralTarget ? 'structural' : hasOperationalTarget ? 'qualified_non_structural' : 'unqualified'),
       directionBias: aiResult.directionBias,
       tradeQuality: aiResult.tradeQuality,
 
@@ -1692,8 +1698,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         plannedEntry: aiResult.plannedEntry || aiResult.entry || 0,
         hasStructuralTarget,
         hasStructuralTP1: aiResult.hasStructuralTP1 === true,
+        hasOperationalTarget,
+        targetPlanType: aiResult.targetPlanType || (hasStructuralTarget ? 'structural' : hasOperationalTarget ? 'qualified_non_structural' : 'unqualified'),
         hasHigherStructuralTarget: aiResult.hasHigherStructuralTarget === true,
         qualifiedMathematicalTP: aiResult.qualifiedMathematicalTP === true,
+        qualifiedSetupAwareTP: aiResult.qualifiedSetupAwareTP === true,
         tradeQuality: aiResult.tradeQuality || null,
         directionBias: aiResult.directionBias || null,
         trailMarkers: aiResult.trailMarkers,

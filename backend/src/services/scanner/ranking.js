@@ -83,7 +83,12 @@ export function getEliteSignals(rankedResults, minScore = 85) {
     const isLong = signal.rawSignal === 'LONG';
     const isShort = signal.rawSignal === 'SHORT';
     const isExecutable = signal.isExecutable === true && signal.signalStage === 'EXECUTABLE';
-    const hasStructuralTarget = signal.tradeStrategy?.hasStructuralTarget === true;
+    const hasOperationalTarget = signal.tradeStrategy?.hasStructuralTarget === true ||
+      signal.tradeStrategy?.hasStructuralTP1 === true ||
+      signal.tradeStrategy?.hasOperationalTarget === true ||
+      signal.hasOperationalTarget === true ||
+      signal.tradeStrategy?.qualifiedSetupAwareTP === true ||
+      signal.tradeStrategy?.qualifiedMathematicalTP === true;
     const hasNoExecutionBlockers = !signal.executionBlockers || signal.executionBlockers.length === 0;
     const hasVolume = (signal.volume24h || 0) >= 1000000;
 
@@ -96,7 +101,7 @@ export function getEliteSignals(rankedResults, minScore = 85) {
       (isLong || isShort) &&
       hasVolume &&
       isExecutable &&
-      hasStructuralTarget &&
+      hasOperationalTarget &&
       hasNoExecutionBlockers &&
       !waitsForPullback(signal);
   });

@@ -211,7 +211,12 @@ export function rankOpportunityQuality({ analysis = {}, executionPlan = {}, symb
     analysis.tradeStrategy?.hasStructuralTP1 === true ||
     analysis.hasStructuralTarget === true ||
     executionPlan.checks?.structuralTarget === true;
-  if (!structuralTarget && levels.takeProfit1 > 0) {
+  const operationalTarget = structuralTarget ||
+    analysis.tradeStrategy?.hasOperationalTarget === true ||
+    analysis.hasOperationalTarget === true ||
+    analysis.tradeStrategy?.qualifiedSetupAwareTP === true ||
+    analysis.tradeStrategy?.qualifiedMathematicalTP === true;
+  if (!operationalTarget && levels.takeProfit1 > 0) {
     softBlockers.push('Alvo ainda parece matematico, nao estrutural.');
   }
 
@@ -235,7 +240,7 @@ export function rankOpportunityQuality({ analysis = {}, executionPlan = {}, symb
     symbolAdjustment.points +
     timingAdjustment +
     (rr >= 1.4 ? 8 : rr >= 1.15 ? 3 : rr > 0 ? -4 : -12) +
-    (structuralTarget ? 5 : -4) -
+    (structuralTarget ? 5 : operationalTarget ? 1 : -4) -
     (hardBlockers.length * 12) -
     (softBlockers.length * 4)
   );

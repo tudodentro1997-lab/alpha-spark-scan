@@ -282,8 +282,14 @@ export class BacktestEngineReal {
 
   getExecutionGate(analysis, signal) {
       const executionBlockers = analysis?.executionBlockers || [];
+      const hasOperationalTarget = analysis?.tradeStrategy?.hasOperationalTarget === true ||
+        analysis?.hasOperationalTarget === true ||
+        analysis?.tradeStrategy?.hasStructuralTarget === true ||
+        analysis?.tradeStrategy?.hasStructuralTP1 === true ||
+        analysis?.tradeStrategy?.qualifiedSetupAwareTP === true ||
+        analysis?.tradeStrategy?.qualifiedMathematicalTP === true;
       const hasPureMathematicalTarget = analysis?.tradeStrategy?.tpSource === 'Mathematical RR 3:1'
-        && analysis?.tradeStrategy?.hasStructuralTarget !== true;
+        && hasOperationalTarget !== true;
       const directional = signal === 'LONG' || signal === 'SHORT';
       const allowed = directional
         && analysis?.confidenceScore >= this.entryScoreThreshold

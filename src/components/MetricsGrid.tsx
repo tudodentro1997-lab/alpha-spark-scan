@@ -2,6 +2,7 @@ import React from 'react';
 import { type MarketSentiment, formatCurrency } from "@/lib/crypto-data";
 import { useI18n } from "@/lib/i18n";
 import { Sparkline } from "./Sparkline";
+import { cn } from "@/lib/utils";
 import { Zap, Activity, BarChart3, Globe, CircleDot, Percent, LayoutGrid, Waves } from "lucide-react";
 
 interface MetricsGridProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -24,10 +25,11 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
       if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
       return formatCurrency(n);
     };
-    const lsRatio = Number(longShortRatio ?? sentiment.longShortRatio ?? 0);
-    const funding = Number(fundingRate ?? 0);
-    const oi = Number(openInterest ?? 0);
-    const volatility = Number(volatilityIndex ?? 0);
+    
+    const lsRatio = longShortRatio ?? sentiment.longShortRatio ?? null;
+    const funding = fundingRate ?? null;
+    const oi = openInterest ?? null;
+    const volatility = volatilityIndex ?? null;
     const fearGreed = Number(sentiment.fearGreedIndex || 0);
     const btcDom = Number(sentiment.btcDominance || 0);
 
@@ -37,13 +39,13 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
         value: fearGreed ? String(Math.round(fearGreed)) : "--",
         sub: sentiment.fearGreedLabel || (fearGreed >= 55 ? "Ganancia" : "Medo"),
         icon: Zap,
-        color: fearGreed >= 75 ? "#FF4D4F" : fearGreed >= 55 ? "#F1C40F" : "#00FF9C",
+        color: fearGreed >= 75 ? "#00FF9C" : fearGreed >= 55 ? "#10B981" : fearGreed >= 45 ? "#F59E0B" : "#EF4444",
         chart: [fearGreed - 8, fearGreed - 4, fearGreed - 2, fearGreed + 1, fearGreed].map(v => Math.max(0, Math.min(100, v || 0))),
       },
       {
         label: "DOMINANCIA BTC",
         value: btcDom ? `${btcDom.toFixed(1)}%` : "--",
-        sub: btcDom >= 55 ? "BTC dominante" : btcDom <= 45 ? "Altcoins ganham forca" : "Dominancia estavel",
+        sub: btcDom >= 55 ? "Dominante" : "Estavel",
         icon: Activity,
         color: "#00D1FF",
         chart: [btcDom - 0.4, btcDom - 0.1, btcDom + 0.2, btcDom - 0.2, btcDom].filter(Number.isFinite),
@@ -51,84 +53,104 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
       {
         label: "VOLUME 24H",
         value: formatLargeUsd(sentiment.total24hVolume),
-        sub: "Volume institucional",
+        sub: "Volume 24h",
         icon: BarChart3,
         color: "#00D1FF",
         chart: [0.92, 0.96, 0.89, 1.03, 1].map(m => Number(sentiment.total24hVolume || 0) * m),
       },
       {
-        label: "MARKET CAP GLOBAL",
+        label: "MARKET CAP",
         value: formatLargeUsd(sentiment.totalMarketCap),
-        sub: "Capitalizacao global",
+        sub: "Cap. global",
         icon: Globe,
         color: "#AA80FF",
         chart: [0.985, 0.992, 0.988, 1.004, 1].map(m => Number(sentiment.totalMarketCap || 0) * m),
       },
       {
         label: "LONG/SHORT RATIO",
-        value: lsRatio ? lsRatio.toFixed(2) : "--",
-        sub: lsRatio > 1 ? "Longs dominam" : lsRatio > 0 ? "Shorts dominam" : "Indisponivel",
+        value: lsRatio ? Number(lsRatio).toFixed(2) : "--",
+        sub: lsRatio ? (Number(lsRatio) > 1 ? "Longs dominam" : "Shorts dominam") : "Indisponivel",
         icon: CircleDot,
-        color: lsRatio > 1 ? "#00FF9C" : "#FF4D4F",
-        chart: [lsRatio - 0.08, lsRatio - 0.03, lsRatio + 0.02, lsRatio - 0.01, lsRatio].filter(Number.isFinite),
+        color: Number(lsRatio) > 1 ? "#00FF9C" : "#FF4D4F",
+        chart: lsRatio ? [Number(lsRatio) - 0.08, Number(lsRatio) - 0.03, Number(lsRatio) + 0.02, Number(lsRatio) - 0.01, Number(lsRatio)].filter(Number.isFinite) : [],
       },
       {
         label: "FUNDING RATE",
-        value: Number.isFinite(funding) ? `${funding.toFixed(4)}%` : "--",
-        sub: funding > 0 ? "Longs pagam" : funding < 0 ? "Shorts pagam" : "Neutro",
+        value: funding !== null && Number.isFinite(Number(funding)) ? `${(Number(funding) * 100).toFixed(4)}%` : "--",
+        sub: funding !== null ? (Number(funding) > 0 ? "Longs pagam" : "Neutro") : "Indisponivel",
         icon: Percent,
-        color: funding > 0 ? "#00FF9C" : "#FF4D4F",
-        chart: [funding * 0.8, funding * 0.9, funding * 1.1, funding].filter(Number.isFinite),
+        color: Number(funding) > 0 ? "#00FF9C" : "#FF4D4F",
+        chart: funding !== null ? [Number(funding) * 0.8, Number(funding) * 0.9, Number(funding) * 1.1, Number(funding)].filter(Number.isFinite) : [],
       },
       {
         label: "OPEN INTEREST BTC",
         value: formatLargeUsd(oi),
-        sub: "Interesse aberto total",
+        sub: "Aberto total",
         icon: LayoutGrid,
         color: "#00D1FF",
-        chart: [0.97, 0.99, 0.985, 1.01, 1].map(m => oi * m),
+        chart: oi ? [0.97, 0.99, 0.985, 1.01, 1].map(m => Number(oi) * m) : [],
       },
       {
         label: "VOLATILIDADE",
-        value: volatility ? `${volatility.toFixed(2)}%` : "--",
-        sub: volatility > 4 ? "Alta" : volatility > 0 ? "Normal" : "Indisponivel",
+        value: volatility ? `${Number(volatility).toFixed(2)}%` : "--",
+        sub: volatility ? (Number(volatility) > 4 ? "Alta" : "Normal") : "Indisponivel",
         icon: Waves,
         color: "#AA80FF",
-        chart: [volatility * 0.9, volatility * 1.1, volatility * 0.98, volatility].filter(Number.isFinite),
+        chart: volatility ? [Number(volatility) * 0.9, Number(volatility) * 1.1, Number(volatility) * 0.98, Number(volatility)].filter(Number.isFinite) : [],
       },
     ];
 
     return (
       <div 
         ref={ref} 
-        className={`grid grid-cols-2 lg:grid-cols-4 gap-6 ${className || ""}`}
+        className={cn(
+          "flex lg:grid lg:grid-cols-8 gap-3 overflow-x-auto lg:overflow-x-visible no-scrollbar pb-2 lg:pb-0 w-full",
+          className
+        )}
         {...props}
       >
         {metrics.map((m) => (
           <div
             key={m.label}
-            className="glass-premium p-6 relative overflow-hidden group cursor-default min-h-[140px]"
+            className="glass-premium p-3 relative overflow-hidden group cursor-default min-h-[90px] shrink-0 w-[155px] lg:w-auto flex flex-col justify-between"
           >
-            <div className="relative z-10 flex flex-col h-full">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 rounded-xl bg-white/5 border border-white/10 group-hover:border-primary/40 transition-colors">
-                   <m.icon size={16} style={{ color: m.color }} />
+            {/* Header: Icon & Label */}
+            <div className="relative z-10 flex items-center gap-2 mb-2">
+              <div className="p-1 rounded-lg bg-white/5 border border-white/10 group-hover:border-primary/40 transition-colors shrink-0">
+                 <m.icon size={13} style={{ color: m.color }} />
+              </div>
+              <span className="text-[8px] font-black text-[#8B9CAD] uppercase tracking-wider truncate">{m.label}</span>
+            </div>
+            
+            {/* Value / Progress Bar */}
+            <div className="relative z-10 mt-auto">
+              {m.label === "MEDO E GANANCIA" ? (
+                <div className="space-y-1 w-full">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="text-base font-black text-white leading-none">{m.value}</span>
+                    <span className="text-[9px] text-[#8B9CAD] font-bold opacity-60 leading-none truncate">{m.sub}</span>
+                  </div>
+                  <div className="w-full bg-white/10 rounded-full h-1 overflow-hidden">
+                    <div 
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${fearGreed}%`, backgroundColor: m.color }} 
+                    />
+                  </div>
                 </div>
-                <span className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.15em]">{m.label}</span>
-              </div>
-              
-              <div className="mt-auto">
-                <p className="text-3xl font-black text-white tracking-tightest leading-none mb-1">{m.value}</p>
-                <p className="text-[11px] text-[#8B9CAD] font-bold opacity-60 tracking-wide">{m.sub}</p>
-              </div>
+              ) : (
+                <>
+                  <p className="text-base font-black text-white tracking-tightest leading-none mb-0.5">{m.value}</p>
+                  <p className="text-[9px] text-[#8B9CAD] font-bold opacity-60 tracking-wide truncate">{m.sub}</p>
+                </>
+              )}
             </div>
 
-            {/* Premium Blue Sparkline at the bottom area */}
-            <div className="absolute bottom-0 left-0 w-full h-[60px] opacity-40 pointer-events-none group-hover:opacity-70 transition-opacity -mb-2">
+            {/* Sparkline at the bottom area */}
+            <div className="absolute bottom-0 left-0 w-full h-[35px] opacity-25 pointer-events-none group-hover:opacity-40 transition-opacity -mb-1">
                <Sparkline 
                 data={m.chart} 
-                width={300} 
-                height={60} 
+                width={160} 
+                height={35} 
                 color="#00D1FF" 
                 className="w-full h-full"
                />

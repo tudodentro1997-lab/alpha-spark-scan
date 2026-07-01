@@ -525,7 +525,7 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
       <div style={{ flex: 1, display: "none", flexDirection: "column", justifyContent: "center", padding: "60px", background: "linear-gradient(135deg, #0B1118 0%, #05070B 100%)", borderRight: "1px solid #1C2734" }} className="auth-left">
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "60px" }}>
           <div style={{ width: "40px", height: "40px", borderRadius: "10px", background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #1C2734", overflow: "hidden", padding: "4px" }}>
-            <img src="/alpha-logo.png" alt="ANDROS AI" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+            <img src="/alpha-logo.png?v=10" alt="ANDROS AI" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
           </div>
           <span style={{ fontSize: "20px", fontWeight: 900, color: TEXT }}>ANDROS AI</span>
         </div>
@@ -553,7 +553,7 @@ export function AuthModal({ defaultMode = "login", onClose }: AuthModalProps) {
         {/* Mobile logo */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "28px" }}>
           <div style={{ width: "36px", height: "36px", borderRadius: "9px", background: "rgba(255,255,255,0.03)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #1C2734", overflow: "hidden", padding: "4px" }}>
-            <img src="/alpha-logo.png" alt="ANDROS AI" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+            <img src="/alpha-logo.png?v=10" alt="ANDROS AI" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
           </div>
           <span style={{ fontSize: "18px", fontWeight: 800, color: TEXT }}>ANDROS AI</span>
         </div>

@@ -67,14 +67,24 @@ function SignalLevel({ label, value, tone, market }: { label: string; value: num
 
 function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: { signal: AutoSignalFeedItem; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void }) {
   const isLong = signal.direction === "LONG";
+  const hasCompletePlan = Number(signal.entry) > 0 && Number(signal.stopLoss) > 0 && Number(signal.takeProfit1) > 0;
+  const isActionable = !watching && signal.readyToTrade === true && signal.stage === "EXECUTABLE" && hasCompletePlan;
   const isTraditional = ["forex", "commodity"].includes(signal.market || "");
   const tradeDirectionLabel = isLong ? "COMPRA" : (isTraditional || (isAdmin && signal.market === "futures") ? "VENDA / SHORT" : "VENDA / PROTEÇÃO");
-  const directionLabel = watching ? "AGUARDAR" : tradeDirectionLabel;
-  const directionTone = watching
+  const directionLabel = watching ? "AGUARDAR" : isActionable ? tradeDirectionLabel : "AGUARDAR GATILHO";
+  const directionTone = watching || !isActionable
     ? "border-amber-400/35 bg-amber-400/10 text-amber-300"
     : isLong
     ? "border-emerald-400/35 bg-emerald-400/10 text-emerald-300"
     : "border-rose-400/35 bg-rose-400/10 text-rose-300";
+  const statusText = watching
+    ? "Plano condicional: nao entrar antes da confirmacao."
+    : isActionable
+      ? "Sinal acionavel: entrada, stop, alvo e validade do ciclo definidos."
+      : "Ainda nao e sinal acionavel: aguarde gatilho completo antes de operar.";
+  const statusTone = isActionable
+    ? "border-emerald-400/20 bg-emerald-400/[0.07] text-emerald-200"
+    : "border-amber-400/20 bg-amber-400/[0.07] text-amber-200";
 
   const marketLabel = (() => {
     const m = String(signal.market || '').toLowerCase();
@@ -122,6 +132,16 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
         </div>
       </div>
 
+      <div className={cn("mt-4 rounded-xl border px-3 py-2", statusTone)}>
+        <div className="flex items-start gap-2">
+          {isActionable ? <ShieldCheck size={14} className="mt-0.5 shrink-0" /> : <Clock3 size={14} className="mt-0.5 shrink-0" />}
+          <div>
+            <span className="block text-[8px] font-black uppercase tracking-widest opacity-70">Veredito Andros</span>
+            <p className="mt-0.5 text-[10px] font-bold leading-relaxed">{statusText}</p>
+          </div>
+        </div>
+      </div>
+
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <SignalLevel label={watching ? "Entrada planejada" : "Entrada"} value={signal.entry} tone="text-sky-300" market={signal.market} />
         <SignalLevel label="Stop loss" value={signal.stopLoss} tone="text-rose-300" market={signal.market} />
@@ -142,6 +162,21 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
         <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.025] px-4 py-3 sm:block sm:min-w-[108px] sm:text-right">
           <span className="text-[8px] font-black uppercase tracking-widest text-white/35">R:R no TP1</span>
           <strong className="block text-sm font-black text-primary">{signal.riskReward ? `1:${signal.riskReward.toFixed(2)}` : "N/D"}</strong>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-xl border border-amber-400/15 bg-amber-400/[0.045] p-3">
+          <span className="block text-[8px] font-black uppercase tracking-widest text-amber-200/80">Trade so fica bom se</span>
+          <p className="mt-1 text-[10px] leading-relaxed text-white/60">
+            {isActionable ? "Preco respeitar a zona de entrada e o stop continuar tecnicamente valido." : "O gatilho confirmar e o plano sair com entrada, stop e alvo completos."}
+          </p>
+        </div>
+        <div className="rounded-xl border border-rose-400/15 bg-rose-400/[0.045] p-3">
+          <span className="block text-[8px] font-black uppercase tracking-widest text-rose-200/80">Nao operar se</span>
+          <p className="mt-1 text-[10px] leading-relaxed text-white/60">
+            {hasCompletePlan ? "Preco ja passou da zona ideal, perdeu a invalidacao ou o sinal expirou." : "Faltar entrada, stop, alvo ou validade objetiva do sinal."}
+          </p>
         </div>
       </div>
 

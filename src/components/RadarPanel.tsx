@@ -196,11 +196,14 @@ interface ExecutionPlan {
 interface TradeGuidance {
   actionLabel: string;
   actionTone: 'green' | 'amber' | 'cyan';
+  verdict: string;
+  nowAction: string;
   setup: string;
   entry: string;
   stop: string;
   exit: string;
   waitFor: string;
+  doNotOperate: string;
 }
 
 interface RadarPanelProps {
@@ -953,10 +956,17 @@ function TradeGuidancePanel({ guidance }: { guidance: TradeGuidance }) {
   return (
     <div className="mt-4 rounded-md border border-cyan-300/20 bg-cyan-300/[0.045] p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[10px] font-black uppercase tracking-widest text-cyan-200">Plano para um trade bom</p>
+        <div>
+          <p className="text-[9px] font-black uppercase tracking-widest text-cyan-200/70">Veredito Andros</p>
+          <p className="mt-0.5 text-sm font-black text-white">{guidance.verdict}</p>
+        </div>
         <span className={cn('rounded border px-2 py-1 text-[9px] font-black uppercase tracking-wider', guidanceActionTone(guidance.actionTone))}>
           {guidance.actionLabel}
         </span>
+      </div>
+      <div className="mt-3 rounded border border-white/10 bg-black/20 p-3">
+        <p className="text-[9px] font-black uppercase tracking-widest text-white/35">O que fazer agora</p>
+        <p className="mt-1 text-[11px] font-bold leading-relaxed text-white/75">{guidance.nowAction}</p>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <TradeGuidanceItem label="Setup ideal" value={guidance.setup} />
@@ -964,9 +974,15 @@ function TradeGuidancePanel({ guidance }: { guidance: TradeGuidance }) {
         <TradeGuidanceItem label="Stop / invalidacao" value={guidance.stop} />
         <TradeGuidanceItem label="Saida / primeiro alvo" value={guidance.exit} />
       </div>
-      <div className="mt-3 border-t border-cyan-300/15 pt-3">
-        <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Espere isto antes do trade</p>
-        <p className="mt-1 text-[10px] leading-relaxed text-white/65">{guidance.waitFor}</p>
+      <div className="mt-3 grid gap-3 border-t border-cyan-300/15 pt-3 sm:grid-cols-2">
+        <div>
+          <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Trade so fica bom se</p>
+          <p className="mt-1 text-[10px] leading-relaxed text-white/65">{guidance.waitFor}</p>
+        </div>
+        <div>
+          <p className="text-[9px] font-black uppercase tracking-widest text-red-200">Nao operar se</p>
+          <p className="mt-1 text-[10px] leading-relaxed text-white/65">{guidance.doNotOperate}</p>
+        </div>
       </div>
     </div>
   );
@@ -1292,19 +1308,30 @@ function buildTradeGuidance(
 
   let actionLabel = 'Ainda nao entrar';
   let actionTone: TradeGuidance['actionTone'] = 'cyan';
+  let verdict = 'Oportunidade em observacao';
+  let nowAction = 'Nao operar agora. Acompanhar ate o gatilho, entrada, stop e alvo ficarem coerentes.';
+  let doNotOperate = 'Nao operar se o gatilho nao confirmar, se o preco ficar esticado longe da entrada ou se o risco/retorno ficar fraco.';
   if (view.state === 'READY_TO_EXECUTE' || plan?.readyToExecute === true) {
-    actionLabel = 'Plano pronto';
+    actionLabel = 'Sinal acionavel';
     actionTone = 'green';
+    verdict = 'Entrada liberada com plano completo';
+    nowAction = 'Operar somente dentro da zona planejada, com stop ativo e tamanho de risco definido.';
+    doNotOperate = 'Nao operar se o preco ja passou da zona ideal, se perder a invalidacao ou se o candle fechar contra o setup.';
   } else if (view.state === 'SCOUT_READY' || plan?.scoutReady === true) {
     actionLabel = sizeMultiplier > 0
-      ? `Entrada pequena: ${Math.round(sizeMultiplier * 100)}%`
-      : 'Entrada pequena apenas';
+      ? `Scout: ${Math.round(sizeMultiplier * 100)}% max`
+      : 'Scout em observacao';
     actionTone = 'amber';
+    verdict = 'Scout em observacao, nao e sinal cheio';
+    nowAction = 'Aguardar confirmacao do micro gatilho. Se operar scout, tratar como exposicao reduzida e cancelar rapido na invalidacao.';
+    doNotOperate = 'Nao transformar scout em entrada cheia. Nao operar se faltar volume, se o rompimento falhar ou se nao houver stop tecnico claro.';
   }
 
   return {
     actionLabel,
     actionTone,
+    verdict,
+    nowAction,
     setup: `${view.currentRoute.title} ${directionLabel}${patternSuffix}.`,
     entry: entry
       ? `Entrada planejada em ${formatLevel(entry)}, somente depois da confirmacao do gatilho.`
@@ -1320,6 +1347,7 @@ function buildTradeGuidance(
       ? `Primeira saida em ${formatLevel(takeProfit1)}; depois proteger a posicao conforme nova confirmacao.`
       : 'Primeiro alvo ainda nao confirmado; aguardar alvo estrutural e RR valido.',
     waitFor: waitDetails,
+    doNotOperate,
   };
 }
 

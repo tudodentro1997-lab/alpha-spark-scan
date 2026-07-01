@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { mockSentiment, normalizeCryptoAsset } from "./crypto-data";
+import { normalizeCryptoAsset } from "./crypto-data";
 import { auth } from "./firebase";
 
 export const getApiBaseUrl = () => {
@@ -116,61 +116,72 @@ async function handleResponse(response: Response) {
 }
 
 export interface MarketOverview {
-  marketCap: number;
-  volume24h: number;
-  btcDominance: number;
-  ethDominance: number;
-  fearGreed: number;
+  marketCap: number | null;
+  volume24h: number | null;
+  btcDominance: number | null;
+  ethDominance: number | null;
+  fearGreed: number | null;
+  fearGreedClassification?: string | null;
   trend: 'bullish' | 'bearish' | 'neutral';
-  btcPrice: number;
+  btcPrice: number | null;
   fundingRate: number | null;
   openInterest: number | null;
   longShortRatio: number | null;
+  volatilityIndex?: number | null;
   oiIncreasing: boolean | null;
   derivativesFallback: boolean;
   topGainers: Array<{ symbol: string; change: number }>;
   topLosers: Array<{ symbol: string; change: number }>;
   btcCorrelation?: number;
   recommendedAction?: string;
+  dataSources?: Record<string, string | null>;
+  unavailable?: Record<string, boolean>;
+  updatedAt?: number | null;
 }
 
 /**
- * Fetch global market overview with automatic fallback to mock data
+ * Fetch global market overview. When providers fail, return unavailable fields instead of mocked values.
  */
 export async function fetchMarketOverview(): Promise<MarketOverview> {
   try {
-    const response = await fetch(`${getApiBaseUrl()}/market/overview`, {
+    const response = await fetch(getApiBaseUrl() + '/market/overview', {
       headers: { 'Bypass-Tunnel-Reminder': 'true' }
     });
     return await handleResponse(response);
   } catch (error) {
-    console.error("⚠️ Falha ao buscar overview real, usando fallback:", error);
+    console.error('Falha ao buscar overview real. Exibindo dados indisponiveis:', error);
     return {
-      marketCap: mockSentiment.totalMarketCap,
-      volume24h: mockSentiment.total24hVolume,
-      btcDominance: mockSentiment.btcDominance,
-      ethDominance: 18.5,
-      fearGreed: mockSentiment.fearGreedIndex,
+      marketCap: null,
+      volume24h: null,
+      btcDominance: null,
+      ethDominance: null,
+      fearGreed: null,
+      fearGreedClassification: null,
       trend: 'neutral',
-      btcPrice: 65000,
-      fundingRate: 0.0087,
-      openInterest: 18500000000,
+      btcPrice: null,
+      fundingRate: null,
+      openInterest: null,
+      longShortRatio: null,
+      volatilityIndex: null,
       oiIncreasing: false,
       derivativesFallback: true,
-      topGainers: [
-        { symbol: "SOL", change: 8.4 },
-        { symbol: "FTM", change: 12.1 },
-        { symbol: "PEPE", change: 15.6 },
-      ],
-      topLosers: [
-        { symbol: "ADA", change: -4.2 },
-        { symbol: "XRP", change: -2.8 },
-        { symbol: "LTC", change: -3.1 },
-      ]
+      topGainers: [],
+      topLosers: [],
+      dataSources: {},
+      unavailable: {
+        marketCap: true,
+        volume24h: true,
+        btcDominance: true,
+        fearGreed: true,
+        fundingRate: true,
+        openInterest: true,
+        longShortRatio: true,
+        volatilityIndex: true
+      },
+      updatedAt: null
     };
   }
 }
-
 /**
  * Fetch real-time price for a specific symbol
  */

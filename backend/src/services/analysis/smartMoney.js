@@ -1590,7 +1590,16 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
   const structuralTpSources = ['Structural Liquidity', 'Structural Liquidity Pool', 'Operational Zone'];
   const hasStructuralTP1 = structuralTpSources.includes(tpSource) && Boolean(structuralTP1) && !tp1AdjustedForMinimum;
   const hasAnyStructuralTP = Boolean(structuralTP1 || structuralTP2 || structuralTP3);
-  const hasQualifiedTarget = hasStructuralTP1;
+  const targetPlanType = hasStructuralTP1
+    ? 'structural'
+    : setupAwareTargetOk
+      ? 'setup_aware'
+      : qualifiedMathematicalTP
+        ? 'qualified_mathematical'
+        : tpSource === 'Mathematical RR 3:1'
+          ? 'mathematical_fallback'
+          : 'unqualified';
+  const hasQualifiedTarget = hasStructuralTP1 || setupAwareTargetOk || qualifiedMathematicalTP;
   const targetExecutionBlocked = !hasQualifiedTarget;
   if (targetExecutionBlocked && !nonTargetExecutionBlocked) {
     executionBlocked = true;
@@ -1599,8 +1608,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
       : 'NO_STRUCTURAL_LIQUIDITY_TARGET';
     reason = executionBlocker;
   } else if (qualifiedMathematicalTP) {
-    executionWarnings.push('TP1_MATHEMATICAL_DIAGNOSTIC_ONLY');
-    reason = 'TP1_MATHEMATICAL_NOT_EXECUTABLE';
+    executionWarnings.push('TP1_MATHEMATICAL_QUALIFIED_BY_FLOW_AND_RISK');
+    reason = 'QUALIFIED_MATHEMATICAL_TP_ALLOWED';
   } else if (setupAwareTargetOk) {
     executionWarnings.push('SETUP_AWARE_PLAN_ALLOWED');
     reason = `SETUP_AWARE_${setupAwarePlan.setupClass}_PLAN`;
@@ -1663,6 +1672,8 @@ export function getAiSignal(klines, liq1h, liq4h, liq1d, scoreObj, stages, timef
     hasStructuralTP: hasStructuralTP1,
     hasStructuralTP1,
     hasAnyStructuralTP,
+    hasOperationalTarget: hasQualifiedTarget,
+    targetPlanType,
     hasHigherStructuralTarget: hasHigherStructuralTargetBeyondMin,
     qualifiedMathematicalTP,
     qualifiedSetupAwareTP: setupAwareTargetOk,

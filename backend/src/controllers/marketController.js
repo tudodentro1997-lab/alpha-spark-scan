@@ -1195,29 +1195,43 @@ export const getOverviewData = async () => {
   const btcTickerPromise = exchange.getClient('binance', 'spot').fetchTicker('BTC/USDT');
 
   const [movers, btcTicker] = await Promise.all([
-    moversPromise.catch(e => []),
-    btcTickerPromise.catch(e => ({ last: 0 }))
+    moversPromise.catch(() => []),
+    btcTickerPromise.catch(() => ({ last: null }))
   ]);
 
   return {
-    marketCap: macro.totalMarketCap || 2420000000000,
-    volume24h: macro.totalVolume24h || 98500000000,
-    btcDominance: macro.btcDominance || 52,
-    ethDominance: macro.ethDominance || 18.2,
-    fearGreed: macro.fearGreed || 50,
+    marketCap: macro.totalMarketCap ?? null,
+    volume24h: macro.totalVolume24h ?? null,
+    btcDominance: macro.btcDominance ?? null,
+    ethDominance: macro.ethDominance ?? null,
+    fearGreed: macro.fearGreed ?? null,
+    fearGreedClassification: macro.fngClassification || null,
     trend: macro.marketPhase?.toLowerCase().includes('bull') ? 'bullish' : macro.marketPhase?.toLowerCase().includes('bear') ? 'bearish' : 'neutral',
-    btcPrice: btcTicker.last,
-    fundingRate: macro.fundingRate || 0.01,
-    openInterest: macro.openInterest || 18500000000,
-    oiIncreasing: true,
-    derivativesFallback: false,
+    btcPrice: btcTicker.last ?? null,
+    fundingRate: macro.fundingRate ?? null,
+    openInterest: macro.openInterest ?? null,
+    longShortRatio: macro.longShortRatio ?? null,
+    volatilityIndex: macro.btcVolatility24h ?? null,
+    oiIncreasing: null,
+    derivativesFallback: !macro.sources?.fundingRate || !macro.sources?.openInterest,
     topGainers: movers.filter(m => m.change > 0).slice(0, 30),
     topLosers: movers.filter(m => m.change < 0).slice(0, 30),
-    btcCorrelation: macro.btcCorrelation || 85,
-    recommendedAction: macro.recommendedAction || "Aguardar confirmação de volume."
+    btcCorrelation: macro.btcCorrelation ?? null,
+    recommendedAction: macro.recommendedAction || 'Dados macro insuficientes.',
+    dataSources: macro.sources || {},
+    updatedAt: macro.timestamp || null,
+    unavailable: {
+      marketCap: macro.totalMarketCap == null,
+      volume24h: macro.totalVolume24h == null,
+      btcDominance: macro.btcDominance == null,
+      fearGreed: macro.fearGreed == null,
+      fundingRate: macro.fundingRate == null,
+      openInterest: macro.openInterest == null,
+      longShortRatio: macro.longShortRatio == null,
+      volatilityIndex: macro.btcVolatility24h == null
+    }
   };
 };
-
 export const getOverview = async (req, res) => {
   try {
     const data = await getOverviewData();

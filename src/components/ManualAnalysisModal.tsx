@@ -32,7 +32,7 @@ const PIPELINE_STEPS = [
   { id: 7, title: "Analisando fluxo", icon: BarChart, module: "Order Flow" },
   { id: 8, title: "Detectando exaustão", icon: AlertTriangle, module: "Reversal" },
   { id: 9, title: "Calculando score final", icon: Cpu, module: "Scoring" },
-  { id: 10, title: "Gerando setup", icon: Zap, module: "Execution" },
+  { id: 10, title: "Gerando veredito e plano", icon: Zap, module: "Decision" },
 ];
 
 interface DiagnosticCardProps {

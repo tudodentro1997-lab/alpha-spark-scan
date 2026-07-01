@@ -215,8 +215,8 @@ const Login = () => {
 
             <Card className="w-full max-w-md bg-[#0B1118]/85 border-border text-white relative z-10 shadow-2xl backdrop-blur-md">
                 <CardHeader className="text-center">
-                    <div className="mx-auto w-16 h-16 rounded-xl border border-border bg-background flex items-center justify-center mb-4 p-1.5 overflow-hidden">
-                        <img src="/alpha-logo.png" alt="ANDROS Logo" className="w-full h-full object-contain" />
+                    <div className="mx-auto w-[78px] h-[78px] rounded-xl border border-border bg-background flex items-center justify-center mb-4 p-2 overflow-hidden">
+                        <img src="/alpha-logo.png?v=10" alt="ANDROS Logo" className="w-full h-full object-contain" />
                     </div>
                     <CardTitle className="text-xl font-black uppercase tracking-wider text-white">ANDROS AI</CardTitle>
                     <CardDescription className="text-gray-400">

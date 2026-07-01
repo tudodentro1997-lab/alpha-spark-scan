@@ -65,7 +65,8 @@ function SignalLevel({ label, value, tone, market }: { label: string; value: num
   );
 }
 
-function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: { signal: AutoSignalFeedItem; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void }) {
+function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onUnlock }: { signal: AutoSignalFeedItem & { isLocked?: boolean }; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void; onUnlock?: (signalId: string) => void }) {
+  const [unlocking, setUnlocking] = useState(false);
   const isLong = signal.direction === "LONG";
   const hasCompletePlan = Number(signal.entry) > 0 && Number(signal.stopLoss) > 0 && Number(signal.takeProfit1) > 0;
   const isActionable = !watching && signal.readyToTrade === true && signal.stage === "EXECUTABLE" && hasCompletePlan;
@@ -104,6 +105,76 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
     return 'border-white/10 bg-white/5 text-white/50';
   })();
 
+  if (signal.isLocked) {
+    return (
+      <article className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#080B12]/90 p-4 shadow-[0_12px_35px_rgba(0,0,0,0.28)]">
+        <div className="absolute inset-y-0 left-0 w-1 bg-[#D6B66C] animate-pulse" />
+
+        <div className="flex items-start justify-between gap-3 pl-1">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-lg font-black text-white tracking-tight">{signal.symbol}</h4>
+              <span className={cn("rounded border px-1.5 py-0.5 text-[8px] font-black uppercase", marketBadgeTone)}>{marketLabel}</span>
+              <span className="rounded border border-sky-400/20 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-black uppercase text-sky-300">AI</span>
+              <span className="animate-pulse rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[8px] font-black uppercase text-amber-300 tracking-wider">
+                ⚡ {watching ? "SETUP DETECTADO" : "SINAL ENCONTRADO"}
+              </span>
+            </div>
+            <p className="mt-1 text-[10px] font-bold text-white/45">
+              {signal.timeframe} · Score {signal.score}/100
+            </p>
+          </div>
+          <div className="text-right">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/20 bg-amber-400/[0.04] px-3 py-2 text-[10px] font-black uppercase text-amber-300">
+              <Lock size={12} className="text-amber-400" />
+              BLOQUEADO
+            </span>
+            <span className="mt-1.5 block text-[9px] font-bold text-white/35">
+              Detectado às {formatSignalTime(signal.lastSeenAt || signal.publishedAt || signal.detectedAt)}
+            </span>
+          </div>
+        </div>
+
+        <div className="relative mt-4 rounded-xl border border-white/5 bg-white/[0.01] p-5 text-center overflow-hidden">
+          <div className="absolute inset-0 backdrop-blur-[4px] bg-black/40 pointer-events-none" />
+          
+          <div className="relative z-10 flex flex-col items-center justify-center py-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D6B66C]/30 bg-[#D6B66C]/10 shadow-[0_0_15px_rgba(214,182,108,0.2)] mb-3">
+              <Lock size={16} className="text-[#D6B66C]" />
+            </div>
+            
+            <h4 className="text-xs font-black uppercase tracking-wider text-white">CONEXÃO INSTITUCIONAL PROTEGIDA</h4>
+            <p className="mt-1 text-[10px] text-white/50 max-w-xs leading-normal">
+              Desbloqueie este sinal de alta precisão por 10 créditos Nexus.
+            </p>
+            
+            <Button
+              type="button"
+              disabled={unlocking}
+              onClick={async () => {
+                if (!onUnlock) return;
+                setUnlocking(true);
+                try {
+                  await onUnlock(signal.id);
+                } finally {
+                  setUnlocking(false);
+                }
+              }}
+              className="mt-4 bg-[#D6B66C] hover:bg-[#E4C87C] text-black font-black text-[10px] uppercase tracking-wider h-9 px-6 rounded-lg shadow-andros-sm"
+            >
+              {unlocking ? (
+                <Loader2 size={13} className="animate-spin mr-1.5" />
+              ) : (
+                <Sparkles size={13} className="mr-1.5" />
+              )}
+              LIBERAR SINAL (10 CRÉDITOS)
+            </Button>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
   return (
     <article className={cn(
       "relative overflow-hidden rounded-2xl border bg-[#080B12]/90 p-4 shadow-[0_12px_35px_rgba(0,0,0,0.28)]",
@@ -128,7 +199,7 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset }: {
             {isLong ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
             {directionLabel}
           </span>
-          <span className="mt-1.5 block text-[9px] font-bold text-white/35">Encontrado às {formatSignalTime(signal.detectedAt)}</span>
+          <span className="mt-1.5 block text-[9px] font-bold text-white/35">Atualizado às {formatSignalTime(signal.lastSeenAt || signal.publishedAt || signal.detectedAt)}</span>
         </div>
       </div>
 
@@ -236,8 +307,8 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
       toast({
         title: enable ? "Sinais Automáticos Ligados ⚡" : "Sinais Automáticos Desligados ⏳",
         description: enable 
-          ? "Você ativou o feed de sinais. Foi debitado 5 créditos da primeira hora." 
-          : "Você desativou o feed de sinais. A cobrança recorrente foi encerrada.",
+          ? "Você ativou o feed de sinais automáticos." 
+          : "Você desativou o feed de sinais automáticos.",
       });
       if (enable) {
         setTimeout(() => void loadFeed(true), 500);
@@ -252,6 +323,24 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
       });
     } finally {
       setToggling(false);
+    }
+  };
+
+  const handleUnlockSignal = async (signalId: string) => {
+    try {
+      await authApi.unlockSignal(signalId);
+      toast({
+        title: "Sinal Liberado! 🔓",
+        description: "Os detalhes da operação já estão disponíveis para você.",
+      });
+      await refreshProfile();
+      await loadFeed(false);
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Erro ao liberar sinal",
+        description: err.message || "Não foi possível descontar os créditos."
+      });
     }
   };
 
@@ -400,9 +489,9 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={16} />
               <div>
-                <h4 className="text-xs font-black uppercase text-amber-300">Atenção ao Custo e Rigor</h4>
+                <h4 className="text-xs font-black uppercase text-amber-300">Acesso ao Feed & Rigor</h4>
                 <p className="mt-1 text-[10.5px] leading-relaxed text-amber-200/80">
-                  O serviço custa <strong>5 Nexus Credits por hora</strong>. A varredura é <strong>altamente rigorosa</strong> e pode não encontrar muitas oportunidades por dia. Cuide de seus créditos desligando o Autoscan quando não estiver utilizando.
+                  A visualização do feed é **gratuita** para assinantes PLUS e PRO. A liberação detalhada de cada sinal/setup custa **10 créditos Nexus**. A varredura é altamente rigorosa.
                 </p>
               </div>
             </div>
@@ -410,23 +499,17 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
 
           <div className="mt-6 flex flex-col items-center justify-center gap-3">
             <div className="text-center">
-              <span className="block text-[9px] font-black uppercase tracking-widest text-white/40">Custo do serviço</span>
-              <strong className="text-lg font-black text-amber-300">5 Nexus Credits <span className="text-xs font-normal text-white/60">/ hora</span></strong>
+              <span className="block text-[9px] font-black uppercase tracking-widest text-white/40">Custo de liberação</span>
+              <strong className="text-lg font-black text-[#D6B66C]">10 Nexus Credits <span className="text-xs font-normal text-white/60">/ sinal</span></strong>
             </div>
 
             <div className="text-center text-[11px] text-white/50">
               Seu saldo atual: <strong className="text-white font-bold">{user?.creditBalance ?? 0} créditos</strong>
             </div>
 
-            {user?.creditBalance !== undefined && user.creditBalance < 5 && !isAdminUser ? (
-              <div className="mt-2 text-rose-400 text-[11px] font-bold animate-pulse">
-                Saldo insuficiente. Adicione créditos para ativar.
-              </div>
-            ) : null}
-
             <Button
               type="button"
-              disabled={toggling || (user?.creditBalance !== undefined && user.creditBalance < 5 && !isAdminUser)}
+              disabled={toggling}
               onClick={() => handleToggle(true)}
               className="mt-2 w-full max-w-xs bg-gradient-to-r from-primary to-cyan-500 hover:opacity-90 font-black text-white text-xs uppercase tracking-widest h-11 rounded-xl shadow-[0_4px_20px_rgba(79,70,229,0.3)] transition-all hover:scale-[1.02]"
             >
@@ -434,7 +517,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
             </Button>
 
             <p className="mt-3 text-[9px] text-white/30 max-w-xs leading-normal">
-              Ao ligar, 5 créditos da primeira hora são cobrados imediatamente. Desligue a qualquer momento para cessar cobranças recorrentes.
+              Ative o feed para iniciar o monitoramento. Nenhum crédito é cobrado para manter o scanner ativo.
             </p>
           </div>
         </div>
@@ -444,7 +527,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={14} />
               <p className="text-[10.5px] leading-relaxed text-amber-200/80">
-                <strong>Varredura ativa:</strong> Custo de <strong>5 Nexus Credits por hora</strong>. O scanner é altamente rigoroso e pode encontrar poucas oportunidades diárias. Cuide dos seus créditos desligando o Autoscan no botão acima quando não estiver usando.
+                <strong>Varredura ativa:</strong> O monitoramento de novas oportunidades é gratuito. Para revelar as coordenadas e detalhes completos de qualquer operação, o custo é de <strong>10 Nexus Credits por sinal</strong>.
               </p>
             </div>
           </div>
@@ -472,7 +555,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
           ) : (
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {signals.map(signal => (
-                <AutoSignalCard key={signal.id} signal={signal} isAdmin={isAdmin} onAnalyzeAsset={onAnalyzeAsset} />
+                <AutoSignalCard key={signal.id} signal={signal} isAdmin={isAdmin} onAnalyzeAsset={onAnalyzeAsset} onUnlock={handleUnlockSignal} />
               ))}
             </div>
           )}
@@ -488,7 +571,7 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
               </div>
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 {watchlist.map(signal => (
-                  <AutoSignalCard key={`watch:${signal.id}`} signal={signal} isAdmin={isAdmin} watching onAnalyzeAsset={onAnalyzeAsset} />
+                  <AutoSignalCard key={`watch:${signal.id}`} signal={signal} isAdmin={isAdmin} watching onAnalyzeAsset={onAnalyzeAsset} onUnlock={handleUnlockSignal} />
                 ))}
               </div>
             </div>

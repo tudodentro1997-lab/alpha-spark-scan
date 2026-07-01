@@ -1182,7 +1182,97 @@ export const getAutoSignals = async (req, res) => {
       feed.watching = feed.watchlist ? feed.watchlist.length : 0;
     }
 
+    // Mask sensitive fields if not unlocked or not admin
+    if (feed) {
+      const unlockedSet = new Set(user?.unlockedSignals || []);
+      const maskSignal = (s) => {
+        const isUnlocked = isAdmin || unlockedSet.has(s.id);
+        if (isUnlocked) {
+          return { ...s, isLocked: false };
+        } else {
+          return {
+            id: s.id,
+            symbol: s.symbol,
+            market: s.market,
+            timeframe: s.timeframe,
+            score: s.score,
+            detectedAt: s.detectedAt,
+            publishedAt: s.publishedAt,
+            lastSeenAt: s.lastSeenAt,
+            isLocked: true,
+            // Masked fields
+            direction: null,
+            directionLabel: "LOCK",
+            entry: null,
+            stopLoss: null,
+            takeProfit1: null,
+            takeProfit2: null,
+            takeProfit3: null,
+            riskReward: null,
+            invalidation: "Unlock this signal for 10 credits to view operation details.",
+            reason: "Signal protected by the institutional robot. Unlocks on demand.",
+            setup: "Premium Setup"
+          };
+        }
+      };
+
+      if (Array.isArray(feed.signals)) {
+        feed.signals = feed.signals.map(maskSignal);
+      }
+      if (Array.isArray(feed.watchlist)) {
+        feed.watchlist = feed.watchlist.map(maskSignal);
+      }
+    }
+
     sendSuccess(res, feed);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const unlockAutoSignal = async (req, res) => {
+  try {
+    const { signalId } = req.body;
+    if (!signalId) {
+      return res.status(400).json({ success: false, error: 'O ID do sinal é obrigatório.' });
+    }
+
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+    }
+
+    // Se já estiver desbloqueado, apenas retorna sucesso
+    if (user.unlockedSignals && user.unlockedSignals.includes(signalId)) {
+      return res.json({ success: true, message: 'Sinal já desbloqueado anteriormente.' });
+    }
+
+    const { saasManager } = await import('../services/saasManager.js');
+
+    // Consome 10 créditos (unlock_signal cost)
+    try {
+      await saasManager.consumeCredits(user._id, 'unlock_signal', signalId);
+    } catch (err) {
+      return res.status(402).json({
+        success: false,
+        error: err.message || 'Saldo de créditos insuficiente.',
+        code: 'INSUFFICIENT_CREDITS',
+        required: 10
+      });
+    }
+
+    // Salva o sinal como desbloqueado na conta do usuário
+    if (!user.unlockedSignals) {
+      user.unlockedSignals = [];
+    }
+    user.unlockedSignals.push(signalId);
+    await user.save();
+
+    res.json({ success: true, message: 'Sinal desbloqueado com sucesso!' });
   } catch (error) {
     sendError(res, error);
   }

@@ -289,6 +289,8 @@ export interface AutoSignalFeedItem {
   invalidation: string;
   reason: string;
   detectedAt: string;
+  publishedAt?: string;
+  lastSeenAt?: string;
 }
 
 export interface AutoSignalFeed {

@@ -899,11 +899,11 @@ const Index = () => {
                           </button>
                         );
                       })()}
-                      <button title="Upgrade" onClick={() => setIsPricingOpen(true)} className="hidden sm:flex items-center gap-1 md:gap-2 mr-1 md:mr-2 px-2 md:px-3 py-1 md:py-1.5 rounded-full bg-[#C7A85F]/10 border border-[#C7A85F]/25 hover:border-[#D6B66C]/55 transition-colors group">
+                      <button title="Upgrade" onClick={() => setIsPricingOpen(true)} className="hidden sm:flex items-center gap-1 md:gap-2 mr-1 md:mr-2 px-2 md:px-3 py-1 md:py-1.5 rounded-full bg-[#C7A85F]/15 border border-[#C7A85F]/35 hover:border-[#D6B66C]/70 transition-colors group">
                         <Crown size={14} className="text-amber-400 group-hover:scale-110 transition-transform" />
                         <span className="text-[10px] md:text-[11px] font-black text-amber-400">UPGRADE</span>
                       </button>
-                      <button title="Meu plano e créditos" onClick={() => setIsAccountPlanOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-black/45 border border-white/10 hover:bg-black/60 hover:border-white/20 transition-colors group">
+                      <button title="Meu plano e créditos" onClick={() => setIsAccountPlanOpen(true)} className="hidden md:flex items-center gap-2 mr-2 px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/15 hover:bg-white/[0.12] hover:border-white/30 transition-colors group">
                          <Zap size={14} className="text-white/55 group-hover:scale-110 transition-transform" />
                          <span className="text-[11px] font-black text-white">{isAdmin ? "INCLUÍDO" : (user?.creditBalance ?? 0)} <span className="text-white/38">{isAdmin ? "ADMIN" : "SPARK CREDITS"}</span></span>
                       </button>
@@ -913,10 +913,10 @@ const Index = () => {
                     <LanguageSelector />
                   )}
                   
-                  <button title="Guia rápido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/10 bg-black/45 hover:bg-black/60 hover:border-white/20 transition-all text-white/45 hover:text-white">
+                  <button title="Guia rápido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-white/30 transition-all text-white/50 hover:text-white">
                      <Info size={16} />
                   </button>
-                  <button className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/10 bg-black/45 hover:bg-black/60 hover:border-white/20 transition-all text-white/45 hover:text-white relative">
+                  <button className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-white/30 transition-all text-white/50 hover:text-white relative">
                      <Bell size={16} />
                      <div className="absolute top-1.5 md:top-2 right-1.5 md:right-2 w-1.5 h-1.5 bg-[#FF4D4F] rounded-full border-2 border-[#0a0a1a] animate-pulse" />
                   </button>
@@ -974,10 +974,10 @@ const Index = () => {
                       key={tab.id}
                       value={tab.id} 
                       className={cn(
-                        "px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all gap-2 border border-transparent whitespace-nowrap text-white/45 hover:text-white hover:bg-white/[0.045]",
+                        "px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all gap-2 border border-transparent whitespace-nowrap text-white/70 hover:text-white hover:bg-white/[0.12]",
                         tab.isBot 
-                          ? "data-[state=active]:bg-[#D6B66C] data-[state=active]:text-black data-[state=active]:shadow-[0_14px_34px_rgba(214,182,108,0.22)]" 
-                          : "data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:border-white/12 data-[state=active]:shadow-[0_14px_34px_rgba(0,0,0,0.28)]"
+                          ? "data-[state=active]:bg-[#D6B66C] data-[state=active]:text-slate-950 data-[state=active]:shadow-[0_14px_34px_rgba(214,182,108,0.3)]" 
+                          : "data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)]"
                       )}
                     >
                       <tab.icon size={14} />
@@ -1030,10 +1030,10 @@ const Index = () => {
                           key={seg.id}
                           onClick={() => handleSegmentChange(seg.id as any)}
                           className={cn(
-                            "flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl text-[10px] md:text-xs font-black uppercase tracking-widest transition-all border border-transparent whitespace-nowrap text-white/45 hover:text-white shrink-0",
+                            "flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl text-[10px] md:text-xs font-black uppercase tracking-widest transition-all border border-transparent whitespace-nowrap text-white/70 hover:text-white shrink-0",
                             isActive 
-                              ? "bg-white/[0.09] text-white shadow-andros-xs border-white/10" 
-                              : "hover:bg-white/[0.045]"
+                              ? "bg-white text-slate-950 shadow-andros-xs border-white" 
+                              : "hover:bg-white/[0.12]"
                           )}
                         >
                           <seg.icon size={14} />
@@ -1068,10 +1068,10 @@ const Index = () => {
                         </div>
                       </div>
                       <div className="flex gap-2.5 md:gap-3">
-                        <Button onClick={handleScan} disabled={isScanning} className="flex-1 bg-white text-black font-black h-12 md:h-14 rounded-xl md:rounded-2xl shadow-andros-sm hover:bg-white/92 hover:shadow-andros-md transition-all text-xs md:text-sm">
+                        <Button onClick={handleScan} disabled={isScanning} className="flex-1 font-black h-12 md:h-14 rounded-xl md:rounded-2xl text-xs md:text-sm">
                            {isScanning ? `VARRENDO...` : "INICIAR VARREDURA"}
                         </Button>
-                        <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={cn("w-24 md:w-32 h-12 md:h-14 rounded-xl md:rounded-2xl font-black text-[9px] md:text-[10px] uppercase tracking-widest transition-all border", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/25 hover:bg-destructive/15' : 'bg-black/45 text-white/55 border-white/10 hover:bg-black/60 hover:border-white/18')}>
+                        <Button onClick={() => setScanMode(prev => prev === 'safe' ? 'aggressive' : 'safe')} variant="outline" className={cn("w-24 md:w-32 h-12 md:h-14 rounded-xl md:rounded-2xl font-black text-[9px] md:text-[10px] uppercase tracking-widest transition-all border", scanMode === 'aggressive' ? 'bg-destructive/10 text-destructive border-destructive/25 hover:bg-destructive/15' : 'bg-white/[0.08] border-white/15 text-white/70 hover:bg-white/[0.15] hover:border-white/30')}>
                            {scanMode === 'aggressive' ? `🔥 ON` : `🛡️ SAFE`}
                         </Button>
                       </div>
@@ -1095,9 +1095,9 @@ const Index = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-1 p-1 bg-black/25 border border-white/10 rounded-xl mb-3 md:mb-4">
-                        <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'spot' ? 'bg-white/[0.09] text-white shadow-andros-xs' : 'text-white/42 hover:text-white'}`}>SPOT</button>
+                        <button onClick={() => setMarketType('spot')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'spot' ? 'bg-white/[0.16] text-white border border-white/10 shadow-andros-xs' : 'text-white/42 hover:text-white'}`}>SPOT</button>
                         {isAdmin && (
-                          <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-white/[0.09] text-white shadow-andros-xs' : 'text-white/42 hover:text-white'}`}>FUTUROS</button>
+                          <button onClick={() => setMarketType('futures')} className={`flex-1 py-2 md:py-2.5 text-[10px] md:text-[11px] font-black rounded-lg transition-all ${marketType === 'futures' ? 'bg-white/[0.16] text-white border border-white/10 shadow-andros-xs' : 'text-white/42 hover:text-white'}`}>FUTUROS</button>
                         )}
                       </div>
                       {(() => {
@@ -1171,7 +1171,7 @@ const Index = () => {
                               <Button
                                 type="submit"
                                 disabled={isSearching || !searchQuery.trim()}
-                                className="bg-white hover:bg-white/92 text-black w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0 shadow-andros-sm"
+                                className="w-12 md:w-14 h-12 md:h-14 rounded-xl md:rounded-2xl shrink-0 shadow-andros-sm"
                               >
                                 {isSearching ? <Loader2 size={18} className="animate-spin" /> : <Search size={isMobile ? 20 : 22} />}
                               </Button>
@@ -1250,29 +1250,29 @@ const Index = () => {
                       <div className="relative rounded-2xl border border-white/[0.075] bg-[#050609]/92 p-1.5 shadow-andros-xs overflow-hidden">
                         <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/18 to-transparent" />
                         <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-6" : "grid-cols-2")}>
-                          <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-andros-xs text-white/45 hover:bg-white/[0.045] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                             <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                           </TabsTrigger>
-                          <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-andros-xs text-white/45 hover:bg-white/[0.045] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                             <Radar size={14} /> Nexus Radar
                           </TabsTrigger>
                           {isAdmin && (
-                            <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-andros-xs text-white/45 hover:bg-white/[0.045] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                               <BarChart3 size={14} /> Auditoria
                             </TabsTrigger>
                           )}
                           {isAdmin && (
-                            <TabsTrigger value="auto-audit" className="relative rounded-xl data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-andros-xs text-white/45 hover:bg-white/[0.045] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="auto-audit" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                               <BarChart3 size={14} /> Auditoria Auto
                             </TabsTrigger>
                           )}
                           {isAdmin && (
-                            <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-andros-xs text-white/45 hover:bg-white/[0.045] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                               <History size={14} /> Histórico
                             </TabsTrigger>
                           )}
                           {isAdmin && (
-                            <TabsTrigger value="andros-ai" className="relative rounded-xl data-[state=active]:bg-white/[0.09] data-[state=active]:text-white data-[state=active]:shadow-andros-xs text-white/45 hover:bg-white/[0.045] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="andros-ai" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
                               <Brain size={14} /> Andros IA
                             </TabsTrigger>
                           )}
@@ -1379,7 +1379,7 @@ const Index = () => {
               }}
               className={cn(
                 "flex flex-col items-center justify-center gap-2 p-4 rounded-xl border transition-all text-[#8B9CAD] hover:text-white",
-                activeTab === 'analysis' ? "bg-white/[0.075] border-white/12 text-white" : "bg-white/5 border-white/5"
+                activeTab === 'analysis' ? "bg-white/[0.15] border-white/20 text-white" : "bg-white/[0.08] border-white/10"
               )}
             >
               <BarChart3 size={20} className={activeTab === 'analysis' ? "text-white/70" : ""} />
@@ -1393,7 +1393,7 @@ const Index = () => {
               }}
               className={cn(
                 "flex flex-col items-center justify-center gap-2 p-4 rounded-xl border transition-all text-[#8B9CAD] hover:text-white",
-                activeTab === 'ico' ? "bg-white/[0.075] border-white/12 text-white" : "bg-white/5 border-white/5"
+                activeTab === 'ico' ? "bg-white/[0.15] border-white/20 text-white" : "bg-white/[0.08] border-white/10"
               )}
             >
               <ShieldCheck size={20} className={activeTab === 'ico' ? "text-white/70" : ""} />
@@ -1407,7 +1407,7 @@ const Index = () => {
               }}
               className={cn(
                 "flex flex-col items-center justify-center gap-2 p-4 rounded-xl border transition-all text-[#8B9CAD] hover:text-white",
-                activeTab === 'news' ? "bg-white/[0.075] border-white/12 text-white" : "bg-white/5 border-white/5"
+                activeTab === 'news' ? "bg-white/[0.15] border-white/20 text-white" : "bg-white/[0.08] border-white/10"
               )}
             >
               <Newspaper size={20} className={activeTab === 'news' ? "text-white/70" : ""} />
@@ -1419,7 +1419,7 @@ const Index = () => {
                 setIsPricingOpen(true);
                 setIsMoreMenuOpen(false);
               }}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-gradient-to-br from-amber-500/10 to-orange-500/10 border-amber-500/20 text-amber-400 hover:brightness-110 transition-all"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-gradient-to-br from-amber-500/15 to-orange-500/15 border-amber-500/35 text-amber-400 hover:brightness-125 transition-all"
             >
               <Crown size={20} />
               <span className="text-[10px] font-black uppercase tracking-widest">Upgrade</span>
@@ -1430,7 +1430,7 @@ const Index = () => {
                 setIsAccountPlanOpen(true);
                 setIsMoreMenuOpen(false);
               }}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-white/5 border-white/5 text-[#8B9CAD] hover:text-white transition-all"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-white/[0.08] border-white/10 text-[#8B9CAD] hover:text-white transition-all"
             >
               <Zap size={20} />
               <span className="text-[10px] font-black uppercase tracking-widest">Créditos</span>
@@ -1441,7 +1441,7 @@ const Index = () => {
                 setIsOnboardingOpen(true);
                 setIsMoreMenuOpen(false);
               }}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-white/5 border-white/5 text-[#8B9CAD] hover:text-white transition-all"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-xl border bg-white/[0.08] border-white/10 text-[#8B9CAD] hover:text-white transition-all"
             >
               <Info size={20} />
               <span className="text-[10px] font-black uppercase tracking-widest">Guia Rápido</span>

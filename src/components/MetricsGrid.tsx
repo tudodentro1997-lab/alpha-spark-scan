@@ -146,12 +146,12 @@ export const MetricsGrid = React.forwardRef<HTMLDivElement, MetricsGridProps>(
             </div>
 
             {/* Sparkline at the bottom area */}
-            <div className="absolute bottom-0 left-0 w-full h-[35px] opacity-25 pointer-events-none group-hover:opacity-40 transition-opacity -mb-1">
+            <div className="absolute bottom-0 left-0 w-full h-[35px] opacity-40 pointer-events-none group-hover:opacity-65 transition-opacity -mb-1">
                <Sparkline 
                 data={m.chart} 
                 width={160} 
                 height={35} 
-                color="#00D1FF" 
+                color={m.color} 
                 className="w-full h-full"
                />
             </div>

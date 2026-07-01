@@ -54,5 +54,6 @@ export const FEATURE_COSTS = {
   'backtest_avancado': 300,
   'relatorio_premium': 50,
   'auto_signals_hourly': 5,
-  'alpha_radar_hourly': 5
+  'alpha_radar_hourly': 5,
+  'unlock_signal': 10
 };

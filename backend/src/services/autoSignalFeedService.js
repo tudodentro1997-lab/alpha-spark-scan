@@ -4,6 +4,7 @@ import logger from '../utils/logger.js';
 export const AUTO_SIGNAL_INTERVAL_MINUTES = 15;
 const MIN_SCORE = 70;
 const MAX_SIGNALS = 50;
+const MAX_ITEM_AGE_MS = AUTO_SIGNAL_INTERVAL_MINUTES * 3 * 60 * 1000;
 const PUBLISHABLE_STAGES = new Set(['ENTRY', 'EXECUTABLE']);
 const WATCHLIST_STAGES = new Set(['SETUP']);
 
@@ -89,8 +90,15 @@ function isSnapshotStale(generatedAt, now = new Date()) {
   const generatedTime = new Date(generatedAt).getTime();
   const nowTime = new Date(now).getTime();
   if (!Number.isFinite(generatedTime) || !Number.isFinite(nowTime)) return true;
-  const maxAgeMs = AUTO_SIGNAL_INTERVAL_MINUTES * 3 * 60 * 1000;
-  return nowTime - generatedTime > maxAgeMs;
+  return nowTime - generatedTime > MAX_ITEM_AGE_MS;
+}
+
+function isItemFresh(item = {}, now = new Date()) {
+  const reference = item.lastSeenAt || item.publishedAt || item.detectedAt;
+  const time = new Date(reference).getTime();
+  const nowTime = new Date(now).getTime();
+  if (!Number.isFinite(time) || !Number.isFinite(nowTime)) return false;
+  return nowTime - time <= MAX_ITEM_AGE_MS;
 }
 
 function mergeFeedItems(existingSnapshot, newSnapshot, now) {
@@ -101,14 +109,14 @@ function mergeFeedItems(existingSnapshot, newSnapshot, now) {
   if (existingSnapshot) {
     if (Array.isArray(existingSnapshot.signals)) {
       for (const sig of existingSnapshot.signals) {
-        if (isSameDayInTz(sig.detectedAt, now)) {
+        if (isSameDayInTz(sig.detectedAt, now) && isItemFresh(sig, now)) {
           signalsMap.set(`${sig.symbol}:${sig.direction}`, sig);
         }
       }
     }
     if (Array.isArray(existingSnapshot.watchlist)) {
       for (const wl of existingSnapshot.watchlist) {
-        if (isSameDayInTz(wl.detectedAt, now)) {
+        if (isSameDayInTz(wl.detectedAt, now) && isItemFresh(wl, now)) {
           watchlistMap.set(`${wl.symbol}:${wl.direction}`, wl);
         }
       }
@@ -137,11 +145,21 @@ function mergeFeedItems(existingSnapshot, newSnapshot, now) {
   }
 
   const signals = [...signalsMap.values()]
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => {
+      const scoreDelta = b.score - a.score;
+      if (scoreDelta !== 0) return scoreDelta;
+      return new Date(b.lastSeenAt || b.publishedAt || b.detectedAt).getTime() -
+        new Date(a.lastSeenAt || a.publishedAt || a.detectedAt).getTime();
+    })
     .slice(0, MAX_SIGNALS);
 
   const watchlist = [...watchlistMap.values()]
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => {
+      const scoreDelta = b.score - a.score;
+      if (scoreDelta !== 0) return scoreDelta;
+      return new Date(b.lastSeenAt || b.publishedAt || b.detectedAt).getTime() -
+        new Date(a.lastSeenAt || a.publishedAt || a.detectedAt).getTime();
+    })
     .slice(0, MAX_SIGNALS);
 
   return { signals, watchlist };
@@ -242,6 +260,8 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
     invalidation: String(invalidation),
     reason: signal.signalReason || signal.reason || signal.executionPlan?.summary || 'Confluência técnica aprovada pelo Autoscan.',
     detectedAt: isoDate(detectedAt, context.generatedAt || new Date().toISOString()),
+    publishedAt: isoDate(context.generatedAt || new Date().toISOString(), new Date().toISOString()),
+    lastSeenAt: isoDate(context.generatedAt || new Date().toISOString(), new Date().toISOString()),
   };
 }
 
@@ -358,8 +378,8 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
   }
 
   const stale = isSnapshotStale(snapshot.generatedAt, now);
-  const signals = stale ? [] : (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now));
-  const watchlist = stale ? [] : (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now));
+  const signals = stale ? [] : (snapshot.signals || []).filter(s => isSameDayInTz(s.detectedAt, now) && isItemFresh(s, now));
+  const watchlist = stale ? [] : (snapshot.watchlist || []).filter(w => isSameDayInTz(w.detectedAt, now) && isItemFresh(w, now));
 
   return {
     ...snapshot,

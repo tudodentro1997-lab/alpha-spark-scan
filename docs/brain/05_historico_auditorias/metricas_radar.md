@@ -27,6 +27,8 @@ Medir se o Radar entrega alvos, stops e direcao com consistencia.
 - Expirado sem TP nao e win.
 - TP1 seguido de stop deve ser separado como parcial.
 - Relatorio nao pode contradizer totais entre abas.
+- Tese monitorada ou bloqueada nao entra em win rate, stop rate ou PnL realizado. Ela deve aparecer apenas como oportunidade perdida, corretamente evitada ou observacao.
+- `THESIS_INVALIDATED` no Radar nao prova Stop Loss executado; pode ser apenas cancelamento da tese antes de entrada operacional.
 
 ## Links
 

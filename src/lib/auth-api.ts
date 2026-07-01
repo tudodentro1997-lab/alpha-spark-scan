@@ -193,6 +193,23 @@ export const authApi = {
         });
         return handleAuthResponse(response);
     },
+
+    async unlockSignal(signalId: string) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${getApiBaseUrl()}/market/auto-signals/unlock`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ signalId })
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.error || 'Failed to unlock the signal.');
+        }
+        return res;
+    },
  
     isLoggedIn() {
         return !!localStorage.getItem('auth_token');

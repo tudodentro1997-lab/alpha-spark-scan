@@ -83,6 +83,34 @@ export function filterClosedFutureCandles(candles = [], {
   });
 }
 
+export function isOperationalSignalOutcomeEligible(signal = {}) {
+  const upper = (value) => String(value || '').toUpperCase();
+  const decisionStatus = upper(signal.decisionStatus);
+  const executionOutcome = upper(signal.executionOutcome);
+  const stage = upper(signal.opportunityStage || signal.stage || signal.signalStage);
+  const watcherState = upper(signal.watcherState || signal.executionPlan?.state);
+
+  if (executionOutcome === 'EXECUTED' || decisionStatus === 'EXECUTED') return true;
+  if (decisionStatus === 'EXECUTABLE') return true;
+  if (executionOutcome === 'SPOT_READY_NOT_EXECUTED') return true;
+
+  const executableStages = new Set([
+    'READY_TO_EXECUTE',
+    'FULL_EXECUTABLE',
+    'FULL_READY',
+    'ENTRY_READY',
+    'EXECUTABLE',
+    'ENTRY',
+    'SCOUT_READY'
+  ]);
+
+  if (decisionStatus === 'PUBLISHED' && (executableStages.has(stage) || executableStages.has(watcherState))) {
+    return true;
+  }
+
+  return false;
+}
+
 export function getCandlesClosedInsideWindow(candles = [], {
   signalTimestamp,
   windowMs,
@@ -284,6 +312,7 @@ async function evaluateSignal(signal) {
   const isTerminal = eval72h.stopHit || 
     (eval72h.targetHit && eval72h.targetLevel === 'TP3') ||
     (evaluationTimestamp - T >= 72 * 60 * 60 * 1000);
+  const canResolveAsTradeOutcome = isOperationalSignalOutcomeEligible(signal);
 
   const updatedSignal = {
     ...signal,
@@ -293,13 +322,20 @@ async function evaluateSignal(signal) {
     mae: eval72h.maxAdverseR
   };
 
-  if (isTerminal) {
+  if (isTerminal && canResolveAsTradeOutcome) {
     updatedSignal.outcome = eval72h.result;
     updatedSignal.pnl = eval72h.realizedPnlR;
     updatedSignal.realizedPnlR = eval72h.realizedPnlR;
     updatedSignal.potentialPnlR = eval72h.potentialPnlR;
     updatedSignal.resolvedAt = Date.now();
     logger.info(`[PERIODIC EVALUATOR] Sinal fechado para ${symbol}: ${eval72h.result} (PnL realizado: ${eval72h.realizedPnlR}R | MFE: ${eval72h.maxFavorableR}R)`);
+  } else if (isTerminal) {
+    updatedSignal.opportunityAudit = {
+      ...updatedSignal.opportunityAudit,
+      outcomeEligible: false,
+      observedTerminal: eval72h.result,
+      observedTerminalAt: Date.now()
+    };
   }
 
   return updatedSignal;

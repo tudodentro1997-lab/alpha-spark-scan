@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { filterClosedFutureCandles, getCandlesClosedInsideWindow, getCandleCloseTime } from '../services/periodicEvaluator.js';
+import {
+  filterClosedFutureCandles,
+  getCandlesClosedInsideWindow,
+  getCandleCloseTime,
+  isOperationalSignalOutcomeEligible
+} from '../services/periodicEvaluator.js';
 import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup } from '../services/sharedEvaluator.js';
 
 test('periodic evaluator excludes the open 15m candle and derives close time deterministically', () => {
@@ -36,6 +41,34 @@ test('periodic evaluator scopes windows by candle close, not candle open', () =>
   });
 
   assert.deepStrictEqual(firstHour.map(candle => candle.close), [101, 102, 104]);
+});
+
+test('periodic evaluator only resolves operational signals as trade outcomes', () => {
+  assert.strictEqual(isOperationalSignalOutcomeEligible({
+    decisionStatus: 'PUBLISHED',
+    opportunityStage: 'WATCHING',
+    signalStage: 'NEUTRAL'
+  }), false);
+
+  assert.strictEqual(isOperationalSignalOutcomeEligible({
+    decisionStatus: 'EXECUTION_BLOCKED',
+    opportunityStage: 'CONTEXT_BLOCKED'
+  }), false);
+
+  assert.strictEqual(isOperationalSignalOutcomeEligible({
+    decisionStatus: 'EXECUTABLE',
+    opportunityStage: 'READY_TO_EXECUTE'
+  }), true);
+
+  assert.strictEqual(isOperationalSignalOutcomeEligible({
+    decisionStatus: 'PUBLISHED',
+    opportunityStage: 'SCOUT_READY'
+  }), true);
+
+  assert.strictEqual(isOperationalSignalOutcomeEligible({
+    executionOutcome: 'SPOT_READY_NOT_EXECUTED',
+    opportunityStage: 'READY_TO_EXECUTE'
+  }), true);
 });
 
 test('mapRouteToGroup correctly categorizes setups', () => {

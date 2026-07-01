@@ -123,21 +123,6 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
 
 
 
-          {/* ── LINHA 3: Resumo Inteligente ── */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 border-b border-border pb-3">
-              <Layers size={16} className="text-primary" />
-              <h3 className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.25em] font-heading">{t("market_analysis")}</h3>
-            </div>
-            <MetricsGrid
-              sentiment={sentimentAdapter}
-              proMode={true}
-              fundingRate={data?.fundingRate}
-              openInterest={data?.openInterest}
-              longShortRatio={data?.longShortRatio}
-              volatilityIndex={data?.volatilityIndex}
-            />
-          </div>
 
           <SmartSummary sentiment={sentimentAdapter} />
 

@@ -11,6 +11,8 @@ Garantir que o Nexus indique entrada, stop e take profit com base em estrutura r
 Entrada deve ser:
 
 - Perto de zona tecnica, reteste, suporte/resistencia, VWAP, EMA, OB/FVG ou borda de range.
+- Preferencialmente publicada como zona operacional (`entryLow`/`entryHigh`), nao apenas preco exato.
+- O preco ideal (`entryPrice`/`plannedEntry`) continua existindo como referencia central, mas o Nexus pode executar dentro da faixa se stop, TP e RR ao vivo continuarem validos.
 - Apos candle fechado de confirmacao quando for sinal operacional.
 - Classificada como atrasada se o preco ja andou ate perto do alvo.
 

@@ -18,6 +18,66 @@ Links:
 - [[market_intelligence_engine]]
 - [[changelog]]
 
+## 2026-07-02 - Sinais Automaticos viram contrato obrigatorio de execucao
+
+- `autoSignalFeedService.js` agora exporta `buildAutoSignalExecutionContract()`.
+- A execucao automatica so pode chamar `binanceExecutor.executeTrade()` depois que o sinal passar pelo mesmo filtro do feed automatico: `ENTRY` ou `EXECUTABLE`, score minimo, direcao, entrada, stop, TP1 e geometria coerente.
+- Scanner rotativo, Radar/Trigger e scanner legado foram alinhados para bloquear execucao com `AUTO_SIGNAL_CONTRACT_BLOCKED` quando o sinal nao entraria nos Sinais Automaticos.
+- O contrato trava `entryPrice`, `stopLoss`, `takeProfit1/2/3`, `tradeStrategy` e `executionPlan.levels`.
+- O executor recebe `strictSignalPlan=true` e nao pode recalcular alvos de scout nem inventar TP2/TP3 quando o plano veio do contrato automatico.
+- `WATCHING`, `SETUP`, radar-only, plano bloqueado, geometria invalida ou sinal sem TP1 continuam podendo aparecer como observacao, mas nao podem abrir trade automatico.
+
+Links:
+- [[nexus_execucao]]
+- [[regras_nexus]]
+- [[entrada_stop_tp]]
+
+## 2026-07-02 - Ativos fixos obrigatorios por ciclo
+
+- A varredura automatica passou a incluir ativos fixos em todo ciclo, alem da rotacao/hot lane.
+- Crypto Spot/Futures: `BTC` e `ETH` entram sempre no lote quando existirem no universo carregado da exchange.
+- Ouro/XAU: o scanner reconhece `XAU`, `XAU/USD`, `XAUUSD`, `GOLD` e `GC=F`; no provedor Yahoo atual, o ouro aparece como `GOLD`/`GC=F`.
+- Ativos fixos recebem `fixedCycleAsset=true`, prioridade maxima no ranking de candidatos e bypass do filtro inicial de volume como se fossem foco operacional.
+- A regra nao cria simbolo artificial: se o ativo nao existir no universo daquele mercado/provedor, o ciclo segue sem quebrar e o ativo entra no mercado compatível.
+
+Arquivos:
+- `backend/src/services/scanner/fixedCycleAssets.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/tests/scannerFixedCycleAssets.test.js`
+
+Validacao:
+- `node --check backend/src/services/scanner/scannerV2.js`
+- `node --check backend/src/services/scanner/fixedCycleAssets.js`
+- `node --test backend/src/tests/scannerFixedCycleAssets.test.js`
+
+## 2026-07-02 - Revalidacao do Sinal Automatico antes da ordem
+
+- O Sinal Automatico e a origem da oportunidade operacional, mas nao autoriza execucao cega.
+- Depois que o sinal gera direcao, zona de entrada, stop e TP, o Nexus busca o preco atual no executor e valida se o plano ainda esta vivo antes de enviar ordem.
+- O feed e o contrato carregam `entry`, `entryLow`, `entryHigh` e `entryRange`; quando o motor nao fornece uma zona explicita, o backend deriva uma faixa pequena ao redor da entrada ideal, limitada por stop e TP.
+- O painel deve exibir "Zona de entrada" em vez de passar a sensacao de uma ordem presa a um preco unico.
+- Bloqueios novos no executor:
+  - `AUTO_SIGNAL_STALE`: contrato antigo demais para executar sem nova confirmacao.
+  - `AUTO_SIGNAL_INVALIDATED_BY_STOP_ZONE`: preco atual ja perdeu/rompeu a zona de stop.
+  - `AUTO_SIGNAL_TARGET_ALREADY_REACHED`: TP1 ja foi atingido antes da entrada.
+  - `AUTO_SIGNAL_LIVE_RR_TOO_LOW`: RR ao vivo ficou ruim apos o movimento.
+  - `AUTO_SIGNAL_ENTRY_TOO_LATE_AFTER_MOVE`: preco consumiu demais o caminho ate o alvo.
+- Variaveis de ajuste:
+  - `AUTO_SIGNAL_EXECUTION_MAX_AGE_MS` padrao 20 minutos.
+  - `AUTO_SIGNAL_MIN_LIVE_RR` padrao 0.8.
+  - `AUTO_SIGNAL_MIN_REMAINING_REWARD_PCT` padrao 0.35.
+- O executor continua respeitando o plano original do sinal e nao recalcula stop/TP; ele apenas decide se ainda pode executar ou deve esperar novo ciclo.
+- Se o preco atual estiver fora da faixa, o Nexus nao executa e aguarda nova confirmacao/ciclo, evitando perseguir preco.
+
+Arquivos:
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/tests/binanceExecutor.test.js`
+
+Validacao:
+- `node --check backend/src/services/binanceExecutor.js`
+- `node --check backend/src/tests/binanceExecutor.test.js`
+- `node --test backend/src/tests/autoSignalFeedService.test.js`
+
 ## 2026-06-25 - Isolamento de scan publico e snapshot vencido
 
 - `backend/src/services/scanner/scannerV2.js` deixou de chamar `radarService.addToRadar(analysis)` quando `options.isolated === true`.

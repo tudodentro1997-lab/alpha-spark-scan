@@ -284,7 +284,7 @@ export function getRiskStatus() {
     ? (state.dailyPnl / state.accountBalance) * 100 
     : 0;
 
-  const isPaused = state.circuitBroken || state.weeklyCircuitBroken || (state.pauseUntil && Date.now() < state.pauseUntil);
+  const isPaused = Boolean(state.circuitBroken || state.weeklyCircuitBroken || (state.pauseUntil && Date.now() < state.pauseUntil));
   let pauseReason = 'OK';
   if (state.circuitBroken) pauseReason = 'Limite de perda diária atingido.';
   else if (state.weeklyCircuitBroken) pauseReason = 'Limite de perda semanal atingido.';
@@ -384,6 +384,7 @@ export async function initFromDatabase() {
     // Verificar losses consecutivos nas últimas trades
     const recentTrades = await Trade.find({
       status: 'CLOSED',
+      timestamp: { $gte: startOfDay },
       isManual: { $ne: true },
       orderState: { $ne: 'EMERGENCY_CANCELLED_NO_PROTECTION' }
     }).sort({ timestamp: -1 }).limit(10);

@@ -65,6 +65,33 @@ function SignalLevel({ label, value, tone, market }: { label: string; value: num
   );
 }
 
+function SignalRangeLevel({ label, low, high, fallback, tone, market }: { label: string; low?: number | null; high?: number | null; fallback: number | null; tone: string; market?: string }) {
+  const formatValue = React.useCallback((value: number | null | undefined) => {
+    if (!value) return "N/D";
+    if (market === 'forex') return `$${value.toFixed(5)}`;
+    if (market === 'stock') return `$${value.toFixed(2)}`;
+    return formatAssetPrice(value, { currency: true, empty: "N/D" });
+  }, [market]);
+
+  const formatted = React.useMemo(() => {
+    const lowValue = Number(low || 0);
+    const highValue = Number(high || 0);
+    if (lowValue > 0 && highValue > 0 && Math.abs(highValue - lowValue) > 0) {
+      return `${formatValue(lowValue)} - ${formatValue(highValue)}`;
+    }
+    return formatValue(fallback);
+  }, [fallback, formatValue, high, low]);
+
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+      <span className="block text-[8px] font-black uppercase tracking-widest text-white/40">{label}</span>
+      <strong className={cn("mt-1 block text-[11px] font-black tabular-nums", tone)}>
+        {formatted}
+      </strong>
+    </div>
+  );
+}
+
 function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onUnlock }: { signal: AutoSignalFeedItem & { isLocked?: boolean }; isAdmin: boolean; watching?: boolean; onAnalyzeAsset?: (symbol: string) => void; onUnlock?: (signalId: string) => void }) {
   const [unlocking, setUnlocking] = useState(false);
   const isLong = signal.direction === "LONG";
@@ -214,7 +241,7 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <SignalLevel label={watching ? "Entrada planejada" : "Entrada"} value={signal.entry} tone="text-sky-300" market={signal.market} />
+        <SignalRangeLevel label={watching ? "Zona planejada" : "Zona de entrada"} low={signal.entryLow || signal.entryRange?.low} high={signal.entryHigh || signal.entryRange?.high} fallback={signal.entry} tone="text-sky-300" market={signal.market} />
         <SignalLevel label="Stop loss" value={signal.stopLoss} tone="text-rose-300" market={signal.market} />
         <SignalLevel label="TP1" value={signal.takeProfit1} tone="text-emerald-300" market={signal.market} />
         <SignalLevel label="TP2" value={signal.takeProfit2} tone="text-emerald-300" market={signal.market} />

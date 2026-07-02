@@ -1,5 +1,27 @@
 # Decisoes Importantes
 
+## 2026-07-02 - Execucao automatica deve obedecer o contrato dos Sinais Automaticos
+
+Contexto:
+- O usuario decidiu que o Nexus Bot deve seguir obrigatoriamente os sinais da aba Sinais Automaticos.
+- Antes, scanner, Radar/Trigger e scanner legado podiam chegar ao `binanceExecutor.executeTrade()` por caminhos diferentes, desde que passassem seus proprios gates.
+
+Decisao:
+- O contrato dos Sinais Automaticos passa a ser gate obrigatorio antes de qualquer execucao automatica.
+- Um sinal automatico executavel precisa estar em `ENTRY` ou `EXECUTABLE`, ter direcao, entrada, stop, TP1, score minimo e geometria coerente.
+- O executor ainda aplica Risk Guard, spread, late-entry, limites e protecao, mas nao pode inventar plano operacional quando `strictSignalPlan=true`.
+- `WATCHING`, `SETUP`, radar-only e planos incompletos podem ser observados, mas nao podem abrir trade automatico.
+
+Consequencias:
+- A UI de Sinais Automaticos e o bot passam a falar a mesma lingua operacional.
+- Uma ordem automatica deve ser rastreavel ate o plano exibivel: entrada, stop e TP.
+- A mudanca reduz divergencia entre Radar, feed automatico e executor, mas nao aprova REAL por si so; replay/walk-forward ainda e obrigatorio antes de liberar dinheiro real.
+
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+- [[regras_nexus]]
+
 ## 2026-06-29 - Andros IA Inteligente tem cerebro separado e nao operacional
 
 Contexto:

@@ -14,7 +14,8 @@ export function buildMarketStatePatternRecord(timeline, observation = {}) {
   const assetTags = normalizeAssetTags(timeline.market, timeline.symbol, observation?.assetTags || observation?.evidence?.assetTags);
   const assetClass = classifyAssetClass(timeline.market, timeline.symbol, assetTags);
   const regime = inferStateRegime(state, timeframeContext);
-  const stateSignature = buildStateSignature({ state, timeframeContext, regime, assetClass });
+  const stateSignature = buildMacroStateSignature({ state, timeframeContext, regime, assetClass });
+  const detailedStateSignature = buildDetailedStateSignature({ state, timeframeContext, regime, assetClass });
   const sequenceSignature = buildSequenceSignature({ sequenceSample, state, timeframeContext, regime, assetClass });
 
   return {
@@ -27,7 +28,9 @@ export function buildMarketStatePatternRecord(timeline, observation = {}) {
     expectedDirection: timeline.expectedDirection || 'neutral',
     movementClass: timeline.movementClass || 'unknown',
     regime,
+    signatureVersion: 'macro-v1',
     stateSignature,
+    detailedStateSignature,
     sequenceSignature,
     state,
     numericSample,
@@ -51,6 +54,7 @@ export async function updateMarketStatePatternsFromTimeline(timeline, observatio
     market: record.market,
     symbol: record.symbol,
     assetClass: record.assetClass,
+    signatureVersion: record.signatureVersion,
     timeframe: record.timeframe,
     eventType: record.eventType,
     expectedDirection: record.expectedDirection,
@@ -83,8 +87,10 @@ export async function updateMarketStatePatternsFromTimeline(timeline, observatio
     {
       ...filter,
       assetTags: record.assetTags,
+      signatureVersion: record.signatureVersion,
       movementClass: record.movementClass,
       regime: record.regime,
+      detailedStateSignature: record.detailedStateSignature,
       sequenceSignature: record.sequenceSignature,
       state: record.state,
       indicatorSamples,
@@ -379,7 +385,20 @@ function normalizeTimeframeContext(context = []) {
   return normalized;
 }
 
-function buildStateSignature({ state, timeframeContext, regime, assetClass }) {
+function buildMacroStateSignature({ state, timeframeContext, regime, assetClass }) {
+  const contextParts = ['15m', '1h', '4h', '1d']
+    .filter(tf => timeframeContext[tf])
+    .map(tf => `${tf}:${macroTrend(timeframeContext[tf].trend)}:${timeframeContext[tf].rsiZone}:${macroStructure(timeframeContext[tf].structure)}`);
+  return [
+    `assetClass=${assetClass || 'unknown'}`,
+    `regime=${macroRegime(regime)}`,
+    `before=${macroTrend(state.before.trend)}/${macroStructure(state.before.structureBias)}/${state.before.rsiZone}/${state.before.macdState}/${state.before.emaState}/${state.before.volumeState}`,
+    `anchor=${macroTrend(state.anchor.trend)}/${macroStructure(state.anchor.structureBias)}/${state.anchor.rsiZone}/${state.anchor.macdState}/${state.anchor.emaState}/${state.anchor.adxStrength}/${state.anchor.volumeState}/${macroCandleMove(state.anchor.candleMove)}`,
+    `mtf=${contextParts.join('|') || 'none'}`
+  ].join(';');
+}
+
+function buildDetailedStateSignature({ state, timeframeContext, regime, assetClass }) {
   const contextParts = ['1m', '5m', '15m', '1h', '4h', '1d']
     .filter(tf => timeframeContext[tf])
     .map(tf => `${tf}:${timeframeContext[tf].trend}:${timeframeContext[tf].rsiZone}:${timeframeContext[tf].structure}`);
@@ -390,6 +409,41 @@ function buildStateSignature({ state, timeframeContext, regime, assetClass }) {
     `anchor=${state.anchor.trend}/${state.anchor.structureBias}/${state.anchor.rsiZone}/${state.anchor.macdState}/${state.anchor.emaState}/${state.anchor.adxStrength}/${state.anchor.volumeState}/${state.anchor.candleMove}`,
     `mtf=${contextParts.join('|') || 'none'}`
   ].join(';');
+}
+
+function macroRegime(regime = '') {
+  const value = String(regime || 'unknown');
+  if (value.includes('volatility')) return value;
+  if (value.includes('range')) return 'range';
+  if (value.includes('bullish')) return 'bullish_context';
+  if (value.includes('bearish')) return 'bearish_context';
+  return value || 'unknown';
+}
+
+function macroTrend(trend = '') {
+  const value = String(trend || 'unknown');
+  if (value.includes('bullish')) return 'bullish';
+  if (value.includes('bearish')) return 'bearish';
+  if (value.includes('range')) return 'range';
+  return value || 'unknown';
+}
+
+function macroStructure(structure = '') {
+  const value = String(structure || 'unknown');
+  if (value.includes('bullish')) return 'bullish';
+  if (value.includes('bearish')) return 'bearish';
+  if (value.includes('mixed')) return 'mixed';
+  if (value.includes('range')) return 'range';
+  return value || 'unknown';
+}
+
+function macroCandleMove(move = '') {
+  const value = String(move || 'unknown');
+  if (value.includes('compression')) return 'compression';
+  if (value.includes('rejection')) return value.includes('upper') ? 'upper_rejection' : value.includes('lower') ? 'lower_rejection' : 'rejection';
+  if (value.includes('bullish')) return 'bullish';
+  if (value.includes('bearish')) return 'bearish';
+  return value || 'unknown';
 }
 
 function buildSequenceSignature({ sequenceSample, state, timeframeContext, regime, assetClass }) {

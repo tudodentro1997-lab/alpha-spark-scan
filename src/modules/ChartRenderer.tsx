@@ -292,6 +292,17 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const markersRef = useRef<SeriesMarker<Time>[]>([]);
   const nexusPriceLinesRef = useRef<any[]>([]);
 
+  const visibilityRef = useRef(indicatorVisibility);
+  const settingsRef = useRef(indicatorSettings);
+
+  useEffect(() => {
+    visibilityRef.current = indicatorVisibility;
+  }, [indicatorVisibility]);
+
+  useEffect(() => {
+    settingsRef.current = indicatorSettings;
+  }, [indicatorSettings]);
+
   const [activeTool, setActiveTool] = useState<DrawingTool>('cursor');
   const [toolSettingsPopover, setToolSettingsPopover] = useState<{ tool: DrawingTool; x: number; y: number } | null>(null);
   const [toolPreferences, setToolPreferences] = useState<Record<string, ToolStylePreference>>(() => {
@@ -524,32 +535,50 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       }
 
       if (indValuesContainer) {
-        const ema9 = parameter.seriesData.get(ema9SeriesRef.current!) as any;
-        const ema21 = parameter.seriesData.get(ema21SeriesRef.current!) as any;
-        const ema50 = parameter.seriesData.get(ema50SeriesRef.current!) as any;
-        const ema200 = parameter.seriesData.get(ema200SeriesRef.current!) as any;
-        const rsi = parameter.seriesData.get(rsiSeriesRef.current!) as any;
-        const macd = parameter.seriesData.get(macdLineSeriesRef.current!) as any;
+        const vis = visibilityRef.current || {};
+        const setts = settingsRef.current || {};
 
-        const ema9Val = formatPrice(Number(ema9?.value || 0));
-        const ema21Val = formatPrice(Number(ema21?.value || 0));
-        const ema50Val = formatPrice(Number(ema50?.value || 0));
-        const ema200Val = formatPrice(Number(ema200?.value || 0));
-        const rsiVal = Number(rsi?.value || 0).toFixed(2);
-        const macdVal = Number(macd?.value || 0).toFixed(4);
+        const ema9Period = setts.ema9?.period ?? 9;
+        const ema21Period = setts.ema21?.period ?? 21;
+        const ema50Period = setts.ema50?.period ?? 50;
+        const ema200Period = setts.ema200?.period ?? 200;
 
-        indValuesContainer.innerHTML = `
-          <div class="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
-            <span class="text-[9px] font-bold text-[#FACC15]">EMA9 ${ema9Val}</span>
-            <span class="text-[9px] font-bold text-[#38BDF8]">EMA21 ${ema21Val}</span>
-            <span class="text-[9px] font-bold text-[#F97316]">EMA50 ${ema50Val}</span>
-            <span class="text-[9px] font-bold text-[#A78BFA]">EMA200 ${ema200Val}</span>
-          </div>
-          <div class="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
-            <span class="text-[9px] font-bold text-[#C084FC]">RSI ${rsiVal}</span>
-            <span class="text-[9px] font-bold text-[#38BDF8]">MACD ${macdVal}</span>
-          </div>
-        `;
+        const ema9 = vis.ema9 !== false ? parameter.seriesData.get(ema9SeriesRef.current!) as any : null;
+        const ema21 = vis.ema21 !== false ? parameter.seriesData.get(ema21SeriesRef.current!) as any : null;
+        const ema50 = vis.ema50 !== false ? parameter.seriesData.get(ema50SeriesRef.current!) as any : null;
+        const ema200 = vis.ema200 !== false ? parameter.seriesData.get(ema200SeriesRef.current!) as any : null;
+        const rsi = showRsi && vis.rsi !== false ? parameter.seriesData.get(rsiSeriesRef.current!) as any : null;
+        const macd = showMacd && vis.macd !== false ? parameter.seriesData.get(macdLineSeriesRef.current!) as any : null;
+
+        const emaParts = [
+          ema9 && `<span class="text-[9px] font-bold text-[#FACC15]">EMA${ema9Period} ${formatPrice(Number(ema9.value || 0))}</span>`,
+          ema21 && `<span class="text-[9px] font-bold text-[#38BDF8]">EMA${ema21Period} ${formatPrice(Number(ema21.value || 0))}</span>`,
+          ema50 && `<span class="text-[9px] font-bold text-[#F97316]">EMA${ema50Period} ${formatPrice(Number(ema50.value || 0))}</span>`,
+          ema200 && `<span class="text-[9px] font-bold text-[#A78BFA]">EMA${ema200Period} ${formatPrice(Number(ema200.value || 0))}</span>`,
+        ].filter(Boolean);
+
+        const oscParts = [
+          rsi && `<span class="text-[9px] font-bold text-[#C084FC]">RSI ${Number(rsi.value || 0).toFixed(2)}</span>`,
+          macd && `<span class="text-[9px] font-bold text-[#38BDF8]">MACD ${Number(macd.value || 0).toFixed(4)}</span>`,
+        ].filter(Boolean);
+
+        let html = '';
+        if (emaParts.length > 0) {
+          html += `
+            <div class="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
+              ${emaParts.join('')}
+            </div>
+          `;
+        }
+        if (oscParts.length > 0) {
+          html += `
+            <div class="flex gap-2 rounded bg-[#090D12]/85 border border-white/10 px-2 py-1">
+              ${oscParts.join('')}
+            </div>
+          `;
+        }
+
+        indValuesContainer.innerHTML = html;
       }
     });
     chart.timeScale().subscribeVisibleTimeRangeChange(() => setViewportRevision((revision) => revision + 1));
@@ -583,7 +612,24 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     bbUpperSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.bb === true });
     bbLowerSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.bb === true });
     bbBasisSeriesRef.current?.applyOptions({ visible: indicatorVisibility?.bb === true });
+
+    ema9SeriesRef.current?.applyOptions({ visible: indicatorVisibility?.ema9 !== false });
+    ema21SeriesRef.current?.applyOptions({ visible: indicatorVisibility?.ema21 !== false });
+    ema50SeriesRef.current?.applyOptions({ visible: indicatorVisibility?.ema50 !== false });
+    ema200SeriesRef.current?.applyOptions({ visible: indicatorVisibility?.ema200 !== false });
   }, [indicatorVisibility, showMacd, showRsi]);
+
+  useEffect(() => {
+    const ema9Period = indicatorSettings?.ema9?.period ?? 9;
+    const ema21Period = indicatorSettings?.ema21?.period ?? 21;
+    const ema50Period = indicatorSettings?.ema50?.period ?? 50;
+    const ema200Period = indicatorSettings?.ema200?.period ?? 200;
+
+    ema9SeriesRef.current?.applyOptions({ title: `EMA ${ema9Period}` });
+    ema21SeriesRef.current?.applyOptions({ title: `EMA ${ema21Period}` });
+    ema50SeriesRef.current?.applyOptions({ title: `EMA ${ema50Period}` });
+    ema200SeriesRef.current?.applyOptions({ title: `EMA ${ema200Period}` });
+  }, [indicatorSettings]);
 
   useEffect(() => {
     if (!candlestickSeriesRef.current) return;

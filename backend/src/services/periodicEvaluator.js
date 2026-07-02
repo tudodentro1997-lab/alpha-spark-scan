@@ -5,6 +5,7 @@ import logger from '../utils/logger.js';
 import { exchange } from './exchange.js';
 import { getJournalRecords, mergeJournalRecords } from './signalJournal.js';
 import { classifyFrozenPlanResult, classifyTradeType, evaluateFrozenPlan, mapRouteToGroup, num } from './sharedEvaluator.js';
+import { persistStopLossAudit } from './stopLossAuditService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -329,6 +330,22 @@ async function evaluateSignal(signal) {
     updatedSignal.potentialPnlR = eval72h.potentialPnlR;
     updatedSignal.resolvedAt = Date.now();
     logger.info(`[PERIODIC EVALUATOR] Sinal fechado para ${symbol}: ${eval72h.result} (PnL realizado: ${eval72h.realizedPnlR}R | MFE: ${eval72h.maxFavorableR}R)`);
+    if (eval72h.stopHit && eval72hClass.isLoss) {
+      const fineCandles = await exchange.fetchOHLCV(normalizedSymbol, '1m', 260, exchangeName, marketType, T);
+      await persistStopLossAudit({
+        signal: updatedSignal,
+        candles: futureCandles,
+        fineCandles: filterClosedFutureCandles(fineCandles, {
+          signalTimestamp: T,
+          evaluationTimestamp,
+          timeframeMs: 60 * 1000
+        }),
+        contextCandles: { '15m': futureCandles },
+        source: 'periodic_evaluator',
+        timeframe: '15m',
+        evaluationTimestamp
+      });
+    }
   } else if (isTerminal) {
     updatedSignal.opportunityAudit = {
       ...updatedSignal.opportunityAudit,

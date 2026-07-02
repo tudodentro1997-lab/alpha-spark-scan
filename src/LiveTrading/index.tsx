@@ -109,6 +109,17 @@ export const LiveTradingEngine: React.FC = () => {
     lastOI: null as number | null
   });
   const lastOfficialRefreshRef = useRef(0);
+
+  const indicatorSettingsRef = useRef(indicatorSettings);
+  const emaDataRef = useRef(emaData);
+
+  useEffect(() => {
+    indicatorSettingsRef.current = indicatorSettings;
+  }, [indicatorSettings]);
+
+  useEffect(() => {
+    emaDataRef.current = emaData;
+  }, [emaData]);
   const lastUiTickRef = useRef(0);
   const alertStorageKey = useMemo(
     () => `alpha_live_pro_alerts:v1:${selectedMarket}:${selectedSymbol}:${selectedInterval}`,
@@ -116,8 +127,12 @@ export const LiveTradingEngine: React.FC = () => {
   );
 
   useEffect(() => {
-    localStorage.setItem('alpha_live_pro_indicators:v1', JSON.stringify(indicatorVisibility));
+    localStorage.setItem('alpha_live_pro_indicators:v3', JSON.stringify(indicatorVisibility));
   }, [indicatorVisibility]);
+
+  useEffect(() => {
+    localStorage.setItem('alpha_live_pro_settings:v1', JSON.stringify(indicatorSettings));
+  }, [indicatorSettings]);
 
   useEffect(() => {
     try {
@@ -168,7 +183,7 @@ export const LiveTradingEngine: React.FC = () => {
     setChartAlerts((current) => current.filter((alert) => alert.id !== id));
   }, []);
 
-  const indicatorCategories = [
+  const indicatorCategories = useMemo(() => [
     {
       group: 'Smart Money & Institucional',
       options: [
@@ -181,10 +196,10 @@ export const LiveTradingEngine: React.FC = () => {
       group: 'Volatilidade & Tendência',
       options: [
         { key: 'bb', label: 'Bollinger Bands', note: 'Canais de Volatilidade' },
-        { key: 'ema9', label: 'EMA 9', note: 'Timing rápido' },
-        { key: 'ema21', label: 'EMA 21', note: 'Tendência curta' },
-        { key: 'ema50', label: 'EMA 50', note: 'Base média' },
-        { key: 'ema200', label: 'EMA 200', note: 'Macro local' },
+        { key: 'ema9', label: `EMA ${indicatorSettings.ema9?.period || 9}`, note: 'Média Móvel Rápida' },
+        { key: 'ema21', label: `EMA ${indicatorSettings.ema21?.period || 21}`, note: 'Média Móvel Curta' },
+        { key: 'ema50', label: `EMA ${indicatorSettings.ema50?.period || 50}`, note: 'Média Móvel Média' },
+        { key: 'ema200', label: `EMA ${indicatorSettings.ema200?.period || 200}`, note: 'Média Móvel Longa' },
       ]
     },
     {
@@ -195,7 +210,7 @@ export const LiveTradingEngine: React.FC = () => {
         { key: 'macd', label: 'MACD', note: 'Momentum' },
       ]
     }
-  ] as const;
+  ], [indicatorSettings]);
 
   const loadOfficialAnalysis = useCallback(async (symbol: string, market: FeedMarket, timeframe: string) => {
     setOfficialAnalysisLoading(true);
@@ -290,11 +305,17 @@ export const LiveTradingEngine: React.FC = () => {
       };
 
       const closes = klinesInterval.map(k => k.close);
+      
+      const ema9Period = indicatorSettings.ema9?.period || 9;
+      const ema21Period = indicatorSettings.ema21?.period || 21;
+      const ema50Period = indicatorSettings.ema50?.period || 50;
+      const ema200Period = indicatorSettings.ema200?.period || 200;
+
       const initialEmaData = {
-        ema9: calculateEMAArray(closes, 9),
-        ema21: calculateEMAArray(closes, 21),
-        ema50: calculateEMAArray(closes, 50),
-        ema200: calculateEMAArray(closes, 200),
+        ema9: calculateEMAArray(closes, ema9Period),
+        ema21: calculateEMAArray(closes, ema21Period),
+        ema50: calculateEMAArray(closes, ema50Period),
+        ema200: calculateEMAArray(closes, ema200Period),
       };
 
       const indDataForChart = {
@@ -317,8 +338,35 @@ export const LiveTradingEngine: React.FC = () => {
       e.feed.subscribeKline(selectedSymbol, selectedInterval, selectedMarket, async (tick) => {
         const klinesList = stateRef.current.klines5m;
 
+        const settings = indicatorSettingsRef.current;
+        const ema9Period = settings.ema9?.period || 9;
+        const ema21Period = settings.ema21?.period || 21;
+        const ema50Period = settings.ema50?.period || 50;
+        const ema200Period = settings.ema200?.period || 200;
+
+        const currentEmaData = emaDataRef.current;
+        const prevEma9 = currentEmaData.ema9[currentEmaData.ema9.length - 1]?.value ?? tick.close;
+        const prevEma21 = currentEmaData.ema21[currentEmaData.ema21.length - 1]?.value ?? tick.close;
+        const prevEma50 = currentEmaData.ema50[currentEmaData.ema50.length - 1]?.value ?? tick.close;
+        const prevEma200 = currentEmaData.ema200[currentEmaData.ema200.length - 1]?.value ?? tick.close;
+
+        const k9 = 2 / (ema9Period + 1);
+        const k21 = 2 / (ema21Period + 1);
+        const k50 = 2 / (ema50Period + 1);
+        const k200 = 2 / (ema200Period + 1);
+
+        const ema9Val = tick.close * k9 + prevEma9 * (1 - k9);
+        const ema21Val = tick.close * k21 + prevEma21 * (1 - k21);
+        const ema50Val = tick.close * k50 + prevEma50 * (1 - k50);
+        const ema200Val = tick.close * k200 + prevEma200 * (1 - k200);
+
         if (!tick.isFinal) {
-          chartRef.current?.updateTick(tick, null, null);
+          chartRef.current?.updateTick(tick, {
+            ema9: ema9Val,
+            ema21: ema21Val,
+            ema50: ema50Val,
+            ema200: ema200Val
+          }, null);
           const now = Date.now();
           if (now - lastUiTickRef.current > 250) {
             lastUiTickRef.current = now;
@@ -340,11 +388,20 @@ export const LiveTradingEngine: React.FC = () => {
         if (!currIndCache) return;
         setIndicatorsState(currIndCache);
 
+        // Update finalized EMA state
+        const newTime = tick.time / 1000;
+        setEmaData(prev => ({
+          ema9: [...prev.ema9, { time: newTime, value: ema9Val }].slice(-300),
+          ema21: [...prev.ema21, { time: newTime, value: ema21Val }].slice(-300),
+          ema50: [...prev.ema50, { time: newTime, value: ema50Val }].slice(-300),
+          ema200: [...prev.ema200, { time: newTime, value: ema200Val }].slice(-300),
+        }));
+
         chartRef.current?.updateTick(tick, {
-          ema9: currIndCache.ema9,
-          ema21: currIndCache.ema21,
-          ema50: currIndCache.ema50,
-          ema200: currIndCache.ema200
+          ema9: ema9Val,
+          ema21: ema21Val,
+          ema50: ema50Val,
+          ema200: ema200Val
         }, {
           rsi: currIndCache.rsi,
           macd: currIndCache.macd
@@ -380,6 +437,37 @@ export const LiveTradingEngine: React.FC = () => {
       clearInterval(officialInterval);
     };
   }, [evaluateAlerts, loadOfficialAnalysis, selectedSymbol, selectedInterval, selectedMarket]);
+
+  useEffect(() => {
+    if (!historicalData.length || !isLoaded) return;
+    
+    const ema9Period = indicatorSettings.ema9?.period || 9;
+    const ema21Period = indicatorSettings.ema21?.period || 21;
+    const ema50Period = indicatorSettings.ema50?.period || 50;
+    const ema200Period = indicatorSettings.ema200?.period || 200;
+
+    const closes = historicalData.map(k => k.close);
+    
+    const calculateEMAArray = (data: number[], period: number) => {
+      if (!data.length) return [];
+      const k = 2 / (period + 1);
+      const res = [{ time: historicalData[0].time / 1000, value: data[0] }];
+      for (let i = 1; i < data.length; i++) {
+        res.push({ time: historicalData[i].time / 1000, value: data[i] * k + res[i - 1].value * (1 - k) });
+      }
+      return res;
+    };
+
+    const nextEmaData = {
+      ema9: calculateEMAArray(closes, ema9Period),
+      ema21: calculateEMAArray(closes, ema21Period),
+      ema50: calculateEMAArray(closes, ema50Period),
+      ema200: calculateEMAArray(closes, ema200Period),
+    };
+
+    setEmaData(nextEmaData);
+    chartRef.current?.setData(historicalData, nextEmaData, indicatorsHistory);
+  }, [indicatorSettings]);
 
   const isMobile = useIsMobile();
   const trendType = trend1h === 'bullish' ? 'bullish' : trend1h === 'bearish' ? 'bearish' : 'neutral';

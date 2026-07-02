@@ -10,6 +10,7 @@ Nota de execucao do Nexus.
 - Execucao Spot publica real ainda nao deve ser liberada sem executor isolado.
 - Desde 2026-06-05, o Nexus separa `directionBias` de `tradeQuality`: acertar direcao nao significa liberar execucao se entrada, stop e alvo forem fracos.
 - Desde 2026-06-09, o motor oficial tambem expõe `opportunityState` para separar `SCOUT_READY`, `REVERSAL_SCOUT`, `ENTRY_READY`, `FULL_EXECUTABLE` e `DATA_BLOCKED`.
+- Desde 2026-07-02, execucao automatica so pode chamar o executor se o sinal tambem passar pelo contrato dos Sinais Automaticos (`auto_signal_feed`) com direcao, entrada, stop e TP1 validos.
 
 ## Funil Esperado
 
@@ -34,6 +35,12 @@ Sinal aprovado -> Risk Guard -> sizing -> ordem -> protecao -> trade no banco ->
   - Futures: ciclo de 60 segundos, ate 10 ativos prioritarios.
   - Spot publico sem execucao real: ciclo de 5 minutos, ate 3 ativos.
   - Spot nao deve consumir o lock compartilhado com frequencia suficiente para sufocar Futures.
+- O executor automatico nao deve inventar plano: entradas vindas de scanner, Radar/Trigger ou scanner legado precisam ser convertidas por `buildAutoSignalExecutionContract()`.
+- Se o contrato automatico falhar, registrar `AUTO_SIGNAL_CONTRACT_BLOCKED` e nao chamar `executeTrade`.
+- Quando `strictSignalPlan=true`, o executor deve respeitar o stop/TP do sinal e nao recalcular alvos de SCOUT nem criar TP2/TP3 artificiais.
+- O contrato dos Sinais Automaticos nao e permissao cega: antes de enviar ordem, o Nexus deve buscar preco atual e revalidar se a oportunidade continua igual o suficiente para executar.
+- Essa revalidacao bloqueia a ordem se o sinal estiver velho, se o preco ja perdeu stop, ja atingiu TP1, ficou perto demais do alvo, ou se o RR ao vivo ficou abaixo do minimo configurado.
+- Em modo REAL, rotinas privadas de saldo/posicao nao devem usar cliente publico sem chave. Se API key/secret nao estiverem carregadas, o executor deve pular sync privado, registrar aviso controlado e impedir consulta/ordem real.
 
 Links:
 - [[regras_nexus]]

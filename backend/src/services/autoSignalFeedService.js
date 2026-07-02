@@ -200,6 +200,84 @@ function hasValidGeometry(direction, entry, stop, tp1) {
     : stop > entry && tp1 < entry;
 }
 
+function extractEntryRange(signal = {}, entry, direction, stop, tp1) {
+  const zone = signal.entryZone ||
+    signal.tradeStrategy?.entryZone ||
+    signal.executionPlan?.levels?.entryZone ||
+    signal.executionPlan?.entryZone ||
+    null;
+  const explicitLow = numberOrNull(
+    signal.entryLow,
+    signal.entryMin,
+    signal.executionPlan?.levels?.entryLow,
+    signal.executionPlan?.levels?.entryMin,
+    signal.tradeStrategy?.entryLow,
+    signal.tradeStrategy?.entryMin,
+    zone?.low,
+    zone?.bottom,
+    zone?.min
+  );
+  const explicitHigh = numberOrNull(
+    signal.entryHigh,
+    signal.entryMax,
+    signal.executionPlan?.levels?.entryHigh,
+    signal.executionPlan?.levels?.entryMax,
+    signal.tradeStrategy?.entryHigh,
+    signal.tradeStrategy?.entryMax,
+    zone?.high,
+    zone?.top,
+    zone?.max
+  );
+
+  const gap = Math.max(entry * 0.00005, Math.abs(entry - stop) * 0.02);
+  let low = explicitLow;
+  let high = explicitHigh;
+
+  if (!(low > 0 && high > 0)) {
+    const riskDistance = Math.abs(entry - stop);
+    const autoWidth = Math.min(
+      Math.max(entry * 0.0015, riskDistance * 0.15),
+      entry * 0.0035
+    );
+    low = entry - autoWidth;
+    high = entry + autoWidth;
+  }
+
+  low = Math.min(low, high);
+  high = Math.max(low, high);
+
+  if (direction === 'LONG') {
+    low = Math.max(low, stop + gap);
+    high = Math.min(high, tp1 - gap);
+  } else {
+    low = Math.max(low, tp1 + gap);
+    high = Math.min(high, stop - gap);
+  }
+
+  if (!(low > 0 && high > 0) || low > high || entry < low || entry > high) {
+    return { low: entry, high: entry, source: 'single_entry' };
+  }
+
+  return {
+    low: Number(low.toFixed(8)),
+    high: Number(high.toFixed(8)),
+    source: explicitLow && explicitHigh ? 'technical_zone' : 'auto_tolerance'
+  };
+}
+
+function hasValidRangeGeometry(direction, range, stop, tp1) {
+  if (!range || !Number.isFinite(range.low) || !Number.isFinite(range.high)) return false;
+  return direction === 'LONG'
+    ? stop < range.low && range.high < tp1
+    : tp1 < range.low && range.high < stop;
+}
+
+function conservativeEntryForRisk(direction, entryRange, fallbackEntry) {
+  if (direction === 'LONG') return Number(entryRange?.high || fallbackEntry);
+  if (direction === 'SHORT') return Number(entryRange?.low || fallbackEntry);
+  return Number(fallbackEntry);
+}
+
 function calculateRiskReward(direction, entry, stop, target) {
   const risk = direction === 'LONG' ? entry - stop : stop - entry;
   const reward = direction === 'LONG' ? target - entry : entry - target;
@@ -230,6 +308,9 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
   const symbol = String(signal.symbol || '').toUpperCase();
   if (!symbol || !direction || (!PUBLISHABLE_STAGES.has(stage) && !WATCHLIST_STAGES.has(stage)) || score < MIN_SCORE || blocked) return null;
   if (!hasValidGeometry(direction, entry, stop, tp1)) return null;
+  const entryRange = extractEntryRange(signal, entry, direction, stop, tp1);
+  if (!hasValidRangeGeometry(direction, entryRange, stop, tp1)) return null;
+  const riskEntry = conservativeEntryForRisk(direction, entryRange, entry);
   const safeTp2 = tp2 && (direction === 'LONG' ? tp2 > tp1 : tp2 < tp1) ? tp2 : null;
   const safeTp3 = tp3 && (direction === 'LONG' ? tp3 > (safeTp2 || tp1) : tp3 < (safeTp2 || tp1)) ? tp3 : null;
 
@@ -252,16 +333,125 @@ export function buildAutoSignalFeedItem(signal = {}, context = {}) {
     setup: signal.setupType || signal.setup?.name || signal.setupQuality || signal.marketRegime?.dominantRegime || 'Setup técnico',
     timeframe: signal.decisionTimeframe || signal.timeframe || signal.executionPlan?.timeframe || '15m',
     entry,
+    entryLow: entryRange.low,
+    entryHigh: entryRange.high,
+    entryRange: {
+      low: entryRange.low,
+      high: entryRange.high,
+      source: entryRange.source
+    },
     stopLoss: stop,
     takeProfit1: tp1,
     takeProfit2: safeTp2,
     takeProfit3: safeTp3,
-    riskReward: ratioOrNull(signal.riskReward, signal.tradeStrategy?.riskReward, signal.executionQuality?.riskReward) || calculateRiskReward(direction, entry, stop, tp1),
+    riskReward: ratioOrNull(signal.riskReward, signal.tradeStrategy?.riskReward, signal.executionQuality?.riskReward) || calculateRiskReward(direction, riskEntry, stop, tp1),
     invalidation: String(invalidation),
     reason: signal.signalReason || signal.reason || signal.executionPlan?.summary || 'Confluência técnica aprovada pelo Autoscan.',
     detectedAt: isoDate(detectedAt, context.generatedAt || new Date().toISOString()),
     publishedAt: isoDate(context.generatedAt || new Date().toISOString(), new Date().toISOString()),
     lastSeenAt: isoDate(context.generatedAt || new Date().toISOString(), new Date().toISOString()),
+  };
+}
+
+export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
+  const item = buildAutoSignalFeedItem(signal, context);
+  if (!item) {
+    return {
+      allowed: false,
+      reason: 'AUTO_SIGNAL_CONTRACT_REJECTED',
+      item: null,
+      signal: null
+    };
+  }
+
+  if (item.readyToTrade !== true) {
+    return {
+      allowed: false,
+      reason: 'AUTO_SIGNAL_NOT_ENTRY_READY',
+      item,
+      signal: null
+    };
+  }
+
+  const targets = [item.takeProfit1, item.takeProfit2, item.takeProfit3].filter(value => Number(value) > 0);
+  const executionPlan = {
+    ...(signal.executionPlan || {}),
+    direction: item.direction,
+    state: item.stage,
+    executionContract: 'AUTO_SIGNAL_FEED',
+    levels: {
+      ...(signal.executionPlan?.levels || {}),
+      entry: item.entry,
+      entryLow: item.entryLow,
+      entryHigh: item.entryHigh,
+      entryRange: item.entryRange,
+      stopLoss: item.stopLoss,
+      stop: item.stopLoss,
+      takeProfit1: item.takeProfit1,
+      takeProfit2: item.takeProfit2,
+      takeProfit3: item.takeProfit3,
+      targets
+    }
+  };
+
+  const lockedSignal = {
+    ...signal,
+    rawSignal: item.direction,
+    signal: item.direction,
+    direction: item.direction,
+    signalStage: item.stage,
+    marketType: item.market || signal.marketType,
+    entryPrice: item.entry,
+    entry: item.entry,
+    entryLow: item.entryLow,
+    entryHigh: item.entryHigh,
+    entryRange: item.entryRange,
+    stopLoss: item.stopLoss,
+    takeProfit: item.takeProfit1,
+    takeProfit1: item.takeProfit1,
+    takeProfit2: item.takeProfit2,
+    takeProfit3: item.takeProfit3,
+    riskReward: item.riskReward,
+    strictSignalPlan: true,
+    executionContract: {
+      source: 'auto_signal_feed',
+      version: 'auto-signal-execution-contract-v1',
+      lockedAt: context.generatedAt || new Date().toISOString(),
+      feedId: item.id,
+      stage: item.stage,
+      market: item.market,
+      entry: item.entry,
+      entryLow: item.entryLow,
+      entryHigh: item.entryHigh,
+      entryRange: item.entryRange,
+      stopLoss: item.stopLoss,
+      takeProfit1: item.takeProfit1,
+      takeProfit2: item.takeProfit2,
+      takeProfit3: item.takeProfit3,
+      riskReward: item.riskReward
+    },
+    executionPlan,
+    tradeStrategy: {
+      ...(signal.tradeStrategy || {}),
+      entry: item.entry,
+      plannedEntry: item.entry,
+      entryLow: item.entryLow,
+      entryHigh: item.entryHigh,
+      entryRange: item.entryRange,
+      stopLoss: item.stopLoss,
+      takeProfit: item.takeProfit1,
+      takeProfit2: item.takeProfit2,
+      takeProfit3: item.takeProfit3,
+      riskReward: item.riskReward,
+      planSource: 'auto_signal_feed'
+    }
+  };
+
+  return {
+    allowed: true,
+    reason: 'AUTO_SIGNAL_CONTRACT_OK',
+    item,
+    signal: lockedSignal
   };
 }
 
@@ -393,6 +583,7 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
 
 export const autoSignalFeedService = {
   buildAutoSignalFeedItem,
+  buildAutoSignalExecutionContract,
   buildAutoSignalSnapshot,
   publishAutoSignalFeed,
   getAutoSignalFeed,

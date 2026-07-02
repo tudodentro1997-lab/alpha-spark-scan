@@ -1,5 +1,221 @@
 # Changelog
 
+## 2026-07-02 - Nexus: destravamento de Risk Guard e sync privado sem credenciais
+
+Tipo: correcao, nexus, risk-guard, executor
+Modulo: Nexus Execucao / Risk Guard / Binance Executor
+Arquivos alterados:
+- `backend/src/services/riskGuard.js`
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/tests/riskGuard.test.js`
+- `docs/brain/03_nexus_execucao/risk_guard.md`
+- `docs/brain/03_nexus_execucao/nexus_execucao.md`
+
+Resumo:
+- Auditoria dos logs recentes mostrou que o estado atual nao era `CIRCUIT_BREAKER_OPEN` de market data; o executor repetia erro privado `binance requires "apiKey" credential`.
+- `syncPositions()` agora pula saldo/posicoes privadas em modo REAL quando API key/secret nao estao carregadas, evitando loop de erro e falsa percepcao de breaker travado.
+- `getAccountInfo()` agora retorna `BINANCE_CREDENTIALS_MISSING` sem chamar endpoint privado quando nao ha credencial valida.
+- `RiskGuard.initFromDatabase()` passou a restaurar sequencia de losses apenas do dia atual; uma sequencia antiga de stops nao reativa pausa/circuit breaker por dias apos restart.
+- `getRiskStatus().isPaused` agora sempre retorna booleano.
+
+Validacao:
+- `node --check backend/src/services/binanceExecutor.js` aprovado.
+- `node --check backend/src/services/riskGuard.js` aprovado.
+- `node --check backend/src/tests/riskGuard.test.js` aprovado.
+- `node --test backend/src/tests/riskGuard.test.js` aprovado com 3 testes.
+
+Links:
+- [[risk_guard]]
+- [[nexus_execucao]]
+
+## 2026-07-02 - Sinais Automaticos passam a publicar zona de entrada
+
+Tipo: melhoria, execucao, autoscan, UX
+Modulo: Sinais Automaticos / Nexus Executor / AutoSignalFeed
+Arquivos alterados:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/tests/autoSignalFeedService.test.js`
+- `backend/src/tests/binanceExecutor.test.js`
+- `src/lib/exchange-hub-api.ts`
+- `src/components/AutoSignalFeed.tsx`
+- `docs/brain/03_nexus_execucao/entrada_stop_tp.md`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- O feed automatico deixou de tratar entrada como preco unico obrigatorio e passou a publicar `entryLow`, `entryHigh` e `entryRange`.
+- Quando o motor ja fornece `entryZone`, a faixa tecnica e preservada; quando nao fornece, o backend deriva uma faixa conservadora em torno da entrada ideal, limitada por stop e TP.
+- O contrato enviado ao Nexus carrega a faixa completa.
+- O executor valida o preco atual contra a zona, nao contra um tick exato, mas continua bloqueando preco fora da faixa, stop perdido, TP ja atingido, sinal velho ou RR ao vivo ruim.
+- A UI dos Sinais Automaticos exibe "Zona de entrada" para evitar a impressao de que o Nexus precisa esperar um preco exato que talvez nunca volte.
+
+Validacao:
+- `node --check backend/src/services/autoSignalFeedService.js`
+- `node --check backend/src/services/binanceExecutor.js`
+- `node --check backend/src/tests/autoSignalFeedService.test.js`
+- `node --check backend/src/tests/binanceExecutor.test.js`
+- `node --test backend/src/tests/autoSignalFeedService.test.js`
+
+Links:
+- [[varredura_automatica]]
+- [[entrada_stop_tp]]
+- [[nexus_execucao]]
+
+## 2026-07-02 - Nexus revalida Sinal Automatico antes de executar
+
+Tipo: fix, execucao, autoscan, safety
+Modulo: Sinais Automaticos / Nexus Executor
+Arquivos alterados:
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/tests/binanceExecutor.test.js`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/03_nexus_execucao/nexus_execucao.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Corrigida a regra de responsabilidade: o Sinal Automatico encontra a oportunidade e envia o plano; o Nexus nao deve executar cegamente.
+- O executor agora valida o preco atual contra o contrato do Sinal Automatico antes da ordem.
+- A ordem e bloqueada se o sinal estiver velho, se o preco ja bateu stop, ja chegou no TP1, consumiu demais o caminho ate o alvo ou deixou RR ao vivo ruim.
+- O Nexus continua sem inventar plano: stop e TPs permanecem os do Sinal Automatico.
+
+Validacao:
+- `node --check backend/src/services/binanceExecutor.js` aprovado.
+- `node --check backend/src/tests/binanceExecutor.test.js` aprovado.
+- `node --test backend/src/tests/autoSignalFeedService.test.js` aprovado com 12 testes.
+- `node --test backend/src/tests/binanceExecutor.test.js --test-name-pattern "auto-signal|explicit spot|TEST automatic"` executou tambem testes legados do arquivo; o novo teste de revalidacao passou, mas a suite continua com falhas antigas ligadas ao registry/adaptador Binance em modo REAL.
+
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+
+## 2026-07-02 - BTC, ETH e XAU obrigatorios na varredura
+
+Tipo: melhoria, autoscan, cobertura
+Modulo: Sinais Automaticos / Scanner V2
+Arquivos alterados:
+- `backend/src/services/scanner/fixedCycleAssets.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/tests/scannerFixedCycleAssets.test.js`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada lane fixa de ativos obrigatorios por ciclo.
+- Spot/Futures incluem BTC e ETH quando presentes no universo da exchange.
+- Ouro/XAU e mapeado por aliases `XAU`, `XAU/USD`, `XAUUSD`, `GOLD` e `GC=F`; no Yahoo atual, entra como `GOLD`/`GC=F`.
+- Ativos fixos recebem prioridade maxima no ranking e passam pelo pre-filtro inicial como foco operacional.
+- A regra nao cria ativo inexistente: se o simbolo nao estiver disponivel no mercado/provedor do ciclo, o scanner segue sem quebrar.
+
+Validacao:
+- `node --check backend/src/services/scanner/scannerV2.js` aprovado.
+- `node --check backend/src/services/scanner/fixedCycleAssets.js` aprovado.
+- `node --test backend/src/tests/scannerFixedCycleAssets.test.js` aprovado com 2 testes.
+
+Links:
+- [[varredura_automatica]]
+
+## 2026-07-02 - Execucao automatica obrigada a seguir Sinais Automaticos
+
+Tipo: melhoria, execucao, autoscan, safety
+Modulo: Sinais Automaticos / Nexus Bot / Radar Trigger / Executor
+Arquivos alterados:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/services/scanner/radarService.js`
+- `backend/src/services/analysis/scanningService.js`
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/tests/autoSignalFeedService.test.js`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/03_nexus_execucao/nexus_execucao.md`
+- `docs/brain/05_historico_auditorias/decisoes_importantes.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criado `buildAutoSignalExecutionContract()` para transformar um sinal aprovado pelo feed automatico em contrato travado de execucao.
+- Scanner rotativo, Radar/Trigger e scanner legado passaram a bloquear execucao com `AUTO_SIGNAL_CONTRACT_BLOCKED` se o sinal nao passaria no feed automatico.
+- O contrato exige `ENTRY`/`EXECUTABLE`, score minimo, direcao, entrada, stop, TP1 e geometria valida.
+- O executor agora reconhece `strictSignalPlan=true` e nao recalcula alvo de SCOUT nem inventa TP2/TP3 quando o plano veio dos Sinais Automaticos.
+- Execucao manual continua separada.
+
+Validacao:
+- `node --check backend/src/services/autoSignalFeedService.js` aprovado.
+- `node --check backend/src/services/scanner/scannerV2.js` aprovado.
+- `node --check backend/src/services/scanner/radarService.js` aprovado.
+- `node --check backend/src/services/binanceExecutor.js` aprovado.
+- `node --check backend/src/services/analysis/scanningService.js` aprovado.
+- `node --test backend/src/tests/autoSignalFeedService.test.js` aprovado com 12 testes.
+- `node --test backend/src/tests/periodicEvaluator.test.js` aprovado com 8 testes.
+- `node --test backend/src/tests/regimeExecutionPlanBuilder.test.js` aprovado com 5 testes.
+- `node --test --test-name-pattern "spot signals|scout profile|scout min score|watcher plan|target-zone RR|quick scout targets|valid SL and TP direction" backend/src/tests/binanceExecutor.test.js` aprovado com 7 testes.
+
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+- [[decisoes_importantes]]
+
+## 2026-07-02 - Auditoria inteligente de stops e pegadas de liquidez
+
+Tipo: melhoria, auditoria, stop-loss, aprendizado
+Modulo: Nexus / Trade Monitor / Executor / Periodic Evaluator
+Arquivos alterados:
+- `backend/src/models/StopLossAudit.js`
+- `backend/src/services/stopLossAuditService.js`
+- `backend/src/services/periodicEvaluator.js`
+- `backend/src/services/binanceExecutor.js`
+- `backend/src/services/TradeMonitorEngine.js`
+- `backend/src/tests/stopLossAuditService.test.js`
+- `docs/brain/03_nexus_execucao/trade_monitor.md`
+
+Resumo:
+- Criado modelo `StopLossAudit` para armazenar auditorias pos-stop sem alterar o resultado operacional do trade.
+- Criado `stopLossAuditService.js` para classificar stops por liquidez, fake breakout, stop curto, volatilidade, erro de entrada, conflito multi-timeframe, erro do motor ou perda normal.
+- A auditoria monitora janelas posteriores de 5m, 15m, 30m e 1h, mede retorno ao ponto de entrada, chegada ao TP original e continuidade contra o trade.
+- A auditoria calcula distancia do stop em ATR e simula stops alternativos de 1.5 ATR, 2 ATR, 2.5 ATR e 3 ATR, alem de comparar entrada original com hipoteses de reteste/confirmacao.
+- Integrado ao `periodicEvaluator`, `binanceExecutor` e `TradeMonitorEngine` para disparar auditoria quando uma operacao operacional fecha em stop/perda.
+- Nenhuma recalibracao automatica foi aplicada ao motor principal; as descobertas ficam armazenadas para validacao estatistica futura.
+
+Validacao:
+- `node --check backend/src/services/stopLossAuditService.js` aprovado.
+- `node --check backend/src/models/StopLossAudit.js` aprovado.
+- `node --check backend/src/services/periodicEvaluator.js` aprovado.
+- `node --check backend/src/services/binanceExecutor.js` aprovado.
+- `node --check backend/src/services/TradeMonitorEngine.js` aprovado.
+- `node --test backend/src/tests/stopLossAuditService.test.js` aprovado com 2 testes.
+- `node --test backend/src/tests/periodicEvaluator.test.js` aprovado com 8 testes.
+
+Links:
+- [[trade_monitor]]
+- [[auditoria_simulada]]
+- [[entrada_stop_tp]]
+
+## 2026-07-01 - Andros IA agrupa estados parecidos para aprendizado real
+
+Tipo: fix, IA, aprendizado estatistico, Andros IA Inteligente
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/03_nexus_execucao/andros_ia/andros_ia_fluxo_de_aprendizado.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Corrigido o agrupamento de memoria do Andros IA: `stateSignature` agora usa assinatura macro `macro-v1` para somar ocorrencias de estados parecidos.
+- A assinatura detalhada foi preservada em `detailedStateSignature`, evitando perda de auditoria.
+- Microvariacoes de 1m/5m, candle exato e nome especifico de padrao grafico deixam de impedir que leituras semelhantes de BTC/ETH/altcoins somem ocorrencias.
+- `sequenceVariants` continua guardando subvariantes detalhadas dentro do mesmo padrao macro.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentMarketStateService.js`
+- `node --check backend/src/models/AndrosIntelligentMarketStatePattern.js`
+- `node --test backend/src/tests/androsIntelligentBrain.test.js`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[andros_ia_fluxo_de_aprendizado]]
+
 ## 2026-07-01 - Auditoria simulada separa tese monitorada de trade operacional
 
 Tipo: fix, Radar, auditoria simulada, metricas

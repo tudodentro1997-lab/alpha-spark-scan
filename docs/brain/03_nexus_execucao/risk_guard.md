@@ -28,6 +28,8 @@ O Risk Guard decide se um sinal tecnicamente bom pode ou nao virar trade/teste/e
 - Guard nao pode ser silencioso.
 - Guard agressivo demais precisa ser medido por oportunidade perdida.
 - Guard fraco demais precisa ser medido por loss evitavel.
+- Sequencia de losses restaurada no boot deve considerar apenas trades fechados no dia atual. Losses antigos nao podem reativar pausa/circuit breaker por dias apos restart.
+- `isPaused` deve ser booleano para evitar painel interpretar `null` como estado ambiguo.
 
 ## Onde registrar
 

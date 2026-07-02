@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Settings } from '../models/Settings.js';
 import {
+  buildAutoSignalExecutionContract,
   buildAutoSignalFeedItem,
   buildAutoSignalSnapshot,
   getAutoSignalFeed,
@@ -48,6 +49,39 @@ describe('autoSignalFeedService', () => {
 
     assert.equal(item.direction, 'LONG');
     assert.equal(item.readyToTrade, true);
+  });
+
+  it('gera contrato de execucao travado a partir do sinal automatico', () => {
+    const contract = buildAutoSignalExecutionContract(validLong, {
+      market: 'spot',
+      generatedAt: '2026-06-18T12:00:00.000Z'
+    });
+
+    assert.equal(contract.allowed, true);
+    assert.equal(contract.signal.strictSignalPlan, true);
+    assert.equal(contract.signal.executionContract.source, 'auto_signal_feed');
+    assert.equal(contract.signal.rawSignal, 'LONG');
+    assert.equal(contract.signal.entryPrice, 65000);
+    assert.ok(contract.signal.entryLow < 65000);
+    assert.ok(contract.signal.entryHigh > 65000);
+    assert.equal(contract.signal.executionContract.entryLow, contract.signal.entryLow);
+    assert.equal(contract.signal.tradeStrategy.entryHigh, contract.signal.entryHigh);
+    assert.equal(contract.signal.stopLoss, 64000);
+    assert.equal(contract.signal.takeProfit, 67000);
+    assert.equal(contract.signal.tradeStrategy.plannedEntry, 65000);
+    assert.equal(contract.signal.tradeStrategy.takeProfit2, 69000);
+    assert.deepEqual(contract.signal.executionPlan.levels.targets, [67000, 69000, 72000]);
+  });
+
+  it('bloqueia contrato de execucao quando o item e apenas SETUP/watchlist', () => {
+    const contract = buildAutoSignalExecutionContract({
+      ...validLong,
+      signalStage: 'SETUP'
+    }, { market: 'spot' });
+
+    assert.equal(contract.allowed, false);
+    assert.equal(contract.reason, 'AUTO_SIGNAL_NOT_ENTRY_READY');
+    assert.equal(contract.signal, null);
   });
 
   it('rejeita WATCHING, sinal bloqueado e plano com geometria invalida', () => {

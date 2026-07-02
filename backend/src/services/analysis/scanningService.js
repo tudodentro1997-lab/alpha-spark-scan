@@ -6,6 +6,7 @@ import logger from '../../utils/logger.js';
 import { getEliteSignals } from '../scanner/ranking.js';
 import { canPublishSignal, markSignalPublished } from '../scanner/signalCooldown.js';
 import { recordSignal } from '../signalJournal.js';
+import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let isStopRequested = false;
@@ -195,7 +196,22 @@ export async function runStreamingScan(options = {}) {
               const botStatus = await Settings.findOne({ key: 'bot_active' });
               if (botStatus && botStatus.value === true) {
                 const { binanceExecutor } = await import('../binanceExecutor.js');
-                const execution = await binanceExecutor.executeTrade(analysis);
+                const autoSignalContract = buildAutoSignalExecutionContract(analysis, {
+                  market: marketType,
+                  generatedAt: new Date().toISOString()
+                });
+                if (!autoSignalContract.allowed) {
+                  recordSignal(analysis, {
+                    source: 'streaming_scanner_execution_blocked',
+                    decisionStatus: 'EXECUTION_BLOCKED',
+                    rejectionReason: autoSignalContract.reason,
+                    executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
+                    executionReason: 'Execucao bloqueada: o sinal nao passou pelo contrato dos Sinais Automaticos.'
+                  });
+                  logger.warn(`[NEXUS] Execucao bloqueada para ${analysis.symbol}: nao passou pelo contrato dos Sinais Automaticos (${autoSignalContract.reason}).`);
+                  return;
+                }
+                const execution = await binanceExecutor.executeTrade(autoSignalContract.signal);
                 if (execution?.success) {
                   logger.info(`[NEXUS] Execucao aceita para ${analysis.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
                 } else {

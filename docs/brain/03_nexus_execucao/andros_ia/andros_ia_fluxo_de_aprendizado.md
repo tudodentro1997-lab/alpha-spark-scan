@@ -101,6 +101,14 @@ volume antes=normal
 
 Depois calcula confirmacao, falha, MFE e MAE.
 
+Regra atual:
+
+- `stateSignature` = assinatura macro para aprender repeticoes parecidas;
+- `detailedStateSignature` = fotografia completa para auditoria;
+- `sequenceVariants` = subvariantes detalhadas dentro da mesma memoria macro.
+
+Isso evita o erro de transformar cada pequena diferenca de 1m/5m, candle exato ou nome de padrao grafico em uma memoria separada com apenas 1 ocorrencia.
+
 O uso correto dessa memoria e estatistico. Depois de muitas timelines resolvidas, o admin pode perguntar algo como:
 
 ```txt

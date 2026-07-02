@@ -17,6 +17,7 @@ import {
   rankOpportunityQuality
 } from './opportunityQualityRanker.js';
 import { auditOpportunityProgress, recordSignal } from '../signalJournal.js';
+import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
 
 const DEFAULT_MAX_RADAR_SLOTS = 25;
 const DEFAULT_MAX_TRIGGER_ASSETS = 10;
@@ -574,11 +575,50 @@ export class RadarService {
             }
 
             if (activeCount < maxSimultaneous) {
-              logger.info(`[RADAR] Executando trade automatica para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
-              const execution = await binanceExecutor.executeTrade(result);
+              const autoSignalContract = buildAutoSignalExecutionContract(result, {
+                market: marketType,
+                generatedAt: new Date().toISOString()
+              });
+              if (!autoSignalContract.allowed) {
+                recordSignal(result, {
+                  source: 'radar_trigger_execution_blocked',
+                  decisionStatus: 'EXECUTION_BLOCKED',
+                  rejectionReason: autoSignalContract.reason,
+                  executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
+                  executionReason: 'Execucao bloqueada: o gatilho nao passou pelo contrato dos Sinais Automaticos.'
+                });
+                await Radar.updateOne({ symbol: entry.symbol }, {
+                  score100: radarScore,
+                  ...triggerQualitySnapshot.fields,
+                  alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                  phase: 'TRIGGER',
+                  triggerScore: hybridDecision.triggerScore,
+                  triggerReason: autoSignalContract.reason,
+                  executionMode: 'WATCH',
+                  positionSizeMultiplier: 0,
+                  scoutCandidate: executionPlan.scoutCandidate,
+                  ...handoff,
+                  watcherState: 'WAIT_ACCEPTANCE',
+                  nextAction: 'Aguardar: o gatilho ainda nao passou pelo contrato dos Sinais Automaticos.',
+                  keyLevel: executionPlan.levels?.keyLevel ?? null,
+                  invalidation: executionPlan.levels?.invalidation ?? null,
+                  executionPlan,
+                  lastCheckedAt: new Date(),
+                  lastTriggeredAt: new Date(),
+                  expiresAt: getRadarExpiresAt(),
+                  reason: 'Bloqueado antes da execucao: sem contrato valido de Sinal Automatico.',
+                  data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
+                });
+                logger.warn(`[RADAR] Execucao bloqueada para ${symbol}: nao passou pelo contrato dos Sinais Automaticos (${autoSignalContract.reason}).`);
+                continue;
+              }
+
+              const executionSignal = autoSignalContract.signal;
+              logger.info(`[RADAR] Executando trade automatica via Sinais Automaticos para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
+              const execution = await binanceExecutor.executeTrade(executionSignal);
 
               if (execution?.success) {
-                recordSignal(result, {
+                recordSignal(executionSignal, {
                   source: 'radar_trigger_executed',
                   decisionStatus: 'EXECUTED',
                   executionOutcome: 'EXECUTED',
@@ -1070,11 +1110,50 @@ export class RadarService {
           }
 
           if (activeCount < maxSimultaneous) {
-            logger.info(`[RADAR] Executando trade automatica para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
-            const execution = await binanceExecutor.executeTrade(result);
+            const autoSignalContract = buildAutoSignalExecutionContract(result, {
+              market: marketType,
+              generatedAt: new Date().toISOString()
+            });
+            if (!autoSignalContract.allowed) {
+              recordSignal(result, {
+                source: 'radar_trigger_execution_blocked',
+                decisionStatus: 'EXECUTION_BLOCKED',
+                rejectionReason: autoSignalContract.reason,
+                executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
+                executionReason: 'Execucao bloqueada: o gatilho nao passou pelo contrato dos Sinais Automaticos.'
+              });
+              await Radar.updateOne({ symbol: entry.symbol }, {
+                score100: radarScore,
+                ...triggerQualitySnapshot.fields,
+                alphaScore: result.scoreObj?.rawScore ?? entry.alphaScore,
+                phase: 'TRIGGER',
+                triggerScore: hybridDecision.triggerScore,
+                triggerReason: autoSignalContract.reason,
+                executionMode: 'WATCH',
+                positionSizeMultiplier: 0,
+                scoutCandidate: executionPlan.scoutCandidate,
+                ...handoff,
+                watcherState: 'WAIT_ACCEPTANCE',
+                nextAction: 'Aguardar: o gatilho ainda nao passou pelo contrato dos Sinais Automaticos.',
+                keyLevel: executionPlan.levels?.keyLevel ?? null,
+                invalidation: executionPlan.levels?.invalidation ?? null,
+                executionPlan,
+                lastCheckedAt: new Date(),
+                lastTriggeredAt: new Date(),
+                expiresAt: getRadarExpiresAt(),
+                reason: 'Bloqueado antes da execucao: sem contrato valido de Sinal Automatico.',
+                data: buildQualityData(entry.data || {}, executionPlan, handoff, triggerQualitySnapshot.quality)
+              });
+              logger.warn(`[RADAR] Execucao bloqueada para ${symbol}: nao passou pelo contrato dos Sinais Automaticos (${autoSignalContract.reason}).`);
+              return;
+            }
+
+            const executionSignal = autoSignalContract.signal;
+            logger.info(`[RADAR] Executando trade automatica via Sinais Automaticos para ${symbol} (Modo: ${hybridDecision.executionMode}, Score: ${result.score100 ?? result.confidenceScore})`);
+            const execution = await binanceExecutor.executeTrade(executionSignal);
 
             if (execution?.success) {
-              recordSignal(result, {
+              recordSignal(executionSignal, {
                 source: 'radar_trigger_executed',
                 decisionStatus: 'EXECUTED',
                 executionOutcome: 'EXECUTED',

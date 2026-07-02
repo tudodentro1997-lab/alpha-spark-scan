@@ -1,6 +1,6 @@
 # Relatório de Desempenho do Radar — 2026-07-01
 
-*Gerado em: 01/07/2026, 18:31:55*
+*Gerado em: 01/07/2026, 20:50:26*
 
 *Win Rate considera TP1 + SL como acerto parcial. PnL (R) e veredito usam somente PnL realizado/conservador; MFE fica separado como potencial, nao como lucro.*
 
@@ -8,62 +8,61 @@
 
 | Janela | Sinais gerados | Pendentes | Fechados | Tocaram TP | Loss final | Expirou sem alvo | Tocaram Stop | Win Rate | PnL realizado (R) | MFE potencial (R) | Veredito |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| **Ultima 1h** | 26 | 26 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 0.06R | NEUTRO |
-| **Ultimas 4h** | 142 | 142 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 9.08R | NEUTRO |
-| **Ultimas 24h** | 316 | 297 | 19 | 1 | 12 | 0 | 13 | 36.84% | 0.3798R | 73.3397R | LUCRO |
-| **Hoje** | 316 | 297 | 19 | 1 | 12 | 0 | 13 | 36.84% | 0.3798R | 73.3397R | LUCRO |
+| **Ultima 1h** | 52 | 52 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 6.22R | NEUTRO |
+| **Ultimas 4h** | 114 | 114 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 10.82R | NEUTRO |
+| **Ultimas 24h** | 311 | 304 | 7 | 1 | 4 | 0 | 5 | 42.86% | -0.7068R | 104.8142R | PREJUIZO |
+| **Hoje** | 311 | 304 | 7 | 1 | 4 | 0 | 5 | 42.86% | -0.7068R | 104.8142R | PREJUIZO |
 
 ## Resumo Geral
 
 | Métrica | Valor |
 | --- | --- |
-| **Total de Sinais** | 316 |
-| **Sinais Pendentes** | 297 |
-| **Sinais Fechados** | 19 |
-| **Vitórias (Wins)** | 7 |
-| **Derrotas (Losses)** | 12 |
+| **Total de Sinais** | 311 |
+| **Sinais Pendentes** | 304 |
+| **Sinais Fechados** | 7 |
+| **Vitórias (Wins)** | 3 |
+| **Derrotas (Losses)** | 4 |
 | **Vitórias Parciais (TPx + SL)** | 1 |
 | **TP1 + SL** | 1 |
 | **Acertos com TP1** | 1 |
-| **Acertos com TP2** | 6 |
-| **Acertos com TP3** | 6 |
-| **Loss final** | 12 |
-| **Tocaram Stop (inclui parcial TP + SL)** | 13 |
-| **Win Rate** | 36.84% |
-| **Total PnL Realizado (R)** | 0.3798R |
-| **MFE Potencial Total (R)** | 73.3397R |
-| **Veredito** | LUCRO |
-| **Média MFE (R)** | 0.2321R |
-| **Média MAE (R)** | 0.075R |
+| **Acertos com TP2** | 2 |
+| **Acertos com TP3** | 2 |
+| **Loss final** | 4 |
+| **Tocaram Stop (inclui parcial TP + SL)** | 5 |
+| **Win Rate** | 42.86% |
+| **Total PnL Realizado (R)** | -0.7068R |
+| **MFE Potencial Total (R)** | 104.8142R |
+| **Veredito** | PREJUIZO |
+| **Média MFE (R)** | 0.337R |
+| **Média MAE (R)** | 0.0258R |
 | **Expirou sem alvo** | 0 |
-| **Oportunidades Perdidas (+1R)** | 15 |
-| **Bloqueios Corretos (-1R)** | 7 |
+| **Oportunidades Perdidas (+1R)** | 11 |
+| **Bloqueios Corretos (-1R)** | 8 |
 
 ## Por Origem do Sinal
 
 | Origem | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) |
 | --- | --- | --- | --- | --- | --- |
-| **Radar Nexus** | 180 | 16 | 43.75% | 3.3798R | 66.5077R |
-| **Analise manual** | 50 | 1 | 0% | -1R | 0R |
-| **Descoberta rapida** | 1 | 0 | 0% | 0R | 0.7929R |
-| **Spot publico** | 5 | 2 | 0% | -2R | 3.1791R |
-| **Scheduler operacional** | 80 | 0 | 0% | 0R | 2.86R |
+| **Radar Nexus** | 169 | 6 | 50% | 0.2932R | 46.2164R |
+| **Analise manual** | 47 | 0 | 0% | 0R | 0.0929R |
+| **Spot publico** | 6 | 1 | 0% | -1R | 51.5333R |
+| **Scheduler operacional** | 89 | 0 | 0% | 0R | 6.9716R |
 
 ## Por Score
 
 | Faixa | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Score 65 a 75** | 59 | 2 | 0% | -2R | 7.762R | 2 | 1 |
-| **Sem faixa definida** | 257 | 17 | 41.18% | 2.3798R | 65.5777R | 13 | 6 |
+| **Score 65 a 75** | 69 | 1 | 0% | -1R | 61.3784R | 5 | 3 |
+| **Sem faixa definida** | 242 | 6 | 50% | 0.2932R | 43.4358R | 6 | 5 |
 
 ## Por Tipo de Trade
 
 | Tipo | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Pullback** | 181 | 16 | 43.75% | 3.3798R | 62.1433R | 12 | 6 |
-| **Continuacao de tendencia** | 88 | 2 | 0% | -2R | 10.5764R | 2 | 1 |
-| **Reversao** | 10 | 0 | 0% | 0R | 0R | 0 | 0 |
-| **Rompimento** | 2 | 1 | 0% | -1R | 0.62R | 1 | 0 |
+| **Pullback** | 173 | 5 | 60% | 1.2932R | 96.4798R | 10 | 7 |
+| **Continuacao de tendencia** | 93 | 2 | 0% | -2R | 7.3364R | 1 | 1 |
+| **Reversao** | 9 | 0 | 0% | 0R | 0R | 0 | 0 |
+| **Rompimento** | 1 | 0 | 0% | 0R | 0.998R | 0 | 0 |
 | **Compressao** | 20 | 0 | 0% | 0R | 0R | 0 | 0 |
 | **Lateralizacao** | 15 | 0 | 0% | 0R | 0R | 0 | 0 |
 
@@ -71,19 +70,19 @@
 
 | Estágio | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Em observacao** | 87 | 3 | 66.67% | 0.7124R | 18.2405R | 4 | 2 |
-| **Tese formada** | 88 | 2 | 0% | -2R | 7.672R | 1 | 1 |
-| **Bloqueado** | 26 | 5 | 40% | 4.3742R | 24.3636R | 5 | 3 |
-| **Sem etapa definida** | 115 | 9 | 33.33% | -2.7068R | 23.0636R | 5 | 1 |
+| **Em observacao** | 82 | 0 | 0% | 0R | 19.9654R | 5 | 3 |
+| **Tese formada** | 100 | 1 | 0% | -1R | 60.3765R | 3 | 3 |
+| **Bloqueado** | 12 | 0 | 0% | 0R | 3.0062R | 0 | 0 |
+| **Sem etapa definida** | 117 | 6 | 50% | 0.2932R | 21.4661R | 3 | 2 |
 
 ## Por Rota
 
 | Rota | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Continuacao de tendencia** | 285 | 15 | 26.67% | -2.7392R | 63.9354R | 12 | 7 |
-| **Rompimento** | 7 | 4 | 75% | 3.119R | 4.8829R | 3 | 0 |
-| **Reversao** | 7 | 0 | 0% | 0R | 1.1R | 0 | 0 |
-| **Compressao** | 17 | 0 | 0% | 0R | 3.4214R | 0 | 0 |
+| **Continuacao de tendencia** | 281 | 6 | 33.33% | -3.1134R | 94.7481R | 8 | 7 |
+| **Rompimento** | 3 | 1 | 100% | 2.4066R | 2.929R | 1 | 0 |
+| **Reversao** | 9 | 0 | 0% | 0R | 3.1719R | 1 | 1 |
+| **Compressao** | 18 | 0 | 0% | 0R | 3.9652R | 1 | 0 |
 
 ## Análise de Bloqueios (Blockers)
 
@@ -91,67 +90,54 @@
 
 | Blocker | Total Bloqueado | Evitou Prejuízo (-1R) | Perdeu Oportunidade (+1R) | Taxa de Acerto do Blocker |
 | --- | --- | --- | --- | --- |
-| `TARGET_ZONE_RR_TOO_LOW` | 78 | 1 | 3 | 25.0% |
-| `ENTRY_TOO_LATE_WAIT_PULLBACK` | 152 | 6 | 9 | 40.0% |
-| `TRADE_QUALITY_POOR` | 155 | 5 | 9 | 35.7% |
-| `SCORE_BELOW_DIRECTIONAL_MINIMUM` | 25 | 0 | 0 | 0.0% |
-| `AGAINST_ASSET_4H_TREND` | 14 | 0 | 0 | 0.0% |
-| `REVERSAL_FORMING_WAIT_FIRST_REACTION` | 7 | 0 | 0 | 0.0% |
-| `TP1_MATHEMATICAL_NOT_EXECUTABLE` | 14 | 1 | 2 | 33.3% |
-| `STRUCTURAL_STOP_TOO_WIDE` | 32 | 1 | 0 | 100.0% |
-| `BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED` | 5 | 0 | 1 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 15 min; libera em 30 min)` | 1 | 0 | 1 | 0.0% |
-| `HTF_DATA_INSUFFICIENT` | 21 | 3 | 3 | 50.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 14 min; libera em 29 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 13 min; libera em 28 min)` | 1 | 1 | 0 | 100.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 12 min; libera em 27 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 11 min; libera em 26 min)` | 2 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 10 min; libera em 25 min)` | 1 | 0 | 0 | 0.0% |
-| `SQUEEZE_IS_WATCHLIST_ONLY` | 17 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 9 min; libera em 24 min)` | 2 | 0 | 1 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 8 min; libera em 23 min)` | 1 | 0 | 1 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 3 min; libera em 18 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (em 1 min; libera em 16 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (ha 1 min; libera em 14 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (ha 4 min; libera em 11 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (ha 5 min; libera em 10 min)` | 3 | 1 | 1 | 50.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (ha 6 min; libera em 9 min)` | 1 | 0 | 0 | 0.0% |
-| `Evento de alto impacto: "ISM Manufacturing PMI" - janela ativa de 15 min antes ate 15 min depois (ha 15 min; libera em 0 min)` | 2 | 0 | 1 | 0.0% |
-| `RANGE_OR_LOW_EDGE_NO_TRADE` | 8 | 2 | 0 | 100.0% |
+| `TARGET_ZONE_RR_TOO_LOW` | 71 | 1 | 1 | 50.0% |
+| `ENTRY_TOO_LATE_WAIT_PULLBACK` | 140 | 5 | 4 | 55.6% |
+| `BREAKOUT_RETEST_OR_SECOND_CLOSE_REQUIRED` | 3 | 0 | 1 | 0.0% |
+| `TRADE_QUALITY_POOR` | 144 | 5 | 4 | 55.6% |
+| `TP1_MATHEMATICAL_NOT_EXECUTABLE` | 11 | 1 | 0 | 100.0% |
+| `HTF_DATA_INSUFFICIENT` | 20 | 1 | 1 | 50.0% |
+| `SQUEEZE_IS_WATCHLIST_ONLY` | 18 | 0 | 1 | 0.0% |
+| `STRUCTURAL_STOP_TOO_WIDE` | 29 | 1 | 0 | 100.0% |
+| `RANGE_OR_LOW_EDGE_NO_TRADE` | 10 | 2 | 1 | 66.7% |
 | `EQH_STOPHUNT_RISK` | 2 | 0 | 0 | 0.0% |
+| `SCORE_BELOW_DIRECTIONAL_MINIMUM` | 23 | 0 | 0 | 0.0% |
 | `RANGING_STRUCTURE` | 8 | 0 | 0 | 0.0% |
-| `REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION` | 5 | 0 | 0 | 0.0% |
+| `REVERSAL_CHOCH_REQUIRED_FOR_EXECUTION` | 5 | 0 | 1 | 0.0% |
+| `REVERSAL_FORMING_WAIT_FIRST_REACTION` | 6 | 0 | 1 | 0.0% |
+| `AGAINST_ASSET_4H_TREND` | 15 | 0 | 0 | 0.0% |
 | `HARD_CHOP_REGIME` | 4 | 0 | 0 | 0.0% |
 | `MOVEMENT_LIFECYCLE_LATE_ENTRY_WAIT_PULLBACK` | 1 | 0 | 0 | 0.0% |
 | `REVERSAL_SWEEP_REQUIRED_FOR_EXECUTION` | 1 | 0 | 0 | 0.0% |
+| `TRADITIONAL_MANUAL_PLAN_NOT_OPERATIONAL` | 2 | 0 | 0 | 0.0% |
+| `TRADITIONAL_PLAN_REQUIRES_DIRECTION_AND_PRICE` | 2 | 0 | 0 | 0.0% |
 
 ## Por Ativo (Top 15 por Volume de Sinais)
 
 | Ativo | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Média MFE | Média MAE |
 | --- | --- | --- | --- | --- | --- | --- |
-| **BTC/USDT** | 36 | 0 | 0% | 0R | 0R | 0R | 0.0417R |
-| **EURJPY=X/USDT** | 17 | 0 | 0% | 0R | 0.25R | 0.0147R | -0.0629R |
-| **NVDA/USDT** | 15 | 0 | 0% | 0R | 1.47R | 0.098R | -0.1547R |
-| **META/USDT** | 14 | 0 | 0% | 0R | 0.17R | 0.0121R | -0.1207R |
-| **AAPL/USDT** | 14 | 0 | 0% | 0R | 0.35R | 0.025R | -0.02R |
-| **GOOG/USDT** | 11 | 0 | 0% | 0R | 0.01R | 0.0009R | -0.0109R |
-| **BBDC4.SA/USDT** | 10 | 0 | 0% | 0R | 0.99R | 0.099R | -0.006R |
-| **LAB/USDT** | 7 | 0 | 0% | 0R | 0.2923R | 0.0418R | 0.0046R |
-| **MET/USDT** | 5 | 0 | 0% | 0R | 1.2916R | 0.2583R | 0.1379R |
-| **XAU/USDT** | 5 | 1 | 0% | -1R | 0R | 0R | 0.4008R |
-| **HIMS/USDT** | 5 | 0 | 0% | 0R | 6.8969R | 1.3794R | 0.3684R |
+| **BTC/USDT** | 30 | 0 | 0% | 0R | 0R | 0R | 0.067R |
+| **EURJPY=X/USDT** | 18 | 0 | 0% | 0R | 0.58R | 0.0322R | -0.0272R |
+| **AAPL/USDT** | 18 | 0 | 0% | 0R | 0.24R | 0.0133R | -0.0156R |
+| **META/USDT** | 16 | 0 | 0% | 0R | 0.27R | 0.0169R | -0.17R |
+| **NVDA/USDT** | 16 | 0 | 0% | 0R | 1.47R | 0.0919R | -0.0369R |
+| **GOOG/USDT** | 14 | 0 | 0% | 0R | 0.14R | 0.01R | -0.0043R |
+| **LAB/USDT** | 7 | 0 | 0% | 0R | 0.5194R | 0.0742R | 0.0492R |
+| **BBDC4.SA/USDT** | 6 | 0 | 0% | 0R | 0.35R | 0.0583R | -0.01R |
+| **OP/USDT** | 6 | 0 | 0% | 0R | 0R | 0R | -0.05R |
+| **RIF/USDT** | 5 | 0 | 0% | 0R | 1.6909R | 0.3382R | 0.0078R |
 | **S/USDT** | 5 | 0 | 0% | 0R | 0R | 0R | 0R |
-| **ZBT/USDT** | 4 | 0 | 0% | 0R | 0.4314R | 0.1079R | -0.0834R |
-| **RIF/USDT** | 4 | 0 | 0% | 0R | 2.4383R | 0.6096R | 0.0314R |
-| **PLTR/USDT** | 4 | 0 | 0% | 0R | 3.5196R | 0.8799R | 0.1857R |
+| **MORPHO/USDT** | 4 | 0 | 0% | 0R | 0.4567R | 0.1142R | 0.032R |
+| **HIMS/USDT** | 4 | 0 | 0% | 0R | 1.9316R | 0.4829R | 0.4605R |
+| **MET/USDT** | 4 | 0 | 0% | 0R | 0.3641R | 0.091R | 0.1848R |
+| **BROCCOLIF3B/USDT** | 4 | 0 | 0% | 0R | 2.5723R | 0.6431R | 0.3459R |
 
 ## Por Timeframe
 
 | Timeframe | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) |
 | --- | --- | --- | --- | --- | --- |
-| **15m** | 210 | 11 | 45.45% | 4.6674R | 57.1881R |
-| **1h** | 74 | 7 | 28.57% | -3.2876R | 14.0016R |
-| **5m** | 12 | 0 | 0% | 0R | 2.15R |
-| **4h** | 10 | 0 | 0% | 0R | 0R |
-| **1d** | 10 | 1 | 0% | -1R | 0R |
+| **15m** | 216 | 7 | 42.86% | -0.7068R | 87.015R |
+| **1h** | 63 | 0 | 0% | 0R | 15.5563R |
+| **5m** | 14 | 0 | 0% | 0R | 2.15R |
+| **4h** | 9 | 0 | 0% | 0R | 0.0929R |
+| **1d** | 9 | 0 | 0% | 0R | 0R |
 

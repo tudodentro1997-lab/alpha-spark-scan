@@ -361,6 +361,7 @@ test('Andros IA Inteligente resume estado completo antes do movimento', () => {
   const record = buildMarketStatePatternRecord(timeline, observation);
   assert.equal(record.eventType, 'pullback_trend_up');
   assert.equal(record.assetClass, 'crypto_btc');
+  assert.equal(record.signatureVersion, 'macro-v1');
   assert.deepEqual(record.assetTags, ['crypto', 'btc']);
   assert.equal(record.state.before.rsiZone, 'neutral');
   assert.equal(record.numericSample.before.rsi, 48);
@@ -375,7 +376,98 @@ test('Andros IA Inteligente resume estado completo antes do movimento', () => {
   assert.match(record.stateSignature, /before=/);
   assert.match(record.stateSignature, /assetClass=crypto_btc/);
   assert.match(record.stateSignature, /mtf=/);
+  assert.match(record.detailedStateSignature, /mtf=/);
   assert.equal(record.confirmed, true);
+});
+
+test('Andros IA Inteligente agrupa estados macro parecidos sem perder assinatura detalhada', () => {
+  const baseTimeline = {
+    _id: 'timeline_macro_signature_1',
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    eventType: 'start_up_move',
+    expectedDirection: 'up',
+    movementClass: 'small',
+    confirmed: true,
+    failed: false,
+    inconclusive: false,
+    movePct: 0.8,
+    maxFavorableMovePct: 1.1,
+    maxAdverseMovePct: 0.2,
+    windows: [
+      {
+        available: true,
+        offsetMinutes: -15,
+        candleMove: 'bullish_normal',
+        candleDirection: 'bullish',
+        rsi: 58,
+        macdHistogram: -0.02,
+        adx: 24,
+        atrPct: 0.75,
+        emaState: 'bullish',
+        volumeRatio: 1.05,
+        structureBias: 'bullish',
+        trend: 'bullish_context',
+        volatility: 'normal'
+      },
+      {
+        available: true,
+        offsetMinutes: 0,
+        candleMove: 'bullish_volume_breakout',
+        candleDirection: 'bullish',
+        bodyPct: 0.44,
+        rangePct: 0.72,
+        rsi: 64,
+        macdHistogram: 0.04,
+        adx: 31,
+        atrPct: 0.82,
+        emaState: 'bullish',
+        volumeRatio: 1.7,
+        structureBias: 'bullish',
+        trend: 'bullish',
+        volatility: 'normal'
+      }
+    ]
+  };
+
+  const baseContext = {
+    evidence: {
+      context: [
+        { timeframe: '1m', trend: 'range', rsi: 63, structure: 'mixed', volatility: 'normal' },
+        { timeframe: '5m', trend: 'bullish_context', rsi: 67, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '15m', trend: 'bullish', rsi: 64, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '1h', trend: 'bullish_context', rsi: 61, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '4h', trend: 'bearish_context', rsi: 48, structure: 'bearish', volatility: 'normal' }
+      ]
+    }
+  };
+  const variantContext = {
+    evidence: {
+      context: [
+        { timeframe: '1m', trend: 'bullish_context', rsi: 69, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '5m', trend: 'range', rsi: 58, structure: 'mixed', volatility: 'normal' },
+        { timeframe: '15m', trend: 'bullish_context', rsi: 66, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '1h', trend: 'bullish_context', rsi: 62, structure: 'bullish', volatility: 'normal' },
+        { timeframe: '4h', trend: 'bearish_context', rsi: 49, structure: 'bearish', volatility: 'normal' }
+      ]
+    }
+  };
+
+  const first = buildMarketStatePatternRecord(baseTimeline, baseContext);
+  const second = buildMarketStatePatternRecord({
+    ...baseTimeline,
+    _id: 'timeline_macro_signature_2',
+    windows: baseTimeline.windows.map(window => window.offsetMinutes === 0
+      ? { ...window, candleMove: 'bullish_normal', volumeRatio: 1.4, chartPattern: 'Bull Flag' }
+      : window)
+  }, variantContext);
+
+  assert.equal(first.stateSignature, second.stateSignature);
+  assert.notEqual(first.detailedStateSignature, second.detailedStateSignature);
+  assert.match(first.stateSignature, /15m:bullish/);
+  assert.doesNotMatch(first.stateSignature, /1m:/);
+  assert.match(first.detailedStateSignature, /1m:/);
 });
 
 test('Andros IA Inteligente cria assinatura de sequencia before-anchor-after para comparar movimentos parecidos', () => {

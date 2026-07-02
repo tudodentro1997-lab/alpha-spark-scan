@@ -507,8 +507,12 @@ Estado normalizado:
 Chave de agrupamento:
 
 ```txt
-mercado + classe do ativo + ativo + timeframe + evento + direcao esperada + assinatura do estado completo
+mercado + classe do ativo + ativo + timeframe + evento + direcao esperada + assinatura macro do estado
 ```
+
+Desde 2026-07-01, `stateSignature` usa assinatura macro (`macro-v1`) para somar ocorrencias de estados parecidos. A assinatura detalhada fica preservada em `detailedStateSignature` e nas variantes de sequencia.
+
+Motivo: a versao anterior era detalhada demais e criava muitas memorias com `occurrences=1`, mesmo quando o ativo repetia comportamento parecido no mesmo dia. A assinatura macro agrupa por RSI/MACD/EMA/ADX/volume/estrutura/tendencia e contexto 15m/1h/4h/1d, enquanto ignora microvariacoes de 1m/5m e nomes especificos de padrao grafico para fins de contagem estatistica.
 
 Segmentacao por classe de ativo:
 

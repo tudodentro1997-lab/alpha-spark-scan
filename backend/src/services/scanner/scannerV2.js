@@ -19,6 +19,8 @@ import { translateDecisionReason } from './reasonTranslator.js';
 import { canBypassScannerCooldown, shouldPublishScannerSetup } from './scannerQualityPolicy.js';
 import { GLOBAL_AUTOSCAN_LIMIT } from './automaticScanProfile.js';
 import { isManualAnalysisActive, waitForManualAnalysisIdle } from '../analysisWorkloadCoordinator.js';
+import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
+import { getFixedCycleAssets } from './fixedCycleAssets.js';
 
 let isScanning = false;
 let isStopRequested = false;
@@ -60,6 +62,10 @@ function mergeAssetsBySourceAndBase(...groups) {
   return [...selected.values()];
 }
 
+function includeFixedCycleAssets(list = [], masterList = [], marketType = 'spot') {
+  return mergeAssetsBySourceAndBase(getFixedCycleAssets(masterList, marketType), list);
+}
+
 function getHotMoverLane(masterList = []) {
   return [...masterList]
     .filter(isHotMover)
@@ -90,7 +96,8 @@ function rankScanAsset(asset = {}, { isFocused = false, fastDiscovery = false } 
     ? { minAbsChange: FAST_DISCOVERY_MIN_ABS_CHANGE, minVolume: FAST_DISCOVERY_MIN_VOLUME }
     : {}) ? 25 : 0;
   const focusBonus = isFocused ? 40 : 0;
-  return focusBonus + hotBonus + (absChange * 3) + volumeScore;
+  const fixedBonus = asset.fixedCycleAsset === true ? 1000 : 0;
+  return fixedBonus + focusBonus + hotBonus + (absChange * 3) + volumeScore;
 }
 
 function capAndPrioritizeCandidates(candidates = [], options = {}) {
@@ -376,7 +383,11 @@ export async function runRotatingScanner(options = {}) {
         })
       );
       const combinedList = overviewLists.flat();
-      const filteredList = combinedList.filter(item => focusedAssets.includes(item.base));
+      const filteredList = includeFixedCycleAssets(
+        combinedList.filter(item => focusedAssets.includes(item.base)),
+        combinedList,
+        marketType
+      );
 
       // Se não houver rotationEngine ou se mudamos para FOCUS, criamos um engine fixo
       if (!rotationEngine || rotationEngine._mode !== 'FOCUS') {
@@ -451,11 +462,13 @@ export async function runRotatingScanner(options = {}) {
         ? [...(rotationEngine.masterList || [])]
         : rotationEngine.getNextRotation();
     const hotMoverLane = fullScan || fastDiscovery ? [] : getHotMoverLane(rotationEngine.masterList || []);
-    const batch = fastDiscovery
+    const selectedBatch = fastDiscovery
       ? discoveryLane
       : fullScan
         ? rotationBatch
         : mergeAssetsBySourceAndBase(hotMoverLane, rotationBatch);
+    const fixedCycleLane = getFixedCycleAssets(rotationEngine.masterList || [], marketType);
+    const batch = includeFixedCycleAssets(selectedBatch, rotationEngine.masterList || [], marketType);
     if (batch.length === 0) {
       if (fastDiscovery) {
         logger.info(`[SCAN-V2] Descoberta rapida sem candidatos no momento (${marketType}).`);
@@ -477,7 +490,7 @@ export async function runRotatingScanner(options = {}) {
     const scanLabel = fastDiscovery ? 'Descoberta rapida' : fullScan ? 'Full scan' : 'Rota';
     broadcastScan('SCAN_UPDATE', {
       status: 'PROGRESSO',
-      detail: `${scanLabel} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}${hotMoverLane.length ? `, incluindo ${hotMoverLane.length} moedas em movimento forte.` : ''}.`,
+      detail: `${scanLabel} iniciado: ${batch.length} ativos selecionados de ${rotationEngine.masterList.length}${hotMoverLane.length ? `, incluindo ${hotMoverLane.length} moedas em movimento forte.` : ''}${fixedCycleLane.length ? `, fixos: ${fixedCycleLane.map(asset => asset.base || asset.symbol).join(', ')}.` : ''}.`,
       stats: {
         analyzed: 0,
         total: batch.length,
@@ -496,7 +509,7 @@ export async function runRotatingScanner(options = {}) {
     const isFocusMode = respectFocus && scanMode === 'FOCUS';
     const rawCandidates = batch.filter(asset => {
       const isFocused = isFocusMode && focusedAssets.includes(asset.base);
-      const result = tickerPrefilter(asset, { isFocused, fastDiscovery, marketType });
+      const result = tickerPrefilter(asset, { isFocused: isFocused || asset.fixedCycleAsset === true, fastDiscovery, marketType });
       if (!result.pass) return false;
       return true;
     });
@@ -1045,34 +1058,54 @@ export async function runRotatingScanner(options = {}) {
           logger.info(`🤖 [NEXUS] Selecionados ${selected.length} sinais descorrelacionados de um total de ${elite.length} (Slots disponíveis: ${slotsAvailable}).`);
 
           for (const signal of selected) {
-            logger.info(`🤖 [NEXUS] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
-            // Nota: executeTrade já faz uma verificação interna final de segurança
-            const execution = await binanceExecutor.executeTrade(signal);
-            if (execution?.success) {
-              executionDecisions.push(buildExecutionDecisionEvent('EXECUTED', signal, {
-                reason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.'
+            const autoSignalContract = buildAutoSignalExecutionContract(signal, {
+              market: marketType,
+              generatedAt: new Date().toISOString()
+            });
+            if (!autoSignalContract.allowed) {
+              executionDecisions.push(buildExecutionDecisionEvent('AUTO_SIGNAL_CONTRACT_BLOCKED', signal, {
+                reason: autoSignalContract.reason
               }));
               recordSignal(signal, {
+                source: `${journalSource}_execution_blocked`,
+                decisionStatus: 'EXECUTION_BLOCKED',
+                rejectionReason: autoSignalContract.reason,
+                executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
+                executionReason: 'Execucao bloqueada: o sinal nao passou pelo contrato dos Sinais Automaticos.'
+              });
+              logger.warn(`[NEXUS] Execucao bloqueada para ${signal.symbol}: nao passou pelo contrato dos Sinais Automaticos (${autoSignalContract.reason}).`);
+              continue;
+            }
+
+            const executionSignal = autoSignalContract.signal;
+            logger.info(`🤖 [NEXUS] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
+            // Nota: executeTrade já faz uma verificação interna final de segurança
+            const execution = await binanceExecutor.executeTrade(executionSignal);
+            if (execution?.success) {
+              executionDecisions.push(buildExecutionDecisionEvent('EXECUTED', executionSignal, {
+                reason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.'
+              }));
+              recordSignal(executionSignal, {
                 source: `${journalSource}_executed`,
                 decisionStatus: 'EXECUTED',
                 executionOutcome: 'EXECUTED',
                 executionReason: execution.mode ? `Ordem aceita (${execution.mode}).` : 'Ordem aceita.',
-                executionMode: execution.mode || signal.executionMode || 'FULL',
-                positionSizeMultiplier: execution.positionSizeMultiplier ?? signal.positionSizeMultiplier ?? null
+                executionMode: execution.mode || executionSignal.executionMode || 'FULL',
+                positionSizeMultiplier: execution.positionSizeMultiplier ?? executionSignal.positionSizeMultiplier ?? null
               });
-              logger.info(`[NEXUS] Execucao aceita para ${signal.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
+              logger.info(`[NEXUS] Execucao aceita para ${executionSignal.symbol}${execution.mode ? ` (${execution.mode})` : ''}.`);
             } else {
-              executionDecisions.push(buildExecutionDecisionEvent('EXECUTOR_REJECTED', signal, {
+              executionDecisions.push(buildExecutionDecisionEvent('EXECUTOR_REJECTED', executionSignal, {
                 reason: execution?.reason || execution?.error || 'UNKNOWN'
               }));
-              recordSignal(signal, {
+              recordSignal(executionSignal, {
                 source: `${journalSource}_execution_blocked`,
                 decisionStatus: 'EXECUTION_BLOCKED',
                 rejectionReason: execution?.reason || execution?.error || 'EXECUTOR_REJECTED',
                 executionOutcome: 'EXECUTOR_REJECTED',
                 executionReason: execution?.reason || execution?.error || 'UNKNOWN'
               });
-              logger.warn(`[NEXUS] Execucao nao abriu ordem para ${signal.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
+              logger.warn(`[NEXUS] Execucao nao abriu ordem para ${executionSignal.symbol}: ${execution?.reason || execution?.error || 'UNKNOWN'}`);
             }
           }
         }
@@ -1338,10 +1371,26 @@ export async function runRealTimeScanForSymbol(symbol, timeframe = '1h') {
           } else {
             // Executar
             const { binanceExecutor } = await import('../binanceExecutor.js');
-            logger.info(`🤖 [REAL-TIME SCAN] [NEXUS] Executando TOP SIGNAL em tempo real: ${analysis.symbol} (Score: ${analysis.confidenceScore})`);
-            const execution = await binanceExecutor.executeTrade(analysis);
-            if (execution?.success) {
+            const autoSignalContract = buildAutoSignalExecutionContract(analysis, {
+              market: marketType,
+              generatedAt: new Date().toISOString()
+            });
+            if (!autoSignalContract.allowed) {
               recordSignal(analysis, {
+                source: 'realtime_scan_blocked',
+                decisionStatus: 'EXECUTION_BLOCKED',
+                rejectionReason: autoSignalContract.reason,
+                executionOutcome: 'AUTO_SIGNAL_CONTRACT_BLOCKED',
+                executionReason: 'Execucao bloqueada: o sinal nao passou pelo contrato dos Sinais Automaticos.'
+              });
+              logger.warn(`[REAL-TIME SCAN] [NEXUS] Execucao bloqueada para ${analysis.symbol}: nao passou pelo contrato dos Sinais Automaticos (${autoSignalContract.reason}).`);
+              return analysis;
+            }
+            const executionSignal = autoSignalContract.signal;
+            logger.info(`🤖 [REAL-TIME SCAN] [NEXUS] Executando TOP SIGNAL em tempo real: ${analysis.symbol} (Score: ${analysis.confidenceScore})`);
+            const execution = await binanceExecutor.executeTrade(executionSignal);
+            if (execution?.success) {
+              recordSignal(executionSignal, {
                 source: 'realtime_scan_executed',
                 decisionStatus: 'EXECUTED',
                 executionOutcome: 'EXECUTED',

@@ -9,7 +9,7 @@ test('Risk Guard restores stop-loss trades as real losses after restart', async 
   try {
     Trade.find = (query) => {
       queries.push(query);
-      if (query.timestamp) {
+      if (query.timestamp && queries.length < 3) {
         return Promise.resolve([
           { pnl: -1.2, closeReason: 'Stop Loss atingido' },
           { pnl: -0.8, closeReason: 'Stop Loss atingido' }
@@ -31,6 +31,7 @@ test('Risk Guard restores stop-loss trades as real losses after restart', async 
     assert.strictEqual(status.tradesToday, 2);
     assert.strictEqual(status.consecutiveLosses, 2);
     assert.strictEqual(queries.some(query => Object.prototype.hasOwnProperty.call(query, 'closeReason')), false);
+    assert.strictEqual(queries.filter(query => query.timestamp?.$gte instanceof Date).length, 3);
   } finally {
     Trade.find = originalFind;
   }

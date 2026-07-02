@@ -8,6 +8,7 @@ import { Settings } from '../models/Settings.js';
 import { calculateATR } from './analysis/smartMoney.js';
 import { classifyTradeContext } from './analysis/tradeContextClassifier.js';
 import { recordTradeOutcome } from './signalJournal.js';
+import { auditClosedTradeStopLoss } from './stopLossAuditService.js';
 import { detectLateEntryBlocker } from './analysis/lateEntryBlocker.js';
 import { calibrateAssetDna } from './analysis/assetDnaProfile.js';
 import { exchangeRegistry } from './exchange/ExchangeRegistry.js';
@@ -83,16 +84,33 @@ class BinanceExecutor {
     this.executionLocks = new Map();
     this.activeLocks = new Set(); // Semáforo de execução em memória por ativo
     this.protectionLocks = new Set();
+    this.privateCredentialWarnings = new Map();
   }
 
   sleep(ms) {
     return new Promise(r => setTimeout(r, ms));
   }
+
+  hasPrivateCredentials(exchangeName = 'binance') {
+    const name = String(exchangeName || 'binance').toLowerCase().trim();
+    const adapter = exchangeRegistry.adapters?.[name];
+    return Boolean(adapter?.apiKey && adapter?.secret);
+  }
+
+  warnMissingPrivateCredentials(exchangeName = 'binance', context = 'sync') {
+    const key = `${String(exchangeName || 'binance').toLowerCase()}:${context}`;
+    const now = Date.now();
+    const last = this.privateCredentialWarnings.get(key) || 0;
+    if (now - last < 5 * 60 * 1000) return;
+    this.privateCredentialWarnings.set(key, now);
+    logger.warn(`[NEXUS] ${context} privado ignorado em ${exchangeName}: credenciais ausentes ou nao carregadas. Configure API key/secret validas para execucao REAL.`);
+  }
+
   get client() {
     try {
       return this.getAdapter('binance', 'FULL').ccxt;
     } catch (e) {
-      return exchange.binance; // Retorna cliente Spot
+      return null;
     }
   }
 
@@ -101,10 +119,7 @@ class BinanceExecutor {
     try {
       return this.getAdapter(name, 'FULL').ccxt;
     } catch (e) {
-      if (name === 'binance') {
-        return this.client;
-      }
-      return exchange.getClient(name, 'spot');
+      return null;
     }
   }
 
@@ -1206,6 +1221,206 @@ class BinanceExecutor {
     return { valid: true, error: null, reason: 'OK' };
   }
 
+  isAutoSignalContract(signal = {}) {
+    return signal.strictSignalPlan === true ||
+      signal.executionContract?.source === 'auto_signal_feed' ||
+      signal.tradeStrategy?.planSource === 'auto_signal_feed';
+  }
+
+  getAutoSignalEntryRange(signal = {}) {
+    const entry = Number(signal.entryPrice || signal.tradeStrategy?.plannedEntry || signal.tradeStrategy?.entry || signal.executionPlan?.levels?.entry || 0);
+    const low = Number(
+      signal.entryLow ||
+      signal.entryRange?.low ||
+      signal.executionContract?.entryLow ||
+      signal.executionContract?.entryRange?.low ||
+      signal.tradeStrategy?.entryLow ||
+      signal.tradeStrategy?.entryRange?.low ||
+      signal.executionPlan?.levels?.entryLow ||
+      signal.executionPlan?.levels?.entryRange?.low ||
+      entry
+    );
+    const high = Number(
+      signal.entryHigh ||
+      signal.entryRange?.high ||
+      signal.executionContract?.entryHigh ||
+      signal.executionContract?.entryRange?.high ||
+      signal.tradeStrategy?.entryHigh ||
+      signal.tradeStrategy?.entryRange?.high ||
+      signal.executionPlan?.levels?.entryHigh ||
+      signal.executionPlan?.levels?.entryRange?.high ||
+      entry
+    );
+
+    if (!(entry > 0)) return { entry: 0, low: 0, high: 0 };
+    if (!(low > 0 && high > 0)) return { entry, low: entry, high: entry };
+    return {
+      entry,
+      low: Math.min(low, high),
+      high: Math.max(low, high)
+    };
+  }
+
+  getExecutionReferenceEntry(signal = {}, currentPrice) {
+    const range = this.getAutoSignalEntryRange(signal);
+    const live = Number(currentPrice);
+    if (this.isAutoSignalContract(signal) && live >= range.low && live <= range.high) {
+      return live;
+    }
+    return range.entry || Number(signal.entryPrice || signal.tradeStrategy?.entry || 0);
+  }
+
+  validateAutoSignalMarketStillValid(signal = {}, { currentPrice, side } = {}) {
+    if (!this.isAutoSignalContract(signal)) {
+      return { valid: true, reason: 'NOT_AUTO_SIGNAL_CONTRACT' };
+    }
+
+    const entryRange = this.getAutoSignalEntryRange(signal);
+    const entry = entryRange.entry;
+    const stop = this.getExplicitStopLoss(signal);
+    const tp1 = this.getExplicitTakeProfit(signal);
+    const live = Number(currentPrice);
+    const orderSide = String(side || '').toLowerCase();
+    const lockedAt = signal.executionContract?.lockedAt || signal.detectedAt || signal.timestamp || null;
+    const lockedTime = lockedAt ? new Date(lockedAt).getTime() : null;
+    const maxAgeMs = Number(process.env.AUTO_SIGNAL_EXECUTION_MAX_AGE_MS || 20 * 60 * 1000);
+
+    if (![entry, stop, tp1, live].every(value => Number.isFinite(value) && value > 0)) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_PLAN_INCOMPLETE',
+        reason: 'Contrato dos Sinais Automaticos sem entrada, stop, TP1 ou preco atual validos.'
+      };
+    }
+
+    if (Number.isFinite(lockedTime) && maxAgeMs > 0 && Date.now() - lockedTime > maxAgeMs) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_STALE',
+        reason: 'Sinal Automatico antigo demais para executar sem nova confirmacao do mercado.',
+        ageMs: Date.now() - lockedTime,
+        maxAgeMs
+      };
+    }
+
+    const isLong = orderSide === 'buy';
+    const isShort = orderSide === 'sell';
+    if (!isLong && !isShort) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_INVALID_DIRECTION',
+        reason: 'Direcao do contrato automatico invalida para execucao.'
+      };
+    }
+
+    if (isLong && live <= stop) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_INVALIDATED_BY_STOP_ZONE',
+        reason: 'O preco atual ja perdeu a zona de stop do Sinal Automatico.'
+      };
+    }
+    if (isShort && live >= stop) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_INVALIDATED_BY_STOP_ZONE',
+        reason: 'O preco atual ja rompeu a zona de stop do Sinal Automatico.'
+      };
+    }
+    if (isLong && live >= tp1) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_TARGET_ALREADY_REACHED',
+        reason: 'O preco atual ja atingiu o TP1 do Sinal Automatico; entrada atrasada.'
+      };
+    }
+    if (isShort && live <= tp1) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_TARGET_ALREADY_REACHED',
+        reason: 'O preco atual ja atingiu o TP1 do Sinal Automatico; entrada atrasada.'
+      };
+    }
+
+    if (isLong && live < entryRange.low) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_BELOW_ENTRY_ZONE',
+        reason: 'O preco atual esta abaixo da zona de entrada do Sinal Automatico; aguardar nova confirmacao.'
+      };
+    }
+    if (isLong && live > entryRange.high) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_ABOVE_ENTRY_ZONE',
+        reason: 'O preco atual ja passou da zona de entrada do Sinal Automatico.'
+      };
+    }
+    if (isShort && live > entryRange.high) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_ABOVE_ENTRY_ZONE',
+        reason: 'O preco atual esta acima da zona de entrada do Sinal Automatico; aguardar nova confirmacao.'
+      };
+    }
+    if (isShort && live < entryRange.low) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_BELOW_ENTRY_ZONE',
+        reason: 'O preco atual ja passou da zona de entrada do Sinal Automatico.'
+      };
+    }
+
+    const worstEntry = isLong ? entryRange.high : entryRange.low;
+    const originalRisk = Math.abs(worstEntry - stop);
+    const originalReward = Math.abs(tp1 - worstEntry);
+    const liveRisk = Math.abs(live - stop);
+    const liveReward = Math.abs(tp1 - live);
+    const liveRr = liveRisk > 0 ? liveReward / liveRisk : 0;
+    const originalRr = originalRisk > 0 ? originalReward / originalRisk : 0;
+    const remainingRewardPct = originalReward > 0 ? liveReward / originalReward : 0;
+    const minLiveRr = Number(process.env.AUTO_SIGNAL_MIN_LIVE_RR || 0.8);
+    const minRemainingRewardPct = Number(process.env.AUTO_SIGNAL_MIN_REMAINING_REWARD_PCT || 0.35);
+
+    if (!(originalRisk > 0) || !(originalReward > 0) || !(liveRisk > 0) || !(liveReward > 0)) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_GEOMETRY_CHANGED',
+        reason: 'A geometria de entrada, stop e alvo do Sinal Automatico nao esta mais valida.'
+      };
+    }
+
+    if (liveRr < minLiveRr) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_LIVE_RR_TOO_LOW',
+        reason: `RR atual ${liveRr.toFixed(2)} ficou abaixo do minimo ${minLiveRr.toFixed(2)} apos o movimento do preco.`,
+        liveRr,
+        originalRr,
+        remainingRewardPct
+      };
+    }
+
+    if (remainingRewardPct < minRemainingRewardPct) {
+      return {
+        valid: false,
+        error: 'AUTO_SIGNAL_ENTRY_TOO_LATE_AFTER_MOVE',
+        reason: `O preco ja consumiu ${(1 - remainingRewardPct).toFixed(2)} do caminho ate o TP1; entrada nao esta mais no ponto original.`,
+        liveRr,
+        originalRr,
+        remainingRewardPct
+      };
+    }
+
+    return {
+      valid: true,
+      reason: 'AUTO_SIGNAL_MARKET_STILL_VALID',
+      liveRr,
+      originalRr,
+      remainingRewardPct
+    };
+  }
+
   getStartOfLocalDay(now = new Date()) {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
@@ -1755,6 +1970,20 @@ class BinanceExecutor {
       const ticker = await this.getClient(exchangeName).fetchTicker(symbol);
       const entryPrice = ticker.last;
 
+      const autoSignalFreshness = this.validateAutoSignalMarketStillValid(signal, {
+        currentPrice: entryPrice,
+        side
+      });
+      if (!autoSignalFreshness.valid && !isManual) {
+        logger.warn(`[NEXUS] Execucao bloqueada: Sinal Automatico nao esta mais valido para ${symbol}. ${autoSignalFreshness.reason}`);
+        return {
+          success: false,
+          error: autoSignalFreshness.error || 'AUTO_SIGNAL_MARKET_CHANGED',
+          reason: autoSignalFreshness.reason,
+          autoSignalFreshness
+        };
+      }
+
       // --- 🛡️ SPREAD CHECK: Proteção contra slippage em ativos ilíquidos ---
       if (!isManual) {
         const bidPrice = Number(ticker.bid || 0);
@@ -1775,7 +2004,7 @@ class BinanceExecutor {
 
       // --- 🛡️ LATE ENTRY BLOCKER REAL ---
       if (!isManual) {
-        const expectedEntry = Number(signal.entryPrice || signal.tradeStrategy?.entry || signal.entry || 0);
+        const expectedEntry = this.getExecutionReferenceEntry(signal, entryPrice);
         const stopPriceSignal = this.getExplicitStopLoss(signal);
         const signalAtr = Number(signal.atr || signal.tradeStrategy?.atr || 0);
         
@@ -1790,7 +2019,7 @@ class BinanceExecutor {
 
       // --- 🛡️ SLIPPAGE GUARD DINÂMICO POR SETOR/VOLATILIDADE (P0 UPGRADE) ---
       // Concede tolerância estendida para Meme coins e moedas de alta volatilidade intradiária
-      const expectedEntry = Number(signal.entryPrice || signal.tradeStrategy?.entry || 0);
+      const expectedEntry = this.getExecutionReferenceEntry(signal, entryPrice);
       if (Number.isFinite(expectedEntry) && expectedEntry > 0) {
         const delaySlippage = Math.abs(entryPrice - expectedEntry) / expectedEntry;
 
@@ -1807,7 +2036,9 @@ class BinanceExecutor {
       }
 
       const stopPriceSignal = this.getExplicitStopLoss(signal);
-      const tradeStrategyForExecution = executionMode === 'SCOUT'
+      const strictSignalPlan = signal.strictSignalPlan === true ||
+        signal.executionContract?.source === 'auto_signal_feed';
+      const tradeStrategyForExecution = executionMode === 'SCOUT' && !strictSignalPlan
         ? this.buildScoutTradeStrategy({ ...(signal.tradeStrategy || {}), stopLoss: stopPriceSignal }, { entryPrice, stopPrice: stopPriceSignal, side })
         : { ...(signal.tradeStrategy || {}), stopLoss: stopPriceSignal };
       if (!(Number(tradeStrategyForExecution.takeProfit) > 0)) {
@@ -2096,11 +2327,15 @@ class BinanceExecutor {
         if (tradeStrategyForExecution.takeProfit) {
           const tpSide = side === 'buy' ? 'sell' : 'buy';
           const tp1 = tradeStrategyForExecution.takeProfit;
-          const tp2 = tradeStrategyForExecution.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
-          const tp3 = tradeStrategyForExecution.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
+          const tp2 = strictSignalPlan
+            ? tradeStrategyForExecution.takeProfit2
+            : (tradeStrategyForExecution.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99));
+          const tp3 = strictSignalPlan
+            ? tradeStrategyForExecution.takeProfit3
+            : (tradeStrategyForExecution.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99));
           pendingTrade.takeProfit = tp1;
-          pendingTrade.takeProfit2 = tp2;
-          pendingTrade.takeProfit3 = tp3;
+          pendingTrade.takeProfit2 = Number(tp2) > 0 ? tp2 : null;
+          pendingTrade.takeProfit3 = Number(tp3) > 0 ? tp3 : null;
 
           const mgt = managementForExecution;
           const targets = [
@@ -2108,7 +2343,7 @@ class BinanceExecutor {
             { price: tp2, pct: mgt.tp2_weight, label: `TP2 (${(mgt.tp2_weight * 100).toFixed(0)}%)` },
             { price: tp3, pct: mgt.tp3_weight, label: `TP3 (${(mgt.tp3_weight * 100).toFixed(0)}%)` }
           ];
-          for (const target of targets) {
+          for (const target of targets.filter(t => Number(t.price) > 0)) {
             try {
               const targetAmount = parseFloat(adapter.ccxt.amountToPrecision(symbol, parseFloat(actualAmount) * target.pct));
 
@@ -2134,11 +2369,15 @@ class BinanceExecutor {
         // Registrar alvos virtualmente no banco
         if (tradeStrategyForExecution.takeProfit) {
           const tp1 = tradeStrategyForExecution.takeProfit;
-          const tp2 = tradeStrategyForExecution.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99);
-          const tp3 = tradeStrategyForExecution.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99);
+          const tp2 = strictSignalPlan
+            ? tradeStrategyForExecution.takeProfit2
+            : (tradeStrategyForExecution.takeProfit2 || (side === 'buy' ? tp1 * 1.01 : tp1 * 0.99));
+          const tp3 = strictSignalPlan
+            ? tradeStrategyForExecution.takeProfit3
+            : (tradeStrategyForExecution.takeProfit3 || (side === 'buy' ? tp2 * 1.01 : tp2 * 0.99));
           pendingTrade.takeProfit = tp1;
-          pendingTrade.takeProfit2 = tp2;
-          pendingTrade.takeProfit3 = tp3;
+          pendingTrade.takeProfit2 = Number(tp2) > 0 ? tp2 : null;
+          pendingTrade.takeProfit3 = Number(tp3) > 0 ? tp3 : null;
         }
       }
 
@@ -2213,8 +2452,9 @@ class BinanceExecutor {
    */
   async syncPositions() {
     try {
+      const isTestMode = await this.getIsTestMode();
       // 🚀 RISK GUARD FIX: Atualiza o saldo real periodicamente na memória para o Risk Guard nunca ficar "cego"
-      if (this.client) {
+      if (this.client && (isTestMode || this.hasPrivateCredentials('binance'))) {
         try {
           const balance = await this.client.fetchBalance({ type: 'future' });
           const usdtBalance = balance.total?.USDT || 0;
@@ -2222,6 +2462,8 @@ class BinanceExecutor {
         } catch (balErr) {
           logger.warn(`[SYNC] Nao foi possivel atualizar saldo para o Risk Guard: ${balErr.message}`);
         }
+      } else if (!isTestMode) {
+        this.warnMissingPrivateCredentials('binance', 'sync_balance');
       }
 
       let openTrades = await Trade.find({ status: 'OPEN' });
@@ -2231,6 +2473,10 @@ class BinanceExecutor {
 
       // 🔎 AUTO-DESCOBERTA DE POSIÇÕES MANUAIS NAS EXCHANGES ATIVAS
       for (const exName of activeExchanges) {
+        if (!isTestMode && !this.hasPrivateCredentials(exName)) {
+          this.warnMissingPrivateCredentials(exName, 'sync_positions');
+          continue;
+        }
         const client = this.getClient(exName);
         if (client) {
           try {
@@ -2369,6 +2615,12 @@ class BinanceExecutor {
                   : (trade.entryPrice - (trade.highestPrice || trade.entryPrice)) * trade.amount,
                 timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
               });
+              if (realPnl < 0) {
+                auditClosedTradeStopLoss(trade, {
+                  source: 'binance_executor_sync',
+                  exchangeName
+                }).catch(error => logger.warn(`[STOP AUDIT] Falha na auditoria pos-stop de ${symbol}: ${error.message}`));
+              }
               logger.info(`[${closeSourceLabel}] ${symbol} em ${exchangeName} fechado. PnL Real: $${realPnl.toFixed(4)}`);
 
               // Reportar ao Risk Guard e notificar Telegram
@@ -2732,6 +2984,12 @@ class BinanceExecutor {
                   : (trade.entryPrice - (trade.highestPrice || currentPrice)) * trade.amount,
                 timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now()),
               });
+              if (pnl < 0) {
+                auditClosedTradeStopLoss(trade, {
+                  source: 'binance_executor_simulated_sync',
+                  exchangeName
+                }).catch(error => logger.warn(`[STOP AUDIT] Falha na auditoria pos-stop simulada de ${trade.symbol}: ${error.message}`));
+              }
               logger.info(`[NEXUS] [SIM] Trade em ${trade.symbol} fechado @ ${currentPrice}. PnL: ${pnl.toFixed(2)}`);
             }
           }
@@ -2752,6 +3010,16 @@ class BinanceExecutor {
 
     if (isTestMode) {
       return { success: false, mode: 'simulation', reason: 'Bot em modo TESTE' };
+    }
+
+    if (!this.hasPrivateCredentials('binance')) {
+      this.warnMissingPrivateCredentials('binance', 'account_info');
+      return {
+        success: false,
+        mode: 'real',
+        error: 'BINANCE_CREDENTIALS_MISSING',
+        reason: 'Credenciais Binance ausentes ou nao carregadas. Configure API key/secret validas para consultar saldo e executar ordens reais.'
+      };
     }
 
     try {

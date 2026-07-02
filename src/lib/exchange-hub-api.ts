@@ -281,6 +281,13 @@ export interface AutoSignalFeedItem {
   setup: string;
   timeframe: string;
   entry: number;
+  entryLow?: number;
+  entryHigh?: number;
+  entryRange?: {
+    low: number;
+    high: number;
+    source?: string;
+  };
   stopLoss: number;
   takeProfit1: number;
   takeProfit2: number | null;

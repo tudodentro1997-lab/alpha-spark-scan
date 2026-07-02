@@ -50,6 +50,66 @@ test('BinanceExecutor does not route explicit spot signals through futures execu
   assert.strictEqual(result.error, 'SPOT_EXECUTOR_NOT_AVAILABLE');
 });
 
+test('BinanceExecutor keeps auto-signal execution only while the live market still matches the plan', () => {
+  const baseSignal = {
+    symbol: 'BTC/USDT:USDT',
+    signal: 'LONG',
+    rawSignal: 'LONG',
+    strictSignalPlan: true,
+    entryPrice: 100,
+    entryLow: 99.5,
+    entryHigh: 100.8,
+    stopLoss: 98,
+    takeProfit: 104,
+    executionContract: {
+      source: 'auto_signal_feed',
+      lockedAt: new Date().toISOString(),
+      entryLow: 99.5,
+      entryHigh: 100.8
+    },
+    tradeStrategy: {
+      planSource: 'auto_signal_feed',
+      plannedEntry: 100,
+      stopLoss: 98,
+      takeProfit: 104
+    }
+  };
+
+  const valid = binanceExecutor.validateAutoSignalMarketStillValid(baseSignal, {
+    currentPrice: 100.5,
+    side: 'buy'
+  });
+  assert.strictEqual(valid.valid, true);
+
+  const targetAlreadyReached = binanceExecutor.validateAutoSignalMarketStillValid(baseSignal, {
+    currentPrice: 104,
+    side: 'buy'
+  });
+  assert.strictEqual(targetAlreadyReached.valid, false);
+  assert.strictEqual(targetAlreadyReached.error, 'AUTO_SIGNAL_TARGET_ALREADY_REACHED');
+
+  const poorLiveRr = binanceExecutor.validateAutoSignalMarketStillValid(baseSignal, {
+    currentPrice: 102.8,
+    side: 'buy'
+  });
+  assert.strictEqual(poorLiveRr.valid, false);
+  assert.strictEqual(poorLiveRr.error, 'AUTO_SIGNAL_ABOVE_ENTRY_ZONE');
+
+  const wideRangePoorRr = binanceExecutor.validateAutoSignalMarketStillValid({
+    ...baseSignal,
+    entryHigh: 103.5,
+    executionContract: {
+      ...baseSignal.executionContract,
+      entryHigh: 103.5
+    }
+  }, {
+    currentPrice: 102.8,
+    side: 'buy'
+  });
+  assert.strictEqual(wideRangePoorRr.valid, false);
+  assert.strictEqual(wideRangePoorRr.error, 'AUTO_SIGNAL_LIVE_RR_TOO_LOW');
+});
+
 test('BinanceExecutor TEST automatic trades use the paper execution pipeline and create a tracked trade', async () => {
   const originalFindOne = Trade.findOne;
   const originalFind = Trade.find;

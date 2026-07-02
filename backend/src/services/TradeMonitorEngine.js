@@ -7,6 +7,7 @@ import { binanceExecutor } from './binanceExecutor.js';
 import { riskGuard } from './riskGuard.js';
 import { telegramService } from './telegramService.js';
 import { recordTradeOutcome } from './signalJournal.js';
+import { auditClosedTradeStopLoss } from './stopLossAuditService.js';
 import {
   calcADX,
   calcATR,
@@ -1676,6 +1677,12 @@ class TradeMonitorEngine {
         : (trade.entryPrice - (trade.highestPrice || currentPrice)) * closeAmount,
       timeToTargetMs: new Date() - new Date(trade.timestamp || Date.now())
     });
+    if (pnl < 0 || /STOP|SL|LOSS/i.test(String(reason || ''))) {
+      auditClosedTradeStopLoss(trade, {
+        source: 'trade_monitor_close',
+        exchangeName
+      }).catch(error => logger.warn(`[STOP AUDIT] Falha na auditoria pos-stop de ${trade.symbol}: ${error.message}`));
+    }
 
     const closeSourceLabel = trade.isManual ? 'MANUAL' : 'NEXUS';
 

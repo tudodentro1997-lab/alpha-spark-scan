@@ -9,16 +9,16 @@ const router = express.Router();
 // Middleware de autenticação obrigatório
 router.use(requireAuth);
 
-/**
- * @route GET /api/chart/layout/:symbol
- * @desc Retorna o layout salvo de um par específico para o usuário logado
- */
+// @route GET /api/chart/layout/:symbol
+// @desc Retorna o layout salvo de um par específico para o usuário logado
 router.get('/layout/:symbol', async (req, res) => {
   try {
     const symbol = req.params.symbol.toUpperCase();
     const uid = req.user.uid;
+    const market = String(req.query.market || 'spot').toLowerCase();
+    const timeframe = String(req.query.timeframe || '15m').toLowerCase();
 
-    const layout = await ChartLayout.findOne({ uid, symbol });
+    const layout = await ChartLayout.findOne({ uid, symbol, market, timeframe });
     return res.json({ success: true, data: layout || null });
   } catch (error) {
     logger.error(`[ChartRoutes] Erro ao buscar layout: ${error.message}`);
@@ -26,22 +26,24 @@ router.get('/layout/:symbol', async (req, res) => {
   }
 });
 
-/**
- * @route POST /api/chart/layout/:symbol
- * @desc Salva ou atualiza o layout (desenhos, indicadores) para um par
- */
+// @route POST /api/chart/layout/:symbol
+// @desc Salva ou atualiza o layout (desenhos, indicadores) para um par
 router.post('/layout/:symbol', async (req, res) => {
   try {
     const symbol = req.params.symbol.toUpperCase();
     const uid = req.user.uid;
-    const { timeframe, indicators, drawings } = req.body;
+    const market = String(req.query.market || 'spot').toLowerCase();
+    const { timeframe, indicators, drawings, layoutVersion } = req.body;
+    const tf = String(timeframe || req.query.timeframe || '15m').toLowerCase();
 
     const layout = await ChartLayout.findOneAndUpdate(
-      { uid, symbol },
+      { uid, symbol, market, timeframe: tf },
       { 
         uid, 
         symbol, 
-        timeframe: timeframe || '15m', 
+        market,
+        timeframe: tf, 
+        layoutVersion: layoutVersion || 1,
         indicators: indicators || {}, 
         drawings: drawings || [], 
         updatedAt: new Date() 

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, Brain, Database, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, Brain, Database, Layers, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authFetch } from "@/lib/exchange-hub-api";
@@ -29,6 +29,8 @@ export function AndrosIntelligentPanel() {
   const [timelines, setTimelines] = useState<any[]>([]);
   const [learningStats, setLearningStats] = useState<any[]>([]);
   const [marketStatePatterns, setMarketStatePatterns] = useState<any[]>([]);
+  const [patternAggregates, setPatternAggregates] = useState<any[]>([]);
+  const [audit, setAudit] = useState<any | null>(null);
   const [learningSummary, setLearningSummary] = useState<any | null>(null);
   const [assetHistories, setAssetHistories] = useState<any[]>([]);
   const [latestReport, setLatestReport] = useState<any | null>(null);
@@ -40,13 +42,15 @@ export function AndrosIntelligentPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [dashboardData, observationData, patternData, timelineData, learningStatData, marketStatePatternData, learningSummaryData, assetHistoryData] = await Promise.all([
+      const [dashboardData, observationData, patternData, timelineData, learningStatData, marketStatePatternData, patternAggregateData, auditData, learningSummaryData, assetHistoryData] = await Promise.all([
         androsRequest("/dashboard"),
         androsRequest("/observations?limit=8"),
         androsRequest("/patterns?limit=8"),
         androsRequest("/timelines?limit=6"),
         androsRequest("/learning-stats?limit=12"),
         androsRequest("/market-state-patterns?limit=10"),
+        androsRequest("/pattern-aggregates?limit=24"),
+        androsRequest("/audit"),
         androsRequest("/learning-summary?sinceMinutes=60&limit=12"),
         androsRequest("/assets/history?limit=60")
       ]);
@@ -56,6 +60,8 @@ export function AndrosIntelligentPanel() {
       setTimelines(Array.isArray(timelineData) ? timelineData : []);
       setLearningStats(Array.isArray(learningStatData) ? learningStatData : []);
       setMarketStatePatterns(Array.isArray(marketStatePatternData) ? marketStatePatternData : []);
+      setPatternAggregates(Array.isArray(patternAggregateData) ? patternAggregateData : []);
+      setAudit(auditData || null);
       setLearningSummary(learningSummaryData || null);
       setAssetHistories(Array.isArray(assetHistoryData) ? assetHistoryData : []);
       setLatestReport(dashboardData?.latestReport || dashboardData?.recentReports?.[0] || null);
@@ -101,6 +107,11 @@ export function AndrosIntelligentPanel() {
   const status = dashboard?.status;
   const enabled = Boolean(status?.enabled);
   const running = Boolean(status?.running);
+  const aggregateRows = patternAggregates.length
+    ? patternAggregates
+    : Array.isArray(dashboard?.aggregatePatterns?.all)
+      ? dashboard.aggregatePatterns.all
+      : [];
 
   return (
     <div className="space-y-6">
@@ -132,6 +143,10 @@ export function AndrosIntelligentPanel() {
               {runningAction === "cycle" || running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
               Rodar ciclo agora
             </Button>
+            <Button onClick={() => runAction("backfill", () => androsRequest("/pattern-aggregates/backfill", { method: "POST", body: JSON.stringify({ limit: 500 }) }), "Historico consolidado em agregados.")} disabled={Boolean(runningAction)} variant="outline" className="rounded-xl border-white/10 bg-white/5 text-white hover:bg-white/10">
+              {runningAction === "backfill" ? <Loader2 size={15} className="animate-spin" /> : <Layers size={15} />}
+              Consolidar historico
+            </Button>
             <Button onClick={() => runAction("report", async () => {
               const report = await androsRequest("/reports/daily", { method: "POST", body: "{}" });
               setLatestReport(report);
@@ -150,6 +165,17 @@ export function AndrosIntelligentPanel() {
           <MetricCard label="Abertas para outcome" value={dashboard?.observationsOpen ?? "-"} />
           <MetricCard label="Timelines hoje" value={dashboard?.timelinesToday ?? "-"} />
         </div>
+
+        {audit?.totals && (
+          <div className="mt-4 grid gap-3 md:grid-cols-6">
+            <MiniMetric label="Leituras 24h" value={audit.totals.snapshots24h ?? 0} />
+            <MiniMetric label="Outcomes 24h" value={audit.totals.outcomes24h ?? 0} />
+            <MiniMetric label="Agregados" value={audit.totals.aggregatesTotal ?? 0} />
+            <MiniMetric label="Classe/Mercado" value={`${audit.fragmentation?.assetClassLevelPatterns ?? 0}/${audit.fragmentation?.marketLevelPatterns ?? 0}`} />
+            <MiniMetric label="1 ocorr." value={formatRate(audit.fragmentation?.percentSingleOccurrence)} />
+            <MiniMetric label="Inconcl. 24h" value={formatRate(audit.detectionHealth?.inconclusiveRate24h)} />
+          </div>
+        )}
 
         {!enabled && (
           <div className="mt-5 rounded-2xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-100">
@@ -204,6 +230,29 @@ export function AndrosIntelligentPanel() {
               ))}
             </div>
           </>
+        )}
+      </Section>
+
+      <Section title="Aprendizado agregado por camadas" icon={<Layers size={18} />}>
+        {aggregateRows.length === 0 ? (
+          <EmptyState text="Ainda nao ha agregados resolvidos. O proximo ciclo converte timelines antigas e novas em memoria por ativo, classe, mercado e evento global." />
+        ) : (
+          <div className="grid gap-4 xl:grid-cols-4">
+            <AggregatePatternGroup title="Ativo" patterns={aggregateRows.filter((item: any) => item.scopeType === "symbol").slice(0, 4)} />
+            <AggregatePatternGroup title="Classe" patterns={aggregateRows.filter((item: any) => item.scopeType === "asset_class").slice(0, 4)} />
+            <AggregatePatternGroup title="Mercado" patterns={aggregateRows.filter((item: any) => item.scopeType === "market").slice(0, 4)} />
+            <AggregatePatternGroup title="Global" patterns={aggregateRows.filter((item: any) => item.scopeType === "global_event").slice(0, 4)} />
+          </div>
+        )}
+        {audit?.recommendations?.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-amber-400/15 bg-amber-400/[0.055] p-4">
+            <p className="text-[10px] font-black uppercase tracking-[0.24em] text-amber-100">Auditoria do funil</p>
+            <div className="mt-3 space-y-2">
+              {audit.recommendations.slice(0, 4).map((item: string) => (
+                <p key={item} className="text-xs leading-5 text-amber-50/70">{item}</p>
+              ))}
+            </div>
+          </div>
         )}
       </Section>
 
@@ -626,6 +675,69 @@ function DailyReportSection({ report }: { report: any | null }) {
         </div>
       </div>
     </Section>
+  );
+}
+
+function AggregatePatternGroup({ title, patterns }: { title: string; patterns: any[] }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="text-[10px] font-black uppercase tracking-[0.24em] text-white/45">{title}</p>
+        <span className="rounded-full bg-white/5 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/35">{patterns.length}</span>
+      </div>
+      {patterns.length === 0 ? (
+        <p className="text-xs leading-5 text-white/42">Sem amostra nesta camada.</p>
+      ) : (
+        <div className="space-y-3">
+          {patterns.map((pattern: any) => (
+            <AggregatePatternCard key={pattern._id || `${pattern.scopeType}:${pattern.market}:${pattern.symbol}:${pattern.assetClass}:${pattern.timeframe}:${pattern.eventType}`} pattern={pattern} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AggregatePatternCard({ pattern }: { pattern: any }) {
+  const before = pattern.indicatorStats?.before || {};
+  const anchor = pattern.indicatorStats?.anchor || {};
+  const label = pattern.scopeType === "symbol"
+    ? pattern.symbol
+    : pattern.scopeType === "asset_class"
+      ? labelAssetClass(pattern.assetClass)
+      : pattern.scopeType === "market"
+        ? pattern.market
+        : "global";
+
+  return (
+    <div className="rounded-xl border border-white/[0.075] bg-white/[0.025] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <strong className="text-xs text-white">{label || "-"}</strong>
+          <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">
+            {pattern.eventType} / {pattern.timeframe || "todos"} / {pattern.expectedDirection || "-"}
+          </p>
+        </div>
+        <span className={cn("rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-widest", pattern.occurrences >= 30 ? "bg-emerald-400/10 text-emerald-100" : pattern.occurrences >= 10 ? "bg-cyan-400/10 text-cyan-100" : "bg-amber-400/10 text-amber-100")}>
+          {pattern.sampleStage || "hipotese"}
+        </span>
+      </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <MiniMetric label="Ocorr." value={pattern.occurrences ?? 0} />
+        <MiniMetric label="Acerto" value={formatRate(pattern.confirmationRate)} />
+        <MiniMetric label="Falha" value={formatRate(pattern.failureRate)} />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <MiniMetric label="RSI antes" value={formatStatRange(before.rsi)} />
+        <MiniMetric label="MACD antes" value={formatStatRange(before.macdHistogram)} />
+        <MiniMetric label="Vol antes" value={formatStatRange(before.volumeRatio, "x")} />
+        <MiniMetric label="ADX evento" value={formatStatRange(anchor.adx)} />
+      </div>
+      <p className="mt-3 text-[11px] leading-4 text-white/45">
+        Move medio {formatPct(pattern.avgMovePct)}; MFE {formatPct(pattern.avgMFEPct)}; MAE {formatPct(pattern.avgMAEPct)}.
+      </p>
+    </div>
   );
 }
 

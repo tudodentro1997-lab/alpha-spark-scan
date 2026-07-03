@@ -380,9 +380,14 @@ function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, 
   const adx = stages?.adx?.value ?? stages?.adx?.adx ?? 0;
   const liveMomentum = hasLiveDirectionalMomentum(klines, candidate);
   const movementLifecycle = stages?.movementLifecycle || {};
+  const preMoveIntelligence = stages?.preMoveIntelligence || {};
   const lifecycleAligned = movementLifecycle?.direction === candidate;
   const lifecyclePhase = String(movementLifecycle?.phase || '').toUpperCase();
   const lifecycleLateRisk = Number(movementLifecycle?.scores?.lateEntryRisk || 0);
+  const preMovePhase = String(preMoveIntelligence?.phase || '').toUpperCase();
+  const preMoveAligned = !preMoveIntelligence?.directionBias ||
+    preMoveIntelligence.directionBias === 'NEUTRAL' ||
+    preMoveIntelligence.directionBias === candidate;
   const scoutableDirectionalContext = hasScoutableDirectionalContext({
     candidate,
     stages,
@@ -406,6 +411,11 @@ function buildBlockers({ candidate, stages, scoreObj, edgeDelta, selectedScore, 
   ) {
     blockers.push('MOVEMENT_LIFECYCLE_LATE_ENTRY_WAIT_PULLBACK');
   }
+  if (preMoveAligned && preMovePhase === 'PRE_EXPLOSION') blockers.push('PRE_EXPLOSION_WAIT_TRIGGER');
+  if (preMoveAligned && preMovePhase === 'IGNITION' && lifecycleLateRisk >= 56) blockers.push('IGNITION_LATE_RISK_WAIT_PULLBACK');
+  if (preMoveAligned && preMovePhase === 'EXHAUSTION') blockers.push('BLOCK_CHASE_EXHAUSTION');
+  if (preMoveAligned && preMovePhase === 'REVERSAL_FORMING') blockers.push('REVERSAL_FORMING_WAIT_CONFIRMATION');
+  if (preMovePhase === 'DEAD_RANGE') blockers.push('DEAD_RANGE_NO_EDGE');
   if (stage1.bos && adx > 0 && adx < 18) blockers.push('BOS_IN_LOW_ADX_FAKEOUT_RISK');
   if (!candidate) blockers.push('NO_DIRECTIONAL_CANDIDATE');
   const minDirectionalScore = scoutableDirectionalContext ? 38 : 45;

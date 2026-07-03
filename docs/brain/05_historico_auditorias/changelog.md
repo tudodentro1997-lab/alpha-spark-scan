@@ -3976,6 +3976,81 @@ Validacao:
 Links:
 - [[ico_scanner]]
 - [[ico_scanner_melhorias]]
+
+## 2026-07-03 - Andros IA Inteligente: aprendizado agregado e auditoria do funil
+
+Tipo: correcao, andros-ia-inteligente, aprendizado, observabilidade
+Modulo: Andros IA Inteligente / Admin
+Arquivos alterados:
+- `backend/src/models/AndrosIntelligentPatternAggregate.js`
+- `backend/src/services/androsIntelligent/androsIntelligentPatternAggregateService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `backend/src/controllers/androsIntelligentController.js`
+- `backend/src/routes/androsIntelligentRoutes.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+
+Resumo:
+- Corrigida a fragmentacao que fazia quase todo padrao aparecer com 1 ocorrencia.
+- Criado agregado em camadas por ativo, classe de ativo, mercado e evento global.
+- Agregacao e idempotente por timeline para evitar duplicar amostra.
+- Criado endpoint admin de auditoria do funil e endpoint de backfill de agregados.
+- O painel agora mostra aprendizado agregado por camadas, recomendacoes de auditoria e botao `Consolidar historico`.
+- Thresholds de outcome/movimento passaram a variar por mercado, evitando usar escala de cripto em Forex/acoes/commodities.
+
+Validacao:
+- `node --check backend/src/services/androsIntelligent/androsIntelligentPatternAggregateService.js` aprovado.
+- `node --check backend/src/services/androsIntelligent/androsIntelligentService.js` aprovado.
+- `node --check backend/src/controllers/androsIntelligentController.js` aprovado.
+- `node --test backend/src/tests/androsIntelligentBrain.test.js` aprovado com 17 testes.
+- `npm.cmd run build` aprovado.
+
+Links:
+- [[andros_ia_inteligente]]
+
+## 2026-07-03 - Motor de Analise: Pre-Move Intelligence sem Andros IA
+
+Tipo: melhoria, motor-analise, pre-movimento, risco, anti-chase
+Modulo: Motor principal de analise / Sinais / Analise manual
+Arquivos alterados:
+- `backend/src/services/analysis/preMoveIntelligenceEngine.js`
+- `backend/src/services/analysis/index.js`
+- `backend/src/services/analysis/decisionEngine.js`
+- `backend/src/services/analysis/movementLifecycleEngine.js`
+- `backend/src/tests/preMoveIntelligenceEngine.test.js`
+
+Resumo:
+- Criada camada `preMoveIntelligenceEngine` para consolidar leitura antecipada do ciclo do movimento.
+- A camada identifica compressao, volume seco, volume acordando, pressao em borda, pre-explosao, ignicao, exaustao, reversao em formacao, pullback saudavel e range morto.
+- Retorno novo adicionado ao resultado da analise: `preMoveIntelligence`.
+- `scoreComponents` recebeu `preExplosionScore`, `exhaustionScore`, `reversalReadinessScore`, `accumulationPressureScore` e `breakoutPreparationScore`.
+- Criados blockers operacionais: `PRE_EXPLOSION_WAIT_TRIGGER`, `BLOCK_CHASE_EXHAUSTION`, `REVERSAL_FORMING_WAIT_CONFIRMATION`, `DEAD_RANGE_NO_EDGE` e `IGNITION_LATE_RISK_WAIT_PULLBACK`.
+- Corrigido bug em `movementLifecycleEngine`: `stage6.exhaustionLevel` e `stage6.absorptionLevel` sao numericos, nao strings.
+- CVD real e opcional. Quando indisponivel, `evidence.cvdDivergence` fica `null` e a analise nao quebra.
+- Andros IA Inteligente permaneceu isolado. Nenhum padrao aprendido foi usado no score, sinal, alvo, stop ou decisao.
+
+Validacao:
+- `node --test backend/src/tests/preMoveIntelligenceEngine.test.js` aprovado com 17 testes.
+- `node --test backend/src/tests/movementLifecycleEngine.test.js` aprovado.
+- `node --test backend/src/tests/entryTimingEngine.test.js` aprovado.
+- `node --test backend/src/tests/marketRegimeEngine.test.js` aprovado.
+- `node --test backend/src/tests/manualAnalysisPipeline.test.js` aprovado.
+- `node --check backend/src/services/analysis/preMoveIntelligenceEngine.js` aprovado.
+- `node --check backend/src/services/analysis/index.js` aprovado.
+- `node --check backend/src/services/analysis/decisionEngine.js` aprovado.
+- `node --check backend/src/services/analysis/movementLifecycleEngine.js` aprovado.
+- `npm.cmd run build` aprovado.
+
+Regra de seguranca:
+- `ANDROS_AI_ENGINE_INTEGRATION_ENABLED` permanece desligado por padrao e nao e usado pelo motor principal nesta etapa.
+
+Links:
+- [[motor_de_analise]]
+
 ## 2026-07-03 - Sinais Automaticos: entradas prontas separadas de setups observados
 
 Tipo: correcao, sinais-automaticos, nexus-execucao, clareza-ui

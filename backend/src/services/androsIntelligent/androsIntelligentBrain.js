@@ -13,6 +13,7 @@ import {
   classifyAndrosIntelligentEvents,
   classifyAndrosIntelligentStateTransitions
 } from './androsIntelligentEventClassifier.js';
+import { getAndrosMovementThresholds } from './androsIntelligentConfig.js';
 
 const TF_WEIGHT = { '1m': 1, '5m': 2, '15m': 3, '1h': 4, '4h': 5, '1d': 6 };
 
@@ -191,7 +192,7 @@ export function evaluateAndrosIntelligentOutcome(observation, futureCandles, opt
   const movePct = ((priceAfter - startPrice) / startPrice) * 100;
   const type = String(observation.eventType || '');
   const expected = expectedDirectionForEvent(type);
-  const threshold = Number(options.confirmThresholdPct || 0.35);
+  const threshold = Number(options.confirmThresholdPct || getAndrosMovementThresholds(observation.market).confirmThresholdPct);
 
   let confirmed = false;
   let failed = false;

@@ -321,6 +321,39 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   });
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+
+  const undoStack = useRef<Drawing[][]>([]);
+  const redoStack = useRef<Drawing[][]>([]);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+
+  const setDrawingsWithHistory = useCallback((action: Drawing[] | ((current: Drawing[]) => Drawing[])) => {
+    setDrawings((current) => {
+      const resolved = typeof action === 'function' ? action(current) : action;
+      if (JSON.stringify(current) !== JSON.stringify(resolved)) {
+        undoStack.current.push(current.map(d => ({ ...d, points: d.points.map(p => ({ ...p })) })));
+        redoStack.current = [];
+      }
+      return resolved;
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    if (undoStack.current.length === 0) return;
+    const previous = undoStack.current.pop()!;
+    setDrawings((current) => {
+      redoStack.current.push(current.map(d => ({ ...d, points: d.points.map(p => ({ ...p })) })));
+      return previous;
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    if (redoStack.current.length === 0) return;
+    const next = redoStack.current.pop()!;
+    setDrawings((current) => {
+      undoStack.current.push(current.map(d => ({ ...d, points: d.points.map(p => ({ ...p })) })));
+      return next;
+    });
+  }, []);
   const [isMagnetActive, setIsMagnetActive] = useState(false);
   const [showDrawings, setShowDrawings] = useState(true);
   const [showNexusOverlay, setShowNexusOverlay] = useState(true);
@@ -410,11 +443,13 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     let active = true;
     const loadFromServer = async () => {
       try {
-        const layout = await fetchChartLayout(symbol);
+        const layout = await fetchChartLayout(symbol, market, timeframe);
         if (active) {
           setDrawings(layout?.drawings || []);
           loadedSymbol.current = symbol;
           setSelectedDrawingId(null);
+          undoStack.current = [];
+          redoStack.current = [];
         }
       } catch (error) {
         console.error("Failed to load drawings from server", error);
@@ -426,7 +461,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       loadFromServer();
     }
     return () => { active = false; };
-  }, [symbol, timeframe]);
+  }, [symbol, market, timeframe]);
 
   useEffect(() => {
     if (loadedSymbol.current !== symbol) return;
@@ -444,25 +479,93 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         indicatorVisibility,
         indicatorSettings,
         chartAlerts
-      })
+      }, market)
         .catch(console.error);
     }, 1500);
 
     return () => {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     };
-  }, [drawings, symbol, timeframe, indicatorVisibility]);
+  }, [drawings, symbol, market, timeframe, indicatorVisibility]);
 
   const getSnapPoint = useCallback((time: number, price: number) => {
-    if (!isMagnetActive || !historicalData.length) return { time, price };
-    const candle = historicalData.reduce((previous, current) => (
-      Math.abs(current.time / 1000 - time) < Math.abs(previous.time / 1000 - time) ? current : previous
-    ));
-    const snappedPrice = [candle.open, candle.high, candle.low, candle.close].reduce((previous, current) => (
+    if (!isMagnetActive) return { time, price };
+    
+    let candidates: number[] = [];
+    let closestCandleTime = time;
+    
+    // 1. OHLC of the nearest candle
+    if (historicalData.length > 0) {
+      const candle = historicalData.reduce((previous, current) => (
+        Math.abs(current.time / 1000 - time) < Math.abs(previous.time / 1000 - time) ? current : previous
+      ));
+      candidates.push(candle.open, candle.high, candle.low, candle.close);
+      closestCandleTime = candle.time / 1000;
+    }
+    
+    // 2. Current price (last candle close)
+    if (historicalData.length > 0) {
+      candidates.push(historicalData[historicalData.length - 1].close);
+    }
+    
+    // 3. Support/Resistance levels from officialAnalysis
+    if (officialAnalysis) {
+      const supports = officialAnalysis.supports || [];
+      const resistances = officialAnalysis.resistances || [];
+      const entry = officialAnalysis.entryPrice || officialAnalysis.tradeStrategy?.entry;
+      const stop = officialAnalysis.stopLoss || officialAnalysis.tradeStrategy?.stopLoss;
+      const target1 = officialAnalysis.takeProfit1 || officialAnalysis.tradeStrategy?.takeProfit;
+      const target2 = officialAnalysis.takeProfit2 || officialAnalysis.tradeStrategy?.takeProfit2;
+      const target3 = officialAnalysis.takeProfit3 || officialAnalysis.tradeStrategy?.takeProfit3;
+      
+      supports.forEach((s: any) => { if (typeof s === 'number') candidates.push(s); });
+      resistances.forEach((r: any) => { if (typeof r === 'number') candidates.push(r); });
+      if (typeof entry === 'number') candidates.push(entry);
+      if (typeof stop === 'number') candidates.push(stop);
+      if (typeof target1 === 'number') candidates.push(target1);
+      if (typeof target2 === 'number') candidates.push(target2);
+      if (typeof target3 === 'number') candidates.push(target3);
+      
+      // Validation map scenario levels
+      const validationMap = officialAnalysis.validationMap || officialAnalysis.result?.validationMap || officialAnalysis.detailedAnalysis?.validationMap;
+      if (validationMap) {
+        const longRetest = validationMap.longScenario?.retestZone || validationMap.longScenario?.suggestedEntryZone;
+        const shortRetest = validationMap.shortScenario?.retestZone || validationMap.shortScenario?.suggestedEntryZone;
+        if (longRetest) {
+          if (typeof longRetest.min === 'number') candidates.push(longRetest.min);
+          if (typeof longRetest.max === 'number') candidates.push(longRetest.max);
+        }
+        if (shortRetest) {
+          if (typeof shortRetest.min === 'number') candidates.push(shortRetest.min);
+          if (typeof shortRetest.max === 'number') candidates.push(shortRetest.max);
+        }
+        const longStop = validationMap.longScenario?.stopLoss;
+        const shortStop = validationMap.shortScenario?.stopLoss;
+        if (typeof longStop === 'number') candidates.push(longStop);
+        if (typeof shortStop === 'number') candidates.push(shortStop);
+        
+        const longTargets = validationMap.longScenario?.targets || {};
+        const shortTargets = validationMap.shortScenario?.targets || {};
+        Object.values(longTargets).forEach((t: any) => { if (typeof t === 'number') candidates.push(t); });
+        Object.values(shortTargets).forEach((t: any) => { if (typeof t === 'number') candidates.push(t); });
+      }
+    }
+    
+    // Find closest candidate
+    if (candidates.length === 0) return { time, price };
+    
+    const snappedPrice = candidates.reduce((previous, current) => (
       Math.abs(current - price) < Math.abs(previous - price) ? current : previous
     ));
-    return { time: candle.time / 1000, price: snappedPrice };
-  }, [historicalData, isMagnetActive]);
+    
+    // Only snap if within 2% of the price delta
+    const priceDeltaPct = Math.abs(snappedPrice - price) / price;
+    if (priceDeltaPct < 0.02) {
+      return { time: closestCandleTime, price: snappedPrice };
+    }
+    
+    return { time, price };
+  }, [historicalData, isMagnetActive, officialAnalysis]);
 
   const pointFromMouseEvent = useCallback((event: React.MouseEvent): ChartPoint | null => {
     if (!chartContainerRef.current || !chartRef.current || !candlestickSeriesRef.current) return null;
@@ -796,9 +899,30 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           const entry = drawing.points[0];
           const target = point;
           const stopPrice = entry.price - (target.price - entry.price) / 2;
+          const direction = drawing.type.toUpperCase() as 'LONG' | 'SHORT';
+          const targetDiff = Math.abs(target.price - entry.price);
+          const stopDiff = Math.abs(entry.price - stopPrice);
+          const rr = stopDiff > 0 ? targetDiff / stopDiff : 1.5;
           return {
             ...drawing,
-            points: [entry, target, { time: target.time, price: stopPrice }]
+            points: [entry, target, { time: target.time, price: stopPrice }],
+            tradePlan: {
+              direction,
+              entry: entry.price,
+              stopLoss: stopPrice,
+              targets: {
+                tp1: target.price,
+                tp2: direction === 'LONG' ? entry.price + targetDiff * 1.5 : entry.price - targetDiff * 1.5,
+                tp3: direction === 'LONG' ? entry.price + targetDiff * 2.0 : entry.price - targetDiff * 2.0,
+              },
+              riskReward: {
+                tp1: rr,
+                tp2: rr * 1.5,
+                tp3: rr * 2.0,
+              },
+              invalidation: direction === 'LONG' ? 'Perda do suporte' : 'Superação da resistência',
+              reason: 'Alinhamento de estrutura manual'
+            }
           };
         }
         return {
@@ -824,7 +948,26 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       opacity: style.opacity,
       text: activeTool === 'text' ? 'Anotacao' : undefined,
     };
-    setDrawings((current) => [...current, drawing]);
+    
+    // Add tradePlan for long/short tools initially
+    if (activeTool === 'long' || activeTool === 'short') {
+      const direction = activeTool.toUpperCase() as 'LONG' | 'SHORT';
+      drawing.tradePlan = {
+        direction,
+        entry: point.price,
+        stopLoss: point.price * (direction === 'LONG' ? 0.995 : 1.005),
+        targets: {
+          tp1: point.price * (direction === 'LONG' ? 1.015 : 0.985)
+        },
+        riskReward: {
+          tp1: 3.0
+        },
+        invalidation: direction === 'LONG' ? 'Perda do suporte' : 'Superação da resistência',
+        reason: 'Alinhamento de estrutura manual'
+      };
+    }
+
+    setDrawingsWithHistory((current) => [...current, drawing]);
     setSelectedDrawingId(drawing.id);
     if (activeTool === 'text' || activeTool === 'hline' || activeTool === 'vline') {
       setActiveTool('cursor');
@@ -862,9 +1005,30 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
           const entry = drawing.points[0];
           const target = point;
           const stopPrice = entry.price - (target.price - entry.price) / 2;
+          const direction = drawing.type.toUpperCase() as 'LONG' | 'SHORT';
+          const targetDiff = Math.abs(target.price - entry.price);
+          const stopDiff = Math.abs(entry.price - stopPrice);
+          const rr = stopDiff > 0 ? targetDiff / stopDiff : 1.5;
           return {
             ...drawing,
-            points: [entry, target, { time: target.time, price: stopPrice }]
+            points: [entry, target, { time: target.time, price: stopPrice }],
+            tradePlan: {
+              direction,
+              entry: entry.price,
+              stopLoss: stopPrice,
+              targets: {
+                tp1: target.price,
+                tp2: direction === 'LONG' ? entry.price + targetDiff * 1.5 : entry.price - targetDiff * 1.5,
+                tp3: direction === 'LONG' ? entry.price + targetDiff * 2.0 : entry.price - targetDiff * 2.0,
+              },
+              riskReward: {
+                tp1: rr,
+                tp2: rr * 1.5,
+                tp3: rr * 2.0,
+              },
+              invalidation: direction === 'LONG' ? 'Perda do suporte' : 'Superação da resistência',
+              reason: 'Alinhamento de estrutura manual'
+            }
           };
         }
         return { ...drawing, points: [drawing.points[0], point] };
@@ -876,18 +1040,84 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
     setDrawings((current) => current.map((drawing) => {
       if (drawing.id !== edit.id) return drawing;
       if (edit.mode === 'point') {
-        return { ...drawing, points: drawing.points.map((original, index) => index === edit.index ? point : original) };
+        const updatedPoints = drawing.points.map((original, index) => index === edit.index ? point : original);
+        let tradePlanUpdate = {};
+        if (drawing.type === 'long' || drawing.type === 'short') {
+          const entry = updatedPoints[0].price;
+          const target = updatedPoints[1].price;
+          const stop = updatedPoints[2]?.price ?? entry;
+          const direction = drawing.type.toUpperCase() as 'LONG' | 'SHORT';
+          const targetDiff = Math.abs(target - entry);
+          const stopDiff = Math.abs(entry - stop);
+          const rr = stopDiff > 0 ? targetDiff / stopDiff : 0;
+          tradePlanUpdate = {
+            tradePlan: {
+              direction,
+              entry,
+              stopLoss: stop,
+              targets: {
+                tp1: target,
+                tp2: direction === 'LONG' ? entry + targetDiff * 1.5 : entry - targetDiff * 1.5,
+                tp3: direction === 'LONG' ? entry + targetDiff * 2.0 : entry - targetDiff * 2.0,
+              },
+              riskReward: {
+                tp1: rr,
+                tp2: rr * 1.5,
+                tp3: rr * 2.0,
+              },
+              invalidation: drawing.tradePlan?.invalidation || (direction === 'LONG' ? 'Perda do suporte' : 'Superação da resistência'),
+              reason: drawing.tradePlan?.reason || 'Alinhamento de estrutura manual'
+            }
+          };
+        }
+        return { ...drawing, points: updatedPoints, ...tradePlanUpdate };
       }
       const deltaTime = point.time - edit.start.time;
       const deltaPrice = point.price - edit.start.price;
+      const updatedPoints = edit.original.map((original) => ({ time: original.time + deltaTime, price: original.price + deltaPrice }));
+      let tradePlanUpdate = {};
+      if (drawing.type === 'long' || drawing.type === 'short') {
+        const entry = updatedPoints[0].price;
+        const target = updatedPoints[1].price;
+        const stop = updatedPoints[2]?.price ?? entry;
+        const direction = drawing.type.toUpperCase() as 'LONG' | 'SHORT';
+        const targetDiff = Math.abs(target - entry);
+        const stopDiff = Math.abs(entry - stop);
+        const rr = stopDiff > 0 ? targetDiff / stopDiff : 0;
+        tradePlanUpdate = {
+          tradePlan: {
+            direction,
+            entry,
+            stopLoss: stop,
+            targets: {
+              tp1: target,
+              tp2: direction === 'LONG' ? entry + targetDiff * 1.5 : entry - targetDiff * 1.5,
+              tp3: direction === 'LONG' ? entry + targetDiff * 2.0 : entry - targetDiff * 2.0,
+            },
+            riskReward: {
+              tp1: rr,
+              tp2: rr * 1.5,
+              tp3: rr * 2.0,
+            },
+            invalidation: drawing.tradePlan?.invalidation || (direction === 'LONG' ? 'Perda do suporte' : 'Superação da resistência'),
+            reason: drawing.tradePlan?.reason || 'Alinhamento de estrutura manual'
+          }
+        };
+      }
       return {
         ...drawing,
-        points: edit.original.map((original) => ({ time: original.time + deltaTime, price: original.price + deltaPrice })),
+        points: updatedPoints,
+        ...tradePlanUpdate
       };
     }));
   };
 
   const endInteraction = (event?: React.MouseEvent) => {
+    if (drawingRef.current || editingRef.current) {
+      // Save history snapshot on interaction end
+      undoStack.current.push(drawings.map(d => ({ ...d, points: d.points.map(p => ({ ...p })) })));
+      redoStack.current = [];
+    }
     if (drawingRef.current) {
       if (event) {
         const dx = clickStartPosRef.current ? Math.abs(event.clientX - clickStartPosRef.current.x) : 0;
@@ -906,12 +1136,8 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   };
 
   const handleDrawingDoubleClick = (drawing: Drawing) => {
-    if (drawing.type === 'text') {
-      const newText = window.prompt('Editar anotação:', drawing.text || '');
-      if (newText !== null) {
-        updateSelected({ text: newText });
-        setDrawings((current) => current.map((d) => d.id === drawing.id ? { ...d, text: newText } : d));
-      }
+    if (drawing.type === 'text' && !drawing.locked) {
+      setEditingTextId(drawing.id);
     }
   };
 
@@ -920,18 +1146,19 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
 
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawingId) {
-        setDrawings((current) => current.filter((drawing) => drawing.id !== selectedDrawingId));
+        setDrawingsWithHistory((current) => current.filter((drawing) => drawing.id !== selectedDrawingId));
         setSelectedDrawingId(null);
       }
       if (event.key === 'Escape') {
         if (isPlacingDrawing && drawingRef.current) {
           const targetId = drawingRef.current.id;
-          setDrawings((current) => current.filter((d) => d.id !== targetId));
+          setDrawingsWithHistory((current) => current.filter((d) => d.id !== targetId));
         }
         drawingRef.current = null;
         editingRef.current = null;
         setIsPlacingDrawing(false);
         setActiveTool('cursor');
+        setEditingTextId(null);
       }
 
       if (event.altKey) {
@@ -952,15 +1179,205 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
+        undo();
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        redo();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [selectedDrawingId, selectedDrawing, drawings, isPlacingDrawing]);
+  }, [selectedDrawingId, selectedDrawing, drawings, isPlacingDrawing, undo, redo]);
 
   const updateSelected = (changes: Partial<Drawing>) => {
     if (!selectedDrawingId) return;
-    setDrawings((current) => current.map((drawing) => drawing.id === selectedDrawingId ? { ...drawing, ...changes } : drawing));
+    setDrawingsWithHistory((current) => current.map((drawing) => drawing.id === selectedDrawingId ? { ...drawing, ...changes } : drawing));
+  };
+
+  const updateSelectedTradePlan = (key: string, value: any) => {
+    if (!selectedDrawing || !selectedDrawingId) return;
+    if (selectedDrawing.type !== 'long' && selectedDrawing.type !== 'short') return;
+    
+    const tp = { ...(selectedDrawing.tradePlan || {
+      direction: selectedDrawing.type.toUpperCase() as 'LONG' | 'SHORT',
+      entry: selectedDrawing.points[0].price,
+      stopLoss: selectedDrawing.points[2]?.price ?? selectedDrawing.points[0].price * 0.995,
+      targets: {
+        tp1: selectedDrawing.points[1].price,
+        tp2: selectedDrawing.points[1].price,
+        tp3: selectedDrawing.points[1].price,
+      },
+      riskReward: {},
+      invalidation: '',
+      reason: ''
+    }) };
+    
+    const points = selectedDrawing.points.map(p => ({ ...p }));
+    
+    if (key === 'direction') {
+      tp.direction = value;
+      selectedDrawing.type = value.toLowerCase() as 'long' | 'short';
+    } else if (key === 'entry') {
+      tp.entry = Number(value);
+      points[0].price = Number(value);
+    } else if (key === 'stopLoss') {
+      tp.stopLoss = Number(value);
+      if (!points[2]) points[2] = { ...points[0] };
+      points[2].price = Number(value);
+    } else if (key === 'tp1') {
+      if (!tp.targets) tp.targets = {};
+      tp.targets.tp1 = Number(value);
+      points[1].price = Number(value);
+    } else if (key === 'tp2') {
+      if (!tp.targets) tp.targets = {};
+      tp.targets.tp2 = Number(value);
+    } else if (key === 'tp3') {
+      if (!tp.targets) tp.targets = {};
+      tp.targets.tp3 = Number(value);
+    } else if (key === 'invalidation') {
+      tp.invalidation = value;
+    } else if (key === 'reason') {
+      tp.reason = value;
+    }
+    
+    const targetDiff = Math.abs((tp.targets?.tp1 ?? points[1].price) - (tp.entry ?? points[0].price));
+    const stopDiff = Math.abs((tp.entry ?? points[0].price) - (tp.stopLoss ?? points[2]?.price ?? (tp.entry * 0.995)));
+    const rr1 = stopDiff > 0 ? targetDiff / stopDiff : 0;
+    
+    tp.riskReward = {
+      tp1: rr1,
+      tp2: tp.targets?.tp2 ? Math.abs(tp.targets.tp2 - tp.entry) / stopDiff : rr1 * 1.5,
+      tp3: tp.targets?.tp3 ? Math.abs(tp.targets.tp3 - tp.entry) / stopDiff : rr1 * 2.0,
+    };
+    
+    updateSelected({
+      type: selectedDrawing.type,
+      points,
+      tradePlan: tp
+    });
+  };
+
+  const generateAIDrawings = () => {
+    const valMap = officialAnalysis?.validationMap || officialAnalysis?.result?.validationMap || officialAnalysis?.detailedAnalysis?.validationMap || null;
+    
+    setDrawingsWithHistory((current) => {
+      const manualDrawings = current.filter((d) => d.source !== 'andros_ai');
+      
+      if (!valMap) {
+        alert("O Andros não encontrou cenário validado para desenhar. Aguardando rompimento, reteste ou confirmação.");
+        return manualDrawings;
+      }
+      
+      const newAIDrawings: Drawing[] = [];
+      
+      const addScenarioDrawings = (scenario: any, direction: 'LONG' | 'SHORT') => {
+        if (!scenario || !scenario.enabled || scenario.scenarioQuality === 'INVALID') return;
+        
+        const entry = scenario.retestZone?.max || scenario.suggestedEntryZone?.max || valMap.currentPrice;
+        const target = scenario.targets?.tp1 || (direction === 'LONG' ? entry * 1.02 : entry * 0.98);
+        const stop = scenario.stopLoss || (direction === 'LONG' ? entry * 0.995 : entry * 1.005);
+        
+        const color = direction === 'LONG' ? '#00D4A1' : '#F43F5E';
+        
+        const points = [
+          { time: historicalData[historicalData.length - 1]?.time / 1000 || Date.now() / 1000, price: entry },
+          { time: (historicalData[historicalData.length - 1]?.time / 1000 || Date.now() / 1000) + 3600 * 5, price: target },
+          { time: historicalData[historicalData.length - 1]?.time / 1000 || Date.now() / 1000, price: stop }
+        ];
+        
+        const setupDrawing: Drawing = {
+          id: `ai_setup_${direction}_${Date.now()}`,
+          type: direction.toLowerCase() as 'long' | 'short',
+          points,
+          color,
+          width: 2,
+          dashed: false,
+          opacity: 0.15,
+          source: 'andros_ai',
+          tradePlan: {
+            direction,
+            entry,
+            stopLoss: stop,
+            targets: {
+              tp1: scenario.targets?.tp1 || target,
+              tp2: scenario.targets?.tp2,
+              tp3: scenario.targets?.tp3,
+            },
+            riskReward: {
+              tp1: scenario.riskReward?.tp1 || 1.5,
+              tp2: scenario.riskReward?.tp2,
+              tp3: scenario.riskReward?.tp3,
+            },
+            invalidation: scenario.invalidationCondition || (direction === 'LONG' ? 'Perda do suporte de reteste' : 'Superação da resistência de reteste'),
+            reason: scenario.title || `${direction} via Mapa IA`
+          }
+        };
+        
+        newAIDrawings.push(setupDrawing);
+        
+        const retestMin = scenario.retestZone?.min || scenario.suggestedEntryZone?.min;
+        const retestMax = scenario.retestZone?.max || scenario.suggestedEntryZone?.max;
+        if (retestMin && retestMax) {
+          const t1 = historicalData[historicalData.length - 10]?.time / 1000 || (Date.now() / 1000 - 36000);
+          const t2 = historicalData[historicalData.length - 1]?.time / 1000 || (Date.now() / 1000);
+          
+          newAIDrawings.push({
+            id: `ai_retest_zone_${direction}_${Date.now()}`,
+            type: 'rectangle',
+            points: [
+              { time: t1, price: retestMax },
+              { time: t2, price: retestMin }
+            ],
+            color,
+            width: 1,
+            dashed: true,
+            lineStyle: 'dashed',
+            opacity: 0.1,
+            source: 'andros_ai',
+            text: `ZONA DE RETESTE ${direction}`
+          });
+        }
+      };
+      
+      const hasLong = valMap.longScenario && valMap.longScenario.enabled && valMap.longScenario.scenarioQuality !== 'INVALID';
+      const hasShort = valMap.shortScenario && valMap.shortScenario.enabled && valMap.shortScenario.scenarioQuality !== 'INVALID';
+      
+      if (!hasLong && !hasShort) {
+        alert("O Andros não encontrou cenário validado para desenhar. Aguardando rompimento, reteste ou confirmação.");
+        return manualDrawings;
+      }
+      
+      if (hasLong) addScenarioDrawings(valMap.longScenario, 'LONG');
+      if (hasShort) addScenarioDrawings(valMap.shortScenario, 'SHORT');
+      
+      const contextZones = valMap.marketContext?.relevantZones || [];
+      contextZones.forEach((zone: any, i: number) => {
+        const top = zone.top;
+        const bottom = zone.bottom;
+        if (top && bottom) {
+          const t1 = historicalData[historicalData.length - 20]?.time / 1000 || (Date.now() / 1000 - 72000);
+          const t2 = historicalData[historicalData.length - 1]?.time / 1000 || (Date.now() / 1000);
+          const role = zone.role || 'support';
+          
+          newAIDrawings.push({
+            id: `ai_zone_${role}_${i}_${Date.now()}`,
+            type: role === 'support' ? 'support' : 'resistance',
+            points: [
+              { time: t1, price: top },
+              { time: t2, price: bottom }
+            ],
+            color: role === 'support' ? '#00D4A1' : '#F43F5E',
+            width: 1,
+            dashed: false,
+            opacity: 0.08,
+            source: 'andros_ai'
+          });
+        }
+      });
+      
+      return [...manualDrawings, ...newAIDrawings];
+    });
   };
 
   const duplicateSelected = () => {
@@ -973,7 +1390,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       locked: false,
       points: selectedDrawing.points.map((point) => ({ time: point.time + timeOffset, price: point.price + priceOffset })),
     };
-    setDrawings((current) => [...current, copy]);
+    setDrawingsWithHistory((current) => [...current, copy]);
     setSelectedDrawingId(copy.id);
   };
 
@@ -1475,7 +1892,34 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         </g>
       );
     } else if (drawing.type === 'text') {
-      graphic = (
+      const isEditing = editingTextId === drawing.id;
+      graphic = isEditing ? (
+        <foreignObject x={first.x} y={first.y - 14} width="160" height="28" style={{ pointerEvents: 'all' }}>
+          <input
+            autoFocus
+            defaultValue={drawing.text || 'Anotacao'}
+            onBlur={(e) => {
+              const newText = e.target.value.trim() || 'Anotacao';
+              setDrawingsWithHistory((current) => current.map((d) => d.id === drawing.id ? { ...d, text: newText } : d));
+              setEditingTextId(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const newText = e.currentTarget.value.trim() || 'Anotacao';
+                setDrawingsWithHistory((current) => current.map((d) => d.id === drawing.id ? { ...d, text: newText } : d));
+                setEditingTextId(null);
+              } else if (e.key === 'Escape') {
+                setEditingTextId(null);
+              }
+            }}
+            className="w-full h-full text-xs font-bold px-1 rounded border outline-none bg-[#090D12]"
+            style={{
+              color: drawing.color,
+              borderColor: drawing.color,
+            }}
+          />
+        </foreignObject>
+      ) : (
         <text 
           {...eventProps} 
           x={first.x} y={first.y} 
@@ -1557,34 +2001,105 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
         </g>
       );
     } else if (drawing.type === 'long' || drawing.type === 'short') {
-      const entry = drawing.points[0].price;
-      const target = drawing.points[1].price;
-      const stop = drawing.points[2]?.price ?? (drawing.type === 'long' ? entry - Math.abs(target - entry) / 2 : entry + Math.abs(target - entry) / 2);
+      const isLong = drawing.type === 'long';
+      const entry = drawing.tradePlan?.entry ?? drawing.points[0].price;
+      const target = drawing.tradePlan?.targets?.tp1 ?? drawing.points[1].price;
+      const stop = drawing.tradePlan?.stopLoss ?? drawing.points[2]?.price ?? (isLong ? entry * 0.995 : entry * 1.005);
+      const tp2 = drawing.tradePlan?.targets?.tp2 ?? (isLong ? entry + Math.abs(target - entry) * 1.5 : entry - Math.abs(target - entry) * 1.5);
+      const tp3 = drawing.tradePlan?.targets?.tp3 ?? (isLong ? entry + Math.abs(target - entry) * 2.0 : entry - Math.abs(target - entry) * 2.0);
+
       const entryY = candlestickSeriesRef.current?.priceToCoordinate(entry);
       const targetY = candlestickSeriesRef.current?.priceToCoordinate(target);
       const stopY = candlestickSeriesRef.current?.priceToCoordinate(stop);
-      const zoneWidth = Math.max(boxWidth, 130);
+      const tp2Y = tp2 !== undefined && tp2 !== null ? candlestickSeriesRef.current?.priceToCoordinate(tp2) : null;
+      const tp3Y = tp3 !== undefined && tp3 !== null ? candlestickSeriesRef.current?.priceToCoordinate(tp3) : null;
+
+      const zoneWidth = Math.max(boxWidth, 180);
+
       if (entryY !== null && targetY !== null && stopY !== null) {
         const targetDiff = Math.abs(target - entry);
         const stopDiff = Math.abs(entry - stop);
         const rr = stopDiff > 0 ? (targetDiff / stopDiff).toFixed(2) : '0.00';
+        
         const targetPercent = (((target - entry) / entry) * 100).toFixed(2);
         const stopPercent = (((stop - entry) / entry) * 100).toFixed(2);
+        const tp2Percent = (((tp2 - entry) / entry) * 100).toFixed(2);
+        const tp3Percent = (((tp3 - entry) / entry) * 100).toFixed(2);
+
+        // Gain Zone rectangle should span to the highest target (tp3 if valid, else tp1)
+        const highestTargetY = tp3Y !== null ? tp3Y : targetY;
+        const gainZoneHeight = Math.abs(entryY - highestTargetY);
+        const gainZoneY = Math.min(entryY, highestTargetY);
+
+        const lossZoneHeight = Math.abs(entryY - stopY);
+        const lossZoneY = Math.min(entryY, stopY);
+
         graphic = (
           <g {...eventProps}>
-            <rect x={x} y={Math.min(entryY, targetY)} width={zoneWidth} height={Math.abs(entryY - targetY)} fill="#10B981" opacity={0.17} />
-            <rect x={x} y={Math.min(entryY, stopY)} width={zoneWidth} height={Math.abs(entryY - stopY)} fill="#F43F5E" opacity={0.18} />
-            <line x1={x} y1={entryY} x2={x + zoneWidth} y2={entryY} stroke={drawing.color} strokeWidth={2} />
-            <text x={x + 6} y={targetY > entryY ? targetY - 6 : targetY + 12} fill="#10B981" fontSize="9" fontWeight="800">
-              ALVO: {formatPrice(target)} ({targetPercent}%)
+            {/* Profit Zone (Green) */}
+            <rect x={x} y={gainZoneY} width={zoneWidth} height={gainZoneHeight} fill="#10B981" opacity={0.14} />
+            {/* Loss Zone (Red) */}
+            <rect x={x} y={lossZoneY} width={zoneWidth} height={lossZoneHeight} fill="#F43F5E" opacity={0.14} />
+
+            {/* Entry Line */}
+            <line x1={x} y1={entryY} x2={x + zoneWidth} y2={entryY} stroke={drawing.color} strokeWidth={2.2} />
+            <text x={x + 6} y={entryY - 5} fill={drawing.color} fontSize="9" fontWeight="950">
+              ENTRADA: {formatPrice(entry)}
             </text>
-            <text x={x + 6} y={stopY > entryY ? stopY - 6 : stopY + 12} fill="#F43F5E" fontSize="9" fontWeight="800">
+
+            {/* Stop Loss Line */}
+            <line x1={x} y1={stopY} x2={x + zoneWidth} y2={stopY} stroke="#F43F5E" strokeWidth={1.5} strokeDasharray="4,3" />
+            <text x={x + 6} y={stopY > entryY ? stopY + 11 : stopY - 5} fill="#F43F5E" fontSize="9" fontWeight="800">
               STOP: {formatPrice(stop)} ({stopPercent}%)
             </text>
-            <rect x={x + zoneWidth - 75} y={entryY - 9} width="70" height="16" rx="4" fill="#090D12" stroke={drawing.color} strokeWidth="1" opacity="0.9" />
-            <text x={x + zoneWidth - 40} y={entryY + 2} fill="#FFFFFF" fontSize="9" fontWeight="900" textAnchor="middle">
-              R:R {rr}
+
+            {/* TP1 Line */}
+            <line x1={x} y1={targetY} x2={x + zoneWidth} y2={targetY} stroke="#10B981" strokeWidth={1.5} strokeDasharray="4,3" />
+            <text x={x + 6} y={targetY > entryY ? targetY + 11 : targetY - 5} fill="#10B981" fontSize="9" fontWeight="800">
+              TP1: {formatPrice(target)} ({targetPercent}%)
             </text>
+
+            {/* TP2 Line */}
+            {tp2Y !== null && (
+              <>
+                <line x1={x} y1={tp2Y} x2={x + zoneWidth} y2={tp2Y} stroke="#10B981" strokeWidth={1.2} strokeDasharray="5,4" opacity={0.8} />
+                <text x={x + 6} y={tp2Y > entryY ? tp2Y + 11 : tp2Y - 5} fill="#10B981" fontSize="9" fontWeight="800" opacity={0.85}>
+                  TP2: {formatPrice(tp2)} ({tp2Percent}%)
+                </text>
+              </>
+            )}
+
+            {/* TP3 Line */}
+            {tp3Y !== null && (
+              <>
+                <line x1={x} y1={tp3Y} x2={x + zoneWidth} y2={tp3Y} stroke="#10B981" strokeWidth={1.2} strokeDasharray="5,4" opacity={0.6} />
+                <text x={x + 6} y={tp3Y > entryY ? tp3Y + 11 : tp3Y - 5} fill="#10B981" fontSize="9" fontWeight="800" opacity={0.7}>
+                  TP3: {formatPrice(tp3)} ({tp3Percent}%)
+                </text>
+              </>
+            )}
+
+            {/* RR & Info Badge */}
+            <g transform={`translate(${x + zoneWidth - 95}, ${entryY - 10})`}>
+              <rect width={90} height={20} rx="6" fill="#090D12" stroke={drawing.color} strokeWidth="1.2" opacity="0.95" />
+              <text x="45" y="13" fill="#FFFFFF" fontSize="9" fontWeight="950" textAnchor="middle">
+                R:R (TP1) {rr}
+              </text>
+            </g>
+
+            {/* Invalidation Label */}
+            {drawing.tradePlan?.invalidation && (
+              <text x={x + 6} y={stopY > entryY ? stopY + 22 : stopY - 15} fill="#EF4444" fontSize="8" fontWeight="bold" opacity="0.75">
+                Veto: {drawing.tradePlan.invalidation}
+              </text>
+            )}
+
+            {/* Reason / Justification Label */}
+            {drawing.tradePlan?.reason && (
+              <text x={x + 6} y={entryY + 12} fill="#94A3B8" fontSize="8" fontWeight="bold" opacity="0.75">
+                Motivo: {drawing.tradePlan.reason}
+              </text>
+            )}
           </g>
         );
       }
@@ -1642,10 +2157,18 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
               'flex items-center gap-2 rounded-md border px-2.5 py-2 text-[9px] font-black uppercase tracking-wider transition-colors sm:px-3 sm:text-[10px]',
               showNexusOverlay ? 'bg-primary/10 border-primary/30 text-primary' : 'border-white/10 text-white/45'
             )}
-            title="Mostrar leitura oficial do Nexus no gráfico"
+            title="Mostrar overlay passivo do Mapa IA no gráfico"
           >
             <Brain size={13} />
-            <span>Nexus<span className="hidden sm:inline"> Overlay</span></span>
+            <span>Mapa IA</span>
+          </button>
+          <button
+            onClick={generateAIDrawings}
+            className="flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 text-primary/80 hover:bg-primary/10 px-2.5 py-2 text-[9px] font-black uppercase tracking-wider transition-colors sm:px-3 sm:text-[10px]"
+            title="Converter análise de IA do Andros em desenhos reais e editáveis no gráfico"
+          >
+            <Sparkles size={13} />
+            <span>Desenhar Mapa IA</span>
           </button>
           {officialAnalysis && (
             <div className="hidden lg:flex items-center gap-2 px-3 py-2 rounded-md bg-white/[0.03] border border-white/10 text-[10px] uppercase font-bold">
@@ -2001,7 +2524,208 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
             />
           )}
 
-          <div ref={chartContainerRef} className="w-full h-full" />
+          <div className="flex flex-1 min-h-0 relative w-full h-full">
+            <div ref={chartContainerRef} className="flex-1 h-full min-w-0" />
+            
+            {selectedDrawing && (
+              <div className="w-80 border-l border-white/10 bg-[#090D12]/95 p-4 overflow-y-auto z-40 flex flex-col gap-4 animate-in slide-in-from-right duration-300 text-white select-text">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-primary">Propriedades do Desenho</span>
+                  <button onClick={() => setSelectedDrawingId(null)} className="text-white/40 hover:text-white text-xs">Fechar</button>
+                </div>
+                
+                <div className="flex flex-col gap-1">
+                  <label className="text-[9px] font-bold text-white/40 uppercase">Tipo</label>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/80">{selectedDrawing.type}</span>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-white/60">Bloqueado</span>
+                    <button 
+                      onClick={() => updateSelected({ locked: !selectedDrawing.locked })}
+                      className={cn("px-2 py-1 rounded text-[9px] font-bold uppercase border transition-colors", selectedDrawing.locked ? "bg-red-500/20 border-red-500/30 text-red-400" : "bg-white/5 border-white/10 text-white/60 hover:bg-white/10")}
+                    >
+                      {selectedDrawing.locked ? "Sim" : "Não"}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-bold text-white/60">Estilo</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['solid', 'dashed', 'dotted'] as const).map((style) => (
+                        <button
+                          key={style}
+                          onClick={() => updateSelected({ lineStyle: style, dashed: style !== 'solid' })}
+                          className={cn("py-1 rounded text-[8px] font-black uppercase border transition-colors", (selectedDrawing.lineStyle || (selectedDrawing.dashed ? 'dashed' : 'solid')) === style ? "bg-[#00D4A1]/20 border-[#00D4A1]/30 text-[#00D4A1]" : "bg-white/5 border-white/10 text-white/50 hover:bg-white/10")}
+                        >
+                          {style}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {(selectedDrawing.type === 'long' || selectedDrawing.type === 'short') && (() => {
+                  const tp = selectedDrawing.tradePlan || {
+                    direction: selectedDrawing.type.toUpperCase() as 'LONG' | 'SHORT',
+                    entry: selectedDrawing.points[0].price,
+                    stopLoss: selectedDrawing.points[2]?.price ?? selectedDrawing.points[0].price * 0.995,
+                    targets: {
+                      tp1: selectedDrawing.points[1].price,
+                      tp2: selectedDrawing.points[1].price,
+                      tp3: selectedDrawing.points[1].price,
+                    },
+                    riskReward: {},
+                    invalidation: '',
+                    reason: ''
+                  };
+
+                  const targetDiff = Math.abs((tp.targets?.tp1 ?? selectedDrawing.points[1].price) - (tp.entry ?? selectedDrawing.points[0].price));
+                  const stopDiff = Math.abs((tp.entry ?? selectedDrawing.points[0].price) - (tp.stopLoss ?? selectedDrawing.points[2]?.price ?? (tp.entry * 0.995)));
+                  const rr1 = stopDiff > 0 ? (targetDiff / stopDiff).toFixed(2) : '0.00';
+                  const rr2 = stopDiff > 0 && tp.targets?.tp2 ? (Math.abs(tp.targets.tp2 - tp.entry) / stopDiff).toFixed(2) : '0.00';
+                  const rr3 = stopDiff > 0 && tp.targets?.tp3 ? (Math.abs(tp.targets.tp3 - tp.entry) / stopDiff).toFixed(2) : '0.00';
+
+                  return (
+                    <div className="flex flex-col gap-3.5 border-t border-white/10 pt-3">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-[#00D4A1]">Plano de Trade</span>
+                      
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[9px] font-bold text-white/40 uppercase">Direção</label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button 
+                            onClick={() => updateSelectedTradePlan('direction', 'LONG')}
+                            className={cn("py-1 rounded text-[9px] font-bold border transition-colors", tp.direction === 'LONG' ? "bg-emerald-500/20 border-emerald-500/30 text-emerald-400" : "bg-white/5 border-white/10 text-white/60 hover:bg-white/10")}
+                          >
+                            LONG
+                          </button>
+                          <button 
+                            onClick={() => updateSelectedTradePlan('direction', 'SHORT')}
+                            className={cn("py-1 rounded text-[9px] font-bold border transition-colors", tp.direction === 'SHORT' ? "bg-rose-500/20 border-rose-500/30 text-rose-400" : "bg-white/5 border-white/10 text-white/60 hover:bg-white/10")}
+                          >
+                            SHORT
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[9px] font-bold text-white/40 uppercase">Entrada</label>
+                        <input 
+                          type="number"
+                          step="any"
+                          value={tp.entry || ''}
+                          onChange={(e) => updateSelectedTradePlan('entry', e.target.value)}
+                          className="w-full h-8 px-2 rounded bg-white/5 border border-white/10 text-xs font-bold text-white focus:border-primary/50 outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[9px] font-bold text-rose-400 uppercase">Stop Loss</label>
+                        <input 
+                          type="number"
+                          step="any"
+                          value={tp.stopLoss || ''}
+                          onChange={(e) => updateSelectedTradePlan('stopLoss', e.target.value)}
+                          className="w-full h-8 px-2 rounded bg-white/5 border border-white/10 text-xs font-bold text-rose-400 focus:border-rose-500/50 outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[9px] font-bold text-emerald-400 uppercase">Take Profit 1</label>
+                          <span className="text-[8px] font-black text-white/40">R:R {rr1}</span>
+                        </div>
+                        <input 
+                          type="number"
+                          step="any"
+                          value={tp.targets?.tp1 || ''}
+                          onChange={(e) => updateSelectedTradePlan('tp1', e.target.value)}
+                          className="w-full h-8 px-2 rounded bg-white/5 border border-white/10 text-xs font-bold text-emerald-400 focus:border-emerald-500/50 outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[9px] font-bold text-emerald-400/80 uppercase">Take Profit 2 (Opcional)</label>
+                          <span className="text-[8px] font-black text-white/40">R:R {rr2}</span>
+                        </div>
+                        <input 
+                          type="number"
+                          step="any"
+                          value={tp.targets?.tp2 || ''}
+                          onChange={(e) => updateSelectedTradePlan('tp2', e.target.value)}
+                          className="w-full h-8 px-2 rounded bg-white/5 border border-white/10 text-xs font-bold text-emerald-400/80 focus:border-emerald-500/50 outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[9px] font-bold text-emerald-400/60 uppercase">Take Profit 3 (Opcional)</label>
+                          <span className="text-[8px] font-black text-white/40">R:R {rr3}</span>
+                        </div>
+                        <input 
+                          type="number"
+                          step="any"
+                          value={tp.targets?.tp3 || ''}
+                          onChange={(e) => updateSelectedTradePlan('tp3', e.target.value)}
+                          className="w-full h-8 px-2 rounded bg-white/5 border border-white/10 text-xs font-bold text-emerald-400/60 focus:border-emerald-500/50 outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[9px] font-bold text-white/40 uppercase">Regra de Invalidação (Veto)</label>
+                        <textarea 
+                          value={tp.invalidation || ''}
+                          onChange={(e) => updateSelectedTradePlan('invalidation', e.target.value)}
+                          rows={2}
+                          className="w-full px-2 py-1 rounded bg-white/5 border border-white/10 text-xs text-white focus:border-primary/50 outline-none resize-none"
+                          placeholder="Ex: Fechamento abaixo do suporte"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[9px] font-bold text-white/40 uppercase">Justificativa do Trade</label>
+                        <textarea 
+                          value={tp.reason || ''}
+                          onChange={(e) => updateSelectedTradePlan('reason', e.target.value)}
+                          rows={2}
+                          className="w-full px-2 py-1 rounded bg-white/5 border border-white/10 text-xs text-white focus:border-primary/50 outline-none resize-none"
+                          placeholder="Ex: Divergência alcista no RSI + OB"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {selectedDrawing.type === 'text' && (
+                  <div className="flex flex-col gap-1.5 border-t border-white/10 pt-3">
+                    <label className="text-[9px] font-bold text-white/40 uppercase">Anotação</label>
+                    <textarea 
+                      value={selectedDrawing.text || ''}
+                      onChange={(e) => updateSelected({ text: e.target.value })}
+                      rows={3}
+                      className="w-full px-2 py-1.5 rounded bg-white/5 border border-white/10 text-xs text-white focus:border-primary/50 outline-none resize-none"
+                      placeholder="Conteúdo da anotação..."
+                    />
+                  </div>
+                )}
+
+                <div className="mt-auto border-t border-white/10 pt-3 flex flex-col gap-2">
+                  <button
+                    onClick={() => {
+                      setDrawingsWithHistory((current) => current.filter((d) => d.id !== selectedDrawing.id));
+                      setSelectedDrawingId(null);
+                    }}
+                    className="w-full h-9 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <Trash2 size={13} />
+                    <span>Excluir Desenho</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div ref={indValuesRef} className="pointer-events-none absolute left-2 top-14 z-20 flex max-w-[calc(100%-16px)] flex-col gap-1 sm:left-3 sm:top-3">
             <div className="rounded bg-[#090D12]/70 border border-white/10 px-2 py-1 text-[9px] font-bold text-white/40 uppercase">Carregando gráfico</div>

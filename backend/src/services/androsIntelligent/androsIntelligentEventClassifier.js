@@ -1,3 +1,5 @@
+import { getAndrosMovementThresholds } from './androsIntelligentConfig.js';
+
 const RANGE_ADX_MAX = 18;
 const STRONG_ADX_MIN = 22;
 const VOLUME_BREAKOUT_MIN = 1.2;
@@ -21,7 +23,9 @@ export function classifyAndrosIntelligentEvents(snapshot) {
   const structureBias = primary.structure?.bias || 'mixed';
   const emaState = classifyEmaState(primary);
 
-  if (isStrongObservedMove({ bodyRead, volumeRatio })) {
+  const thresholds = getAndrosMovementThresholds(snapshot?.market);
+
+  if (isStrongObservedMove({ bodyRead, volumeRatio, thresholds })) {
     const direction = bodyRead.direction === 'bullish' ? 'up' : 'down';
     events.push(event(`observed_strong_${direction}_move`, price, 0.7, 'Movimento forte observado em candle fechado; registrar o que indicadores e timeframes mostravam antes do deslocamento.', {
       context, direction, bodyRead, volumeRatio, adx, trend, structureBias, emaState
@@ -41,7 +45,7 @@ export function classifyAndrosIntelligentEvents(snapshot) {
     }));
   }
 
-  if (isBreakoutConfirmed({ primary, bodyRead, volumeRatio, adx, structureBias })) {
+  if (isBreakoutConfirmed({ primary, bodyRead, volumeRatio, adx, structureBias, thresholds })) {
     const direction = bodyRead.direction === 'bullish' ? 'up' : 'down';
     events.push(event(direction === 'up' ? 'breakout_confirmed' : 'breakdown_confirmed', price, 0.64, 'Rompimento com candle fechado, volume e expansao/forca suficientes; observar sustentacao e reteste.', {
       context, direction, bodyRead, volumeRatio, adx
@@ -136,11 +140,11 @@ function isRange(primary, adx) {
   return primary.trend === 'range' || (Number.isFinite(adx) && adx < RANGE_ADX_MAX && primary.volatility !== 'expanding');
 }
 
-function isStrongObservedMove({ bodyRead, volumeRatio }) {
+function isStrongObservedMove({ bodyRead, volumeRatio, thresholds }) {
   if (!['bullish', 'bearish'].includes(bodyRead.direction)) return false;
-  const strongBody = bodyRead.bodyPct >= 0.8;
-  const wideRange = bodyRead.rangePct >= 1.2;
-  const extremeMove = bodyRead.bodyPct >= 2.5 || bodyRead.rangePct >= 3;
+  const strongBody = bodyRead.bodyPct >= thresholds.strongBodyPct;
+  const wideRange = bodyRead.rangePct >= thresholds.wideRangePct;
+  const extremeMove = bodyRead.bodyPct >= thresholds.extremeBodyPct || bodyRead.rangePct >= thresholds.extremeRangePct;
   return extremeMove || (strongBody && wideRange && volumeRatio >= 0.9);
 }
 
@@ -214,9 +218,9 @@ function isPullbackInTrend({ trend, structureBias, emaState, price, primary, rsi
   return bullishPullback || bearishPullback;
 }
 
-function isBreakoutConfirmed({ primary, bodyRead, volumeRatio, adx, structureBias }) {
+function isBreakoutConfirmed({ primary, bodyRead, volumeRatio, adx, structureBias, thresholds }) {
   if (volumeRatio < VOLUME_BREAKOUT_MIN || adx < STRONG_ADX_MIN) return false;
-  if (bodyRead.bodyPct < 0.45 || bodyRead.rangePct < 0.6) return false;
+  if (bodyRead.bodyPct < thresholds.strongBodyPct * 0.55 || bodyRead.rangePct < thresholds.wideRangePct * 0.5) return false;
   const bullish = bodyRead.direction === 'bullish' && structureBias === 'bullish' && Number(primary.distanceToResistancePct) < 1.8;
   const bearish = bodyRead.direction === 'bearish' && structureBias === 'bearish' && Number(primary.distanceToSupportPct) < 1.8;
   return bullish || bearish;

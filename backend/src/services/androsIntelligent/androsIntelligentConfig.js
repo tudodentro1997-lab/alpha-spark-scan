@@ -28,6 +28,42 @@ export const ANDROS_INTELLIGENT_MARKET_TYPE = Object.freeze({
   commodity: 'commodity'
 });
 
+export const MARKET_MOVEMENT_THRESHOLDS = Object.freeze({
+  crypto: {
+    confirmThresholdPct: 0.35,
+    strongBodyPct: 0.8,
+    wideRangePct: 1.2,
+    extremeBodyPct: 2.5,
+    extremeRangePct: 3.0
+  },
+  forex: {
+    confirmThresholdPct: 0.12,
+    strongBodyPct: 0.18,
+    wideRangePct: 0.35,
+    extremeBodyPct: 0.6,
+    extremeRangePct: 0.9
+  },
+  stock: {
+    confirmThresholdPct: 0.45,
+    strongBodyPct: 0.7,
+    wideRangePct: 1.1,
+    extremeBodyPct: 2.0,
+    extremeRangePct: 3.0
+  },
+  commodity: {
+    confirmThresholdPct: 0.30,
+    strongBodyPct: 0.5,
+    wideRangePct: 0.9,
+    extremeBodyPct: 1.5,
+    extremeRangePct: 2.5
+  }
+});
+
+export function getAndrosMovementThresholds(market) {
+  return MARKET_MOVEMENT_THRESHOLDS[String(market || '').toLowerCase()]
+    || MARKET_MOVEMENT_THRESHOLDS.crypto;
+}
+
 export function isAndrosIntelligentEnabled() {
   return String(process.env.ANDROS_INTELLIGENT_ENABLED || 'true').toLowerCase() !== 'false';
 }

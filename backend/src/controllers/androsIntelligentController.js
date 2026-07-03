@@ -10,6 +10,11 @@ export async function getAndrosIntelligentDashboard(req, res) {
   res.json({ success: true, data });
 }
 
+export async function getAndrosIntelligentAudit(req, res) {
+  const data = await androsIntelligentService.getAudit();
+  res.json({ success: true, data });
+}
+
 export async function postAndrosIntelligentSeedAssets(req, res) {
   const assets = await androsIntelligentService.ensureFixedAssets();
   res.json({ success: true, data: { count: assets.length, assets } });
@@ -58,6 +63,16 @@ export async function getAndrosIntelligentLearningStats(req, res) {
 
 export async function getAndrosIntelligentMarketStatePatterns(req, res) {
   const data = await androsIntelligentService.listMarketStatePatterns(req.query || {});
+  res.json({ success: true, data });
+}
+
+export async function getAndrosIntelligentPatternAggregates(req, res) {
+  const data = await androsIntelligentService.listPatternAggregates(req.query || {});
+  res.json({ success: true, data });
+}
+
+export async function postAndrosIntelligentPatternAggregatesBackfill(req, res) {
+  const data = await androsIntelligentService.backfillPatternAggregates(req.body || {});
   res.json({ success: true, data });
 }
 

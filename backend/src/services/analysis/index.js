@@ -25,6 +25,7 @@ import { classifyTradeContext } from './tradeContextClassifier.js';
 import { detectEarlyMove } from './earlyMoveEngine.js';
 import { formatRawPrice } from '../../utils/formatter.js';
 import { analyzeMovementLifecycle } from './movementLifecycleEngine.js';
+import { analyzePreMoveIntelligence } from './preMoveIntelligenceEngine.js';
 import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entryTimingEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
@@ -32,6 +33,7 @@ import { detectLateEntryBlocker } from './lateEntryBlocker.js';
 import { getAssetDnaProfile, resolveAssetDnaThreshold } from './assetDnaProfile.js';
 import { generateVisualReplaySvg } from './visualReplayGenerator.js';
 import { decisionAutoLearner } from './decisionAutoLearner.js';
+import { generateValidationMap } from './validationMap.js';
 
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
@@ -745,12 +747,41 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           derivatives
         });
 
+    const preMoveIntelligence = analyzePreMoveIntelligence({
+      symbol,
+      market: marketType,
+      timeframe: execTF,
+      klines5m: closed5m,
+      klines15m: closed15m,
+      klines1h: closed1h,
+      klines4h: closed4h,
+      smartMoneyContext: {
+        stage1: stage1_exec,
+        stage1_4h,
+        stage1_1d,
+        stage2: stage2_exec,
+        stage3,
+        stage4,
+        stage5,
+        zoneMap
+      },
+      reversalContext: stage6,
+      earlyMove,
+      movementLifecycle,
+      derivatives,
+      realCvd,
+      options: {
+        androsAiEngineIntegrationEnabled: process.env.ANDROS_AI_ENGINE_INTEGRATION_ENABLED === 'true'
+      }
+    });
+
     // ── Score + Signal ────────────────────────────────────────
     const stages = {
       stage1: stage1_exec, stage1_4h, stage1_1d,
       stage2: stage2_exec, stage3, zoneMap, stage4, stage5, stage6,
       earlyMove,
       movementLifecycle,
+      preMoveIntelligence,
       institutionalFlow: stageInst,
       institutionalFlowShort: stageInstShort,
       orderFlow: derivatives?.orderFlow,
@@ -885,6 +916,11 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         movementLifecycle?.scores?.continuationEntryScore || 0,
         movementLifecycle?.scores?.reversalFormationScore || 0
       ).toFixed(1)),
+      preExplosionScore: Number(preMoveIntelligence?.preExplosionScore || 0),
+      exhaustionScore: Number(preMoveIntelligence?.exhaustionScore || 0),
+      reversalReadinessScore: Number(preMoveIntelligence?.reversalReadinessScore || 0),
+      accumulationPressureScore: Number(preMoveIntelligence?.accumulationPressureScore || 0),
+      breakoutPreparationScore: Number(preMoveIntelligence?.breakoutPreparationScore || 0),
       executionTiming: Number(executionQuality.timingScore || 0),
       riskRewardQuality: Number(executionQuality.riskRewardScore || 0),
       flowConfirmation: null,
@@ -979,7 +1015,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         TRADE_QUALITY_POOR: 'A qualidade do plano esta fraca para entrada agora.',
         DNA_BARRIER_HIGH_RISK_ASSET_FILTER: 'O historico/DNA do ativo exige confirmacao mais forte antes de operar.',
         REVERSAL_FORMING_WAIT_FIRST_REACTION: 'Reversao ainda em formacao; falta a primeira reacao confirmada.',
+        REVERSAL_FORMING_WAIT_CONFIRMATION: 'Existe reversao em formacao, mas ainda falta CHOCH/reclaim/sweep confirmado antes de entrada.',
         EARLY_CONTINUATION_SCOUT_ONLY: 'Continuidade cedo demais para entrada cheia; apenas observacao ou scout pequeno.',
+        PRE_EXPLOSION_WAIT_TRIGGER: 'Possivel pre-expansao detectada, mas ainda falta rompimento, reteste ou aceitacao.',
+        BLOCK_CHASE_EXHAUSTION: 'Movimento cansado; evitar perseguir entrada na direcao atual.',
+        DEAD_RANGE_NO_EDGE: 'Range morto: falta pressao, volume ou estrutura para entrada.',
+        IGNITION_LATE_RISK_WAIT_PULLBACK: 'Ignicao inicial apareceu, mas o timing ja ficou arriscado; aguardar pullback.',
         LATE_ENTRY_BLOCKED: 'Entrada bloqueada por risco de perseguir movimento ja esticado.',
         BOS_IN_LOW_ADX_RANGE: 'Rompimento ocorreu em range fraco; precisa de aceite/volume para evitar falso rompimento.',
         NO_TRADE: 'Sem vantagem tecnica suficiente para entrar agora.'
@@ -1238,6 +1279,14 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     }
     reducedToScoutOnly = riskAdjustment.executionModeOverride === 'SCOUT';
 
+    const preMoveExecutionBlockers = [];
+    const preMovePhase = String(preMoveIntelligence?.phase || '').toUpperCase();
+    if (preMovePhase === 'PRE_EXPLOSION') preMoveExecutionBlockers.push('PRE_EXPLOSION_WAIT_TRIGGER');
+    if (preMovePhase === 'IGNITION' && entryTiming?.blocked) preMoveExecutionBlockers.push('IGNITION_LATE_RISK_WAIT_PULLBACK');
+    if (preMovePhase === 'EXHAUSTION') preMoveExecutionBlockers.push('BLOCK_CHASE_EXHAUSTION');
+    if (preMovePhase === 'REVERSAL_FORMING') preMoveExecutionBlockers.push('REVERSAL_FORMING_WAIT_CONFIRMATION');
+    if (preMovePhase === 'DEAD_RANGE') preMoveExecutionBlockers.push('DEAD_RANGE_NO_EDGE');
+
     const regimeExecutionBlockers = hasDirectionalIntent
       ? (marketRegime?.executionPolicy?.hardBlockers || [])
       : [];
@@ -1248,6 +1297,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ...(lateEntryResult.blocked ? [lateEntryResult.reason] : []),
       ...(entryTiming.blocked ? (entryTiming.blockers || ['ENTRY_TOO_LATE_WAIT_PULLBACK']) : []),
       ...regimeExecutionBlockers,
+      ...preMoveExecutionBlockers,
       ...((smcScoreObj?.hardBlockers || []).filter(Boolean)),
       ...(aiResult.tradeQuality?.grade === 'poor' ? ['TRADE_QUALITY_POOR'] : []),
     ];
@@ -1517,6 +1567,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       marketRegime,
       earlyMove,
       movementLifecycle,
+      preMoveIntelligence,
       marketSnapshot,
       antiRepaintLedger,
       dataQualityGate,
@@ -1914,6 +1965,103 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       } catch (err) {
         logger.warn(`[ANALYSIS] Falha ao gerar análise IA para ${baseSymbol}: ${err.message}`);
         result.aiAnalysis = null;
+      }
+    }
+    // ─── VALIDATION MAP INTEGRATION ────────────────────────────
+    if (result.signal === 'LONG' || result.signal === 'SHORT') {
+      const isLong = result.signal === 'LONG';
+      const entryPriceVal = Number(result.tradeStrategy?.entry || currentPrice);
+      const stopLossVal = Number(result.tradeStrategy?.stopLoss || (isLong ? entryPriceVal * 0.99 : entryPriceVal * 1.01));
+      const tp1Val = Number(result.tradeStrategy?.takeProfit1 || result.tradeStrategy?.takeProfit || (isLong ? entryPriceVal * 1.015 : entryPriceVal * 0.985));
+      const tp2Val = Number(result.tradeStrategy?.takeProfit2 || (isLong ? entryPriceVal * 1.03 : entryPriceVal * 0.97));
+      const tp3Val = Number(result.tradeStrategy?.takeProfit3 || (isLong ? entryPriceVal * 1.05 : entryPriceVal * 0.95));
+      
+      const targetDiff = Math.abs(tp1Val - entryPriceVal);
+      const stopDiff = Math.abs(entryPriceVal - stopLossVal);
+      const rrVal = stopDiff > 0 ? targetDiff / stopDiff : 1.5;
+
+      result.validationMap = {
+        status: 'EXECUTABLE',
+        symbol: baseSymbol,
+        timeframe: execTF,
+        currentPrice: currentPrice,
+        currentDecision: {
+          action: result.signal,
+          title: `Entrada de ${result.signal} Executável`,
+          message: `Sinal ativo com entrada recomendada em ${entryPriceVal}`,
+          mainReason: result.reason || 'Confluência institucional confirmada.',
+          missingConfirmations: []
+        },
+        marketContext: {
+          trend1D: stage1_1d?.trend || 'neutral',
+          trend4H: stage1_4h?.trend || 'neutral',
+          trend1H: stage1_exec?.trend || 'neutral',
+          volatility: 'NORMAL',
+          volumeState: 'NORMAL',
+          structureQuality: 1.0,
+          notes: [`Sinal executável disparado pelo motor em tempo real.`]
+        },
+        longScenario: isLong ? {
+          direction: 'LONG',
+          enabled: true,
+          scenarioQuality: 'STRONG',
+          title: 'LONG Ativo',
+          retestZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
+          suggestedEntryZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
+          stopLoss: stopLossVal,
+          targets: { tp1: tp1Val, tp2: tp2Val, tp3: tp3Val },
+          riskReward: { tp1: rrVal, tp2: rrVal * 1.5, tp3: rrVal * 2.0 }
+        } : null,
+        shortScenario: !isLong ? {
+          direction: 'SHORT',
+          enabled: true,
+          scenarioQuality: 'STRONG',
+          title: 'SHORT Ativo',
+          retestZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
+          suggestedEntryZone: { min: entryPriceVal * 0.998, max: entryPriceVal * 1.002 },
+          stopLoss: stopLossVal,
+          targets: { tp1: tp1Val, tp2: tp2Val, tp3: tp3Val },
+          riskReward: { tp1: rrVal, tp2: rrVal * 1.5, tp3: rrVal * 2.0 }
+        } : null
+      };
+    } else {
+      try {
+        const valMapParams = {
+          symbol: baseSymbol,
+          timeframe: execTF,
+          candles: execKlines,
+          currentPrice: currentPrice,
+          signalStage: 'WAIT',
+          marketData: {
+            atr: atrArray?.[atrArray.length - 1] || 0,
+            rsi: rsiMain,
+            macd: macdData,
+            emas: {
+              ema50: (typeof ema50Array !== 'undefined' && ema50Array?.[ema50Array.length - 1]?.value) || null,
+              ema200: (typeof ema200Array !== 'undefined' && ema200Array?.[ema200Array.length - 1]?.value) || null,
+            },
+            volumeState: 'NORMAL',
+            volumeData: { current: execKlines[execKlines.length - 1]?.volume || 1, average: 1 },
+            trend: {
+              d1: stage1_1d?.trend || 'neutral',
+              h4: stage1_4h?.trend || 'neutral',
+              h1: stage1_exec?.trend || 'neutral'
+            },
+            multiTimeframeComposite: null,
+            swingStructure: stage1_exec || {},
+            structure: result.marketRegime || {},
+            zoneMap: { zones: [] },
+            support: supportLevels && supportLevels[0] ? { level: supportLevels[0] } : null,
+            resistance: resistanceLevels && resistanceLevels[0] ? { level: resistanceLevels[0] } : null,
+            volumeProfile: result.volumeProfile || null,
+            antiRepaintVerdict: result.antiRepaintLedger?.verdict || 'CLEAN',
+          }
+        };
+        const valMapResult = generateValidationMap(valMapParams);
+        result.validationMap = valMapResult.validationMap;
+      } catch (err) {
+        logger.warn(`[ANALYSIS] Falha ao gerar validationMap para ${baseSymbol}: ${err.message}`);
+        result.validationMap = null;
       }
     }
 

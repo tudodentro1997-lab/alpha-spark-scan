@@ -15,6 +15,7 @@ import {
   classifySampleStage
 } from '../services/androsIntelligent/androsIntelligentStatsService.js';
 import { buildMarketStatePatternRecord } from '../services/androsIntelligent/androsIntelligentMarketStateService.js';
+import { buildPatternAggregateRecordsFromTimeline } from '../services/androsIntelligent/androsIntelligentPatternAggregateService.js';
 import { buildAndrosMovementTimeline } from '../services/androsIntelligent/androsIntelligentTimeline.js';
 
 test('Andros IA Inteligente carrega o servico completo isolado', async () => {
@@ -127,6 +128,20 @@ test('Andros IA Inteligente resolve outcome posterior sem lookahead na observaca
   assert.equal(outcome.confirmed, true);
   assert.equal(outcome.failed, false);
   assert.ok(outcome.movePct < 0);
+});
+
+test('Andros IA Inteligente usa thresholds por mercado ao resolver outcome', () => {
+  const future = [
+    { high: 100.14, low: 99.96, close: 100.13 },
+    { high: 100.16, low: 100.02, close: 100.15 },
+    { high: 100.15, low: 100.01, close: 100.12 }
+  ];
+
+  const forexOutcome = evaluateAndrosIntelligentOutcome({ market: 'forex', eventType: 'start_up_move', price: 100 }, future, {});
+  const cryptoOutcome = evaluateAndrosIntelligentOutcome({ market: 'crypto', eventType: 'start_up_move', price: 100 }, future, {});
+
+  assert.equal(forexOutcome.confirmed, true);
+  assert.equal(cryptoOutcome.inconclusive, true);
 });
 
 test('Andros IA Inteligente nao transforma pouca amostra em padrao forte', () => {
@@ -605,6 +620,63 @@ test('Andros IA Inteligente separa memoria por classe de ativo', () => {
   assert.equal(altcoin.assetClass, 'crypto_altcoin');
   assert.notEqual(btc.stateSignature, memecoin.stateSignature);
   assert.notEqual(memecoin.stateSignature, altcoin.stateSignature);
+});
+
+test('Andros IA Inteligente gera agregados por ativo, classe, mercado e evento global', () => {
+  const records = buildPatternAggregateRecordsFromTimeline({
+    _id: 'timeline_aggregate_1',
+    market: 'crypto',
+    symbol: 'PEPE/USDT',
+    primaryTimeframe: '15m',
+    eventType: 'observed_strong_up_move',
+    expectedDirection: 'up',
+    confirmed: true,
+    failed: false,
+    inconclusive: false,
+    movePct: 3.4,
+    maxFavorableMovePct: 4.1,
+    maxAdverseMovePct: 0.6,
+    windows: [
+      {
+        available: true,
+        offsetMinutes: -15,
+        candleMove: 'bullish_normal',
+        candleDirection: 'bullish',
+        rsi: 57,
+        macdHistogram: 0.04,
+        adx: 24,
+        atrPct: 1.1,
+        emaState: 'bullish',
+        volumeRatio: 1.3,
+        structureBias: 'bullish',
+        trend: 'bullish',
+        volatility: 'expanding'
+      },
+      {
+        available: true,
+        offsetMinutes: 0,
+        candleMove: 'bullish_volume_breakout',
+        candleDirection: 'bullish',
+        bodyPct: 2.8,
+        rangePct: 3.6,
+        rsi: 68,
+        macdHistogram: 0.2,
+        adx: 31,
+        atrPct: 1.4,
+        emaState: 'bullish',
+        volumeRatio: 2.2,
+        structureBias: 'bullish',
+        trend: 'bullish',
+        volatility: 'expanding'
+      }
+    ]
+  }, {});
+
+  assert.deepEqual(records.map(record => record.scopeType), ['symbol', 'asset_class', 'market', 'global_event']);
+  assert.equal(records.find(record => record.scopeType === 'symbol').symbol, 'PEPE/USDT');
+  assert.equal(records.find(record => record.scopeType === 'asset_class').assetClass, 'crypto_memecoin');
+  assert.equal(records.find(record => record.scopeType === 'market').symbol, null);
+  assert.equal(records.find(record => record.scopeType === 'global_event').timeframe, null);
 });
 
 test('Andros Movement Timeline separa indicadores antecipados, confirmados e atrasados', () => {

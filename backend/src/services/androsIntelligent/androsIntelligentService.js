@@ -7,6 +7,7 @@ import { AndrosIntelligentPattern } from '../../models/AndrosIntelligentPattern.
 import { AndrosIntelligentReport } from '../../models/AndrosIntelligentReport.js';
 import { AndrosIntelligentTimeline } from '../../models/AndrosIntelligentTimeline.js';
 import { AndrosIntelligentMarketStatePattern } from '../../models/AndrosIntelligentMarketStatePattern.js';
+import { AndrosIntelligentPatternAggregate } from '../../models/AndrosIntelligentPatternAggregate.js';
 import { exchange } from '../exchange.js';
 import logger from '../../utils/logger.js';
 import {
@@ -36,6 +37,10 @@ import {
   listMarketStatePatterns,
   updateMarketStatePatternsFromTimeline
 } from './androsIntelligentMarketStateService.js';
+import {
+  listPatternAggregates,
+  updatePatternAggregatesFromTimeline
+} from './androsIntelligentPatternAggregateService.js';
 
 class AndrosIntelligentService {
   constructor() {
@@ -120,11 +125,11 @@ class AndrosIntelligentService {
     const startedAt = new Date();
     const markets = normalizeMarkets(options.markets || options.market || ['crypto', 'forex', 'stock', 'commodity']);
     const maxAssets = Number(options.maxAssets || getAndrosIntelligentMaxAssetsPerCycle());
-    const summary = { startedAt, markets, assetsProcessed: 0, snapshots: 0, observations: 0, outcomes: 0, patternsUpdated: 0, errors: [] };
+    const summary = { startedAt, markets, assetsProcessed: 0, snapshots: 0, observations: 0, outcomes: 0, patternsUpdated: 0, patternAggregatesUpdated: 0, patternAggregateSkipped: 0, errors: [] };
 
     try {
       await this.ensureFixedAssets();
-      await this.resolveOpenOutcomes({ limit: 80 });
+      await this.resolveOpenOutcomes({ limit: 300 });
 
       const assets = await AndrosIntelligentAsset.find({ enabled: true, market: { $in: markets } })
         .sort({ fixed: -1, updatedAt: 1 })
@@ -144,7 +149,10 @@ class AndrosIntelligentService {
       }
 
       const learning = await this.updateLearnedPatterns({ limit: 200 });
+      const aggregateBackfill = await this.backfillPatternAggregates({ limit: 250 });
       summary.patternsUpdated = learning.updated;
+      summary.patternAggregatesUpdated = aggregateBackfill.updated;
+      summary.patternAggregateSkipped = aggregateBackfill.skipped;
       summary.outcomes = await AndrosIntelligentOutcome.countDocuments({ createdAt: { $gte: startedAt } });
       this.lastCycle = { ...summary, finishedAt: new Date() };
       this.lastError = null;
@@ -275,9 +283,30 @@ class AndrosIntelligentService {
       const timeline = await this.createMovementTimeline({ observation, outcome });
       await updateLearningStatsFromTimeline(timeline);
       await updateMarketStatePatternsFromTimeline(timeline, observation);
+      await updatePatternAggregatesFromTimeline(timeline, observation);
       resolved += 1;
     }
     return resolved;
+  }
+
+  async backfillPatternAggregates({ limit = 250 } = {}) {
+    const timelines = await AndrosIntelligentTimeline.find({})
+      .sort({ createdAt: -1 })
+      .limit(Math.max(1, Math.min(1000, Number(limit || 250))))
+      .lean();
+
+    let updated = 0;
+    let skipped = 0;
+    for (const timeline of timelines) {
+      const observation = timeline.observationId
+        ? await AndrosIntelligentObservation.findById(timeline.observationId).lean()
+        : null;
+      const result = await updatePatternAggregatesFromTimeline(timeline, observation || {});
+      updated += Number(result?.updated || 0);
+      skipped += Number(result?.skipped || 0);
+    }
+
+    return { timelines: timelines.length, updated, skipped };
   }
 
   async createMovementTimeline({ observation, outcome }) {
@@ -358,18 +387,47 @@ class AndrosIntelligentService {
   }
 
   async getDashboard() {
-    const [enabled, assets, observationsOpen, observationsToday, timelinesToday, patterns, reports, latestReport, recentTimelines] = await Promise.all([
+    const [
+      enabled,
+      assets,
+      observationsOpen,
+      observationsToday,
+      timelinesToday,
+      patterns,
+      aggregatePatterns,
+      reports,
+      latestReport,
+      recentTimelines
+    ] = await Promise.all([
       getAndrosIntelligentEnabledSetting(),
       AndrosIntelligentAsset.countDocuments({ enabled: true }),
       AndrosIntelligentObservation.countDocuments({ status: 'open' }),
       AndrosIntelligentObservation.countDocuments({ createdAt: { $gte: startOfDay() } }),
       AndrosIntelligentTimeline.countDocuments({ createdAt: { $gte: startOfDay() } }),
       AndrosIntelligentPattern.find({}).sort({ occurrences: -1, confirmationRate: -1 }).limit(10).lean(),
+      AndrosIntelligentPatternAggregate.find({}).sort({ occurrences: -1, confirmationRate: -1 }).limit(24).lean(),
       AndrosIntelligentReport.find({}).sort({ createdAt: -1 }).limit(3).lean(),
       AndrosIntelligentReport.findOne({ type: 'daily', market: 'all', symbol: null }).sort({ generatedAt: -1, createdAt: -1 }).lean(),
       AndrosIntelligentTimeline.find({}).sort({ anchorTime: -1 }).limit(5).lean()
     ]);
-    return { status: { ...this.getStatus(), enabled, settingEnabled: enabled }, assets, observationsOpen, observationsToday, timelinesToday, topPatterns: patterns, recentReports: reports, latestReport, recentTimelines };
+    return {
+      status: { ...this.getStatus(), enabled, settingEnabled: enabled },
+      assets,
+      observationsOpen,
+      observationsToday,
+      timelinesToday,
+      topPatterns: patterns,
+      aggregatePatterns: {
+        all: aggregatePatterns,
+        byAssetClass: aggregatePatterns.filter(pattern => pattern.scopeType === 'asset_class'),
+        byMarket: aggregatePatterns.filter(pattern => pattern.scopeType === 'market'),
+        globalEvents: aggregatePatterns.filter(pattern => pattern.scopeType === 'global_event'),
+        bySymbol: aggregatePatterns.filter(pattern => pattern.scopeType === 'symbol')
+      },
+      recentReports: reports,
+      latestReport,
+      recentTimelines
+    };
   }
 
   async listObservations(query = {}) {
@@ -401,6 +459,149 @@ class AndrosIntelligentService {
 
   async listMarketStatePatterns(query = {}) {
     return listMarketStatePatterns(query);
+  }
+
+  async listPatternAggregates(query = {}) {
+    return listPatternAggregates(query);
+  }
+
+  async getAudit() {
+    const now = new Date();
+    const since24h = new Date(now.getTime() - 24 * 60 * 60_000);
+    const startToday = startOfDay();
+
+    const [
+      assetsEnabled,
+      snapshots24h,
+      observations24h,
+      observationsOpen,
+      observationsResolvedToday,
+      observationsInconclusiveToday,
+      outcomes24h,
+      outcomesTotal,
+      timelines24h,
+      timelinesToday,
+      patternsTotal,
+      patternsWithOneOccurrence,
+      patternsWithAtLeast3,
+      patternsWithAtLeast10,
+      patternsWithAtLeast30,
+      aggregatesTotal,
+      aggregatesWithAtLeast10,
+      symbolLevelPatterns,
+      assetClassLevelPatterns,
+      marketLevelPatterns,
+      globalEventPatterns,
+      oldestOpenObservation,
+      openObservations,
+      eventsByType24h,
+      outcomesByType24h,
+      outcomeStats
+    ] = await Promise.all([
+      AndrosIntelligentAsset.countDocuments({ enabled: true }),
+      AndrosIntelligentSnapshot.countDocuments({ timestamp: { $gte: since24h } }),
+      AndrosIntelligentObservation.countDocuments({ createdAt: { $gte: since24h } }),
+      AndrosIntelligentObservation.countDocuments({ status: 'open' }),
+      AndrosIntelligentObservation.countDocuments({ status: 'resolved', updatedAt: { $gte: startToday } }),
+      AndrosIntelligentObservation.countDocuments({ status: 'inconclusive', updatedAt: { $gte: startToday } }),
+      AndrosIntelligentOutcome.countDocuments({ createdAt: { $gte: since24h } }),
+      AndrosIntelligentOutcome.countDocuments({}),
+      AndrosIntelligentTimeline.countDocuments({ createdAt: { $gte: since24h } }),
+      AndrosIntelligentTimeline.countDocuments({ createdAt: { $gte: startToday } }),
+      AndrosIntelligentPattern.countDocuments({}),
+      AndrosIntelligentPattern.countDocuments({ occurrences: 1 }),
+      AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 3 } }),
+      AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 10 } }),
+      AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 30 } }),
+      AndrosIntelligentPatternAggregate.countDocuments({}),
+      AndrosIntelligentPatternAggregate.countDocuments({ occurrences: { $gte: 10 } }),
+      AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'symbol' }),
+      AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'asset_class' }),
+      AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'market' }),
+      AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'global_event' }),
+      AndrosIntelligentObservation.findOne({ status: 'open' }).sort({ createdAt: 1 }).lean(),
+      AndrosIntelligentObservation.find({ status: 'open' }).select('market symbol primaryTimeframe eventType createdAt timestamp').lean(),
+      AndrosIntelligentObservation.aggregate([
+        { $match: { createdAt: { $gte: since24h } } },
+        { $group: { _id: '$eventType', count: { $sum: 1 } } },
+        { $sort: { count: -1 } }
+      ]),
+      AndrosIntelligentOutcome.aggregate([
+        { $match: { createdAt: { $gte: since24h } } },
+        { $group: { _id: '$outcomeLabel', count: { $sum: 1 } } },
+        { $sort: { count: -1 } }
+      ]),
+      AndrosIntelligentOutcome.aggregate([
+        {
+          $group: {
+            _id: null,
+            confirmed: { $sum: { $cond: ['$confirmed', 1, 0] } },
+            failed: { $sum: { $cond: ['$failed', 1, 0] } },
+            inconclusive: { $sum: { $cond: ['$inconclusive', 1, 0] } }
+          }
+        }
+      ])
+    ]);
+
+    const openHealth = summarizeOpenObservationHealth(openObservations, now);
+    const stats = outcomeStats[0] || { confirmed: 0, failed: 0, inconclusive: 0 };
+    const percentSingleOccurrence = patternsTotal ? patternsWithOneOccurrence / patternsTotal : 0;
+    const confirmedRate24h = outcomes24h ? Number((outcomesByType24h.reduce((sum, item) => /confirmed$/.test(String(item._id)) ? sum + item.count : sum, 0) / outcomes24h).toFixed(4)) : 0;
+    const inconclusiveRate24h = outcomes24h ? Number((outcomesByType24h.reduce((sum, item) => /inconclusive$/.test(String(item._id)) ? sum + item.count : sum, 0) / outcomes24h).toFixed(4)) : 0;
+
+    const payload = {
+      status: {
+        ...this.getStatus(),
+        generatedAt: now
+      },
+      totals: {
+        assetsEnabled,
+        snapshots24h,
+        observations24h,
+        observationsOpen,
+        observationsResolvedToday,
+        observationsInconclusiveToday,
+        outcomes24h,
+        outcomesTotal,
+        timelines24h,
+        timelinesCreatedToday: timelinesToday,
+        patternsTotal,
+        patternsWithOneOccurrence,
+        patternsWithAtLeast3,
+        patternsWithAtLeast10,
+        patternsWithAtLeast30,
+        aggregatesTotal,
+        aggregatesWithAtLeast10
+      },
+      openObservationHealth: {
+        totalOpen: observationsOpen,
+        olderThanExpected: openHealth.olderThanExpected,
+        oldestOpenAt: oldestOpenObservation?.createdAt || null,
+        byTimeframe: openHealth.byTimeframe,
+        examplesOlderThanExpected: openHealth.examplesOlderThanExpected
+      },
+      fragmentation: {
+        symbolLevelPatterns,
+        assetClassLevelPatterns,
+        marketLevelPatterns,
+        globalEventPatterns,
+        percentSingleOccurrence
+      },
+      detectionHealth: {
+        eventsByType24h: eventsByType24h.map(item => ({ eventType: item._id, count: item.count })),
+        outcomesByType24h: outcomesByType24h.map(item => ({ outcomeLabel: item._id, count: item.count })),
+        confirmedOutcomesTotal: stats.confirmed,
+        failedOutcomesTotal: stats.failed,
+        inconclusiveOutcomesTotal: stats.inconclusive,
+        confirmedRate24h,
+        inconclusiveRate24h
+      }
+    };
+
+    return {
+      ...payload,
+      recommendations: buildAuditRecommendations(payload)
+    };
   }
 
   async getLearningSummary(query = {}) {
@@ -1214,6 +1415,68 @@ function summarizeAssets(observations) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([key, count]) => ({ key, count }));
+}
+
+function summarizeOpenObservationHealth(openObservations = [], now = new Date()) {
+  const byTimeframe = {};
+  const examplesOlderThanExpected = [];
+  let olderThanExpected = 0;
+
+  for (const observation of openObservations || []) {
+    const timeframe = observation.primaryTimeframe || 'unknown';
+    if (!byTimeframe[timeframe]) byTimeframe[timeframe] = { total: 0, olderThanExpected: 0 };
+    byTimeframe[timeframe].total += 1;
+
+    const createdAt = new Date(observation.createdAt || observation.timestamp);
+    const ageHours = (now.getTime() - createdAt.getTime()) / 3_600_000;
+    const maxHours = observation.market === 'crypto' && timeframe === '15m' ? 3 : 8;
+    if (Number.isFinite(ageHours) && ageHours > maxHours) {
+      olderThanExpected += 1;
+      byTimeframe[timeframe].olderThanExpected += 1;
+      if (examplesOlderThanExpected.length < 8) {
+        examplesOlderThanExpected.push({
+          market: observation.market,
+          symbol: observation.symbol,
+          timeframe,
+          eventType: observation.eventType,
+          createdAt: observation.createdAt,
+          ageHours: Number(ageHours.toFixed(2)),
+          expectedMaxHours: maxHours
+        });
+      }
+    }
+  }
+
+  return { olderThanExpected, byTimeframe, examplesOlderThanExpected };
+}
+
+function buildAuditRecommendations(audit) {
+  const recommendations = [];
+  if (audit.totals.snapshots24h === 0) {
+    recommendations.push('Pouca coleta: nenhum snapshot foi criado nas ultimas 24h. Verificar scheduler, providers e ANDROS_INTELLIGENT_ENABLED.');
+  }
+  if (audit.totals.observations24h === 0 && audit.totals.snapshots24h > 0) {
+    recommendations.push('Snapshots existem, mas observacoes nao foram criadas. Revisar thresholds/event classifiers para movimentos do mercado atual.');
+  }
+  if (audit.totals.outcomes24h === 0 && audit.totals.observationsOpen > 0) {
+    recommendations.push('Observacoes abertas nao estao virando outcomes nas ultimas 24h. Verificar candles futuros/cache e backlog de resolveOpenOutcomes.');
+  }
+  if (audit.openObservationHealth.olderThanExpected > 0) {
+    recommendations.push(`${audit.openObservationHealth.olderThanExpected} observacoes abertas passaram da janela esperada; priorizar resolucao por mercado/timeframe.`);
+  }
+  if (audit.fragmentation.percentSingleOccurrence >= 0.6 && audit.totals.aggregatesTotal === 0) {
+    recommendations.push('Fragmentacao por ativo: muitos padroes especificos com 1 ocorrencia e ainda sem agregados. Rodar novos ciclos para popular PatternAggregate.');
+  }
+  if (audit.totals.aggregatesTotal > 0 && audit.totals.aggregatesWithAtLeast10 === 0) {
+    recommendations.push('Agregacao ja existe, mas ainda esta em amostra pequena. Nao usar como regra ate atingir pelo menos 10 ocorrencias.');
+  }
+  if (audit.detectionHealth.inconclusiveRate24h >= 0.65 && audit.totals.outcomes24h >= 10) {
+    recommendations.push('Taxa de inconclusivos alta. Revisar thresholds por mercado/timeframe ou janela de avaliacao posterior.');
+  }
+  if (!recommendations.length) {
+    recommendations.push('Funil operacional sem bloqueio obvio neste snapshot. Continuar acumulando amostras e acompanhar agregados por classe/mercado.');
+  }
+  return recommendations;
 }
 
 export const androsIntelligentService = new AndrosIntelligentService();

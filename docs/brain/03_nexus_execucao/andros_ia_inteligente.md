@@ -574,6 +574,50 @@ Uso proibido:
 - dizer que o Andros "sabe operar" com pouca amostra;
 - aplicar regra no motor principal sem replay, backtest e walk-forward.
 
+## 2026-07-03 - Auditoria e correcao de aprendizado fragmentado
+
+Problema auditado:
+
+- O painel do Andros IA mostrava muitos padroes com apenas 1 ocorrencia.
+- A causa principal estava na fragmentacao estatistica: o aprendizado antigo agrupava por `market + symbol + timeframe + eventType`, entao cada ativo ficava isolado demais.
+- Isso preserva detalhe por moeda, mas impede descobrir recorrencias de classe, mercado e tipo de evento.
+
+Correcao aplicada:
+
+- Criado agregado estatistico em quatro camadas:
+  - `symbol`: comportamento do ativo especifico;
+  - `asset_class`: BTC, ETH, altcoins, memecoins, Forex, acoes e commodities separados;
+  - `market`: cripto, forex, stock e commodity;
+  - `global_event`: comportamento geral do tipo de evento dentro do mercado.
+- O agregado salva ocorrencias, confirmacoes, falhas, inconclusivos, taxa de confirmacao, taxa de falha, MFE/MAE/movimento medio, ranges de indicadores antes/durante/depois e lead-lag.
+- O update e idempotente por timeline via `sourceTimelineKeys`, evitando contagem duplicada.
+- O ciclo do Andros IA executa backfill leve das timelines recentes para popular agregados ja existentes.
+- Admin ganhou endpoint:
+  - `GET /api/admin/andros-intelligent/audit`
+  - `GET /api/admin/andros-intelligent/pattern-aggregates`
+  - `POST /api/admin/andros-intelligent/pattern-aggregates/backfill`
+- O painel ganhou bloco `Aprendizado agregado por camadas` e acao `Consolidar historico`.
+- Thresholds de deteccao/outcome passaram a respeitar mercado:
+  - cripto;
+  - forex;
+  - acoes;
+  - commodities.
+
+Arquivos principais:
+
+- `backend/src/models/AndrosIntelligentPatternAggregate.js`
+- `backend/src/services/androsIntelligent/androsIntelligentPatternAggregateService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `backend/src/services/androsIntelligent/androsIntelligentEventClassifier.js`
+- `backend/src/services/androsIntelligent/androsIntelligentBrain.js`
+- `src/components/AndrosIntelligentPanel.tsx`
+
+Limite tecnico:
+
+- O Andros IA continua sendo cerebro observacional privado. Ele nao gera sinal, nao opera e nao altera regra do motor principal sozinho.
+- Os agregados sao hipotese ate alcancarem amostra minima. Recalibracao do motor principal ainda exige replay/backtest/walk-forward.
+
 Validacao:
 
 ```powershell

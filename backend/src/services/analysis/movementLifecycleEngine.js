@@ -408,7 +408,10 @@ export function analyzeMovementLifecycle({
     return direction === 'LONG' ? /low|bull|down/.test(type) : /high|bear|up/.test(type);
   });
   const choch = stage1?.choch === true;
-  const stageExhaustion = stage6?.isWeakening === true || stage6?.exhaustionLevel === 'high';
+  const stageExhaustion =
+    stage6?.isWeakening === true ||
+    Number(stage6?.exhaustionLevel || 0) >= 0.6 ||
+    Number(stage6?.absorptionLevel || 0) >= 0.6;
   const oiChangePct = Number(derivatives?.oiChangePct ?? derivatives?.openInterestChangePct ?? 0) || 0;
 
   let compressionScore = weightedAverage(scoredFrames, 'compression');

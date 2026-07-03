@@ -540,10 +540,11 @@ export async function executeManualTrade(signal: any) {
 /**
  * Gráfico: Busca o layout salvo do usuário para um ativo específico
  */
-export async function fetchChartLayout(symbol: string) {
+export async function fetchChartLayout(symbol: string, market: string = 'spot', timeframe: string = '15m') {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await authFetch(`${getApiBaseUrl()}/chart/layout/${formatted}`);
+    const query = `?market=${encodeURIComponent(market)}&timeframe=${encodeURIComponent(timeframe)}`;
+    const response = await authFetch(`${getApiBaseUrl()}/chart/layout/${formatted}${query}`);
     return await handleResponse(response);
   } catch (error) {
     console.error(`⚠️ Erro ao buscar layout do gráfico para ${symbol}:`, error);
@@ -554,10 +555,16 @@ export async function fetchChartLayout(symbol: string) {
 /**
  * Gráfico: Salva o layout (desenhos, indicadores, timeframe) do usuário
  */
-export async function saveChartLayout(symbol: string, layoutData: { timeframe?: string; indicators?: any; drawings?: any[] }) {
+export async function saveChartLayout(
+  symbol: string,
+  layoutData: { timeframe?: string; indicators?: any; drawings?: any[]; layoutVersion?: number },
+  market: string = 'spot'
+) {
   try {
     const formatted = symbol.replace('/', '-').toUpperCase();
-    const response = await authFetch(`${getApiBaseUrl()}/chart/layout/${formatted}`, {
+    const timeframe = layoutData.timeframe || '15m';
+    const query = `?market=${encodeURIComponent(market)}&timeframe=${encodeURIComponent(timeframe)}`;
+    const response = await authFetch(`${getApiBaseUrl()}/chart/layout/${formatted}${query}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

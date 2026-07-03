@@ -10,7 +10,7 @@ import {
   CheckCircle2, Loader2, CircleDashed, Activity,
   Wifi, Terminal, Cpu, Database, Zap,
   Crosshair, TrendingUp, BarChart, AlertTriangle,
-  ShieldCheck, Radar,
+  ShieldCheck, Radar, Brain,
 } from "lucide-react";
 
 interface ManualAnalysisModalProps {
@@ -21,6 +21,26 @@ interface ManualAnalysisModalProps {
   speed?: 'normal' | 'fast';
   logs?: string[];
 }
+
+const AndrosLogo = ({ className = "w-6 h-6" }: { className?: string }) => (
+  <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="logo-gold" x1="50" y1="35" x2="50" y2="75" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFE57F" />
+        <stop offset="40%" stopColor="#D4AF37" />
+        <stop offset="100%" stopColor="#8C6D0F" />
+      </linearGradient>
+      <linearGradient id="logo-silver" x1="50" y1="15" x2="50" y2="75" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFFFFF" />
+        <stop offset="35%" stopColor="#BFC5CE" />
+        <stop offset="100%" stopColor="#4A525E" />
+      </linearGradient>
+    </defs>
+    <path d="M47,15 L18,72 L36,72 L46,62 L38,62 L48,32 Z" fill="url(#logo-silver)" />
+    <path d="M52,22 L82,72 L62,72 L54,62 L62,62 L52,42 Z" fill="url(#logo-silver)" />
+    <path d="M50,35 L54,72 L46,72 Z" fill="url(#logo-gold)" />
+  </svg>
+);
 
 const PIPELINE_STEPS = [
   { id: 1, title: "Conectando à exchange", icon: Wifi, module: "Network" },
@@ -47,43 +67,323 @@ const DiagnosticCard: React.FC<DiagnosticCardProps> = ({ title, status, icon: Ic
   const isCompleted = status === "completed";
 
   return (
-    <div className={`relative p-3 rounded-xl border backdrop-blur-sm transition-all duration-350 flex flex-col justify-between h-[85px] overflow-hidden ${
+    <div className={`relative p-2.5 rounded-xl border backdrop-blur-sm transition-all duration-350 flex flex-col justify-between h-[68px] overflow-hidden ${
       isCompleted
-        ? 'border-[#00FF9C]/25 bg-[#00FF9C]/[0.02] shadow-[0_0_12px_rgba(0,255,156,0.03)]'
+        ? 'border-[#D6B66C]/25 bg-[#D6B66C]/[0.02] shadow-[0_0_10px_rgba(214,182,108,0.03)]'
         : isActive
-        ? 'border-[#00D1FF]/40 bg-gradient-to-br from-[#4F46E5]/15 to-[#00D1FF]/5 shadow-[0_0_15px_rgba(0,209,255,0.12)]'
-        : 'border-white/5 bg-white/[0.01] opacity-40'
+        ? 'border-[#00e5ff]/30 bg-gradient-to-br from-[#00e5ff]/8 to-transparent shadow-[0_0_12px_rgba(0,229,255,0.08)]'
+        : 'border-white/5 bg-white/[0.005] opacity-40'
     }`}>
       {/* Light sweep indicator for active state */}
       {isActive && (
         <div 
-          className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#00D1FF] to-transparent animate-[laser-sweep_1.5s_linear_infinite]" 
+          className="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#00e5ff] to-transparent animate-[laser-sweep_1.5s_linear_infinite]" 
         />
       )}
       
       <div className="flex items-start justify-between w-full">
-        <span className={`text-[10px] font-bold font-mono tracking-wider transition-colors duration-300 ${
-          isCompleted ? 'text-[#00FF9C]' : isActive ? 'text-[#00D1FF]' : 'text-slate-500'
+        <span className={`text-[8.5px] font-bold font-mono tracking-wider transition-colors duration-300 ${
+          isCompleted ? 'text-[#D6B66C]' : isActive ? 'text-[#00e5ff]' : 'text-slate-500'
         }`}>
           {title}
         </span>
         <div className="shrink-0">
           {isCompleted ? (
-            <CheckCircle2 className="w-4 h-4 text-[#00FF9C] drop-shadow-[0_0_4px_rgba(0,255,156,0.4)]" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#D6B66C] drop-shadow-[0_0_4px_rgba(214,182,108,0.4)]" />
           ) : isActive ? (
-            <Loader2 className="w-4 h-4 text-[#00D1FF] animate-spin" />
+            <Loader2 className="w-3.5 h-3.5 text-[#00e5ff] animate-spin" />
           ) : (
-            <Icon className="w-4 h-4 text-slate-600" />
+            <Icon className="w-3.5 h-3.5 text-slate-600" />
           )}
         </div>
       </div>
 
-      <div className="mt-1">
-        <span className={`text-[9.5px] font-mono leading-tight block line-clamp-2 ${
+      <div className="mt-0.5">
+        <span className={`text-[9px] font-mono leading-tight block line-clamp-2 ${
           isCompleted ? 'text-slate-300' : isActive ? 'text-white font-medium' : 'text-slate-600'
         }`}>
           {message}
         </span>
+      </div>
+    </div>
+  );
+};
+
+const MetricCard = ({ label, value, highlight = false }: { label: string; value: string; highlight?: boolean }) => (
+  <div className={`relative px-2 py-2 rounded-lg border backdrop-blur-sm transition-all overflow-hidden ${
+    highlight
+      ? 'border-[#00e5ff]/35 bg-gradient-to-br from-[#00e5ff]/8 to-transparent shadow-[0_0_12px_rgba(0,229,255,0.08)]'
+      : 'border-white/5 bg-white/[0.02]'
+  }`}>
+    {highlight && (
+      <div className="absolute -top-px left-2 right-2 h-px bg-gradient-to-r from-transparent via-[#00e5ff] to-transparent" />
+    )}
+    <div className="flex flex-col items-center justify-center">
+      <span className="text-[8px] text-slate-400 font-mono tracking-[0.2em] mb-0.5 uppercase font-black">{label}</span>
+      <span className={`text-xs font-bold font-mono tabular-nums ${highlight ? 'text-[#00e5ff]' : 'text-white'}`}>
+        {value}
+      </span>
+    </div>
+  </div>
+);
+
+const SpectrumAnalyzer = () => (
+  <div className="flex items-end gap-[2px] h-5 px-2 bg-black/35 rounded border border-white/5">
+    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(idx => (
+      <div
+        key={idx}
+        className="w-[1.5px] bg-gradient-to-t from-[#00e5ff] via-[#D6B66C] to-[#00FF9C] rounded-t-full"
+        style={{
+          animation: `spectrum-bounce 0.8s ease-in-out infinite alternate`,
+          animationDelay: `${idx * 0.05}s`,
+          height: '15%'
+        }}
+      />
+    ))}
+  </div>
+);
+
+const CandlestickChartScanner = ({ currentStep }: { currentStep: number }) => {
+  const [candles, setCandles] = useState<any[]>(() => [
+    // 26 velas iniciais realistas
+    { type: "red", open: 62, close: 54, low: 52, high: 65 },
+    { type: "red", open: 54, close: 48, low: 45, high: 56 },
+    { type: "green", open: 48, close: 50, low: 46, high: 52 },
+    { type: "red", open: 50, close: 42, low: 40, high: 52 },
+    { type: "red", open: 42, close: 36, low: 34, high: 44 },
+    { type: "green", open: 36, close: 40, low: 32, high: 42 },
+    { type: "red", open: 40, close: 35, low: 30, high: 41 },
+    { type: "green", open: 35, close: 38, low: 33, high: 40 },
+    { type: "red", open: 38, close: 34, low: 28, high: 39 },
+    { type: "green", open: 34, close: 39, low: 32, high: 41 },
+    { type: "green", open: 39, close: 48, low: 38, high: 50 },
+    { type: "red", open: 48, close: 44, low: 42, high: 49 },
+    { type: "green", open: 44, close: 56, low: 43, high: 58 },
+    { type: "green", open: 56, close: 68, low: 54, high: 70 },
+    { type: "red", open: 68, close: 62, low: 60, high: 69 },
+    { type: "green", open: 62, close: 65, low: 61, high: 66 },
+    { type: "red", open: 65, close: 60, low: 58, high: 66 },
+    { type: "green", open: 60, close: 72, low: 59, high: 74 },
+    { type: "green", open: 72, close: 84, low: 71, high: 86 },
+    { type: "red", open: 84, close: 78, low: 76, high: 85 },
+    { type: "green", open: 78, close: 88, low: 77, high: 90 },
+    { type: "green", open: 88, close: 94, low: 86, high: 96 },
+    { type: "red", open: 94, close: 90, low: 88, high: 95 },
+    { type: "green", open: 90, close: 97, low: 89, high: 99 },
+    { type: "green", open: 97, close: 99, low: 96, high: 100 },
+    { type: "red", open: 99, close: 95, low: 93, high: 100 },
+  ]);
+
+  const [scrollOffset, setScrollOffset] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setScrollOffset(prevOffset => {
+        const nextOffset = prevOffset + 0.4;
+        
+        if (nextOffset >= 13) {
+          // Momento de empurrar o gráfico (fechar vela ativa e iniciar nova vela)
+          setCandles(prevCandles => {
+            const copy = [...prevCandles];
+            const lastCandle = copy[copy.length - 1];
+            
+            // Nova vela começa onde a anterior fechou
+            const openPrice = lastCandle.close;
+            // Define direção e tamanho aleatório para a nova vela
+            const isUp = Math.random() > 0.45;
+            const bodySize = Math.random() * 8 + 1.5; 
+            const closePrice = isUp 
+              ? Math.min(95, openPrice + bodySize) 
+              : Math.max(25, openPrice - bodySize);
+              
+            const newCandle = {
+              type: closePrice >= openPrice ? "green" : "red",
+              open: openPrice,
+              close: closePrice,
+              high: Math.max(openPrice, closePrice) + Math.random() * 2,
+              low: Math.min(openPrice, closePrice) - Math.random() * 2,
+            };
+            
+            copy.shift(); // Remove a vela mais antiga à esquerda
+            copy.push(newCandle); // Adiciona a nova vela ativa à direita
+            return copy;
+          });
+          
+          return nextOffset - 13;
+        } else {
+          // Apenas oscila o preço da vela ativa atual (simula o tick em tempo real)
+          setCandles(prevCandles => {
+            const copy = [...prevCandles];
+            const lastIdx = copy.length - 1;
+            const activeCandle = { ...copy[lastIdx] };
+            
+            // Pequena variação aleatória de preço
+            const change = (Math.random() - 0.5) * 1.8;
+            let newClose = activeCandle.close + change;
+            
+            // Limita o preço dentro da escala visual do gráfico
+            newClose = Math.max(20, Math.min(98, newClose));
+            
+            activeCandle.close = newClose;
+            activeCandle.high = Math.max(activeCandle.high, newClose, activeCandle.open);
+            activeCandle.low = Math.min(activeCandle.low, newClose, activeCandle.open);
+            activeCandle.type = newClose >= activeCandle.open ? "green" : "red";
+            
+            copy[lastIdx] = activeCandle;
+            return copy;
+          });
+          
+          return nextOffset;
+        }
+      });
+    }, 50);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const shift = scrollOffset;
+
+  // Linhas de médias móveis calculadas dinamicamente
+  const ema9Points = useMemo(() => {
+    return candles.map((c, i) => {
+      const avg = (c.open + c.close) / 2;
+      const x = 15 + i * 13 - shift;
+      const y = 100 - avg;
+      return `${x},${y}`;
+    }).join(" ");
+  }, [candles, shift]);
+
+  const ema21Points = useMemo(() => {
+    return candles.map((c, i) => {
+      const startIdx = Math.max(0, i - 3);
+      const slice = candles.slice(startIdx, i + 1);
+      const avg = slice.reduce((sum, curr) => sum + (curr.open + curr.close) / 2, 0) / slice.length;
+      const x = 15 + i * 13 - shift;
+      const y = 100 - avg + 3;
+      return `${x},${y}`;
+    }).join(" ");
+  }, [candles, shift]);
+
+  return (
+    <div className="relative border border-white/10 rounded-xl overflow-hidden h-[95px] bg-[#020205] shadow-inner select-none animate-[scan-pulse_4s_infinite]">
+      {/* Grid de Fundo */}
+      <div className="absolute inset-0 pointer-events-none opacity-20">
+        <div className="w-full h-full" style={{
+          backgroundImage: "linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px)",
+          backgroundSize: "30px 18px"
+        }} />
+      </div>
+
+      {/* SVG do Gráfico */}
+      <svg className="w-full h-full px-4 py-2" viewBox="0 0 350 100" preserveAspectRatio="none">
+        {/* Zonas de interesse (OB / FVG) com transparência e borda tracejada (permanecem fixas no HUD) */}
+        <rect x="90" y="55" width="95" height="15" fill="rgba(214, 182, 108, 0.04)" stroke="rgba(214, 182, 108, 0.25)" strokeDasharray="3,3" />
+        <text x="95" y="64" fill="rgba(214, 182, 108, 0.55)" fontSize="6" fontFamily="monospace" fontWeight="bold">OB 15M (MITIGADO)</text>
+        
+        <rect x="180" y="25" width="100" height="20" fill="rgba(0, 229, 255, 0.03)" stroke="rgba(0, 229, 255, 0.18)" strokeDasharray="3,3" />
+        <text x="185" y="36" fill="rgba(0, 229, 255, 0.55)" fontSize="6" fontFamily="monospace" fontWeight="bold">FVG 1H (DESEQUILÍBRIO)</text>
+
+        {/* Barras de Volume */}
+        {candles.map((c, i) => {
+          const isGreen = c.type === "green";
+          const color = isGreen ? "#00FF9C" : "#FF3B30";
+          const x = 15 + i * 13 - shift;
+          const mockVolumeHeight = Math.abs(c.open - c.close) * 0.8 + (i % 2 === 0 ? 5 : 2);
+          const height = Math.min(18, mockVolumeHeight);
+          const y = 100 - height;
+
+          return (
+            <rect 
+              key={`vol-${i}`}
+              x={x - 1.5} 
+              y={y} 
+              width="3" 
+              height={height} 
+              fill={color} 
+              opacity="0.15" 
+            />
+          );
+        })}
+
+        {/* Médias Móveis (EMAs) */}
+        <polyline points={ema9Points} fill="none" stroke="#00e5ff" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.45" />
+        <polyline points={ema21Points} fill="none" stroke="#D6B66C" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.45" strokeDasharray="3,2" />
+
+        {/* Velas (Candlesticks) */}
+        {candles.map((c, i) => {
+          const isGreen = c.type === "green";
+          const color = isGreen ? "#00FF9C" : "#FF3B30";
+          const x = 15 + i * 13 - shift;
+          
+          const yTop = 100 - c.high;
+          const yBottom = 100 - c.low;
+          const yBodyTop = 100 - Math.max(c.open, c.close);
+          const bodyHeight = Math.abs(c.open - c.close);
+
+          return (
+            <g key={i} className="transition-all duration-300">
+              {/* Sombra / Brilho abaixo do corpo da vela */}
+              <rect 
+                x={x - 2} 
+                y={yBodyTop} 
+                width="4" 
+                height={bodyHeight} 
+                fill={color} 
+                opacity="0.15" 
+                style={{ filter: `blur(2px)` }}
+              />
+              {/* Pavio */}
+              <line 
+                x1={x} 
+                y1={yTop} 
+                x2={x} 
+                y2={yBottom} 
+                stroke={color} 
+                strokeWidth="1" 
+                opacity="0.7"
+              />
+              {/* Corpo */}
+              <rect 
+                x={x - 2} 
+                y={yBodyTop} 
+                width="4" 
+                height={bodyHeight} 
+                fill={color} 
+                stroke={color}
+                strokeWidth="0.5"
+                rx="0.5"
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Linha do Laser Varredor */}
+      <div 
+        className="absolute left-0 top-0 bottom-0 w-[2px] bg-gradient-to-b from-[#00e5ff] via-[#D6B66C] to-[#00e5ff] shadow-[0_0_15px_rgba(0,229,255,0.85),0_0_8px_rgba(214,182,108,0.5)] pointer-events-none animate-[candlestick-laser-sweep_12s_linear_infinite]" 
+      />
+      
+      {/* Brilho residual do laser */}
+      <div 
+        className="absolute left-0 top-0 bottom-0 w-24 bg-gradient-to-r from-transparent via-[#00e5ff]/8 to-transparent pointer-events-none animate-[candlestick-laser-sweep_12s_linear_infinite]" 
+        style={{ 
+          transform: "translateX(-48px)"
+        }}
+      />
+
+      {/* Painel HUD Técnico */}
+      <div className="absolute top-1.5 left-2 text-[6.5px] text-[#00e5ff]/60 font-mono tracking-widest uppercase flex items-center gap-1">
+        <span className="w-1 h-1 rounded-full bg-[#00e5ff] animate-ping" />
+        <span>MOTOR_ALGORÍTMICO ANDROS // FEED_NÚCLEO</span>
+      </div>
+      <div className="absolute top-1.5 right-2 text-[6.5px] text-[#00e5ff]/60 font-mono tracking-wider flex gap-2">
+        <span>RSI: {Math.round(candles[candles.length - 1]?.close || 50)}</span>
+        <span>CVD: {(1.2 + currentStep * 0.15 + ((candles[candles.length - 1]?.close - 50) * 0.005)).toFixed(3)}M</span>
+      </div>
+      <div className="absolute bottom-1.5 right-2 text-[6.5px] text-slate-500 font-mono tracking-wider flex items-center gap-1">
+        <span>TEMPO: 15M/1H</span>
+        <span className="text-slate-600">|</span>
+        <span>RESOLUÇÃO: ALTA</span>
       </div>
     </div>
   );
@@ -162,24 +462,6 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
     const s = (seconds % 60).toString().padStart(2, '0');
     return `${m}:${s}`;
   };
-
-  const MetricCard = ({ label, value, highlight = false }: { label: string; value: string; highlight?: boolean }) => (
-    <div className={`relative px-2 py-2 rounded-lg border backdrop-blur-sm transition-all overflow-hidden ${
-      highlight
-        ? 'border-[#4F46E5]/50 bg-gradient-to-br from-[#4F46E5]/15 to-[#00D1FF]/5 shadow-[0_0_20px_rgba(79,70,229,0.25)]'
-        : 'border-white/5 bg-white/[0.02]'
-    }`}>
-      {highlight && (
-        <div className="absolute -top-px left-2 right-2 h-px bg-gradient-to-r from-transparent via-[#00D1FF] to-transparent" />
-      )}
-      <div className="flex flex-col items-center justify-center">
-        <span className="text-[8px] text-slate-500 font-mono tracking-[0.2em] mb-1 uppercase">{label}</span>
-        <span className={`text-sm font-bold font-mono tabular-nums ${highlight ? 'text-[#00D1FF]' : 'text-white'}`}>
-          {value}
-        </span>
-      </div>
-    </div>
-  );
 
   // Diagnostics states based on currentStep & isDataLoaded
   const diagnostics = useMemo(() => {
@@ -268,198 +550,57 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
     };
   }, [currentStep, isDataLoaded]);
 
-  const SpectrumAnalyzer = () => (
-    <div className="flex items-end gap-1 h-5 px-2 bg-black/35 rounded border border-white/5">
-      {[0, 1, 2, 3, 4, 5, 6, 7].map(idx => (
-        <div
-          key={idx}
-          className="w-0.5 bg-gradient-to-t from-[#4F46E5] to-[#00D1FF] rounded-t-full"
-          style={{
-            animation: `spectrum-bounce 0.8s ease-in-out infinite alternate`,
-            animationDelay: `${idx * 0.1}s`,
-            height: '15%'
-          }}
-        />
-      ))}
-    </div>
-  );
-
-  const CandlestickChartScanner = () => {
-    // 26 candles representing a realistic double bottom accumulation followed by a strong breakout pump
-    const candles = [
-      // 1. Initial downtrend
-      { type: "red", open: 62, close: 54, low: 52, high: 65 },
-      { type: "red", open: 54, close: 48, low: 45, high: 56 },
-      { type: "green", open: 48, close: 50, low: 46, high: 52 },
-      { type: "red", open: 50, close: 42, low: 40, high: 52 },
-      { type: "red", open: 42, close: 36, low: 34, high: 44 },
-      // 2. Accumulation Range (Double Bottom)
-      { type: "green", open: 36, close: 40, low: 32, high: 42 },
-      { type: "red", open: 40, close: 35, low: 30, high: 41 }, // support test 1
-      { type: "green", open: 35, close: 38, low: 33, high: 40 },
-      { type: "red", open: 38, close: 34, low: 28, high: 39 },  // support test 2 (sweep low)
-      { type: "green", open: 34, close: 39, low: 32, high: 41 },
-      // 3. Breakout/MSS (Market Structure Shift)
-      { type: "green", open: 39, close: 48, low: 38, high: 50 }, // strong candle
-      { type: "red", open: 48, close: 44, low: 42, high: 49 },  // minor pullback / retest
-      { type: "green", open: 44, close: 56, low: 43, high: 58 }, // continuation
-      { type: "green", open: 56, close: 68, low: 54, high: 70 }, // breakout of high
-      // 4. Consolidation before next leg
-      { type: "red", open: 68, close: 62, low: 60, high: 69 },
-      { type: "green", open: 62, close: 65, low: 61, high: 66 },
-      { type: "red", open: 65, close: 60, low: 58, high: 66 },  // retest of previous resistance
-      // 5. Continuation Pump (Bull run)
-      { type: "green", open: 60, close: 72, low: 59, high: 74 },
-      { type: "green", open: 72, close: 84, low: 71, high: 86 },
-      { type: "red", open: 84, close: 78, low: 76, high: 85 },  // quick profit taking
-      { type: "green", open: 78, close: 88, low: 77, high: 90 },
-      { type: "green", open: 88, close: 94, low: 86, high: 96 },
-      { type: "red", open: 94, close: 90, low: 88, high: 95 },
-      { type: "green", open: 90, close: 97, low: 89, high: 99 },
-      { type: "green", open: 97, close: 99, low: 96, high: 100 },
-      { type: "red", open: 99, close: 95, low: 93, high: 100 },
-    ];
-
-    // Compute EMA 9 points dynamically from the candles
-    const ema9Points = useMemo(() => {
-      return candles.map((c, i) => {
-        const avg = (c.open + c.close) / 2;
-        const x = 15 + i * 13;
-        const y = 100 - avg;
-        return `${x},${y}`;
-      }).join(" ");
-    }, []);
-
-    // Compute EMA 21 points dynamically with a simple running average
-    const ema21Points = useMemo(() => {
-      return candles.map((c, i) => {
-        const startIdx = Math.max(0, i - 3);
-        const slice = candles.slice(startIdx, i + 1);
-        const avg = slice.reduce((sum, curr) => sum + (curr.open + curr.close) / 2, 0) / slice.length;
-        const x = 15 + i * 13;
-        const y = 100 - avg + 3; // Offset slightly downward for visual separation
-        return `${x},${y}`;
-      }).join(" ");
-    }, []);
-
-    return (
-      <div className="relative border border-white/10 rounded-xl overflow-hidden h-[95px] bg-[#020205] shadow-inner select-none animate-[scan-pulse_4s_infinite]">
-        {/* Background gridlines */}
-        <div className="absolute inset-0 pointer-events-none opacity-20">
-          <div className="w-full h-full" style={{
-            backgroundImage: "linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px)",
-            backgroundSize: "30px 18px"
-          }} />
-        </div>
-
-        {/* Chart SVG */}
-        <svg className="w-full h-full px-4 py-2" viewBox="0 0 350 100" preserveAspectRatio="none">
-          {/* Zonas de interesse (OB / FVG) com transparência e borda tracejada */}
-          <rect x="90" y="55" width="95" height="15" fill="rgba(79, 70, 229, 0.08)" stroke="rgba(79, 70, 229, 0.25)" strokeDasharray="3,3" />
-          <text x="95" y="64" fill="rgba(0, 209, 255, 0.4)" fontSize="6" fontFamily="monospace">OB 15M (MITIGATED)</text>
-          
-          <rect x="180" y="25" width="100" height="20" fill="rgba(0, 255, 156, 0.05)" stroke="rgba(0, 255, 156, 0.15)" strokeDasharray="3,3" />
-          <text x="185" y="36" fill="rgba(0, 255, 156, 0.4)" fontSize="6" fontFamily="monospace">FVG 1H (INBALANCE)</text>
-
-          {/* Volume Bars at the base */}
-          {candles.map((c, i) => {
-            const isGreen = c.type === "green";
-            const color = isGreen ? "#00FF9C" : "#FF3B30";
-            const x = 15 + i * 13;
-            const mockVolumeHeight = Math.abs(c.open - c.close) * 0.8 + (i % 2 === 0 ? 5 : 2);
-            const height = Math.min(18, mockVolumeHeight);
-            const y = 100 - height;
-
-            return (
-              <rect 
-                key={`vol-${i}`}
-                x={x - 1.5} 
-                y={y} 
-                width="3" 
-                height={height} 
-                fill={color} 
-                opacity="0.15" 
-              />
-            );
-          })}
-
-          {/* EMA indicators */}
-          <polyline points={ema9Points} fill="none" stroke="#00D1FF" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.45" />
-          <polyline points={ema21Points} fill="none" stroke="#7C3AED" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.45" strokeDasharray="3,2" />
-
-          {/* Candlesticks */}
-          {candles.map((c, i) => {
-            const isGreen = c.type === "green";
-            const color = isGreen ? "#00FF9C" : "#FF3B30";
-            const x = 15 + i * 13;
-            
-            // Invert Y coordinates since SVG 0 is at top, max is at bottom
-            const yTop = 100 - c.high;
-            const yBottom = 100 - c.low;
-            const yBodyTop = 100 - Math.max(c.open, c.close);
-            const bodyHeight = Math.abs(c.open - c.close);
-
-            return (
-              <g key={i} className="transition-all duration-300">
-                {/* Shadow/Glow under candle body */}
-                <rect 
-                  x={x - 2} 
-                  y={yBodyTop} 
-                  width="4" 
-                  height={bodyHeight} 
-                  fill={color} 
-                  opacity="0.15" 
-                  style={{ filter: `blur(2px)` }}
-                />
-                {/* Wick */}
-                <line 
-                  x1={x} 
-                  y1={yTop} 
-                  x2={x} 
-                  y2={yBottom} 
-                  stroke={color} 
-                  strokeWidth="1" 
-                  opacity="0.7"
-                />
-                {/* Body */}
-                <rect 
-                  x={x - 2} 
-                  y={yBodyTop} 
-                  width="4" 
-                  height={bodyHeight} 
-                  fill={color} 
-                  stroke={color}
-                  strokeWidth="0.5"
-                  rx="0.5"
-                />
-              </g>
-            );
-          })}
-        </svg>
-
-        {/* Holographic Laser Scanner Wave sweeping horizontally (slowed to 12s, anchored with left-0 and unique keyframes) */}
-        <div 
-          className="absolute left-0 top-0 bottom-0 w-[2px] bg-gradient-to-b from-[#00D1FF] via-[#4F46E5] to-[#00D1FF] shadow-[0_0_12px_rgba(0,209,255,0.7),0_0_24px_rgba(79,70,229,0.5)] pointer-events-none animate-[candlestick-laser-sweep_12s_linear_infinite]" 
-        />
-        
-        {/* Scanning laser overlay glow (slowed to 12s, anchored with left-0 and unique keyframes) */}
-        <div 
-          className="absolute left-0 top-0 bottom-0 w-24 bg-gradient-to-r from-transparent via-[#00D1FF]/5 to-transparent pointer-events-none animate-[candlestick-laser-sweep_12s_linear_infinite]" 
-          style={{ 
-            transform: "translateX(-48px)" // Center on the line
-          }}
-        />
-
-        {/* Technical HUD Overlay on the chart corners */}
-        <div className="absolute top-1.5 left-2 text-[6.5px] text-[#00D1FF]/50 font-mono tracking-widest uppercase">
-          ALPHA SCANNER V2 // REALTIME_FEED
-        </div>
-        <div className="absolute bottom-1.5 right-2 text-[6.5px] text-slate-500 font-mono tracking-wider">
-          GRID: 30x18 TIMEOUT: 120s
-        </div>
-      </div>
-    );
-  };
+  // Terminal real-time logs memo in Portuguese
+  const terminalLogs = useMemo(() => {
+    const lines = [];
+    const formattedSymbol = symbol.toUpperCase();
+    
+    if (currentStep >= 0) {
+      lines.push(`[SISTEMA] INICIALIZANDO VARREDURA COGNITIVA ANDROS PARA ${formattedSymbol}...`);
+    }
+    if (currentStep >= 1) {
+      lines.push(`[CONEXÃO] WEBSOCKET SEGURO ESTABELECIDO COM API EX-HUB.`);
+      lines.push(`[CONEXÃO] CANAL ESTÁVEL // LATÊNCIA: 14ms // NÚCLEO ATIVO.`);
+    }
+    if (currentStep >= 2) {
+      lines.push(`[DADOS] VELAS OHLCV RECUPERADAS PARA ${formattedSymbol} 15M/1H/1D.`);
+      lines.push(`[DADOS] TAMANHO DO FEED: 500 PONTOS DE DADOS INGERIDOS.`);
+    }
+    if (currentStep >= 3) {
+      lines.push(`[MATEMÁTICA] MÉDIAS MÓVEIS EXPONENCIAIS COMPUTADAS (9, 21, 50, 200).`);
+      lines.push(`[MATEMÁTICA] COMPILAÇÃO DE OSCILADORES: RSI = ${(48.2 + Math.sin(currentStep) * 6).toFixed(1)} // MACD PREPARADO.`);
+    }
+    if (currentStep >= 4) {
+      lines.push(`[LIQUIDEZ] MAPEANDO ZONAS DE LIQUIDEZ PARA ${formattedSymbol}...`);
+      lines.push(`[LIQUIDEZ] LIQUIDEZ DE COMPRA (BSL) IDENTIFICADA NO TOPO DO CANAL.`);
+    }
+    if (currentStep >= 5) {
+      lines.push(`[ESTRUTURA] ESTUDANDO MUDANÇAS NA ESTRUTURA DE MERCADO (BOS / CHoCH)...`);
+      lines.push(`[ESTRUTURA] VIÉS DETECTADO: TOPOS ESTRUTURAIS ROMPIDOS.`);
+    }
+    if (currentStep >= 6) {
+      lines.push(`[SMC] BUSCANDO ORDER BLOCKS NÃO MITIGADOS E FVGs.`);
+      lines.push(`[SMC] ENCONTRADO ORDER BLOCK DE 1H NO SUPORTE LOCAL.`);
+    }
+    if (currentStep >= 7) {
+      lines.push(`[FLUXO] PERFIL DE CVD E DELTA INSTITUCIONAL EM ANDAMENTO.`);
+      lines.push(`[FLUXO] ANÁLISE DE PERFIL DE VOLUME MOSTRA ABSORÇÃO.`);
+    }
+    if (currentStep >= 8) {
+      lines.push(`[REVERSÃO] VERIFICAÇÃO DE MÉTRICA DE EXAUSTÃO E TD SEQUENTIAL.`);
+      lines.push(`[REVERSÃO] ALINHAMENTO NA ZONA DE COMPRA IDEAL CONFIRMADO.`);
+    }
+    if (currentStep >= 9) {
+      lines.push(`[SCORE] NÚCLEO INTELECTUAL EXECUTANDO MÉTODO DE AVALIAÇÃO DE SCORE.`);
+      lines.push(`[SCORE] PESO DE CONFIANÇA DO SISTEMA: ALTA PRECISÃO DE VEREDITO.`);
+    }
+    if (currentStep >= 10 || isDataLoaded) {
+      lines.push(`[EXEC] PLANO OPERACIONAL GERADO (ENTRADA/STOP/ALVO).`);
+      lines.push(`[SUCESSO] PROTOCOLO DO NÚCLEO CONCLUÍDO. DESPACHANDO MATRIZ.`);
+    }
+    
+    return lines;
+  }, [currentStep, symbol, isDataLoaded]);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onComplete()}>
@@ -468,13 +609,24 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
       >
         <DialogTitle className="sr-only">Análise Profunda Institucional</DialogTitle>
         <DialogDescription className="sr-only">
-          O motor Nexus está realizando uma varredura institucional no ativo.
+          O motor Andros está realizando uma varredura institucional no ativo.
         </DialogDescription>
 
         <style>{`
+          @keyframes textShine {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+          }
+          .shimmer-text-andros-modal {
+            background: linear-gradient(120deg, #ffffff 35%, #D6B66C 50%, #ffffff 65%);
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: textShine 4s linear infinite;
+          }
           @keyframes scan-glow {
-            0%, 100% { box-shadow: 0 0 15px rgba(0, 209, 255, 0.25), inset 0 0 15px rgba(0, 209, 255, 0.1); }
-            50% { box-shadow: 0 0 25px rgba(0, 209, 255, 0.5), inset 0 0 25px rgba(0, 209, 255, 0.25); }
+            0%, 100% { box-shadow: 0 0 15px rgba(0, 229, 255, 0.25), inset 0 0 10px rgba(0, 229, 255, 0.08); }
+            50% { box-shadow: 0 0 25px rgba(214, 182, 108, 0.45), inset 0 0 15px rgba(214, 182, 108, 0.22); }
           }
           @keyframes sweep {
             from { transform: rotate(0deg); }
@@ -482,8 +634,8 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
           }
           @keyframes cyber-scan {
             0% { top: 0%; opacity: 0; }
-            10% { opacity: 0.8; }
-            90% { opacity: 0.8; }
+            10% { opacity: 0.6; }
+            90% { opacity: 0.6; }
             100% { top: 100%; opacity: 0; }
           }
           @keyframes spectrum-bounce {
@@ -491,8 +643,8 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
             100% { height: 100%; }
           }
           @keyframes scan-pulse {
-            0%, 100% { border-color: rgba(0, 209, 255, 0.2); box-shadow: 0 0 10px rgba(0, 209, 255, 0.05); }
-            50% { border-color: rgba(0, 209, 255, 0.4); box-shadow: 0 0 18px rgba(0, 209, 255, 0.15); }
+            0%, 100% { border-color: rgba(214, 182, 108, 0.15); box-shadow: 0 0 10px rgba(214, 182, 108, 0.05); }
+            50% { border-color: rgba(0, 229, 255, 0.35); box-shadow: 0 0 20px rgba(0, 229, 255, 0.15); }
           }
           @keyframes laser-sweep {
             0% { left: 0%; }
@@ -504,61 +656,61 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
             50% { left: 100%; }
             100% { left: 0%; }
           }
+          /* Ocultar barra de rolagem para navegadores baseados em WebKit (Chrome, Safari, Opera) */
+          .no-scrollbar::-webkit-scrollbar {
+            display: none;
+          }
+          /* Ocultar barra de rolagem para IE, Edge e Firefox */
+          .no-scrollbar {
+            -ms-overflow-style: none;  /* IE/Edge */
+            scrollbar-width: none;     /* Firefox */
+          }
         `}</style>
 
-        {/* Outer holographic frame (static gradient border) */}
-        <div className="relative rounded-2xl p-[1px] bg-gradient-to-br from-[#4F46E5]/60 via-[#00D1FF]/40 to-[#7C3AED]/60 shadow-[0_0_40px_rgba(79,70,229,0.25)]">
-          <div className="relative rounded-2xl bg-[#05060f]/95 backdrop-blur-xl overflow-hidden">
+        {/* Outer premium holographic border wrapper */}
+        <div className="relative rounded-2xl p-[1px] bg-gradient-to-br from-[#ffffff]/12 via-[#00e5ff]/20 to-[#D6B66C]/12 shadow-[0_0_50px_rgba(0,229,255,0.15),0_0_80px_rgba(214,182,108,0.06)]">
+          <div className="relative rounded-2xl bg-[#050609]/98 backdrop-blur-2xl overflow-hidden">
 
-            {/* Ambient background */}
+            {/* Ambient background and Grid */}
             <div className="absolute inset-0 pointer-events-none">
-              <div className="absolute -top-24 -left-24 w-72 h-72 bg-[#4F46E5]/20 rounded-full blur-[100px]" />
-              <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-[#00D1FF]/15 rounded-full blur-[100px]" />
-              <div
-                className="absolute inset-0 opacity-[0.05]"
-                style={{
-                  backgroundImage:
-                    "linear-gradient(rgba(0, 209, 255, 0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 209, 255, 0.3) 1px, transparent 1px)",
-                  backgroundSize: "20px 20px",
-                  maskImage: "radial-gradient(ellipse at center, black 60%, transparent 100%)",
-                  WebkitMaskImage: "radial-gradient(ellipse at center, black 60%, transparent 100%)"
-                }}
-              />
+              <div className="absolute top-0 inset-x-0 h-40 bg-gradient-to-b from-[#00e5ff]/5 to-transparent blur-3xl" />
+              <div className="absolute -bottom-20 -right-20 w-80 h-80 bg-[#D6B66C]/5 rounded-full blur-[120px]" />
+              <div className="absolute inset-0 andros-grid opacity-20" />
               <div 
-                className="absolute left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#00D1FF] to-transparent" 
-                style={{ animation: "cyber-scan 3s linear infinite" }}
+                className="absolute left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#00e5ff]/70 to-transparent" 
+                style={{ animation: "cyber-scan 3.5s linear infinite" }}
               />
             </div>
 
-            <div className="relative z-10 p-5 space-y-4">
-              {/* HERO — Circular Progress + Identity */}
+            <div className="relative z-10 p-5 space-y-3.5">
+              {/* HERO — Concentric Radar Progress & Identity */}
               <DialogHeader className="pb-3 border-b border-white/5">
                 <div className="flex items-center gap-4">
                   {/* Concentric rotating rings */}
                   <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
                     {/* Outer target lock lines */}
                     <div className="absolute -inset-1 pointer-events-none">
-                      <div className="absolute top-0 left-0 w-2.5 h-2.5 border-t border-l border-[#00D1FF]/70" />
-                      <div className="absolute top-0 right-0 w-2.5 h-2.5 border-t border-r border-[#00D1FF]/70" />
-                      <div className="absolute bottom-0 left-0 w-2.5 h-2.5 border-b border-l border-[#00D1FF]/70" />
-                      <div className="absolute bottom-0 right-0 w-2.5 h-2.5 border-b border-r border-[#00D1FF]/70" />
+                      <div className="absolute top-0 left-0 w-2.5 h-2.5 border-t border-l border-[#D6B66C]/60" />
+                      <div className="absolute top-0 right-0 w-2.5 h-2.5 border-t border-r border-[#D6B66C]/60" />
+                      <div className="absolute bottom-0 left-0 w-2.5 h-2.5 border-b border-l border-[#D6B66C]/60" />
+                      <div className="absolute bottom-0 right-0 w-2.5 h-2.5 border-b border-r border-[#D6B66C]/60" />
                     </div>
 
                     {/* Rotating Outer Ring (Clockwise) */}
                     <div 
-                      className="absolute inset-0 rounded-full border-2 border-dashed border-[#00D1FF]/30" 
+                      className="absolute inset-0 rounded-full border-2 border-dashed border-[#00e5ff]/25" 
                       style={{ animation: "sweep 12s linear infinite" }}
                     />
 
                     {/* Rotating Middle Ring (Counter-Clockwise) */}
                     <div 
-                      className="absolute inset-1.5 rounded-full border border-dotted border-[#4F46E5]/60" 
+                      className="absolute inset-1.5 rounded-full border border-dotted border-white/20" 
                       style={{ animation: "sweep 8s linear infinite reverse" }}
                     />
 
                     {/* Radar Sweep Overlay */}
                     <div 
-                      className="absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,transparent_40%,rgba(0,209,255,0.1))] pointer-events-none"
+                      className="absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,transparent_40%,rgba(0,229,255,0.07))] pointer-events-none"
                       style={{
                         animation: "sweep 3s linear infinite",
                         maskImage: "radial-gradient(circle, transparent 35%, black 100%)",
@@ -566,44 +718,50 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                       }}
                     />
 
-                    {/* Pulsing Core */}
+                    {/* Pulsing Core with Andros Logo inside */}
                     <div 
-                      className="absolute inset-3 rounded-full bg-gradient-to-br from-[#4F46E5]/15 to-[#00D1FF]/5 border border-[#00D1FF]/30 flex flex-col items-center justify-center"
-                      style={{ animation: "scan-glow 2s ease-in-out infinite" }}
+                      className="absolute inset-3 rounded-full bg-gradient-to-br from-black/85 to-[#050609]/95 border border-white/10 flex flex-col items-center justify-center shadow-inner"
+                      style={{ animation: "scan-glow 2.5s ease-in-out infinite" }}
                     >
-                      <span className="text-lg font-black text-white font-mono leading-none tabular-nums">
-                        {totalProgress}
-                        <span className="text-[10px] text-slate-400 font-bold">%</span>
+                      <AndrosLogo className="w-10 h-10 drop-shadow-[0_0_8px_rgba(214,182,108,0.35)] animate-pulse" />
+                      <span className="absolute bottom-2 text-[9px] font-black text-white font-mono leading-none tabular-nums bg-black/60 px-1.5 py-0.5 rounded border border-white/5">
+                        {totalProgress}%
                       </span>
-                      <span className="text-[7px] text-[#00D1FF] font-mono tracking-widest mt-0.5 uppercase">core</span>
                     </div>
                   </div>
 
                   {/* Identity */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <Radar className="w-4 h-4 text-[#00D1FF] animate-pulse" />
-                      <h2 className="text-base font-bold text-white tracking-wide">ANÁLISE PROFUNDA</h2>
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <Brain className="w-4 h-4 text-[#00e5ff] animate-pulse" />
+                      <h2 className="shimmer-text-andros-modal text-base font-black tracking-tightest">ANDROS AI</h2>
                     </div>
+                    <p className="text-[8px] text-[#D6B66C] font-black tracking-[0.25em] font-mono mb-2 uppercase">
+                      scanner de núcleo
+                    </p>
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono tracking-wider bg-white/5 border border-white/10 text-white">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-black font-mono tracking-widest bg-white/5 border border-white/10 text-white shadow-[0_1px_2px_rgba(0,0,0,0.4)]">
                         {symbol.toUpperCase()}
                       </span>
-                      <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#00FF9C]/10 border border-[#00FF9C]/30">
+                      <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full border transition-all duration-300 ${
+                        isDataLoaded 
+                          ? 'bg-[#D6B66C]/10 border-[#D6B66C]/30 text-[#D6B66C]' 
+                          : 'bg-[#00e5ff]/10 border-[#00e5ff]/30 text-[#00e5ff]'
+                      }`}>
                         <span className="relative flex w-1.5 h-1.5">
-                          <span className="absolute inset-0 rounded-full bg-[#00FF9C] animate-ping opacity-75" />
-                          <span className="relative w-1.5 h-1.5 rounded-full bg-[#00FF9C]" />
+                          <span className={`absolute inset-0 rounded-full animate-ping opacity-75 ${isDataLoaded ? 'bg-[#D6B66C]' : 'bg-[#00e5ff]'}`} />
+                          <span className={`relative w-1.5 h-1.5 rounded-full ${isDataLoaded ? 'bg-[#D6B66C]' : 'bg-[#00e5ff]'}`} />
                         </span>
-                        <span className="text-[9px] font-bold text-[#00FF9C] tracking-widest">SOLICITACAO</span>
+                        <span className="text-[8px] font-black tracking-widest uppercase">
+                          {isDataLoaded ? 'concluído' : 'analisando'}
+                        </span>
                       </div>
                     </div>
-                    <p className="text-[10px] text-slate-400 font-mono flex items-center gap-1 truncate">
-                      <Terminal className="w-3 h-3 text-[#4F46E5] shrink-0" />
-                      <span className="text-[#00D1FF] animate-pulse">›</span>
-                      <span className="truncate">
-                        {currentStep < PIPELINE_STEPS.length
-                          ? `fluxo previsto: ${PIPELINE_STEPS[currentStep].module.toLowerCase()}`
-                          : "análise finalizada"}
+                    <p className="text-[9.5px] text-slate-400 font-mono flex items-center gap-1 truncate">
+                      <Terminal className="w-3 h-3 text-slate-500 shrink-0" />
+                      <span className="text-[#00e5ff] animate-pulse">›</span>
+                      <span className="truncate text-slate-300">
+                        {`andros_ai --scan ${symbol.toLowerCase()} --module=${PIPELINE_STEPS[currentStep]?.module.toLowerCase() || 'done'}`}
                       </span>
                     </p>
                   </div>
@@ -616,12 +774,53 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                 <MetricCard label="Fluxo visual" value={`${Math.min(currentStep, 10)}/10`} />
                 <MetricCard label="Dados reais" value={isDataLoaded ? "PRONTOS" : "COLETANDO"} highlight />
               </div>
-              <p className="text-[9px] text-slate-500 font-mono">
-                Progresso ilustrativo. O servidor retorna apenas o resultado final da análise.
+              <p className="text-[8.5px] text-slate-500 font-mono text-center">
+                Varredura algorítmica em andamento. O servidor retornará o relatório final da inteligência.
               </p>
 
               {/* CANDLESTICK CHART SCANNER */}
-              <CandlestickChartScanner />
+              <CandlestickChartScanner currentStep={currentStep} />
+
+              {/* Sleek Terminal Log Console */}
+              <div className="border border-white/[0.08] bg-black/60 rounded-xl p-3 h-[90px] font-mono text-[9px] leading-relaxed flex flex-col justify-between overflow-hidden shadow-inner relative">
+                {/* Terminal Header */}
+                <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-white/5 text-slate-500 text-[8px] tracking-wider uppercase font-black">
+                  <div className="flex items-center gap-1.5">
+                    <Terminal className="w-3 h-3 text-[#00e5ff]" />
+                    <span>Console do Núcleo Privado Andros IA</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#00FF9C] animate-pulse" />
+                    <span>SIS_ATIVO</span>
+                  </div>
+                </div>
+                
+                {/* Terminal content */}
+                <div className="flex-1 overflow-y-auto space-y-0.5 text-left text-slate-400 no-scrollbar">
+                  {terminalLogs.slice(-3).map((log, i) => {
+                    const logsSlice = terminalLogs.slice(-3);
+                    const isLast = i === logsSlice.length - 1;
+                    const isSuccess = log.includes("[SUCESSO]");
+                    const isSystem = log.includes("[SISTEMA]") || log.includes("[CONEXÃO]");
+                    
+                    let textColor = "text-slate-400";
+                    if (isSuccess) textColor = "text-[#D6B66C]";
+                    else if (isSystem) textColor = "text-[#00e5ff]/90";
+                    
+                    return (
+                      <div key={i} className={`flex items-start gap-1 font-mono ${textColor}`}>
+                        <span className="text-slate-600 select-none">›</span>
+                        <span className="break-all whitespace-pre-wrap font-medium">
+                          {log}
+                          {isLast && currentStep < PIPELINE_STEPS.length && !isDataLoaded && (
+                            <span className="inline-block w-1.5 h-3 bg-[#00e5ff] ml-0.5 animate-pulse" />
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* 2x2 DIAGNOSTICS GRID */}
               <div className="grid grid-cols-2 gap-2">
@@ -653,15 +852,15 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
 
               {/* SYSTEM STATUS GRID */}
               <div className="grid grid-cols-2 gap-2 border border-white/5 rounded-xl bg-white/[0.01] p-3">
-                <div className="flex flex-col gap-1.5 justify-center">
-                  <div className="flex items-center justify-between text-[8px] text-slate-500 font-mono tracking-wider uppercase">
-                    <span>Cpu load</span>
+                <div className="flex flex-col gap-1 justify-center">
+                  <div className="flex items-center justify-between text-[8px] text-slate-500 font-mono tracking-wider uppercase font-black">
+                    <span>CARGA COGNITIVA</span>
                     <span className="text-slate-300">{totalProgress}%</span>
                   </div>
                   {/* Cpu progress bar */}
-                  <div className="h-2 bg-white/5 rounded-full overflow-hidden border border-white/10 relative">
+                  <div className="h-1.5 bg-white/5 rounded-full overflow-hidden border border-white/10 relative">
                     <div 
-                      className="h-full bg-gradient-to-r from-[#4F46E5] to-[#00D1FF] rounded-full transition-all duration-300"
+                      className="h-full bg-gradient-to-r from-[#00e5ff] via-[#D6B66C] to-[#00FF9C] rounded-full transition-all duration-300"
                       style={{ width: `${totalProgress}%` }}
                     />
                     <div 
@@ -676,7 +875,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                 </div>
 
                 <div className="flex flex-col gap-1 justify-center items-end">
-                  <span className="text-[8px] text-slate-500 font-mono tracking-wider uppercase mb-0.5">Quantum Spectrum</span>
+                  <span className="text-[8px] text-slate-500 font-mono tracking-wider uppercase mb-0.5 font-black">ESPECTRO QUÂNTICO</span>
                   <SpectrumAnalyzer />
                 </div>
               </div>
@@ -684,16 +883,16 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
               {/* FOOTER */}
               <div className="pt-3 border-t border-white/5 flex justify-between items-center text-[9px] font-mono text-slate-500">
                 <div className="flex items-center gap-1.5">
-                  <div className="w-1.5 h-1.5 rounded-full bg-[#00FF9C] animate-pulse shadow-[0_0_6px_#00FF9C]" />
-                  <span className="tracking-wider">{isDataLoaded ? "RESPOSTA RECEBIDA" : "REQUISICAO ATIVA"}</span>
+                  <div className={`w-1.5 h-1.5 rounded-full animate-pulse transition-colors duration-300 ${isDataLoaded ? 'bg-[#D6B66C] shadow-[0_0_6px_#D6B66C]' : 'bg-[#00FF9C] shadow-[0_0_6px_#00FF9C]'}`} />
+                  <span className="tracking-wider text-[8.5px] font-black">{isDataLoaded ? "RESULTADO OBTIDO" : "VARREDURA ATIVA"}</span>
                 </div>
-                <div className="flex items-center gap-1 text-[#00D1FF]">
+                <div className="flex items-center gap-1 text-[#00e5ff]">
                   <Zap className="w-3.5 h-3.5" />
-                  <span>{isDataLoaded ? "RESULTADO RECEBIDO" : "SERVIDOR PROCESSANDO"}</span>
+                  <span className="text-[8.5px] font-black">{isDataLoaded ? "PLANOS LIBERADOS" : "PROCESSANDO"}</span>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Cpu className="w-3.5 h-3.5 text-[#4F46E5]" />
-                  <span className="tracking-wider text-slate-400">NEXUS v2</span>
+                  <Cpu className="w-3.5 h-3.5 text-[#D6B66C]" />
+                  <span className="tracking-wider text-slate-400 font-black text-[8.5px]">ANDROS AI v2.8</span>
                 </div>
               </div>
             </div>

@@ -53,6 +53,22 @@ TP deve mirar:
 - RR acima de 3 exige validar volatilidade/estrutura.
 - TP/SL publicados devem ficar versionados no historico se forem alterados.
 
+## Registro de mudancas
+
+### 2026-07-03 - Mapa de Validacao calcula zonas condicionais sem executar sinal
+
+- `backend/src/services/analysis/validationMap.js` passou a montar cenarios condicionais LONG/SHORT com zona de reteste, stop tecnico, TP1/TP2/TP3 e R:R.
+- O stop usa o nivel tecnico valido mais proximo da zona de entrada, com buffer de ATR, para evitar tanto stop aleatorio curto quanto stop largo artificial que destrua o R:R.
+- R:R de TP1 abaixo de 1.0 invalida o cenario condicional; a camada continua sem abrir trade e apenas devolve `SETUP_FORMING` ou `NO_TRADE`.
+- A funcao e pura e nao integra ainda a renderizacao visual nem a execucao automatica.
+
+### 2026-07-03 - Mapa de Validacao usa zoneMap sem quebrar campos legados
+
+- Quando `marketData.zoneMap.zones` existir, LONG escolhe resistencia oficial acima do preco para rompimento/reteste e SHORT escolhe suporte oficial abaixo do preco para perda/reteste.
+- A zona oficial define `retestZone` com largura minima baseada em ATR e pode fornecer `invalidationPrice` para stop tecnico.
+- A saida preserva `resistanceLevel` e `supportLevel`, mas adiciona `resistanceZone` e `supportZone` com `top`, `bottom`, `midpoint` e `score`.
+- Se `zoneMap` nao existir, o mapa usa o fallback legado `support`/`resistance`.
+
 ## Links
 
 - [[motor_visao_geral]]

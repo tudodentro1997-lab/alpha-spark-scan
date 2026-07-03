@@ -234,7 +234,7 @@ class SchedulerService {
             ...GLOBAL_AUTOSCAN_PROFILE,
             mode: 'safe',
             market: 'futures',
-            executeNexus: false,
+            executeNexus: true,
             source: 'futures_fast_discovery',
           });
           await publishSchedulerSignalFeed('futures', scanResult, 'futures_fast_discovery');

@@ -115,6 +115,38 @@ async function handleResponse(response: Response) {
   return json.data;
 }
 
+export interface OverviewImportantNews {
+  id: string;
+  title: string;
+  titlePtBr?: string;
+  summaryPtBr?: string;
+  url: string;
+  sourceName: string;
+  sourceTier?: 'official' | 'tier1' | 'tier2' | 'watchlist';
+  publishedAt: string;
+  sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  impactScore: number;
+  impactLevel?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  impactCategory: string;
+  confidenceScore?: number;
+  confirmationStatus?: string;
+  relatedAssets?: string[];
+  riskFlags?: string[];
+  
+  eventType?: string;
+  eventTypeLabel?: string;
+  marketMoverScore?: number;
+  overviewImportanceScore: number;
+  
+  whyItMatters: string;
+  marketImpact: string;
+  riskLabel: string;
+  
+  eventKey?: string;
+  duplicateGroupSize?: number;
+  selectedForOverview?: boolean;
+}
+
 export interface MarketOverview {
   marketCap: number | null;
   volume24h: number | null;
@@ -137,6 +169,7 @@ export interface MarketOverview {
   dataSources?: Record<string, string | null>;
   unavailable?: Record<string, boolean>;
   updatedAt?: number | null;
+  importantNews?: OverviewImportantNews[];
 }
 
 /**
@@ -167,6 +200,7 @@ export async function fetchMarketOverview(): Promise<MarketOverview> {
       derivativesFallback: true,
       topGainers: [],
       topLosers: [],
+      importantNews: [],
       dataSources: {},
       unavailable: {
         marketCap: true,

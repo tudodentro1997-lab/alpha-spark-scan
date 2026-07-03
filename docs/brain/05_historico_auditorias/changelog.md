@@ -1,5 +1,188 @@
 # Changelog
 
+## 2026-07-03 - Camada visual do Mapa de Validacao
+
+Tipo: melhoria, frontend, validation-map
+Modulo: Live Pro / ChartRenderer / Mapa de Validacao
+Arquivos alterados:
+- `src/lib/validation-map-annotations.ts`
+- `src/lib/validation-map-annotations.test.ts`
+- `src/modules/ChartRenderer.tsx`
+- `docs/brain/02_abas_produto/05_live_pro/live_pro.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada camada pura `buildChartAnnotations()` para transformar `validationMap` ja calculado em anotacoes visuais de grafico.
+- Criadas regras centralizadas de opacidade por `scenarioQuality` e estilo condicional tracejado.
+- Criado `renderValidationMapAnnotations()` puro para contrato de desenho/limpeza, cobrindo `clearValidationMapLayer()` antes de novos desenhos.
+- `ChartRenderer.tsx` passou a renderizar uma camada SVG separada para cenarios condicionais, abaixo do overlay de trade confirmado.
+- `INVALID` nao e desenhado; `WEAK` aparece apenas como zona tenue + label, sem TP/stop completos.
+- A camada nao calcula entrada, stop, alvo, score, qualidade ou direcao; ela apenas consome o `validationMap` recebido.
+
+Validacao:
+- `npm.cmd run build`
+- `node node_modules/vitest/vitest.mjs run src/lib/validation-map-annotations.test.ts`
+
+Links:
+- [[live_pro]]
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+
+## 2026-07-03 - Mapa de Validacao migrado para fontes oficiais
+
+Tipo: melhoria, motor-analise, validation-map
+Modulo: Motor de Analise / Mapa de Validacao
+Arquivos alterados:
+- `backend/src/services/analysis/validationMap.js`
+- `backend/src/services/analysis/mtfAdapter.js`
+- `backend/src/tests/validationMap.test.js`
+- `docs/brain/03_nexus_execucao/score_e_filtros.md`
+- `docs/brain/03_nexus_execucao/entrada_stop_tp.md`
+- `docs/brain/03_nexus_execucao/multi_timeframe.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- `generateValidationMap()` passou a usar fontes oficiais ja calculadas pelo motor: `marketData.atr`, `volumeData`, `marketData.structure`, `multiTimeframeComposite` e `zoneMap`.
+- Removido o uso de `tradeSignal.validated` como guard generico; agora o mapa bloqueia chamada indevida somente quando `signalStage` ja for `EXECUTABLE` ou `ENTRY`.
+- Adicionado bloqueio anti-repaint quando `antiRepaintVerdict` nao estiver `CLEAN`.
+- ATR deixou de usar calculo local por range de candle; percentil usa dado oficial ou `candle.atr` explicito.
+- `zoneMap` passou a alimentar resistencia/suporte, zona de reteste, stop por `invalidationPrice` e campos novos `resistanceZone`/`supportZone`, mantendo `resistanceLevel`/`supportLevel` para compatibilidade.
+- Criado `mtfAdapter.js` para normalizar 1D/4H/1H vindos do composite oficial.
+- A camada continua pura e nao foi integrada ao `analyzeAsset()` nem a execucao automatica.
+
+Validacao:
+- `node --check backend/src/services/analysis/validationMap.js`
+- `node --check backend/src/services/analysis/mtfAdapter.js`
+- `node --test backend/src/tests/validationMap.test.js`
+- `node --test backend/src/tests/validationMap.test.js backend/src/tests/validationMapScoring.test.js backend/src/tests/setupAwarePlanBuilder.test.js`
+
+Links:
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+- [[multi_timeframe]]
+
+## 2026-07-03 - generateValidationMap puro para Mapa de Validacao
+
+Tipo: melhoria, motor-analise, validation-map
+Modulo: Motor de Analise / Score / Entrada Stop TP
+Arquivos alterados:
+- `backend/src/services/analysis/validationMap.js`
+- `backend/src/tests/validationMap.test.js`
+- `package.json`
+- `docs/brain/03_nexus_execucao/score_e_filtros.md`
+- `docs/brain/03_nexus_execucao/entrada_stop_tp.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada funcao pura `generateValidationMap()` para montar o objeto de calculo do Mapa de Validacao Andros.
+- A funcao nao importa renderizacao/grafico, nao chama rede/banco e nao recalcula indicadores oficiais; recebe `marketData` ja calculado.
+- Implementados guard clause para trade ja validado, checagem de dados minimos, ATR anomalo, conflito de indicadores, gate de estrutura e cenarios LONG/SHORT separados.
+- Cada rejeicao de cenario retorna `rejectedBecause` especifico; `audit` esta presente tanto em `NO_TRADE` quanto em `SETUP_FORMING`.
+- Linguagem de espera foi centralizada em `WAIT_LANGUAGE_TEMPLATES`, com blocklist de termos proibidos nos testes.
+- `validationMap.test.js` cobre os 9 cenarios obrigatorios deste prompt.
+- Os testes `validationMap.test.js` e `validationMapScoring.test.js` foram adicionados ao script `npm test`.
+
+Validacao:
+- `node --check backend/src/services/analysis/validationMap.js`
+- `node --check backend/src/tests/validationMap.test.js`
+- `node --test backend/src/tests/validationMap.test.js`
+- `node --test backend/src/tests/validationMapScoring.test.js`
+- `node --test backend/src/tests/validationMap.test.js backend/src/tests/validationMapScoring.test.js`
+- `node --test backend/src/tests/setupAwarePlanBuilder.test.js`
+- `node --input-type=module -e "import fs from 'node:fs'; JSON.parse(fs.readFileSync('package.json','utf8')); console.log('package json ok');"`
+
+Links:
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+- [[multi_timeframe]]
+
+## 2026-07-03 - Scoring do Mapa de Validacao Andros
+
+Tipo: melhoria, motor-analise, score
+Modulo: Motor de Analise / Score e Filtros
+Arquivos alterados:
+- `backend/src/services/analysis/validationMapScoring.js`
+- `backend/src/tests/validationMapScoring.test.js`
+- `docs/brain/03_nexus_execucao/score_e_filtros.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada funcao pura `calculateScenarioScore()` para classificar cenarios condicionais LONG/SHORT em `STRONG`, `MEDIUM`, `WEAK` ou `INVALID`.
+- O calculo separa estrutura, alinhamento multi-timeframe, volume, volatilidade, risco/retorno, concordancia de indicadores e liquidez opcional.
+- Volume Profile/POC ausente remove `liquidityRoom` da normalizacao em vez de zerar silenciosamente o score.
+- R:R insuficiente funciona como veto duro para evitar cenario forte com plano operacional ruim.
+- `calculateScenarioScorePair()` preserva LONG e SHORT simultaneos quando ambos forem MEDIUM/STRONG, marcando zona de decisao em vez de esconder um lado.
+
+Validacao:
+- `node --check backend/src/services/analysis/validationMapScoring.js`
+- `node --check backend/src/tests/validationMapScoring.test.js`
+- `node --test backend/src/tests/validationMapScoring.test.js`
+- `node --test backend/src/tests/setupAwarePlanBuilder.test.js`
+
+Links:
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+- [[multi_timeframe]]
+
+## 2026-07-03 - Nexus segue Sinais Automaticos prontos
+
+Tipo: correcao, nexus, sinais-automaticos
+Modulo: Autoscan / Nexus Executor
+Arquivos alterados:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/services/schedulerService.js`
+- `backend/src/tests/scannerAutoSignalExecution.test.js`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+- `docs/brain/03_nexus_execucao/nexus_execucao.md`
+
+Resumo:
+- A fila de execucao do Nexus deixou de depender do corte legado de sinais `elite >= MIN_SCORE_ENTRY`.
+- Todo sinal pronto que passa no contrato oficial dos Sinais Automaticos vira candidato de execucao.
+- O ciclo `futures_fast_discovery`, que tambem publica feed, passou a rodar com `executeNexus: true`.
+- O Nexus continua bloqueando Spot publico, mercados tradicionais sem executor, bot desligado, limite simultaneo, correlation guard e plano reprovado na revalidacao ao vivo.
+- `WATCHING`, `SETUP`, radar-only e planos invalidos seguem fora da execucao automatica.
+- `legacyEliteSymbols` fica apenas como diagnostico do filtro antigo.
+
+Validacao:
+- `node --check backend/src/services/scanner/scannerV2.js`
+- `node --check backend/src/services/autoSignalFeedService.js`
+- `node --check backend/src/services/schedulerService.js`
+- `node --test backend/src/tests/scannerAutoSignalExecution.test.js`
+- `node --test backend/src/tests/autoSignalFeedService.test.js`
+
+Links:
+- [[varredura_automatica]]
+- [[nexus_execucao]]
+
+## 2026-07-02 - Interface mobile ganha shell de aplicativo
+
+Tipo: melhoria, frontend, mobile, play-store
+Modulo: Frontend / Infraestrutura / Pre-lancamento
+Arquivos alterados:
+- `src/pages/Index.tsx`
+- `src/components/MobileBottomNav.tsx`
+- `src/index.css`
+- `docs/brain/04_infra_dados/infraestrutura.md`
+- `docs/brain/04_infra_dados/testes_pre_lancamento.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- O mobile deixou de renderizar alguns elementos com cara de desktop/web, como ticker global e mapa tecnico de fundo.
+- Criado cabecalho contextual por aba com titulo, descricao e acao de menu.
+- Bottom navigation foi redesenhada como componente de app, com container flutuante, area segura e estados ativos mais claros.
+- A folha "Mais" foi refinada para parecer menu de aplicativo, com contraste premium e botoes maiores para toque.
+- Adicionada camada CSS mobile (`andros-mobile-shell` e `andros-mobile-hero`) com preto premium, profundidade discreta e melhor leitura em Android.
+- Adicionada camada exclusiva do APK (`andros-apk-shell`) ativada via `useCapacitor()`, com ajustes de densidade, cards, inputs, tabs, listas e area de toque apenas quando o app roda nativo.
+
+Validacao:
+- `npm.cmd run build` aprovado.
+- `npm.cmd run build` aprovado novamente apos a camada APK-only.
+
+Links:
+- [[infraestrutura]]
+- [[testes_pre_lancamento]]
+
 ## 2026-07-02 - Nexus: destravamento de Risk Guard e sync privado sem credenciais
 
 Tipo: correcao, nexus, risk-guard, executor
@@ -3793,3 +3976,26 @@ Validacao:
 Links:
 - [[ico_scanner]]
 - [[ico_scanner_melhorias]]
+## 2026-07-03 - Sinais Automaticos: entradas prontas separadas de setups observados
+
+Tipo: correcao, sinais-automaticos, nexus-execucao, clareza-ui
+Modulo: Sinais Automaticos / Nexus
+Arquivos alterados:
+- `src/components/AutoSignalFeed.tsx`
+- `src/pages/Index.tsx`
+- `backend/src/controllers/marketController.js`
+- `docs/brain/02_abas_produto/02_sinais/varredura_automatica.md`
+
+Resumo:
+- O feed passou a separar contadores de entradas prontas (`feed.signals`) e setups observados (`feed.watchlist`).
+- Cards bloqueados recebem `stage` e `readyToTrade` para classificar corretamente "ENTRADA PRONTA", "SETUP EM OBSERVACAO" ou "AGUARDAR GATILHO" sem expor preco/stop/TP.
+- Mensagens da varredura manual/WS deixam de chamar setups em observacao de sinais executaveis.
+- Regra operacional documentada: Nexus so deve receber `feed.signals`; `feed.watchlist` nao e ordem.
+
+Validacao:
+- `node --check backend/src/controllers/marketController.js` aprovado.
+- `node --test backend/src/tests/scannerAutoSignalExecution.test.js` aprovado.
+- `node --test backend/src/tests/autoSignalFeedService.test.js` aprovado.
+- `npm.cmd run build` aprovado.
+
+---

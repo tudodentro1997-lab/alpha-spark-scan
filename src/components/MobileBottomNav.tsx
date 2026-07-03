@@ -19,8 +19,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onT
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-[100] bg-[#0B0F14]/90 backdrop-blur-xl border-t border-white/5 pb-safe pt-2 px-2 md:hidden block shadow-[0_-10px_40px_rgba(0,0,0,0.5)]">
-      <div className="max-w-md mx-auto flex items-center justify-around">
+    <nav className="fixed bottom-0 left-0 right-0 z-[100] px-3 pb-[calc(var(--safe-area-bottom,0px)+10px)] pt-2 md:hidden">
+      <div className="mx-auto flex max-w-[430px] items-center justify-between rounded-[28px] border border-white/[0.10] bg-[#050608]/92 px-2 py-2 shadow-[0_-18px_60px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl">
         {navItems.map((item) => {
           const isActive = activeTab === item.id || (item.id === 'more' && ['analysis', 'ico', 'news'].includes(activeTab));
           return (
@@ -28,18 +28,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onT
               key={item.id}
               onClick={() => onTabChange(item.id)}
               className={cn(
-                "flex flex-col items-center gap-1 p-2 transition-all relative group",
-                isActive ? "text-primary" : "text-[#8B9CAD]"
+                "relative flex min-h-[58px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1.5 transition-all duration-200",
+                isActive
+                  ? "bg-white text-[#050608] shadow-[0_10px_30px_rgba(255,255,255,0.16)]"
+                  : "text-white/42 hover:bg-white/[0.06] hover:text-white/75"
               )}
             >
-              {isActive && (
-                <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-8 h-1 bg-primary rounded-full shadow-[0_0_10px_rgba(0,255,156,0.5)]" />
-              )}
-              <item.icon size={22} className={cn("transition-transform", isActive && "scale-110")} />
-              <span className="text-[10px] font-black uppercase tracking-widest">{item.label}</span>
+              <item.icon size={21} strokeWidth={isActive ? 2.6 : 2.1} className="transition-transform duration-200" />
+              <span className={cn("text-[9px] font-black uppercase tracking-[0.16em]", isActive ? "text-[#050608]" : "text-white/48")}>{item.label}</span>
               
               {item.id === 'live' && (
-                <div className="absolute top-2 right-2 w-1.5 h-1.5 bg-destructive rounded-full animate-pulse" />
+                <div className="absolute right-3 top-3 h-1.5 w-1.5 rounded-full bg-destructive shadow-[0_0_12px_rgba(239,68,68,0.65)]" />
               )}
             </button>
           );

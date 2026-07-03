@@ -1196,6 +1196,8 @@ export const getAutoSignals = async (req, res) => {
             market: s.market,
             timeframe: s.timeframe,
             score: s.score,
+            stage: s.stage,
+            readyToTrade: s.readyToTrade === true,
             detectedAt: s.detectedAt,
             publishedAt: s.publishedAt,
             lastSeenAt: s.lastSeenAt,
@@ -1284,6 +1286,13 @@ export const getOverviewData = async () => {
   await exchange.initExchange();
   const btcTickerPromise = exchange.getClient('binance', 'spot').fetchTicker('BTC/USDT');
 
+  let importantNews = [];
+  try {
+    importantNews = await newsService.getImportantNewsForOverview(3);
+  } catch (error) {
+    logger.warn(`[OVERVIEW] Alpha News indisponivel para resumo: ${error.message}`);
+  }
+
   const [movers, btcTicker] = await Promise.all([
     moversPromise.catch(() => []),
     btcTickerPromise.catch(() => ({ last: null }))
@@ -1310,6 +1319,7 @@ export const getOverviewData = async () => {
     recommendedAction: macro.recommendedAction || 'Dados macro insuficientes.',
     dataSources: macro.sources || {},
     updatedAt: macro.timestamp || null,
+    importantNews,
     unavailable: {
       marketCap: macro.totalMarketCap == null,
       volume24h: macro.totalVolume24h == null,

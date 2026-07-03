@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { TradingChart } from "./TradingChart";
+import { ValidationMapCard, type AnalysisStatus } from "./ValidationMapCard";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -359,6 +360,18 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     ? "Entrada respeitar a zona indicada, candle confirmar o gatilho e o risco/retorno continuar valido."
     : requiredConfirmation;
   const validationPlan = asset.validationPlan || null;
+  const validationMap = asset.validationMap || asset.result?.validationMap || asset.detailedAnalysis?.validationMap || null;
+  const validationMapStatus = (
+    asset.analysisStatus
+    || asset.validationMapStatus
+    || (validationMap ? "SETUP_FORMING" : null)
+  ) as AnalysisStatus | null;
+  const shouldShowValidationMap = !canEnterNow && Boolean(validationMap || validationMapStatus === "NO_TRADE");
+  const validationMapFallbackMessage = asset.message
+    || asset.reason
+    || asset.signalReason
+    || asset.detailedAnalysis?.summary
+    || validationPlan?.waitReason;
   const validationLongLabel = validationPlan?.longScenario?.label || "Cenário LONG válido se";
   const validationShortLabel = validationPlan?.shortScenario?.label || (asset.marketType === "spot" ? "Risco de queda / proteção se" : "Cenário SHORT válido se");
   const pendingLevelLabel = "Pendente";
@@ -371,6 +384,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
     : `Nao operar se: ${invalidationReason}`;
   const chartAnalysisContext = {
     ...(asset.detailedAnalysis || {}),
+    validationMap,
     cockpit: asset.cockpit,
     smartMoneyData: asset.smartMoneyData,
     volumeProfile: asset.volumeProfile
@@ -557,7 +571,14 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
               </div>
             </div>
           </div>
-          {validationPlan && !canEnterNow && (
+          {shouldShowValidationMap ? (
+            <ValidationMapCard
+              className="mt-3"
+              validationMap={validationMap}
+              analysisStatus={validationMapStatus || "SETUP_FORMING"}
+              fallbackMessage={validationMapFallbackMessage}
+            />
+          ) : validationPlan && !canEnterNow && (
             <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-400/[0.07] p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-200">Plano de validacao</p>
@@ -1092,7 +1113,15 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             </div>
           ))}
         </div>
-        {validationPlan && !canEnterNow && (
+        {shouldShowValidationMap ? (
+          <div className="border-t border-white/10 px-5 py-4">
+            <ValidationMapCard
+              validationMap={validationMap}
+              analysisStatus={validationMapStatus || "SETUP_FORMING"}
+              fallbackMessage={validationMapFallbackMessage}
+            />
+          </div>
+        ) : validationPlan && !canEnterNow && (
           <div className="border-t border-amber-300/15 bg-amber-400/[0.04] px-5 py-4">
             <div className="mb-3 flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
               <div>

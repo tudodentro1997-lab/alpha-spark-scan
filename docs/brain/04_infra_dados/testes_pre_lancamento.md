@@ -13,6 +13,8 @@ Checklist para lancar publico.
 - Hold/Fundamental validado preservado.
 - ICO sem alucinacao de dados.
 - Build Android passando.
+- UX mobile com cara de aplicativo, nao apenas site empacotado em APK.
+- Header, bottom navigation, safe areas e menu mobile revisados em telas pequenas.
 
 ## Nexus
 
@@ -20,6 +22,15 @@ Checklist para lancar publico.
 - Admin Futures preservado.
 - TEST separado de REAL.
 - Logs de execucao auditaveis.
+
+## Historico
+
+### 2026-07-02 - Primeira reforma mobile-first
+
+- Shell mobile, header contextual, bottom navigation e folha "Mais" foram refinados no frontend.
+- A camada `andros-apk-shell` aplica ajustes adicionais apenas no APK/Capacitor nativo, preservando web/desktop.
+- Validacao web: `npm.cmd run build` aprovado.
+- Ainda falta validar visualmente em Android real/emulador antes de gerar AAB.
 
 Links:
 - [[roadmap]]

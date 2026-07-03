@@ -19,7 +19,10 @@ import { translateDecisionReason } from './reasonTranslator.js';
 import { canBypassScannerCooldown, shouldPublishScannerSetup } from './scannerQualityPolicy.js';
 import { GLOBAL_AUTOSCAN_LIMIT } from './automaticScanProfile.js';
 import { isManualAnalysisActive, waitForManualAnalysisIdle } from '../analysisWorkloadCoordinator.js';
-import { buildAutoSignalExecutionContract } from '../autoSignalFeedService.js';
+import {
+  buildAutoSignalExecutionContract,
+  getAutoSignalExecutableContracts
+} from '../autoSignalFeedService.js';
 import { getFixedCycleAssets } from './fixedCycleAssets.js';
 
 let isScanning = false;
@@ -933,16 +936,20 @@ export async function runRotatingScanner(options = {}) {
     // 6. Ranking e Execução Nexus
     const riskConfig = riskGuard.getConfig();
     const ranked = rankAssets(executableSignals);
-    const elite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
+    const legacyElite = getEliteSignals(ranked, riskConfig.MIN_SCORE_ENTRY || 85);
+    const autoSignalExecution = getAutoSignalExecutableContracts(ranked, marketType, new Date().toISOString());
+    // Fonte oficial para execucao: sinais publicados/prontos pela aba Sinais Automaticos.
+    // O executor ainda faz a revalidacao final de preco, stop, TP, idade e risco antes da Binance.
+    const elite = autoSignalExecution.contracts.map(contract => contract.signal);
 
     const botStatus = await Settings.findOne({ key: 'bot_active' });
     const isBotActive = botStatus && botStatus.value === true;
 
     if (executableSignals.length > 0 && elite.length === 0) {
-      logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum atingiu os critérios de ELITE (Score >= ${riskConfig.MIN_SCORE_ENTRY || 85} + alvo estrutural + liquidez).`);
+      logger.info(`🤖 [NEXUS] ${executableSignals.length} executaveis encontrados, mas nenhum passou no contrato dos Sinais Automaticos para execucao.`);
       for (const signal of executableSignals) {
-        executionDecisions.push(buildExecutionDecisionEvent('NOT_ELITE', signal, {
-          reason: `Abaixo dos criterios de elite: score minimo ${riskConfig.MIN_SCORE_ENTRY || 85}, alvo estrutural e liquidez.`
+        executionDecisions.push(buildExecutionDecisionEvent('AUTO_SIGNAL_CONTRACT_BLOCKED', signal, {
+          reason: 'Nao passou no contrato dos Sinais Automaticos para execucao.'
         }));
       }
     }
@@ -955,7 +962,7 @@ export async function runRotatingScanner(options = {}) {
         }));
       }
     } else if (shouldExecuteNexus && marketType === 'spot' && elite.length > 0) {
-      logger.warn(`[NEXUS] ${elite.length} sinais Spot de elite detectados, mas execucao real Spot publica permanece bloqueada.`);
+      logger.warn(`[NEXUS] ${elite.length} sinais Spot automaticos detectados, mas execucao real Spot publica permanece bloqueada.`);
       for (const signal of elite) {
         executionDecisions.push(buildExecutionDecisionEvent('SPOT_EXECUTION_NOT_ENABLED', signal, {
           reason: 'Execucao real Spot publica ainda nao esta habilitada.'
@@ -1011,7 +1018,7 @@ export async function runRotatingScanner(options = {}) {
         const slotsAvailable = Math.max(0, maxSimultaneous - activeCount);
 
         if (slotsAvailable === 0) {
-          logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
+          logger.info(`🤖 [NEXUS] ${elite.length} sinais automaticos prontos encontrados, mas o limite de ${maxSimultaneous} trades já foi atingido.`);
           for (const signal of elite) {
             executionDecisions.push(buildExecutionDecisionEvent('BLOCKED_MAX_CONCURRENT_TRADES', signal, {
               reason: `Limite de ${maxSimultaneous} trades simultaneos atingido.`,
@@ -1036,7 +1043,7 @@ export async function runRotatingScanner(options = {}) {
 
             const sigSector = getSector(signal.symbol);
             if (sigSector !== 'GENERAL' && currentSectors.has(sigSector)) {
-              logger.info(`🛡️ [CORRELATION GUARD] Sinal Elite ignorado para ${signal.symbol} (Setor ${sigSector} já possui posição ativa).`);
+              logger.info(`🛡️ [CORRELATION GUARD] Sinal automatico ignorado para ${signal.symbol} (Setor ${sigSector} já possui posição ativa).`);
               executionDecisions.push(buildExecutionDecisionEvent('BLOCKED_CORRELATION_GUARD', signal, {
                 reason: `Setor ${sigSector} ja possui posicao ativa.`,
                 sector: sigSector
@@ -1078,7 +1085,7 @@ export async function runRotatingScanner(options = {}) {
             }
 
             const executionSignal = autoSignalContract.signal;
-            logger.info(`🤖 [NEXUS] Executando TOP SIGNAL: ${signal.symbol} (Score: ${signal.confidenceScore})`);
+            logger.info(`🤖 [NEXUS] Executando Sinal Automatico: ${signal.symbol} (Score: ${signal.confidenceScore})`);
             // Nota: executeTrade já faz uma verificação interna final de segurança
             const execution = await binanceExecutor.executeTrade(executionSignal);
             if (execution?.success) {
@@ -1110,7 +1117,7 @@ export async function runRotatingScanner(options = {}) {
           }
         }
       } else {
-        logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite detectados, mas o bot está DESLIGADO.`);
+        logger.info(`🤖 [NEXUS] ${elite.length} sinais automaticos prontos detectados, mas o bot está DESLIGADO.`);
         for (const signal of elite) {
           executionDecisions.push(buildExecutionDecisionEvent('BOT_INACTIVE', signal, {
             reason: 'Nexus desligado.'
@@ -1125,7 +1132,7 @@ export async function runRotatingScanner(options = {}) {
         }
       }
     } else if (!shouldExecuteNexus && elite.length > 0) {
-      logger.info(`🤖 [NEXUS] ${elite.length} sinais de elite detectados, mas execucao desabilitada para esta chamada.`);
+      logger.info(`🤖 [NEXUS] ${elite.length} sinais automaticos prontos detectados, mas execucao desabilitada para esta chamada.`);
       for (const signal of elite) {
         executionDecisions.push(buildExecutionDecisionEvent('EXECUTION_DISABLED_FOR_CALL', signal, {
           reason: 'Execucao desabilitada para esta chamada.'
@@ -1159,6 +1166,8 @@ export async function runRotatingScanner(options = {}) {
       detail: finalDetail,
       results: displayResults,
       executableSymbols: summarizeSignals(executableSignals),
+      autoExecutableSymbols: summarizeSignals(elite),
+      legacyEliteSymbols: summarizeSignals(legacyElite),
       eliteSymbols: summarizeSignals(elite),
       executionDecisions,
       elite

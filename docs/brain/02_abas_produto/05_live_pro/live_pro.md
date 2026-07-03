@@ -1,5 +1,14 @@
 # Aba Live Pro (Gráfico Avançado)
 
+## 2026-07-03 - Camada visual condicional do Mapa de Validacao
+
+- Criado `src/lib/validation-map-annotations.ts` como camada pura para traduzir `validationMap` ja calculado em `chartAnnotations`.
+- A camada visual nao calcula score, qualidade, entrada, stop ou alvo; apenas respeita `scenarioQuality`, `enabled`, `retestZone`, `stopLoss`, `targets` e zonas ja recebidas.
+- `ChartRenderer.tsx` passou a desenhar `validationMap` quando presente em `officialAnalysis.validationMap`, usando camada SVG separada e z-index abaixo do overlay de trade confirmado.
+- Projecoes condicionais usam linha tracejada, opacidade reduzida e badge de espera para nao parecer ordem ativa.
+- Cenario `INVALID` nunca e desenhado; `WEAK` mostra somente zona de reteste tenue e label, sem linhas completas de TP/stop.
+- Validacao: build Vite aprovado e teste puro `validation-map-annotations.test.ts` com 6 cenarios obrigatorios aprovado.
+
 ## 2026-06-23 - Candles mobile com altura fixa e recuperacao de layout
 
 - `TradingChart.tsx` deixou de depender de `h-full` herdado no mobile e passou a reservar `430px` minimos para o grafico principal.

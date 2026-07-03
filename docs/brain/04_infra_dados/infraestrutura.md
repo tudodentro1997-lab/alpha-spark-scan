@@ -10,6 +10,16 @@ Nota de infraestrutura.
 
 ## Historico Recente
 
+### 2026-07-02 - Shell mobile mais proximo de aplicativo nativo
+
+- Reformulado o shell mobile do frontend sem alterar backend, APIs ou regras de negocio.
+- `src/pages/Index.tsx` agora oculta elementos desktop no mobile, como ticker e mapa tecnico de fundo, e adiciona cabecalho contextual por aba.
+- `src/components/MobileBottomNav.tsx` recebeu bottom navigation encapsulada, com area segura Android/iOS, estados ativos mais claros e toque mais parecido com app.
+- `src/index.css` adicionou camada `andros-mobile-shell` e `andros-mobile-hero` para fundo preto premium, cards com profundidade discreta e melhor leitura em telas pequenas.
+- Atualizacao APK-only: `Index.tsx` passou a usar `useCapacitor()` para aplicar `andros-apk-shell` somente quando o app roda nativo no Capacitor; a camada CSS exclusiva ajusta densidade, inputs, cards, tabs, safe touch e listas apenas no APK.
+- Objetivo: reduzir a percepcao de "site empacotado em APK" antes da preparacao para AAB/Play Store.
+- Validacao: `npm.cmd run build` aprovado apos a camada mobile e novamente apos a camada APK-only.
+
 ### 2026-06-25 - Play Billing preparado no frontend
 
 - Criado `src/lib/billing.ts` para separar checkout web/Android.

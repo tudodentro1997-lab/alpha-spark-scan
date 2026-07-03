@@ -96,7 +96,9 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
   const [unlocking, setUnlocking] = useState(false);
   const isLong = signal.direction === "LONG";
   const hasCompletePlan = Number(signal.entry) > 0 && Number(signal.stopLoss) > 0 && Number(signal.takeProfit1) > 0;
-  const isActionable = !watching && signal.readyToTrade === true && signal.stage === "EXECUTABLE" && hasCompletePlan;
+  const readyStage = ["ENTRY", "EXECUTABLE"].includes(String(signal.stage || "").toUpperCase());
+  const isReadySignal = !watching && signal.readyToTrade === true && readyStage;
+  const isActionable = isReadySignal && hasCompletePlan;
   const isTraditional = ["forex", "commodity"].includes(signal.market || "");
   const tradeDirectionLabel = isLong ? "COMPRA" : (isTraditional || (isAdmin && signal.market === "futures") ? "VENDA / SHORT" : "VENDA / PROTEÇÃO");
   const directionLabel = watching ? "AGUARDAR" : isActionable ? tradeDirectionLabel : "AGUARDAR GATILHO";
@@ -143,8 +145,13 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
               <h4 className="text-lg font-black text-white tracking-tight">{signal.symbol}</h4>
               <span className={cn("rounded border px-1.5 py-0.5 text-[8px] font-black uppercase", marketBadgeTone)}>{marketLabel}</span>
               <span className="rounded border border-sky-400/20 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-black uppercase text-sky-300">AI</span>
-              <span className="animate-pulse rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[8px] font-black uppercase text-amber-300 tracking-wider">
-                ⚡ {watching ? "SETUP DETECTADO" : "SINAL ENCONTRADO"}
+              <span className={cn(
+                "animate-pulse rounded border px-2 py-0.5 text-[8px] font-black uppercase tracking-wider",
+                isReadySignal
+                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-300"
+              )}>
+                {isReadySignal ? "ENTRADA PRONTA" : watching ? "SETUP EM OBSERVACAO" : "AGUARDAR GATILHO"}
               </span>
             </div>
             <p className="mt-1 text-[10px] font-bold text-white/45">
@@ -554,8 +561,21 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={14} />
               <p className="text-[10.5px] leading-relaxed text-amber-200/80">
-                <strong>Varredura ativa:</strong> O monitoramento de novas oportunidades é gratuito. Para revelar as coordenadas e detalhes completos de qualquer operação, o custo é de <strong>10 Nexus Credits por sinal</strong>.
+                <strong>Varredura ativa:</strong> entradas prontas podem ser enviadas ao Nexus. Setups em observacao nao sao executados na Binance ate virarem ENTRY ou EXECUTABLE.
               </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-emerald-400/15 bg-emerald-400/[0.045] p-3">
+              <span className="block text-[8px] font-black uppercase tracking-widest text-emerald-200/60">Entradas prontas</span>
+              <strong className="mt-1 block text-2xl font-black text-emerald-200">{signals.length}</strong>
+              <p className="mt-1 text-[10px] leading-relaxed text-emerald-100/55">Somente estes itens podem seguir para revalidacao e execucao Nexus.</p>
+            </div>
+            <div className="rounded-2xl border border-amber-400/15 bg-amber-400/[0.045] p-3">
+              <span className="block text-[8px] font-black uppercase tracking-widest text-amber-200/60">Setups observados</span>
+              <strong className="mt-1 block text-2xl font-black text-amber-200">{watchlist.length}</strong>
+              <p className="mt-1 text-[10px] leading-relaxed text-amber-100/55">Teses monitoradas. Nao sao ordem e nao devem ser chamadas de sinal executavel.</p>
             </div>
           </div>
 
@@ -574,9 +594,9 @@ export function AutoSignalFeed({ market, isAdmin, isAuthenticated, onAnalyzeAsse
           ) : signals.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-7 text-center">
               <Target className="mx-auto text-white/20" size={30} />
-              <h4 className="mt-3 text-sm font-black text-white">Nenhuma entrada válida neste ciclo</h4>
+              <h4 className="mt-3 text-sm font-black text-white">Nenhuma entrada pronta neste ciclo</h4>
               <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-white/45">
-                O Autoscan não publica ativos apenas para preencher a tela. Candidatos em observação continuam no Radar até confirmarem entrada, stop e alvo coerentes.
+                O Autoscan encontrou {watchlist.length} setup{watchlist.length === 1 ? "" : "s"} em observacao, mas nenhum virou entrada executavel para o Nexus neste ciclo.
               </p>
             </div>
           ) : (

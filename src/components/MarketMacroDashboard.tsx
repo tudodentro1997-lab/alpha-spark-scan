@@ -15,9 +15,16 @@ import {
 } from "lucide-react";
 import { fetchMarketOverview, type MarketOverview, getApiBaseUrl } from "@/lib/exchange-hub-api";
 import { useWebSocket } from "@/hooks/useWebSocket";
+import { OverviewNewsBrief } from "./OverviewNewsBrief";
 
-export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, onAnalyze, ...props }, ref) => {
+export interface MarketMacroDashboardProps extends React.HTMLAttributes<HTMLDivElement> {
+  onAnalyze?: (symbol: string) => void;
+  onOpenNews?: () => void;
+  onSwitchTab?: (tab: string) => void;
+}
+
+export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacroDashboardProps>(
+  ({ className, onAnalyze, onOpenNews, onSwitchTab, ...props }, ref) => {
     const { t, locale } = useI18n();
     const [data, setData] = useState<MarketOverview | null>(null);
     const [scoreData, setScoreData] = useState<any>(null);
@@ -114,6 +121,10 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, React.HTMLA
                 compact
               />
               <HoldPortfolioPanel onAnalyze={onAnalyze} />
+              
+              {data?.importantNews && data.importantNews.length > 0 && (
+                <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />
+              )}
             </div>
             <div className="xl:col-span-9 space-y-6">
               <BTCMacroCompass vitals={scoreData?.rawData} />

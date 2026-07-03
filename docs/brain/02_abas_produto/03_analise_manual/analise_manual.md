@@ -1,5 +1,21 @@
 # Análise Manual (Visão Detalhada do Ativo)
 
+## 2026-07-03 - Card do Mapa de Validacao Andros
+
+- `CoinDetailView.tsx` agora prioriza `validationMap` quando a analise nao esta executavel (`signalStage` diferente de `EXECUTABLE/ENTRY`).
+- O componente `ValidationMapCard.tsx` apenas formata campos ja produzidos por `generateValidationMap()`; ele nao recalcula score, suporte/resistencia, entrada, stop, TP ou direcao.
+- Quando `validationMap` existe, o card mostra decisao atual, cenarios LONG/SHORT validos, confirmacoes faltantes, motivos `rejectedBecause`, invalidacao e contexto multi-timeframe.
+- Quando ambos LONG e SHORT sao validos, o card exibe aviso explicito de zona de decisao e preserva os dois cenarios.
+- Cenarios `WEAK` nao exibem stop/TP detalhados, mantendo apenas condicao e confirmacoes para nao dar peso visual a baixa confianca.
+- Se o backend ainda enviar apenas `validationPlan`, o bloco antigo continua como fallback para compatibilidade.
+- `TradingChart.tsx` recebe o mesmo `validationMap` do card e usa `buildChartAnnotations()` para desenhar linhas condicionais de preco, zonas, alvos e stops sem criar uma segunda logica.
+- Teste `ValidationMapCard.test.tsx` valida renderizacao e bloqueia linguagem absoluta em CI/teste, sem travar runtime de producao.
+
+Validacao:
+- `node node_modules\vitest\vitest.mjs run src/components/ValidationMapCard.test.tsx src/lib/validation-map-annotations.test.ts`
+- `node --test backend/src/tests/validationMapScoring.test.js backend/src/tests/validationMap.test.js`
+- `npm.cmd run build`
+
 ## 2026-06-22 - Grafico mobile deixa de abrir preto
 
 - Causa confirmada em `TradingChart.tsx`: `useIsMobile()` resolvia o breakpoint depois da primeira montagem.

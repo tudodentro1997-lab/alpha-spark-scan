@@ -26,6 +26,14 @@ Quando LTF e HTF discordarem:
 - Scout pode existir contra HTF, mas entrada cheia exige justificativa.
 - Reversao contra HTF exige sweep/reclaim/CHOCH e stop curto.
 
+## Registro de mudancas
+
+### 2026-07-03 - Adapter MTF oficial para o Mapa de Validacao
+
+- Criado `backend/src/services/analysis/mtfAdapter.js` para ler `multiTimeframeComposite` e normalizar direcoes 1D/4H/1H em `LONG`, `SHORT` ou `NEUTRAL`.
+- `generateValidationMap()` usa esse adapter quando `marketData.multiTimeframeComposite`/`mtfComposite` existir e so usa `marketData.trend` como fallback.
+- Essa decisao evita que o Mapa de Validacao tenha uma segunda leitura multi-timeframe divergente do motor principal.
+
 ## Links
 
 - [[motor_visao_geral]]

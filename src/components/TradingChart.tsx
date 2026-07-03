@@ -17,6 +17,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { formatAssetPrice, getChartPriceFormat } from "@/lib/price-format";
+import { buildChartAnnotations } from "@/lib/validation-map-annotations";
 import { Brain, Sparkles, Eye, EyeOff, Trash2, Settings, MousePointer2, Type, Eraser, Pencil, Box, GitCommit, MoveHorizontal, Baseline, Maximize2, Minimize2, TrendingUp, TrendingDown, Ruler } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -177,6 +178,7 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
   const tp2LineRef = useRef<any>(null);
   const tp3LineRef = useRef<any>(null);
   const slLineRef = useRef<any>(null);
+  const validationMapPriceLinesRef = useRef<any[]>([]);
   const cockpitBuyZoneRef = useRef<any>(null);
   const cockpitSellZoneRef = useRef<any>(null);
   const cockpitEntryMarkerRef = useRef<any>(null);
@@ -1049,6 +1051,70 @@ export function TradingChart({ symbol, market, initialPrice, entryPrice, takePro
 
     // ── Cockpit Zones & Entry (Removed to keep chart clean) ──
   }, [entryPrice, takeProfit, takeProfit2, takeProfit3, stopLoss, analysis, isFullscreen]);
+
+  useEffect(() => {
+    const candleSeries = candleSeriesRef.current;
+    if (!candleSeries) return;
+
+    validationMapPriceLinesRef.current.forEach((line) => {
+      try {
+        candleSeries.removePriceLine(line);
+      } catch {
+        // Hot reload can leave stale lightweight-charts handles behind.
+      }
+    });
+    validationMapPriceLinesRef.current = [];
+
+    const validationMap = analysis?.validationMap || analysis?.result?.validationMap || analysis?.detailedAnalysis?.validationMap || null;
+    const annotations = buildChartAnnotations(validationMap);
+    if (!annotations) return;
+
+    const addPriceLine = (
+      price: number | null | undefined,
+      title: string,
+      color: string,
+      lineStyle = LineStyle.Dashed,
+      lineWidth = 1,
+    ) => {
+      if (!Number.isFinite(Number(price)) || Number(price) <= 0) return;
+      const line = candleSeries.createPriceLine({
+        price: Number(price),
+        color,
+        lineWidth,
+        lineStyle,
+        axisLabelVisible: true,
+        title,
+      });
+      validationMapPriceLinesRef.current.push(line);
+    };
+
+    addPriceLine(annotations.currentPriceLine.price, "AGORA", "rgba(255,255,255,0.55)", LineStyle.Solid, 1);
+
+    annotations.supportLines.forEach((zone) => {
+      addPriceLine(zone.top, `${zone.label || "Suporte"} topo`, "rgba(38,166,154,0.38)", LineStyle.Dotted, 1);
+      addPriceLine(zone.bottom, `${zone.label || "Suporte"} base`, "rgba(38,166,154,0.38)", LineStyle.Dotted, 1);
+    });
+
+    annotations.resistanceLines.forEach((zone) => {
+      addPriceLine(zone.top, `${zone.label || "Resistencia"} topo`, "rgba(239,83,80,0.38)", LineStyle.Dotted, 1);
+      addPriceLine(zone.bottom, `${zone.label || "Resistencia"} base`, "rgba(239,83,80,0.38)", LineStyle.Dotted, 1);
+    });
+
+    annotations.retestZones.forEach((zone) => {
+      const color = zone.direction === "LONG" ? `rgba(38,166,154,${zone.opacity})` : `rgba(239,83,80,${zone.opacity})`;
+      addPriceLine(zone.top, `${zone.direction} zona topo`, color, LineStyle.Dashed, 1);
+      addPriceLine(zone.bottom, `${zone.direction} zona base`, color, LineStyle.Dashed, 1);
+    });
+
+    annotations.targetLines.forEach((target) => {
+      const title = target.riskReward ? `${target.direction} ${target.level} RR ${target.riskReward.toFixed(2)}` : `${target.direction} ${target.level}`;
+      addPriceLine(target.price, title, `rgba(38,166,154,${target.opacity})`, LineStyle.Dashed, 1);
+    });
+
+    annotations.stopLines.forEach((stop) => {
+      addPriceLine(stop.price, `${stop.direction} stop cond.`, `rgba(239,83,80,${stop.opacity})`, LineStyle.Dashed, 1);
+    });
+  }, [analysis, isFullscreen]);
 
   // ── POC Visualization (Removed to keep chart clean) ───────────────────
   useEffect(() => {

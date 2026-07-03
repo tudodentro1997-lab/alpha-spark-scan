@@ -996,7 +996,7 @@ const Index = () => {
         <div className="relative z-10">
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              <MarketMacroDashboard onAnalyze={triggerManualAnalysis} />
+              <MarketMacroDashboard onAnalyze={triggerManualAnalysis} onOpenNews={() => setActiveTab('news')} />
               <DisclaimerBanner />
             </div>
           )}

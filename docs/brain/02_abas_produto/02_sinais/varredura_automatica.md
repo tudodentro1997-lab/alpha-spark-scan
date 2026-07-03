@@ -78,6 +78,29 @@ Validacao:
 - `node --check backend/src/tests/binanceExecutor.test.js`
 - `node --test backend/src/tests/autoSignalFeedService.test.js`
 
+## 2026-07-03 - Sinal Automatico pronto vira candidato oficial do Nexus
+
+- O scanner rotativo deixou de usar o corte legado `elite >= MIN_SCORE_ENTRY` como segundo portao antes de chamar o Nexus.
+- A fonte oficial para a fila de execucao passa a ser `getAutoSignalExecutableContracts()`, centralizada em `backend/src/services/autoSignalFeedService.js`.
+- Resultado pratico: todo sinal que apareceria como entrada pronta na aba Sinais Automaticos (`ENTRY` ou `EXECUTABLE`, score minimo 70, direcao, entrada, stop, TP1 e geometria valida) entra como candidato de execucao do Nexus.
+- Os ciclos agendados Futures que publicam feed (`scheduler_boot`, `scheduler_scan` e `futures_fast_discovery`) chamam `runRotatingScanner(... executeNexus: true)`.
+- Isso nao libera execucao cega: `bot_active`, mercado Spot bloqueado, mercados tradicionais sem executor, limite de trades simultaneos, correlation guard e revalidacao ao vivo do `binanceExecutor` continuam ativos.
+- `WATCHING`, `SETUP`, radar-only, bloqueado por guard ou plano invalido seguem fora da execucao automatica.
+- O retorno do scanner agora expõe `autoExecutableSymbols` para auditar quais sinais passaram no contrato automatico; `legacyEliteSymbols` fica apenas como diagnostico comparativo do corte antigo.
+
+Arquivos:
+- `backend/src/services/autoSignalFeedService.js`
+- `backend/src/services/scanner/scannerV2.js`
+- `backend/src/services/schedulerService.js`
+- `backend/src/tests/scannerAutoSignalExecution.test.js`
+
+Validacao:
+- `node --check backend/src/services/scanner/scannerV2.js`
+- `node --check backend/src/services/autoSignalFeedService.js`
+- `node --check backend/src/services/schedulerService.js`
+- `node --test backend/src/tests/scannerAutoSignalExecution.test.js`
+- `node --test backend/src/tests/autoSignalFeedService.test.js`
+
 ## 2026-06-25 - Isolamento de scan publico e snapshot vencido
 
 - `backend/src/services/scanner/scannerV2.js` deixou de chamar `radarService.addToRadar(analysis)` quando `options.isolated === true`.
@@ -263,6 +286,16 @@ Regra implementada:
 - Intervalo minimo: 30 minutos. Opcoes de UI: 30, 60 e 120 minutos.
 - Usuario comum fica restrito a Spot; Futuros seguem restritos ao admin.
 - O servico roda um scan compartilhado por perfil de mercado/modo e notifica os usuarios vencidos, evitando uma varredura separada para cada usuario.
+
+---
+
+## 2026-07-03 - Separacao obrigatoria entre entrada pronta e setup observado
+
+- A UI de Sinais Automaticos separa explicitamente `feed.signals` de `feed.watchlist`.
+- `feed.signals` representa entradas prontas para revalidacao Nexus e pode ser encaminhado para execucao automatica.
+- `feed.watchlist` representa somente setup observado/condicional; nao e ordem, nao e entrada pronta e nao deve ser chamado de sinal executavel.
+- Cards bloqueados recebem `stage` e `readyToTrade` para exibir "ENTRADA PRONTA", "SETUP EM OBSERVACAO" ou "AGUARDAR GATILHO" sem revelar preco/stop/alvos.
+- Mensagens de varredura manual/WS foram ajustadas para nao chamar setups em observacao de "sinais publicados".
 
 Servico associado:
 - `backend/src/services/whatsappSignalService.js`

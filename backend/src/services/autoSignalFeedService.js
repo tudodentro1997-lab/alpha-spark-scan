@@ -455,6 +455,36 @@ export function buildAutoSignalExecutionContract(signal = {}, context = {}) {
   };
 }
 
+export function getAutoSignalExecutableContracts(signals = [], marketType = 'spot', generatedAt = new Date().toISOString()) {
+  const selected = new Map();
+  const blocked = [];
+
+  for (const signal of signals || []) {
+    const contract = buildAutoSignalExecutionContract(signal, {
+      market: marketType,
+      generatedAt
+    });
+
+    if (!contract.allowed) {
+      blocked.push({ signal, contract });
+      continue;
+    }
+
+    const key = `${contract.signal.symbol}:${contract.signal.direction || contract.signal.rawSignal || contract.signal.signal}`;
+    const existing = selected.get(key);
+    const currentScore = Number(contract.signal.confidenceScore || contract.signal.score100 || contract.signal.score || 0);
+    const existingScore = Number(existing?.signal?.confidenceScore || existing?.signal?.score100 || existing?.signal?.score || 0);
+    if (!existing || currentScore > existingScore) {
+      selected.set(key, contract);
+    }
+  }
+
+  return {
+    contracts: [...selected.values()],
+    blocked
+  };
+}
+
 export function buildAutoSignalSnapshot({ market = 'spot', mode = 'safe', scanResult = {}, source = 'scheduler', now = new Date() } = {}) {
   const normalizedMarket = normalizeMarket(market);
   if (!normalizedMarket) {
@@ -584,6 +614,7 @@ export async function getAutoSignalFeed({ market = 'spot', mode = 'safe', now = 
 export const autoSignalFeedService = {
   buildAutoSignalFeedItem,
   buildAutoSignalExecutionContract,
+  getAutoSignalExecutableContracts,
   buildAutoSignalSnapshot,
   publishAutoSignalFeed,
   getAutoSignalFeed,

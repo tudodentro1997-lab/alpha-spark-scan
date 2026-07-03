@@ -50,6 +50,11 @@ import { Kline, calculateVWAPArray, calculateBollingerBandsArrays, detectFVGs, F
 import { cn } from '../lib/utils';
 import { fetchChartLayout, saveChartLayout } from '../lib/exchange-hub-api';
 import { formatAssetPrice, getChartPriceFormat } from '../lib/price-format';
+import {
+  CONDITIONAL_STYLE,
+  buildChartAnnotations,
+  type ChartAnnotations,
+} from '../lib/validation-map-annotations';
 
 type Market = 'spot' | 'futures';
 type DrawingTool =
@@ -366,6 +371,11 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   const officialScore = Number(officialAnalysis?.confidenceScore ?? 0);
   const officialSignal = String(officialAnalysis?.rawSignal || officialAnalysis?.signal || 'AGUARDAR').toUpperCase();
   const officialPatterns = officialAnalysis?.detectedPatterns || officialAnalysis?.patterns || [];
+  const validationMap = officialAnalysis?.validationMap || officialAnalysis?.result?.validationMap || officialAnalysis?.detailedAnalysis?.validationMap || null;
+  const validationMapAnnotations = useMemo(
+    () => (showNexusOverlay ? buildChartAnnotations(validationMap) : null),
+    [showNexusOverlay, validationMap]
+  );
   const activeToolLabel = TOOL_SECTIONS.flatMap((section) => section.tools).find((item) => item.tool === activeTool)?.label || 'Selecionar';
   const activeToolHint = TOOL_HINTS[activeTool] || TOOL_HINTS.cursor;
   const openToolSettings = useCallback((tool: DrawingTool, x: number, y: number) => {
@@ -994,6 +1004,138 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       x: chartRef.current!.timeScale().timeToCoordinate(point.time as Time),
       y: candlestickSeriesRef.current!.priceToCoordinate(point.price),
     })).filter((point) => point.x !== null && point.y !== null);
+  };
+
+  const priceToY = (price: number) => {
+    if (!candlestickSeriesRef.current) return null;
+    return candlestickSeriesRef.current.priceToCoordinate(price);
+  };
+
+  const renderValidationMapLayer = (annotations: ChartAnnotations | null) => {
+    if (!annotations || !chartContainerRef.current || !candlestickSeriesRef.current) return null;
+
+    const chartWidth = Math.max(chartContainerRef.current.clientWidth || 0, 1);
+    const chartHeight = Math.max(chartContainerRef.current.clientHeight || 0, 1);
+    const leftX = 64;
+    const rightX = Math.max(leftX + 120, chartWidth - 72);
+    const zoneStartX = Math.max(leftX, chartWidth * 0.48);
+    const labelX = Math.min(rightX - 8, zoneStartX + 12);
+
+    const zoneColor = (color: string | undefined) => color === 'red' ? '#F43F5E' : '#10B981';
+    const renderZone = (zone: any, key: string, fallbackColor: string, dashed = true) => {
+      const yTop = priceToY(zone.top);
+      const yBottom = priceToY(zone.bottom);
+      if (yTop === null || yBottom === null) return null;
+      const y = Math.min(yTop, yBottom);
+      const height = Math.max(2, Math.abs(yBottom - yTop));
+      const opacity = Number(zone.opacity ?? 0.25);
+      return (
+        <g key={key} pointerEvents="none">
+          <rect
+            x={zoneStartX}
+            y={y}
+            width={Math.max(80, rightX - zoneStartX)}
+            height={height}
+            rx="5"
+            fill={fallbackColor}
+            opacity={Math.max(0.05, opacity * 0.28)}
+          />
+          <rect
+            x={zoneStartX}
+            y={y}
+            width={Math.max(80, rightX - zoneStartX)}
+            height={height}
+            rx="5"
+            fill="none"
+            stroke={fallbackColor}
+            strokeWidth="1"
+            strokeDasharray={dashed ? CONDITIONAL_STYLE.strokeDasharray : undefined}
+            opacity={opacity}
+          />
+          {zone.label && (
+            <text x={labelX} y={Math.max(12, y - 6)} fill={fallbackColor} fontSize="10" fontWeight="800">
+              {zone.label}
+            </text>
+          )}
+        </g>
+      );
+    };
+
+    const renderLine = (line: any, key: string, color: string, title: string, opacity = 0.55) => {
+      const y = priceToY(line.price);
+      if (y === null) return null;
+      return (
+        <g key={key} pointerEvents="none">
+          <line
+            x1={leftX}
+            y1={y}
+            x2={rightX}
+            y2={y}
+            stroke={color}
+            strokeWidth="1.2"
+            strokeDasharray={line.style === 'dashed' ? CONDITIONAL_STYLE.strokeDasharray : undefined}
+            opacity={opacity}
+          />
+          <text x={rightX - 6} y={Math.max(12, y - 5)} textAnchor="end" fill={color} fontSize="9" fontWeight="800">
+            {title}
+          </text>
+        </g>
+      );
+    };
+
+    return (
+      <g pointerEvents="none">
+        {renderLine(annotations.currentPriceLine, 'validation-current-price', '#94A3B8', annotations.currentPriceLine.label, 0.42)}
+        {annotations.resistanceLines.map((zone, index) => renderZone(zone, `validation-resistance-${index}`, '#F43F5E', true))}
+        {annotations.supportLines.map((zone, index) => renderZone(zone, `validation-support-${index}`, '#10B981', true))}
+        {annotations.retestZones.map((zone, index) => renderZone(zone, `validation-retest-${zone.direction}-${index}`, zoneColor(zone.color), true))}
+        {annotations.conditionalProjections.map((projection, index) => {
+          const fromY = priceToY(projection.fromPrice);
+          const toY = priceToY(projection.toPrice);
+          if (fromY === null || toY === null) return null;
+          const color = projection.direction === 'LONG' ? '#10B981' : '#F43F5E';
+          return (
+            <g key={`validation-projection-${projection.direction}-${index}`} pointerEvents="none">
+              <line
+                x1={zoneStartX + 16}
+                y1={fromY}
+                x2={rightX - 28}
+                y2={toY}
+                stroke={color}
+                strokeWidth="1.4"
+                strokeDasharray={CONDITIONAL_STYLE.strokeDasharray}
+                opacity={projection.opacity}
+                markerEnd={`url(#validation-map-arrow-${projection.direction.toLowerCase()})`}
+              />
+            </g>
+          );
+        })}
+        {annotations.targetLines.map((target, index) => renderLine(
+          target,
+          `validation-target-${target.direction}-${target.level}-${index}`,
+          target.direction === 'LONG' ? '#22C55E' : '#F43F5E',
+          `${target.level}${target.riskReward ? ` ${target.riskReward.toFixed(1)}R` : ''}`,
+          target.opacity
+        ))}
+        {annotations.stopLines.map((stop, index) => renderLine(stop, `validation-stop-${stop.direction}-${index}`, '#F43F5E', `${stop.direction} STOP`, stop.opacity))}
+        {annotations.labels.map((label, index) => {
+          const y = priceToY(label.anchor.price);
+          if (y === null) return null;
+          const offset = label.anchor.position === 'above' ? -22 : label.anchor.position === 'below' ? 22 : 0;
+          const badgeY = Math.min(Math.max(10, y + offset), chartHeight - 22);
+          const fill = label.style === 'wait-badge' ? '#0B1117' : '#071018';
+          const stroke = label.style === 'wait-badge' ? 'rgba(148,163,184,0.34)' : 'rgba(56,189,248,0.34)';
+          return (
+            <g key={`validation-label-${index}`} pointerEvents="none">
+              <rect x={leftX} y={badgeY - 11} width={Math.min(220, chartWidth - leftX - 16)} height="22" rx="7" fill={fill} stroke={stroke} opacity="0.92" />
+              <text x={leftX + 10} y={badgeY + 4} fill="#CBD5E1" fontSize="9" fontWeight="800">
+                {label.text}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    );
   };
 
   const renderNexusRiskOverlay = () => {
@@ -1816,6 +1958,24 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
                 <Trash2 size={14} />
               </button>
             </div>
+          )}
+
+          {showNexusOverlay && validationMapAnnotations && (
+            <svg
+              className="absolute inset-0 pointer-events-none w-full h-full"
+              style={{ zIndex: CONDITIONAL_STYLE.zIndex }}
+              data-validation-map-layer="conditional"
+            >
+              <defs>
+                <marker id="validation-map-arrow-long" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8" fill="none" stroke="#10B981" strokeWidth="1.4" />
+                </marker>
+                <marker id="validation-map-arrow-short" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8" fill="none" stroke="#F43F5E" strokeWidth="1.4" />
+                </marker>
+              </defs>
+              {renderValidationMapLayer(validationMapAnnotations)}
+            </svg>
           )}
 
           {showDrawings && (

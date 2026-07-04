@@ -61,6 +61,11 @@ export async function updateMarketStatePatternsFromTimeline(timeline, observatio
     stateSignature: record.stateSignature
   };
   const current = await AndrosIntelligentMarketStatePattern.findOne(filter).lean();
+  const timelineKey = record.timelineId ? String(record.timelineId) : null;
+  const sourceTimelineKeys = Array.isArray(current?.sourceTimelineKeys) ? current.sourceTimelineKeys : [];
+  if (timelineKey && sourceTimelineKeys.includes(timelineKey)) {
+    return { updated: 0, skipped: 1 };
+  }
 
   const nextOccurrences = Number(current?.occurrences || 0) + 1;
   const nextConfirmed = Number(current?.confirmedOutcomes || 0) + (record.confirmed ? 1 : 0);
@@ -81,6 +86,7 @@ export async function updateMarketStatePatternsFromTimeline(timeline, observatio
   const mismatchRate = calculateMismatchRate({ sequenceVariants, nextOccurrences, nextFailed, nextInconclusive });
   const adaptiveStatus = classifyAdaptiveStatus({ nextOccurrences, confirmationRate, failureRate, mismatchRate });
   const lastReorganizationNote = buildReorganizationNote({ record, adaptiveStatus, mismatchRate, failureRate, sequenceVariants });
+  const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey].slice(-1000) : sourceTimelineKeys.slice(-1000);
 
   await AndrosIntelligentMarketStatePattern.findOneAndUpdate(
     filter,
@@ -122,12 +128,13 @@ export async function updateMarketStatePatternsFromTimeline(timeline, observatio
         mismatchRate
       }),
       lastTimelineId: record.timelineId,
+      sourceTimelineKeys: nextSourceTimelineKeys,
       lastUpdatedAt: new Date()
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
-  return { updated: 1 };
+  return { updated: 1, skipped: 0 };
 }
 
 export async function listMarketStatePatterns(query = {}) {

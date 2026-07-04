@@ -6,6 +6,7 @@ import { AndrosIntelligentOutcome } from '../../models/AndrosIntelligentOutcome.
 import { AndrosIntelligentPattern } from '../../models/AndrosIntelligentPattern.js';
 import { AndrosIntelligentReport } from '../../models/AndrosIntelligentReport.js';
 import { AndrosIntelligentTimeline } from '../../models/AndrosIntelligentTimeline.js';
+import { AndrosIntelligentLearningStat } from '../../models/AndrosIntelligentLearningStat.js';
 import { AndrosIntelligentMarketStatePattern } from '../../models/AndrosIntelligentMarketStatePattern.js';
 import { AndrosIntelligentPatternAggregate } from '../../models/AndrosIntelligentPatternAggregate.js';
 import { exchange } from '../exchange.js';
@@ -30,6 +31,7 @@ import {
 } from './androsIntelligentBrain.js';
 import { buildAndrosMovementTimeline } from './androsIntelligentTimeline.js';
 import {
+  classifySampleStage,
   listLearningStats,
   updateLearningStatsFromTimeline
 } from './androsIntelligentStatsService.js';
@@ -41,6 +43,11 @@ import {
   listPatternAggregates,
   updatePatternAggregatesFromTimeline
 } from './androsIntelligentPatternAggregateService.js';
+import {
+  buildTimelineVector,
+  rankSimilarTimelines,
+  summarizeSimilarityOutcomes
+} from './androsIntelligentVectorEngine.js';
 
 class AndrosIntelligentService {
   constructor() {
@@ -457,12 +464,103 @@ class AndrosIntelligentService {
     return listLearningStats(query);
   }
 
+  async listIndicatorLearning(query = {}) {
+    const rows = await listLearningStats({ ...query, limit: query.limit || 300 });
+    return rows.map(row => ({
+      indicator: row.indicator,
+      market: row.market,
+      symbol: row.symbol,
+      timeframe: row.timeframe,
+      eventType: row.eventType,
+      role: row.role,
+      regime: row.regime,
+      occurrences: Number(row.occurrences || 0),
+      confirmedOutcomes: Number(row.confirmedOutcomes || 0),
+      failedOutcomes: Number(row.failedOutcomes || 0),
+      inconclusiveOutcomes: Number(row.inconclusiveOutcomes || 0),
+      confirmationRate: Number(row.confirmationRate || 0),
+      failureRate: Number(row.failureRate || 0),
+      avgMovePct: Number(row.avgMovePct || 0),
+      avgMFEPct: Number(row.avgMFEPct || 0),
+      avgMAEPct: Number(row.avgMAEPct || 0),
+      sampleStage: row.sampleStage || classifySampleStage(row.occurrences),
+      sampleStageLabel: sampleStageLabel(row.sampleStage || classifySampleStage(row.occurrences)),
+      lastUpdatedAt: row.lastUpdatedAt
+    }));
+  }
+
   async listMarketStatePatterns(query = {}) {
     return listMarketStatePatterns(query);
   }
 
   async listPatternAggregates(query = {}) {
     return listPatternAggregates(query);
+  }
+
+  async getHistoricalSimilarity(query = {}) {
+    const limit = Math.max(1, Math.min(50, Number(query.limit || 20)));
+    const candidateLimit = Math.max(50, Math.min(2000, Number(query.candidateLimit || 800)));
+    const minScore = Number.isFinite(Number(query.minScore)) ? Number(query.minScore) : 0.72;
+    const scope = String(query.scope || 'event').toLowerCase();
+
+    const baseTimeline = await this.findSimilarityBaseTimeline(query);
+    if (!baseTimeline) {
+      return {
+        available: false,
+        reason: 'BASE_TIMELINE_NOT_FOUND',
+        message: 'Ainda nao ha timeline base para comparar. Aguarde outcomes resolvidos ou informe timelineId.'
+      };
+    }
+
+    const candidateFilter = buildSimilarityCandidateFilter(baseTimeline, scope);
+    const candidates = await AndrosIntelligentTimeline.find(candidateFilter)
+      .sort({ anchorTime: -1 })
+      .limit(candidateLimit)
+      .lean();
+
+    const matches = rankSimilarTimelines(baseTimeline, candidates, { limit, minScore });
+    const outcomeStats = summarizeSimilarityOutcomes(matches);
+    const baseVector = buildTimelineVector(baseTimeline);
+
+    return {
+      available: true,
+      version: 'andros-historical-similarity-v1',
+      generatedAt: new Date(),
+      scope,
+      minScore,
+      candidatesScanned: candidates.length,
+      base: compactTimelineForSimilarity(baseTimeline),
+      vector: {
+        version: baseVector.version,
+        source: baseVector.source,
+        availableWindows: baseVector.availableWindows,
+        dimensions: baseVector.values.length,
+        raw: baseVector.raw
+      },
+      outcomeStats,
+      interpretation: buildSimilarityInterpretation({ matches, outcomeStats, baseTimeline }),
+      topMatches: matches.map(item => ({
+        score: item.score,
+        cosine: item.cosine,
+        euclidean: item.euclidean,
+        distance: item.distance,
+        timeline: compactTimelineForSimilarity(item.timeline),
+        vectorRaw: item.vector.raw
+      }))
+    };
+  }
+
+  async findSimilarityBaseTimeline(query = {}) {
+    if (query.timelineId) {
+      return AndrosIntelligentTimeline.findById(String(query.timelineId)).lean();
+    }
+    const filter = {};
+    if (query.market) filter.market = String(query.market).toLowerCase();
+    if (query.symbol) filter.symbol = normalizeAndrosAssetSymbol(query.symbol);
+    if (query.eventType) filter.eventType = String(query.eventType);
+    if (query.timeframe) filter.primaryTimeframe = String(query.timeframe);
+    if (query.expectedDirection) filter.expectedDirection = String(query.expectedDirection);
+    return AndrosIntelligentTimeline.findOne(filter).sort({ anchorTime: -1, createdAt: -1 }).lean();
   }
 
   async getAudit() {
@@ -472,13 +570,22 @@ class AndrosIntelligentService {
 
     const [
       assetsEnabled,
+      candlesTotal,
+      snapshotsTotal,
+      observationsTotal,
+      outcomesTotal,
+      timelinesTotal,
+      learningStatsTotal,
+      symbolPatternsTotal,
+      marketStatePatternsTotal,
+      patternAggregatesTotal,
+      reports24h,
       snapshots24h,
       observations24h,
       observationsOpen,
       observationsResolvedToday,
       observationsInconclusiveToday,
       outcomes24h,
-      outcomesTotal,
       timelines24h,
       timelinesToday,
       patternsTotal,
@@ -486,8 +593,13 @@ class AndrosIntelligentService {
       patternsWithAtLeast3,
       patternsWithAtLeast10,
       patternsWithAtLeast30,
+      patternsWithAtLeast100,
+      patternsWithAtLeast300,
       aggregatesTotal,
       aggregatesWithAtLeast10,
+      aggregatesWithAtLeast30,
+      aggregatesWithAtLeast100,
+      aggregatesWithAtLeast300,
       symbolLevelPatterns,
       assetClassLevelPatterns,
       marketLevelPatterns,
@@ -499,13 +611,22 @@ class AndrosIntelligentService {
       outcomeStats
     ] = await Promise.all([
       AndrosIntelligentAsset.countDocuments({ enabled: true }),
+      AndrosIntelligentCandle.countDocuments({}),
+      AndrosIntelligentSnapshot.countDocuments({}),
+      AndrosIntelligentObservation.countDocuments({}),
+      AndrosIntelligentOutcome.countDocuments({}),
+      AndrosIntelligentTimeline.countDocuments({}),
+      AndrosIntelligentLearningStat.countDocuments({}),
+      AndrosIntelligentPattern.countDocuments({}),
+      AndrosIntelligentMarketStatePattern.countDocuments({}),
+      AndrosIntelligentPatternAggregate.countDocuments({}),
+      AndrosIntelligentReport.countDocuments({ createdAt: { $gte: since24h } }),
       AndrosIntelligentSnapshot.countDocuments({ timestamp: { $gte: since24h } }),
       AndrosIntelligentObservation.countDocuments({ createdAt: { $gte: since24h } }),
       AndrosIntelligentObservation.countDocuments({ status: 'open' }),
       AndrosIntelligentObservation.countDocuments({ status: 'resolved', updatedAt: { $gte: startToday } }),
       AndrosIntelligentObservation.countDocuments({ status: 'inconclusive', updatedAt: { $gte: startToday } }),
       AndrosIntelligentOutcome.countDocuments({ createdAt: { $gte: since24h } }),
-      AndrosIntelligentOutcome.countDocuments({}),
       AndrosIntelligentTimeline.countDocuments({ createdAt: { $gte: since24h } }),
       AndrosIntelligentTimeline.countDocuments({ createdAt: { $gte: startToday } }),
       AndrosIntelligentPattern.countDocuments({}),
@@ -513,8 +634,13 @@ class AndrosIntelligentService {
       AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 3 } }),
       AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 10 } }),
       AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 30 } }),
+      AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 100 } }),
+      AndrosIntelligentPattern.countDocuments({ occurrences: { $gte: 300 } }),
       AndrosIntelligentPatternAggregate.countDocuments({}),
       AndrosIntelligentPatternAggregate.countDocuments({ occurrences: { $gte: 10 } }),
+      AndrosIntelligentPatternAggregate.countDocuments({ occurrences: { $gte: 30 } }),
+      AndrosIntelligentPatternAggregate.countDocuments({ occurrences: { $gte: 100 } }),
+      AndrosIntelligentPatternAggregate.countDocuments({ occurrences: { $gte: 300 } }),
       AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'symbol' }),
       AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'asset_class' }),
       AndrosIntelligentPatternAggregate.countDocuments({ scopeType: 'market' }),
@@ -546,16 +672,94 @@ class AndrosIntelligentService {
     const openHealth = summarizeOpenObservationHealth(openObservations, now);
     const stats = outcomeStats[0] || { confirmed: 0, failed: 0, inconclusive: 0 };
     const percentSingleOccurrence = patternsTotal ? patternsWithOneOccurrence / patternsTotal : 0;
-    const confirmedRate24h = outcomes24h ? Number((outcomesByType24h.reduce((sum, item) => /confirmed$/.test(String(item._id)) ? sum + item.count : sum, 0) / outcomes24h).toFixed(4)) : 0;
-    const inconclusiveRate24h = outcomes24h ? Number((outcomesByType24h.reduce((sum, item) => /inconclusive$/.test(String(item._id)) ? sum + item.count : sum, 0) / outcomes24h).toFixed(4)) : 0;
+    const confirmedTotal = Number(stats.confirmed || 0);
+    const failedTotal = Number(stats.failed || 0);
+    const inconclusiveTotal = Number(stats.inconclusive || 0);
+    const outcomeTotalClassified = confirmedTotal + failedTotal + inconclusiveTotal;
+    const confirmedRate24h = outcomes24h ? Number((outcomesByType24h.reduce((total, item) => /confirmed$/.test(String(item._id)) ? total + item.count : total, 0) / outcomes24h).toFixed(4)) : 0;
+    const inconclusiveRate24h = outcomes24h ? Number((outcomesByType24h.reduce((total, item) => /inconclusive$/.test(String(item._id)) ? total + item.count : total, 0) / outcomes24h).toFixed(4)) : 0;
+    const observationFunnel = {
+      snapshots24h,
+      observations24h,
+      openObservations: observationsOpen,
+      resolvedToday: observationsResolvedToday,
+      inconclusiveToday: observationsInconclusiveToday,
+      outcomeCreationRate: safeRate(outcomes24h, observations24h),
+      timelineCreationRate: safeRate(timelines24h, outcomes24h)
+    };
+    const outcomeHealth = {
+      confirmedTotal,
+      failedTotal,
+      inconclusiveTotal,
+      confirmationRate: safeRate(confirmedTotal, outcomeTotalClassified),
+      failureRate: safeRate(failedTotal, outcomeTotalClassified),
+      inconclusiveRate: safeRate(inconclusiveTotal, outcomeTotalClassified),
+      byOutcomeLabel: outcomesByType24h.map(item => ({ outcomeLabel: item._id, count: item.count })),
+      byEventType: summarizeOutcomeLabelsByEvent(outcomesByType24h)
+    };
+    const learningDepth = {
+      patternsTotal,
+      patternsWithOneOccurrence,
+      patternsWithAtLeast3,
+      patternsWithAtLeast10,
+      patternsWithAtLeast30,
+      patternsWithAtLeast100,
+      patternsWithAtLeast300,
+      percentSingleOccurrence
+    };
+    const aggregateDepth = {
+      aggregatesTotal,
+      symbolLevelPatterns,
+      assetClassLevelPatterns,
+      marketLevelPatterns,
+      globalEventPatterns,
+      aggregatesWithAtLeast10,
+      aggregatesWithAtLeast30,
+      aggregatesWithAtLeast100,
+      aggregatesWithAtLeast300
+    };
+    const qualityFlags = {
+      tooManySingleOccurrencePatterns: percentSingleOccurrence >= 0.6,
+      tooManyOpenOldObservations: openHealth.olderThanExpected > 0,
+      tooManyInconclusiveOutcomes: outcomeHealth.inconclusiveRate >= 0.55,
+      lowTimelineCreationRate: outcomes24h >= 10 && observationFunnel.timelineCreationRate < 0.8,
+      lowAggregateDepth: aggregatesTotal > 0 && aggregatesWithAtLeast30 < 5,
+      insufficientSampleForLearning: patternsWithAtLeast30 === 0 && aggregatesWithAtLeast30 < 10
+    };
 
     const payload = {
+      generatedAt: now,
       status: {
-        ...this.getStatus(),
-        generatedAt: now
+        ...this.getStatus()
       },
+      collectionHealth: {
+        assetsEnabled,
+        candlesTotal,
+        snapshotsTotal,
+        observationsTotal,
+        outcomesTotal,
+        timelinesTotal,
+        learningStatsTotal,
+        symbolPatternsTotal,
+        marketStatePatternsTotal,
+        patternAggregatesTotal
+      },
+      last24h: {
+        snapshots24h,
+        observations24h,
+        outcomes24h,
+        timelines24h,
+        reports24h
+      },
+      observationFunnel,
       totals: {
         assetsEnabled,
+        candlesTotal,
+        snapshotsTotal,
+        observationsTotal,
+        outcomesTotal,
+        timelinesTotal,
+        learningStatsTotal,
         snapshots24h,
         observations24h,
         observationsOpen,
@@ -570,8 +774,13 @@ class AndrosIntelligentService {
         patternsWithAtLeast3,
         patternsWithAtLeast10,
         patternsWithAtLeast30,
+        patternsWithAtLeast100,
+        patternsWithAtLeast300,
         aggregatesTotal,
-        aggregatesWithAtLeast10
+        aggregatesWithAtLeast10,
+        aggregatesWithAtLeast30,
+        aggregatesWithAtLeast100,
+        aggregatesWithAtLeast300
       },
       openObservationHealth: {
         totalOpen: observationsOpen,
@@ -587,6 +796,10 @@ class AndrosIntelligentService {
         globalEventPatterns,
         percentSingleOccurrence
       },
+      outcomeHealth,
+      learningDepth,
+      aggregateDepth,
+      qualityFlags,
       detectionHealth: {
         eventsByType24h: eventsByType24h.map(item => ({ eventType: item._id, count: item.count })),
         outcomesByType24h: outcomesByType24h.map(item => ({ outcomeLabel: item._id, count: item.count })),
@@ -718,10 +931,35 @@ class AndrosIntelligentService {
 
     return Promise.all(assets.map(async asset => {
       const match = { market: asset.market, symbol: asset.symbol };
-      const [observationStats, timelineStats, topEvents, lastObservation, lastTimeline] = await Promise.all([
+      const assetClass = classifyReportAssetClass(asset.market, asset.symbol, asset.tags);
+      const [
+        snapshotsTotal,
+        observationStats,
+        outcomeStats,
+        timelineStats,
+        topEvents,
+        strongestPatterns,
+        strongestAggregates,
+        lastObservation,
+        lastOutcome,
+        lastTimeline
+      ] = await Promise.all([
+        AndrosIntelligentSnapshot.countDocuments(match),
         AndrosIntelligentObservation.aggregate([
           { $match: match },
           { $group: { _id: '$status', count: { $sum: 1 } } }
+        ]),
+        AndrosIntelligentOutcome.aggregate([
+          { $match: match },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              confirmed: { $sum: { $cond: ['$confirmed', 1, 0] } },
+              failed: { $sum: { $cond: ['$failed', 1, 0] } },
+              inconclusive: { $sum: { $cond: ['$inconclusive', 1, 0] } }
+            }
+          }
         ]),
         AndrosIntelligentTimeline.aggregate([
           { $match: match },
@@ -736,13 +974,39 @@ class AndrosIntelligentService {
             }
           }
         ]),
-        AndrosIntelligentObservation.aggregate([
+        AndrosIntelligentTimeline.aggregate([
           { $match: match },
-          { $group: { _id: '$eventType', count: { $sum: 1 } } },
-          { $sort: { count: -1 } },
+          {
+            $group: {
+              _id: '$eventType',
+              occurrences: { $sum: 1 },
+              confirmed: { $sum: { $cond: ['$confirmed', 1, 0] } },
+              failed: { $sum: { $cond: ['$failed', 1, 0] } },
+              inconclusive: { $sum: { $cond: ['$inconclusive', 1, 0] } },
+              avgMovePct: { $avg: '$movePct' },
+              avgMFEPct: { $avg: '$maxFavorableMovePct' },
+              avgMAEPct: { $avg: '$maxAdverseMovePct' }
+            }
+          },
+          { $sort: { occurrences: -1 } },
           { $limit: 5 }
         ]),
+        AndrosIntelligentPattern.find({ market: asset.market, symbolScope: asset.symbol })
+          .sort({ occurrences: -1, confirmationRate: -1 })
+          .limit(5)
+          .lean(),
+        AndrosIntelligentPatternAggregate.find({
+          market: asset.market,
+          $or: [
+            { scopeType: 'symbol', symbol: asset.symbol },
+            { scopeType: 'asset_class', assetClass }
+          ]
+        })
+          .sort({ occurrences: -1, confirmationRate: -1 })
+          .limit(5)
+          .lean(),
         AndrosIntelligentObservation.findOne(match).sort({ timestamp: -1 }).lean(),
+        AndrosIntelligentOutcome.findOne(match).sort({ createdAt: -1 }).lean(),
         AndrosIntelligentTimeline.findOne(match).sort({ anchorTime: -1 }).lean()
       ]);
 
@@ -751,9 +1015,11 @@ class AndrosIntelligentService {
         acc.total += item.count;
         return acc;
       }, { total: 0, open: 0, resolved: 0, inconclusive: 0 });
+      const outcomeCounts = outcomeStats[0] || { total: 0, confirmed: 0, failed: 0, inconclusive: 0 };
       const timelineCounts = timelineStats[0] || { total: 0, confirmed: 0, failed: 0, inconclusive: 0, avgMovePct: null };
       const resolvedTimelines = Number(timelineCounts.confirmed || 0) + Number(timelineCounts.failed || 0);
       const confirmationRate = resolvedTimelines > 0 ? Number(timelineCounts.confirmed || 0) / resolvedTimelines : null;
+      const stage = classifySampleStage(Number(timelineCounts.total || 0));
 
       return {
         market: asset.market,
@@ -762,7 +1028,23 @@ class AndrosIntelligentService {
         fixed: Boolean(asset.fixed),
         enabled: Boolean(asset.enabled),
         lastObservedAt: asset.updatedAt || null,
+        readsTotal: snapshotsTotal,
+        snapshotsTotal,
+        observationsTotal: observationCounts.total,
+        outcomesTotal: Number(outcomeCounts.total || 0),
+        timelinesTotal: Number(timelineCounts.total || 0),
+        observationStatus: {
+          open: observationCounts.open || 0,
+          resolved: observationCounts.resolved || 0,
+          inconclusive: observationCounts.inconclusive || 0
+        },
         observations: observationCounts,
+        outcomes: {
+          total: Number(outcomeCounts.total || 0),
+          confirmed: Number(outcomeCounts.confirmed || 0),
+          failed: Number(outcomeCounts.failed || 0),
+          inconclusive: Number(outcomeCounts.inconclusive || 0)
+        },
         timelines: {
           total: Number(timelineCounts.total || 0),
           confirmed: Number(timelineCounts.confirmed || 0),
@@ -771,7 +1053,24 @@ class AndrosIntelligentService {
           confirmationRate,
           avgMovePct: Number.isFinite(Number(timelineCounts.avgMovePct)) ? Number(timelineCounts.avgMovePct) : null
         },
-        topEvents: topEvents.map(item => ({ eventType: item._id, count: item.count })),
+        topEvents: topEvents.map(item => ({
+          eventType: item._id,
+          occurrences: Number(item.occurrences || 0),
+          confirmed: Number(item.confirmed || 0),
+          failed: Number(item.failed || 0),
+          inconclusive: Number(item.inconclusive || 0),
+          confirmationRate: safeRate(item.confirmed, item.occurrences),
+          avgMovePct: numberOrNull(item.avgMovePct),
+          avgMFEPct: numberOrNull(item.avgMFEPct),
+          avgMAEPct: numberOrNull(item.avgMAEPct)
+        })),
+        sampleStage: {
+          status: stage,
+          label: sampleStageLabel(stage),
+          explanation: sampleStageExplanation(stage, Number(timelineCounts.total || 0))
+        },
+        strongestPatterns: strongestPatterns.map(compactSymbolPattern),
+        strongestAggregates: strongestAggregates.map(compactAggregatePattern),
         lastObservation: lastObservation ? {
           eventType: lastObservation.eventType,
           status: lastObservation.status,
@@ -779,6 +1078,17 @@ class AndrosIntelligentService {
           hypothesis: lastObservation.hypothesis,
           timestamp: lastObservation.timestamp
         } : null,
+        lastOutcome: lastOutcome ? {
+          outcomeLabel: lastOutcome.outcomeLabel,
+          confirmed: lastOutcome.confirmed,
+          failed: lastOutcome.failed,
+          inconclusive: lastOutcome.inconclusive,
+          movePct: lastOutcome.movePct,
+          maxFavorableMovePct: lastOutcome.maxFavorableMovePct,
+          maxAdverseMovePct: lastOutcome.maxAdverseMovePct,
+          createdAt: lastOutcome.createdAt
+        } : null,
+        lastTimeline,
         lastMovement: lastTimeline ? {
           eventType: lastTimeline.eventType,
           outcomeLabel: lastTimeline.outcomeLabel,
@@ -1218,6 +1528,155 @@ function numberOrNullReport(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+function numberOrNull(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function safeRate(part, total) {
+  const numerator = Number(part || 0);
+  const denominator = Number(total || 0);
+  return denominator > 0 ? Number((numerator / denominator).toFixed(4)) : 0;
+}
+
+function sampleStageLabel(stage) {
+  if (stage === 'forming_hypothesis') return 'Hipotese em formacao';
+  if (stage === 'probable_pattern') return 'Padrao provavel';
+  if (stage === 'strong_pattern') return 'Padrao forte';
+  if (stage === 'consolidated_pattern') return 'Padrao consolidado';
+  return 'Amostra inicial';
+}
+
+function sampleStageExplanation(stage, occurrences = 0) {
+  const count = Number(occurrences || 0);
+  if (stage === 'consolidated_pattern') return `${count} ocorrencias. Amostra consolidada para estudo estatistico, ainda sem executar trades automaticamente.`;
+  if (stage === 'strong_pattern') return `${count} ocorrencias. Padrao forte para auditoria, mas ainda isolado do motor principal.`;
+  if (stage === 'probable_pattern') return `${count} ocorrencias. Padrao provavel, precisa continuar acumulando antes de calibrar o motor.`;
+  if (stage === 'forming_hypothesis') return `${count} ocorrencias. Hipotese em formacao, util para acompanhamento, nao para decisao operacional.`;
+  return `${count} ocorrencias. Amostra inicial; nao tratar como aprendizado confiavel.`;
+}
+
+function compactSymbolPattern(pattern = {}) {
+  return {
+    name: pattern.name,
+    eventType: pattern.eventType,
+    timeframe: pattern.timeframe,
+    occurrences: Number(pattern.occurrences || 0),
+    confirmations: Number(pattern.confirmations || 0),
+    failures: Number(pattern.failures || 0),
+    inconclusive: Number(pattern.inconclusive || 0),
+    confirmationRate: Number(pattern.confirmationRate || 0),
+    failureRate: Number(pattern.failureRate || 0),
+    confidence: pattern.confidence,
+    sampleStage: classifySampleStage(pattern.occurrences),
+    sampleStageLabel: sampleStageLabel(classifySampleStage(pattern.occurrences)),
+    avgMFE: numberOrNull(pattern.avgMFE),
+    avgMAE: numberOrNull(pattern.avgMAE),
+    lastUpdatedAt: pattern.lastUpdatedAt
+  };
+}
+
+function compactAggregatePattern(pattern = {}) {
+  return {
+    scopeType: pattern.scopeType,
+    market: pattern.market,
+    symbol: pattern.symbol,
+    assetClass: pattern.assetClass,
+    timeframe: pattern.timeframe,
+    eventType: pattern.eventType,
+    expectedDirection: pattern.expectedDirection,
+    regime: pattern.regime,
+    occurrences: Number(pattern.occurrences || 0),
+    confirmedOutcomes: Number(pattern.confirmedOutcomes || 0),
+    failedOutcomes: Number(pattern.failedOutcomes || 0),
+    inconclusiveOutcomes: Number(pattern.inconclusiveOutcomes || 0),
+    confirmationRate: Number(pattern.confirmationRate || 0),
+    failureRate: Number(pattern.failureRate || 0),
+    sampleStage: pattern.sampleStage || classifySampleStage(pattern.occurrences),
+    sampleStageLabel: sampleStageLabel(pattern.sampleStage || classifySampleStage(pattern.occurrences)),
+    confidence: pattern.confidence,
+    indicatorStats: pattern.indicatorStats || {},
+    sequenceStats: pattern.sequenceStats || {},
+    lastUpdatedAt: pattern.lastUpdatedAt
+  };
+}
+
+function buildSimilarityCandidateFilter(baseTimeline = {}, scope = 'event') {
+  const filter = {
+    _id: { $ne: baseTimeline._id },
+    expectedDirection: baseTimeline.expectedDirection || 'neutral'
+  };
+  if (scope === 'symbol') {
+    filter.market = baseTimeline.market;
+    filter.symbol = baseTimeline.symbol;
+    filter.primaryTimeframe = baseTimeline.primaryTimeframe;
+    filter.eventType = baseTimeline.eventType;
+  } else if (scope === 'market') {
+    filter.market = baseTimeline.market;
+  } else if (scope === 'global') {
+    // Mantem apenas a direcao esperada para ampliar a amostra global.
+  } else {
+    filter.market = baseTimeline.market;
+    filter.primaryTimeframe = baseTimeline.primaryTimeframe;
+    filter.eventType = baseTimeline.eventType;
+  }
+  return filter;
+}
+
+function compactTimelineForSimilarity(timeline = {}) {
+  return {
+    id: timeline._id ? String(timeline._id) : null,
+    market: timeline.market,
+    symbol: timeline.symbol,
+    timeframe: timeline.primaryTimeframe,
+    eventType: timeline.eventType,
+    expectedDirection: timeline.expectedDirection,
+    anchorTime: timeline.anchorTime,
+    outcomeLabel: timeline.outcomeLabel,
+    confirmed: Boolean(timeline.confirmed),
+    failed: Boolean(timeline.failed),
+    inconclusive: Boolean(timeline.inconclusive),
+    movePct: numberOrNull(timeline.movePct),
+    maxFavorableMovePct: numberOrNull(timeline.maxFavorableMovePct),
+    maxAdverseMovePct: numberOrNull(timeline.maxAdverseMovePct),
+    summary: timeline.summary || null
+  };
+}
+
+function buildSimilarityInterpretation({ matches = [], outcomeStats = {}, baseTimeline = {} }) {
+  if (!matches.length) {
+    return 'Nao ha historicos suficientemente parecidos para esta leitura. Isso deve continuar como observacao, nao como aprendizado confiavel.';
+  }
+  const sample = Number(outcomeStats.total || 0);
+  const confirmationPct = Math.round(Number(outcomeStats.confirmationRate || 0) * 100);
+  const failurePct = Math.round(Number(outcomeStats.failureRate || 0) * 100);
+  const inconclusivePct = Math.round(Number(outcomeStats.inconclusiveRate || 0) * 100);
+  const stage = sampleStageLabel(outcomeStats.sampleStage);
+  return `${baseTimeline.symbol || 'Ativo'} ${baseTimeline.eventType || 'evento'} encontrou ${sample} historicos similares. Confirmou ${confirmationPct}%, falhou ${failurePct}% e ficou inconclusivo ${inconclusivePct}%. Estagio da amostra: ${stage}. Usar apenas como memoria estatistica do Andros IA, sem decisao operacional automatica.`;
+}
+
+function summarizeOutcomeLabelsByEvent(rows = []) {
+  const map = new Map();
+  for (const row of rows || []) {
+    const label = String(row._id || 'unknown');
+    const eventType = label.replace(/_(confirmed|failed|inconclusive)$/i, '');
+    if (!map.has(eventType)) map.set(eventType, { eventType, confirmed: 0, failed: 0, inconclusive: 0, total: 0 });
+    const item = map.get(eventType);
+    if (/_confirmed$/i.test(label)) item.confirmed += Number(row.count || 0);
+    else if (/_failed$/i.test(label)) item.failed += Number(row.count || 0);
+    else if (/_inconclusive$/i.test(label)) item.inconclusive += Number(row.count || 0);
+    item.total += Number(row.count || 0);
+  }
+  return [...map.values()]
+    .map(item => ({
+      ...item,
+      confirmationRate: safeRate(item.confirmed, item.total),
+      failureRate: safeRate(item.failed, item.total),
+      inconclusiveRate: safeRate(item.inconclusive, item.total)
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
 function clamp01(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return 0;
@@ -1429,7 +1888,7 @@ function summarizeOpenObservationHealth(openObservations = [], now = new Date())
 
     const createdAt = new Date(observation.createdAt || observation.timestamp);
     const ageHours = (now.getTime() - createdAt.getTime()) / 3_600_000;
-    const maxHours = observation.market === 'crypto' && timeframe === '15m' ? 3 : 8;
+    const maxHours = expectedOpenObservationHours(timeframe);
     if (Number.isFinite(ageHours) && ageHours > maxHours) {
       olderThanExpected += 1;
       byTimeframe[timeframe].olderThanExpected += 1;
@@ -1450,6 +1909,17 @@ function summarizeOpenObservationHealth(openObservations = [], now = new Date())
   return { olderThanExpected, byTimeframe, examplesOlderThanExpected };
 }
 
+function expectedOpenObservationHours(timeframe) {
+  const value = String(timeframe || '').toLowerCase();
+  if (value === '1m') return 0.5;
+  if (value === '5m') return 2;
+  if (value === '15m') return 4;
+  if (value === '1h') return 12;
+  if (value === '4h') return 48;
+  if (value === '1d') return 168;
+  return 8;
+}
+
 function buildAuditRecommendations(audit) {
   const recommendations = [];
   if (audit.totals.snapshots24h === 0) {
@@ -1464,11 +1934,14 @@ function buildAuditRecommendations(audit) {
   if (audit.openObservationHealth.olderThanExpected > 0) {
     recommendations.push(`${audit.openObservationHealth.olderThanExpected} observacoes abertas passaram da janela esperada; priorizar resolucao por mercado/timeframe.`);
   }
-  if (audit.fragmentation.percentSingleOccurrence >= 0.6 && audit.totals.aggregatesTotal === 0) {
-    recommendations.push('Fragmentacao por ativo: muitos padroes especificos com 1 ocorrencia e ainda sem agregados. Rodar novos ciclos para popular PatternAggregate.');
+  if (audit.qualityFlags?.tooManySingleOccurrencePatterns) {
+    recommendations.push('Andros IA ainda esta em fase de observacao: muitos padroes por ativo tem amostra inicial. Priorizar leitura por agregados de classe/mercado/global.');
+  }
+  if (audit.qualityFlags?.insufficientSampleForLearning) {
+    recommendations.push('Amostra insuficiente para aprendizado consolidado. Nao usar Andros IA para decisao operacional; continuar coletando historico.');
   }
   if (audit.totals.aggregatesTotal > 0 && audit.totals.aggregatesWithAtLeast10 === 0) {
-    recommendations.push('Agregacao ja existe, mas ainda esta em amostra pequena. Nao usar como regra ate atingir pelo menos 10 ocorrencias.');
+    recommendations.push('Agregacao ja existe, mas ainda esta pequena. Nao promover hipoteses a regra ate atingir pelo menos 10 ocorrencias por agregado.');
   }
   if (audit.detectionHealth.inconclusiveRate24h >= 0.65 && audit.totals.outcomes24h >= 10) {
     recommendations.push('Taxa de inconclusivos alta. Revisar thresholds por mercado/timeframe ou janela de avaliacao posterior.');

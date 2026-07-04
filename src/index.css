@@ -85,6 +85,15 @@
     --sidebar-border: 220 18% 18%;
     --sidebar-ring: 194 30% 52%;
   }
+
+  .light {
+    --background: 0 0% 100%;
+  }
+}
+
+.light .andros-shell {
+  background-color: #ffffff !important;
+  background-image: none !important;
 }
 
 @layer base {

@@ -24,8 +24,9 @@ import {
   Globe, Info, MessageSquare, Newspaper, 
   Maximize2, ChevronRight, Menu, X, Filter,
   ArrowRight, Download, Share2, Eye, EyeOff, Brain,
-  Bell, Radar, Loader2, ShieldCheck
+  Bell, Radar, Loader2, ShieldCheck, Sun, Moon
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -193,6 +194,7 @@ const SEGMENT_SUGGESTIONS: Record<string, string[]> = {
 const Index = () => {
   const { user, isAuthenticated, logout, setUser, isAdmin, refreshProfile } = useAuth();
   const { t } = useI18n();
+  const { theme, setTheme } = useTheme();
 
   const [activeTab, setActiveTab] = useState("overview");
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -913,6 +915,14 @@ const Index = () => {
                     <LanguageSelector />
                   )}
                   
+                  <button 
+                    title="Alternar tema claro/escuro" 
+                    onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} 
+                    className="p-2 md:p-2.5 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-white/30 transition-all text-white/50 hover:text-white"
+                  >
+                    {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+                  </button>
+                  
                   <button title="Guia rápido" onClick={() => setIsOnboardingOpen(true)} className="hidden sm:block p-2 md:p-2.5 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] hover:border-white/30 transition-all text-white/50 hover:text-white">
                      <Info size={16} />
                   </button>
@@ -1447,6 +1457,17 @@ const Index = () => {
               <span className="text-[10px] font-black uppercase tracking-widest">Guia Rápido</span>
             </button>
             
+            <div className="col-span-2 mt-2 flex items-center justify-between p-3 rounded-xl border border-white/5 bg-white/5">
+              <span className="text-xs font-bold text-[#8B9CAD]">Tema Claro / Escuro</span>
+              <button 
+                onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} 
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-xs font-bold text-white"
+              >
+                {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+                <span>{theme === 'light' ? 'Escuro' : 'Claro'}</span>
+              </button>
+            </div>
+
             <div className="col-span-2 mt-2 flex items-center justify-between p-3 rounded-xl border border-white/5 bg-white/5">
               <span className="text-xs font-bold text-[#8B9CAD]">Alterar Idioma</span>
               <LanguageSelector />

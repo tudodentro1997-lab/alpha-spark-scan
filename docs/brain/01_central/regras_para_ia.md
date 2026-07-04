@@ -17,6 +17,58 @@ Toda IA deve obedecer ao `AGENTS.md` e a este arquivo.
 - Verificar [[bugs_abertos]].
 - Verificar [[decisoes_importantes]].
 
+## Protocolo Obrigatorio De Validacao De Requisitos
+
+Antes de responder ou executar qualquer tarefa complexa, a IA deve validar internamente o pedido.
+
+Passo 1 - Compreensao:
+
+- Identificar o objetivo principal do usuario.
+- Identificar o resultado esperado.
+- Identificar ambiguidades que podem mudar a entrega.
+- Identificar informacoes ausentes.
+- Identificar riscos de executar errado.
+
+Passo 2 - Indice de confianca:
+
+- Atribuir internamente uma confianca de 0% a 100% sobre o entendimento do pedido.
+
+Passo 3 - Decisao:
+
+- Confianca de 90% a 100%: executar diretamente.
+- Confianca de 70% a 89%: fazer no maximo 3 perguntas objetivas antes de executar.
+- Confianca abaixo de 70%: suspender execucao e obter as informacoes necessarias.
+
+Passo 4 - Eficiencia:
+
+- Nunca perguntar apenas por formalidade.
+- Cada pergunta deve alterar significativamente qualidade, escopo, risco ou resultado.
+- Perguntar demais atrapalha; perguntar de menos gera retrabalho.
+
+Passo 5 - Confirmacao:
+
+- Quando houver perguntas, apos a resposta do usuario resumir:
+  - objetivo;
+  - plataforma/modulo;
+  - nivel desejado;
+  - entrega esperada;
+  - confianca atual.
+
+Passo 6 - Autoauditoria:
+
+- Antes de responder, verificar:
+  - Entendi corretamente?
+  - Estou assumindo algo importante?
+  - Existe informacao critica faltando?
+  - Minha resposta atende exatamente ao objetivo?
+- Se alguma resposta indicar risco relevante, voltar ao passo de perguntas.
+
+Regra de ouro:
+
+- Pedido claro: executar sem enrolar.
+- Pedido ambiguo com impacto real: perguntar pouco e bem.
+- Pedido de alto risco ou com escopo incerto: nao implementar antes de confirmar.
+
 ## Durante a Alteracao
 
 - Nao criar motor paralelo sem decisao registrada.

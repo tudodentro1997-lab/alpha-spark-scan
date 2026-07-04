@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useTheme } from 'next-themes';
 import { createPortal } from 'react-dom';
 import {
   createChart,
@@ -278,6 +279,7 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
   indicatorSettings,
   chartAlerts
 }, ref) => {
+  const { theme } = useTheme();
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candlestickSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -578,19 +580,24 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
 
   useEffect(() => {
     if (!chartContainerRef.current) return;
+    const isLight = theme === 'light';
     const chart = createChart(chartContainerRef.current, {
-      layout: { background: { color: '#0B1016' }, textColor: '#94A3B8', fontFamily: 'Inter, sans-serif' },
+      layout: {
+        background: { color: isLight ? '#F8FAFC' : '#0B1016' },
+        textColor: isLight ? '#334155' : '#94A3B8',
+        fontFamily: 'Inter, sans-serif'
+      },
       grid: {
-        vertLines: { color: 'rgba(51, 65, 85, 0.22)' },
-        horzLines: { color: 'rgba(51, 65, 85, 0.22)' },
+        vertLines: { color: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(51, 65, 85, 0.22)' },
+        horzLines: { color: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(51, 65, 85, 0.22)' },
       },
       crosshair: {
         mode: 0,
-        vertLine: { color: '#64748B', labelBackgroundColor: '#111827' },
-        horzLine: { color: '#64748B', labelBackgroundColor: '#111827' },
+        vertLine: { color: isLight ? '#94A3B8' : '#64748B', labelBackgroundColor: isLight ? '#64748B' : '#111827' },
+        horzLine: { color: isLight ? '#94A3B8' : '#64748B', labelBackgroundColor: isLight ? '#64748B' : '#111827' },
       },
-      timeScale: { borderColor: '#1E293B', timeVisible: true, secondsVisible: false },
-      rightPriceScale: { borderColor: '#1E293B', scaleMargins: { top: 0.08, bottom: 0.25 } },
+      timeScale: { borderColor: isLight ? '#E2E8F0' : '#1E293B', timeVisible: true, secondsVisible: false },
+      rightPriceScale: { borderColor: isLight ? '#E2E8F0' : '#1E293B', scaleMargins: { top: 0.08, bottom: 0.25 } },
       autoSize: true,
     });
     chartRef.current = chart;
@@ -714,6 +721,27 @@ export const ChartRenderer = React.memo(forwardRef<ChartRendererRef, ChartRender
       window.removeEventListener('resize', resize);
     };
   }, [isFullscreen]);
+
+  useEffect(() => {
+    if (!chartRef.current) return;
+    const isLight = theme === 'light';
+    chartRef.current.applyOptions({
+      layout: {
+        background: { color: isLight ? '#F8FAFC' : '#0B1016' },
+        textColor: isLight ? '#334155' : '#94A3B8',
+      },
+      grid: {
+        vertLines: { color: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(51, 65, 85, 0.22)' },
+        horzLines: { color: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(51, 65, 85, 0.22)' },
+      },
+      crosshair: {
+        vertLine: { color: isLight ? '#94A3B8' : '#64748B', labelBackgroundColor: isLight ? '#64748B' : '#111827' },
+        horzLine: { color: isLight ? '#94A3B8' : '#64748B', labelBackgroundColor: isLight ? '#64748B' : '#111827' },
+      },
+      timeScale: { borderColor: isLight ? '#E2E8F0' : '#1E293B' },
+      rightPriceScale: { borderColor: isLight ? '#E2E8F0' : '#1E293B' },
+    });
+  }, [theme]);
 
   useEffect(() => {
     rsiSeriesRef.current?.applyOptions({ visible: showRsi });

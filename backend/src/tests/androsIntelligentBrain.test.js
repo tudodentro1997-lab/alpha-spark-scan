@@ -17,6 +17,12 @@ import {
 import { buildMarketStatePatternRecord } from '../services/androsIntelligent/androsIntelligentMarketStateService.js';
 import { buildPatternAggregateRecordsFromTimeline } from '../services/androsIntelligent/androsIntelligentPatternAggregateService.js';
 import { buildAndrosMovementTimeline } from '../services/androsIntelligent/androsIntelligentTimeline.js';
+import {
+  buildTimelineVector,
+  compareTimelineSimilarity,
+  rankSimilarTimelines,
+  summarizeSimilarityOutcomes
+} from '../services/androsIntelligent/androsIntelligentVectorEngine.js';
 
 test('Andros IA Inteligente carrega o servico completo isolado', async () => {
   const mod = await import('../services/androsIntelligent/androsIntelligentService.js');
@@ -677,6 +683,76 @@ test('Andros IA Inteligente gera agregados por ativo, classe, mercado e evento g
   assert.equal(records.find(record => record.scopeType === 'asset_class').assetClass, 'crypto_memecoin');
   assert.equal(records.find(record => record.scopeType === 'market').symbol, null);
   assert.equal(records.find(record => record.scopeType === 'global_event').timeframe, null);
+});
+
+test('Andros IA Inteligente cria vetor sem usar outcome futuro', () => {
+  const timeline = {
+    _id: 'timeline_vector_1',
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    eventType: 'reversal_attempt_up',
+    expectedDirection: 'up',
+    confirmed: true,
+    movePct: 4.2,
+    windows: [
+      { available: true, offsetMinutes: -15, price: 100, rsi: 34, macdHistogram: -0.12, adx: 25, atrPct: 0.8, volumeRatio: 0.9, emaState: 'bearish', structureBias: 'bearish', trend: 'bearish', volatility: 'normal', candleDirection: 'bearish' },
+      { available: true, offsetMinutes: 0, price: 101, rsi: 42, macdHistogram: -0.02, adx: 22, atrPct: 0.9, volumeRatio: 1.4, bodyPct: 0.5, rangePct: 1.1, lowerWickPct: 0.6, emaState: 'mixed', structureBias: 'bearish', trend: 'bearish', volatility: 'normal', candleDirection: 'bullish' },
+      { available: true, offsetMinutes: 60, price: 105, rsi: 62, macdHistogram: 0.3, adx: 30, volumeRatio: 1.8, emaState: 'bullish', structureBias: 'bullish', trend: 'bullish', volatility: 'expanding', candleDirection: 'bullish' }
+    ]
+  };
+
+  const vector = buildTimelineVector(timeline);
+  assert.equal(vector.source, 'before_anchor_only_no_outcome');
+  assert.equal(vector.raw.after, undefined);
+  assert.equal(vector.raw.before.rsi, 34);
+  assert.equal(vector.raw.anchor.rsi, 42);
+  assert.ok(vector.values.length > 20);
+});
+
+test('Andros IA Inteligente compara timeline atual com historicos parecidos', () => {
+  const base = {
+    _id: 'base',
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    primaryTimeframe: '15m',
+    eventType: 'reversal_attempt_up',
+    expectedDirection: 'up',
+    windows: [
+      { available: true, offsetMinutes: -15, price: 100, rsi: 35, macdHistogram: -0.1, adx: 24, atrPct: 0.8, volumeRatio: 0.95, emaState: 'bearish', structureBias: 'bearish', trend: 'bearish', volatility: 'normal', candleDirection: 'bearish' },
+      { available: true, offsetMinutes: 0, price: 101, rsi: 43, macdHistogram: -0.01, adx: 22, atrPct: 0.9, volumeRatio: 1.35, bodyPct: 0.45, rangePct: 1, emaState: 'mixed', structureBias: 'bearish', trend: 'bearish', volatility: 'normal', candleDirection: 'bullish' }
+    ]
+  };
+  const similar = {
+    ...base,
+    _id: 'similar',
+    confirmed: true,
+    movePct: 2.1,
+    maxFavorableMovePct: 2.8,
+    maxAdverseMovePct: 0.4
+  };
+  const different = {
+    ...base,
+    _id: 'different',
+    failed: true,
+    movePct: -1.2,
+    maxFavorableMovePct: 0.2,
+    maxAdverseMovePct: 1.6,
+    windows: [
+      { available: true, offsetMinutes: -15, price: 100, rsi: 72, macdHistogram: 0.4, adx: 36, atrPct: 2.2, volumeRatio: 2.4, emaState: 'bullish', structureBias: 'bullish', trend: 'bullish', volatility: 'expanding', candleDirection: 'bullish' },
+      { available: true, offsetMinutes: 0, price: 99, rsi: 66, macdHistogram: 0.2, adx: 34, atrPct: 2.1, volumeRatio: 2.1, bodyPct: 1.1, rangePct: 2.4, emaState: 'bullish', structureBias: 'bullish', trend: 'bullish', volatility: 'expanding', candleDirection: 'bearish' }
+    ]
+  };
+
+  const similarity = compareTimelineSimilarity(base, similar);
+  const ranked = rankSimilarTimelines(base, [different, similar], { minScore: 0, limit: 2 });
+  const stats = summarizeSimilarityOutcomes(ranked);
+
+  assert.ok(similarity.score > 0.95);
+  assert.equal(ranked[0].timeline._id, 'similar');
+  assert.equal(stats.total, 2);
+  assert.equal(stats.confirmed, 1);
+  assert.equal(stats.failed, 1);
 });
 
 test('Andros Movement Timeline separa indicadores antecipados, confirmados e atrasados', () => {

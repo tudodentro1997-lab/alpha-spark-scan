@@ -19,6 +19,7 @@ const androsIntelligentLearningStatSchema = new mongoose.Schema({
   failureRate: { type: Number, default: 0 },
   sampleStage: { type: String, default: 'initial_observation', enum: ['initial_observation', 'forming_hypothesis', 'probable_pattern', 'strong_pattern', 'consolidated_pattern'] },
   lastTimelineId: { type: mongoose.Schema.Types.ObjectId, ref: 'AndrosIntelligentTimeline', default: null },
+  sourceTimelineKeys: { type: [String], default: [] },
   lastUpdatedAt: { type: Date, default: Date.now },
 }, { timestamps: true });
 

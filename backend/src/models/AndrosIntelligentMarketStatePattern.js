@@ -44,6 +44,7 @@ const marketStatePatternSchema = new mongoose.Schema({
   },
   learnedSummary: { type: String, default: null },
   lastTimelineId: { type: mongoose.Schema.Types.ObjectId, ref: 'AndrosIntelligentTimeline', default: null },
+  sourceTimelineKeys: { type: [String], default: [] },
   lastUpdatedAt: { type: Date, default: Date.now },
 }, { timestamps: true });
 

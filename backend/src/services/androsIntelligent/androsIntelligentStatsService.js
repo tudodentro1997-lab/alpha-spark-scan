@@ -24,7 +24,9 @@ export function buildLearningStatRecordsFromTimeline(timeline) {
 export async function updateLearningStatsFromTimeline(timeline) {
   const records = buildLearningStatRecordsFromTimeline(timeline);
   let updated = 0;
+  let skipped = 0;
   for (const record of records) {
+    const timelineKey = record.timelineId ? String(record.timelineId) : null;
     const current = await AndrosIntelligentLearningStat.findOne({
       market: record.market,
       symbol: record.symbol,
@@ -34,11 +36,17 @@ export async function updateLearningStatsFromTimeline(timeline) {
       role: record.role,
       regime: record.regime
     }).lean();
+    const sourceTimelineKeys = Array.isArray(current?.sourceTimelineKeys) ? current.sourceTimelineKeys : [];
+    if (timelineKey && sourceTimelineKeys.includes(timelineKey)) {
+      skipped += 1;
+      continue;
+    }
 
     const nextOccurrences = Number(current?.occurrences || 0) + 1;
     const nextConfirmed = Number(current?.confirmedOutcomes || 0) + (record.confirmed ? 1 : 0);
     const nextFailed = Number(current?.failedOutcomes || 0) + (record.failed ? 1 : 0);
     const nextInconclusive = Number(current?.inconclusiveOutcomes || 0) + (record.inconclusive ? 1 : 0);
+    const nextSourceTimelineKeys = timelineKey ? [...sourceTimelineKeys, timelineKey].slice(-1000) : sourceTimelineKeys.slice(-1000);
 
     await AndrosIntelligentLearningStat.findOneAndUpdate(
       {
@@ -63,13 +71,14 @@ export async function updateLearningStatsFromTimeline(timeline) {
         failureRate: nextOccurrences ? nextFailed / nextOccurrences : 0,
         sampleStage: classifySampleStage(nextOccurrences),
         lastTimelineId: record.timelineId,
+        sourceTimelineKeys: nextSourceTimelineKeys,
         lastUpdatedAt: new Date()
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     updated += 1;
   }
-  return { updated };
+  return { updated, skipped };
 }
 
 export async function listLearningStats(query = {}) {

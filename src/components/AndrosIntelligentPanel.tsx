@@ -28,11 +28,13 @@ export function AndrosIntelligentPanel() {
   const [patterns, setPatterns] = useState<any[]>([]);
   const [timelines, setTimelines] = useState<any[]>([]);
   const [learningStats, setLearningStats] = useState<any[]>([]);
+  const [indicatorLearning, setIndicatorLearning] = useState<any[]>([]);
   const [marketStatePatterns, setMarketStatePatterns] = useState<any[]>([]);
   const [patternAggregates, setPatternAggregates] = useState<any[]>([]);
   const [audit, setAudit] = useState<any | null>(null);
   const [learningSummary, setLearningSummary] = useState<any | null>(null);
   const [assetHistories, setAssetHistories] = useState<any[]>([]);
+  const [similarity, setSimilarity] = useState<any | null>(null);
   const [latestReport, setLatestReport] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
@@ -42,28 +44,32 @@ export function AndrosIntelligentPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [dashboardData, observationData, patternData, timelineData, learningStatData, marketStatePatternData, patternAggregateData, auditData, learningSummaryData, assetHistoryData] = await Promise.all([
+      const [dashboardData, observationData, patternData, timelineData, learningStatData, indicatorLearningData, marketStatePatternData, patternAggregateData, auditData, learningSummaryData, assetHistoryData, similarityData] = await Promise.all([
         androsRequest("/dashboard"),
         androsRequest("/observations?limit=8"),
         androsRequest("/patterns?limit=8"),
         androsRequest("/timelines?limit=6"),
         androsRequest("/learning-stats?limit=12"),
+        androsRequest("/indicator-learning?limit=18"),
         androsRequest("/market-state-patterns?limit=10"),
         androsRequest("/pattern-aggregates?limit=24"),
         androsRequest("/audit"),
         androsRequest("/learning-summary?sinceMinutes=60&limit=12"),
-        androsRequest("/assets/history?limit=60")
+        androsRequest("/assets/history?limit=60"),
+        androsRequest("/similarity?scope=event&limit=8&candidateLimit=800")
       ]);
       setDashboard(dashboardData);
       setObservations(Array.isArray(observationData) ? observationData : []);
       setPatterns(Array.isArray(patternData) ? patternData : []);
       setTimelines(Array.isArray(timelineData) ? timelineData : []);
       setLearningStats(Array.isArray(learningStatData) ? learningStatData : []);
+      setIndicatorLearning(Array.isArray(indicatorLearningData) ? indicatorLearningData : []);
       setMarketStatePatterns(Array.isArray(marketStatePatternData) ? marketStatePatternData : []);
       setPatternAggregates(Array.isArray(patternAggregateData) ? patternAggregateData : []);
       setAudit(auditData || null);
       setLearningSummary(learningSummaryData || null);
       setAssetHistories(Array.isArray(assetHistoryData) ? assetHistoryData : []);
+      setSimilarity(similarityData || null);
       setLatestReport(dashboardData?.latestReport || dashboardData?.recentReports?.[0] || null);
     } catch (error) {
       console.error("Erro ao carregar Andros IA Inteligente:", error);
@@ -168,12 +174,12 @@ export function AndrosIntelligentPanel() {
 
         {audit?.totals && (
           <div className="mt-4 grid gap-3 md:grid-cols-6">
-            <MiniMetric label="Leituras 24h" value={audit.totals.snapshots24h ?? 0} />
-            <MiniMetric label="Outcomes 24h" value={audit.totals.outcomes24h ?? 0} />
-            <MiniMetric label="Agregados" value={audit.totals.aggregatesTotal ?? 0} />
-            <MiniMetric label="Classe/Mercado" value={`${audit.fragmentation?.assetClassLevelPatterns ?? 0}/${audit.fragmentation?.marketLevelPatterns ?? 0}`} />
-            <MiniMetric label="1 ocorr." value={formatRate(audit.fragmentation?.percentSingleOccurrence)} />
-            <MiniMetric label="Inconcl. 24h" value={formatRate(audit.detectionHealth?.inconclusiveRate24h)} />
+            <MiniMetric label="Leituras 24h" value={audit.last24h?.snapshots24h ?? audit.totals.snapshots24h ?? 0} />
+            <MiniMetric label="Outcomes 24h" value={audit.last24h?.outcomes24h ?? audit.totals.outcomes24h ?? 0} />
+            <MiniMetric label="Timelines 24h" value={audit.last24h?.timelines24h ?? audit.totals.timelines24h ?? 0} />
+            <MiniMetric label="Agregados" value={audit.aggregateDepth?.aggregatesTotal ?? audit.totals.aggregatesTotal ?? 0} />
+            <MiniMetric label="1 ocorr." value={formatRate(audit.learningDepth?.percentSingleOccurrence ?? audit.fragmentation?.percentSingleOccurrence)} />
+            <MiniMetric label="Inconcl." value={formatRate(audit.outcomeHealth?.inconclusiveRate ?? audit.detectionHealth?.inconclusiveRate24h)} />
           </div>
         )}
 
@@ -185,6 +191,123 @@ export function AndrosIntelligentPanel() {
       </div>
 
       <DailyReportSection report={latestReport} />
+
+      <Section title="Prova de aprendizado real" icon={<ShieldCheck size={18} />}>
+        {!audit ? <LoadingState /> : (
+          <div className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-4">
+              <MiniMetric label="Candles" value={audit.collectionHealth?.candlesTotal ?? 0} />
+              <MiniMetric label="Snapshots" value={audit.collectionHealth?.snapshotsTotal ?? 0} />
+              <MiniMetric label="Observacoes" value={audit.collectionHealth?.observationsTotal ?? 0} />
+              <MiniMetric label="Outcomes" value={audit.collectionHealth?.outcomesTotal ?? 0} />
+              <MiniMetric label="Timelines" value={audit.collectionHealth?.timelinesTotal ?? 0} />
+              <MiniMetric label="Stats indicador" value={audit.collectionHealth?.learningStatsTotal ?? 0} />
+              <MiniMetric label="Padroes simbolo" value={audit.collectionHealth?.symbolPatternsTotal ?? 0} />
+              <MiniMetric label="Agregados" value={audit.collectionHealth?.patternAggregatesTotal ?? 0} />
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-3">
+              <ProofCard
+                title="Funil 24h"
+                tone="cyan"
+                rows={[
+                  ["Snapshots", audit.observationFunnel?.snapshots24h],
+                  ["Observacoes", audit.observationFunnel?.observations24h],
+                  ["Outcomes", audit.last24h?.outcomes24h],
+                  ["Timelines", audit.last24h?.timelines24h],
+                  ["Taxa outcome", formatRate(audit.observationFunnel?.outcomeCreationRate)],
+                  ["Taxa timeline", formatRate(audit.observationFunnel?.timelineCreationRate)]
+                ]}
+              />
+              <ProofCard
+                title="Outcomes"
+                tone={audit.qualityFlags?.tooManyInconclusiveOutcomes ? "amber" : "green"}
+                rows={[
+                  ["Confirmados", audit.outcomeHealth?.confirmedTotal],
+                  ["Falhas", audit.outcomeHealth?.failedTotal],
+                  ["Inconclusivos", audit.outcomeHealth?.inconclusiveTotal],
+                  ["Conf.", formatRate(audit.outcomeHealth?.confirmationRate)],
+                  ["Falha", formatRate(audit.outcomeHealth?.failureRate)],
+                  ["Inconc.", formatRate(audit.outcomeHealth?.inconclusiveRate)]
+                ]}
+              />
+              <ProofCard
+                title="Profundidade"
+                tone={audit.qualityFlags?.insufficientSampleForLearning ? "amber" : "green"}
+                rows={[
+                  ["Padroes 1x", audit.learningDepth?.patternsWithOneOccurrence],
+                  ["Padroes 3x", audit.learningDepth?.patternsWithAtLeast3],
+                  ["Padroes 10x", audit.learningDepth?.patternsWithAtLeast10],
+                  ["Agreg. 10x", audit.aggregateDepth?.aggregatesWithAtLeast10],
+                  ["Agreg. 30x", audit.aggregateDepth?.aggregatesWithAtLeast30],
+                  ["Agreg. 100x", audit.aggregateDepth?.aggregatesWithAtLeast100]
+                ]}
+              />
+            </div>
+
+            <div className="rounded-2xl border border-amber-400/15 bg-amber-400/[0.055] p-4">
+              <p className="text-[10px] font-black uppercase tracking-[0.24em] text-amber-100">Leitura honesta</p>
+              <p className="mt-2 text-sm leading-6 text-amber-50/75">
+                {audit.qualityFlags?.insufficientSampleForLearning
+                  ? "O Andros IA ainda esta em fase de observacao. A memoria existe, mas a amostra ainda nao deve ser usada para decisao operacional."
+                  : "O Andros IA ja possui memoria estatistica em agregados. Mesmo assim, continua isolado do motor principal ate validacao com amostras maiores."}
+              </p>
+            </div>
+          </div>
+        )}
+      </Section>
+
+      <Section title="Similaridade historica" icon={<Layers size={18} />}>
+        {!similarity?.available ? (
+          <EmptyState text={similarity?.message || "Ainda nao ha timeline base suficiente para comparar movimento atual com historicos parecidos."} />
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-cyan-400/10 bg-cyan-400/[0.035] p-4">
+              <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-[0.24em] text-cyan-100">Movimento base</p>
+                  <h3 className="mt-1 text-lg font-black text-white">{similarity.base?.symbol} / {similarity.base?.eventType}</h3>
+                  <p className="mt-2 text-sm leading-6 text-white/55">{similarity.interpretation}</p>
+                </div>
+                <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white/60">
+                  {similarity.vector?.dimensions || 0} dimensoes
+                </span>
+              </div>
+              <div className="mt-4 grid gap-2 md:grid-cols-6">
+                <MiniMetric label="Escopo" value={similarity.scope || "event"} />
+                <MiniMetric label="Lidos" value={similarity.candidatesScanned ?? 0} />
+                <MiniMetric label="Similares" value={similarity.outcomeStats?.total ?? 0} />
+                <MiniMetric label="Conf." value={formatRate(similarity.outcomeStats?.confirmationRate)} />
+                <MiniMetric label="Falha" value={formatRate(similarity.outcomeStats?.failureRate)} />
+                <MiniMetric label="Inconc." value={formatRate(similarity.outcomeStats?.inconclusiveRate)} />
+              </div>
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-2">
+              {(similarity.topMatches || []).map((match: any) => (
+                <div key={match.timeline?.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <strong className="text-sm text-white">{match.timeline?.symbol}</strong>
+                      <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">{match.timeline?.eventType} / {formatDateTime(match.timeline?.anchorTime)}</p>
+                    </div>
+                    <span className="rounded-full bg-cyan-400/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-100">
+                      sim {formatRate(match.score)}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-4 gap-2">
+                    <MiniMetric label="Move" value={formatPct(match.timeline?.movePct)} />
+                    <MiniMetric label="MFE" value={formatPct(match.timeline?.maxFavorableMovePct)} />
+                    <MiniMetric label="MAE" value={formatPct(match.timeline?.maxAdverseMovePct)} />
+                    <MiniMetric label="Status" value={match.timeline?.confirmed ? "conf." : match.timeline?.failed ? "falha" : "inc."} />
+                  </div>
+                  <p className="mt-3 line-clamp-3 text-xs leading-5 text-white/45">{match.timeline?.summary}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Section>
 
       <Section title="Resumo de aprendizado agora" icon={<Brain size={18} />}>
         {!learningSummary?.assets?.length ? (
@@ -230,6 +353,39 @@ export function AndrosIntelligentPanel() {
               ))}
             </div>
           </>
+        )}
+      </Section>
+
+      <Section title="Aprendizado por indicador" icon={<Activity size={18} />}>
+        {indicatorLearning.length === 0 ? (
+          <EmptyState text="Ainda nao ha estatistica suficiente por indicador. Quando timelines forem resolvidas, este bloco mostra se RSI, MACD, ADX, volume, candle e estrutura anteciparam, confirmaram, atrasaram ou falharam." />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {indicatorLearning.map((row: any) => (
+              <div key={`${row.market}:${row.symbol}:${row.timeframe}:${row.eventType}:${row.indicator}:${row.role}`} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <strong className="text-sm uppercase tracking-widest text-white">{row.indicator}</strong>
+                    <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">{row.symbol} / {row.timeframe} / {row.eventType}</p>
+                  </div>
+                  <span className={cn("rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-widest", roleTone(row.role))}>
+                    {roleLabel(row.role)}
+                  </span>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <MiniMetric label="Ocorr." value={row.occurrences ?? 0} />
+                  <MiniMetric label="Conf." value={formatRate(row.confirmationRate)} />
+                  <MiniMetric label="Falha" value={formatRate(row.failureRate)} />
+                  <MiniMetric label="MFE" value={formatPct(row.avgMFEPct)} />
+                  <MiniMetric label="MAE" value={formatPct(row.avgMAEPct)} />
+                  <MiniMetric label="Amostra" value={sampleStageShort(row.sampleStage)} />
+                </div>
+                <p className="mt-3 text-xs leading-5 text-white/45">
+                  {row.sampleStageLabel || sampleStageShort(row.sampleStage)}. Ainda e estudo estatistico, nao regra de entrada.
+                </p>
+              </div>
+            ))}
+          </div>
         )}
       </Section>
 
@@ -741,6 +897,24 @@ function AggregatePatternCard({ pattern }: { pattern: any }) {
   );
 }
 
+function ProofCard({ title, rows, tone = "cyan" }: { title: string; rows: any[]; tone?: "cyan" | "green" | "amber" }) {
+  const tones = {
+    cyan: "border-cyan-400/15 bg-cyan-400/[0.045] text-cyan-100",
+    green: "border-emerald-400/15 bg-emerald-400/[0.045] text-emerald-100",
+    amber: "border-amber-400/15 bg-amber-400/[0.055] text-amber-100"
+  };
+  return (
+    <div className={cn("rounded-2xl border p-4", tones[tone])}>
+      <p className="text-[10px] font-black uppercase tracking-[0.24em] opacity-80">{title}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {rows.map(([label, value]) => (
+          <MiniMetric key={label} label={label} value={value ?? 0} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MetricCard({ label, value, tone = "cyan" }: { label: string; value: any; tone?: "cyan" | "green" | "amber" }) {
   const tones = {
     cyan: "text-cyan-200 border-cyan-400/15 bg-cyan-400/5",
@@ -937,4 +1111,31 @@ function formatStatRange(stat: any, suffix = "") {
   if (!stat || !Number.isFinite(Number(stat.p25)) || !Number.isFinite(Number(stat.p75))) return "-";
   const avg = Number.isFinite(Number(stat.avg)) ? `m${Number(stat.avg).toFixed(2)}` : "";
   return `${Number(stat.p25).toFixed(2)}-${Number(stat.p75).toFixed(2)}${suffix}${avg ? ` ${avg}${suffix}` : ""}`;
+}
+
+function roleLabel(role: any) {
+  const value = String(role || "");
+  if (value === "anticipated") return "antecipou";
+  if (value === "confirmed") return "confirmou";
+  if (value === "lagged") return "atrasou";
+  if (value === "failed") return "falhou";
+  return "neutro";
+}
+
+function roleTone(role: any) {
+  const value = String(role || "");
+  if (value === "anticipated") return "bg-emerald-400/10 text-emerald-200";
+  if (value === "confirmed") return "bg-cyan-400/10 text-cyan-200";
+  if (value === "lagged") return "bg-amber-400/10 text-amber-200";
+  if (value === "failed") return "bg-red-400/10 text-red-200";
+  return "bg-white/5 text-white/45";
+}
+
+function sampleStageShort(stage: any) {
+  const value = String(stage || "");
+  if (value === "forming_hypothesis") return "10-29";
+  if (value === "probable_pattern") return "30-99";
+  if (value === "strong_pattern") return "100-299";
+  if (value === "consolidated_pattern") return "300+";
+  return "<10";
 }

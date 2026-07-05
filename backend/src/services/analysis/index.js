@@ -34,6 +34,7 @@ import { getAssetDnaProfile, resolveAssetDnaThreshold } from './assetDnaProfile.
 import { generateVisualReplaySvg } from './visualReplayGenerator.js';
 import { decisionAutoLearner } from './decisionAutoLearner.js';
 import { generateValidationMap } from './validationMap.js';
+import { runNexusAgents } from '../nexusAgents/index.js';
 
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
@@ -176,6 +177,107 @@ function buildDataQualityGate({
     executionAllowed: hardBlockers.length === 0,
     hardBlockers: [...new Set(hardBlockers)],
     warnings: [...new Set(warnings)]
+  };
+}
+
+function shouldRunNexusAgentsShadow(options = {}) {
+  if (options.disableNexusAgentsShadow === true) return false;
+  return String(process.env.NEXUS_AGENTS_SHADOW_DISABLED || '').toLowerCase() !== 'true';
+}
+
+function buildNexusAgentsShadowInput({
+  baseSymbol,
+  marketType,
+  execTF,
+  execKlines,
+  closed5m,
+  closed15m,
+  closed1h,
+  closed4h,
+  closed1d,
+  supportLevels,
+  resistanceLevels,
+  supportZones,
+  resistanceZones,
+  stage1_exec,
+  stage1_4h,
+  stage1_1d,
+  marketRegime,
+  currentPrice,
+  atr,
+  rsiMain,
+  macdData,
+  adxData,
+  derivatives,
+  aiResult,
+  result
+}) {
+  const legacyDirection = aiResult?.signal === 'LONG' || aiResult?.signal === 'SHORT'
+    ? aiResult.signal
+    : 'NEUTRAL';
+
+  return {
+    symbol: baseSymbol,
+    market: marketType || 'crypto',
+    timeframe: execTF,
+    candles: execKlines,
+    indicators: {
+      atr,
+      rsi: rsiMain,
+      macd: macdData,
+      adx: adxData,
+      currentPrice,
+      derivatives
+    },
+    levels: {
+      support: supportLevels,
+      resistance: resistanceLevels,
+      supportZones,
+      resistanceZones
+    },
+    marketContext: {
+      stage1: stage1_exec,
+      stage4h: stage1_4h,
+      stage1d: stage1_1d,
+      marketRegime,
+      legacy: {
+        signalStage: result?.signalStage || 'NEUTRAL',
+        opportunityState: result?.opportunityState || 'NO_OPPORTUNITY',
+        direction: legacyDirection,
+        confidenceScore: result?.confidenceScore || 0,
+        isExecutable: result?.isExecutable === true
+      }
+    },
+    higherTimeframes: {
+      '5m': closed5m,
+      '15m': closed15m,
+      '1h': closed1h,
+      '4h': closed4h,
+      '1d': closed1d
+    },
+    scanScope: {
+      source: 'analysis_shadow',
+      legacySignalStage: result?.signalStage || 'NEUTRAL',
+      legacyRawSignal: aiResult?.signal || 'NO_TRADE'
+    },
+    thesis: legacyDirection === 'NEUTRAL' ? null : {
+      agent: 'LegacyAnalysis',
+      direction: legacyDirection,
+      pattern: result?.setupType || result?.rawSetupType || 'legacy_analysis',
+      phase: result?.signalStage || 'NEUTRAL',
+      confidence: result?.confidenceScore || 0,
+      entryZone: result?.tradeStrategy?.entryZone || (Number(aiResult?.entry) > 0 ? {
+        bottom: Number(aiResult.entry),
+        top: Number(aiResult.entry),
+        midpoint: Number(aiResult.entry)
+      } : null),
+      triggerPrice: Number(aiResult?.entry || currentPrice),
+      stopLoss: Number(aiResult?.stopLoss),
+      takeProfit: [Number(aiResult?.takeProfit1), Number(aiResult?.takeProfit2), Number(aiResult?.takeProfit3)].filter(Number.isFinite),
+      riskReward: Number(aiResult?.riskRewardRatio),
+      reason: aiResult?.reason || result?.signalReason || ''
+    },
+    timestamp: new Date().toISOString()
   };
 }
 
@@ -2062,6 +2164,68 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       } catch (err) {
         logger.warn(`[ANALYSIS] Falha ao gerar validationMap para ${baseSymbol}: ${err.message}`);
         result.validationMap = null;
+      }
+    }
+
+    if (shouldRunNexusAgentsShadow(options)) {
+      try {
+        const nexusAgentsInput = buildNexusAgentsShadowInput({
+          baseSymbol,
+          marketType,
+          execTF,
+          execKlines,
+          closed5m,
+          closed15m,
+          closed1h,
+          closed4h,
+          closed1d,
+          supportLevels,
+          resistanceLevels,
+          supportZones,
+          resistanceZones,
+          stage1_exec,
+          stage1_4h,
+          stage1_1d,
+          marketRegime,
+          currentPrice,
+          atr: atrArray?.[atrArray.length - 1] || 0,
+          rsiMain,
+          macdData,
+          adxData,
+          derivatives,
+          aiResult,
+          result
+        });
+        const nexusAgentsRun = runNexusAgents(nexusAgentsInput);
+        result.nexusAgentsShadow = {
+          mode: 'shadow',
+          version: 'nexus-agents-shadow-v1',
+          operational: false,
+          final: nexusAgentsRun.final,
+          outputs: nexusAgentsRun.outputs,
+          legacyComparison: {
+            legacyStatus: result.signalStage,
+            legacyDirection: result.rawSignal === 'LONG' || result.rawSignal === 'SHORT' ? result.rawSignal : 'NEUTRAL',
+            legacyConfidence: result.confidenceScore,
+            legacyExecutable: result.isExecutable === true,
+            agentsStatus: nexusAgentsRun.final.finalStatus,
+            agentsDirection: nexusAgentsRun.final.finalDirection,
+            agentsConfidence: nexusAgentsRun.final.finalConfidence,
+            agentsExecutable: nexusAgentsRun.final.executionCandidate === true,
+            agreement: (
+              (result.rawSignal === nexusAgentsRun.final.finalDirection) ||
+              (!['LONG', 'SHORT'].includes(result.rawSignal) && nexusAgentsRun.final.finalDirection === 'NEUTRAL')
+            )
+          }
+        };
+      } catch (err) {
+        logger.warn(`[NEXUS_AGENTS_SHADOW] Falha ao rodar agentes para ${baseSymbol}: ${err.message}`);
+        result.nexusAgentsShadow = {
+          mode: 'shadow',
+          version: 'nexus-agents-shadow-v1',
+          operational: false,
+          error: err.message
+        };
       }
     }
 

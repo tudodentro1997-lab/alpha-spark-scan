@@ -4,11 +4,11 @@
     "type": "split",
     "children": [
       {
-        "id": "af9ec07b0c67f3f2",
+        "id": "1ff7ae4897e06c2c",
         "type": "tabs",
         "children": [
           {
-            "id": "ef401ab93e0db917",
+            "id": "4e191c7a4bdef84b",
             "type": "leaf",
             "state": {
               "type": "graph",
@@ -178,8 +178,11 @@
       "bases:Criar nova base": false
     }
   },
-  "active": "ef401ab93e0db917",
+  "active": "4e191c7a4bdef84b",
   "lastOpenFiles": [
+    "02_abas_produto/08_nexus_dashboard/nexus_dashboard.md",
+    "03_nexus_execucao/nexus_execucao.md",
+    "03_nexus_execucao/andros_ia/andros_ia_altcoins.md",
     "Sem título 1.base",
     "03_nexus_execucao/andros_ia/andros_ia_index.md",
     "Sem título 1.canvas",
@@ -202,21 +205,18 @@
     "02_abas_produto/02_sinais/varredura_automatica.md",
     "mapa_mental.md",
     "Sem título.canvas",
-    "02_abas_produto/08_nexus_dashboard/nexus_dashboard.md",
     "02_abas_produto/08_nexus_dashboard",
     "02_abas_produto/02_sinais/busca_manual.md",
     "02_abas_produto/01_overview/overview.md",
     "02_abas_produto/07_ico_scanner/ico_scanner_melhorias.md",
     "05_historico_auditorias/handoff_troca_conta_2026_06_08.md",
     "05_historico_auditorias/calibracao_motor_sinais_2026_06_14.md",
-    "05_historico_auditorias/auditoria_sinais_2026_06_13.md",
     "05_historico_auditorias",
     "04_infra_dados",
     "03_nexus_execucao",
     "02_abas_produto/07_ico_scanner",
     "02_abas_produto/06_alpha_news",
     "02_abas_produto/05_live_pro",
-    "02_abas_produto/04_analise_fundamentalista",
-    "02_abas_produto/03_analise_manual"
+    "02_abas_produto/04_analise_fundamentalista"
   ]
 }

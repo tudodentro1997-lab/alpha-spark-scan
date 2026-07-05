@@ -23,6 +23,14 @@ import {
   rankSimilarTimelines,
   summarizeSimilarityOutcomes
 } from '../services/androsIntelligent/androsIntelligentVectorEngine.js';
+import {
+  buildCurrentStateVector,
+  buildHistoricalPatternVector,
+  compareStateVectors,
+  detectMultiTimeframeTurnOrder,
+  summarizeSimilarityResult
+} from '../services/androsIntelligent/androsIntelligentSimilarityService.js';
+import { ANDROS_INTELLIGENT_TIMEFRAMES } from '../services/androsIntelligent/androsIntelligentConfig.js';
 
 test('Andros IA Inteligente carrega o servico completo isolado', async () => {
   const mod = await import('../services/androsIntelligent/androsIntelligentService.js');
@@ -755,6 +763,70 @@ test('Andros IA Inteligente compara timeline atual com historicos parecidos', ()
   assert.equal(stats.failed, 1);
 });
 
+test('Andros IA Inteligente cria vetor de estado atual com 3m e 30m habilitados', () => {
+  const snapshot = makeSimilaritySnapshot();
+  const vector = buildCurrentStateVector(snapshot);
+
+  assert.equal(vector.source, 'current_snapshot');
+  assert.equal(vector.symbol, 'BTC/USDT');
+  assert.equal(vector.timeframe, '15m');
+  assert.equal(vector.numeric.rsi, 54);
+  assert.equal(vector.categorical.rsiZone, 'neutral');
+  assert.equal(vector.categorical.volumeState, 'strong');
+  assert.ok(Array.isArray(vector.sequence.mtfTurnOrder));
+  assert.ok(ANDROS_INTELLIGENT_TIMEFRAMES.includes('3m'));
+  assert.ok(ANDROS_INTELLIGENT_TIMEFRAMES.includes('30m'));
+});
+
+test('Andros IA Inteligente cria vetor historico de padrao agregado', () => {
+  const historical = buildHistoricalPatternVector(makeSimilarityPattern({ occurrences: 40 }));
+
+  assert.equal(historical.source, 'pattern_aggregate');
+  assert.equal(historical.eventType, 'start_up_move');
+  assert.equal(historical.numeric.rsi, 55);
+  assert.equal(historical.categorical.emaState, 'bullish');
+  assert.equal(historical.sequence.leadLag.rsi.status, 'anticipated');
+  assert.equal(historical.sampleStage, 'probable_pattern');
+});
+
+test('Andros IA Inteligente calcula score em camadas e penaliza amostra pequena', () => {
+  const current = buildCurrentStateVector(makeSimilaritySnapshot());
+  const mature = buildHistoricalPatternVector(makeSimilarityPattern({ occurrences: 120 }));
+  const weak = buildHistoricalPatternVector(makeSimilarityPattern({ occurrences: 1 }));
+
+  const matureScore = compareStateVectors(current, mature);
+  const weakScore = compareStateVectors(current, weak);
+
+  assert.ok(matureScore.similarityScore >= 0 && matureScore.similarityScore <= 1);
+  assert.ok(matureScore.numericScore >= 0 && matureScore.numericScore <= 1);
+  assert.ok(matureScore.categoricalScore >= 0 && matureScore.categoricalScore <= 1);
+  assert.ok(matureScore.sequenceScore >= 0 && matureScore.sequenceScore <= 1);
+  assert.ok(weakScore.similarityScore < matureScore.similarityScore);
+});
+
+test('Andros IA Inteligente detecta ordem multi-timeframe sem depender de decisao operacional', () => {
+  const order = detectMultiTimeframeTurnOrder(makeSimilaritySnapshot());
+  const byTimeframe = Object.fromEntries(order.map(item => [item.timeframe, item]));
+
+  assert.equal(byTimeframe['1m'].status, 'turned_up');
+  assert.equal(byTimeframe['5m'].status, 'up');
+  assert.equal(byTimeframe['15m'].status, 'turned_up');
+  assert.equal(byTimeframe['30m'].status, 'neutral');
+  assert.equal(byTimeframe['1h'].status, 'down');
+});
+
+test('Andros IA Inteligente resume similaridade sem expor campos operacionais', () => {
+  const current = buildCurrentStateVector(makeSimilaritySnapshot());
+  const historical = buildHistoricalPatternVector(makeSimilarityPattern({ occurrences: 35 }));
+  const scores = compareStateVectors(current, historical);
+  const summary = summarizeSimilarityResult([{ ...scores, vector: historical, pattern: {} }]);
+  const serialized = JSON.stringify(summary);
+
+  assert.equal(summary.historicalSample, 35);
+  assert.ok(Array.isArray(summary.indicatorsThatUsuallyAnticipate));
+  assert.doesNotMatch(serialized, /stopLoss|takeProfit|leverage|order|entry/);
+});
+
 test('Andros Movement Timeline separa indicadores antecipados, confirmados e atrasados', () => {
   const anchor = new Date('2026-06-29T12:00:00.000Z');
   const observation = {
@@ -842,6 +914,113 @@ function makeTimelineSnapshot(anchor, offsetMinutes, data) {
         volatility: 'normal',
         candlePattern: { type: null },
         pattern: null
+      }
+    }
+  };
+}
+
+function makeSimilaritySnapshot() {
+  return {
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    timestamp: new Date('2026-07-04T12:00:00.000Z'),
+    primaryTimeframe: '15m',
+    previousSnapshot: {
+      timeframes: {
+        '1m': makeSimilarityTimeframe({ price: 100, rsi: 47, macdHistogram: -0.02, trend: 'range', structureBias: 'neutral' }),
+        '15m': makeSimilarityTimeframe({ price: 100, rsi: 49, macdHistogram: -0.01, trend: 'range', structureBias: 'neutral' })
+      }
+    },
+    timeframes: {
+      '1m': makeSimilarityTimeframe({ price: 101, rsi: 53, macdHistogram: 0.03, trend: 'bullish', structureBias: 'bullish', volumeRatio: 1.4 }),
+      '5m': makeSimilarityTimeframe({ price: 101.2, rsi: 55, macdHistogram: 0.05, trend: 'bullish', structureBias: 'bullish', volumeRatio: 1.45 }),
+      '15m': makeSimilarityTimeframe({ price: 101.4, rsi: 54, macdHistogram: 0.04, trend: 'bullish', structureBias: 'bullish', volumeRatio: 1.35 }),
+      '30m': makeSimilarityTimeframe({ price: 101.1, rsi: 50, macdHistogram: 0, trend: 'range', structureBias: 'neutral', volumeRatio: 0.95 }),
+      '1h': makeSimilarityTimeframe({ price: 100.8, rsi: 44, macdHistogram: -0.05, trend: 'bearish', structureBias: 'bearish', volumeRatio: 0.9 })
+    }
+  };
+}
+
+function makeSimilarityTimeframe({ price, rsi, macdHistogram, trend, structureBias, volumeRatio = 1.1 }) {
+  return {
+    price,
+    ohlcv: {
+      open: price - 0.4,
+      high: price + 0.6,
+      low: price - 0.5,
+      close: price,
+      volume: 1400
+    },
+    rsi,
+    macd: { histogram: macdHistogram },
+    adx: { value: 24 },
+    atr: 0.8,
+    emas: { ema21: price - 0.2, ema50: price - 0.4 },
+    volumeRatio,
+    trend,
+    structure: { bias: structureBias },
+    volatility: 'normal',
+    candlePattern: { type: 'bullish_continuation' }
+  };
+}
+
+function makeSimilarityPattern({ occurrences = 40 } = {}) {
+  return {
+    _id: 'pattern_similarity_1',
+    scopeType: 'symbol',
+    market: 'crypto',
+    symbol: 'BTC/USDT',
+    assetClass: 'crypto_btc',
+    timeframe: '15m',
+    eventType: 'start_up_move',
+    expectedDirection: 'up',
+    regime: 'normal',
+    occurrences,
+    confirmedOutcomes: Math.round(occurrences * 0.65),
+    failedOutcomes: Math.round(occurrences * 0.25),
+    inconclusiveOutcomes: Math.max(0, occurrences - Math.round(occurrences * 0.65) - Math.round(occurrences * 0.25)),
+    confirmationRate: 0.65,
+    failureRate: 0.25,
+    avgMovePct: 1.4,
+    avgMFEPct: 2.2,
+    avgMAEPct: 0.7,
+    sampleStage: occurrences >= 100 ? 'strong_pattern' : occurrences >= 30 ? 'probable_pattern' : 'initial_observation',
+    indicatorStats: {
+      before: {
+        rsi: { avg: 49 },
+        macdHistogram: { avg: -0.01 }
+      },
+      anchor: {
+        rsi: { avg: 55 },
+        macdHistogram: { avg: 0.04 },
+        adx: { avg: 24 },
+        atrPct: { avg: 0.8 },
+        volumeRatio: { avg: 1.35 },
+        bodyPct: { avg: 0.4 },
+        rangePct: { avg: 1.1 },
+        upperWickPct: { avg: 0.2 },
+        lowerWickPct: { avg: 0.1 }
+      }
+    },
+    state: {
+      anchor: {
+        rsiZone: 'bullish',
+        macdState: 'bullish',
+        emaState: 'bullish',
+        trend: 'bullish',
+        structureBias: 'bullish',
+        volatility: 'normal',
+        candleMove: 'bullish_continuation',
+        candleDirection: 'bullish',
+        volumeState: 'strong'
+      }
+    },
+    sequenceStats: {
+      leadLag: {
+        rsi: { status: 'anticipated' },
+        macd: { status: 'confirmed' },
+        ema: { status: 'confirmed' },
+        volume: { status: 'confirmed' }
       }
     }
   };

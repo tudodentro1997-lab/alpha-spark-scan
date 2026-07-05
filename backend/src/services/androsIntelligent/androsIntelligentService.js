@@ -43,11 +43,7 @@ import {
   listPatternAggregates,
   updatePatternAggregatesFromTimeline
 } from './androsIntelligentPatternAggregateService.js';
-import {
-  buildTimelineVector,
-  rankSimilarTimelines,
-  summarizeSimilarityOutcomes
-} from './androsIntelligentVectorEngine.js';
+import { findSimilarHistoricalPatterns } from './androsIntelligentSimilarityService.js';
 
 class AndrosIntelligentService {
   constructor() {
@@ -175,9 +171,22 @@ class AndrosIntelligentService {
 
   async observeAsset(asset) {
     const candlesByTimeframe = {};
+    const collectionErrors = [];
     for (const timeframe of ANDROS_INTELLIGENT_TIMEFRAMES) {
-      const candles = await this.fetchCandlesWithCache(asset, timeframe, 220);
-      if (candles.length >= 35) candlesByTimeframe[timeframe] = candles;
+      try {
+        const candles = await this.fetchCandlesWithCache(asset, timeframe, 220);
+        if (candles.length >= 35) candlesByTimeframe[timeframe] = candles;
+      } catch (error) {
+        const message = error?.message || String(error);
+        collectionErrors.push({
+          market: asset.market,
+          symbol: asset.symbol,
+          timeframe,
+          error: message,
+          timestamp: new Date()
+        });
+        logger.warn(`[ANDROS-IA-INTELIGENTE] Timeframe ${timeframe} indisponivel para ${asset.market}:${asset.symbol}; ciclo continua. ${message}`);
+      }
     }
 
     const snapshotPayload = buildAndrosIntelligentSnapshot({
@@ -187,6 +196,7 @@ class AndrosIntelligentService {
       primaryTimeframe: choosePrimaryTimeframe(asset.market),
       timestamp: new Date()
     });
+    snapshotPayload.collectionErrors = collectionErrors;
 
     if (Object.keys(snapshotPayload.timeframes).length === 0) {
       return { snapshot: null, observations: 0 };
@@ -498,55 +508,47 @@ class AndrosIntelligentService {
   }
 
   async getHistoricalSimilarity(query = {}) {
-    const limit = Math.max(1, Math.min(50, Number(query.limit || 20)));
-    const candidateLimit = Math.max(50, Math.min(2000, Number(query.candidateLimit || 800)));
-    const minScore = Number.isFinite(Number(query.minScore)) ? Number(query.minScore) : 0.72;
-    const scope = String(query.scope || 'event').toLowerCase();
+    const snapshotFilter = {};
+    if (query.market) snapshotFilter.market = String(query.market).toLowerCase();
+    if (query.symbol) snapshotFilter.symbol = normalizeAndrosAssetSymbol(query.symbol);
+    const snapshot = await AndrosIntelligentSnapshot.findOne(snapshotFilter)
+      .sort({ timestamp: -1, createdAt: -1 })
+      .lean();
 
-    const baseTimeline = await this.findSimilarityBaseTimeline(query);
-    if (!baseTimeline) {
+    if (!snapshot) {
       return {
         available: false,
-        reason: 'BASE_TIMELINE_NOT_FOUND',
-        message: 'Ainda nao ha timeline base para comparar. Aguarde outcomes resolvidos ou informe timelineId.'
+        reason: 'CURRENT_SNAPSHOT_NOT_FOUND',
+        message: 'Ainda nao ha snapshot atual para comparar. Aguarde o Andros IA coletar candles e indicadores.'
       };
     }
 
-    const candidateFilter = buildSimilarityCandidateFilter(baseTimeline, scope);
-    const candidates = await AndrosIntelligentTimeline.find(candidateFilter)
-      .sort({ anchorTime: -1 })
-      .limit(candidateLimit)
+    const previousSnapshot = await AndrosIntelligentSnapshot.findOne({
+      market: snapshot.market,
+      symbol: snapshot.symbol,
+      timestamp: { $lt: snapshot.timestamp }
+    }).sort({ timestamp: -1, createdAt: -1 })
       .lean();
 
-    const matches = rankSimilarTimelines(baseTimeline, candidates, { limit, minScore });
-    const outcomeStats = summarizeSimilarityOutcomes(matches);
-    const baseVector = buildTimelineVector(baseTimeline);
-
+    const result = await findSimilarHistoricalPatterns(snapshot, {
+      ...query,
+      previousSnapshot
+    });
     return {
-      available: true,
-      version: 'andros-historical-similarity-v1',
-      generatedAt: new Date(),
-      scope,
-      minScore,
-      candidatesScanned: candidates.length,
-      base: compactTimelineForSimilarity(baseTimeline),
-      vector: {
-        version: baseVector.version,
-        source: baseVector.source,
-        availableWindows: baseVector.availableWindows,
-        dimensions: baseVector.values.length,
-        raw: baseVector.raw
+      ...result,
+      base: {
+        market: snapshot.market,
+        symbol: snapshot.symbol,
+        timeframe: snapshot.primaryTimeframe,
+        timestamp: snapshot.timestamp
       },
-      outcomeStats,
-      interpretation: buildSimilarityInterpretation({ matches, outcomeStats, baseTimeline }),
-      topMatches: matches.map(item => ({
-        score: item.score,
-        cosine: item.cosine,
-        euclidean: item.euclidean,
-        distance: item.distance,
-        timeline: compactTimelineForSimilarity(item.timeline),
-        vectorRaw: item.vector.raw
-      }))
+      vector: {
+        version: result.current?.vector?.version,
+        source: result.current?.vector?.source,
+        dimensions: Object.keys(result.current?.vector?.numeric || {}).length
+          + Object.keys(result.current?.vector?.categorical || {}).length,
+        raw: result.current?.vector?.raw
+      }
     };
   }
 

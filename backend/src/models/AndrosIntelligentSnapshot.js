@@ -11,6 +11,7 @@ const androsIntelligentSnapshotSchema = new mongoose.Schema({
   sellPressure: { type: Number, default: null },
   volatilityState: { type: String, default: 'unknown' },
   hypothesisSeed: { type: String, default: null },
+  collectionErrors: { type: [mongoose.Schema.Types.Mixed], default: [] },
   source: { type: String, default: 'andros_intelligent_observer' },
 }, { timestamps: true });
 

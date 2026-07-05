@@ -259,49 +259,69 @@ export function AndrosIntelligentPanel() {
 
       <Section title="Similaridade historica" icon={<Layers size={18} />}>
         {!similarity?.available ? (
-          <EmptyState text={similarity?.message || "Ainda nao ha timeline base suficiente para comparar movimento atual com historicos parecidos."} />
+          <EmptyState text={similarity?.message || "Ainda nao ha snapshot/padrao historico suficiente para comparar o movimento atual com memorias parecidas."} />
         ) : (
           <div className="space-y-4">
             <div className="rounded-2xl border border-cyan-400/10 bg-cyan-400/[0.035] p-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
-                  <p className="text-[10px] font-black uppercase tracking-[0.24em] text-cyan-100">Movimento base</p>
-                  <h3 className="mt-1 text-lg font-black text-white">{similarity.base?.symbol} / {similarity.base?.eventType}</h3>
+                  <p className="text-[10px] font-black uppercase tracking-[0.24em] text-cyan-100">Similaridade historica privada</p>
+                  <h3 className="mt-1 text-lg font-black text-white">{similarity.current?.symbol || similarity.base?.symbol} / {similarity.current?.timeframe || similarity.base?.timeframe}</h3>
                   <p className="mt-2 text-sm leading-6 text-white/55">{similarity.interpretation}</p>
                 </div>
                 <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white/60">
-                  {similarity.vector?.dimensions || 0} dimensoes
+                  estatistico / nao operacional
                 </span>
               </div>
               <div className="mt-4 grid gap-2 md:grid-cols-6">
-                <MiniMetric label="Escopo" value={similarity.scope || "event"} />
+                <MiniMetric label="Similaridade" value={formatRate(similarity.similarityScore)} />
                 <MiniMetric label="Lidos" value={similarity.candidatesScanned ?? 0} />
-                <MiniMetric label="Similares" value={similarity.outcomeStats?.total ?? 0} />
-                <MiniMetric label="Conf." value={formatRate(similarity.outcomeStats?.confirmationRate)} />
-                <MiniMetric label="Falha" value={formatRate(similarity.outcomeStats?.failureRate)} />
-                <MiniMetric label="Inconc." value={formatRate(similarity.outcomeStats?.inconclusiveRate)} />
+                <MiniMetric label="Amostra" value={similarity.historicalSample ?? similarity.outcomeStats?.historicalSample ?? 0} />
+                <MiniMetric label="Num." value={formatRate(similarity.numericScore)} />
+                <MiniMetric label="Cat." value={formatRate(similarity.categoricalScore)} />
+                <MiniMetric label="Seq." value={formatRate(similarity.sequenceScore)} />
+                <MiniMetric label="Conf." value={formatRate(similarity.confirmationRate ?? similarity.outcomeStats?.confirmationRate)} />
+                <MiniMetric label="Falha" value={formatRate(similarity.failureRate ?? similarity.outcomeStats?.failureRate)} />
+                <MiniMetric label="Inconc." value={formatRate(similarity.inconclusiveRate ?? similarity.outcomeStats?.inconclusiveRate)} />
+                <MiniMetric label="Status" value={similarity.adaptiveStatus || "-"} />
+                <MiniMetric label="Amostra" value={sampleStageShort(similarity.sampleStage)} />
+                <MiniMetric label="Alerta" value={similarity.sampleWarning || "-"} />
+              </div>
+              <div className="mt-4 rounded-2xl border border-amber-400/15 bg-amber-400/[0.055] p-3 text-xs leading-5 text-amber-50/75">
+                Memoria estatistica privada do Andros IA. Nao gera entrada, stop, TP, ordem, alavancagem nem altera o motor principal.
+              </div>
+              <div className="mt-4 grid gap-3 lg:grid-cols-3">
+                <IndicatorRoleList title="Anteciparam historicamente" rows={similarity.indicatorsThatUsuallyAnticipate} />
+                <IndicatorRoleList title="Confirmaram historicamente" rows={similarity.indicatorsThatUsuallyConfirm} />
+                <IndicatorRoleList title="Atrasaram/falharam" rows={[...(similarity.indicatorsThatUsuallyLag || []), ...(similarity.indicatorsThatUsuallyFail || [])]} />
               </div>
             </div>
 
             <div className="grid gap-3 lg:grid-cols-2">
               {(similarity.topMatches || []).map((match: any) => (
-                <div key={match.timeline?.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                <div key={match.id || match.timeline?.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <strong className="text-sm text-white">{match.timeline?.symbol}</strong>
-                      <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">{match.timeline?.eventType} / {formatDateTime(match.timeline?.anchorTime)}</p>
+                      <strong className="text-sm text-white">{match.symbol || match.timeline?.symbol || match.scopeType}</strong>
+                      <p className="mt-1 text-[9px] font-black uppercase tracking-widest text-white/35">{match.eventType || match.timeline?.eventType} / {match.timeframe || match.timeline?.timeframe || "global"}</p>
                     </div>
                     <span className="rounded-full bg-cyan-400/10 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-100">
-                      sim {formatRate(match.score)}
+                      sim {formatRate(match.similarityScore ?? match.score)}
                     </span>
                   </div>
                   <div className="mt-3 grid grid-cols-4 gap-2">
-                    <MiniMetric label="Move" value={formatPct(match.timeline?.movePct)} />
-                    <MiniMetric label="MFE" value={formatPct(match.timeline?.maxFavorableMovePct)} />
-                    <MiniMetric label="MAE" value={formatPct(match.timeline?.maxAdverseMovePct)} />
-                    <MiniMetric label="Status" value={match.timeline?.confirmed ? "conf." : match.timeline?.failed ? "falha" : "inc."} />
+                    <MiniMetric label="Ocorr." value={match.occurrences ?? 0} />
+                    <MiniMetric label="Conf." value={formatRate(match.confirmationRate)} />
+                    <MiniMetric label="Falha" value={formatRate(match.failureRate)} />
+                    <MiniMetric label="Amostra" value={sampleStageShort(match.sampleStage)} />
+                    <MiniMetric label="Num." value={formatRate(match.numericScore)} />
+                    <MiniMetric label="Cat." value={formatRate(match.categoricalScore)} />
+                    <MiniMetric label="Seq." value={formatRate(match.sequenceScore)} />
+                    <MiniMetric label="Escopo" value={match.scopeType || "timeline"} />
                   </div>
-                  <p className="mt-3 line-clamp-3 text-xs leading-5 text-white/45">{match.timeline?.summary}</p>
+                  <p className="mt-3 line-clamp-3 text-xs leading-5 text-white/45">
+                    {(match.reasons || []).join(" | ") || match.timeline?.summary}
+                  </p>
                 </div>
               ))}
             </div>
@@ -991,6 +1011,27 @@ function IndicatorConfigCard({ config, compact = false }: { config: any; compact
 
 function MiniMetric({ label, value }: { label: string; value: any }) {
   return <div className="rounded-xl border border-white/10 bg-black/20 p-2"><p className="text-[9px] font-black uppercase tracking-widest text-white/35">{label}</p><p className="text-sm font-black text-white">{value}</p></div>;
+}
+
+function IndicatorRoleList({ title, rows }: { title: string; rows: any[] }) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  return (
+    <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+      <p className="text-[9px] font-black uppercase tracking-widest text-white/40">{title}</p>
+      {safeRows.length === 0 ? (
+        <p className="mt-2 text-xs leading-5 text-white/35">Sem amostra relevante ainda.</p>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {safeRows.slice(0, 5).map((row: any) => (
+            <div key={`${title}:${row.indicator}`} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2">
+              <span className="text-xs font-black uppercase tracking-widest text-white/70">{row.indicator}</span>
+              <span className="text-[10px] font-black text-cyan-100">{Number(row.weight || 0).toFixed(2)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function LearnedStateCard({ title, state, tone }: { title: string; state: any; tone: "green" | "red" }) {

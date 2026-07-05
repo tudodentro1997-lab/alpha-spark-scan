@@ -120,7 +120,64 @@ interface RadarAsset {
     alphaEntryScore?: number;
     executionPlan?: ExecutionPlan;
     opportunityQuality?: OpportunityQuality | null;
+    nexusAgentsShadow?: NexusAgentsShadow | null;
   };
+}
+
+interface NexusAgentsShadow {
+  mode?: string;
+  operational?: boolean;
+  final?: {
+    finalStatus?: string;
+    finalDirection?: 'LONG' | 'SHORT' | 'NEUTRAL';
+    finalConfidence?: number;
+    winningThesis?: string;
+    entryZone?: { bottom?: number; top?: number; midpoint?: number } | null;
+    stopLoss?: number | null;
+    takeProfit?: number[];
+    riskReward?: number | null;
+    blockers?: string[];
+    confirmations?: string[];
+    warnings?: string[];
+    mergedAgents?: string[];
+    decisionTrace?: {
+      route?: string;
+      reasons?: string[];
+      stableId?: string;
+    };
+  };
+  outputs?: NexusAgentOutput[];
+  legacyComparison?: {
+    agreement?: boolean;
+    legacyStatus?: string;
+    agentsStatus?: string;
+  };
+}
+
+interface NexusAgentOutput {
+    agent?: string;
+    status?: string;
+    direction?: 'LONG' | 'SHORT' | 'NEUTRAL';
+    phase?: string;
+    pattern?: string | null;
+    triggerPrice?: number | null;
+    invalidationPrice?: number | null;
+    stopLoss?: number | null;
+    reason?: string;
+    confirmations?: string[];
+    warnings?: string[];
+    blockers?: string[];
+}
+
+interface PreMovementGuide {
+  statusLabel: string;
+  directionLabel: string;
+  thesis: string;
+  confirmation: string;
+  invalidation: string;
+  confidence: number;
+  agents: string[];
+  warnings: string[];
 }
 
 interface ExecutionPlan {
@@ -793,6 +850,7 @@ function RadarOpportunityCard({
   const stages = buildProgressStages(state);
   const reasons = getWaitingReasons(asset, plan);
   const tradeGuidance = buildTradeGuidance(asset, presentation, reasons);
+  const preMovementGuide = buildPreMovementGuide(asset, presentation);
 
   return (
     <article
@@ -891,6 +949,10 @@ function RadarOpportunityCard({
         </div>
 
         <TradeGuidancePanel guidance={tradeGuidance} />
+
+        {preMovementGuide && (
+          <PreMovementGuidePanel guide={preMovementGuide} />
+        )}
 
         <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-4 border-t border-white/10 pt-4">
           <div>
@@ -1065,6 +1127,46 @@ function TradeGuidancePanel({ guidance }: { guidance: TradeGuidance }) {
   );
 }
 
+function PreMovementGuidePanel({ guide }: { guide: PreMovementGuide }) {
+  return (
+    <div className="mt-4 rounded-md border border-amber-300/25 bg-amber-300/[0.055] p-3.5">
+      <div className="flex items-start gap-3">
+        <Eye size={16} className="mt-0.5 shrink-0 text-amber-200" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Radar de pre-movimento</p>
+            <span className="rounded border border-amber-200/25 px-2 py-0.5 text-[9px] font-black text-amber-100">
+              {guide.statusLabel} · {guide.confidence}%
+            </span>
+          </div>
+          <p className="mt-1 text-sm font-black text-white">{guide.directionLabel}</p>
+          <p className="mt-1 text-[10px] leading-relaxed text-white/65">{guide.thesis}</p>
+          <div className="mt-3 grid gap-3 border-t border-amber-200/15 pt-3 sm:grid-cols-2">
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-widest text-cyan-200">Confirma se</p>
+              <p className="mt-1 text-[10px] leading-relaxed text-white/70">{guide.confirmation}</p>
+            </div>
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-widest text-red-200">Falha se</p>
+              <p className="mt-1 text-[10px] leading-relaxed text-white/70">{guide.invalidation}</p>
+            </div>
+          </div>
+          {guide.agents.length > 0 && (
+            <p className="mt-2 text-[9px] leading-relaxed text-white/40">
+              Agents: {guide.agents.join(', ')}
+            </p>
+          )}
+          {guide.warnings.length > 0 && (
+            <p className="mt-1 text-[9px] leading-relaxed text-amber-100/65">
+              Ainda pendente: {guide.warnings.join(', ')}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TradeGuidanceItem({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -1145,6 +1247,113 @@ function getRadarPresentation(asset: RadarAsset) {
     state,
     timingPresentation,
   };
+}
+
+function buildPreMovementGuide(asset: RadarAsset, presentation: ReturnType<typeof getRadarPresentation>): PreMovementGuide | null {
+  const shadow = asset.data?.nexusAgentsShadow;
+  const final = shadow?.final;
+  if (!final || final.finalStatus === 'NO_SIGNAL') return null;
+
+  const isPreMovement = ['WATCHING', 'SETUP', 'CONFLICT'].includes(String(final.finalStatus || '').toUpperCase());
+  if (!isPreMovement) return null;
+
+  const output = pickPrimaryAgentOutput(shadow);
+  const direction = final.finalDirection || output?.direction || getRadarDirection(asset);
+  const triggerPrice = Number(output?.triggerPrice ?? final.entryZone?.midpoint ?? asset.keyLevel ?? presentation.plan?.levels?.keyLevel);
+  const invalidationPrice = Number(output?.invalidationPrice ?? output?.stopLoss ?? presentation.plan?.levels?.invalidation ?? asset.invalidation);
+  const directionLabel = direction === 'LONG'
+    ? 'Possivel movimento de alta ainda nao confirmado'
+    : direction === 'SHORT'
+      ? 'Possivel movimento de queda ainda nao confirmado'
+      : 'Zona de decisao ainda sem direcao confirmada';
+  const statusLabel = final.finalStatus === 'CONFLICT'
+    ? 'Conflito'
+    : final.finalStatus === 'SETUP'
+      ? 'Setup inicial'
+      : 'Observando';
+
+  return {
+    statusLabel,
+    directionLabel,
+    thesis: final.winningThesis || output?.reason || 'O Radar encontrou sinais iniciais, mas ainda falta a confirmacao principal do movimento.',
+    confirmation: buildConfirmationText(direction, output, triggerPrice, presentation),
+    invalidation: buildInvalidationText(direction, invalidationPrice, presentation),
+    confidence: clampScore(Number(final.finalConfidence || 0)),
+    agents: final.mergedAgents?.length ? final.mergedAgents : output?.agent ? [output.agent] : [],
+    warnings: [
+      ...(final.warnings || []),
+      ...(output?.warnings || []),
+      ...(final.blockers || []),
+    ].map(humanizeAgentCode).filter(Boolean).slice(0, 4)
+  };
+}
+
+function pickPrimaryAgentOutput(shadow?: NexusAgentsShadow | null) {
+  const outputs = Array.isArray(shadow?.outputs) ? shadow.outputs : [];
+  const finalDirection = shadow?.final?.finalDirection;
+  const finalStatus = String(shadow?.final?.finalStatus || '').toUpperCase();
+  const statusRank: Record<string, number> = { EXECUTABLE: 5, ENTRY: 4, SETUP: 3, WATCHING: 2, BLOCKED: 1, NO_SIGNAL: 0 };
+  return [...outputs]
+    .filter(output => output.status && output.status !== 'NO_SIGNAL')
+    .filter(output => !finalDirection || finalDirection === 'NEUTRAL' || output.direction === finalDirection || output.direction === 'NEUTRAL')
+    .sort((a, b) => {
+      const aStatus = String(a.status || '').toUpperCase();
+      const bStatus = String(b.status || '').toUpperCase();
+      if (aStatus === finalStatus && bStatus !== finalStatus) return -1;
+      if (bStatus === finalStatus && aStatus !== finalStatus) return 1;
+      return (statusRank[bStatus] || 0) - (statusRank[aStatus] || 0);
+    })[0] || null;
+}
+
+function buildConfirmationText(direction: string | undefined, output: NexusAgentOutput | null, triggerPrice: number, presentation: ReturnType<typeof getRadarPresentation>) {
+  const levelText = Number.isFinite(triggerPrice) ? formatLevel(triggerPrice) : null;
+  const phase = String(output?.phase || '').toLowerCase();
+  const pattern = String(output?.pattern || '').toLowerCase();
+  if (direction === 'LONG') {
+    if (levelText) {
+      return `Confirma melhor se fechar acima de ${levelText}${phase.includes('pre') || pattern.includes('breakout') ? ', depois respeitar o reteste e entrar volume comprador.' : ' com candle comprador e volume acima da media.'}`;
+    }
+    return `Confirma se romper a resistencia monitorada com fechamento, reteste valido e volume comprador.`;
+  }
+  if (direction === 'SHORT') {
+    if (levelText) {
+      return `Confirma melhor se fechar abaixo de ${levelText}${phase.includes('pre') || pattern.includes('breakout') ? ', depois respeitar o reteste e entrar volume vendedor.' : ' com candle vendedor e volume acima da media.'}`;
+    }
+    return `Confirma se perder o suporte monitorado com fechamento, reteste valido e volume vendedor.`;
+  }
+  return `Confirma quando uma direcao vencer a zona: ${presentation.currentRoute.watchFor}.`;
+}
+
+function buildInvalidationText(direction: string | undefined, invalidationPrice: number, presentation: ReturnType<typeof getRadarPresentation>) {
+  const levelText = Number.isFinite(invalidationPrice) ? formatLevel(invalidationPrice) : null;
+  if (direction === 'LONG') {
+    return levelText
+      ? `Falha se perder ${levelText} ou se romper sem volume e devolver a zona.`
+      : 'Falha se perder a base da estrutura ou se o rompimento virar falso rompimento.';
+  }
+  if (direction === 'SHORT') {
+    return levelText
+      ? `Falha se recuperar acima de ${levelText} ou se a perda do suporte for devolvida.`
+      : 'Falha se recuperar a resistencia/estrutura ou se a perda virar falso rompimento.';
+  }
+  return `Falha se continuar preso na faixa sem ${presentation.currentRoute.watchFor}.`;
+}
+
+function humanizeAgentCode(value: string) {
+  const code = String(value || '').trim();
+  if (!code) return '';
+  const map: Record<string, string> = {
+    WAIT_CLOSED_BREAKOUT: 'aguardar fechamento rompendo o nivel',
+    WAIT_RETEST_BEFORE_ENTRY: 'aguardar reteste antes de entrada',
+    WAIT_PULLBACK_CONFIRMATION: 'aguardar confirmacao do pullback',
+    WAIT_COMPRESSION_BREAKOUT: 'aguardar saida da compressao',
+    WAIT_SWEEP_OR_CHOCH: 'aguardar sweep ou mudanca de estrutura',
+    BREAKOUT_WITHOUT_VOLUME: 'rompimento ainda sem volume',
+    WEAK_BREAKOUT_CANDLE: 'candle de rompimento ainda fraco',
+    SIGNAL_COUNTER_HIGHER_TIMEFRAME: 'contra tendencia maior',
+    PLAN_INCOMPLETE: 'plano operacional ainda incompleto'
+  };
+  return map[code] || code.toLowerCase().replace(/_/g, ' ');
 }
 
 function getTimingPresentation(asset: RadarAsset, plan?: ExecutionPlan): TimingPresentation {

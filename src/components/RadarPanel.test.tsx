@@ -96,6 +96,56 @@ const scoutFormationPayload = {
   ],
 };
 
+const preMovementAgentsPayload = {
+  assets: [
+    {
+      _id: "radar-btc-premove",
+      symbol: "BTC/USDT:USDT",
+      base: "BTC",
+      signal: "LONG",
+      reason: "Preco aproximando resistencia relevante",
+      score100: 66,
+      routeScore: 66,
+      firstDetectedPrice: 65000,
+      lastObservedPrice: 66200,
+      keyLevel: 66500,
+      invalidation: 64800,
+      timeframe: "15m",
+      watcherState: "WATCHING",
+      alphaScore: 6.6,
+      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      data: {
+        nexusAgentsShadow: {
+          mode: "shadow",
+          operational: false,
+          final: {
+            finalStatus: "WATCHING",
+            finalDirection: "LONG",
+            finalConfidence: 64,
+            winningThesis: "Preco aproximando resistencia relevante; Radar observa possivel rompimento antes da confirmacao.",
+            mergedAgents: ["BreakoutRetestAgent", "VolumeConfirmationAgent"],
+            warnings: ["WAIT_CLOSED_BREAKOUT", "WAIT_RETEST_BEFORE_ENTRY"],
+          },
+          outputs: [
+            {
+              agent: "BreakoutRetestAgent",
+              status: "WATCHING",
+              direction: "LONG",
+              phase: "pre_breakout",
+              pattern: "breakout_retest",
+              triggerPrice: 66500,
+              invalidationPrice: 64800,
+              reason: "Preco aproximando resistencia relevante; Radar observa possivel rompimento antes da confirmacao.",
+              warnings: ["WAIT_CLOSED_BREAKOUT", "WAIT_RETEST_BEFORE_ENTRY"],
+            },
+          ],
+        },
+      },
+    },
+  ],
+};
+
 describe("RadarPanel", () => {
   let activePayload: any = radarPayload;
 
@@ -181,6 +231,20 @@ describe("RadarPanel", () => {
     expect(screen.getByText(/Stop tecnico em 98\.000/)).toBeInTheDocument();
     expect(screen.getByText(/Primeira saida em 106\.00/)).toBeInTheDocument();
     expect(screen.getByText(/Confirmar pullback saudavel, retomada da direcao e volume/)).toBeInTheDocument();
+  });
+
+  it("explains Radar pre-movement confirmation price and invalidation", async () => {
+    activePayload = preMovementAgentsPayload;
+
+    render(<RadarPanel />);
+
+    await screen.findByText("BTC");
+
+    expect(screen.getByText("Radar de pre-movimento")).toBeInTheDocument();
+    expect(screen.getByText("Possivel movimento de alta ainda nao confirmado")).toBeInTheDocument();
+    expect(screen.getByText(/Confirma melhor se fechar acima de 66\.500/)).toBeInTheDocument();
+    expect(screen.getByText(/Falha se perder 64\.800/)).toBeInTheDocument();
+    expect(screen.getByText(/aguardar fechamento rompendo o nivel/)).toBeInTheDocument();
   });
 
   it("separates a scout ready for reduced entry from a scout still in formation", async () => {

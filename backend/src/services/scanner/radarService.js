@@ -184,7 +184,7 @@ export class RadarService {
           lastCheckedAt: new Date(),
           expiresAt: getRadarExpiresAt(),
           reason: executionPlan.summary || aiResult.reason || existing.reason,
-          data: buildQualityData(existing.data || {}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
+          data: buildQualityData(existing.data || {}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || existing.data?.nexusAgentsShadow || null, opportunityAuditStartedAt: existing.data?.opportunityAuditStartedAt || detectedAt }),
         });
         if (needsFirstJournalRecord) {
           recordSignal(trackedAnalysis, { source: 'radar_first_detection', decisionStatus: 'PUBLISHED', opportunityStage: executionPlan.state });
@@ -245,7 +245,7 @@ export class RadarService {
         triggerReason: executionPlan.readyToExecute || executionPlan.scoutReady ? 'Aguardando Trigger Engine confirmar microestrutura.' : executionPlan.nextAction,
         expiresAt,
         status: 'MONITORING',
-        data: buildQualityData({}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, opportunityAuditStartedAt: detectedAt }),
+        data: buildQualityData({}, executionPlan, handoff, qualitySnapshot.quality, { marketType, scoreObj, aiResult, radarMinScore, alphaEntryScore, radarPromotion: radarAnalysis.radarPromotion || null, nexusAgentsShadow: radarAnalysis.nexusAgentsShadow || null, opportunityAuditStartedAt: detectedAt }),
       };
 
       try {

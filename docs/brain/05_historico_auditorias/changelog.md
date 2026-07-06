@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-07-06 - Auditoria de suficiência do Andros IA para calibracao
+
+Tipo: auditoria, andros-ia, motor-analise
+Modulo: Andros IA Inteligente / Motor de Analise
+Arquivos alterados:
+- `audit_results/andros_calibration_2026-07-06/andros_calibration_audit.md`
+- `audit_results/andros_calibration_2026-07-06/andros_calibration_audit.json`
+- `audit_results/andros_calibration_2026-07-06/andros_15m_timeline_detail.json`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/05_historico_auditorias/bugs_abertos.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Consultadas as colecoes `AndrosIntelligent*` em Mongo em modo somente leitura.
+- O Andros possui 5.198 snapshots, 5.924 observacoes, 5.920 outcomes, 5.903 timelines e 664 agregados de padrao no momento da auditoria.
+- Foram encontrados candidatos diagnosticos em cripto 15m para `start_up_move` e `pullback_trend_up`, com 66 a 80 ocorrencias e confirmacao aproximada de 68% a 71%.
+- Gerado detalhamento de timelines 15m separando eventos antes do desfecho posterior de eventos observados durante/depois de candle fechado, com exemplos por moeda e janelas T-60/T-30/T-15/T0.
+- Nenhum achado foi aprovado para alterar diretamente o motor oficial; os candidatos exigem replay pareado, walk-forward e validacao 90d.
+- Registrado bug aberto para baixa cobertura recente: `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=8`, apenas 1 snapshot no dia, 2 nas ultimas 24h e relatorio diario mais recente em 2026-07-03.
+
+Validacao:
+- `node --use-system-ca backend/scratch/androsCalibrationAudit.mjs` usado temporariamente para gerar o relatorio.
+
+Links:
+- [[andros_ia_inteligente]]
+- [[score_e_filtros]]
+- [[backtest]]
+- [[bugs_abertos]]
+
 ## 2026-07-03 - Camada visual do Mapa de Validacao
 
 Tipo: melhoria, frontend, validation-map

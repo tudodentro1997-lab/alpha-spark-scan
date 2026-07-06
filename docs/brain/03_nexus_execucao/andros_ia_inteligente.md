@@ -258,6 +258,38 @@ Limitacao: padroes antigos sem `indicatorSamples` so passam a ter faixas quando 
 - 30 a 99 ocorrencias: `medium` se taxa de confirmacao >= 58%.
 - 100+ ocorrencias: `high` somente se taxa de confirmacao >= 62%.
 
+## 2026-07-06 - Auditoria de suficiência para calibrar o motor
+
+Relatorio:
+
+- `audit_results/andros_calibration_2026-07-06/andros_calibration_audit.md`
+- `audit_results/andros_calibration_2026-07-06/andros_calibration_audit.json`
+- `audit_results/andros_calibration_2026-07-06/andros_15m_timeline_detail.json`
+
+Veredito:
+
+- O Andros IA Inteligente ja possui base observacional relevante, mas ainda nao deve recalibrar automaticamente o motor oficial.
+- Existem hipoteses diagnosticas para cripto 15m em `start_up_move` e `pullback_trend_up`, com 66 a 80 ocorrencias agregadas e confirmacao aproximada de 68% a 71%.
+- Essas hipoteses ainda nao atingem o criterio de promocao para regra operacional direta, que exige 100+ ocorrencias, taxa resolvida adequada, baixa concentracao e replay/walk-forward.
+- A coleta recente estava baixa no momento da auditoria: 1 snapshot no dia, 2 snapshots nas ultimas 24h e ultimo relatorio diario em 2026-07-03.
+- O ambiente local consultado estava com `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=8`, abaixo do alvo documentado de 60 ativos por ciclo, reduzindo cobertura e confianca estatistica.
+- A amostra era toda de cripto; Forex, acoes e commodities ainda nao tinham timelines suficientes para calibrar agentes.
+- A leitura detalhada de 15m separou eventos pre-desfecho (`start_up_move`, `pullback_trend_up`, `reversal_attempt_up/down`, enfraquecimentos e reacoes) de eventos de observacao durante/depois de candle fechado (`observed_strong_up/down_move`, range/lateralizacao/padrao grafico).
+- Exemplos de maior MFE confirmada envolveram NEAR/USDT, ETH/USDT e INJ/USDT; ainda devem ser tratados como evidencia observacional, nao como regra operacional.
+
+Uso permitido agora:
+
+- Usar os achados apenas como hipoteses para replay pareado.
+- Priorizar testes de confirmacao/filtro em `start_up_move` e `pullback_trend_up`.
+- Nao alterar pesos, thresholds, score, filtros ou agentes do motor oficial sem replay 30d e depois walk-forward/90d.
+
+Links:
+
+- [[score_e_filtros]]
+- [[entrada_stop_tp]]
+- [[backtest]]
+- [[bugs_abertos]]
+
 O Andros IA Inteligente deve sempre tratar baixa amostra como hipotese.
 
 ## Movement Timeline

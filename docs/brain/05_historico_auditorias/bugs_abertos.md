@@ -22,6 +22,22 @@ Links:
 
 ## Lista Atual
 
+### 2026-07-06 - Andros IA Inteligente com cobertura recente insuficiente para calibracao
+
+Severidade: ALTO
+Status: ABERTO
+Modulo: Andros IA Inteligente / Motor de analise / Calibracao
+Arquivo(s): `.env`, `backend/src/services/androsIntelligent/androsIntelligentConfig.js`, `backend/src/services/schedulerService.js`
+Descricao: A auditoria de 2026-07-06 confirmou que o Andros possui base observacional relevante, mas a coleta recente estava baixa e o ambiente local usava `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=8`, abaixo do alvo documentado de 60 ativos por ciclo. O ultimo relatorio diario salvo era de 2026-07-03.
+Impacto: A baixa cobertura recente e a concentracao da amostra podem levar a calibracao prematura do motor oficial com dados incompletos ou enviesados.
+Como reproduzir: Consultar as colecoes `AndrosIntelligent*` no Mongo e comparar snapshots/observacoes recentes, relatorio diario mais recente e variaveis `ANDROS_INTELLIGENT_*`.
+Evidencia: `audit_results/andros_calibration_2026-07-06/andros_calibration_audit.md`.
+Plano de correcao: Ajustar cobertura operacional para 60 ativos por ciclo, garantir relatorio diario ativo, rodar pelo menos 7 dias com cobertura cheia e repetir auditoria antes de promover qualquer hipotese ao motor.
+Links:
+- [[andros_ia_inteligente]]
+- [[score_e_filtros]]
+- [[backtest]]
+
 ### 2026-06-25 - Play Billing real ainda nao valida recibo no backend
 
 Severidade: CRITICO

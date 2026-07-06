@@ -240,6 +240,13 @@ function buildNexusAgentsShadowInput({
       stage4h: stage1_4h,
       stage1d: stage1_1d,
       marketRegime,
+      entryTiming: result?.entryTiming || null,
+      movementLifecycle: result?.movementLifecycle || null,
+      earlyMove: result?.earlyMove || null,
+      smartMoneyData: result?.smartMoneyData || result?.smartMoney || null,
+      executionPlan: result?.executionPlan || null,
+      tradeStrategy: result?.tradeStrategy || null,
+      opportunityQuality: result?.opportunityQuality || null,
       legacy: {
         signalStage: result?.signalStage || 'NEUTRAL',
         opportunityState: result?.opportunityState || 'NO_OPPORTUNITY',
@@ -248,6 +255,9 @@ function buildNexusAgentsShadowInput({
         isExecutable: result?.isExecutable === true
       }
     },
+    executionPlan: result?.executionPlan || null,
+    tradeStrategy: result?.tradeStrategy || null,
+    opportunityQuality: result?.opportunityQuality || null,
     higherTimeframes: {
       '5m': closed5m,
       '15m': closed15m,
@@ -275,6 +285,9 @@ function buildNexusAgentsShadowInput({
       stopLoss: Number(aiResult?.stopLoss),
       takeProfit: [Number(aiResult?.takeProfit1), Number(aiResult?.takeProfit2), Number(aiResult?.takeProfit3)].filter(Number.isFinite),
       riskReward: Number(aiResult?.riskRewardRatio),
+      executionPlan: result?.executionPlan || null,
+      tradeStrategy: result?.tradeStrategy || null,
+      opportunityQuality: result?.opportunityQuality || null,
       reason: aiResult?.reason || result?.signalReason || ''
     },
     timestamp: new Date().toISOString()
@@ -1812,21 +1825,29 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         };
       }) || [],
 
-      detectedCandlesticks: (stages.stage5?.candlestickPatterns || []).map(p => ({
-        name: p.name,
-        family: p.family || 'candlestick',
-        type: p.type,
-        direction: p.direction,
-        confidence: p.confidence,
-        confirmed: p.confirmed,
-        requiresConfirmation: p.requiresConfirmation === true,
-        description: p.description || '',
-        trigger: p.trigger || null,
-        invalidation: p.invalidation || null,
-        reasons: p.reasons || [],
-        details: p.details || {},
-        timeframe: execTF.toUpperCase(),
-      })),
+      detectedCandlesticks: (stages.stage5?.candlestickPatterns || []).map(p => {
+        let svgChart = null;
+        if (!backtestMode) {
+          const patternWithFamily = { ...p, family: p.family || 'candlestick' };
+          svgChart = renderPatternChart(execKlines, patternWithFamily, baseSymbol, execTF.toUpperCase());
+        }
+        return {
+          name: p.name,
+          family: p.family || 'candlestick',
+          type: p.type,
+          direction: p.direction,
+          confidence: p.confidence,
+          confirmed: p.confirmed,
+          requiresConfirmation: p.requiresConfirmation === true,
+          description: p.description || '',
+          trigger: p.trigger || null,
+          invalidation: p.invalidation || null,
+          reasons: p.reasons || [],
+          details: p.details || {},
+          chartSvg: svgToDataUri(svgChart),
+          timeframe: execTF.toUpperCase(),
+        };
+      }),
 
       marketScenario: {
         trend: stage1_exec.trend === 'bullish' ? 'Alta' : stage1_exec.trend === 'bearish' ? 'Baixa' : 'Lateral',
@@ -1880,15 +1901,23 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
         description: p.description || (p.confirmed ? `${p.name} confirmado via fechamento.` : `${p.name} detectado. Aguardando confirmacao.`),
       })),
 
-      candlestickPatterns: (stages.stage5?.candlestickPatterns || []).map(p => ({
-        name: p.name,
-        type: p.type,
-        direction: p.direction,
-        confidence: p.confidence,
-        confirmed: p.confirmed,
-        requiresConfirmation: p.requiresConfirmation === true,
-        description: p.description || '',
-      })),
+      candlestickPatterns: (stages.stage5?.candlestickPatterns || []).map(p => {
+        let svgChart = null;
+        if (!backtestMode) {
+          const patternWithFamily = { ...p, family: p.family || 'candlestick' };
+          svgChart = renderPatternChart(execKlines, patternWithFamily, baseSymbol, execTF.toUpperCase());
+        }
+        return {
+          name: p.name,
+          type: p.type,
+          direction: p.direction,
+          confidence: p.confidence,
+          confirmed: p.confirmed,
+          requiresConfirmation: p.requiresConfirmation === true,
+          description: p.description || '',
+          chartSvg: svgToDataUri(svgChart),
+        };
+      }),
 
       smartMoneyData: {
         trend: stage1_exec.trend,

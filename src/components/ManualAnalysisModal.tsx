@@ -265,7 +265,7 @@ const CandlestickChartScanner = ({ currentStep }: { currentStep: number }) => {
   }, [candles, shift]);
 
   return (
-    <div className="relative border border-white/10 rounded-xl overflow-hidden h-[95px] bg-[#020205] shadow-inner select-none animate-[scan-pulse_4s_infinite]">
+    <div className="relative border border-white/10 rounded-xl overflow-hidden h-[110px] bg-[#020205] shadow-inner select-none animate-[scan-pulse_4s_infinite]">
       {/* Grid de Fundo */}
       <div className="absolute inset-0 pointer-events-none opacity-20">
         <div className="w-full h-full" style={{
@@ -687,7 +687,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
               <DialogHeader className="pb-3 border-b border-white/5">
                 <div className="flex items-center gap-4">
                   {/* Concentric rotating rings */}
-                  <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                  <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
                     {/* Outer target lock lines */}
                     <div className="absolute -inset-1 pointer-events-none">
                       <div className="absolute top-0 left-0 w-2.5 h-2.5 border-t border-l border-[#D6B66C]/60" />
@@ -723,7 +723,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                       className="absolute inset-3 rounded-full bg-gradient-to-br from-black/85 to-[#050609]/95 border border-white/10 flex flex-col items-center justify-center shadow-inner"
                       style={{ animation: "scan-glow 2.5s ease-in-out infinite" }}
                     >
-                      <AndrosLogo className="w-10 h-10 drop-shadow-[0_0_8px_rgba(214,182,108,0.35)] animate-pulse" />
+                      <AndrosLogo className="w-12 h-12 drop-shadow-[0_0_8px_rgba(214,182,108,0.35)] animate-pulse" />
                       <span className="absolute bottom-2 text-[9px] font-black text-white font-mono leading-none tabular-nums bg-black/60 px-1.5 py-0.5 rounded border border-white/5">
                         {totalProgress}%
                       </span>
@@ -757,11 +757,11 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
                         </span>
                       </div>
                     </div>
-                    <p className="text-[9.5px] text-slate-400 font-mono flex items-center gap-1 truncate">
-                      <Terminal className="w-3 h-3 text-slate-500 shrink-0" />
-                      <span className="text-[#00e5ff] animate-pulse">›</span>
-                      <span className="truncate text-slate-300">
-                        {`andros_ai --scan ${symbol.toLowerCase()} --module=${PIPELINE_STEPS[currentStep]?.module.toLowerCase() || 'done'}`}
+                    <p className="text-[9.5px] text-slate-400 font-mono flex items-start gap-1">
+                      <Terminal className="w-3 h-3 text-slate-500 shrink-0 mt-0.5" />
+                      <span className="text-[#00e5ff] animate-pulse shrink-0">›</span>
+                      <span className="text-slate-300 whitespace-pre-wrap break-words leading-tight">
+                        "A consistência supera a sorte. Mantenha a disciplina e confie no processo."
                       </span>
                     </p>
                   </div>

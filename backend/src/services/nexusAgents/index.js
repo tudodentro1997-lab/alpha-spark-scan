@@ -36,14 +36,14 @@ export function runNexusAgents(input = {}, options = {}) {
   const agents = options.agents || createDefaultNexusAgents(options);
   const primaryOutputs = agents.map(agent => agent.analyze(input));
   const bestThesis = primaryOutputs
-    .filter(output => ['WATCHING', 'SETUP', 'ENTRY', 'EXECUTABLE'].includes(output.status) && ['LONG', 'SHORT'].includes(output.direction))
+    .filter(output => ['WATCHING', 'PRE_MOVEMENT', 'WAIT_CONFIRMATION', 'SCOUT_READY', 'SETUP', 'ENTRY', 'EXECUTABLE'].includes(output.status) && ['LONG', 'SHORT'].includes(output.direction))
     .sort((a, b) => statusWeight(b.status) - statusWeight(a.status) || b.confidence - a.confidence)[0] || null;
 
   const confirmers = [
     new VolumeConfirmationAgent(options.volume),
     new MultiTimeframeBiasAgent(options.multiTimeframe)
   ];
-  if (bestThesis && ['SETUP', 'ENTRY', 'EXECUTABLE'].includes(bestThesis.status)) {
+  if (bestThesis && ['WAIT_CONFIRMATION', 'SCOUT_READY', 'SETUP', 'ENTRY', 'EXECUTABLE'].includes(bestThesis.status)) {
     confirmers.push(new RiskPlanAgent(options.risk));
   }
   const confirmerInput = { ...input, thesis: bestThesis };
@@ -62,7 +62,10 @@ function statusWeight(status) {
   return {
     EXECUTABLE: 4,
     ENTRY: 3,
+    SCOUT_READY: 2,
+    WAIT_CONFIRMATION: 2,
     SETUP: 2,
+    PRE_MOVEMENT: 1,
     WATCHING: 1
   }[status] || 0;
 }

@@ -97,8 +97,17 @@ export class RadarService {
     const radarAnalysis = promoteEarlyMoveForRadar(promoteReversalFormationForRadar(analysis));
     const symbol = radarAnalysis.symbol || radarAnalysis.asset?.symbol;
     const base = radarAnalysis.asset?.base || symbol?.split('/')[0];
-    const signal = normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal);
-    const score100 = Number(radarAnalysis.score100 ?? radarAnalysis.confidenceScore ?? 0);
+    const agentsFinal = radarAnalysis.nexusAgentsShadow?.final || null;
+    const agentsDirection = agentsFinal?.sendToRadar === true
+      ? normalizeRadarSignal(agentsFinal.finalDirection)
+      : 'NO_TRADE';
+    const signal = normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal) !== 'NO_TRADE'
+      ? normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal)
+      : agentsDirection;
+    const score100 = Math.max(
+      Number(radarAnalysis.score100 ?? radarAnalysis.confidenceScore ?? 0),
+      Number(agentsFinal?.finalConfidence || 0)
+    );
     const scoreObj = radarAnalysis.scoreObj || {};
     const aiResult = radarAnalysis.aiResult || {};
     const volume24h = getRadarVolume24h(radarAnalysis);
@@ -110,6 +119,18 @@ export class RadarService {
       !symbol ||
       (signal !== 'LONG' && signal !== 'SHORT')
     ) return;
+
+    if (agentsDirection !== 'NO_TRADE' && normalizeRadarSignal(radarAnalysis.rawSignal || radarAnalysis.signal) === 'NO_TRADE') {
+      radarAnalysis.rawSignal = agentsDirection;
+      radarAnalysis.signal = agentsDirection;
+      radarAnalysis.signalStage = agentsFinal.finalStatus || 'PRE_MOVEMENT';
+      radarAnalysis.confidenceScore = score100;
+      radarAnalysis.score100 = score100;
+      radarAnalysis.reason = agentsFinal.winningThesis || agentsFinal.confirmationPlan?.confirmationText || radarAnalysis.reason;
+      radarAnalysis.setupQuality = agentsFinal.confirmed
+        ? 'Tese confirmada pelos Nexus Agents'
+        : 'Pre-movimento detectado pelos Nexus Agents; aguardando confirmacao.';
+    }
 
     try {
       const marketType = normalizeMarketType(radarAnalysis.marketType || radarAnalysis.asset?.marketType || 'futures');
@@ -1577,6 +1598,8 @@ function getAdaptiveRadarMinScore(analysis = {}, alphaEntryScore, existingEntry 
     analysis.earlyMove?.scoutBias === true ||
     analysis.movementLifecycle?.shouldWatch === true ||
     analysis.movementLifecycle?.allowsScout === true ||
+    analysis.nexusAgentsShadow?.final?.radarMode === 'PRE_MOVEMENT' ||
+    analysis.nexusAgentsShadow?.final?.sendToRadar === true ||
     analysis.executionPlan?.candidateReady === true ||
     analysis.executionPlan?.scoutCandidate?.ready === true ||
     existingEntry?.scoutCandidate?.ready === true;

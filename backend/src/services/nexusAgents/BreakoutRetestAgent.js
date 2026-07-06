@@ -28,12 +28,16 @@ export class BreakoutRetestAgent extends BaseAgent {
     const shortBreak = shortBreakIndex >= 0;
     const direction = longBreak ? 'LONG' : shortBreak ? 'SHORT' : 'NEUTRAL';
     const level = longBreak ? Number(resistance) : shortBreak ? Number(support) : null;
+    const falseBreakout = detectFalseBreakout({ recent, resistance, support, margin });
+    if (falseBreakout) return this.buildFalseBreakoutWatch(input, { ...falseBreakout, atr, margin });
 
     if (direction === 'NEUTRAL') {
       const preBreakout = detectPreBreakout({ input, current, resistance, support, atr, margin });
       if (preBreakout) return preBreakout;
       return this.output(input, {
+        radarMode: 'PRE_MOVEMENT',
         status: 'NO_SIGNAL',
+        confirmed: false,
         phase: 'pre_breakout',
         pattern: 'breakout_retest',
         reason: 'Nenhum fechamento confirmou rompimento de suporte ou resistencia relevante.',
@@ -59,6 +63,7 @@ export class BreakoutRetestAgent extends BaseAgent {
     const directionalTarget = direction === 'LONG'
       ? nextLevel(input.levels, 'resistance', entry, 1)
       : nextLevel(input.levels, 'support', entry, -1);
+    const hasStructuralTarget = isFiniteNumber(directionalTarget);
     const tp1 = directionalTarget ?? (
       direction === 'LONG'
         ? entry + Math.abs(entry - stopLoss) * 1.5
@@ -66,6 +71,7 @@ export class BreakoutRetestAgent extends BaseAgent {
     );
     const takeProfit = [tp1];
     const rr = riskReward(direction, entry, stopLoss, takeProfit);
+    if (!hasStructuralTarget) warnings.push('MATHEMATICAL_TARGET_ONLY');
     if (retestConfirmed && !validDirectionalPlan(direction, entry, stopLoss, takeProfit)) blockers.push('INVALID_DIRECTIONAL_PLAN');
     if (retestConfirmed && rr !== null && rr < this.options.minRiskReward) blockers.push('RR_BELOW_MINIMUM');
 
@@ -73,59 +79,161 @@ export class BreakoutRetestAgent extends BaseAgent {
       ? 'BLOCKED'
       : !retestConfirmed
         ? 'SETUP'
-        : volumeOk && strongBody && rr >= 1.4
+        : volumeOk && strongBody && rr >= 1.4 && hasStructuralTarget
           ? 'EXECUTABLE'
           : 'ENTRY';
 
     return this.output(input, {
-      status,
+      radarMode: retestConfirmed ? 'CONFIRMED' : 'CONFIRMATION_PENDING',
+      status: !retestConfirmed ? 'SETUP' : status,
       direction,
+      confirmed: retestConfirmed,
       confidence: Math.min(92, 48 + (retestConfirmed ? 20 : 0) + (volumeOk ? 14 : 0) + (strongBody ? 8 : 0) + Math.min(10, Math.round((rr || 0) * 4))),
       phase: retestConfirmed ? 'retest' : 'breakout',
       pattern: 'breakout_retest',
+      currentPrice: entry,
       triggerPrice: level,
+      confirmationPlan: {
+        triggerPrice: level,
+        triggerType: retestConfirmed ? 'RETEST_CONFIRMED' : 'WAIT_RETEST',
+        confirmationText: retestConfirmed
+          ? 'Rompimento e reteste confirmados por candles fechados.'
+          : direction === 'LONG'
+            ? `Aguardar reteste da resistencia rompida em ${level} virando suporte, com candle fechado e volume.`
+            : `Aguardar reteste do suporte perdido em ${level} virando resistencia, com candle fechado e volume.`,
+        retestRequired: !retestConfirmed,
+        volumeRequired: true
+      },
+      earlyEntryPlan: {
+        allowed: !retestConfirmed,
+        risk: !retestConfirmed ? 'HIGH' : 'LOW',
+        warning: !retestConfirmed ? 'Rompimento sem reteste pode virar falso rompimento.' : '',
+        suggestedBehavior: !retestConfirmed ? 'Preferir aguardar reteste; antecipar apenas com tamanho reduzido.' : 'Usar apenas se o plano de risco continuar valido.'
+      },
       entryZone: makeEntryZone(entry, atr),
       stopLoss,
       takeProfit,
       invalidationPrice: stopLoss,
+      invalidationPlan: {
+        invalidationPrice: stopLoss,
+        invalidationText: direction === 'LONG'
+          ? `Invalida se perder e fechar abaixo de ${stopLoss}.`
+          : `Invalida se recuperar e fechar acima de ${stopLoss}.`
+      },
       riskReward: rr,
+      missingConfirmations: retestConfirmed ? [] : ['RETEST', ...(volumeOk ? [] : ['VOLUME'])],
       confirmations,
       blockers,
       warnings,
-      reason: status === 'SETUP'
+      reason: !retestConfirmed
         ? 'Rompimento confirmado por candle fechado; aguardando reteste antes de liberar entrada operacional.'
         : blockers.length
           ? `Rompimento bloqueado: ${blockers.join(', ')}.`
           : 'Rompimento com reteste e plano tecnico validos.',
-      sendToNexus: ['ENTRY', 'EXECUTABLE'].includes(status),
-      radarOnly: status === 'SETUP',
-      executionCandidate: status === 'EXECUTABLE',
-      rawEvidence: { level, margin, atr, avgVolume: avgVol, lastVolume: current.volume, retestConfirmed }
+      sendToRadar: true,
+      sendToAutoSignals: retestConfirmed && status === 'EXECUTABLE' && blockers.length === 0 && hasStructuralTarget,
+      sendToNexus: retestConfirmed && ['ENTRY', 'EXECUTABLE'].includes(status),
+      radarOnly: !retestConfirmed,
+      executionCandidate: status === 'EXECUTABLE' && hasStructuralTarget,
+      rawEvidence: { level, margin, atr, avgVolume: avgVol, lastVolume: current.volume, retestConfirmed, hasStructuralTarget }
     });
   }
 
   buildPreBreakoutWatch(input, { direction, level, atr, distancePct }) {
     return this.output(input, {
-      status: 'WATCHING',
+      radarMode: 'PRE_MOVEMENT',
+      status: 'PRE_MOVEMENT',
       direction,
+      confirmed: false,
       confidence: Math.max(48, Math.min(68, Math.round(68 - distancePct * 1800))),
       phase: 'pre_breakout',
       pattern: 'breakout_retest',
+      currentPrice: input.candles[input.candles.length - 1]?.close ?? null,
       triggerPrice: level,
+      confirmationPlan: {
+        triggerPrice: level,
+        triggerType: 'CLOSED_BREAKOUT',
+        confirmationText: direction === 'LONG'
+          ? `Confirmar se fechar acima de ${level}, depois respeitar reteste como suporte.`
+          : `Confirmar se fechar abaixo de ${level}, depois respeitar reteste como resistencia.`,
+        retestRequired: true,
+        volumeRequired: true
+      },
+      earlyEntryPlan: {
+        allowed: true,
+        risk: 'HIGH',
+        warning: 'Ainda e pre-rompimento; entrada antecipada pode pegar falso rompimento.',
+        suggestedBehavior: 'Acompanhar no Radar; se antecipar, usar tamanho reduzido e aceitar invalidacao rapida.'
+      },
       entryZone: null,
       stopLoss: null,
       takeProfit: [],
+      invalidationPrice: direction === 'LONG' ? level - Math.max(atr, level * 0.006) : level + Math.max(atr, level * 0.006),
+      invalidationPlan: {
+        invalidationPrice: direction === 'LONG' ? level - Math.max(atr, level * 0.006) : level + Math.max(atr, level * 0.006),
+        invalidationText: direction === 'LONG'
+          ? 'Falha se rejeitar a resistencia e perder a base curta antes do rompimento.'
+          : 'Falha se recuperar acima do suporte monitorado antes da perda.'
+      },
       riskReward: null,
+      missingConfirmations: ['CLOSED_BREAKOUT', 'RETEST', 'VOLUME', 'RISK_PLAN'],
       confirmations: direction === 'LONG' ? ['price_compressing_below_resistance'] : ['price_compressing_above_support'],
       blockers: [],
       warnings: ['WAIT_CLOSED_BREAKOUT', 'WAIT_RETEST_BEFORE_ENTRY'],
       reason: direction === 'LONG'
         ? 'Preco aproximando resistencia relevante; Radar observa possivel rompimento antes da confirmacao.'
         : 'Preco aproximando suporte relevante; Radar observa possivel perda antes da confirmacao.',
+      sendToRadar: true,
+      sendToAutoSignals: false,
       sendToNexus: false,
       radarOnly: true,
       executionCandidate: false,
       rawEvidence: { level, atr, distancePct }
+    });
+  }
+
+  buildFalseBreakoutWatch(input, { direction, level, atr, margin }) {
+    const candle = last(input.candles);
+    return this.output(input, {
+      radarMode: 'CONFIRMATION_PENDING',
+      status: 'WAIT_CONFIRMATION',
+      direction,
+      confirmed: false,
+      confidence: 62,
+      phase: 'false_breakout',
+      pattern: 'breakout_retest',
+      currentPrice: candle?.close ?? null,
+      triggerPrice: level,
+      confirmationPlan: {
+        triggerPrice: level,
+        triggerType: 'FALSE_BREAKOUT_RECLAIM',
+        confirmationText: direction === 'SHORT'
+          ? `Rompimento acima de ${level} falhou; confirmar short apenas se rejeitar novo teste e perder a minima da rejeicao.`
+          : `Perda abaixo de ${level} falhou; confirmar long apenas se defender novo teste e romper a maxima da recuperacao.`,
+        retestRequired: true,
+        volumeRequired: true
+      },
+      earlyEntryPlan: {
+        allowed: false,
+        risk: 'HIGH',
+        warning: 'Rompimento falso detectado, mas ainda precisa reclaim/reteste claro.',
+        suggestedBehavior: 'Mostrar no Radar como alerta; nao enviar para sinais automaticos.'
+      },
+      invalidationPlan: {
+        invalidationPrice: direction === 'SHORT' ? level + Math.max(atr * 0.5, margin) : level - Math.max(atr * 0.5, margin),
+        invalidationText: direction === 'SHORT'
+          ? 'Invalida se recuperar e sustentar acima do topo rompido.'
+          : 'Invalida se perder e sustentar abaixo do fundo rompido.'
+      },
+      missingConfirmations: ['RECLAIM_RETEST', 'VOLUME', 'RISK_PLAN'],
+      confirmations: ['breakout_failed_returned_inside'],
+      blockers: [],
+      warnings: ['FALSE_BREAKOUT_RISK'],
+      reason: 'Rompimento voltou para dentro da estrutura; tratar como alerta de falso rompimento, nao entrada confirmada.',
+      sendToRadar: true,
+      sendToAutoSignals: false,
+      executionCandidate: false,
+      rawEvidence: { level, atr, margin }
     });
   }
 }
@@ -165,6 +273,20 @@ function findBreakoutIndex(candles, level, margin, direction) {
     if (direction === 'SHORT' && prev.close >= level && current.close < level - margin) return i;
   }
   return -1;
+}
+
+function detectFalseBreakout({ recent, resistance, support, margin }) {
+  const prev = recent[recent.length - 2];
+  const current = recent[recent.length - 1];
+  const resistanceLevel = Number(resistance);
+  const supportLevel = Number(support);
+  if (prev && current && isFiniteNumber(resistanceLevel) && prev.close > resistanceLevel + margin && current.close < resistanceLevel) {
+    return { direction: 'SHORT', level: resistanceLevel };
+  }
+  if (prev && current && isFiniteNumber(supportLevel) && prev.close < supportLevel - margin && current.close > supportLevel) {
+    return { direction: 'LONG', level: supportLevel };
+  }
+  return null;
 }
 
 function nextLevel(levels = {}, side, entry, direction) {

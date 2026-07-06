@@ -59,25 +59,58 @@ export class ChartPatternAgent extends BaseAgent {
     const status = blockers.length
       ? 'BLOCKED'
       : !pattern.confirmed
-        ? 'WATCHING'
+        ? 'PRE_MOVEMENT'
         : !pattern.tradable
-          ? 'SETUP'
+          ? 'WAIT_CONFIRMATION'
           : rr >= 1.4
             ? 'EXECUTABLE'
             : 'ENTRY';
+    const triggerPrice = Number(pattern.triggerPrice ?? pattern.breakoutLevel ?? pattern.details?.neckline ?? entry);
 
     return this.output(input, {
+      radarMode: pattern.tradable ? 'CONFIRMED' : pattern.confirmed ? 'CONFIRMATION_PENDING' : 'PRE_MOVEMENT',
       status,
       direction,
+      confirmed: Boolean(pattern.tradable),
       phase,
       pattern: slug,
+      currentPrice: close,
       confidence: Math.min(92, Math.round(Number(pattern.confidence || 50) + (pattern.tradable ? 12 : 0))),
-      triggerPrice: Number(pattern.triggerPrice ?? pattern.breakoutLevel ?? pattern.details?.neckline ?? entry),
+      triggerPrice,
+      confirmationPlan: {
+        triggerPrice,
+        triggerType: pattern.confirmed ? 'RETEST_OR_ACCEPTANCE' : 'CLOSED_PATTERN_BREAKOUT',
+        confirmationText: !pattern.confirmed
+          ? `${pattern.name} ainda esta formando. Confirmar somente com candle fechado rompendo ${triggerPrice}.`
+          : pattern.tradable
+            ? `${pattern.name} ja confirmou rompimento e aceitacao/reteste.`
+            : `${pattern.name} rompeu; aguardar reteste ou aceitacao direta antes de entrada.`,
+        retestRequired: !pattern.tradable,
+        volumeRequired: true
+      },
+      earlyEntryPlan: {
+        allowed: !pattern.tradable,
+        risk: !pattern.confirmed ? 'HIGH' : 'MEDIUM',
+        warning: !pattern.tradable ? 'Padrao ainda nao tem confirmacao operacional completa.' : '',
+        suggestedBehavior: !pattern.tradable ? 'Usar o Radar para monitorar o rompimento; antecipar apenas pequeno e com invalidacao clara.' : 'Plano confirmado; validar risco.'
+      },
       entryZone: ['ENTRY', 'EXECUTABLE'].includes(status) ? makeEntryZone(entry, atr) : null,
       stopLoss: Number.isFinite(stopLoss) ? stopLoss : null,
       takeProfit,
       invalidationPrice: Number.isFinite(stopLoss) ? stopLoss : null,
+      invalidationPlan: {
+        invalidationPrice: Number.isFinite(stopLoss) ? stopLoss : null,
+        invalidationText: Number.isFinite(stopLoss)
+          ? `Invalida se fechar contra a estrutura em ${stopLoss}.`
+          : 'Invalida se o padrao perder os toques/estrutura que sustentam a tese.'
+      },
       riskReward: rr,
+      missingConfirmations: pattern.tradable ? [] : [
+        ...(!pattern.confirmed ? ['CLOSED_BREAKOUT'] : []),
+        ...(!pattern.tradable ? ['RETEST_OR_ACCEPTANCE'] : []),
+        'VOLUME',
+        ...(!Number.isFinite(stopLoss) || !takeProfit.length ? ['RISK_PLAN'] : [])
+      ],
       confirmations,
       blockers,
       warnings,
@@ -86,8 +119,10 @@ export class ChartPatternAgent extends BaseAgent {
         : !pattern.tradable
           ? `${pattern.name} rompeu, mas ainda exige reteste ou aceitacao direta.`
           : `${pattern.name} confirmado com plano tecnico.`,
-      sendToNexus: ['ENTRY', 'EXECUTABLE'].includes(status),
-      radarOnly: ['WATCHING', 'SETUP'].includes(status),
+      sendToRadar: ['PRE_MOVEMENT', 'WAIT_CONFIRMATION', 'ENTRY', 'EXECUTABLE'].includes(status),
+      sendToAutoSignals: pattern.tradable && status === 'EXECUTABLE' && blockers.length === 0,
+      sendToNexus: pattern.tradable && ['ENTRY', 'EXECUTABLE'].includes(status),
+      radarOnly: ['PRE_MOVEMENT', 'WAIT_CONFIRMATION'].includes(status),
       executionCandidate: status === 'EXECUTABLE',
       rawEvidence: { pattern }
     });

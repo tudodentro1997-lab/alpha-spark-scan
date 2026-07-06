@@ -128,8 +128,10 @@ interface NexusAgentsShadow {
   mode?: string;
   operational?: boolean;
   final?: {
+    radarMode?: 'PRE_MOVEMENT' | 'CONFIRMATION_PENDING' | 'CONFIRMED';
     finalStatus?: string;
     finalDirection?: 'LONG' | 'SHORT' | 'NEUTRAL';
+    confirmed?: boolean;
     finalConfidence?: number;
     winningThesis?: string;
     entryZone?: { bottom?: number; top?: number; midpoint?: number } | null;
@@ -1254,7 +1256,10 @@ function buildPreMovementGuide(asset: RadarAsset, presentation: ReturnType<typeo
   const final = shadow?.final;
   if (!final || final.finalStatus === 'NO_SIGNAL') return null;
 
-  const isPreMovement = ['WATCHING', 'SETUP', 'CONFLICT'].includes(String(final.finalStatus || '').toUpperCase());
+  const isPreMovement = ['WATCHING', 'PRE_MOVEMENT', 'WAIT_CONFIRMATION', 'SCOUT_READY', 'SETUP', 'CONFLICT'].includes(String(final.finalStatus || '').toUpperCase())
+    || final.confirmed === false
+    || final.radarMode === 'PRE_MOVEMENT'
+    || final.radarMode === 'CONFIRMATION_PENDING';
   if (!isPreMovement) return null;
 
   const output = pickPrimaryAgentOutput(shadow);
@@ -1268,8 +1273,14 @@ function buildPreMovementGuide(asset: RadarAsset, presentation: ReturnType<typeo
       : 'Zona de decisao ainda sem direcao confirmada';
   const statusLabel = final.finalStatus === 'CONFLICT'
     ? 'Conflito'
+    : final.finalStatus === 'WAIT_CONFIRMATION'
+      ? 'Aguardando confirmacao'
+    : final.finalStatus === 'SCOUT_READY'
+      ? 'Scout pronto'
     : final.finalStatus === 'SETUP'
       ? 'Setup inicial'
+    : final.finalStatus === 'PRE_MOVEMENT'
+      ? 'Pre-movimento'
       : 'Observando';
 
   return {

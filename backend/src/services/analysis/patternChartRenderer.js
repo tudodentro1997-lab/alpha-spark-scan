@@ -115,9 +115,59 @@ function clipLineToViewport(annotation, offset, lastLocalIndex) {
   return { x1, y1, x2, y2 };
 }
 
-function getPatternAnnotations(pattern) {
+function getPatternAnnotations(pattern, candles = [], offset = 0) {
   if (Array.isArray(pattern?.details?.annotations) && pattern.details.annotations.length) {
     return pattern.details.annotations.filter(Boolean);
+  }
+
+  // Se for um padrão de candlestick, gera anotações automáticas para destacá-lo
+  if ((pattern?.family === 'candlestick' || pattern?.patternFamily === 'candlestick') && pattern?.details?.index !== undefined) {
+    const idx = pattern.details.index;
+    const name = pattern.name || '';
+    
+    // Determina o tamanho do padrão
+    let patternSize = 1;
+    if (name.includes('Morning Star') || name.includes('Evening Star') || name.includes('Estrela') || name.includes('Three') || name.includes('Três')) {
+      patternSize = 3;
+    } else if (name.includes('Engulfing') || name.includes('Engolfo') || name.includes('Harami') || name.includes('Dark Cloud') || name.includes('Piercing')) {
+      patternSize = 2;
+    }
+    
+    const startIdx = idx - (patternSize - 1);
+    const endIdx = idx;
+    
+    const localStart = Math.max(0, startIdx - offset);
+    const localEnd = Math.min(candles.length - 1, endIdx - offset);
+    
+    if (localStart <= localEnd && candles.length > 0) {
+      const patternCandles = candles.slice(localStart, localEnd + 1);
+      const highs = patternCandles.map(c => Number(c.high)).filter(Number.isFinite);
+      const lows = patternCandles.map(c => Number(c.low)).filter(Number.isFinite);
+      
+      if (highs.length > 0 && lows.length > 0) {
+        const top = Math.max(...highs);
+        const bottom = Math.min(...lows);
+        const color = pattern.direction === 'LONG' ? '#31d39a' : pattern.direction === 'SHORT' ? '#ff6675' : '#8492a6';
+        
+        return [
+          {
+            type: 'ellipse',
+            x1: startIdx,
+            x2: endIdx,
+            top: top,
+            bottom: bottom,
+            color: color
+          },
+          {
+            type: 'label',
+            x: Math.round(startIdx + (patternSize - 1) / 2),
+            y: pattern.direction === 'LONG' ? bottom : top,
+            text: name.split(' (')[0],
+            color: color
+          }
+        ];
+      }
+    }
   }
   return [];
 }
@@ -125,13 +175,21 @@ function getPatternAnnotations(pattern) {
 export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H') {
   if (!Array.isArray(klines) || klines.length < 10 || !pattern) return null;
 
-  const annotations = getPatternAnnotations(pattern);
+  const annotations = getPatternAnnotations(pattern, klines, 0);
   let firstRelevantIndex = Math.max(0, klines.length - 62);
   for (const annotation of annotations) {
     if (isFiniteNumber(annotation.x1)) firstRelevantIndex = Math.min(firstRelevantIndex, annotation.x1);
     if (isFiniteNumber(annotation.x)) firstRelevantIndex = Math.min(firstRelevantIndex, annotation.x);
   }
-  const startIndex = Math.max(0, Math.max(klines.length - 90, firstRelevantIndex - 10));
+
+  let maxCandles = 90;
+  let zoomPadding = 10;
+  if (pattern?.family === 'candlestick' || pattern?.patternFamily === 'candlestick') {
+    maxCandles = 36;
+    zoomPadding = 16;
+  }
+  
+  const startIndex = Math.max(0, Math.max(klines.length - maxCandles, firstRelevantIndex - zoomPadding));
   const candles = klines.slice(startIndex);
   const count = candles.length;
   const offset = klines.length - count;
@@ -185,6 +243,9 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
       <text x="${chartRight + 9}" y="${yPosition + 4}" fill="#718198" font-size="10" font-family="monospace">${formatPrice(price)}</text>`;
   }
 
+  const patternIndex = pattern.details?.index;
+  const isCandlestickPattern = (pattern.family === 'candlestick' || pattern.patternFamily === 'candlestick');
+
   for (let index = 0; index < count; index += 1) {
     const candle = candles[index];
     const center = x(index);
@@ -192,8 +253,13 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
     const color = bullish ? '#20c997' : '#f15468';
     const bodyTop = y(Math.max(candle.open, candle.close));
     const bodyHeight = Math.max(1.5, y(Math.min(candle.open, candle.close)) - bodyTop);
+    
+    // Verifica se este é o candle principal do padrão e se ele foi confirmado
+    const isConfirmedCandle = isCandlestickPattern && pattern.confirmed && patternIndex !== undefined && (index + offset) === patternIndex;
+    const strokeStyle = isConfirmedCandle ? 'stroke="#f97316" stroke-width="2" stroke-opacity="1"' : '';
+    
     svg += `<line x1="${center}" y1="${y(candle.high)}" x2="${center}" y2="${y(candle.low)}" stroke="${color}" stroke-width="1.2" opacity="0.82"/>
-      <rect x="${center - candleWidth / 2}" y="${bodyTop}" width="${candleWidth}" height="${bodyHeight}" rx="1.2" fill="${color}"/>`;
+      <rect x="${center - candleWidth / 2}" y="${bodyTop}" width="${candleWidth}" height="${bodyHeight}" rx="1.2" fill="${color}" ${strokeStyle}/>`;
   }
 
   const mapX = index => index - offset;
@@ -205,6 +271,21 @@ export function renderPatternChart(klines, pattern, symbol = '', timeframe = '1H
       const top = Math.max(annotation.top, annotation.bottom);
       const bottom = Math.min(annotation.top, annotation.bottom);
       svg += `<rect x="${x(zoneStart)}" y="${y(top)}" width="${Math.max(3, x(zoneEnd) - x(zoneStart))}" height="${Math.max(2, y(bottom) - y(top))}" fill="${annotation.color || '#38bdf8'}" opacity="0.11" stroke="${annotation.color || '#38bdf8'}" stroke-opacity="0.35" rx="3"/>`;
+    }
+    if (annotation.type === 'ellipse') {
+      const zoneStart = isFiniteNumber(annotation.x1) ? Math.max(0, mapX(annotation.x1)) : 0;
+      const zoneEnd = isFiniteNumber(annotation.x2) ? Math.min(count - 1, mapX(annotation.x2)) : count - 1;
+      if (zoneEnd >= 0 && zoneStart <= count - 1) {
+        const top = Math.max(annotation.top, annotation.bottom);
+        const bottom = Math.min(annotation.top, annotation.bottom);
+        
+        const cx = (x(zoneStart) + x(zoneEnd)) / 2;
+        const cy = (y(top) + y(bottom)) / 2;
+        const rx = Math.max(16, (x(zoneEnd) - x(zoneStart)) / 2 + 14);
+        const ry = Math.max(20, (y(bottom) - y(top)) / 2 + 18);
+        
+        svg += `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" stroke="${annotation.color || '#fbbf24'}" stroke-width="3" stroke-dasharray="${annotation.dash || ''}" filter="url(#patternShadow)" />`;
+      }
     }
     if (annotation.type === 'line') {
       const clipped = clipLineToViewport(annotation, offset, count - 1);

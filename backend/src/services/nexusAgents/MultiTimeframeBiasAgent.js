@@ -31,14 +31,34 @@ export class MultiTimeframeBiasAgent extends BaseAgent {
 
     if (alignment === 'ALIGNED') confirmations.push('mtf_aligned');
     if (alignment === 'COUNTER_TREND') warnings.push('SIGNAL_COUNTER_HIGHER_TIMEFRAME');
-    if (alignment === 'COUNTER_TREND' && this.options.mode === 'conservative') blockers.push('HTF_COUNTER_TREND_BLOCK');
+    if (alignment === 'COUNTER_TREND' && this.options.mode === 'conservative') warnings.push('HTF_COUNTER_TREND_BLOCK_CONFIRMATION_ONLY');
 
     return this.output(input, {
-      status: blockers.length ? 'BLOCKED' : alignment === 'MIXED' ? 'WATCHING' : 'NO_SIGNAL',
+      radarMode: 'PRE_MOVEMENT',
+      status: alignment === 'MIXED' ? 'PRE_MOVEMENT' : 'PRE_MOVEMENT',
       direction: signalDirection,
+      confirmed: false,
       confidence: alignment === 'ALIGNED' ? 78 : alignment === 'COUNTER_TREND' ? 38 : 50,
       pattern: 'multi_timeframe_bias',
       phase: 'continuation',
+      currentPrice: input.candles[input.candles.length - 1]?.close ?? null,
+      confirmationPlan: {
+        triggerPrice: input.thesis?.confirmationPlan?.triggerPrice ?? input.thesis?.triggerPrice ?? null,
+        triggerType: 'MTF_BIAS_FILTER',
+        confirmationText: alignment === 'ALIGNED'
+          ? 'Timeframes maiores ajudam; ainda precisa confirmacao de preco e risco.'
+          : 'Timeframes maiores nao confirmam totalmente; manter como observacao ou reduzir agressividade.',
+        retestRequired: Boolean(input.thesis?.confirmationPlan?.retestRequired),
+        volumeRequired: Boolean(input.thesis?.confirmationPlan?.volumeRequired ?? true)
+      },
+      earlyEntryPlan: {
+        allowed: true,
+        risk: alignment === 'ALIGNED' ? 'MEDIUM' : 'HIGH',
+        warning: alignment === 'COUNTER_TREND' ? 'Tese contra timeframe maior; evitar tratar como confirmada.' : 'Bias MTF ainda e filtro, nao gatilho de entrada.',
+        suggestedBehavior: alignment === 'ALIGNED' ? 'Pode manter em prioridade no Radar.' : 'Manter no Radar com alerta; aguardar confirmacao mais forte.'
+      },
+      invalidationPlan: input.thesis?.invalidationPlan || null,
+      missingConfirmations: alignment === 'ALIGNED' ? ['PRICE_CONFIRMATION', 'RISK_PLAN'] : ['HTF_ALIGNMENT_OR_STRONG_TRIGGER', 'PRICE_CONFIRMATION', 'RISK_PLAN'],
       bias,
       alignment,
       alignmentWeight: alignedCount,
@@ -46,6 +66,8 @@ export class MultiTimeframeBiasAgent extends BaseAgent {
       blockers,
       warnings,
       reason: `Bias MTF classificado como ${alignment}.`,
+      sendToRadar: true,
+      sendToAutoSignals: false,
       sendToNexus: false,
       radarOnly: true,
       executionCandidate: false,

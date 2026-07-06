@@ -396,6 +396,8 @@ export interface CryptoAsset {
     invalidation?: number | null;
     reasons?: string[];
     details?: any;
+    chartSvg?: string | null;
+    imageUrl?: string | null;
     timeframe: string;
   }>;
   exchangeSource?: string;

@@ -70,16 +70,61 @@ O namespace `androsIntelligent` e as colecoes `AndrosIntelligent*` existem para 
 
 Isso evita misturar sinais do Radar, analise manual, executor, auditoria simulada, memoria de marca/interface e padroes aprendidos por observacao.
 
-## Ativos fixos iniciais
+## Ativos fixos
 
-Crypto:
+O universo do Andros IA e fixo e deterministico. Nao ha sorteio de ativos.
+
+Total fixo: 120 ativos.
+
+- Crypto: 90
+- Forex: 10
+- Acoes: 10
+- Commodities: 10
+
+Selecao no ciclo:
+
+- busca ativos `enabled: true`;
+- prioriza `fixed: true`;
+- ordena por `updatedAt` mais antigo primeiro;
+- respeita `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE`.
+
+Como o teto atual e 120 e o universo fixo tambem e 120, o objetivo operacional e tentar cobrir todo o universo fixo por ciclo.
+
+Crypto fixos:
 
 - BTC/USDT, ETH/USDT, SOL/USDT, BNB/USDT, XRP/USDT
 - DOGE/USDT, ADA/USDT, AVAX/USDT, LINK/USDT, DOT/USDT
 - NEAR/USDT, SUI/USDT, SEI/USDT, ARB/USDT, OP/USDT
 - INJ/USDT, FET/USDT, WIF/USDT, PEPE/USDT, FLOKI/USDT
+- LTC/USDT, BCH/USDT, TRX/USDT, TON/USDT, HBAR/USDT
+- APT/USDT, ATOM/USDT, FIL/USDT, ETC/USDT, ICP/USDT
+- VET/USDT, ALGO/USDT, AAVE/USDT, UNI/USDT, MKR/USDT
+- RUNE/USDT, GRT/USDT, LDO/USDT, TIA/USDT, JUP/USDT
+- PYTH/USDT, JTO/USDT, ORDI/USDT, SATS/USDT, RAY/USDT
+- JASMY/USDT, GALA/USDT, SAND/USDT, MANA/USDT, AXS/USDT
+- CHZ/USDT, ENJ/USDT, IMX/USDT, APE/USDT, DYDX/USDT
+- GMT/USDT, STX/USDT, KAS/USDT, XLM/USDT, EOS/USDT
+- KAVA/USDT, FLOW/USDT, EGLD/USDT, MINA/USDT, ROSE/USDT
+- ZIL/USDT, IOTA/USDT, KSM/USDT, ZEC/USDT, DASH/USDT
+- COMP/USDT, SNX/USDT, CRV/USDT, 1INCH/USDT, LRC/USDT
+- BAT/USDT, ZRX/USDT, ANKR/USDT, HOT/USDT, ONE/USDT
+- CELO/USDT, WOO/USDT, MASK/USDT, ENS/USDT, BLUR/USDT
+- AR/USDT, LPT/USDT, RNDR/USDT, AGIX/USDT, OCEAN/USDT
 
-Forex, acoes e commodities tambem possuem listas fixas iniciais em `androsIntelligentConfig.js`.
+Forex fixos:
+
+- EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD
+- USD/CAD, NZD/USD, EUR/JPY, GBP/JPY, XAU/USD
+
+Acoes fixas:
+
+- AAPL, MSFT, NVDA, TSLA, AMZN
+- META, GOOGL, PETR4.SA, VALE3.SA, ITUB4.SA
+
+Commodities fixas:
+
+- GC=F, SI=F, CL=F, NG=F, KC=F
+- ZS=F, ZC=F, HG=F, CT=F, SB=F
 
 ## Coleta e protecao
 
@@ -89,13 +134,24 @@ Variaveis:
 
 ```env
 ANDROS_INTELLIGENT_ENABLED=true
-ANDROS_INTELLIGENT_INTERVAL_MINUTES=5
-ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=60
+ANDROS_INTELLIGENT_INTERVAL_MINUTES=2
+ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=120
+ANDROS_INTELLIGENT_ASSET_CONCURRENCY=4
+NEXUS_SIMULATED_AUDIT_ENABLED=false
 ```
 
 Ativo por padrao. O desligamento operacional deve ser feito pelo painel admin, que persiste `andros_intelligent_enabled=false` em `Settings`.
 
 Nota de calibragem: o valor padrao `60` existe para tentar cobrir o universo fixo inteiro em cada ciclo de 5 minutos. O valor antigo `8` era insuficiente para estudar movimentos de 15 minutos em muitos ativos, porque um ativo poderia demorar varios ciclos para voltar a ser observado.
+
+## 2026-07-07 - Foco operacional em coleta do Andros IA
+
+- Auditorias/backtests ficaram pausados operacionalmente para priorizar coleta observacional do Andros IA.
+- A auditoria simulada Nexus pode ser pausada por `NEXUS_SIMULATED_AUDIT_ENABLED=false`, liberando chamadas que eram usadas pelo monitor TP/STOP simulado.
+- `.env`, `backend/.env` e `.env.example` foram alinhados para `ANDROS_INTELLIGENT_INTERVAL_MINUTES=2`, `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=120` e `ANDROS_INTELLIGENT_ASSET_CONCURRENCY=4`.
+- O Andros IA passou a permitir processamento concorrente de ativos com rate limiter por provedor preservado.
+- Para processo backend ja em execucao, e necessario reiniciar ou refrescar o scheduler para carregar o novo `.env`.
+- A coleta continua observacional: nao gera sinal, nao executa ordem e nao recalibra motor oficial sozinha.
 
 ## Aprendizado por observacao
 
@@ -291,6 +347,37 @@ Links:
 - [[bugs_abertos]]
 
 O Andros IA Inteligente deve sempre tratar baixa amostra como hipotese.
+
+## 2026-07-06 - Auditoria de realidade dos numeros salvos
+
+Relatorio:
+
+- `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.md`
+- `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.json`
+
+Metodologia:
+
+- Consulta direta em MongoDB nas colecoes `AndrosIntelligentTimeline`, `AndrosIntelligentObservation`, `AndrosIntelligentOutcome`, `AndrosIntelligentCandle`, `AndrosIntelligentSnapshot` e `AndrosIntelligentPatternAggregate`.
+- Recorte auditado: cripto 15m nos eventos `start_up_move`, `pullback_trend_up`, `reversal_attempt_up` e `reversal_attempt_down`.
+- Outcomes recalculados com a mesma quantidade de candles registrada em `evaluatedAfterCandles`, usando apenas candles com `openTime` posterior ao timestamp da observacao.
+- Checagem anti-lookahead: indicadores de decisao usaram snapshot da observacao/T0; candles futuros entraram apenas na medicao posterior.
+- Comparacao com o motor oficial feita como proxy dos blocos objetivos 15m do motor atual, sem chamar executor, ordem real ou rede externa de mercado.
+
+Resultado:
+
+- 1.238 timelines auditadas no recorte.
+- 1.237 de 1.238 outcomes bateram com o recalc do JSON salvo: 99,92%.
+- Anti-lookahead passou em 1.238 de 1.238 eventos: 100%.
+- Nos padroes long promissores (`start_up_move` e `pullback_trend_up`), 764 de 765 bateram com recalc: 99,87%.
+- `pullback_trend_up` teve match perfeito: 332/332.
+- `start_up_move` teve 1 divergencia residual em NEAR/USDT em 2026-07-04T16:11:39Z.
+
+Leitura operacional:
+
+- Os numeros do Andros sao materialmente reproduziveis no recorte auditado.
+- A divergencia residual impede afirmar perfeicao absoluta, mas nao muda a conclusao estatistica geral.
+- A maior diferenca contra o motor atual permanece: muitos confirmados do Andros ocorreram sem volume classico acima de 1,15x; nos longs promissores, apenas cerca de 31% teriam volume confirmador pelo proxy do motor.
+- A evidencia continua observacional. Nao autoriza trocar pesos, thresholds, score ou agente sem replay pareado e walk-forward.
 
 ## Movement Timeline
 

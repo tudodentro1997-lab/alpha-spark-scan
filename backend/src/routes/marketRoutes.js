@@ -26,6 +26,8 @@ router.get('/scan', requireAuth, requireCredits('scan_simples', { refundOnFailur
 // Feed compartilhado do Autoscan de 15 minutos (consulta sem consumo de creditos)
 router.get('/auto-signals', requireAuth, apiLimiter, marketController.getAutoSignals);
 router.post('/auto-signals/unlock', requireAuth, apiLimiter, marketController.unlockAutoSignal);
+router.get('/opportunities', requireAuth, apiLimiter, marketController.getOpportunities);
+router.post('/opportunities/unlock', requireAuth, apiLimiter, marketController.unlockOpportunity);
 router.get('/news', apiLimiter, marketController.getNews);
 router.get('/fundamental', requireAuth, requireCredits('analise_fundamental', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalAnalysis);
 router.get('/fundamental-entry', requireAuth, requireCredits('analise_simples', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalEntryAnalysis);

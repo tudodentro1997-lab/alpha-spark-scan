@@ -5,6 +5,8 @@ export const FEATURE_COSTS = {
   globalScan: 20,
   fundamentalHoldScan: 25,
   icoScan: 30,
+  unlockAutoSignalOverview: 20,
+  unlockNexusRadarOverview: 30,
 } as const;
 
 export type FeatureCostKey = keyof typeof FEATURE_COSTS;

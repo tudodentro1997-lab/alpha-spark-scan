@@ -211,6 +211,37 @@ export const authApi = {
         return res;
     },
  
+    async fetchOpportunities(): Promise<any[]> {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${getApiBaseUrl()}/market/opportunities`, {
+            headers: {
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            }
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.error || 'Failed to fetch opportunities.');
+        }
+        return res.data || [];
+    },
+
+    async unlockOpportunity(opportunityId: string) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${getApiBaseUrl()}/market/opportunities/unlock`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ opportunityId })
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.error || 'Failed to unlock opportunity.');
+        }
+        return res;
+    },
+
     isLoggedIn() {
         return !!localStorage.getItem('auth_token');
     }

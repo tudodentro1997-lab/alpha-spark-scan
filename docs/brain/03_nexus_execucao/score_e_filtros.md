@@ -47,6 +47,14 @@ Nota especifica para scores, caps, thresholds, filtros hard/soft e bloqueadores.
 
 ## Registro de mudancas
 
+### 2026-07-07 - Medias moveis como contexto, nao score operacional
+
+- `movingAverageContext.js` passou a entregar `maContext` e `multiTimeframeMAContext` para auditoria e agentes em shadow.
+- O score final, sinal final, Sinais Automaticos, Risk Guard e contratos de execucao nao foram alterados.
+- EMA/SMA pode aumentar explicabilidade de tendencia, zona de valor, compressao e chase, mas nao libera entrada sozinha.
+- Agentes podem reduzir agressividade quando preco esta muito longe da EMA21/EMA50, preservando a regra anti-FOMO/chase.
+- Qualquer uso futuro em score oficial exige replay cronologico e walk-forward antes de mudar threshold.
+
 ### 2026-07-03 - Scoring puro para cenarios condicionais do Mapa de Validacao
 
 - Criado `backend/src/services/analysis/validationMapScoring.js` como funcao pura e isolada para classificar cenarios condicionais LONG/SHORT em `STRONG`, `MEDIUM`, `WEAK` ou `INVALID`.

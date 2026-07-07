@@ -22,6 +22,21 @@ Links:
 
 ## Lista Atual
 
+### 2026-07-06 - Andros IA tem uma divergencia residual entre outcome salvo e recalc
+
+Severidade: BAIXO
+Status: ABERTO
+Modulo: Andros IA Inteligente / Auditoria de outcomes
+Arquivo(s): `backend/scratch/androsRealityAudit.mjs`, `backend/src/services/androsIntelligent/androsIntelligentBrain.js`, `backend/src/services/androsIntelligent/androsIntelligentService.js`
+Descricao: A auditoria de realidade recalculou 1.238 timelines de cripto 15m e encontrou 1 divergencia residual: NEAR/USDT `start_up_move` de 2026-07-04T16:11:39Z estava salvo como inconclusivo, mas o recalc local classificou como falha.
+Impacto: Baixo no agregado (99,92% de match), mas impede afirmar 100% de reproducibilidade dos outcomes historicos.
+Como reproduzir: Rodar `node --use-system-ca backend/scratch/androsRealityAudit.mjs` e consultar `summary.mismatches.rows` no JSON gerado.
+Evidencia: `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.json`.
+Plano de correcao: Investigar se a divergencia veio de revisao/atualizacao de candle cache, arredondamento ou quantidade de candles no momento da resolucao; se necessario, congelar snapshot dos candles usados no outcome.
+Links:
+- [[andros_ia_inteligente]]
+- [[backtest]]
+
 ### 2026-07-06 - Andros IA Inteligente com cobertura recente insuficiente para calibracao
 
 Severidade: ALTO
@@ -29,6 +44,7 @@ Status: ABERTO
 Modulo: Andros IA Inteligente / Motor de analise / Calibracao
 Arquivo(s): `.env`, `backend/src/services/androsIntelligent/androsIntelligentConfig.js`, `backend/src/services/schedulerService.js`
 Descricao: A auditoria de 2026-07-06 confirmou que o Andros possui base observacional relevante, mas a coleta recente estava baixa e o ambiente local usava `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=8`, abaixo do alvo documentado de 60 ativos por ciclo. O ultimo relatorio diario salvo era de 2026-07-03.
+Status 2026-07-07: `.env`, `backend/.env` e `.env.example` foram alinhados para `ANDROS_INTELLIGENT_INTERVAL_MINUTES=2`, `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=120`, `ANDROS_INTELLIGENT_ASSET_CONCURRENCY=4` e `NEXUS_SIMULATED_AUDIT_ENABLED=false`. O universo fixo do Andros IA foi ampliado para 120 ativos deterministas. O bug permanece aberto ate confirmar que o backend em execucao foi reiniciado/refreshado e que a cobertura recente subiu nos snapshots/observacoes.
 Impacto: A baixa cobertura recente e a concentracao da amostra podem levar a calibracao prematura do motor oficial com dados incompletos ou enviesados.
 Como reproduzir: Consultar as colecoes `AndrosIntelligent*` no Mongo e comparar snapshots/observacoes recentes, relatorio diario mais recente e variaveis `ANDROS_INTELLIGENT_*`.
 Evidencia: `audit_results/andros_calibration_2026-07-06/andros_calibration_audit.md`.

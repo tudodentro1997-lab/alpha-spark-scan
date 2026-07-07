@@ -26,6 +26,7 @@ import { detectEarlyMove } from './earlyMoveEngine.js';
 import { formatRawPrice } from '../../utils/formatter.js';
 import { analyzeMovementLifecycle } from './movementLifecycleEngine.js';
 import { analyzePreMoveIntelligence } from './preMoveIntelligenceEngine.js';
+import { buildMovingAverageContext, buildMultiTimeframeMAContext } from './movingAverageContext.js';
 import { applyEntryTimingToExecutionQuality, classifyEntryTiming } from './entryTimingEngine.js';
 import logger from '../../utils/logger.js';
 import { cvdStreamService } from '../cvdStreamService.js';
@@ -210,7 +211,9 @@ function buildNexusAgentsShadowInput({
   adxData,
   derivatives,
   aiResult,
-  result
+  result,
+  maContext,
+  multiTimeframeMAContext
 }) {
   const legacyDirection = aiResult?.signal === 'LONG' || aiResult?.signal === 'SHORT'
     ? aiResult.signal
@@ -247,6 +250,8 @@ function buildNexusAgentsShadowInput({
       executionPlan: result?.executionPlan || null,
       tradeStrategy: result?.tradeStrategy || null,
       opportunityQuality: result?.opportunityQuality || null,
+      maContext: maContext || result?.maContext || null,
+      multiTimeframeMAContext: multiTimeframeMAContext || result?.multiTimeframeMAContext || null,
       legacy: {
         signalStage: result?.signalStage || 'NEUTRAL',
         opportunityState: result?.opportunityState || 'NO_OPPORTUNITY',
@@ -796,6 +801,16 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       closed4h,
       closed1d,
     });
+    const maContext = buildMovingAverageContext(execKlines, 'RADAR_PRE_MOVEMENT');
+    const multiTimeframeMAContext = buildMultiTimeframeMAContext({
+      selectedTimeframe,
+      executionTimeframe: execTF,
+      closed5m,
+      closed15m,
+      closed1h,
+      closed4h,
+      closed1d,
+    });
     // AUDIT FIX: MTF Confluence sempre ativo para garantir coerência entre modo manual e automático.
     // Antes, análises manuais em TFs específicos (ex: '1h') podiam ignorar confluência HTF.
     const useMtfConfluence = true;
@@ -905,6 +920,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       adx: adxData,
       atr: atrArray?.[atrArray.length - 1] || 0,
       multiTimeframeComposite,
+      maContext,
+      multiTimeframeMAContext,
       dataQualityGate,
       klines1d: closed1d
     };
@@ -1679,6 +1696,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       timeframeConsensus: multiTimeframeComposite.consensus,
       multiTimeframeComposite,
       manualMultiTimeframe: multiTimeframeComposite,
+      maContext,
+      multiTimeframeMAContext,
       marketRegime,
       earlyMove,
       movementLifecycle,
@@ -2168,8 +2187,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
             rsi: rsiMain,
             macd: macdData,
             emas: {
-              ema50: (typeof ema50Array !== 'undefined' && ema50Array?.[ema50Array.length - 1]?.value) || null,
-              ema200: (typeof ema200Array !== 'undefined' && ema200Array?.[ema200Array.length - 1]?.value) || null,
+              ema50: maContext?.values?.ema50 || null,
+              ema200: maContext?.values?.ema200 || null,
             },
             volumeState: 'NORMAL',
             volumeData: { current: execKlines[execKlines.length - 1]?.volume || 1, average: 1 },
@@ -2223,7 +2242,9 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           adxData,
           derivatives,
           aiResult,
-          result
+          result,
+          maContext,
+          multiTimeframeMAContext
         });
         const nexusAgentsRun = runNexusAgents(nexusAgentsInput);
         result.nexusAgentsShadow = {

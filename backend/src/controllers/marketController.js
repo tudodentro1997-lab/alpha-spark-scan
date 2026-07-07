@@ -1280,6 +1280,189 @@ export const unlockAutoSignal = async (req, res) => {
   }
 };
 
+export const getOpportunities = async (req, res) => {
+  try {
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+    const userEmail = (req.user?.email || '').toLowerCase();
+    const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
+
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
+    const unlockedSet = new Set(user?.unlockedSignals || []);
+
+    // 1. Buscar feeds de Sinais Automáticos (Spot e Futures)
+    const [spotFeed, futuresFeed] = await Promise.all([
+      getAutoSignalFeed({ market: 'spot' }).catch(() => null),
+      getAutoSignalFeed({ market: 'futures' }).catch(() => null)
+    ]);
+
+    const opportunities = [];
+
+    const processAutoSignal = (sig) => {
+      if (!sig) return;
+      const isUnlocked = isAdmin || unlockedSet.has(sig.id);
+      
+      const entryVal = Number(sig.entry);
+      const stopLossVal = Number(sig.stopLoss);
+      const tp1Val = Number(sig.takeProfit1);
+      const tp2Val = Number(sig.takeProfit2);
+      const tp3Val = Number(sig.takeProfit3);
+      
+      const op = {
+        id: sig.id,
+        market: sig.symbol,
+        direction: sig.direction === 'LONG' ? 'BUY' : 'SELL',
+        source: 'AUTO_SIGNALS',
+        title: 'Sinal Detectado',
+        signalType: 'CONFIRMED',
+        strength: Math.round(Number(sig.score) || 0),
+        status: sig.setup || 'Indicadores validados',
+        riskLevel: 'MEDIUM',
+        costCredits: 20,
+        timeframe: sig.timeframe || '15m',
+        createdAt: sig.detectedAt || sig.publishedAt || new Date().toISOString(),
+        isUnlocked
+      };
+
+      if (isUnlocked) {
+        op.entry = Number.isFinite(entryVal) && entryVal > 0 ? entryVal : undefined;
+        op.stopLoss = Number.isFinite(stopLossVal) && stopLossVal > 0 ? stopLossVal : undefined;
+        op.takeProfits = [tp1Val, tp2Val, tp3Val].filter(v => Number.isFinite(v) && v > 0);
+        op.aiReason = sig.reason || 'Confluência técnica aprovada pelo Autoscan.';
+        op.indicators = sig.setup ? [sig.setup] : [];
+      }
+      opportunities.push(op);
+    };
+
+    if (spotFeed && Array.isArray(spotFeed.signals)) {
+      spotFeed.signals.forEach(processAutoSignal);
+    }
+    if (futuresFeed && Array.isArray(futuresFeed.signals)) {
+      futuresFeed.signals.forEach(processAutoSignal);
+    }
+
+    // 2. Buscar Nexus Radar
+    const { radarService } = await import('../services/scanner/radarService.js');
+    const radarAssets = await radarService.getActive().catch(() => []);
+
+    for (const asset of radarAssets) {
+      if (!asset) continue;
+      const opId = `radar_${asset._id.toString()}`;
+      const isUnlocked = isAdmin || unlockedSet.has(opId);
+      
+      const direction = asset.signal === 'LONG' ? 'BUY' : asset.signal === 'SHORT' ? 'SELL' : 'BUY';
+      const status = asset.qualityLabel || asset.watcherState || 'Pré-movimento, confirmação parcial';
+
+      const entryVal = Number(asset.executionPlan?.levels?.entry || asset.keyLevel || asset.lastObservedPrice);
+      const stopLossVal = Number(asset.executionPlan?.levels?.stopLoss || asset.invalidation);
+      
+      let tps = [];
+      if (Array.isArray(asset.executionPlan?.levels?.targets)) {
+        tps = asset.executionPlan.levels.targets.map(Number).filter(v => Number.isFinite(v) && v > 0);
+      } else if (asset.executionPlan?.levels?.takeProfit1) {
+        const tp1 = Number(asset.executionPlan.levels.takeProfit1);
+        if (Number.isFinite(tp1) && tp1 > 0) tps.push(tp1);
+      }
+
+      const op = {
+        id: opId,
+        market: asset.symbol,
+        direction,
+        source: 'NEXUS_RADAR',
+        title: 'Pré-Movimento Detectado',
+        signalType: 'PRE_MOVEMENT',
+        strength: Math.round(asset.score100 || asset.alphaScore || 0),
+        status,
+        riskLevel: 'HIGH',
+        costCredits: 30,
+        timeframe: asset.timeframe || '15m',
+        createdAt: asset.createdAt ? asset.createdAt.toISOString() : new Date().toISOString(),
+        isUnlocked
+      };
+
+      if (isUnlocked) {
+        op.entry = Number.isFinite(entryVal) && entryVal > 0 ? entryVal : undefined;
+        op.stopLoss = Number.isFinite(stopLossVal) && stopLossVal > 0 ? stopLossVal : undefined;
+        op.takeProfits = tps;
+        op.aiReason = asset.reason || asset.triggerReason || 'Análise de pré-movimento identificada pelo Nexus.';
+        op.indicators = asset.dominantRegime ? [asset.dominantRegime] : [];
+      }
+      opportunities.push(op);
+    }
+
+    // 3. Ordenar oportunidades
+    opportunities.sort((a, b) => {
+      if (b.strength !== a.strength) {
+        return b.strength - a.strength;
+      }
+      if (a.source !== b.source) {
+        return a.source === 'NEXUS_RADAR' ? -1 : 1;
+      }
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+
+    const resultOps = opportunities.slice(0, 3);
+    sendSuccess(res, resultOps);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const unlockOpportunity = async (req, res) => {
+  try {
+    const { opportunityId } = req.body;
+    if (!opportunityId) {
+      return res.status(400).json({ success: false, error: 'O ID da oportunidade é obrigatório.' });
+    }
+
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+    }
+
+    // Se já estiver desbloqueado, apenas retorna sucesso
+    if (user.unlockedSignals && user.unlockedSignals.includes(opportunityId)) {
+      return res.json({ success: true, message: 'Oportunidade já desbloqueada anteriormente.' });
+    }
+
+    const isRadar = opportunityId.startsWith('radar_');
+    const featureName = isRadar ? 'unlock_nexus_radar' : 'unlock_auto_signals';
+    const cost = isRadar ? 30 : 20;
+
+    const { saasManager } = await import('../services/saasManager.js');
+
+    // Consumir créditos
+    try {
+      await saasManager.consumeCredits(user._id, featureName, opportunityId);
+    } catch (err) {
+      return res.status(402).json({
+        success: false,
+        error: err.message || 'Saldo de créditos insuficiente.',
+        code: 'INSUFFICIENT_CREDITS',
+        required: cost
+      });
+    }
+
+    // Salvar como desbloqueado
+    if (!user.unlockedSignals) {
+      user.unlockedSignals = [];
+    }
+    user.unlockedSignals.push(opportunityId);
+    await user.save();
+
+    res.json({ success: true, message: 'Oportunidade desbloqueada com sucesso!' });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
 export const getOverviewData = async () => {
   const macro = macroService.getMacroData();
   const moversPromise = exchange.fetchTopMovers('binance', 100);

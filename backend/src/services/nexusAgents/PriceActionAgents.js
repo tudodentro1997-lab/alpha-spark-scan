@@ -10,6 +10,46 @@ function buildRange(candles, lookback = 24) {
   };
 }
 
+function getMAContext(input) {
+  return input.marketContext?.maContext || input.maContext || null;
+}
+
+function maDirection(maContext) {
+  const direction = maContext?.state?.trendDirection;
+  return direction === 'BULLISH' ? 'LONG' : direction === 'BEARISH' ? 'SHORT' : 'NEUTRAL';
+}
+
+function maEvidence(maContext) {
+  if (!maContext) return {};
+  return {
+    profileName: maContext.profileName,
+    available: maContext.available,
+    values: maContext.values,
+    stack: maContext.stack,
+    distance: maContext.distance,
+    state: maContext.state,
+    warnings: maContext.warnings
+  };
+}
+
+function maSupportConfirmations(maContext, direction) {
+  if (!maContext?.available) return [];
+  if (direction === 'LONG' && maContext.pricePosition?.aboveEma21 && maContext.pricePosition?.aboveEma50) return ['ma_value_support'];
+  if (direction === 'SHORT' && maContext.pricePosition?.belowEma21 && maContext.pricePosition?.belowEma50) return ['ma_value_resistance'];
+  return [];
+}
+
+function maWarnings(maContext, direction) {
+  if (!maContext?.available) return [];
+  const warnings = [];
+  if (maContext.state?.isExtended) warnings.push('MA_CONTEXT_EXTENDED_FROM_VALUE');
+  if (maContext.state?.isVeryExtended) warnings.push('MA_CONTEXT_VERY_EXTENDED_FROM_VALUE');
+  if (direction === 'LONG' && maContext.pricePosition?.belowEma200) warnings.push('MA_CONTEXT_AGAINST_EMA200');
+  if (direction === 'SHORT' && maContext.pricePosition?.aboveEma200) warnings.push('MA_CONTEXT_AGAINST_EMA200');
+  if (Math.abs(Number(maContext.distance?.fromEma200Pct)) <= 1) warnings.push('MA_CONTEXT_NEAR_EMA200');
+  return warnings;
+}
+
 function watchingOutput(agent, input, overrides = {}) {
   const currentPrice = last(input.candles)?.close ?? null;
   return agent.output(input, {
@@ -115,24 +155,27 @@ export class PullbackAgent extends DirectionalPriceActionAgent {
     const entryTiming = input.marketContext?.entryTiming || {};
     const movementLifecycle = input.marketContext?.movementLifecycle || {};
     const trendModule = input.marketContext?.marketRegime?.modules?.trend || {};
+    const maContext = getMAContext(input);
+    const maChase = maContext?.state?.isVeryExtended || (maContext?.state?.isExtended && !maContext?.state?.isPullbackToValue);
     const timingText = `${entryTiming.state || ''} ${entryTiming.action || ''} ${entryTiming.label || ''} ${entryTiming.reason || ''}`.toUpperCase();
     const lifecycleText = `${movementLifecycle.state || ''} ${movementLifecycle.phase || ''} ${movementLifecycle.reason || ''}`.toUpperCase();
-    if (movementLifecycle.blocksChase === true || /TOO_LATE|CHASE|LATE_ENTRY_BLOCKED|EXTENDED/.test(timingText + lifecycleText)) {
+    if (movementLifecycle.blocksChase === true || maChase || /TOO_LATE|CHASE|LATE_ENTRY_BLOCKED|EXTENDED/.test(timingText + lifecycleText)) {
       return watchingOutput(this, input, {
         status: 'BLOCKED',
-        direction: bias === 'BEARISH' ? 'SHORT' : bias === 'BULLISH' ? 'LONG' : 'NEUTRAL',
+        direction: bias === 'BEARISH' ? 'SHORT' : bias === 'BULLISH' ? 'LONG' : maDirection(maContext),
         pattern: 'trend_pullback',
         phase: 'late_pullback',
         confidence: 42,
-        warnings: ['PULLBACK_LATE_ENTRY_BLOCKED'],
-        blockers: ['LATE_ENTRY_BLOCKED'],
+        warnings: ['PULLBACK_LATE_ENTRY_BLOCKED', ...(maChase ? ['MA_CONTEXT_CHASE_BLOCKED'] : [])],
+        blockers: ['LATE_ENTRY_BLOCKED', ...(maChase ? ['MA_CONTEXT_CHASE_BLOCKED'] : [])],
         earlyEntryPlan: {
           allowed: false,
           risk: 'HIGH',
           warning: 'Pullback/retomada ja ficou atrasado; nao perseguir preco.',
           suggestedBehavior: 'Aguardar novo pullback ou nova compressao antes de operar.'
         },
-        reason: 'Motor de timing/lifecycle indica entrada atrasada; Radar bloqueia chase em pullback.'
+        reason: maChase ? 'Media movel indica preco esticado fora da zona de valor; Radar bloqueia chase em pullback.' : 'Motor de timing/lifecycle indica entrada atrasada; Radar bloqueia chase em pullback.',
+        rawEvidence: { maContext: maEvidence(maContext) }
       });
     }
     const volumeOk = candle.volume >= avgVolume(input.candles.slice(0, -1)) * 0.9;
@@ -140,20 +183,22 @@ export class PullbackAgent extends DirectionalPriceActionAgent {
     const waitPullback = /WAIT_PULLBACK|WAIT_RETEST|WAIT_ENTRY_ZONE/.test(timingText);
     if (bias === 'BULLISH' && candle.close > prev.high) {
       return this.plan(input, 'LONG', 'trend_pullback', 'confirmation', Math.min(prev.low, candle.low) - atr * 0.2, candle.close + atr * 1.8, volumeOk && (idealPullback || !waitPullback) ? 'ENTRY' : 'WAIT_CONFIRMATION', {
-        confirmations: ['trend_bullish', 'pullback_confirmation', ...(trendModule.direction ? ['higher_structure_checked'] : [])],
-        warnings: volumeOk ? [] : ['LOW_RETAKE_VOLUME'],
+        confirmations: ['trend_bullish', 'pullback_confirmation', ...(trendModule.direction ? ['higher_structure_checked'] : []), ...(maContext?.state?.isPullbackToValue ? ['ma_pullback_value_zone'] : [])],
+        warnings: [...(volumeOk ? [] : ['LOW_RETAKE_VOLUME']), ...maWarnings(maContext, 'LONG')],
         confidence: 68,
         missingConfirmations: volumeOk && !waitPullback ? [] : ['VOLUME', ...(waitPullback ? ['ENTRY_TIMING'] : [])],
-        confirmationText: volumeOk ? 'Pullback confirmou retomada.' : `Aguardar volume comprador e fechamento acima de ${prev.high}.`
+        confirmationText: volumeOk ? 'Pullback confirmou retomada.' : `Aguardar volume comprador e fechamento acima de ${prev.high}.`,
+        rawEvidence: { maContext: maEvidence(maContext) }
       });
     }
     if (bias === 'BEARISH' && candle.close < prev.low) {
       return this.plan(input, 'SHORT', 'trend_pullback', 'confirmation', Math.max(prev.high, candle.high) + atr * 0.2, candle.close - atr * 1.8, volumeOk && (idealPullback || !waitPullback) ? 'ENTRY' : 'WAIT_CONFIRMATION', {
-        confirmations: ['trend_bearish', 'pullback_confirmation', ...(trendModule.direction ? ['higher_structure_checked'] : [])],
-        warnings: volumeOk ? [] : ['LOW_REJECTION_VOLUME'],
+        confirmations: ['trend_bearish', 'pullback_confirmation', ...(trendModule.direction ? ['higher_structure_checked'] : []), ...(maContext?.state?.isPullbackToValue ? ['ma_pullback_value_zone'] : [])],
+        warnings: [...(volumeOk ? [] : ['LOW_REJECTION_VOLUME']), ...maWarnings(maContext, 'SHORT')],
         confidence: 68,
         missingConfirmations: volumeOk && !waitPullback ? [] : ['VOLUME', ...(waitPullback ? ['ENTRY_TIMING'] : [])],
-        confirmationText: volumeOk ? 'Pullback confirmou rejeicao.' : `Aguardar volume vendedor e fechamento abaixo de ${prev.low}.`
+        confirmationText: volumeOk ? 'Pullback confirmou rejeicao.' : `Aguardar volume vendedor e fechamento abaixo de ${prev.low}.`,
+        rawEvidence: { maContext: maEvidence(maContext) }
       });
     }
     if (bias === 'BULLISH' || bias === 'BEARISH') {
@@ -176,8 +221,9 @@ export class PullbackAgent extends DirectionalPriceActionAgent {
           invalidationPrice: bias === 'BULLISH' ? prev.low : prev.high,
           invalidationText: bias === 'BULLISH' ? `Invalida se perder ${prev.low}.` : `Invalida se recuperar acima de ${prev.high}.`
         },
-        confirmations: [bias === 'BULLISH' ? 'trend_bullish' : 'trend_bearish'],
-        warnings: ['WAIT_PULLBACK_CONFIRMATION'],
+        confirmations: [bias === 'BULLISH' ? 'trend_bullish' : 'trend_bearish', ...(maContext?.state?.isPullbackToValue ? ['ma_pullback_value_zone'] : [])],
+        warnings: ['WAIT_PULLBACK_CONFIRMATION', ...maWarnings(maContext, bias === 'BULLISH' ? 'LONG' : 'SHORT')],
+        rawEvidence: { maContext: maEvidence(maContext) },
         reason: 'Tendencia clara detectada; Radar observa pullback saudavel antes da retomada.'
       });
     }
@@ -195,32 +241,36 @@ export class ContinuationAgent extends DirectionalPriceActionAgent {
     const movementLifecycle = input.marketContext?.movementLifecycle || {};
     const entryTiming = input.marketContext?.entryTiming || {};
     const earlyMove = input.marketContext?.earlyMove || {};
+    const maContext = getMAContext(input);
+    const maExtended = maContext?.state?.isVeryExtended || (maContext?.state?.isExtended && !maContext?.state?.isCompressionCandidate);
+    const maCompression = maContext?.state?.isCompressionCandidate;
     const timingText = `${entryTiming.state || ''} ${entryTiming.action || ''} ${entryTiming.reason || ''} ${earlyMove.state || ''} ${earlyMove.phase || ''}`.toUpperCase();
-    if (movementLifecycle.blocksChase === true) {
+    if (movementLifecycle.blocksChase === true || maExtended) {
       return watchingOutput(this, input, {
         status: 'BLOCKED',
-        direction: bias === 'BEARISH' ? 'SHORT' : bias === 'BULLISH' ? 'LONG' : 'NEUTRAL',
+        direction: bias === 'BEARISH' ? 'SHORT' : bias === 'BULLISH' ? 'LONG' : maDirection(maContext),
         pattern: 'trend_continuation',
         phase: 'extended_candle',
         confidence: 40,
-        blockers: ['CHASE_BLOCKED_BY_LIFECYCLE'],
-        warnings: ['WAIT_PULLBACK'],
+        blockers: [movementLifecycle.blocksChase === true ? 'CHASE_BLOCKED_BY_LIFECYCLE' : 'MA_CONTEXT_CHASE_BLOCKED'],
+        warnings: ['WAIT_PULLBACK', ...(maExtended ? ['MA_CONTEXT_WAIT_PULLBACK'] : [])],
         earlyEntryPlan: {
           allowed: false,
           risk: 'HIGH',
           warning: 'Movimento esticado; perseguir continuacao aumenta risco de pullback imediato.',
           suggestedBehavior: 'Esperar pullback/aceitacao antes de considerar entrada.'
         },
-        reason: 'Lifecycle bloqueia chase; continuacao fica em observacao/bloqueio, nunca ENTRY.'
+        reason: maExtended ? 'Preco esticado longe das medias de valor; continuacao deve aguardar pullback, nunca ENTRY por EMA.' : 'Lifecycle bloqueia chase; continuacao fica em observacao/bloqueio, nunca ENTRY.',
+        rawEvidence: { maContext: maEvidence(maContext) }
       });
     }
     if (bias === 'BULLISH' && candle.close > range.high && candleBodyRatio(candle) >= 0.4) {
-      const stretched = /STRETCHED|EXTENDED|WAIT_PULLBACK|CHASE/.test(timingText);
-      return this.plan(input, 'LONG', 'trend_continuation', stretched ? 'extended_breakout' : 'breakout', range.low - atr * 0.2, candle.close + (range.high - range.low), stretched ? 'WAIT_CONFIRMATION' : 'ENTRY', { confirmations: ['trend_bullish', 'compression_breakout'], warnings: stretched ? ['WAIT_PULLBACK'] : [], confidence: stretched ? 58 : 70 });
+      const stretched = maExtended || /STRETCHED|EXTENDED|WAIT_PULLBACK|CHASE/.test(timingText);
+      return this.plan(input, 'LONG', 'trend_continuation', stretched ? 'extended_breakout' : 'breakout', range.low - atr * 0.2, candle.close + (range.high - range.low), stretched ? 'WAIT_CONFIRMATION' : 'ENTRY', { confirmations: ['trend_bullish', 'compression_breakout', ...(maCompression ? ['ma_compression_context'] : []), ...maSupportConfirmations(maContext, 'LONG')], warnings: [...(stretched ? ['WAIT_PULLBACK'] : []), ...maWarnings(maContext, 'LONG')], confidence: stretched ? 58 : 70, rawEvidence: { maContext: maEvidence(maContext) } });
     }
     if (bias === 'BEARISH' && candle.close < range.low && candleBodyRatio(candle) >= 0.4) {
-      const stretched = /STRETCHED|EXTENDED|WAIT_PULLBACK|CHASE/.test(timingText);
-      return this.plan(input, 'SHORT', 'trend_continuation', stretched ? 'extended_breakout' : 'breakout', range.high + atr * 0.2, candle.close - (range.high - range.low), stretched ? 'WAIT_CONFIRMATION' : 'ENTRY', { confirmations: ['trend_bearish', 'compression_breakdown'], warnings: stretched ? ['WAIT_PULLBACK'] : [], confidence: stretched ? 58 : 70 });
+      const stretched = maExtended || /STRETCHED|EXTENDED|WAIT_PULLBACK|CHASE/.test(timingText);
+      return this.plan(input, 'SHORT', 'trend_continuation', stretched ? 'extended_breakout' : 'breakout', range.high + atr * 0.2, candle.close - (range.high - range.low), stretched ? 'WAIT_CONFIRMATION' : 'ENTRY', { confirmations: ['trend_bearish', 'compression_breakdown', ...(maCompression ? ['ma_compression_context'] : []), ...maSupportConfirmations(maContext, 'SHORT')], warnings: [...(stretched ? ['WAIT_PULLBACK'] : []), ...maWarnings(maContext, 'SHORT')], confidence: stretched ? 58 : 70, rawEvidence: { maContext: maEvidence(maContext) } });
     }
     if (bias === 'BULLISH' || bias === 'BEARISH') {
       const rangeWidth = range.high - range.low;
@@ -243,8 +293,9 @@ export class ContinuationAgent extends DirectionalPriceActionAgent {
           invalidationPrice: bias === 'BULLISH' ? range.low : range.high,
           invalidationText: bias === 'BULLISH' ? `Invalida se perder ${range.low}.` : `Invalida se recuperar acima de ${range.high}.`
         },
-        confirmations: [bias === 'BULLISH' ? 'trend_bullish' : 'trend_bearish', 'trend_pause_detected'],
-        warnings: ['WAIT_COMPRESSION_BREAKOUT'],
+        confirmations: [bias === 'BULLISH' ? 'trend_bullish' : 'trend_bearish', 'trend_pause_detected', ...(maCompression ? ['ma_compression_context'] : [])],
+        warnings: ['WAIT_COMPRESSION_BREAKOUT', ...maWarnings(maContext, bias === 'BULLISH' ? 'LONG' : 'SHORT')],
+        rawEvidence: { maContext: maEvidence(maContext) },
         confidence: rangeWidth <= atr * 4 ? 62 : 54,
         reason: 'Tendencia em pausa/compressao; Radar observa possivel continuacao antes do rompimento.'
       });
@@ -262,13 +313,15 @@ export class ReversalAgent extends DirectionalPriceActionAgent {
     const wick = wickRatios(candle);
     const reversalModule = input.marketContext?.marketRegime?.modules?.reversal || {};
     const stage1 = input.marketContext?.stage1 || {};
+    const maContext = getMAContext(input);
+    const maExhaustion = maContext?.state?.isExtended || maContext?.state?.isVeryExtended;
     const reversalText = `${reversalModule.phase || ''} ${reversalModule.signal || ''} ${stage1.choch || ''} ${stage1.structure || ''}`.toUpperCase();
     const hasChoch = /CHOCH|CHANGE_OF_CHARACTER/.test(reversalText) || stage1.choch === true || reversalModule.choch === true;
     if (candle.low < range.low && candle.close > range.low && wick.lower > 0.38) {
-      return this.plan(input, 'LONG', 'reversal', hasChoch ? 'confirmation' : 'forming', candle.low - atr * 0.15, range.mid, hasChoch ? 'ENTRY' : 'WAIT_CONFIRMATION', { confirmations: ['sweep_recovery', 'bullish_rejection', ...(hasChoch ? ['choch_confirmed'] : [])], missingConfirmations: hasChoch ? [] : ['CHOCH'], confidence: hasChoch ? 72 : 62 });
+      return this.plan(input, 'LONG', 'reversal', hasChoch ? 'confirmation' : 'forming', candle.low - atr * 0.15, range.mid, hasChoch ? 'ENTRY' : 'WAIT_CONFIRMATION', { confirmations: ['sweep_recovery', 'bullish_rejection', ...(hasChoch ? ['choch_confirmed'] : []), ...(maExhaustion ? ['ma_extension_exhaustion_context'] : [])], warnings: maWarnings(maContext, 'LONG'), missingConfirmations: hasChoch ? [] : ['CHOCH'], confidence: hasChoch ? 72 : 62, rawEvidence: { maContext: maEvidence(maContext) } });
     }
     if (candle.high > range.high && candle.close < range.high && wick.upper > 0.38) {
-      return this.plan(input, 'SHORT', 'reversal', hasChoch ? 'confirmation' : 'forming', candle.high + atr * 0.15, range.mid, hasChoch ? 'ENTRY' : 'WAIT_CONFIRMATION', { confirmations: ['sweep_rejection', 'bearish_rejection', ...(hasChoch ? ['choch_confirmed'] : [])], missingConfirmations: hasChoch ? [] : ['CHOCH'], confidence: hasChoch ? 72 : 62 });
+      return this.plan(input, 'SHORT', 'reversal', hasChoch ? 'confirmation' : 'forming', candle.high + atr * 0.15, range.mid, hasChoch ? 'ENTRY' : 'WAIT_CONFIRMATION', { confirmations: ['sweep_rejection', 'bearish_rejection', ...(hasChoch ? ['choch_confirmed'] : []), ...(maExhaustion ? ['ma_extension_exhaustion_context'] : [])], warnings: maWarnings(maContext, 'SHORT'), missingConfirmations: hasChoch ? [] : ['CHOCH'], confidence: hasChoch ? 72 : 62, rawEvidence: { maContext: maEvidence(maContext) } });
     }
     const nearLow = candle.low <= range.low + Math.max(atr * 0.45, candle.close * 0.003);
     const nearHigh = candle.high >= range.high - Math.max(atr * 0.45, candle.close * 0.003);
@@ -290,8 +343,9 @@ export class ReversalAgent extends DirectionalPriceActionAgent {
           invalidationPrice: candle.low,
           invalidationText: `Invalida se perder o extremo ${candle.low} sem reclaim.`
         },
-        confirmations: ['near_support_liquidity_pool'],
-        warnings: ['WAIT_SWEEP_OR_CHOCH'],
+        confirmations: ['near_support_liquidity_pool', ...(maExhaustion ? ['ma_extension_exhaustion_context'] : [])],
+        warnings: ['WAIT_SWEEP_OR_CHOCH', ...maWarnings(maContext, 'LONG')],
+        rawEvidence: { maContext: maEvidence(maContext) },
         confidence: 56,
         reason: 'Preco chegando em fundo/suporte relevante; Radar observa possivel sweep ou reversao antes da confirmacao.'
       });
@@ -314,8 +368,9 @@ export class ReversalAgent extends DirectionalPriceActionAgent {
           invalidationPrice: candle.high,
           invalidationText: `Invalida se romper e sustentar acima do extremo ${candle.high}.`
         },
-        confirmations: ['near_resistance_liquidity_pool'],
-        warnings: ['WAIT_SWEEP_OR_CHOCH'],
+        confirmations: ['near_resistance_liquidity_pool', ...(maExhaustion ? ['ma_extension_exhaustion_context'] : [])],
+        warnings: ['WAIT_SWEEP_OR_CHOCH', ...maWarnings(maContext, 'SHORT')],
+        rawEvidence: { maContext: maEvidence(maContext) },
         confidence: 56,
         reason: 'Preco chegando em topo/resistencia relevante; Radar observa possivel sweep ou reversao antes da confirmacao.'
       });
@@ -333,6 +388,7 @@ export class LiquiditySweepAgent extends DirectionalPriceActionAgent {
     const atr = calcATR(candles);
     const wick = wickRatios(candle);
     const avgVol = avgVolume(candles.slice(0, -1), 20);
+    const maContext = getMAContext(input);
     const volumeExpansion = avgVol > 0 && candle.volume >= avgVol * 1.08;
     const longSweep = candle.low < prevRange.low && candle.close > prevRange.low;
     const shortSweep = candle.high > prevRange.high && candle.close < prevRange.high;
@@ -342,8 +398,8 @@ export class LiquiditySweepAgent extends DirectionalPriceActionAgent {
     if (longSweep) {
       const reclaimConfirmed = wick.lower > 0.34 && candle.close > candle.open;
       return this.plan(input, 'LONG', 'liquidity_sweep', reclaimConfirmed ? 'reclaim' : 'sweep', candle.low - atr * 0.18, prevRange.mid, reclaimConfirmed ? 'ENTRY' : 'WAIT_CONFIRMATION', {
-        confirmations: ['swept_previous_low', 'closed_back_inside_structure', ...(volumeExpansion ? ['volume_expansion'] : [])],
-        warnings: volumeExpansion ? [] : ['SWEEP_WITHOUT_VOLUME_EXPANSION', 'TRAP_RISK'],
+        confirmations: ['swept_previous_low', 'closed_back_inside_structure', ...(volumeExpansion ? ['volume_expansion'] : []), ...(maContext?.state?.isPullbackToValue ? ['returned_to_ma_value_zone'] : [])],
+        warnings: [...(volumeExpansion ? [] : ['SWEEP_WITHOUT_VOLUME_EXPANSION', 'TRAP_RISK']), ...(!maContext?.state?.isPullbackToValue ? ['SWEEP_NOT_BACK_TO_MA_VALUE'] : []), ...maWarnings(maContext, 'LONG')],
         missingConfirmations: reclaimConfirmed ? [] : ['RECLAIM_CLOSE', 'CHOCH_OR_ACCEPTANCE'],
         confidence: reclaimConfirmed ? 74 : 60,
         confirmationPlan: {
@@ -353,14 +409,15 @@ export class LiquiditySweepAgent extends DirectionalPriceActionAgent {
           retestRequired: false,
           volumeRequired: true
         },
-        reason: 'Varredura abaixo do fundo/suporte anterior com fechamento de volta para dentro da estrutura.'
+        reason: 'Varredura abaixo do fundo/suporte anterior com fechamento de volta para dentro da estrutura.',
+        rawEvidence: { maContext: maEvidence(maContext) }
       });
     }
     if (shortSweep) {
       const reclaimConfirmed = wick.upper > 0.34 && candle.close < candle.open;
       return this.plan(input, 'SHORT', 'liquidity_sweep', reclaimConfirmed ? 'reclaim' : 'sweep', candle.high + atr * 0.18, prevRange.mid, reclaimConfirmed ? 'ENTRY' : 'WAIT_CONFIRMATION', {
-        confirmations: ['swept_previous_high', 'closed_back_inside_structure', ...(volumeExpansion ? ['volume_expansion'] : [])],
-        warnings: volumeExpansion ? [] : ['SWEEP_WITHOUT_VOLUME_EXPANSION', 'TRAP_RISK'],
+        confirmations: ['swept_previous_high', 'closed_back_inside_structure', ...(volumeExpansion ? ['volume_expansion'] : []), ...(maContext?.state?.isPullbackToValue ? ['returned_to_ma_value_zone'] : [])],
+        warnings: [...(volumeExpansion ? [] : ['SWEEP_WITHOUT_VOLUME_EXPANSION', 'TRAP_RISK']), ...(!maContext?.state?.isPullbackToValue ? ['SWEEP_NOT_BACK_TO_MA_VALUE'] : []), ...maWarnings(maContext, 'SHORT')],
         missingConfirmations: reclaimConfirmed ? [] : ['RECLAIM_CLOSE', 'CHOCH_OR_ACCEPTANCE'],
         confidence: reclaimConfirmed ? 74 : 60,
         confirmationPlan: {
@@ -370,7 +427,8 @@ export class LiquiditySweepAgent extends DirectionalPriceActionAgent {
           retestRequired: false,
           volumeRequired: true
         },
-        reason: 'Varredura acima do topo/resistencia anterior com fechamento de rejeicao para dentro da estrutura.'
+        reason: 'Varredura acima do topo/resistencia anterior com fechamento de rejeicao para dentro da estrutura.',
+        rawEvidence: { maContext: maEvidence(maContext) }
       });
     }
     if (longNear || shortNear) {
@@ -391,8 +449,9 @@ export class LiquiditySweepAgent extends DirectionalPriceActionAgent {
           retestRequired: false,
           volumeRequired: true
         },
-        warnings: ['TRAP_RISK', 'WAIT_RECLAIM'],
+        warnings: ['TRAP_RISK', 'WAIT_RECLAIM', ...maWarnings(maContext, direction)],
         missingConfirmations: ['SWEEP', 'RECLAIM_CLOSE', 'VOLUME'],
+        rawEvidence: { maContext: maEvidence(maContext) },
         reason: 'Preco chegou em regiao provavel de liquidez; ainda falta varredura/reclaim.'
       });
     }
@@ -408,6 +467,7 @@ export class FalseBreakoutAgent extends DirectionalPriceActionAgent {
     const previous = last(candles, 1);
     const range = buildRange(candles.slice(0, -2), 24);
     const atr = calcATR(candles);
+    const maContext = getMAContext(input);
     const margin = Math.max(atr * 0.08, candle.close * 0.001);
     const falseBreakUp = previous.close > range.high + margin && candle.close < range.high;
     const falseBreakDown = previous.close < range.low - margin && candle.close > range.low;
@@ -419,7 +479,7 @@ export class FalseBreakoutAgent extends DirectionalPriceActionAgent {
       const status = alreadyMid ? 'WAIT_CONFIRMATION' : 'ENTRY';
       return this.plan(input, 'SHORT', 'false_breakout', falseBreakUp ? 'failed_breakout' : 'intrabar_trap', candle.high + atr * 0.2, range.mid, status, {
         confirmations: ['broke_above_range', 'returned_inside_range'],
-        warnings: [alreadyMid ? 'LATE_FALSE_BREAKOUT_ENTRY' : 'TRAP_RISK'],
+        warnings: [alreadyMid ? 'LATE_FALSE_BREAKOUT_ENTRY' : 'TRAP_RISK', ...maWarnings(maContext, 'SHORT')],
         missingConfirmations: alreadyMid ? ['NEW_RETEST_OR_PULLBACK'] : [],
         confidence: alreadyMid ? 58 : 72,
         confirmationPlan: {
@@ -435,6 +495,7 @@ export class FalseBreakoutAgent extends DirectionalPriceActionAgent {
           warning: alreadyMid ? 'Preco ja andou ate o miolo/objetivo da range.' : 'Falso rompimento ainda pode recuperar o topo.',
           suggestedBehavior: alreadyMid ? 'Nao perseguir; aguardar novo pullback/reteste.' : 'Entrada antecipada somente com stop acima da rejeicao.'
         },
+        rawEvidence: { maContext: maEvidence(maContext) },
         reason: alreadyMid
           ? 'Falso rompimento detectado, mas preco ja voltou para o meio da range.'
           : 'Rompimento acima da range falhou e fechou de volta dentro da estrutura.'
@@ -445,7 +506,7 @@ export class FalseBreakoutAgent extends DirectionalPriceActionAgent {
       const status = alreadyMid ? 'WAIT_CONFIRMATION' : 'ENTRY';
       return this.plan(input, 'LONG', 'false_breakout', falseBreakDown ? 'failed_breakdown' : 'intrabar_trap', candle.low - atr * 0.2, range.mid, status, {
         confirmations: ['broke_below_range', 'returned_inside_range'],
-        warnings: [alreadyMid ? 'LATE_FALSE_BREAKOUT_ENTRY' : 'TRAP_RISK'],
+        warnings: [alreadyMid ? 'LATE_FALSE_BREAKOUT_ENTRY' : 'TRAP_RISK', ...maWarnings(maContext, 'LONG')],
         missingConfirmations: alreadyMid ? ['NEW_RETEST_OR_PULLBACK'] : [],
         confidence: alreadyMid ? 58 : 72,
         confirmationPlan: {
@@ -461,6 +522,7 @@ export class FalseBreakoutAgent extends DirectionalPriceActionAgent {
           warning: alreadyMid ? 'Preco ja andou ate o miolo/objetivo da range.' : 'Falso rompimento ainda pode perder novamente o fundo.',
           suggestedBehavior: alreadyMid ? 'Nao perseguir; aguardar novo pullback/reteste.' : 'Entrada antecipada somente com stop abaixo da rejeicao.'
         },
+        rawEvidence: { maContext: maEvidence(maContext) },
         reason: alreadyMid
           ? 'Falso rompimento detectado, mas preco ja voltou para o meio da range.'
           : 'Rompimento abaixo da range falhou e fechou de volta dentro da estrutura.'

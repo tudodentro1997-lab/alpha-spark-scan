@@ -28,6 +28,13 @@ Quando LTF e HTF discordarem:
 
 ## Registro de mudancas
 
+### 2026-07-07 - Contexto MTF de medias moveis
+
+- Criado `buildMultiTimeframeMAContext()` para montar leitura EMA21/50/200 por 5m, 15m, 1h, 4h e 1d usando apenas candles fechados recebidos pelo pipeline.
+- `MultiTimeframeBiasAgent` passa a preferir `multiTimeframeMAContext` quando disponivel e manter `classifyBias()` como fallback.
+- HTF contra nao bloqueia pre-movimento; gera alerta/reducao de confianca e deve bloquear somente confirmacao/executavel em etapa operacional futura.
+- O contexto MTF de medias ainda e shadow/informativo e nao altera score oficial.
+
 ### 2026-07-03 - Adapter MTF oficial para o Mapa de Validacao
 
 - Criado `backend/src/services/analysis/mtfAdapter.js` para ler `multiTimeframeComposite` e normalizar direcoes 1D/4H/1H em `LONG`, `SHORT` ou `NEUTRAL`.

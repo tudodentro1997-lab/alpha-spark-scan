@@ -269,6 +269,24 @@ Regra:
 
 ## Registro de mudancas do modulo
 
+### 2026-07-07 - Contexto central de medias moveis em modo shadow
+
+- Criado `backend/src/services/analysis/movingAverageContext.js` para centralizar leitura de EMA/SMA por perfil sem alterar score final, sinal final ou execucao.
+- Perfis criados: Radar pre-movimento, sinal confirmado, pullback, continuacao, breakout/retest, reversao, liquidity sweep, false breakout, MTF bias e macro bias.
+- `result.maContext`, `result.multiTimeframeMAContext`, `stages.maContext` e `marketContext.maContext` passaram a expor contexto auditavel para Nexus Agents.
+- EMAs/MAs continuam proibidas como gatilho unico de entrada; servem para tendencia, zona de valor, extensao/chase, compressao, conflito HTF e risco contra EMA200/SMA200.
+- `calcSMA()` foi adicionado com a mesma regra de seguranca de `calcEMA()`: retorna `null` com dados insuficientes e nao inventa valor.
+- Relatorio: `audit_results/moving_average_context_2026-07-07/moving_average_context_audit.md`.
+
+Links:
+- [[score_e_filtros]]
+- [[multi_timeframe]]
+- [[motor_pullback]]
+- [[motor_continuacao]]
+- [[motor_reversao]]
+- [[motor_breakout_squeeze]]
+- [[changelog]]
+
 ### 2026-06-28 - Plano de trade dedicado para varredura tradicional
 
 - Criado `backend/src/services/analysis/traditionalTradePlanEngine.js` para impedir que Forex, Acoes e Commodities recebam entrada, stop e alvo por percentual fixo simples.

@@ -150,3 +150,17 @@ Links:
 - [[nexus_dashboard]]
 - [[nexus_execucao]]
 - [[regras_nexus]]
+
+### 2026-07-06 - Auditoria de realidade dos numeros do Andros IA
+
+- Criado `backend/scratch/androsRealityAudit.mjs` para verificar se os numeros do Andros IA sao reproduziveis a partir de MongoDB e candles fechados.
+- Recorte: cripto 15m, eventos `start_up_move`, `pullback_trend_up`, `reversal_attempt_up` e `reversal_attempt_down`.
+- Periodo auditado: 2026-06-29 a 2026-07-06, conforme timestamps das timelines do Andros.
+- Regra anti-lookahead: indicadores ate snapshot da observacao/T0; outcomes recalculados somente com candles posteriores ao timestamp da observacao.
+- Resultado: 1.238 timelines auditadas, 1.237 outcomes bateram com recalc (99,92%) e anti-lookahead passou em 100%.
+- Nos longs promissores, `start_up_move` e `pullback_trend_up`, 764/765 bateram com recalc (99,87%).
+- Divergencia residual: 1 evento `start_up_move` em NEAR/USDT de 2026-07-04T16:11:39Z mudou de inconclusivo salvo para falha no recalc local.
+- Conclusao: os numeros sao materialmente reais/reproduziveis, mas continuam sendo memoria observacional; nao aprovam recalibracao do motor oficial sem replay pareado e walk-forward.
+
+Relatorio:
+- `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.md`

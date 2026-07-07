@@ -1,5 +1,124 @@
 # Changelog
 
+## 2026-07-07 - Andros IA com coleta ampliada e auditoria simulada pausada
+
+Tipo: configuracao, andros-ia, coleta-observacional
+Modulo: Andros IA Inteligente
+Arquivos alterados:
+- `.env`
+- `.env.example`
+- `backend/.env`
+- `backend/src/services/androsIntelligent/androsIntelligentConfig.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/services/schedulerService.js`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/03_nexus_execucao/nexus_execucao.md`
+- `docs/brain/05_historico_auditorias/bugs_abertos.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Auditorias/backtests foram pausados operacionalmente para priorizar coleta do Andros IA.
+- A auditoria simulada Nexus passou a ser pausavel por `NEXUS_SIMULATED_AUDIT_ENABLED=false`, evitando o monitor TP/STOP simulado de 1 minuto.
+- O intervalo local do Andros IA foi reduzido de 5 para 2 minutos.
+- O limite local de ativos por ciclo foi elevado de 8/60 para 120.
+- O universo fixo do Andros IA foi ampliado para exatamente 120 ativos deterministas: 90 cripto, 10 forex, 10 acoes e 10 commodities.
+- Criada concorrencia controlada de ativos por `ANDROS_INTELLIGENT_ASSET_CONCURRENCY=4`, preservando o rate limiter por provedor.
+- O objetivo e cobrir o universo fixo completo com mais frequencia para melhorar snapshots, observacoes, outcomes e timelines.
+- A mudanca nao altera motor oficial, score, sinais automaticos, Risk Guard ou execucao.
+- Processo backend ja rodando precisa reiniciar/refreshar scheduler para carregar o novo `.env`.
+
+Validacao:
+- `node --input-type=module -e "import('./backend/src/services/androsIntelligent/androsIntelligentConfig.js').then(m=>console.log(JSON.stringify({interval:m.getAndrosIntelligentCycleMinutes(),maxAssets:m.getAndrosIntelligentMaxAssetsPerCycle(),enabled:m.isAndrosIntelligentEnabled()})))"`
+- `node --check backend\src\services\androsIntelligent\androsIntelligentConfig.js`
+- `node --check backend\src\tests\androsIntelligentBrain.test.js`
+- `node --check backend\src\services\androsIntelligent\androsIntelligentService.js`
+- `node --check backend\src\services\schedulerService.js`
+- `node --test backend\src\tests\androsIntelligentBrain.test.js`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[nexus_execucao]]
+- [[bugs_abertos]]
+
+## 2026-07-07 - Contexto central de EMAs/MAs do Andros
+
+Tipo: auditoria, motor-analise, nexus-agents, medias-moveis
+Modulo: Motor de Analise / Radar Nexus / Nexus Agents / Multi-Timeframe
+Arquivos alterados:
+- `backend/src/services/analysis/indicators.js`
+- `backend/src/services/analysis/movingAverageContext.js`
+- `backend/src/services/analysis/index.js`
+- `backend/src/services/nexusAgents/PriceActionAgents.js`
+- `backend/src/services/nexusAgents/BreakoutRetestAgent.js`
+- `backend/src/services/nexusAgents/MultiTimeframeBiasAgent.js`
+- `backend/src/tests/movingAverageContext.test.js`
+- `audit_results/moving_average_context_2026-07-07/moving_average_context_audit.md`
+- `docs/brain/03_nexus_execucao/motor_de_analise.md`
+- `docs/brain/03_nexus_execucao/score_e_filtros.md`
+- `docs/brain/03_nexus_execucao/multi_timeframe.md`
+- `docs/brain/03_nexus_execucao/motor_pullback.md`
+- `docs/brain/03_nexus_execucao/motor_continuacao.md`
+- `docs/brain/03_nexus_execucao/motor_reversao.md`
+- `docs/brain/03_nexus_execucao/motor_breakout_squeeze.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Auditados os usos atuais de EMA/MA no Andros: `index.js`, `marketRegimeEngine`, `movementLifecycleEngine`, `preMoveIntelligenceEngine`, `macroCompass` e Nexus Agents.
+- Criado modulo puro `movingAverageContext.js` com perfis por tipo de analise e contexto multi-timeframe.
+- Criado `calcSMA()` seguro em `indicators.js`, retornando `null` com dados insuficientes e array alinhado quando disponivel.
+- `maContext` e `multiTimeframeMAContext` foram integrados em modo shadow/informativo em `stages`, `result` e `marketContext` dos Nexus Agents.
+- Nexus Agents passaram a aceitar contexto de medias para warnings, confirmacoes e anti-chase; EMA/SMA nao vira gatilho unico de entrada.
+- Nao houve alteracao de score final, sinal final, Sinais Automaticos, executor, Risk Guard ou contratos de execucao.
+
+Validacao:
+- `node --check backend\src\services\analysis\movingAverageContext.js`
+- `node --check backend\src\services\analysis\index.js`
+- `node --check backend\src\services\nexusAgents\PriceActionAgents.js`
+- `node --check backend\src\services\nexusAgents\BreakoutRetestAgent.js`
+- `node --check backend\src\services\nexusAgents\MultiTimeframeBiasAgent.js`
+- `node --check backend\src\tests\movingAverageContext.test.js`
+- `node --test backend\src\tests\movingAverageContext.test.js`
+- `node --test backend\src\tests\nexusAgents.test.js`
+- `node --test backend\src\tests\validationMap.test.js`
+- `node --test backend\src\tests\validationMapScoring.test.js`
+- `node --test backend\src\tests\manualAnalysisPipeline.test.js`
+
+Links:
+- [[motor_de_analise]]
+- [[score_e_filtros]]
+- [[multi_timeframe]]
+
+## 2026-07-06 - Auditoria de realidade dos numeros do Andros IA
+
+Tipo: auditoria, andros-ia, anti-lookahead, motor-analise
+Modulo: Andros IA Inteligente / Backtest / Motor de Analise
+Arquivos alterados:
+- `backend/scratch/androsRealityAudit.mjs`
+- `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.md`
+- `audit_results/andros_reality_audit_2026-07-06/andros_reality_audit.json`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/03_nexus_execucao/backtest.md`
+- `docs/brain/05_historico_auditorias/bugs_abertos.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- Criada auditoria reproduzivel para verificar se os numeros do Andros IA sao reais a partir de MongoDB, timelines, observacoes, outcomes, snapshots e candles fechados.
+- Recorte auditado: cripto 15m, eventos `start_up_move`, `pullback_trend_up`, `reversal_attempt_up` e `reversal_attempt_down`.
+- Foram recalculadas 1.238 timelines usando somente candles posteriores ao timestamp da observacao e a quantidade de candles salva em `evaluatedAfterCandles`.
+- Resultado geral: 1.237/1.238 outcomes bateram com o recalc (99,92%) e a checagem anti-lookahead passou em 1.238/1.238 (100%).
+- Nos longs promissores (`start_up_move` e `pullback_trend_up`), 764/765 bateram com recalc (99,87%).
+- A comparacao com o proxy objetivo do motor 15m mostrou que apenas cerca de 31% dos longs promissores teriam volume confirmador classico, reforcando que o Andros observa pre-movimento antes da confirmacao de volume do motor atual.
+- Registrado bug baixo para 1 divergencia residual em NEAR/USDT `start_up_move` de 2026-07-04T16:11:39Z.
+
+Validacao:
+- `node --use-system-ca backend\scratch\androsRealityAudit.mjs`
+- `node --check backend\scratch\androsRealityAudit.mjs`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[backtest]]
+- [[bugs_abertos]]
+
 ## 2026-07-06 - Auditoria de suficiência do Andros IA para calibracao
 
 Tipo: auditoria, andros-ia, motor-analise
@@ -4101,5 +4220,3 @@ Validacao:
 - `node --test backend/src/tests/scannerAutoSignalExecution.test.js` aprovado.
 - `node --test backend/src/tests/autoSignalFeedService.test.js` aprovado.
 - `npm.cmd run build` aprovado.
-
----

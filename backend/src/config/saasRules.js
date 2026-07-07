@@ -55,5 +55,7 @@ export const FEATURE_COSTS = {
   'relatorio_premium': 50,
   'auto_signals_hourly': 5,
   'alpha_radar_hourly': 5,
-  'unlock_signal': 10
+  'unlock_signal': 10,
+  'unlock_auto_signals': 20,
+  'unlock_nexus_radar': 30
 };

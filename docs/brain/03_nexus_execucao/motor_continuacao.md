@@ -49,6 +49,15 @@ Sinais de observacao antes de entrada cheia:
 - Exigir volume alto antes da expansao em squeeze.
 - Bloquear toda continuacao por filtro global desenhado para reversao.
 
+## Registro de mudancas
+
+### 2026-07-07 - EMA9/EMA21/EMA50 para organizacao e chase
+
+- ContinuationAgent passou a aceitar `marketContext.maContext`.
+- EMA9/EMA21/EMA50 ajudam a classificar organizacao de tendencia e compressao antes da expansao.
+- Candle esticado longe da EMA21/EMA50 vira alerta/bloqueio de chase, preservando a regra `WAIT_PULLBACK`.
+- EMA nao transforma compressao ou continuacao em entrada executavel sem rompimento, volume, risco e candle fechado.
+
 ## Links
 
 - [[motor_visao_geral]]

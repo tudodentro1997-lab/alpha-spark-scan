@@ -1,6 +1,17 @@
 import { BaseAgent } from './BaseAgent.js';
 import { classifyBias } from './agentUtils.js';
 
+function maDirectionToBias(direction) {
+  if (direction === 'BULLISH') return 'BULLISH';
+  if (direction === 'BEARISH') return 'BEARISH';
+  return 'RANGE';
+}
+
+function getTfMAContext(input, tf) {
+  const mtf = input.marketContext?.multiTimeframeMAContext || input.multiTimeframeMAContext;
+  return mtf?.timeframes?.[tf] || mtf?.timeframes?.[tf.toLowerCase()] || null;
+}
+
 export class MultiTimeframeBiasAgent extends BaseAgent {
   constructor(options = {}) {
     super('MultiTimeframeBiasAgent', { minCandles: 20, mode: 'balanced', ...options });
@@ -9,11 +20,12 @@ export class MultiTimeframeBiasAgent extends BaseAgent {
   evaluate(input) {
     const signalDirection = input.thesis?.direction || input.direction || 'NEUTRAL';
     const htf = input.higherTimeframes || {};
+    const mtfMA = input.marketContext?.multiTimeframeMAContext || input.multiTimeframeMAContext || null;
     const bias = {
-      '1D': classifyBias(htf['1D'] || htf['1d'] || []),
-      '4H': classifyBias(htf['4H'] || htf['4h'] || []),
-      '1H': classifyBias(htf['1H'] || htf['1h'] || []),
-      [input.timeframe]: classifyBias(input.candles)
+      '1D': getTfMAContext(input, '1d')?.available ? maDirectionToBias(getTfMAContext(input, '1d').state?.trendDirection) : classifyBias(htf['1D'] || htf['1d'] || []),
+      '4H': getTfMAContext(input, '4h')?.available ? maDirectionToBias(getTfMAContext(input, '4h').state?.trendDirection) : classifyBias(htf['4H'] || htf['4h'] || []),
+      '1H': getTfMAContext(input, '1h')?.available ? maDirectionToBias(getTfMAContext(input, '1h').state?.trendDirection) : classifyBias(htf['1H'] || htf['1h'] || []),
+      [input.timeframe]: getTfMAContext(input, input.timeframe)?.available ? maDirectionToBias(getTfMAContext(input, input.timeframe).state?.trendDirection) : classifyBias(input.candles)
     };
     const macro = [bias['1D'], bias['4H']];
     const confirmations = [];
@@ -30,6 +42,7 @@ export class MultiTimeframeBiasAgent extends BaseAgent {
     else if (Object.values(bias).includes('RANGE')) alignment = 'RANGE_TRADE';
 
     if (alignment === 'ALIGNED') confirmations.push('mtf_aligned');
+    if (mtfMA?.available) confirmations.push('mtf_ma_context_available');
     if (alignment === 'COUNTER_TREND') warnings.push('SIGNAL_COUNTER_HIGHER_TIMEFRAME');
     if (alignment === 'COUNTER_TREND' && this.options.mode === 'conservative') warnings.push('HTF_COUNTER_TREND_BLOCK_CONFIRMATION_ONLY');
 
@@ -65,13 +78,13 @@ export class MultiTimeframeBiasAgent extends BaseAgent {
       confirmations,
       blockers,
       warnings,
-      reason: `Bias MTF classificado como ${alignment}.`,
+      reason: mtfMA?.available ? `Bias MTF por medias moveis classificado como ${alignment}.` : `Bias MTF classificado como ${alignment}.`,
       sendToRadar: true,
       sendToAutoSignals: false,
       sendToNexus: false,
       radarOnly: true,
       executionCandidate: false,
-      rawEvidence: { bias, alignment }
+      rawEvidence: { bias, alignment, multiTimeframeMAContext: mtfMA?.available ? { alignment: mtfMA.alignment, warnings: mtfMA.warnings } : null }
     });
   }
 }

@@ -46,6 +46,14 @@ Evitar que o Nexus chame qualquer repique de reversao ou venda/compra atrasada c
 - `ENTRY_READY`: reclaim/CHOCH e plano de risco estao proximos.
 - `FULL_EXECUTABLE`: apenas com estrutura, stop, alvo e RR validos.
 
+## Registro de mudancas
+
+### 2026-07-07 - Distancia das medias como contexto de exaustao
+
+- ReversalAgent passou a aceitar `marketContext.maContext`.
+- Distancia da EMA21/EMA50 pode reforcar leitura de extensao/exaustao.
+- Reversao continua exigindo sweep, reclaim, CHOCH, rejeicao ou divergencia; cruzamento de EMA nao e gatilho principal.
+
 ## Links
 
 - [[motor_visao_geral]]

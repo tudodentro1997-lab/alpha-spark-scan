@@ -1,6 +1,34 @@
 import { BaseAgent } from './BaseAgent.js';
 import { avgVolume, calcATR, candleBodyRatio, isFiniteNumber, last, makeEntryZone, nearestLevel, riskReward, validDirectionalPlan } from './agentUtils.js';
 
+function getMAContext(input) {
+  return input.marketContext?.maContext || input.maContext || null;
+}
+
+function maEvidence(maContext) {
+  if (!maContext) return {};
+  return {
+    available: maContext.available,
+    values: maContext.values,
+    stack: maContext.stack,
+    distance: maContext.distance,
+    state: maContext.state,
+    warnings: maContext.warnings
+  };
+}
+
+function maBreakoutContext(maContext, direction) {
+  if (!maContext?.available) return { confirmations: [], warnings: [] };
+  const confirmations = [];
+  const warnings = [];
+  if (direction === 'LONG' && maContext.pricePosition?.aboveEma21 && maContext.pricePosition?.aboveEma50) confirmations.push('ma_support_context');
+  if (direction === 'SHORT' && maContext.pricePosition?.belowEma21 && maContext.pricePosition?.belowEma50) confirmations.push('ma_resistance_context');
+  if (direction === 'LONG' && maContext.pricePosition?.belowEma200) warnings.push('BREAKOUT_AGAINST_EMA200');
+  if (direction === 'SHORT' && maContext.pricePosition?.aboveEma200) warnings.push('BREAKOUT_AGAINST_EMA200');
+  if (Math.abs(Number(maContext.distance?.fromEma200Pct)) <= 1) warnings.push('BREAKOUT_NEAR_EMA200_REJECTION_ZONE');
+  return { confirmations, warnings };
+}
+
 export class BreakoutRetestAgent extends BaseAgent {
   constructor(options = {}) {
     super('BreakoutRetestAgent', { minCandles: 30, minRiskReward: 1.15, ...options });
@@ -16,6 +44,7 @@ export class BreakoutRetestAgent extends BaseAgent {
     const avgVol = avgVolume(candles.slice(0, -1), 20);
     const volumeOk = avgVol > 0 && current.volume >= avgVol * 1.12;
     const strongBody = candleBodyRatio(current) >= 0.45;
+    const maContext = getMAContext(input);
 
     const recent = candles.slice(-8);
     const longBreakIndex = isFiniteNumber(Number(resistance))
@@ -29,7 +58,7 @@ export class BreakoutRetestAgent extends BaseAgent {
     const direction = longBreak ? 'LONG' : shortBreak ? 'SHORT' : 'NEUTRAL';
     const level = longBreak ? Number(resistance) : shortBreak ? Number(support) : null;
     const falseBreakout = detectFalseBreakout({ recent, resistance, support, margin });
-    if (falseBreakout) return this.buildFalseBreakoutWatch(input, { ...falseBreakout, atr, margin });
+    if (falseBreakout) return this.buildFalseBreakoutWatch(input, { ...falseBreakout, atr, margin, maContext });
 
     if (direction === 'NEUTRAL') {
       const preBreakout = detectPreBreakout({ input, current, resistance, support, atr, margin });
@@ -53,7 +82,10 @@ export class BreakoutRetestAgent extends BaseAgent {
     const confirmations = ['closed_candle_breakout'];
     const blockers = [];
     const warnings = [];
+    const maOverlay = maBreakoutContext(maContext, direction);
     if (retestConfirmed) confirmations.push('retest_confirmed');
+    confirmations.push(...maOverlay.confirmations);
+    warnings.push(...maOverlay.warnings);
     if (volumeOk) confirmations.push('volume_above_average');
     else warnings.push('BREAKOUT_WITHOUT_VOLUME');
     if (!strongBody) warnings.push('WEAK_BREAKOUT_CANDLE');
@@ -135,7 +167,7 @@ export class BreakoutRetestAgent extends BaseAgent {
       sendToNexus: retestConfirmed && ['ENTRY', 'EXECUTABLE'].includes(status),
       radarOnly: !retestConfirmed,
       executionCandidate: status === 'EXECUTABLE' && hasStructuralTarget,
-      rawEvidence: { level, margin, atr, avgVolume: avgVol, lastVolume: current.volume, retestConfirmed, hasStructuralTarget }
+      rawEvidence: { level, margin, atr, avgVolume: avgVol, lastVolume: current.volume, retestConfirmed, hasStructuralTarget, maContext: maEvidence(maContext) }
     });
   }
 
@@ -188,11 +220,11 @@ export class BreakoutRetestAgent extends BaseAgent {
       sendToNexus: false,
       radarOnly: true,
       executionCandidate: false,
-      rawEvidence: { level, atr, distancePct }
+      rawEvidence: { level, atr, distancePct, maContext: maEvidence(getMAContext(input)) }
     });
   }
 
-  buildFalseBreakoutWatch(input, { direction, level, atr, margin }) {
+  buildFalseBreakoutWatch(input, { direction, level, atr, margin, maContext = getMAContext(input) }) {
     const candle = last(input.candles);
     return this.output(input, {
       radarMode: 'CONFIRMATION_PENDING',
@@ -228,12 +260,12 @@ export class BreakoutRetestAgent extends BaseAgent {
       missingConfirmations: ['RECLAIM_RETEST', 'VOLUME', 'RISK_PLAN'],
       confirmations: ['breakout_failed_returned_inside'],
       blockers: [],
-      warnings: ['FALSE_BREAKOUT_RISK'],
+      warnings: ['FALSE_BREAKOUT_RISK', ...maBreakoutContext(maContext, direction).warnings],
       reason: 'Rompimento voltou para dentro da estrutura; tratar como alerta de falso rompimento, nao entrada confirmada.',
       sendToRadar: true,
       sendToAutoSignals: false,
       executionCandidate: false,
-      rawEvidence: { level, atr, margin }
+      rawEvidence: { level, atr, margin, maContext: maEvidence(maContext) }
     });
   }
 }

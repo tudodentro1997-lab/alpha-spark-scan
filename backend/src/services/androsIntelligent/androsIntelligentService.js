@@ -16,6 +16,7 @@ import {
   ANDROS_INTELLIGENT_MARKET_TYPE,
   ANDROS_INTELLIGENT_PROVIDER_PRIORITY,
   ANDROS_INTELLIGENT_TIMEFRAMES,
+  getAndrosIntelligentAssetConcurrency,
   getAndrosIntelligentMaxAssetsPerCycle,
   getAndrosIntelligentEnabledSetting,
   isAndrosIntelligentEnabled,
@@ -128,7 +129,8 @@ class AndrosIntelligentService {
     const startedAt = new Date();
     const markets = normalizeMarkets(options.markets || options.market || ['crypto', 'forex', 'stock', 'commodity']);
     const maxAssets = Number(options.maxAssets || getAndrosIntelligentMaxAssetsPerCycle());
-    const summary = { startedAt, markets, assetsProcessed: 0, snapshots: 0, observations: 0, outcomes: 0, patternsUpdated: 0, patternAggregatesUpdated: 0, patternAggregateSkipped: 0, errors: [] };
+    const assetConcurrency = Number(options.assetConcurrency || getAndrosIntelligentAssetConcurrency());
+    const summary = { startedAt, markets, maxAssets, assetConcurrency, assetsProcessed: 0, snapshots: 0, observations: 0, outcomes: 0, patternsUpdated: 0, patternAggregatesUpdated: 0, patternAggregateSkipped: 0, errors: [] };
 
     try {
       await this.ensureFixedAssets();
@@ -139,7 +141,7 @@ class AndrosIntelligentService {
         .limit(Math.max(1, maxAssets))
         .lean();
 
-      for (const asset of assets) {
+      await runWithConcurrency(assets, assetConcurrency, async (asset) => {
         try {
           const result = await this.observeAsset(asset);
           summary.assetsProcessed += 1;
@@ -149,7 +151,7 @@ class AndrosIntelligentService {
           summary.errors.push({ symbol: asset.symbol, market: asset.market, error: error.message });
           logger.warn(`[ANDROS-IA-INTELIGENTE] Falha ao observar ${asset.market}:${asset.symbol}: ${error.message}`);
         }
-      }
+      });
 
       const learning = await this.updateLearnedPatterns({ limit: 200 });
       const aggregateBackfill = await this.backfillPatternAggregates({ limit: 250 });
@@ -1854,6 +1856,19 @@ function extractCommonIndicatorClues(records) {
 function average(values) {
   const nums = values.filter(v => typeof v === 'number' && Number.isFinite(v));
   return nums.length ? nums.reduce((sum, v) => sum + v, 0) / nums.length : 0;
+}
+
+async function runWithConcurrency(items = [], concurrency = 1, worker) {
+  const queue = [...items];
+  const size = Math.max(1, Math.min(Number(concurrency) || 1, queue.length || 1));
+  const runners = Array.from({ length: size }, async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (!item) continue;
+      await worker(item);
+    }
+  });
+  await Promise.all(runners);
 }
 
 function startOfDay() {

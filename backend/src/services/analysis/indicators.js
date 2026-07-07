@@ -46,6 +46,20 @@ export function calcEMA(data, period) {
   return ema;
 }
 
+export function calcSMA(data, period) {
+  if (!Number.isInteger(period) || period <= 0) return null;
+  if (!assertCloses(data, period)) return null;
+
+  const sma = Array(data.length).fill(null);
+  let rollingSum = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    rollingSum += data[i];
+    if (i >= period) rollingSum -= data[i - period];
+    if (i >= period - 1) sma[i] = rollingSum / period;
+  }
+  return sma;
+}
+
 // ─────────────────────────────────────────────
 // RSI  — retorna array completo ou último valor
 // ─────────────────────────────────────────────
@@ -566,4 +580,3 @@ export function calcStochasticRSI(closes, period = 14, kSmooth = 3, dSmooth = 3,
     d: lastD !== undefined ? lastD : null
   };
 }
-

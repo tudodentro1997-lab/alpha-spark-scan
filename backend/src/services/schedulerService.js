@@ -7,10 +7,15 @@ import { AUTO_SIGNAL_INTERVAL_MINUTES } from './autoSignalFeedService.js';
 import { GLOBAL_AUTOSCAN_PROFILE } from './scanner/automaticScanProfile.js';
 import {
   getAndrosIntelligentCycleMinutes,
+  getAndrosIntelligentAssetConcurrency,
   getAndrosIntelligentMaxAssetsPerCycle,
   getAndrosIntelligentEnabledSetting,
   isAndrosIntelligentEnabled
 } from './androsIntelligent/androsIntelligentConfig.js';
+
+function isSimulatedNexusAuditEnabled() {
+  return String(process.env.NEXUS_SIMULATED_AUDIT_ENABLED || 'true').toLowerCase() !== 'false';
+}
 
 class SchedulerService {
   constructor() {
@@ -304,7 +309,7 @@ class SchedulerService {
       logger.info('[SCHEDULER] TradeMonitorEngine LOCAL iniciado (1m). Sem Redis/BullMQ.');
     }
 
-    if (!this.simulatedAuditMonitorTimer) {
+    if (isSimulatedNexusAuditEnabled() && !this.simulatedAuditMonitorTimer) {
       this.simulatedAuditMonitorTimer = setInterval(async () => {
         try {
           const { simulatedNexusAuditService } = await import('./simulatedNexusAuditService.js');
@@ -314,9 +319,11 @@ class SchedulerService {
         }
       }, 60 * 1000);
       logger.info('[SCHEDULER] Auditoria simulada Nexus iniciada (monitor TP/STOP 1m).');
+    } else if (!isSimulatedNexusAuditEnabled()) {
+      logger.info('[SCHEDULER] Auditoria simulada Nexus pausada por NEXUS_SIMULATED_AUDIT_ENABLED=false.');
     }
 
-    if (!this.simulatedAuditDailyTimer) {
+    if (isSimulatedNexusAuditEnabled() && !this.simulatedAuditDailyTimer) {
       this.simulatedAuditDailyTimer = setInterval(async () => {
         try {
           const { simulatedNexusAuditService } = await import('./simulatedNexusAuditService.js');
@@ -590,7 +597,10 @@ class SchedulerService {
         triggerEngineIntervalMs: this.triggerEngineIntervalMs,
         futuresFastDiscoveryIntervalMs: this.futuresFastDiscoveryIntervalMs,
         androsIntelligentEnabled: isAndrosIntelligentEnabled(),
-        androsIntelligentIntervalMinutes: getAndrosIntelligentCycleMinutes()
+        androsIntelligentIntervalMinutes: getAndrosIntelligentCycleMinutes(),
+        androsIntelligentMaxAssetsPerCycle: getAndrosIntelligentMaxAssetsPerCycle(),
+        androsIntelligentAssetConcurrency: getAndrosIntelligentAssetConcurrency(),
+        simulatedNexusAuditEnabled: isSimulatedNexusAuditEnabled()
       }
     };
   }

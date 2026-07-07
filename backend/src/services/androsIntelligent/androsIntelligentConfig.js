@@ -7,11 +7,25 @@ export const ANDROS_INTELLIGENT_FIXED_ASSETS = Object.freeze({
     'BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT',
     'DOGE/USDT', 'ADA/USDT', 'AVAX/USDT', 'LINK/USDT', 'DOT/USDT',
     'NEAR/USDT', 'SUI/USDT', 'SEI/USDT', 'ARB/USDT', 'OP/USDT',
-    'INJ/USDT', 'FET/USDT', 'WIF/USDT', 'PEPE/USDT', 'FLOKI/USDT'
+    'INJ/USDT', 'FET/USDT', 'WIF/USDT', 'PEPE/USDT', 'FLOKI/USDT',
+    'LTC/USDT', 'BCH/USDT', 'TRX/USDT', 'TON/USDT', 'HBAR/USDT',
+    'APT/USDT', 'ATOM/USDT', 'FIL/USDT', 'ETC/USDT', 'ICP/USDT',
+    'VET/USDT', 'ALGO/USDT', 'AAVE/USDT', 'UNI/USDT', 'MKR/USDT',
+    'RUNE/USDT', 'GRT/USDT', 'LDO/USDT', 'TIA/USDT', 'JUP/USDT',
+    'PYTH/USDT', 'JTO/USDT', 'ORDI/USDT', 'SATS/USDT', 'RAY/USDT',
+    'JASMY/USDT', 'GALA/USDT', 'SAND/USDT', 'MANA/USDT', 'AXS/USDT',
+    'CHZ/USDT', 'ENJ/USDT', 'IMX/USDT', 'APE/USDT', 'DYDX/USDT',
+    'GMT/USDT', 'STX/USDT', 'KAS/USDT', 'XLM/USDT', 'EOS/USDT',
+    'KAVA/USDT', 'FLOW/USDT', 'EGLD/USDT', 'MINA/USDT', 'ROSE/USDT',
+    'ZIL/USDT', 'IOTA/USDT', 'KSM/USDT', 'ZEC/USDT', 'DASH/USDT',
+    'COMP/USDT', 'SNX/USDT', 'CRV/USDT', '1INCH/USDT', 'LRC/USDT',
+    'BAT/USDT', 'ZRX/USDT', 'ANKR/USDT', 'HOT/USDT', 'ONE/USDT',
+    'CELO/USDT', 'WOO/USDT', 'MASK/USDT', 'ENS/USDT', 'BLUR/USDT',
+    'AR/USDT', 'LPT/USDT', 'RNDR/USDT', 'AGIX/USDT', 'OCEAN/USDT'
   ],
   forex: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 'USD/CAD', 'NZD/USD', 'EUR/JPY', 'GBP/JPY', 'XAU/USD'],
   stock: ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMZN', 'META', 'GOOGL', 'PETR4.SA', 'VALE3.SA', 'ITUB4.SA'],
-  commodity: ['GC=F', 'SI=F', 'CL=F', 'NG=F', 'KC=F', 'ZS=F', 'ZC=F']
+  commodity: ['GC=F', 'SI=F', 'CL=F', 'NG=F', 'KC=F', 'ZS=F', 'ZC=F', 'HG=F', 'CT=F', 'SB=F']
 });
 
 export const ANDROS_INTELLIGENT_PROVIDER_PRIORITY = Object.freeze({
@@ -96,13 +110,18 @@ export async function setAndrosIntelligentEnabledSetting(enabled) {
 }
 
 export function getAndrosIntelligentCycleMinutes() {
-  const raw = Number(process.env.ANDROS_INTELLIGENT_INTERVAL_MINUTES || 5);
-  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 5;
+  const raw = Number(process.env.ANDROS_INTELLIGENT_INTERVAL_MINUTES || 2);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 2;
 }
 
 export function getAndrosIntelligentMaxAssetsPerCycle() {
-  const raw = Number(process.env.ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE || 60);
-  return Number.isFinite(raw) ? Math.max(1, Math.min(60, Math.floor(raw))) : 60;
+  const raw = Number(process.env.ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE || 120);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(120, Math.floor(raw))) : 120;
+}
+
+export function getAndrosIntelligentAssetConcurrency() {
+  const raw = Number(process.env.ANDROS_INTELLIGENT_ASSET_CONCURRENCY || 4);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(12, Math.floor(raw))) : 4;
 }
 
 export function timeframeToMs(timeframe) {

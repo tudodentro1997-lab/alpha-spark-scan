@@ -9,6 +9,7 @@ import { BTCMacroCompass } from "./BTCMacroCompass";
 import { MacroTrendCard } from "./MacroTrendCard";
 import { LiquidityMap } from "./LiquidityMap";
 import { HoldPortfolioPanel } from "./HoldPortfolioPanel";
+import { OverviewOpportunities } from "./OverviewOpportunities";
 import { 
   X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
   Layers 
@@ -121,6 +122,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
                 compact
               />
               <HoldPortfolioPanel onAnalyze={onAnalyze} />
+              <OverviewOpportunities />
               
               {data?.importantNews && data.importantNews.length > 0 && (
                 <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />

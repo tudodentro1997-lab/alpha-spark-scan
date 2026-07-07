@@ -45,6 +45,13 @@ Sinal aprovado -> Risk Guard -> sizing -> ordem -> protecao -> trade no banco ->
 - Essa revalidacao bloqueia a ordem se o sinal estiver velho, se o preco ja perdeu stop, ja atingiu TP1, ficou perto demais do alvo, ou se o RR ao vivo ficou abaixo do minimo configurado.
 - Em modo REAL, rotinas privadas de saldo/posicao nao devem usar cliente publico sem chave. Se API key/secret nao estiverem carregadas, o executor deve pular sync privado, registrar aviso controlado e impedir consulta/ordem real.
 
+## 2026-07-07 - Pausa da auditoria simulada para priorizar Andros IA
+
+- `NEXUS_SIMULATED_AUDIT_ENABLED=false` pausa os timers de auditoria simulada Nexus (`monitorOpenSimulatedTrades` e fechamento diario).
+- A pausa reduz chamadas de API usadas para acompanhar TP/STOP simulado e libera margem para coleta do Andros IA.
+- Isso nao altera executor real, Risk Guard, Sinais Automaticos ou contratos de execucao.
+- Para voltar a medir auditoria simulada, reativar a flag e reiniciar/refreshar o scheduler.
+
 Links:
 - [[regras_nexus]]
 - [[backtest]]

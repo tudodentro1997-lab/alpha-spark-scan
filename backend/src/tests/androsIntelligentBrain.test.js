@@ -30,12 +30,27 @@ import {
   detectMultiTimeframeTurnOrder,
   summarizeSimilarityResult
 } from '../services/androsIntelligent/androsIntelligentSimilarityService.js';
-import { ANDROS_INTELLIGENT_TIMEFRAMES } from '../services/androsIntelligent/androsIntelligentConfig.js';
+import {
+  ANDROS_INTELLIGENT_FIXED_ASSETS,
+  ANDROS_INTELLIGENT_TIMEFRAMES
+} from '../services/androsIntelligent/androsIntelligentConfig.js';
 
 test('Andros IA Inteligente carrega o servico completo isolado', async () => {
   const mod = await import('../services/androsIntelligent/androsIntelligentService.js');
   assert.equal(typeof mod.androsIntelligentService.getStatus, 'function');
   assert.equal(mod.androsIntelligentService.getStatus().brain, 'andros_ia_inteligente');
+});
+
+test('Andros IA Inteligente mantem universo fixo deterministico de 120 ativos', () => {
+  const rows = Object.entries(ANDROS_INTELLIGENT_FIXED_ASSETS)
+    .flatMap(([market, symbols]) => symbols.map(symbol => `${market}:${symbol}`));
+
+  assert.equal(rows.length, 120);
+  assert.equal(new Set(rows).size, 120);
+  assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.crypto.length, 90);
+  assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.forex.length, 10);
+  assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.stock.length, 10);
+  assert.equal(ANDROS_INTELLIGENT_FIXED_ASSETS.commodity.length, 10);
 });
 
 function makeTrendCandles({ start = 100, count = 90, step = -0.2, volume = 1000 } = {}) {

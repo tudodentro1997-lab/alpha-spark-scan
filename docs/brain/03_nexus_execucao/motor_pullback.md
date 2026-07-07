@@ -35,6 +35,14 @@ Exigir:
 - Stop curto demais dentro do ruido normal.
 - Encerrar cedo demais por micro candle contra.
 
+## Registro de mudancas
+
+### 2026-07-07 - EMA21/EMA50 como zona de valor em shadow
+
+- PullbackAgent passou a aceitar `marketContext.maContext`.
+- EMA21/EMA50 podem marcar zona de valor e ajudar a bloquear chase quando o preco esta esticado.
+- Media movel nao libera entrada sozinha; ainda exige confirmacao de retomada, volume/timing e plano de risco.
+
 ## Links
 
 - [[motor_visao_geral]]

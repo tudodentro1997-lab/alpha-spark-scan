@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-07-07 - Blindagem da auditoria simulada e status do Andros IA
+
+Tipo: seguranca, observabilidade, andros-ia, auditoria-simulada
+Modulo: Andros IA Inteligente / Nexus Execucao / Seguranca
+Arquivos alterados:
+- `.env.example`
+- `backend/src/services/simulatedNexusAuditService.js`
+- `backend/src/services/androsIntelligent/androsIntelligentService.js`
+- `backend/src/tests/simulatedNexusAuditService.test.js`
+- `backend/src/tests/androsIntelligentBrain.test.js`
+- `docs/brain/03_nexus_execucao/andros_ia_inteligente.md`
+- `docs/brain/03_nexus_execucao/nexus_execucao.md`
+- `docs/brain/04_infra_dados/seguranca.md`
+- `docs/brain/05_historico_auditorias/changelog.md`
+
+Resumo:
+- `NEXUS_SIMULATED_AUDIT_ENABLED=false` agora bloqueia tambem o servico, nao apenas o scheduler.
+- Com auditoria simulada off, `registerSimulatedTradeFromSignal()` nao cria trade simulado, `monitorOpenSimulatedTrades()` nao consulta candles e `runDailySimulatedAuditIfNeeded()` nao fecha diario.
+- `androsIntelligentService.getStatus()` passou a expor intervalo, maximo de ativos, concorrencia e estimativas por hora.
+- `.env.example` foi sanitizado para remover segredo JWT realista e credenciais reais de Gmail.
+- A app password/senha exposta precisa ser rotacionada no provedor.
+- Mantidos 120 ativos fixos, intervalo de 2 minutos e concorrencia 4.
+- Radar Nexus, Auto Signals operacional, Risk Guard e execucao nao foram alterados.
+
+Validacao:
+- `node --check backend\src\services\simulatedNexusAuditService.js`
+- `node --check backend\src\services\androsIntelligent\androsIntelligentService.js`
+- `node --check backend\src\tests\simulatedNexusAuditService.test.js`
+- `node --check backend\src\tests\androsIntelligentBrain.test.js`
+- `node --test backend\src\tests\simulatedNexusAuditService.test.js`
+- `node --test backend\src\tests\androsIntelligentBrain.test.js`
+
+Links:
+- [[andros_ia_inteligente]]
+- [[nexus_execucao]]
+- [[seguranca]]
+
 ## 2026-07-07 - Andros IA com coleta ampliada e auditoria simulada pausada
 
 Tipo: configuracao, andros-ia, coleta-observacional

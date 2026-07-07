@@ -48,6 +48,8 @@ Sinal aprovado -> Risk Guard -> sizing -> ordem -> protecao -> trade no banco ->
 ## 2026-07-07 - Pausa da auditoria simulada para priorizar Andros IA
 
 - `NEXUS_SIMULATED_AUDIT_ENABLED=false` pausa os timers de auditoria simulada Nexus (`monitorOpenSimulatedTrades` e fechamento diario).
+- A mesma flag tambem blinda `registerSimulatedTradeFromSignal()`, `monitorOpenSimulatedTrades()` e `runDailySimulatedAuditIfNeeded()` dentro de `simulatedNexusAuditService.js`.
+- Com auditoria off, o servico retorna `NEXUS_SIMULATED_AUDIT_DISABLED`, nao cria trade simulado, nao chama `exchange.fetchOHLCV`, nao fecha auditoria diaria e nao apaga historico.
 - A pausa reduz chamadas de API usadas para acompanhar TP/STOP simulado e libera margem para coleta do Andros IA.
 - Isso nao altera executor real, Risk Guard, Sinais Automaticos ou contratos de execucao.
 - Para voltar a medir auditoria simulada, reativar a flag e reiniciar/refreshar o scheduler.

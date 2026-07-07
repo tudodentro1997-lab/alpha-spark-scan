@@ -3,8 +3,23 @@ import assert from 'node:assert/strict';
 import {
   buildDailyAuditSummary,
   evaluateTradeOnCandles,
-  isEligibleSimulatedNexusSignal
+  isEligibleSimulatedNexusSignal,
+  monitorOpenSimulatedTrades,
+  registerSimulatedTradeFromSignal,
+  runDailySimulatedAuditIfNeeded
 } from '../services/simulatedNexusAuditService.js';
+import { exchange } from '../services/exchange.js';
+
+function withEnv(name, value, fn) {
+  const previous = process.env[name];
+  process.env[name] = value;
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+}
 
 test('aceita apenas sinal com direcao, entrada, stop e alvo tecnicamente validos', () => {
   const valid = isEligibleSimulatedNexusSignal({
@@ -146,4 +161,64 @@ test('resumo diario consolida win rate, pnl e streaks', () => {
   assert.equal(summary.totalPnlPercent, 2);
   assert.equal(summary.maxWinStreak, 2);
   assert.equal(summary.maxLossStreak, 1);
+});
+
+test('NEXUS_SIMULATED_AUDIT_ENABLED=false impede registerSimulatedTradeFromSignal', async () => {
+  await withEnv('NEXUS_SIMULATED_AUDIT_ENABLED', 'false', async () => {
+    const result = await registerSimulatedTradeFromSignal({
+      signalId: 'disabled-signal',
+      direction: 'LONG',
+      decisionStatus: 'PUBLISHED',
+      entry: 100,
+      stopLoss: 95,
+      takeProfit1: 110
+    });
+
+    assert.deepEqual(result, {
+      created: false,
+      skipped: true,
+      reason: 'NEXUS_SIMULATED_AUDIT_DISABLED'
+    });
+  });
+});
+
+test('NEXUS_SIMULATED_AUDIT_ENABLED=false impede monitorOpenSimulatedTrades', async () => {
+  await withEnv('NEXUS_SIMULATED_AUDIT_ENABLED', 'false', async () => {
+    const result = await monitorOpenSimulatedTrades({ limit: 1 });
+
+    assert.deepEqual(result, {
+      skipped: true,
+      reason: 'NEXUS_SIMULATED_AUDIT_DISABLED'
+    });
+  });
+});
+
+test('monitorOpenSimulatedTrades nao chama exchange.fetchOHLCV quando auditoria esta off', async () => {
+  await withEnv('NEXUS_SIMULATED_AUDIT_ENABLED', 'false', async () => {
+    const original = exchange.fetchOHLCV;
+    let calls = 0;
+    exchange.fetchOHLCV = async () => {
+      calls += 1;
+      throw new Error('fetchOHLCV should not be called');
+    };
+    try {
+      const result = await monitorOpenSimulatedTrades({ limit: 1 });
+      assert.equal(result.skipped, true);
+      assert.equal(result.reason, 'NEXUS_SIMULATED_AUDIT_DISABLED');
+      assert.equal(calls, 0);
+    } finally {
+      exchange.fetchOHLCV = original;
+    }
+  });
+});
+
+test('runDailySimulatedAuditIfNeeded retorna skipped quando auditoria esta off', async () => {
+  await withEnv('NEXUS_SIMULATED_AUDIT_ENABLED', 'false', async () => {
+    const result = await runDailySimulatedAuditIfNeeded();
+
+    assert.deepEqual(result, {
+      skipped: true,
+      reason: 'NEXUS_SIMULATED_AUDIT_DISABLED'
+    });
+  });
 });

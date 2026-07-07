@@ -17,6 +17,7 @@ import {
   ANDROS_INTELLIGENT_PROVIDER_PRIORITY,
   ANDROS_INTELLIGENT_TIMEFRAMES,
   getAndrosIntelligentAssetConcurrency,
+  getAndrosIntelligentCycleMinutes,
   getAndrosIntelligentMaxAssetsPerCycle,
   getAndrosIntelligentEnabledSetting,
   isAndrosIntelligentEnabled,
@@ -54,11 +55,20 @@ class AndrosIntelligentService {
   }
 
   getStatus() {
+    const intervalMinutes = getAndrosIntelligentCycleMinutes();
+    const maxAssetsPerCycle = getAndrosIntelligentMaxAssetsPerCycle();
+    const assetConcurrency = getAndrosIntelligentAssetConcurrency();
+    const estimatedCyclesPerHour = 60 / intervalMinutes;
     return {
       enabled: isAndrosIntelligentEnabled(),
       running: this.running,
       lastCycle: this.lastCycle,
       lastError: this.lastError,
+      intervalMinutes,
+      maxAssetsPerCycle,
+      assetConcurrency,
+      estimatedCyclesPerHour,
+      estimatedAssetsPerHour: estimatedCyclesPerHour * maxAssetsPerCycle,
       providerHealth: androsIntelligentRateLimiter.getHealth(),
       brain: 'andros_ia_inteligente',
       isolatedFrom: 'andros_ui_brand'

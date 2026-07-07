@@ -41,6 +41,17 @@ test('Andros IA Inteligente carrega o servico completo isolado', async () => {
   assert.equal(mod.androsIntelligentService.getStatus().brain, 'andros_ia_inteligente');
 });
 
+test('Andros IA Inteligente expõe frequencia real no status', async () => {
+  const mod = await import('../services/androsIntelligent/androsIntelligentService.js');
+  const status = mod.androsIntelligentService.getStatus();
+
+  assert.equal(status.intervalMinutes, 2);
+  assert.equal(status.maxAssetsPerCycle, 120);
+  assert.equal(status.assetConcurrency, 4);
+  assert.equal(status.estimatedCyclesPerHour, 30);
+  assert.equal(status.estimatedAssetsPerHour, 3600);
+});
+
 test('Andros IA Inteligente mantem universo fixo deterministico de 120 ativos', () => {
   const rows = Object.entries(ANDROS_INTELLIGENT_FIXED_ASSETS)
     .flatMap(([market, symbols]) => symbols.map(symbol => `${market}:${symbol}`));

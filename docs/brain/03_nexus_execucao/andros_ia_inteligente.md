@@ -150,6 +150,7 @@ Nota de calibragem: o valor padrao `60` existe para tentar cobrir o universo fix
 - A auditoria simulada Nexus pode ser pausada por `NEXUS_SIMULATED_AUDIT_ENABLED=false`, liberando chamadas que eram usadas pelo monitor TP/STOP simulado.
 - `.env`, `backend/.env` e `.env.example` foram alinhados para `ANDROS_INTELLIGENT_INTERVAL_MINUTES=2`, `ANDROS_INTELLIGENT_MAX_ASSETS_PER_CYCLE=120` e `ANDROS_INTELLIGENT_ASSET_CONCURRENCY=4`.
 - O Andros IA passou a permitir processamento concorrente de ativos com rate limiter por provedor preservado.
+- `GET /api/admin/andros-intelligent/status` agora expõe `intervalMinutes`, `maxAssetsPerCycle`, `assetConcurrency`, `estimatedCyclesPerHour` e `estimatedAssetsPerHour`.
 - Para processo backend ja em execucao, e necessario reiniciar ou refrescar o scheduler para carregar o novo `.env`.
 - A coleta continua observacional: nao gera sinal, nao executa ordem e nao recalibra motor oficial sozinha.
 

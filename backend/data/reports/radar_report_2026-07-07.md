@@ -1,6 +1,6 @@
 # Relatório de Desempenho do Radar — 2026-07-07
 
-*Gerado em: 07/07/2026, 12:12:37*
+*Gerado em: 07/07/2026, 14:59:46*
 
 *Win Rate considera TP1 + SL como acerto parcial. PnL (R) e veredito usam somente PnL realizado/conservador; MFE fica separado como potencial, nao como lucro.*
 
@@ -8,17 +8,17 @@
 
 | Janela | Sinais gerados | Pendentes | Fechados | Tocaram TP | Loss final | Expirou sem alvo | Tocaram Stop | Win Rate | PnL realizado (R) | MFE potencial (R) | Veredito |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| **Ultima 1h** | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 0R | NEUTRO |
-| **Ultimas 4h** | 30 | 30 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 7.9125R | NEUTRO |
-| **Ultimas 24h** | 35 | 35 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 13.2152R | NEUTRO |
-| **Hoje** | 35 | 35 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 13.2152R | NEUTRO |
+| **Ultima 1h** | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 0.9697R | NEUTRO |
+| **Ultimas 4h** | 45 | 45 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 10.8013R | NEUTRO |
+| **Ultimas 24h** | 61 | 61 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 14.8892R | NEUTRO |
+| **Hoje** | 61 | 61 | 0 | 0 | 0 | 0 | 0 | 0% | 0R | 14.8892R | NEUTRO |
 
 ## Resumo Geral
 
 | Métrica | Valor |
 | --- | --- |
-| **Total de Sinais** | 35 |
-| **Sinais Pendentes** | 35 |
+| **Total de Sinais** | 61 |
+| **Sinais Pendentes** | 61 |
 | **Sinais Fechados** | 0 |
 | **Vitórias (Wins)** | 0 |
 | **Derrotas (Losses)** | 0 |
@@ -31,36 +31,37 @@
 | **Tocaram Stop (inclui parcial TP + SL)** | 0 |
 | **Win Rate** | 0% |
 | **Total PnL Realizado (R)** | 0R |
-| **MFE Potencial Total (R)** | 13.2152R |
+| **MFE Potencial Total (R)** | 14.8892R |
 | **Veredito** | NEUTRO |
-| **Média MFE (R)** | 0.3776R |
-| **Média MAE (R)** | 0.1592R |
+| **Média MFE (R)** | 0.2441R |
+| **Média MAE (R)** | 0.1202R |
 | **Expirou sem alvo** | 0 |
-| **Oportunidades Perdidas (+1R)** | 1 |
-| **Bloqueios Corretos (-1R)** | 2 |
+| **Oportunidades Perdidas (+1R)** | 6 |
+| **Bloqueios Corretos (-1R)** | 1 |
 
 ## Por Origem do Sinal
 
 | Origem | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) |
 | --- | --- | --- | --- | --- | --- |
-| **Analise manual** | 10 | 0 | 0% | 0R | 0.9696R |
-| **Descoberta rapida** | 2 | 0 | 0% | 0R | 4.9044R |
-| **Spot publico** | 1 | 0 | 0% | 0R | 0.4949R |
-| **Scheduler operacional** | 22 | 0 | 0% | 0R | 6.8463R |
+| **Analise manual** | 10 | 0 | 0% | 0R | 1.3528R |
+| **Descoberta rapida** | 4 | 0 | 0% | 0R | 5.8038R |
+| **Spot publico** | 2 | 0 | 0% | 0R | 1.9426R |
+| **Scheduler operacional** | 45 | 0 | 0% | 0R | 5.79R |
 
 ## Por Score
 
 | Faixa | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Score 65 a 75** | 18 | 0 | 0% | 0R | 12.2256R | 1 | 2 |
-| **Sem faixa definida** | 17 | 0 | 0% | 0R | 0.9896R | 0 | 0 |
+| **Score 65 a 75** | 34 | 0 | 0% | 0R | 12.8714R | 6 | 0 |
+| **Score 75 a 85** | 1 | 0 | 0% | 0R | 0.545R | 0 | 1 |
+| **Sem faixa definida** | 26 | 0 | 0% | 0R | 1.4728R | 0 | 0 |
 
 ## Por Tipo de Trade
 
 | Tipo | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Pullback** | 8 | 0 | 0% | 0R | 8.2908R | 0 | 1 |
-| **Continuacao de tendencia** | 20 | 0 | 0% | 0R | 4.9244R | 1 | 1 |
+| **Pullback** | 14 | 0 | 0% | 0R | 9.6492R | 5 | 1 |
+| **Continuacao de tendencia** | 40 | 0 | 0% | 0R | 5.24R | 1 | 0 |
 | **Rompimento** | 1 | 0 | 0% | 0R | 0R | 0 | 0 |
 | **Compressao** | 2 | 0 | 0% | 0R | 0R | 0 | 0 |
 | **Lateralizacao** | 4 | 0 | 0% | 0R | 0R | 0 | 0 |
@@ -69,14 +70,14 @@
 
 | Estágio | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Tese formada** | 25 | 0 | 0% | 0R | 12.2456R | 1 | 2 |
-| **Sem etapa definida** | 10 | 0 | 0% | 0R | 0.9696R | 0 | 0 |
+| **Tese formada** | 51 | 0 | 0% | 0R | 13.5364R | 6 | 1 |
+| **Sem etapa definida** | 10 | 0 | 0% | 0R | 1.3528R | 0 | 0 |
 
 ## Por Rota
 
 | Rota | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Oportunidades Perdidas | Bloqueios Corretos |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Continuacao de tendencia** | 35 | 0 | 0% | 0R | 13.2152R | 1 | 2 |
+| **Continuacao de tendencia** | 61 | 0 | 0% | 0R | 14.8892R | 6 | 1 |
 
 ## Análise de Bloqueios (Blockers)
 
@@ -97,27 +98,29 @@
 
 | Ativo | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) | Média MFE | Média MAE |
 | --- | --- | --- | --- | --- | --- | --- |
-| **VANRY/USDT** | 6 | 0 | 0% | 0R | 0.7501R | 0.125R | 0R |
+| **NVDA/USDT** | 9 | 0 | 0% | 0R | 0.01R | 0.0011R | -0.2667R |
+| **META/USDT** | 9 | 0 | 0% | 0R | 0.14R | 0.0156R | -0.0867R |
+| **EURJPY=X/USDT** | 7 | 0 | 0% | 0R | 0.11R | 0.0157R | -0.0171R |
+| **VANRY/USDT** | 6 | 0 | 0% | 0R | 1.8299R | 0.305R | 0R |
 | **AAVE/USDT** | 5 | 0 | 0% | 0R | 0.7144R | 0.1429R | 0.0196R |
-| **META/USDT** | 4 | 0 | 0% | 0R | 1.3222R | 0.3306R | 0.3552R |
-| **NVDA/USDT** | 4 | 0 | 0% | 0R | 0R | 0R | 0R |
-| **EURJPY=X/USDT** | 3 | 0 | 0% | 0R | 0.02R | 0.0067R | 0R |
+| **AMZN/USDT** | 5 | 0 | 0% | 0R | 0.08R | 0.016R | -0.066R |
+| **TSLA/USDT** | 4 | 0 | 0% | 0R | 0.1R | 0.025R | -0.0675R |
 | **BBAS3.SA/USDT** | 3 | 0 | 0% | 0R | 0R | 0R | 0R |
+| **NEAR/USDT** | 3 | 0 | 0% | 0R | 0.4706R | 0.1569R | 0.2689R |
 | **MON/USDT** | 2 | 0 | 0% | 0R | 1.5436R | 0.7718R | 1.0291R |
-| **AMZN/USDT** | 2 | 0 | 0% | 0R | 0R | 0R | 0R |
-| **TSLA/USDT** | 2 | 0 | 0% | 0R | 0R | 0R | 0R |
-| **INTC/USDT** | 1 | 0 | 0% | 0R | 2.7897R | 2.7897R | 0.5619R |
-| **FET/USDT** | 1 | 0 | 0% | 0R | 1.1708R | 1.1708R | 0.3309R |
-| **ENJ/USDT** | 1 | 0 | 0% | 0R | 0.8555R | 0.8555R | 1.0506R |
-| **MU/USDT** | 1 | 0 | 0% | 0R | 4.0489R | 4.0489R | 0.0534R |
+| **HUMA/USDT** | 2 | 0 | 0% | 0R | 2.4198R | 1.2099R | 1.3176R |
+| **CLO/USDT** | 2 | 0 | 0% | 0R | 1.3915R | 0.6957R | 1.1242R |
+| **MU/USDT** | 1 | 0 | 0% | 0R | 4.0489R | 4.0489R | 1.3903R |
+| **APE/USDT** | 1 | 0 | 0% | 0R | 0.7511R | 0.7511R | 0.676R |
+| **AERO/USDT** | 1 | 0 | 0% | 0R | 0.545R | 0.545R | 1.1938R |
 
 ## Por Timeframe
 
 | Timeframe | Total | Fechados | Win Rate | PnL realizado (R) | MFE potencial (R) |
 | --- | --- | --- | --- | --- | --- |
-| **15m** | 24 | 0 | 0% | 0R | 9.2577R |
-| **1h** | 5 | 0 | 0% | 0R | 3.2431R |
+| **15m** | 48 | 0 | 0% | 0R | 11.3293R |
 | **5m** | 2 | 0 | 0% | 0R | 0R |
+| **1h** | 7 | 0 | 0% | 0R | 2.8455R |
 | **1d** | 2 | 0 | 0% | 0R | 0R |
 | **4h** | 2 | 0 | 0% | 0R | 0.7144R |
 

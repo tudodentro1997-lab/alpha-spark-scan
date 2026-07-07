@@ -1,5 +1,12 @@
 # Seguranca
 
+## 2026-07-07 - Sanitizacao de secrets no .env.example
+
+- `.env.example` deixou de conter `JWT_SECRET` realista e credenciais reais de Gmail.
+- Valores exemplo agora usam placeholders: `change-me-in-production`, `your-email@example.com` e `your-app-password`.
+- App password/senha de Gmail que estava exposta em exemplo deve ser rotacionada imediatamente no provedor.
+- Arquivos de exemplo nao devem conter e-mail pessoal, token real, senha, app password ou segredo reutilizavel.
+
 ## 2026-06-29 - Guardrails do Andros IA Inteligente
 
 - O [[andros_ia_inteligente]] e admin-only e suas rotas ficam em `/api/admin/andros-intelligent/*`.

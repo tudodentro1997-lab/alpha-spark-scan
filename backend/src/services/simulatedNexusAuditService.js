@@ -22,6 +22,10 @@ const AUTO_SIGNAL_FEED_SOURCES = new Set([
 ]);
 const TRADITIONAL_MARKETS = new Set(['forex', 'stock', 'commodity']);
 
+function isSimulatedNexusAuditEnabled() {
+  return String(process.env.NEXUS_SIMULATED_AUDIT_ENABLED || 'true').toLowerCase() !== 'false';
+}
+
 function round(value, digits = 4) {
   const number = Number(value);
   if (!Number.isFinite(number)) return 0;
@@ -146,6 +150,10 @@ function firstReason(record = {}) {
 }
 
 export async function registerSimulatedTradeFromSignal(record = {}) {
+  if (!isSimulatedNexusAuditEnabled()) {
+    return { created: false, skipped: true, reason: 'NEXUS_SIMULATED_AUDIT_DISABLED' };
+  }
+
   const check = isEligibleSimulatedNexusSignal(record);
   if (!check.eligible) return { created: false, reason: check.reason };
 
@@ -302,6 +310,10 @@ async function fetchClosedCandlesAfterTrade(trade) {
 }
 
 export async function monitorOpenSimulatedTrades({ limit = 80 } = {}) {
+  if (!isSimulatedNexusAuditEnabled()) {
+    return { skipped: true, reason: 'NEXUS_SIMULATED_AUDIT_DISABLED' };
+  }
+
   const trades = await SimulatedNexusTrade.find({ status: 'OPEN' }).sort({ openedAt: 1 }).limit(limit);
   let checked = 0;
   let closed = 0;
@@ -438,6 +450,10 @@ export async function buildAndSaveDailyAudit({ date = getAuditDayKey(), sourceGr
 }
 
 export async function runDailySimulatedAuditIfNeeded() {
+  if (!isSimulatedNexusAuditEnabled()) {
+    return { skipped: true, reason: 'NEXUS_SIMULATED_AUDIT_DISABLED' };
+  }
+
   const today = getAuditDayKey();
   const setting = await Settings.findOne({ key: 'nexus_sim_audit_last_daily_close' });
   const lastClosed = setting?.value;

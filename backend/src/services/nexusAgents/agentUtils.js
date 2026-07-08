@@ -2,6 +2,7 @@ export const isFiniteNumber = value => typeof value === 'number' && Number.isFin
 
 export function toClosedCandles(candles = []) {
   return (Array.isArray(candles) ? candles : [])
+    .filter(candle => candle?.isClosed !== false && candle?.closed !== false && candle?.isFinal !== false)
     .filter(candle => [candle?.open, candle?.high, candle?.low, candle?.close].every(value => Number.isFinite(Number(value))))
     .map(candle => ({
       ...candle,

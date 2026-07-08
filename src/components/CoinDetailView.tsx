@@ -172,8 +172,26 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   };
 
 
-  const getTfSignalStyles = (signal?: string) => {
-    const s = (signal || '').toUpperCase();
+  const getTfSignalStyles = (signal?: any) => {
+    const entryStatus = typeof signal === "object" ? String(signal.entryStatus || signal.status || "").toUpperCase() : "";
+    const direction = typeof signal === "object" ? String(signal.direction || "").toUpperCase() : "";
+    const s = (typeof signal === "object" ? direction : (signal || '')).toUpperCase();
+    if (entryStatus === "WAIT_PULLBACK" || entryStatus === "LATE_ENTRY_BLOCKED") {
+      return {
+        text: 'text-amber-300',
+        bg: 'bg-amber-400/10',
+        border: 'border-amber-400/30',
+        label: `${direction || 'DIR'} WAIT`
+      };
+    }
+    if (entryStatus === "SCOUT_ONLY") {
+      return {
+        text: 'text-cyan-300',
+        bg: 'bg-cyan-400/10',
+        border: 'border-cyan-400/30',
+        label: `${direction || 'DIR'} SCOUT`
+      };
+    }
     if (s === 'LONG' || s === 'BUY') {
       return {
         text: 'text-[#00FF9C]',
@@ -325,9 +343,18 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const actionUpper = tradeAction.toUpperCase();
   const isLongPlan = actionUpper.includes("LONG") || actionUpper.includes("COMPRA") || asset.signal === "Long";
   const isShortPlan = actionUpper.includes("SHORT") || actionUpper.includes("VENDA") || asset.signal === "Short";
-  const canEnterNow = asset.decisionFilter?.action === "Entrar" || asset.isExecutable === true || asset.signalStage === "EXECUTABLE";
+  const manualVerdict = asset.manualEntryVerdict || null;
+  const canEnterNow = manualVerdict
+    ? manualVerdict.entryNow === true
+    : asset.decisionFilter?.action === "Entrar" || asset.isExecutable === true || asset.signalStage === "EXECUTABLE" || asset.signalStage === "ENTRY_RELEASED";
   const operationLabel = canEnterNow
     ? "Entrada liberada"
+    : manualVerdict?.status === "WAIT_PULLBACK"
+      ? "Aguardar pullback/reteste"
+      : manualVerdict?.status === "LATE_ENTRY_BLOCKED"
+        ? "Entrada bloqueada: movimento esticado"
+        : manualVerdict?.status === "SCOUT_ONLY"
+          ? "Apenas scout pequeno"
     : asset.decisionFilter?.action === "Evitar"
       ? "Nao operar agora"
       : "Aguardar confirmacao";
@@ -345,14 +372,19 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
   const requiredConfirmation = cockpitPlan?.confirmation
     || asset.detailedAnalysis?.operationalPlan?.requiredConfirmation
     || asset.entryConditions?.whenToEnter
+    || manualVerdict?.nextAction
     || "Aguardar um gatilho confirmado antes de considerar entrada.";
   const androsVerdict = canEnterNow
     ? "Entrada liberada com plano completo"
+    : manualVerdict?.reason
+      ? `Direcao: ${manualVerdict.direction}. Entrada agora: bloqueada. ${manualVerdict.reason}`
     : asset.decisionFilter?.action === "Evitar"
       ? "Nao operar agora"
       : "Setup em validacao";
   const androsNowAction = canEnterNow
     ? "Operar somente dentro da zona planejada, com stop ativo e tamanho de risco definido."
+    : manualVerdict?.nextAction
+      ? manualVerdict.nextAction
     : asset.decisionFilter?.action === "Evitar"
       ? "Ficar fora. A leitura atual nao entrega assimetria suficiente para uma entrada profissional."
       : "Aguardar confirmacao. A ideia existe, mas ainda precisa provar gatilho, timing e risco/retorno.";
@@ -483,7 +515,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
           <div className="relative z-10 px-4 py-2 border-b border-[#4F46E5]/15 bg-[#0a0a1a]/60 backdrop-blur-md">
             <div className="flex gap-2 overflow-x-auto no-scrollbar py-1">
               {["5m", "15m", "1h", "4h", "1d"].map((tf) => {
-                const signal = rawAsset.analyses?.[tf]?.signal || rawAsset.summary?.[tf] || "NO_TRADE";
+                const signal = rawAsset.summary?.[tf] || rawAsset.analyses?.[tf]?.manualEntryVerdict || rawAsset.analyses?.[tf]?.signal || "NO_TRADE";
                 const styles = getTfSignalStyles(signal);
                 const isActive = activeTF === tf;
                 return (
@@ -1003,7 +1035,7 @@ export function CoinDetailView({ asset: rawAsset, onBack, onSimulate }: CoinDeta
             </div>
             <div className="flex-1 flex gap-3 overflow-x-auto no-scrollbar">
               {["5m", "15m", "1h", "4h", "1d"].map((tf) => {
-                const signal = rawAsset.analyses?.[tf]?.signal || rawAsset.summary?.[tf] || "NO_TRADE";
+                const signal = rawAsset.summary?.[tf] || rawAsset.analyses?.[tf]?.manualEntryVerdict || rawAsset.analyses?.[tf]?.signal || "NO_TRADE";
                 const styles = getTfSignalStyles(signal);
                 const isActive = activeTF === tf;
                 return (

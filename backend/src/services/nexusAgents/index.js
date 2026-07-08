@@ -3,8 +3,11 @@ import { ChartPatternAgent } from './ChartPatternAgent.js';
 import { ContinuationAgent, FalseBreakoutAgent, LiquiditySweepAgent, PullbackAgent, ReversalAgent } from './PriceActionAgents.js';
 import { VolumeConfirmationAgent } from './VolumeConfirmationAgent.js';
 import { MultiTimeframeBiasAgent } from './MultiTimeframeBiasAgent.js';
+import { MomentumConfirmationAgent } from './MomentumConfirmationAgent.js';
 import { RiskPlanAgent } from './RiskPlanAgent.js';
 import { NexusConflictResolver } from './NexusConflictResolver.js';
+import { buildNexusAgentExplanation } from './NexusAgentExplanation.js';
+import { buildNexusSignalSnapshot } from './signalSnapshot.js';
 
 export {
   BreakoutRetestAgent,
@@ -16,8 +19,11 @@ export {
   FalseBreakoutAgent,
   VolumeConfirmationAgent,
   MultiTimeframeBiasAgent,
+  MomentumConfirmationAgent,
   RiskPlanAgent,
-  NexusConflictResolver
+  NexusConflictResolver,
+  buildNexusAgentExplanation,
+  buildNexusSignalSnapshot
 };
 
 export function createDefaultNexusAgents(options = {}) {
@@ -41,7 +47,8 @@ export function runNexusAgents(input = {}, options = {}) {
 
   const confirmers = [
     new VolumeConfirmationAgent(options.volume),
-    new MultiTimeframeBiasAgent(options.multiTimeframe)
+    new MultiTimeframeBiasAgent(options.multiTimeframe),
+    new MomentumConfirmationAgent(options.momentum)
   ];
   if (bestThesis && ['WAIT_CONFIRMATION', 'SCOUT_READY', 'SETUP', 'ENTRY', 'EXECUTABLE'].includes(bestThesis.status)) {
     confirmers.push(new RiskPlanAgent(options.risk));
@@ -52,9 +59,17 @@ export function runNexusAgents(input = {}, options = {}) {
     : confirmers.slice(0, 2).map(agent => agent.analyze(input));
   const outputs = [...primaryOutputs, ...confirmerOutputs];
   const resolver = new NexusConflictResolver(options.resolver);
+  const final = resolver.resolve(outputs, input);
+  const explanation = buildNexusAgentExplanation(final);
+  const snapshot = buildNexusSignalSnapshot(final, input);
   return {
     outputs,
-    final: resolver.resolve(outputs, input)
+    final: {
+      ...final,
+      explanation
+    },
+    explanation,
+    snapshot
   };
 }
 

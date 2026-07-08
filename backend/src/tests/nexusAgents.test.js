@@ -5,6 +5,7 @@ import {
   ContinuationAgent,
   FalseBreakoutAgent,
   LiquiditySweepAgent,
+  MomentumConfirmationAgent,
   NexusConflictResolver,
   PullbackAgent,
   ReversalAgent,
@@ -53,6 +54,18 @@ test('BreakoutRetestAgent returns SETUP for closed breakout without retest', () 
   assert.equal(result.confirmationPlan.retestRequired, true);
   assert.equal(result.earlyEntryPlan.risk, 'HIGH');
   assert.equal(result.radarOnly, true);
+  assert.equal(result.executionCandidate, false);
+});
+
+test('MomentumConfirmationAgent does not generate signal without structural thesis', () => {
+  const result = new MomentumConfirmationAgent().analyze({
+    symbol: 'BTCUSDT',
+    market: 'crypto',
+    timeframe: '15m',
+    candles: makeBaseCandles(60, 100, 0.1)
+  });
+
+  assert.equal(result.status, 'NO_SIGNAL');
   assert.equal(result.executionCandidate, false);
 });
 
@@ -304,6 +317,93 @@ test('NexusConflictResolver merges two LONG theses into one strengthened signal'
   assert.deepEqual(final.mergedAgents, ['BreakoutRetestAgent', 'VolumeConfirmationAgent']);
   assert.ok(final.finalConfidence > 72);
   assert.equal(final.sendToRadar, true);
+  assert.ok(Array.isArray(final.agents));
+  assert.ok(Array.isArray(final.why));
+  assert.ok(Array.isArray(final.nextSteps));
+  assert.equal(final.direction, 'LONG');
+  assert.equal(final.status, 'ENTRY');
+});
+
+test('NexusConflictResolver blocks confirmed signal when volume is too weak', () => {
+  const resolver = new NexusConflictResolver();
+  const final = resolver.resolve([
+    {
+      agent: 'BreakoutRetestAgent',
+      symbol: 'BTCUSDT',
+      timeframe: '15m',
+      status: 'ENTRY',
+      direction: 'LONG',
+      confidence: 78,
+      score: 78,
+      weight: 1.15,
+      entryZone: { bottom: 100, top: 101, midpoint: 100.5 },
+      stopLoss: 98.8,
+      takeProfit: [103],
+      riskReward: 2,
+      confirmations: ['retest_confirmed'],
+      blockers: [],
+      warnings: [],
+      reason: 'Ready.'
+    },
+    {
+      agent: 'VolumeConfirmationAgent',
+      symbol: 'BTCUSDT',
+      timeframe: '15m',
+      status: 'PRE_MOVEMENT',
+      direction: 'LONG',
+      confidence: 30,
+      warnings: ['VOLUME_TOO_WEAK_FOR_CONFIRMATION'],
+      blockers: [],
+      confirmations: [],
+      reason: 'Volume fraco.'
+    }
+  ]);
+
+  assert.equal(final.finalStatus, 'BLOCKED');
+  assert.ok(final.blockers.includes('VOLUME_TOO_WEAK_FOR_CONFIRMED_SIGNAL'));
+  assert.equal(final.entryAllowed, false);
+});
+
+test('NexusConflictResolver lowers confidence when MTF is counter trend', () => {
+  const resolver = new NexusConflictResolver();
+  const base = {
+    agent: 'BreakoutRetestAgent',
+    symbol: 'BTCUSDT',
+    timeframe: '15m',
+    status: 'ENTRY',
+    direction: 'LONG',
+    confidence: 78,
+    score: 78,
+    weight: 1,
+    entryZone: { bottom: 100, top: 101, midpoint: 100.5 },
+    stopLoss: 98.8,
+    takeProfit: [103],
+    riskReward: 2,
+    confirmations: ['retest_confirmed'],
+    blockers: [],
+    warnings: [],
+    reason: 'Ready.'
+  };
+  const aligned = resolver.resolve([base]);
+  const counter = resolver.resolve([
+    base,
+    {
+      agent: 'MultiTimeframeBiasAgent',
+      symbol: 'BTCUSDT',
+      timeframe: '15m',
+      status: 'PRE_MOVEMENT',
+      direction: 'LONG',
+      confidence: 38,
+      score: 38,
+      weight: 0.85,
+      warnings: ['SIGNAL_COUNTER_HIGHER_TIMEFRAME'],
+      blockers: [],
+      confirmations: [],
+      reason: 'Contra HTF.'
+    }
+  ]);
+
+  assert.ok(counter.finalConfidence < aligned.finalConfidence);
 });
 
 test('NexusConflictResolver converts similar LONG and SHORT readings into CONFLICT', () => {
@@ -379,6 +479,11 @@ test('runNexusAgents returns final decision trace without external AI calls', ()
   assert.ok(Array.isArray(result.outputs));
   assert.ok(result.final.decisionTrace.route);
   assert.ok(result.final.decisionTrace.thresholds);
+  assert.ok(Array.isArray(result.final.agents));
+  assert.ok(Array.isArray(result.final.why));
+  assert.ok(Array.isArray(result.final.nextSteps));
+  assert.ok(result.explanation.title);
+  assert.ok(result.snapshot.signalId);
 });
 
 test('runNexusAgents treats WATCHING thesis as Radar scout without RiskPlan hard block', () => {
@@ -406,4 +511,34 @@ test('runNexusAgents treats WATCHING thesis as Radar scout without RiskPlan hard
   assert.equal(result.final.sendToAutoSignals, false);
   assert.equal(result.final.executionCandidate, false);
   assert.ok(!result.outputs.some(output => output.agent === 'RiskPlanAgent'));
+});
+
+test('BaseAgent filters candles explicitly marked as open', () => {
+  const candles = makeBaseCandles(35, 100, 0.1);
+  const openCandle = { ...candle(35, 500), isClosed: false };
+  const result = new MomentumConfirmationAgent().analyze({
+    symbol: 'BTCUSDT',
+    timeframe: '15m',
+    candles: [...candles, openCandle],
+    thesis: { direction: 'LONG', status: 'WAIT_CONFIRMATION' }
+  });
+
+  assert.notEqual(result.currentPrice, 500);
+});
+
+test('runNexusAgents snapshot preserves original data when final is later mutated', () => {
+  const candles = makeBaseCandles(40, 96.2, 0.08);
+  candles[candles.length - 1] = candle(39, 99.45, { open: 99.25, high: 99.7, low: 99.1, volume: 1150 });
+  const result = runNexusAgents({
+    symbol: 'BTCUSDT',
+    market: 'crypto',
+    timeframe: '15m',
+    candles,
+    levels: { resistance: [100], support: [96] }
+  }, { agents: [new BreakoutRetestAgent()] });
+  const originalStatus = result.snapshot.status;
+  result.final.status = 'MUTATED';
+
+  assert.equal(result.snapshot.status, originalStatus);
+  assert.equal(Object.isFrozen(result.snapshot), true);
 });

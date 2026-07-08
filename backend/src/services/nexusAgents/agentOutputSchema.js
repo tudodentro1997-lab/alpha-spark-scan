@@ -47,6 +47,12 @@ export function createAgentOutput(agent, input = {}, overrides = {}) {
     direction: 'NEUTRAL',
     confirmed: false,
     confidence: 0,
+    score: null,
+    weight: null,
+    bias: null,
+    riskLevel: null,
+    explain: [],
+    uiLabel: null,
     phase: 'invalidated',
     pattern: null,
     currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
@@ -86,6 +92,9 @@ export function normalizeAgentOutput(output = {}) {
         ? 'CONFIRMATION_PENDING'
         : 'PRE_MOVEMENT';
   const confidence = clampInt(output.confidence, 0, 100);
+  const score = clampInt(output.score ?? confidence, 0, 100);
+  const weight = normalizeWeight(output.weight, output.agent);
+  const bias = normalizeBias(output.bias, direction);
   const takeProfit = Array.isArray(output.takeProfit)
     ? output.takeProfit.filter(Number.isFinite)
     : Number.isFinite(output.takeProfit)
@@ -97,6 +106,8 @@ export function normalizeAgentOutput(output = {}) {
   const missingConfirmations = uniqueStrings(output.missingConfirmations?.length ? output.missingConfirmations : inferMissingConfirmations(status, output));
   const sendToRadar = output.sendToRadar ?? shouldSendToRadar(status, radarMode);
   const sendToAutoSignals = output.sendToAutoSignals ?? (confirmed && status === 'EXECUTABLE' && output.executionCandidate === true && !output.blockers?.length);
+  const riskLevel = normalizeRiskLevel(output.riskLevel ?? output.earlyEntryPlan?.risk, status, output);
+  const explain = normalizeExplain(output.explain, output);
 
   return {
     ...output,
@@ -105,6 +116,12 @@ export function normalizeAgentOutput(output = {}) {
     direction,
     confirmed,
     confidence,
+    score,
+    weight,
+    bias,
+    riskLevel,
+    explain,
+    uiLabel: output.uiLabel || friendlyAgentName(output.agent),
     confirmationPlan,
     earlyEntryPlan,
     invalidationPlan,
@@ -140,6 +157,67 @@ function clampInt(value, min, max) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return min;
   return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
+function normalizeWeight(weight, agent) {
+  const parsed = Number(weight);
+  if (Number.isFinite(parsed) && parsed > 0) return Math.min(2, Math.max(0.1, parsed));
+  return {
+    RiskPlanAgent: 1.25,
+    BreakoutRetestAgent: 1.15,
+    ChartPatternAgent: 1.05,
+    PullbackAgent: 1.05,
+    ContinuationAgent: 1.05,
+    ReversalAgent: 1.05,
+    LiquiditySweepAgent: 1.05,
+    FalseBreakoutAgent: 1.05,
+    VolumeConfirmationAgent: 0.9,
+    MultiTimeframeBiasAgent: 0.85,
+    MomentumConfirmationAgent: 0.8
+  }[agent] || 1;
+}
+
+function normalizeBias(bias, direction) {
+  const value = String(bias || '').toLowerCase();
+  if (['bullish', 'bearish', 'neutral'].includes(value)) return value;
+  if (direction === 'LONG') return 'bullish';
+  if (direction === 'SHORT') return 'bearish';
+  return 'neutral';
+}
+
+function normalizeRiskLevel(value, status, output) {
+  const upper = String(value || '').toUpperCase();
+  if (['LOW', 'MEDIUM', 'HIGH'].includes(upper)) return upper;
+  if (output.blockers?.length || ['PRE_MOVEMENT', 'WATCHING'].includes(status)) return 'HIGH';
+  if (['WAIT_CONFIRMATION', 'SETUP', 'SCOUT_READY'].includes(status)) return 'MEDIUM';
+  return 'LOW';
+}
+
+function normalizeExplain(explain, output) {
+  const lines = Array.isArray(explain) ? explain : [];
+  const generated = [
+    output.reason,
+    ...(output.confirmations || []).slice(0, 2).map(item => `Confirmacao: ${item}`),
+    ...(output.warnings || []).slice(0, 2).map(item => `Alerta: ${item}`),
+    ...(output.blockers || []).slice(0, 2).map(item => `Bloqueio: ${item}`)
+  ];
+  return uniqueStrings([...lines, ...generated]).slice(0, 8);
+}
+
+function friendlyAgentName(agent) {
+  return {
+    ChartPatternAgent: 'Padroes graficos',
+    BreakoutRetestAgent: 'Rompimento e reteste',
+    PullbackAgent: 'Pullback',
+    ContinuationAgent: 'Continuacao',
+    ReversalAgent: 'Reversao',
+    LiquiditySweepAgent: 'Liquidez',
+    FalseBreakoutAgent: 'Falso rompimento',
+    VolumeConfirmationAgent: 'Volume',
+    MultiTimeframeBiasAgent: 'Multi-timeframe',
+    MomentumConfirmationAgent: 'Momentum',
+    RiskPlanAgent: 'Plano de risco'
+  }[agent] || agent || 'Agente Nexus';
 }
 
 function uniqueStrings(values) {

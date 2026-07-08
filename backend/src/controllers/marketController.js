@@ -23,6 +23,8 @@ import { analysisCache } from '../utils/cache.js';
 import { limitConcurrency } from '../utils/concurrency.js';
 import { isAdminUser } from '../middlewares/auth.js';
 import logger from '../utils/logger.js';
+import mongoose from 'mongoose';
+import { getLastDbWriteError } from '../utils/dbErrorTracker.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -416,7 +418,28 @@ async function validateScreenshotWithApi({ symbol, timeframe, marketType, visual
 }
 
 export const getHealth = (req, res) => {
-  sendSuccess(res, { status: "ok", uptime: process.uptime() });
+  const mongooseState = mongoose.connection.readyState;
+  const states = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
+  
+  const payload = {
+    status: "ok",
+    uptime: process.uptime(),
+    database: {
+      connection: states[mongooseState] || 'unknown'
+    }
+  };
+  
+  const lastError = getLastDbWriteError();
+  if (lastError) {
+    payload.database.lastWriteError = lastError;
+    const errorAge = Date.now() - new Date(lastError.timestamp).getTime();
+    // Se o erro ocorreu nos últimos 15 minutos, marca o status como degradado (visível no painel admin)
+    if (errorAge < 15 * 60 * 1000) {
+      payload.status = "degraded";
+    }
+  }
+  
+  sendSuccess(res, payload);
 };
 
 export const postChartScreenshotAnalysis = async (req, res) => {
@@ -1671,5 +1694,171 @@ export const getFundamentalScan = async (req, res) => {
     sendSuccess(res, scan);
   } catch (error) {
     sendError(res, error, error.statusCode || 500);
+  }
+};
+
+export const getPatternHunterCards = async (req, res) => {
+  try {
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+    const userEmail = (req.user?.email || '').toLowerCase();
+    const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
+
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
+    const unlockedSet = new Set(user?.unlockedSignals || []);
+
+    const { PatternHunterDetection } = await import('../models/PatternHunterDetection.js');
+    const { PATTERN_NAMES_PT, STATUS_LABELS_PT, DIRECTION_LABELS_PT } = await import('../services/patternHunterAgent.js');
+    
+    // Buscar os top 3 padrões recentes com score >= 70
+    const detections = await PatternHunterDetection.find({
+      strengthScore: { $gte: 70 },
+      patternStatus: { $ne: 'INVALIDATED' }
+    })
+    .sort({ strengthScore: -1, detectedAt: -1 })
+    .limit(3)
+    .lean();
+
+    const cards = detections.map(det => {
+      const cardId = `pattern_${det._id.toString()}`;
+      const isUnlocked = isAdmin || unlockedSet.has(cardId);
+      
+      const card = {
+        id: cardId,
+        asset: det.asset,
+        market: det.market,
+        timeframe: det.timeframe,
+        patternType: det.patternType,
+        patternName: PATTERN_NAMES_PT[det.patternType] || det.patternType,
+        detectedAt: det.detectedAt,
+        patternStatus: det.patternStatus,
+        patternStatusPt: STATUS_LABELS_PT[det.patternStatus] || det.patternStatus,
+        directionBias: det.directionBias,
+        directionBiasPt: DIRECTION_LABELS_PT[det.directionBias] || det.directionBias,
+        strengthScore: det.strengthScore,
+        riskLevel: det.riskLevel,
+        costCredits: 20,
+        isUnlocked
+      };
+
+      if (isUnlocked) {
+        card.entryTrigger = det.entryTrigger;
+        card.aggressiveEntry = det.aggressiveEntry;
+        card.conservativeEntry = det.conservativeEntry;
+        card.invalidationLevel = det.invalidationLevel;
+        card.stopSuggestion = det.stopSuggestion;
+        card.technicalTargets = det.technicalTargets;
+        card.currentDistanceToBreakout = det.currentDistanceToBreakout;
+        card.candlesSinceBreakout = det.candlesSinceBreakout;
+        card.volumeConfirmation = det.volumeConfirmation;
+        card.multiTimeframeContext = det.multiTimeframeContext;
+      } else {
+        // Mascara os preços e níveis sensíveis se não estiver desbloqueado
+        card.entryTrigger = undefined;
+        card.aggressiveEntry = undefined;
+        card.conservativeEntry = undefined;
+        card.invalidationLevel = undefined;
+        card.stopSuggestion = undefined;
+        card.technicalTargets = undefined;
+      }
+
+      return card;
+    });
+
+    sendSuccess(res, cards);
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const unlockPatternHunterCard = async (req, res) => {
+  try {
+    const { cardId } = req.body;
+    if (!cardId) {
+      return res.status(400).json({ success: false, error: 'O ID do card é obrigatório.' });
+    }
+
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+    }
+
+    // Se já estiver desbloqueado, apenas retorna sucesso
+    if (user.unlockedSignals && user.unlockedSignals.includes(cardId)) {
+      return res.json({ success: true, message: 'Card já desbloqueado anteriormente.' });
+    }
+
+    const { saasManager } = await import('../services/saasManager.js');
+
+    // Consome 20 créditos (unlock_pattern_hunter cost)
+    try {
+      await saasManager.consumeCredits(user._id, 'unlock_pattern_hunter', cardId);
+    } catch (err) {
+      return res.status(402).json({
+        success: false,
+        error: err.message || 'Saldo de créditos insuficiente.',
+        code: 'INSUFFICIENT_CREDITS',
+        required: 20
+      });
+    }
+
+    // Salva o card como desbloqueado na conta do usuário
+    if (!user.unlockedSignals) {
+      user.unlockedSignals = [];
+    }
+    user.unlockedSignals.push(cardId);
+    await user.save();
+
+    res.json({ success: true, message: 'Card desbloqueado com sucesso!' });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+export const getPatternHunterAnalysis = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cleanId = id.replace('pattern_', '');
+
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@alphaspark.com').toLowerCase();
+    const userEmail = (req.user?.email || '').toLowerCase();
+    const isAdmin = userEmail === adminEmail || req.user?.isAdmin;
+
+    const { User } = await import('../models/User.js');
+    const user = await User.findOne({
+      $or: [ { uid: req.user?.uid }, { email: req.user?.email } ]
+    });
+
+    const unlockedSet = new Set(user?.unlockedSignals || []);
+    const isUnlocked = isAdmin || unlockedSet.has(id) || unlockedSet.has(`pattern_${cleanId}`);
+
+    if (!isUnlocked) {
+      return res.status(403).json({
+        success: false,
+        error: 'Acesso negado. Desbloqueie este padrão gráfico para ver a análise completa.',
+        code: 'PATTERN_LOCKED'
+      });
+    }
+
+    const { PatternHunterDetection } = await import('../models/PatternHunterDetection.js');
+    const detection = await PatternHunterDetection.findById(cleanId).lean();
+
+    if (!detection) {
+      return res.status(404).json({ success: false, error: 'Padrão gráfico não encontrado.' });
+    }
+
+    const { generatePatternContextAnalysis } = await import('../services/patternHunterAgent.js');
+    const analysis = await generatePatternContextAnalysis(detection);
+
+    sendSuccess(res, analysis);
+  } catch (error) {
+    sendError(res, error);
   }
 };

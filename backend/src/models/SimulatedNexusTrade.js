@@ -49,5 +49,6 @@ const simulatedNexusTradeSchema = new mongoose.Schema({
 simulatedNexusTradeSchema.index({ dayKey: 1, sourceGroup: 1 });
 simulatedNexusTradeSchema.index({ status: 1, openedAt: 1 });
 simulatedNexusTradeSchema.index({ symbol: 1, strategyType: 1, timeframe: 1 });
+simulatedNexusTradeSchema.index({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
 export const SimulatedNexusTrade = mongoose.model('SimulatedNexusTrade', simulatedNexusTradeSchema);

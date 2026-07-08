@@ -16,6 +16,7 @@ const androsIntelligentSnapshotSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 androsIntelligentSnapshotSchema.index({ market: 1, symbol: 1, timestamp: -1 });
+androsIntelligentSnapshotSchema.index({ timestamp: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 
 export const AndrosIntelligentSnapshot = mongoose.models.AndrosIntelligentSnapshot
   || mongoose.model('AndrosIntelligentSnapshot', androsIntelligentSnapshotSchema);

@@ -19,6 +19,7 @@ const androsIntelligentObservationSchema = new mongoose.Schema({
 
 androsIntelligentObservationSchema.index({ status: 1, timestamp: 1 });
 androsIntelligentObservationSchema.index({ market: 1, symbol: 1, eventType: 1, timestamp: -1 });
+androsIntelligentObservationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60 });
 
 export const AndrosIntelligentObservation = mongoose.models.AndrosIntelligentObservation
   || mongoose.model('AndrosIntelligentObservation', androsIntelligentObservationSchema);

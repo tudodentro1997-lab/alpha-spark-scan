@@ -12,6 +12,7 @@ import {
   getAndrosIntelligentEnabledSetting,
   isAndrosIntelligentEnabled
 } from './androsIntelligent/androsIntelligentConfig.js';
+import { runPatternHunterCycle, getPatternHunterIntervalMinutes, isPatternHunterEnabled } from './patternHunterAgent.js';
 
 function isSimulatedNexusAuditEnabled() {
   return String(process.env.NEXUS_SIMULATED_AUDIT_ENABLED || 'true').toLowerCase() !== 'false';
@@ -40,6 +41,8 @@ class SchedulerService {
     this.simulatedAuditDailyTimer = null;
     this.androsIntelligentTimer = null;
     this.androsIntelligentBootTimer = null;
+    this.patternHunterTimer = null;
+    this.patternHunterBootTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.publicSpotScanIntervalMinutes = 15;
@@ -98,6 +101,8 @@ class SchedulerService {
     if (this.simulatedAuditDailyTimer) { clearInterval(this.simulatedAuditDailyTimer); this.simulatedAuditDailyTimer = null; }
     if (this.androsIntelligentTimer) { clearInterval(this.androsIntelligentTimer); this.androsIntelligentTimer = null; }
     if (this.androsIntelligentBootTimer) { clearTimeout(this.androsIntelligentBootTimer); this.androsIntelligentBootTimer = null; }
+    if (this.patternHunterTimer) { clearInterval(this.patternHunterTimer); this.patternHunterTimer = null; }
+    if (this.patternHunterBootTimer) { clearTimeout(this.patternHunterBootTimer); this.patternHunterBootTimer = null; }
   }
 
   start() {
@@ -471,6 +476,7 @@ class SchedulerService {
     }
 
     void this.refreshAndrosIntelligentScheduler();
+    this.startPatternHunterScheduler();
   }
 
   async refreshAndrosIntelligentScheduler() {
@@ -513,6 +519,39 @@ class SchedulerService {
     if (this.androsIntelligentBootTimer) {
       clearTimeout(this.androsIntelligentBootTimer);
       this.androsIntelligentBootTimer = null;
+    }
+  }
+
+  startPatternHunterScheduler() {
+    if (this.patternHunterTimer) return;
+    if (!isPatternHunterEnabled()) {
+      logger.info('[SCHEDULER] Pattern Hunter desativado por configuração.');
+      return;
+    }
+    const intervalMs = getPatternHunterIntervalMinutes() * 60 * 1000;
+    const runCycle = async () => {
+      try {
+        await runPatternHunterCycle();
+      } catch (e) {
+        logger.error(`[SCHEDULER] Erro no ciclo do Pattern Hunter: ${e.message}`);
+      }
+    };
+    this.patternHunterTimer = setInterval(runCycle, intervalMs);
+    this.patternHunterBootTimer = setTimeout(() => {
+      this.patternHunterBootTimer = null;
+      if (this.patternHunterTimer) void runCycle();
+    }, 30000); // 30s pós-boot
+    logger.info(`[SCHEDULER] Pattern Hunter iniciado (intervalo: ${getPatternHunterIntervalMinutes()}m).`);
+  }
+
+  stopPatternHunterScheduler() {
+    if (this.patternHunterTimer) {
+      clearInterval(this.patternHunterTimer);
+      this.patternHunterTimer = null;
+    }
+    if (this.patternHunterBootTimer) {
+      clearTimeout(this.patternHunterBootTimer);
+      this.patternHunterBootTimer = null;
     }
   }
 

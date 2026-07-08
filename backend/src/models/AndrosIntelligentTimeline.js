@@ -69,6 +69,7 @@ const androsIntelligentTimelineSchema = new mongoose.Schema({
 
 androsIntelligentTimelineSchema.index({ market: 1, symbol: 1, anchorTime: -1 });
 androsIntelligentTimelineSchema.index({ eventType: 1, outcomeLabel: 1, anchorTime: -1 });
+androsIntelligentTimelineSchema.index({ createdAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60 });
 
 export const AndrosIntelligentTimeline = mongoose.models.AndrosIntelligentTimeline
   || mongoose.model('AndrosIntelligentTimeline', androsIntelligentTimelineSchema);

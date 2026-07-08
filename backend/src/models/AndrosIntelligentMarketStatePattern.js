@@ -53,6 +53,7 @@ marketStatePatternSchema.index(
   { unique: true }
 );
 marketStatePatternSchema.index({ occurrences: -1, confirmationRate: -1, lastUpdatedAt: -1 });
+marketStatePatternSchema.index({ lastUpdatedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
 export const AndrosIntelligentMarketStatePattern = mongoose.models.AndrosIntelligentMarketStatePattern
   || mongoose.model('AndrosIntelligentMarketStatePattern', marketStatePatternSchema);

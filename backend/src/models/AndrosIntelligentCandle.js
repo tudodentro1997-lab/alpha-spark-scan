@@ -20,7 +20,7 @@ androsIntelligentCandleSchema.index(
   { market: 1, symbol: 1, provider: 1, timeframe: 1, openTime: 1 },
   { unique: true }
 );
-androsIntelligentCandleSchema.index({ fetchedAt: 1 });
+androsIntelligentCandleSchema.index({ fetchedAt: 1 }, { expireAfterSeconds: 15 * 24 * 60 * 60 });
 
 export const AndrosIntelligentCandle = mongoose.models.AndrosIntelligentCandle
   || mongoose.model('AndrosIntelligentCandle', androsIntelligentCandleSchema);

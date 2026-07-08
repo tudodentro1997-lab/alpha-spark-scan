@@ -242,6 +242,51 @@ export const authApi = {
         return res;
     },
 
+    async fetchPatternHunterCards(): Promise<any[]> {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${getApiBaseUrl()}/market/pattern-hunter`, {
+            headers: {
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            }
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.error || 'Failed to fetch pattern hunter cards.');
+        }
+        return res.data || [];
+    },
+
+    async unlockPatternHunterCard(cardId: string) {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${getApiBaseUrl()}/market/pattern-hunter/unlock`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({ cardId })
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.error || 'Failed to unlock pattern card.');
+        }
+        return res;
+    },
+
+    async fetchPatternHunterAnalysis(cardId: string): Promise<any> {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`${getApiBaseUrl()}/market/pattern-hunter/analysis/${cardId}`, {
+            headers: {
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            }
+        });
+        const res = await response.json();
+        if (!response.ok || res.success === false) {
+            throw new Error(res.error || 'Failed to fetch pattern analysis.');
+        }
+        return res.data;
+    },
+
     isLoggedIn() {
         return !!localStorage.getItem('auth_token');
     }

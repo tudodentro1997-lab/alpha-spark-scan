@@ -1,6 +1,26 @@
 import mongoose from 'mongoose';
 import logger from '../utils/logger.js';
 import { config } from './env.js';
+import { setLastDbWriteError } from '../utils/dbErrorTracker.js';
+
+// Registra plugin global para capturar erros de escrita do MongoDB
+mongoose.plugin((schema) => {
+  const handleError = (error, doc, next) => {
+    if (error) {
+      setLastDbWriteError(error);
+    }
+    next(error);
+  };
+  
+  schema.post('save', handleError);
+  schema.post('insertMany', handleError);
+  schema.post('updateOne', handleError);
+  schema.post('updateMany', handleError);
+  schema.post('findOneAndUpdate', handleError);
+  schema.post('findOneAndDelete', handleError);
+  schema.post('deleteOne', handleError);
+  schema.post('deleteMany', handleError);
+});
 
 export const connectDB = async () => {
   const uri = config.mongoUri;

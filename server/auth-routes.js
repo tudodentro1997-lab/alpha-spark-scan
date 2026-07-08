@@ -67,15 +67,15 @@ const JWT_SECRET = process.env.JWT_SECRET || 'alpha-spark-secret-key-2024';
 let transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
-        user: process.env.GMAIL_USER || 'tudodentro1997@gmail.com',
-        pass: process.env.GMAIL_PASS || 'saabebxqblqxvtra'
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_PASS
     }
 });
 
 const sendOTPEmail = async (email, code) => {
     logger.info(`[AUTH] Tentando enviar e-mail para ${email}...`);
     const mailOptions = {
-        from: '"Alpha Spark Scan" <tudodentro1997@gmail.com>',
+        from: `"Alpha Spark Scan" <${process.env.GMAIL_USER || 'noreply@alphaspark.com'}>`,
         to: email,
         subject: 'Seu Código de Acesso Alpha Spark',
         html: `

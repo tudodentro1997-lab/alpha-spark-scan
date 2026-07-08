@@ -57,5 +57,6 @@ export const FEATURE_COSTS = {
   'alpha_radar_hourly': 5,
   'unlock_signal': 10,
   'unlock_auto_signals': 20,
-  'unlock_nexus_radar': 30
+  'unlock_nexus_radar': 30,
+  'unlock_pattern_hunter': 20
 };

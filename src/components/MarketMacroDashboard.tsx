@@ -10,6 +10,7 @@ import { MacroTrendCard } from "./MacroTrendCard";
 import { LiquidityMap } from "./LiquidityMap";
 import { HoldPortfolioPanel } from "./HoldPortfolioPanel";
 import { OverviewOpportunities } from "./OverviewOpportunities";
+import { PatternHunterCards } from "./PatternHunterCards";
 import { 
   X, TrendingUp, ShieldCheck, Target, AlertTriangle, 
   Layers 
@@ -123,6 +124,7 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
               />
               <HoldPortfolioPanel onAnalyze={onAnalyze} />
               <OverviewOpportunities />
+              <PatternHunterCards />
               
               {data?.importantNews && data.importantNews.length > 0 && (
                 <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />

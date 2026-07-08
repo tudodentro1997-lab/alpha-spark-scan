@@ -36,7 +36,7 @@ function readJournal() {
 
 function writeJournal(records) {
   ensureDataFile();
-  fs.writeFileSync(JOURNAL_PATH, JSON.stringify(records.slice(-5000), null, 2), 'utf8');
+  fs.writeFileSync(JOURNAL_PATH, JSON.stringify(records.slice(-1000), null, 2), 'utf8');
 }
 
 function stableJournalId(prefix, parts = []) {
@@ -552,6 +552,17 @@ export function buildSignalRecord(analysis, meta = {}) {
 export function recordSignal(analysis, meta = {}) {
   try {
     const record = buildSignalRecord(analysis, meta);
+    
+    // Evitar salvar registros NEUTRAL ou NO_TRADE desnecessários
+    const direction = String(record.direction || '').toUpperCase();
+    if (direction === 'NO_TRADE' || direction === 'NEUTRAL' || direction === 'NO_SIGNAL') {
+      const isExecuted = meta.executionOutcome === 'EXECUTED' || 
+                         String(meta.opportunityStage).toUpperCase() === 'EXECUTED';
+      if (!isExecuted) {
+        return null; // Descarta registros sem execução real/auditada
+      }
+    }
+
     let records = updatePendingOpportunityAudits(readJournal(), analysis, meta);
     const exists = records.some(item =>
       item.symbol === record.symbol &&
@@ -1083,7 +1094,7 @@ export function mergeJournalRecordSnapshots(currentRecords = [], updatedRecords 
     merged.push(record);
   }
 
-  return merged.slice(-5000);
+  return merged.slice(-1000);
 }
 
 export function mergeJournalRecords(updatedRecords, { baseRecordIds = [] } = {}) {

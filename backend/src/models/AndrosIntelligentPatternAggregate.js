@@ -58,6 +58,7 @@ androsIntelligentPatternAggregateSchema.index(
   { unique: true }
 );
 androsIntelligentPatternAggregateSchema.index({ occurrences: -1, confirmationRate: -1, lastUpdatedAt: -1 });
+androsIntelligentPatternAggregateSchema.index({ lastUpdatedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
 
 export const AndrosIntelligentPatternAggregate = mongoose.models.AndrosIntelligentPatternAggregate
   || mongoose.model('AndrosIntelligentPatternAggregate', androsIntelligentPatternAggregateSchema);

@@ -28,6 +28,9 @@ router.get('/auto-signals', requireAuth, apiLimiter, marketController.getAutoSig
 router.post('/auto-signals/unlock', requireAuth, apiLimiter, marketController.unlockAutoSignal);
 router.get('/opportunities', requireAuth, apiLimiter, marketController.getOpportunities);
 router.post('/opportunities/unlock', requireAuth, apiLimiter, marketController.unlockOpportunity);
+router.get('/pattern-hunter', requireAuth, apiLimiter, marketController.getPatternHunterCards);
+router.post('/pattern-hunter/unlock', requireAuth, apiLimiter, marketController.unlockPatternHunterCard);
+router.get('/pattern-hunter/analysis/:id', requireAuth, apiLimiter, marketController.getPatternHunterAnalysis);
 router.get('/news', apiLimiter, marketController.getNews);
 router.get('/fundamental', requireAuth, requireCredits('analise_fundamental', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalAnalysis);
 router.get('/fundamental-entry', requireAuth, requireCredits('analise_simples', { refundOnFailure: true }), apiLimiter, marketController.getFundamentalEntryAnalysis);

@@ -20,6 +20,7 @@ const androsIntelligentOutcomeSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 androsIntelligentOutcomeSchema.index({ market: 1, symbol: 1, timeframe: 1, outcomeLabel: 1 });
+androsIntelligentOutcomeSchema.index({ createdAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60 });
 
 export const AndrosIntelligentOutcome = mongoose.models.AndrosIntelligentOutcome
   || mongoose.model('AndrosIntelligentOutcome', androsIntelligentOutcomeSchema);

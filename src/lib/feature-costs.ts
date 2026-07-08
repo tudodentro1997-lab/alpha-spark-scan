@@ -7,6 +7,7 @@ export const FEATURE_COSTS = {
   icoScan: 30,
   unlockAutoSignalOverview: 20,
   unlockNexusRadarOverview: 30,
+  unlockPatternHunter: 20,
 } as const;
 
 export type FeatureCostKey = keyof typeof FEATURE_COSTS;

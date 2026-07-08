@@ -308,7 +308,7 @@ export interface CryptoAsset {
   change24h: number;
   potentialMove: number;
   signal: Signal;
-  signalStage?: "EXECUTABLE" | "ENTRY" | "SETUP" | "WATCHING" | "BLOCKED" | "NEUTRAL";
+  signalStage?: "EXECUTABLE" | "ENTRY" | "ENTRY_RELEASED" | "WAIT_PULLBACK" | "LATE_ENTRY_BLOCKED" | "SCOUT_ONLY" | "DIRECTION_ONLY" | "SETUP" | "WATCHING" | "BLOCKED" | "NEUTRAL";
   setupQuality?: string;
   scoreBucket?: string;
   isExecutable?: boolean;
@@ -317,6 +317,17 @@ export interface CryptoAsset {
   guards?: any;
   executionBlockers?: string[];
   executionWarnings?: string[];
+  manualEntryVerdict?: {
+    direction: "SHORT" | "LONG" | "NO_TRADE";
+    entryNow: boolean;
+    status: "ENTRY_RELEASED" | "WAIT_PULLBACK" | "LATE_ENTRY_BLOCKED" | "SCOUT_ONLY" | "DIRECTION_ONLY" | "NO_TRADE";
+    reason: string;
+    nextAction: string;
+    idealPullbackZone?: { from: number | null; to: number | null; basedOn: string };
+    invalidationPrice: number | null;
+    triggerPrice: number | null;
+    riskWarning: string | null;
+  };
   scoreBreakdown?: Array<{ points: number; reason: string }>;
   confidenceScore: number;
   signalReason: string;

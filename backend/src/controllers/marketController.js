@@ -169,6 +169,33 @@ const directionFromAnalysis = (analysis = {}) => {
   return 'NO_TRADE';
 };
 
+const buildManualTimeframeSummary = (analysis = {}) => {
+  const verdict = analysis.manualEntryVerdict || {};
+  const direction = verdict.direction || directionFromAnalysis(analysis);
+  const blockers = [
+    ...(analysis.executionBlockers || []),
+    ...(analysis.entryTiming?.blockers || [])
+  ].filter(Boolean);
+  const blocked = verdict.entryNow === false && direction !== 'NO_TRADE' &&
+    (blockers.length > 0 || ['WAIT_PULLBACK', 'LATE_ENTRY_BLOCKED', 'SCOUT_ONLY', 'DIRECTION_ONLY'].includes(verdict.status || analysis.opportunityState));
+  return {
+    direction,
+    displaySignal: direction === 'NO_TRADE'
+      ? 'NO_TRADE'
+      : verdict.entryNow
+        ? `${direction} - entrada liberada`
+        : `Direcao: ${direction}. Entrada agora: ${blocked ? 'NAO LIBERADA' : 'aguardar confirmacao'}`,
+    entryStatus: verdict.status || (analysis.isExecutable ? 'ENTRY_RELEASED' : blocked ? 'WAIT_PULLBACK' : 'DIRECTION_ONLY'),
+    stage: analysis.signalStage || 'NEUTRAL',
+    opportunityState: analysis.opportunityState || null,
+    isExecutable: analysis.isExecutable === true,
+    blocked,
+    blockers,
+    waitReason: verdict.reason || analysis.validationPlan?.waitReason || analysis.noTradeReason || null,
+    nextAction: verdict.nextAction || analysis.entryTiming?.presentation?.nextAction || analysis.validationPlan?.activeScenario?.triggerText || null
+  };
+};
+
 const visualRegimeToDominant = (regime = '') => {
   const value = String(regime || '').toUpperCase();
   if (value.includes('SQUEEZE') || value.includes('COMPRESS')) return 'SQUEEZE';
@@ -844,7 +871,7 @@ export const getAnalyze = async (req, res) => {
           }
 
           analyses[tf] = analysis;
-          summary[tf] = analysis.rawSignal || analysis.signal || 'NO_TRADE';
+          summary[tf] = buildManualTimeframeSummary(analysis);
         } catch (err) {
           logger.error(`❌ [ENGINE] Erro ao analisar timeframe ${tf} para ${finalSymbol}: ${err.message}`);
         }

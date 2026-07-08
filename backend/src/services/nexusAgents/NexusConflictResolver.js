@@ -107,20 +107,25 @@ export class NexusConflictResolver {
     const winner = directional.sort((a, b) => statusRank(b.status) - statusRank(a.status) || b.confidence - a.confidence)[0] || aligned[0];
     const riskBlock = active.find(output => output.agent === 'RiskPlanAgent' && output.status === 'BLOCKED');
     const mtfBlock = active.find(output => output.agent === 'MultiTimeframeBiasAgent' && output.status === 'BLOCKED');
+    const volumeWeak = active.find(output => output.agent === 'VolumeConfirmationAgent' && output.warnings?.some(warning => ['VOLUME_TOO_WEAK_FOR_CONFIRMATION', 'LOW_RELATIVE_VOLUME'].includes(warning)));
+    const mtfCounter = active.find(output => output.agent === 'MultiTimeframeBiasAgent' && output.warnings?.includes('SIGNAL_COUNTER_HIGHER_TIMEFRAME'));
     const riskBlocksWinner = riskBlock && isSameThesis(riskBlock, winner);
     const strongestStatus = riskBlocksWinner || mtfBlock ? 'BLOCKED' : chooseFinalStatus(directional);
     const entry = winner?.entryZone?.midpoint ?? winner?.triggerPrice;
     const planOk = validDirectionalPlan(finalDirection, Number(entry), Number(winner?.stopLoss), winner?.takeProfit || []);
-    const finalStatus = planOk || ['WATCHING', 'SETUP', 'BLOCKED'].includes(strongestStatus)
+    let finalStatus = planOk || ['WATCHING', 'SETUP', 'BLOCKED'].includes(strongestStatus)
       ? strongestStatus
       : strongestStatus === 'EXECUTABLE' || strongestStatus === 'ENTRY'
         ? 'BLOCKED'
         : strongestStatus;
-    const finalConfidence = Math.min(this.options.confidenceCap, Math.round(sideScore(directional, finalDirection) + confirmationBonus(aligned)));
+    let finalConfidence = Math.min(this.options.confidenceCap, Math.round(sideScore(directional, finalDirection) + confirmationBonus(aligned)));
     const rr = Number(winner?.riskReward);
     const finalBlockers = [...blockers];
     if (!planOk && ['ENTRY', 'EXECUTABLE'].includes(strongestStatus)) finalBlockers.push('PLAN_INCOMPLETE');
     if (Number.isFinite(rr) && rr < this.options.minRiskReward) finalBlockers.push('RR_BELOW_MINIMUM');
+    if (volumeWeak && ['ENTRY', 'EXECUTABLE'].includes(finalStatus)) finalBlockers.push('VOLUME_TOO_WEAK_FOR_CONFIRMED_SIGNAL');
+    if (mtfCounter) finalConfidence = Math.max(0, finalConfidence - 12);
+    if (mtfCounter && finalStatus === 'EXECUTABLE') finalStatus = 'ENTRY';
     const confirmed = winner?.confirmed === true && ['ENTRY', 'EXECUTABLE'].includes(finalStatus) && !finalBlockers.length;
 
     return this.finalize({
@@ -130,6 +135,7 @@ export class NexusConflictResolver {
       finalDirection,
       confirmed,
       finalConfidence,
+      finalScore: finalConfidence,
       opportunityState: opportunityState(finalStatus, finalBlockers),
       mergedAgents: aligned.map(output => output.agent),
       winningThesis: winner?.reason || '',
@@ -155,6 +161,7 @@ export class NexusConflictResolver {
       sendToAutoSignals: confirmed && finalStatus === 'EXECUTABLE',
       executionCandidate: confirmed && finalStatus === 'EXECUTABLE',
       agentTrace,
+      agents: buildAgentsForUi(outputs),
       decisionTrace: {
         route: `merged_${finalDirection.toLowerCase()}`,
         scores: { LONG: longScore, SHORT: shortScore },
@@ -185,6 +192,16 @@ export class NexusConflictResolver {
       finalDirection: result.finalDirection || 'NEUTRAL',
       confirmed: Boolean(result.confirmed),
       finalConfidence: Math.max(0, Math.min(100, Number(result.finalConfidence || 0))),
+      finalScore: Math.max(0, Math.min(100, Number(result.finalScore ?? result.finalConfidence ?? 0))),
+      confidence: Math.max(0, Math.min(100, Number(result.confidence ?? result.finalConfidence ?? 0))),
+      direction: result.direction || result.finalDirection || 'NEUTRAL',
+      status: FINAL_STATUS_SET.has(result.status || result.finalStatus) ? (result.status || result.finalStatus) : 'NO_SIGNAL',
+      signalType: result.signalType || signalTypeFor(result.finalStatus),
+      riskLevel: result.riskLevel || riskLevelFor(result.finalStatus, result.blockers || [], result.warnings || []),
+      entryAllowed: Boolean(result.entryAllowed ?? (['ENTRY', 'EXECUTABLE'].includes(result.finalStatus) && !(result.blockers || []).length)),
+      summary: result.summary || buildSummary(result),
+      why: result.why || buildWhy(result),
+      nextSteps: result.nextSteps || buildNextSteps(result),
       opportunityState: result.opportunityState || 'WATCH',
       mergedAgents: result.mergedAgents || [],
       winningThesis: result.winningThesis || '',
@@ -200,6 +217,7 @@ export class NexusConflictResolver {
       blockers: unique(result.blockers || []),
       confirmations: unique(result.confirmations || []),
       warnings: unique(result.warnings || []),
+      agents: result.agents || buildAgentsForUi(result.agentTrace || []),
       agentTrace: result.agentTrace || [],
       decisionTrace: result.decisionTrace || { route: '', scores: {}, thresholds: this.thresholds(), rr: null, freshness: null, reasons: [] },
       sendToRadar: Boolean(result.sendToRadar),
@@ -212,8 +230,9 @@ export class NexusConflictResolver {
 function sideScore(outputs, direction) {
   const directional = outputs.filter(output => output.direction === direction);
   if (!directional.length) return 0;
-  const strongest = Math.max(...directional.map(output => Number(output.confidence || 0)));
-  const support = directional.slice(1).reduce((sum, output) => sum + Math.min(8, Number(output.confidence || 0) * 0.08), 0);
+  const weighted = directional.map(output => Number(output.score ?? output.confidence ?? 0) * Number(output.weight || 1));
+  const strongest = Math.max(...weighted);
+  const support = directional.slice(1).reduce((sum, output) => sum + Math.min(8, Number(output.score ?? output.confidence ?? 0) * Number(output.weight || 1) * 0.08), 0);
   return Math.round(Math.min(100, strongest + support));
 }
 
@@ -257,14 +276,20 @@ function summarizeRejected(outputs) {
 function buildAgentTrace(outputs) {
   return outputs.map(output => ({
     agent: output.agent,
+    uiLabel: output.uiLabel || output.agent,
     status: output.status,
     radarMode: output.radarMode,
     direction: output.direction,
+    bias: output.bias,
     confirmed: Boolean(output.confirmed),
     confidence: output.confidence,
+    score: output.score ?? output.confidence,
+    weight: output.weight ?? 1,
+    riskLevel: output.riskLevel,
     pattern: output.pattern,
     phase: output.phase,
     reason: output.reason,
+    explain: output.explain || [],
     blockers: output.blockers || [],
     warnings: output.warnings || [],
     confirmations: output.confirmations || [],
@@ -272,6 +297,65 @@ function buildAgentTrace(outputs) {
     confirmationPlan: output.confirmationPlan || null,
     invalidationPlan: output.invalidationPlan || null
   }));
+}
+
+function buildAgentsForUi(outputs) {
+  return (outputs || []).map(output => ({
+    agent: output.agent,
+    uiLabel: output.uiLabel || output.agent,
+    status: output.status,
+    direction: output.direction,
+    bias: output.bias || (output.direction === 'LONG' ? 'bullish' : output.direction === 'SHORT' ? 'bearish' : 'neutral'),
+    score: Number(output.score ?? output.confidence ?? 0),
+    confidence: Number(output.confidence ?? output.score ?? 0),
+    weight: Number(output.weight || 1),
+    riskLevel: output.riskLevel || 'MEDIUM',
+    explain: output.explain || [],
+    confirmations: output.confirmations || [],
+    warnings: output.warnings || [],
+    blockers: output.blockers || []
+  }));
+}
+
+function signalTypeFor(status) {
+  if (status === 'ENTRY' || status === 'EXECUTABLE') return 'confirmed_signal';
+  if (status === 'PRE_MOVEMENT' || status === 'SETUP' || status === 'SCOUT_READY') return 'early_opportunity';
+  if (status === 'WATCHING' || status === 'WAIT_CONFIRMATION' || status === 'CONFLICT') return 'wait';
+  return 'no_trade';
+}
+
+function riskLevelFor(status, blockers = [], warnings = []) {
+  if (blockers.length || status === 'BLOCKED' || status === 'CONFLICT') return 'HIGH';
+  if (warnings.some(warning => /WEAK|COUNTER|CHASE|LATE|AGAINST/.test(warning))) return 'HIGH';
+  if (status === 'ENTRY' || status === 'EXECUTABLE') return 'LOW';
+  return 'MEDIUM';
+}
+
+function buildSummary(result) {
+  const direction = result.finalDirection || 'NEUTRAL';
+  const status = result.finalStatus || 'NO_SIGNAL';
+  if (status === 'CONFLICT') return 'Agentes detectaram zona de decisao com leituras opostas.';
+  if (status === 'NO_SIGNAL') return 'Nenhum agente encontrou tese relevante.';
+  if (status === 'BLOCKED') return `Tese ${direction} bloqueada pelos filtros dos agentes.`;
+  if (status === 'ENTRY' || status === 'EXECUTABLE') return `Tese ${direction} confirmada pelos agentes, sujeita ao plano de risco.`;
+  return `Tese ${direction} em observacao; ainda falta confirmacao.`;
+}
+
+function buildWhy(result) {
+  return unique([
+    result.winningThesis,
+    ...(result.confirmations || []).slice(0, 5).map(item => `Confirmacao: ${item}`),
+    ...(result.decisionTrace?.reasons || []).slice(0, 3)
+  ]);
+}
+
+function buildNextSteps(result) {
+  const steps = [];
+  if (result.confirmationPlan?.confirmationText) steps.push(result.confirmationPlan.confirmationText);
+  if (result.missingConfirmations?.length) steps.push(`Aguardar: ${result.missingConfirmations.slice(0, 3).join(', ')}.`);
+  if (result.invalidationPlan?.invalidationText) steps.push(result.invalidationPlan.invalidationText);
+  if (result.blockers?.length) steps.push(`Resolver bloqueios: ${result.blockers.slice(0, 3).join(', ')}.`);
+  return unique(steps).slice(0, 5);
 }
 
 function isSameThesis(blocker, winner) {

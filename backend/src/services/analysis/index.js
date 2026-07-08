@@ -36,6 +36,12 @@ import { generateVisualReplaySvg } from './visualReplayGenerator.js';
 import { decisionAutoLearner } from './decisionAutoLearner.js';
 import { generateValidationMap } from './validationMap.js';
 import { runNexusAgents } from '../nexusAgents/index.js';
+import {
+  buildManualEntryVerdict,
+  hasTimingBlocker,
+  isManualTimingSource,
+  manualStageFromTiming
+} from './manualEntryVerdict.js';
 
 
 // ─── BTC Global State (cache para evitar re-fetch a cada análise) ──────────
@@ -312,6 +318,15 @@ function resolveOpportunityState({
   executionBlockers = []
 } = {}) {
   if (!hasDirectionalIntent) return 'NO_OPPORTUNITY';
+  if (executionBlockers.includes('ENTRY_TOO_LATE_WAIT_PULLBACK') ||
+      executionBlockers.includes('LATE_ENTRY_SEVERE_RISK_EXCEEDED') ||
+      executionBlockers.includes('LATE_ENTRY_SEVERE_ATR_EXCEEDED') ||
+      executionBlockers.includes('BLOCK_CHASE_EXHAUSTION') ||
+      entryTiming?.blocked === true ||
+      entryTiming?.action === 'WAIT_PULLBACK') {
+    return executionBlockers.some(reason => String(reason).startsWith('LATE_ENTRY_SEVERE')) ? 'LATE_ENTRY_BLOCKED' : 'WAIT_PULLBACK';
+  }
+  if (entryTiming?.action === 'SCOUT_ONLY' || entryTiming?.action === 'SCOUT_ALLOWED') return 'SCOUT_ONLY';
   if (blockedByGuard) return 'GUARD_BLOCKED';
   if (dataQualityGate?.executionAllowed === false) return 'DATA_BLOCKED';
   if (isExecutable) return 'FULL_EXECUTABLE';
@@ -323,6 +338,11 @@ function resolveOpportunityState({
       : 'REVERSAL_WATCH';
   }
   if (signalStage === 'ENTRY') return 'ENTRY_READY';
+  if (signalStage === 'ENTRY_RELEASED') return 'ENTRY_RELEASED';
+  if (signalStage === 'WAIT_PULLBACK') return 'WAIT_PULLBACK';
+  if (signalStage === 'LATE_ENTRY_BLOCKED') return 'LATE_ENTRY_BLOCKED';
+  if (signalStage === 'SCOUT_ONLY') return 'SCOUT_ONLY';
+  if (signalStage === 'DIRECTION_ONLY') return 'DIRECTION_ONLY';
   if (signalStage === 'SETUP') return 'SETUP_READY';
   if (signalStage === 'WATCHING') return 'WATCHING';
   if (signalStage === 'BLOCKED') return 'BLOCKED';
@@ -330,6 +350,11 @@ function resolveOpportunityState({
 }
 
 function getDecisionActionLabel({ signalStage, opportunityState, isActiveSignal }) {
+  if (opportunityState === 'LATE_ENTRY_BLOCKED' || signalStage === 'LATE_ENTRY_BLOCKED') return 'Entrada bloqueada: movimento esticado';
+  if (opportunityState === 'WAIT_PULLBACK' || signalStage === 'WAIT_PULLBACK') return 'Aguardar pullback/reteste';
+  if (opportunityState === 'SCOUT_ONLY' || signalStage === 'SCOUT_ONLY') return 'Apenas scout pequeno';
+  if (opportunityState === 'DIRECTION_ONLY' || signalStage === 'DIRECTION_ONLY') return 'Direcao provavel, sem entrada';
+  if (signalStage === 'ENTRY_RELEASED') return 'Entrada liberada';
   if (!isActiveSignal) return 'Esperar';
   if (opportunityState === 'FULL_EXECUTABLE' || signalStage === 'EXECUTABLE') return 'Entrada liberada';
   if (opportunityState === 'SCOUT_READY') return 'Scout pronto';
@@ -1495,6 +1520,18 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       && !reducedToScoutOnly
       && executionBlockers.length === 0
       && hasOperationalTarget;
+    const manualTimingBlocked = hasTimingBlocker({
+      executionBlockers,
+      entryTiming,
+      lateEntryResult,
+      movementLifecycle,
+      preMovePhase
+    });
+    const manualTimingMode = isManualTimingSource(options);
+    const effectiveIsExecutable = isExecutable && !(manualTimingMode && manualTimingBlocked);
+    if (manualTimingMode && manualTimingBlocked) {
+      isActiveSignal = false;
+    }
     const entryThreshold = Math.max(60, requiredMinScore - 5);
     // AUDIT FIX: signalStage agora mostra GUARD_BLOCKED explicitamente
     // para que o usuário entenda que o score é técnico mas a execução está pausada
@@ -1503,8 +1540,10 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       ? 'GUARD_BLOCKED'
       : dataExecutionBlocked
         ? 'BLOCKED'
-      : isExecutable
-        ? 'EXECUTABLE'
+      : manualTimingMode && hasDirectionalIntent && (manualTimingBlocked || entryTiming?.action === 'SCOUT_ONLY' || entryTiming?.action === 'SCOUT_ALLOWED')
+        ? manualStageFromTiming({ hasDirectionalIntent, isExecutable: effectiveIsExecutable, timingBlocked: manualTimingBlocked, entryTiming, executionBlockers, movementLifecycle, preMovePhase })
+      : effectiveIsExecutable
+        ? manualTimingMode ? 'ENTRY_RELEASED' : 'EXECUTABLE'
         : hasDirectionalIntent && score100 >= entryThreshold
           ? 'ENTRY'
           : score100 >= 70
@@ -1530,7 +1569,7 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const opportunityState = resolveOpportunityState({
       signalStage,
       hasDirectionalIntent,
-      isExecutable,
+      isExecutable: effectiveIsExecutable,
       blockedByGuard,
       dataQualityGate,
       entryTiming,
@@ -1568,12 +1607,12 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
     const isSpotMarket = String(marketType || '').toLowerCase() === 'spot';
     const validationPlan = {
       version: 'validation-plan-v1',
-      status: isExecutable
+      status: effectiveIsExecutable
         ? 'ENTRY_RELEASED'
         : hasDirectionalIntent
           ? 'ENTRY_PENDING'
           : 'WAITING_FOR_DIRECTION',
-      decisionNow: isExecutable
+      decisionNow: effectiveIsExecutable
         ? 'Entrada liberada pelo funil tecnico.'
         : hasDirectionalIntent
           ? 'Ha direcao provavel, mas ainda falta confirmacao/qualidade para entrada.'
@@ -1708,9 +1747,24 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
       signalStage,
       opportunityState,
       validationPlan,
+      manualEntryVerdict: buildManualEntryVerdict({
+        direction: aiResult.signal,
+        hasDirectionalIntent,
+        isExecutable: effectiveIsExecutable,
+        status: manualStageFromTiming({ hasDirectionalIntent, isExecutable: effectiveIsExecutable, timingBlocked: manualTimingBlocked, entryTiming, executionBlockers, movementLifecycle, preMovePhase }),
+        currentPrice,
+        aiResult,
+        entryTiming,
+        lateEntryResult,
+        executionBlockers,
+        movementLifecycle,
+        preMoveIntelligence,
+        maContext,
+        validationPlan
+      }),
       setupQuality,
       scoreBucket: getScoreBucket(score100),
-      isExecutable,
+      isExecutable: effectiveIsExecutable,
       executionBlockers,
       executionWarnings: [...new Set([
         ...(aiResult.executionWarnings || []),
@@ -2253,6 +2307,8 @@ export async function analyzeAsset(symbol, data, exchange = 'binance', marketTyp
           operational: false,
           final: nexusAgentsRun.final,
           outputs: nexusAgentsRun.outputs,
+          explanation: nexusAgentsRun.explanation,
+          snapshot: nexusAgentsRun.snapshot,
           legacyComparison: {
             legacyStatus: result.signalStage,
             legacyDirection: result.rawSignal === 'LONG' || result.rawSignal === 'SHORT' ? result.rawSignal : 'NEUTRAL',

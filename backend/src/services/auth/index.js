@@ -167,47 +167,62 @@ class AuthService {
   }
 
   async googleLogin(uid, email, name, photo, idToken) {
-    if (!uid) throw new Error('UID do Firebase é obrigatório para login social.');
-    
     // SECURITY: idToken é OBRIGATÓRIO. Sem ele, qualquer pessoa pode forjar identidade via Postman.
     if (!idToken) {
       throw new Error('Credenciais inválidas.');
     }
 
+    let decodedToken;
     try {
       const admin = (await import('firebase-admin')).default;
       if (!admin.apps || admin.apps.length === 0) {
         logger.error('[SECURITY] firebase-admin não inicializado. Login Google rejeitado.');
         throw new Error('Serviço de autenticação indisponível.');
       }
-      const decodedToken = await admin.auth().verifyIdToken(idToken);
-      if (decodedToken.uid !== uid || decodedToken.email !== email) {
-        throw new Error('Credenciais inválidas.');
-      }
+      decodedToken = await admin.auth().verifyIdToken(idToken);
     } catch (e) {
-      if (e.message === 'Serviço de autenticação indisponível.') throw e;
-      logger.error(`[SECURITY] Falha ao verificar ID Token do Google para ${email}: ${e.message}`);
+      logger.error(`[SECURITY] Falha ao verificar ID Token do Google: ${e.message}`);
       throw new Error('Credenciais inválidas.');
     }
 
-    let user = await User.findOne({ email });
+    // Usar dados do decodedToken como única fonte de verdade
+    const verifiedUid = decodedToken.uid;
+    const verifiedEmail = String(decodedToken.email || '').trim().toLowerCase();
+    const verifiedName = decodedToken.name || decodedToken.email;
+    const verifiedPhoto = decodedToken.picture || null;
+
+    if (!verifiedEmail) {
+      throw new Error('Credenciais inválidas: e-mail não disponível no token.');
+    }
+
+    // Validar email_verified === true, se essa informação estiver disponível no token
+    if (decodedToken.email_verified === false) {
+      throw new Error('Credenciais inválidas: e-mail não verificado pelo Google.');
+    }
+
+    let user = await User.findOne({ email: verifiedEmail });
     
     if (!user) {
       // Cria usuário se não existir
       user = await User.create({
-        uid,
-        email,
-        name,
-        photo,
+        uid: verifiedUid,
+        email: verifiedEmail,
+        name: verifiedName,
+        photo: verifiedPhoto,
         isVerified: true,
         lastLogin: new Date(),
-        plano: email === config.adminEmail ? 'premium' : 'free'
+        plano: verifiedEmail === (config.adminEmail || '').toLowerCase() ? 'premium' : 'free'
       });
     } else {
-      // Atualiza dados se necessário
-      user.uid = uid; // Garante que o UID esteja sincronizado
-      if (name) user.name = name;
-      if (photo) user.photo = photo;
+      // SECURITY: Não sobrescrever o uid de usuário existente sem checar se ele coincide
+      if (user.uid && user.uid !== verifiedUid) {
+        logger.error(`[SECURITY] Conflito de UID para ${verifiedEmail}. UID atual: ${user.uid}, Recebido: ${verifiedUid}`);
+        throw new Error('Credenciais inválidas.');
+      }
+      
+      user.uid = verifiedUid; // Sincroniza se estiver vazio
+      if (verifiedName) user.name = verifiedName;
+      if (verifiedPhoto) user.photo = verifiedPhoto;
       user.lastLogin = new Date();
       await user.save();
     }
@@ -319,6 +334,7 @@ class AuthService {
     
     // Desloga o usuário de outras sessões
     user.refreshToken = null; 
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     
     await user.save();
     return { success: true };
@@ -329,12 +345,17 @@ class AuthService {
     const user = await User.findOne({ email });
     if (user) {
       user.refreshToken = null;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
       await user.save();
     }
   }
 
   generateTokens(user) {
-    const payload = { userId: user._id, email: user.email };
+    const payload = { 
+      userId: user._id, 
+      email: user.email,
+      tokenVersion: user.tokenVersion !== undefined ? user.tokenVersion : 0
+    };
     // SECURITY: Expiração reduzida — 7 dias para access, 30 dias para refresh.
     const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '7d' });
     const refreshToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '30d' });

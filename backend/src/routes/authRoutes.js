@@ -24,7 +24,7 @@ router.post('/verify-code', authLimiter, validateBody(verifyOTPSchema), authCont
 router.post('/forgot-password', authLimiter, validateBody(forgotPasswordSchema), authController.forgotPassword);
 router.post('/reset-password', authLimiter, validateBody(resetPasswordSchema), authController.resetPassword);
 router.post('/google', authLimiter, validateBody(googleLoginSchema), authController.googleLogin);
-router.post('/logout', authController.logout);
+router.post('/logout', requireAuth, authController.logout);
 router.get('/me', requireAuth, authController.getMe);
 router.patch('/me/onboarding', requireAuth, authController.updateOnboarding);
 router.get('/wallet', requireAuth, authController.getWallet);

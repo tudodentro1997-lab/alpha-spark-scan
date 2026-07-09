@@ -187,4 +187,133 @@ describe('Security Hardening & Protection Tests', () => {
     }
     assert.strictEqual(hitRateLimit, true, 'Deve ativar rate limiting com status 429');
   });
+
+  test('Radar deve retornar dados mascarados para usuários comuns sem unlock e completos após unlock', async () => {
+    const { Radar } = await import('../models/Radar.js');
+    await Radar.deleteMany({});
+
+    const asset = await Radar.create({
+      symbol: 'BTC/USDT',
+      base: 'BTC',
+      signal: 'LONG',
+      qualityLabel: 'COMPLETO',
+      watcherState: 'READY_TO_EXECUTE',
+      timeframe: '15m',
+      score100: 95,
+      reason: 'Análise de alta probabilidade baseada no Nexus.',
+      executionPlan: {
+        direction: 'LONG',
+        entry: 60000,
+        stop: 59000,
+        targets: [62000, 64000]
+      },
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) // SECURITY: expiresAt é obrigatório no Schema
+    });
+
+    // 1. Acesso sem unlock -> deve vir mascarado
+    const resMasked = await fetch(`${baseUrl}/api/radar`, {
+      headers: { 'Authorization': `Bearer ${normalUserToken}` }
+    });
+    assert.strictEqual(resMasked.status, 200);
+    const bodyMasked = await resMasked.json();
+    assert.ok(Array.isArray(bodyMasked));
+    assert.strictEqual(bodyMasked.length, 1);
+    assert.strictEqual(bodyMasked[0].isLocked, true);
+    assert.strictEqual(bodyMasked[0].signal, 'NO_TRADE');
+    assert.strictEqual(bodyMasked[0].executionPlan, null);
+    assert.strictEqual(bodyMasked[0].reason, '🔒 Conteúdo premium bloqueado. Libere este pré-movimento para ver a análise completa.');
+
+    // 2. Simular unlock na conta do usuário
+    normalUser.unlockedSignals = [`radar_${asset._id}`];
+    await normalUser.save();
+
+    // 3. Acesso com unlock -> deve vir completo
+    const resUnlocked = await fetch(`${baseUrl}/api/radar`, {
+      headers: { 'Authorization': `Bearer ${normalUserToken}` }
+    });
+    assert.strictEqual(resUnlocked.status, 200);
+    const bodyUnlocked = await resUnlocked.json();
+    assert.strictEqual(bodyUnlocked[0].isLocked, false);
+    assert.strictEqual(bodyUnlocked[0].signal, 'LONG');
+    assert.strictEqual(bodyUnlocked[0].executionPlan.entry, 60000);
+    assert.strictEqual(bodyUnlocked[0].reason, 'Análise de alta probabilidade baseada no Nexus.');
+  });
+
+  test('mongoSanitize deve bloquear requisições contendo __proto__, constructor ou prototype ou chaves com ponto', async () => {
+    const resProto = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'test@security-test.com', '__proto__': { 'polluted': true } })
+    });
+    assert.strictEqual(resProto.status, 400);
+
+    const resDot = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ 'user.email': 'test@security-test.com', password: 'password123' })
+    });
+    assert.strictEqual(resDot.status, 400);
+  });
+
+  test('verifySession deve negar acesso se a sessão pertencer a outro usuário', async () => {
+    const { stripeService } = await import('../services/stripeService.js');
+    const stripeInstance = stripeService.getStripeInstance();
+    const originalRetrieve = stripeInstance.checkout.sessions.retrieve;
+    
+    // Stub do método retrieve na instância interna do Stripe no stripeService
+    stripeInstance.checkout.sessions.retrieve = async function(id) {
+      return {
+        id,
+        payment_status: 'paid',
+        client_reference_id: 'other-user-uid' // UID diferente do usuário autenticado
+      };
+    };
+
+    try {
+      const res = await fetch(`${baseUrl}/api/stripe/verify-session?session_id=cs_test_123`, {
+        headers: { 'Authorization': `Bearer ${normalUserToken}` }
+      });
+      assert.strictEqual(res.status, 400);
+      const body = await res.json();
+      assert.strictEqual(body.success, false);
+      assert.ok(body.error.includes('Acesso negado'));
+    } finally {
+      stripeInstance.checkout.sessions.retrieve = originalRetrieve;
+    }
+  });
+
+  test('Após realizar logout, o token anterior deve ser invalidado ativamente no banco', async () => {
+    // 1. Registra tokenVersion inicial
+    normalUser.tokenVersion = 10;
+    await normalUser.save();
+
+    const freshToken = jwt.sign(
+      { userId: normalUser._id, email: normalUser.email, tokenVersion: 10 },
+      config.jwtSecret,
+      { expiresIn: '1h' }
+    );
+
+    // 2. Valida que o token funciona
+    const resMeBefore = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { 'Authorization': `Bearer ${freshToken}` }
+    });
+    assert.strictEqual(resMeBefore.status, 200);
+
+    // 3. Executa o logout
+    const resLogout = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${freshToken}` }
+    });
+    assert.strictEqual(resLogout.status, 200);
+
+    // 4. Valida que o token foi revogado
+    const resMeAfter = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { 'Authorization': `Bearer ${freshToken}` }
+    });
+    assert.strictEqual(resMeAfter.status, 401);
+
+    // RESET: restaura tokenVersion do usuário global de testes para não contaminar
+    normalUser.tokenVersion = 0;
+    await normalUser.save();
+  });
 });

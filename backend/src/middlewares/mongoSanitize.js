@@ -1,12 +1,12 @@
 /**
- * Middleware de proteção contra NoSQL Injection.
+ * Middleware de proteção contra NoSQL Injection e Prototype Pollution.
  *
- * Percorre recursivamente req.body, req.query e req.params,
- * rejeitando qualquer chave que comece com `$` (operadores MongoDB).
- * Leve, sem dependências externas.
+ * Rejeita recursivamente req.body, req.query e req.params se qualquer chave
+ * contiver operadores MongoDB ($), pontos (.), ou propriedades perigosas como
+ * __proto__, constructor e prototype.
  */
 
-function hasDollarKeys(obj, depth = 0) {
+function hasUnsafeKeys(obj, depth = 0) {
   if (depth > 10) return false; // Evita recursão infinita
   if (obj === null || obj === undefined) return false;
   if (typeof obj !== 'object') return false;
@@ -14,39 +14,48 @@ function hasDollarKeys(obj, depth = 0) {
   // Arrays: verificar cada item
   if (Array.isArray(obj)) {
     for (const item of obj) {
-      if (hasDollarKeys(item, depth + 1)) return true;
+      if (hasUnsafeKeys(item, depth + 1)) return true;
     }
     return false;
   }
 
   // Objects: verificar chaves e valores
   for (const key of Object.keys(obj)) {
-    if (key.startsWith('$')) return true;
-    if (hasDollarKeys(obj[key], depth + 1)) return true;
+    // SECURITY: Bloqueia injeção NoSQL e Prototype Pollution
+    if (
+      key.startsWith('$') || 
+      key.includes('.') || 
+      key === '__proto__' || 
+      key === 'constructor' || 
+      key === 'prototype'
+    ) {
+      return true;
+    }
+    if (hasUnsafeKeys(obj[key], depth + 1)) return true;
   }
 
   return false;
 }
 
 export function mongoSanitize(req, res, next) {
-  if (hasDollarKeys(req.body)) {
+  if (hasUnsafeKeys(req.body)) {
     return res.status(400).json({
       success: false,
       error: 'Payload contém operadores inválidos.'
     });
   }
 
-  if (hasDollarKeys(req.query)) {
+  if (hasUnsafeKeys(req.query)) {
     return res.status(400).json({
       success: false,
-      error: 'Query contém operadores inválidos.'
+      error: 'Payload contém operadores inválidos.'
     });
   }
 
-  if (hasDollarKeys(req.params)) {
+  if (hasUnsafeKeys(req.params)) {
     return res.status(400).json({
       success: false,
-      error: 'Parâmetros contêm operadores inválidos.'
+      error: 'Payload contém operadores inválidos.'
     });
   }
 

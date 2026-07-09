@@ -21,6 +21,7 @@ const userSchema = new mongoose.Schema({
   alphaRadarEnabled: { type: Boolean, default: false, index: true },
   lastAlphaRadarBilling: { type: Date },
   unlockedSignals: { type: [String], default: [] },
+  tokenVersion: { type: Number, default: 0 },
   settings: {
     activeSegment: { type: String, enum: ['all', 'crypto', 'forex', 'stock', 'commodity'], default: 'crypto' },
     theme: { type: String, default: 'dark' },

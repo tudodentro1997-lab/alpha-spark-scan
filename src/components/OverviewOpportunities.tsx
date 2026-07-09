@@ -150,7 +150,9 @@ export function OverviewOpportunities() {
                 <div className="flex items-start justify-between gap-3 pl-1">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-base font-black text-white tracking-tight">{op.market}</h4>
+                      <h4 className="text-base font-black text-white tracking-tight">
+                        {op.market.includes(":") ? op.market.split(":")[0] : op.market}
+                      </h4>
                       <span className={`rounded-full border px-2 py-0.5 text-[8px] font-black uppercase tracking-wider ${
                         isRadar 
                           ? "border-cyan-500/20 bg-cyan-500/10 text-cyan-300" 
@@ -191,6 +193,7 @@ export function OverviewOpportunities() {
                     <div className="pt-1 flex justify-end">
                       <Button
                         type="button"
+                        variant="outline"
                         onClick={() => handleOpenDetail(op)}
                         className="w-full bg-white/5 border border-white/10 hover:bg-white/10 text-white font-bold text-xs uppercase tracking-wider h-9 rounded-xl transition-all"
                       >

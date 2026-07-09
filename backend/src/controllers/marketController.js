@@ -1298,17 +1298,52 @@ export const unlockAutoSignal = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
     }
 
-    // Se já estiver desbloqueado, apenas retorna sucesso
-    if (user.unlockedSignals && user.unlockedSignals.includes(signalId)) {
-      return res.json({ success: true, message: 'Sinal já desbloqueado anteriormente.' });
+    const { UserUnlock } = await import('../models/UserUnlock.js');
+
+    // 1. Tentar criar o registro de desbloqueio pendente para travar concorrência
+    let unlock;
+    try {
+      unlock = await UserUnlock.create({
+        userId: user._id,
+        itemId: signalId,
+        type: 'signal',
+        cost: 10,
+        status: 'pending'
+      });
+    } catch (err) {
+      if (err.code === 11000) {
+        const existing = await UserUnlock.findOne({ userId: user._id, itemId: signalId });
+        if (existing && existing.status === 'completed') {
+          return res.json({ success: true, message: 'Sinal já desbloqueado anteriormente.' });
+        }
+        return res.status(409).json({
+          success: false,
+          error: 'Desbloqueio em processamento. Tente novamente em instantes.',
+          code: 'UNLOCK_IN_PROGRESS'
+        });
+      }
+      throw err;
     }
 
     const { saasManager } = await import('../services/saasManager.js');
 
-    // Consome 10 créditos (unlock_signal cost)
+    // 2. Consome créditos de forma atômica
     try {
       await saasManager.consumeCredits(user._id, 'unlock_signal', signalId);
+      
+      // 3. Marca como completo e adiciona à lista do usuário
+      unlock.status = 'completed';
+      await unlock.save();
+
+      await User.updateOne(
+        { _id: user._id },
+        { $addToSet: { unlockedSignals: signalId } }
+      );
+
+      res.json({ success: true, message: 'Sinal desbloqueado com sucesso!' });
     } catch (err) {
+      // 4. Se falhar a cobrança, limpa o bloqueador para permitir novas tentativas
+      await UserUnlock.deleteOne({ _id: unlock._id });
       return res.status(402).json({
         success: false,
         error: err.message || 'Saldo de créditos insuficiente.',
@@ -1316,15 +1351,6 @@ export const unlockAutoSignal = async (req, res) => {
         required: 10
       });
     }
-
-    // Salva o sinal como desbloqueado na conta do usuário
-    if (!user.unlockedSignals) {
-      user.unlockedSignals = [];
-    }
-    user.unlockedSignals.push(signalId);
-    await user.save();
-
-    res.json({ success: true, message: 'Sinal desbloqueado com sucesso!' });
   } catch (error) {
     sendError(res, error);
   }
@@ -1477,21 +1503,57 @@ export const unlockOpportunity = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
     }
 
-    // Se já estiver desbloqueado, apenas retorna sucesso
-    if (user.unlockedSignals && user.unlockedSignals.includes(opportunityId)) {
-      return res.json({ success: true, message: 'Oportunidade já desbloqueada anteriormente.' });
-    }
-
     const isRadar = opportunityId.startsWith('radar_');
     const featureName = isRadar ? 'unlock_nexus_radar' : 'unlock_auto_signals';
     const cost = isRadar ? 30 : 20;
+    const type = isRadar ? 'nexus_radar' : 'auto_signals';
+
+    const { UserUnlock } = await import('../models/UserUnlock.js');
+
+    // 1. Tentar criar o registro de desbloqueio pendente para travar concorrência
+    let unlock;
+    try {
+      unlock = await UserUnlock.create({
+        userId: user._id,
+        itemId: opportunityId,
+        type,
+        cost,
+        status: 'pending'
+      });
+    } catch (err) {
+      if (err.code === 11000) {
+        const existing = await UserUnlock.findOne({ userId: user._id, itemId: opportunityId });
+        if (existing && existing.status === 'completed') {
+          return res.json({ success: true, message: 'Oportunidade já desbloqueada anteriormente.' });
+        }
+        return res.status(409).json({
+          success: false,
+          error: 'Desbloqueio em processamento. Tente novamente em instantes.',
+          code: 'UNLOCK_IN_PROGRESS'
+        });
+      }
+      throw err;
+    }
 
     const { saasManager } = await import('../services/saasManager.js');
 
-    // Consumir créditos
+    // 2. Consumir créditos
     try {
       await saasManager.consumeCredits(user._id, featureName, opportunityId);
+      
+      // 3. Marca como completo e adiciona à lista do usuário
+      unlock.status = 'completed';
+      await unlock.save();
+
+      await User.updateOne(
+        { _id: user._id },
+        { $addToSet: { unlockedSignals: opportunityId } }
+      );
+
+      res.json({ success: true, message: 'Oportunidade desbloqueada com sucesso!' });
     } catch (err) {
+      // 4. Se falhar a cobrança, limpa o bloqueador para permitir novas tentativas
+      await UserUnlock.deleteOne({ _id: unlock._id });
       return res.status(402).json({
         success: false,
         error: err.message || 'Saldo de créditos insuficiente.',
@@ -1499,15 +1561,6 @@ export const unlockOpportunity = async (req, res) => {
         required: cost
       });
     }
-
-    // Salvar como desbloqueado
-    if (!user.unlockedSignals) {
-      user.unlockedSignals = [];
-    }
-    user.unlockedSignals.push(opportunityId);
-    await user.save();
-
-    res.json({ success: true, message: 'Oportunidade desbloqueada com sucesso!' });
   } catch (error) {
     sendError(res, error);
   }
@@ -1790,17 +1843,52 @@ export const unlockPatternHunterCard = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
     }
 
-    // Se já estiver desbloqueado, apenas retorna sucesso
-    if (user.unlockedSignals && user.unlockedSignals.includes(cardId)) {
-      return res.json({ success: true, message: 'Card já desbloqueado anteriormente.' });
+    const { UserUnlock } = await import('../models/UserUnlock.js');
+
+    // 1. Tentar criar o registro de desbloqueio pendente para travar concorrência
+    let unlock;
+    try {
+      unlock = await UserUnlock.create({
+        userId: user._id,
+        itemId: cardId,
+        type: 'pattern_hunter',
+        cost: 20,
+        status: 'pending'
+      });
+    } catch (err) {
+      if (err.code === 11000) {
+        const existing = await UserUnlock.findOne({ userId: user._id, itemId: cardId });
+        if (existing && existing.status === 'completed') {
+          return res.json({ success: true, message: 'Card já desbloqueado anteriormente.' });
+        }
+        return res.status(409).json({
+          success: false,
+          error: 'Desbloqueio em processamento. Tente novamente em instantes.',
+          code: 'UNLOCK_IN_PROGRESS'
+        });
+      }
+      throw err;
     }
 
     const { saasManager } = await import('../services/saasManager.js');
 
-    // Consome 20 créditos (unlock_pattern_hunter cost)
+    // 2. Consome créditos de forma atômica
     try {
       await saasManager.consumeCredits(user._id, 'unlock_pattern_hunter', cardId);
+      
+      // 3. Marca como completo e adiciona à lista do usuário
+      unlock.status = 'completed';
+      await unlock.save();
+
+      await User.updateOne(
+        { _id: user._id },
+        { $addToSet: { unlockedSignals: cardId } }
+      );
+
+      res.json({ success: true, message: 'Card desbloqueado com sucesso!' });
     } catch (err) {
+      // 4. Se falhar a cobrança, limpa o bloqueador para permitir novas tentativas
+      await UserUnlock.deleteOne({ _id: unlock._id });
       return res.status(402).json({
         success: false,
         error: err.message || 'Saldo de créditos insuficiente.',
@@ -1808,15 +1896,6 @@ export const unlockPatternHunterCard = async (req, res) => {
         required: 20
       });
     }
-
-    // Salva o card como desbloqueado na conta do usuário
-    if (!user.unlockedSignals) {
-      user.unlockedSignals = [];
-    }
-    user.unlockedSignals.push(cardId);
-    await user.save();
-
-    res.json({ success: true, message: 'Card desbloqueado com sucesso!' });
   } catch (error) {
     sendError(res, error);
   }

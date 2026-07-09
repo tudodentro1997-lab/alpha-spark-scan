@@ -142,7 +142,7 @@ export function PatternHunterCards() {
           <Loader2 size={24} className="animate-spin text-white/40 mx-auto" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4">
           {cards.map((card) => {
             const isLong = card.directionBias === "LONG";
             const statusColor = 
@@ -222,6 +222,7 @@ export function PatternHunterCards() {
 
                   {card.isUnlocked ? (
                     <Button 
+                      variant="outline"
                       onClick={() => handleOpenAnalysis(card)}
                       className="w-full bg-white/10 hover:bg-white/15 text-white/90 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1"
                     >

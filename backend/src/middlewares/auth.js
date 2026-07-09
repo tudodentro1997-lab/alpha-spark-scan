@@ -36,15 +36,47 @@ export async function verifyAuthToken(rawToken) {
   try {
     const decoded = jwt.verify(rawToken, config.jwtSecret);
     if (decoded?.userId || decoded?.email) {
+      // SECURITY: Buscar usuário real no banco e validar tokenVersion
+      const { User } = await import('../models/User.js');
+      const orConditions = [];
+      if (decoded.userId && /^[0-9a-fA-F]{24}$/.test(decoded.userId)) {
+        orConditions.push({ _id: decoded.userId });
+      }
+      if (decoded.userId) {
+        orConditions.push({ uid: decoded.userId });
+      }
+      if (decoded.email) {
+        orConditions.push({ email: decoded.email });
+      }
+
+      if (orConditions.length === 0) {
+        return null;
+      }
+
+      const user = await User.findOne({ $or: orConditions });
+
+      if (!user) {
+        logger.warn(`[AUTH] Falha de autenticação: usuário ${decoded.email || decoded.userId} não encontrado no banco.`);
+        return null;
+      }
+
+      // Valida tokenVersion para impedir tokens antigos de funcionar após logout ou reset de senha
+      const expectedVersion = user.tokenVersion || 0;
+      const decodedVersion = decoded.tokenVersion || 0;
+      if (decodedVersion !== expectedVersion) {
+        logger.warn(`[AUTH] Token version mismatch para ${decoded.email}. Esperado: ${expectedVersion}, Recebido: ${decodedVersion}`);
+        return null;
+      }
+
       return {
-        uid: decoded.userId || decoded.email,
-        email: decoded.email,
-        name: decoded.name || decoded.email,
+        uid: user.uid || user._id.toString(),
+        email: user.email,
+        name: user.name || user.email,
         provider: 'internal_jwt',
-        isAdmin: isAdminEmail(decoded.email)
+        isAdmin: isAdminEmail(user.email)
       };
     }
-  } catch {
+  } catch (error) {
     // Not an internal token, try Firebase below.
   }
 

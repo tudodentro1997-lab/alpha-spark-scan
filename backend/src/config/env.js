@@ -29,6 +29,17 @@ requiredEnv.forEach(name => {
   }
 });
 
+// Validações adicionais específicas de produção
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.ALLOWED_ORIGIN || process.env.ALLOWED_ORIGIN === '*') {
+    console.warn('⚠️ AVISO DE SEGURANÇA: ALLOWED_ORIGIN não está definido ou está como "*" em produção.');
+  }
+  if (process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_WEBHOOK_SECRET) {
+    console.error('❌ ERRO: STRIPE_WEBHOOK_SECRET é obrigatório quando STRIPE_SECRET_KEY está definida em produção!');
+    process.exit(1);
+  }
+}
+
 export const config = {
   port: process.env.PORT || 3001,
   mongoUri: process.env.MONGO_URI || process.env.MONGODB_URI,

@@ -237,7 +237,7 @@ export function OverviewOpportunities() {
       {/* Opportunity details modal */}
       {selectedOpportunity && (
         <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
-          <DialogContent className="bg-[#0B0F19] border-white/10 text-white max-w-lg rounded-2xl shadow-2xl overflow-hidden p-0 focus:outline-none">
+          <DialogContent className="w-[calc(100%-24px)] sm:w-full bg-[#0B0F19] border-white/10 text-white max-w-lg rounded-2xl shadow-2xl overflow-hidden p-0 focus:outline-none">
             {/* Header */}
             <div className="flex items-center justify-between p-5 border-b border-white/5 bg-[#0e1422]">
               <div className="flex items-center gap-3">

@@ -175,7 +175,7 @@ export const OverviewNewsBrief: React.FC<OverviewNewsBriefProps> = ({ items, onO
         <Button 
           variant="outline" 
           onClick={onOpenNews}
-          className="w-full h-8 text-[9px] font-black uppercase tracking-widest border-white/10 bg-white/5 hover:bg-white/10 hover:text-white rounded-xl gap-1 transition-all"
+          className="w-full h-11 sm:h-8 text-xs sm:text-[9px] font-black uppercase tracking-widest border-white/10 bg-white/5 hover:bg-white/10 hover:text-white rounded-xl gap-1 transition-all active:scale-95 duration-75"
         >
           Ver Alpha News Completo
           <ChevronRight size={12} className="text-white/60" />

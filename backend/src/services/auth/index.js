@@ -6,6 +6,7 @@ import { config } from '../../config/env.js';
 import logger from '../../utils/logger.js';
 import { CreditTransaction } from '../../models/CreditTransaction.js';
 import { FEATURE_COSTS, PLAN_LIMITS } from '../../config/saasRules.js';
+import { sanitizeUser, sanitizeTransaction } from '../../utils/sanitizers.js';
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
@@ -93,13 +94,17 @@ class AuthService {
     if (!normalizedEmail) throw new Error('E-mail obrigatorio.');
 
     const existing = await User.findOne({ email: normalizedEmail });
-    if (existing) throw new Error('E-mail já cadastrado.');
+    if (existing) {
+      // SECURITY: Nunca revelar se o e-mail já existe. Resposta idêntica ao caso de sucesso.
+      logger.warn(`[AUTH] Tentativa de registro com e-mail já existente: ${normalizedEmail}`);
+      return { silentDuplicate: true };
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     const otpExpires = new Date(Date.now() + 5 * 60 * 1000);
 
-    const user = await User.create({
+    await User.create({
       uid: `email:${normalizedEmail}`,
       email: normalizedEmail,
       password: hashedPassword,
@@ -110,16 +115,18 @@ class AuthService {
     });
 
     await this.sendOTPEmail(normalizedEmail, otpCode);
-    return user;
+    return { silentDuplicate: false };
   }
 
   async login(email, password) {
-    const user = await User.findOne({ email });
-    if (!user) throw new Error('Usuário não encontrado.');
-    if (!user.password) throw new Error('Este usuário usa login social.');
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+    // SECURITY: Mensagens genéricas para impedir enumeração de e-mails.
+    if (!user) throw new Error('Credenciais inválidas.');
+    if (!user.password) throw new Error('Credenciais inválidas.');
 
     const validPass = await bcrypt.compare(password, user.password);
-    if (!validPass) throw new Error('Senha incorreta.');
+    if (!validPass) throw new Error('Credenciais inválidas.');
 
     if (!user.isVerified) {
       const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
@@ -155,44 +162,32 @@ class AuthService {
 
     return { 
       token: tokens.accessToken, 
-      user: { 
-        email: user.email, 
-        name: user.name, 
-        plano: user.plano, 
-        creditBalance,
-        autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
-        alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
-        activeSegment: user.settings?.activeSegment || 'crypto',
-        onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
-      } 
+      user: sanitizeUser(user, { creditBalance })
     };
   }
 
   async googleLogin(uid, email, name, photo, idToken) {
     if (!uid) throw new Error('UID do Firebase é obrigatório para login social.');
     
-    // Segurança: se o idToken foi enviado, nós OBRIGATORIAMENTE validamos que ele pertence ao UID,
-    // garantindo que não há spoofing de requests manuais via Postman.
-    if (idToken) {
-      try {
-        const admin = await import('firebase-admin');
-        if (admin.apps && admin.apps.length > 0) {
-           const decodedToken = await admin.auth().verifyIdToken(idToken);
-           if (decodedToken.uid !== uid || decodedToken.email !== email) {
-             throw new Error('Token JWT forjado: divergência de identidade.');
-           }
-        } else {
-           logger.warn('[SECURITY] firebase-admin não inicializado. Login Google em modo de confiança.');
-        }
-      } catch (e) {
-        logger.error(`[SECURITY] Falha ao verificar ID Token do Google para ${email}: ${e.message}`);
-        // Se falhar na verificação real do Firebase Admin, joga erro de segurança.
-        if (e.message.includes('forjado') || e.code?.includes('auth/')) {
-           throw new Error('Não autorizado: Token JWT do Google inválido.');
-        }
+    // SECURITY: idToken é OBRIGATÓRIO. Sem ele, qualquer pessoa pode forjar identidade via Postman.
+    if (!idToken) {
+      throw new Error('Credenciais inválidas.');
+    }
+
+    try {
+      const admin = (await import('firebase-admin')).default;
+      if (!admin.apps || admin.apps.length === 0) {
+        logger.error('[SECURITY] firebase-admin não inicializado. Login Google rejeitado.');
+        throw new Error('Serviço de autenticação indisponível.');
       }
-    } else {
-      logger.warn(`[SECURITY] Risco Alto: Login do Google sem ID Token para ${email}. Modo legado.`);
+      const decodedToken = await admin.auth().verifyIdToken(idToken);
+      if (decodedToken.uid !== uid || decodedToken.email !== email) {
+        throw new Error('Credenciais inválidas.');
+      }
+    } catch (e) {
+      if (e.message === 'Serviço de autenticação indisponível.') throw e;
+      logger.error(`[SECURITY] Falha ao verificar ID Token do Google para ${email}: ${e.message}`);
+      throw new Error('Credenciais inválidas.');
     }
 
     let user = await User.findOne({ email });
@@ -240,23 +235,15 @@ class AuthService {
 
     return { 
       token: tokens.accessToken, 
-      user: { 
-        email: user.email, 
-        name: user.name,
-        plano: user.plano,
-        photo: user.photo,
-        creditBalance,
-        autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
-        alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
-        activeSegment: user.settings?.activeSegment || 'crypto',
-        onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
-      } 
+      user: sanitizeUser(user, { creditBalance })
     };
   }
 
   async sendOTP(email) {
-    const user = await User.findOne({ email });
-    if (!user) throw new Error('Usuário não encontrado.');
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+    // SECURITY: Nunca revelar se o e-mail existe.
+    if (!user) return;
 
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     user.otpCode = otpCode;
@@ -299,16 +286,7 @@ class AuthService {
 
     return {
       tokens,
-      user: {
-        email: user.email,
-        name: user.name,
-        plano: user.plano,
-        creditBalance,
-        autoSignalsEnabled: Boolean(user.autoSignalsEnabled),
-        alphaRadarEnabled: Boolean(user.alphaRadarEnabled),
-        activeSegment: user.settings?.activeSegment || 'crypto',
-        onboardingCompleted: Boolean(user.settings?.onboardingCompleted)
-      }
+      user: sanitizeUser(user, { creditBalance })
     };
   }
 
@@ -357,8 +335,9 @@ class AuthService {
 
   generateTokens(user) {
     const payload = { userId: user._id, email: user.email };
-    const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '30d' });
-    const refreshToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '90d' });
+    // SECURITY: Expiração reduzida — 7 dias para access, 30 dias para refresh.
+    const accessToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '7d' });
+    const refreshToken = jwt.sign(payload, config.jwtSecret, { expiresIn: '30d' });
     return { accessToken, refreshToken };
   }
 

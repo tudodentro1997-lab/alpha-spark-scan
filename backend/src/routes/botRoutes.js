@@ -11,12 +11,27 @@ import { riskGuard } from '../services/riskGuard.js';
 import { getBTCMacroCompass } from '../services/analysis/macroCompass.js';
 import { getOperationDiagnostics } from '../services/signalJournal.js';
 import { requireAdmin, requireAuth } from '../middlewares/auth.js';
+import { adminLimiter } from '../middlewares/rateLimiter.js';
+import { adminAuditLog } from '../middlewares/adminAuditLog.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOG_PATH = path.join(__dirname, '../../../simulacao_ao_vivo.txt');
 
 router.use(requireAuth);
+
+router.use((req, res, next) => {
+  if (req.path === '/btc-macro-compass') {
+    return next();
+  }
+  adminLimiter(req, res, (err) => {
+    if (err) return next(err);
+    requireAdmin(req, res, (err2) => {
+      if (err2) return next(err2);
+      adminAuditLog(req, res, next);
+    });
+  });
+});
 
 function getTradeActivityOrigin(trade) {
   if (trade.isManual === true) {

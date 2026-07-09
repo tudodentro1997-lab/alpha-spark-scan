@@ -15,8 +15,10 @@ import stripeRoutes from './routes/stripeRoutes.js';
 import chartRoutes from './routes/chartRoutes.js';
 import holdListRoutes from './routes/holdListRoutes.js';
 import androsIntelligentRoutes from './routes/androsIntelligentRoutes.js';
+import adminArchiveRoutes from './routes/adminArchiveRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
 import { apiLimiter } from './middlewares/rateLimiter.js';
+import { mongoSanitize } from './middlewares/mongoSanitize.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -39,16 +41,37 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// Configuração segura de CORS (Baseada no ENV ou fallback para localhost em dev)
-const corsOrigin = config.allowedOrigin === '*' 
-  ? '*' 
-  : config.allowedOrigin.split(',').map(o => o.trim());
+// Configuração segura de CORS
+// SECURITY: Nunca usar '*' em produção. Usar lista explícita de origens.
+const isProduction = process.env.NODE_ENV === 'production';
+const corsOrigin = isProduction
+  ? (config.allowedOrigin && config.allowedOrigin !== '*'
+    ? config.allowedOrigin.split(',').map(o => o.trim())
+    : [config.corsOrigin || 'https://alpha-spark-scan-1.onrender.com'])
+  : (config.allowedOrigin === '*'
+    ? '*'
+    : config.allowedOrigin.split(',').map(o => o.trim()));
 
-app.use(cors({ origin: corsOrigin }));
+app.use(cors({
+  origin: corsOrigin,
+  credentials: corsOrigin !== '*'
+}));
 app.use(compression());
 app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
-app.use(express.json({ limit: '8mb' }));
-app.use(express.urlencoded({ extended: true, limit: '8mb' }));
+// SECURITY: Body limit reduzido para 2mb (suficiente para 99% das rotas).
+// A rota de chart-screenshot define seu próprio limit de 8mb internamente.
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+// SECURITY: Proteção global contra NoSQL Injection
+app.use(mongoSanitize);
+
+// SECURITY: Timeout global de 30 segundos para evitar travamento do event loop
+app.use((req, res, next) => {
+  req.setTimeout(30000);
+  res.setTimeout(30000);
+  next();
+});
 
 // Trust proxy for Render/Heroku
 app.set('trust proxy', 1);
@@ -67,6 +90,7 @@ app.use('/api/stripe', stripeRoutes);
 app.use('/api/chart', chartRoutes);
 app.use('/api/hold-list', holdListRoutes);
 app.use('/api/admin/andros-intelligent', androsIntelligentRoutes);
+app.use('/api/admin/archive', adminArchiveRoutes);
 
 // --- STATIC FILES (Serving Frontend from Backend) ---
 const distPath = path.join(__dirname, '../../dist');

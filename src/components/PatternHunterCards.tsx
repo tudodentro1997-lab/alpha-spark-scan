@@ -253,7 +253,7 @@ export function PatternHunterCards() {
 
       {/* Modal de Análise Contextual Completa */}
       <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
-        <DialogContent className="max-w-2xl bg-zinc-950 border border-white/10 text-white rounded-3xl overflow-hidden max-h-[85vh] flex flex-col p-0">
+        <DialogContent className="w-[calc(100%-24px)] sm:w-full max-w-2xl bg-zinc-950 border border-white/10 text-white rounded-2xl sm:rounded-3xl overflow-hidden max-h-[85vh] flex flex-col p-0">
           <DialogHeader className="p-6 border-b border-white/5 bg-zinc-900/50 flex flex-row items-center justify-between space-y-0">
             <div>
               <DialogTitle className="text-lg font-black flex items-center gap-2">

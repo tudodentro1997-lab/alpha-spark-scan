@@ -1,5 +1,7 @@
 import express from 'express';
 import { requireAdmin } from '../middlewares/auth.js';
+import { adminLimiter } from '../middlewares/rateLimiter.js';
+import { adminAuditLog } from '../middlewares/adminAuditLog.js';
 import {
   getAndrosIntelligentAssetHistories,
   getAndrosIntelligentAudit,
@@ -24,6 +26,10 @@ import {
 } from '../controllers/androsIntelligentController.js';
 
 const router = express.Router();
+
+router.use(adminLimiter);
+router.use(requireAdmin);
+router.use(adminAuditLog);
 
 router.get('/status', requireAdmin, getAndrosIntelligentStatus);
 router.get('/dashboard', requireAdmin, getAndrosIntelligentDashboard);

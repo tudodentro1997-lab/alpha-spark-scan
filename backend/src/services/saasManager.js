@@ -96,13 +96,34 @@ class SaasManager {
       throw error;
     }
 
-    // Desconta primeiro do mensal, se faltar tira do avulso
-    let deductMonthly = Math.min(wallet.monthlyCredits, cost);
-    let deductPurchased = cost - deductMonthly;
+    // SECURITY: Débito ATÔMICO via findOneAndUpdate para prevenir race conditions.
+    // Calcula split: primeiro do mensal, restante do avulso.
+    const deductMonthly = Math.min(wallet.monthlyCredits, cost);
+    const deductPurchased = cost - deductMonthly;
 
-    wallet.monthlyCredits -= deductMonthly;
-    wallet.purchasedCredits -= deductPurchased;
-    await wallet.save();
+    const updated = await UserCredit.findOneAndUpdate(
+      {
+        userId,
+        monthlyCredits: { $gte: deductMonthly },
+        purchasedCredits: { $gte: deductPurchased }
+      },
+      {
+        $inc: {
+          monthlyCredits: -deductMonthly,
+          purchasedCredits: -deductPurchased
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      // Race condition detectada: saldo mudou entre a leitura e a escrita
+      const error = new Error('Saldo de Nexus Credits insuficiente.');
+      error.code = 'INSUFFICIENT_CREDITS';
+      error.required = cost;
+      error.balance = 0;
+      throw error;
+    }
 
     await CreditTransaction.create({
       userId,
@@ -112,7 +133,7 @@ class SaasManager {
       referenceId
     });
 
-    logger.info(`[SAAS] Usuário ${userId} consumiu ${cost} créditos em ${featureName}. Saldo restante: ${wallet.monthlyCredits + wallet.purchasedCredits}`);
+    logger.info(`[SAAS] Usuário ${userId} consumiu ${cost} créditos em ${featureName}. Saldo restante: ${updated.monthlyCredits + updated.purchasedCredits}`);
     return { cost, deductMonthly, deductPurchased, referenceId };
   }
 

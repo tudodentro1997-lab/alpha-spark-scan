@@ -127,3 +127,17 @@ Links:
 - [[nexus_dashboard]]
 - [[backtest]]
 - [[regras_nexus]]
+
+## 2026-07-08 - Journal nao pode chamar plano incompleto de executavel
+
+- Diagnostico operacional: o bot REAL Futures estava rodando em modo REAL, mas os ciclos recentes registravam `0 executaveis`; os sinais publicados eram majoritariamente `WATCHING`, `NEUTRAL`, `SETUP` ou pre-movimento.
+- Foi encontrado caso de telemetria contraditoria: sinal com `signalStage=EXECUTABLE` e score alto, mas `setupType=NO_TRADE`, `stopLoss=0` e `takeProfit=0`.
+- `signalJournal.buildSignalRecord()` agora valida geometria minima antes de marcar `isExecutable` ou `decisionStatus=EXECUTABLE`.
+- Um sinal so fica executavel no journal se tiver direcao, entrada, stop e TP1 coerentes com LONG/SHORT e sem execution blockers.
+- Se faltar plano operacional, o registro ganha `INCOMPLETE_TRADE_PLAN` e permanece publicado/monitorado, sem contaminar auditoria como entrada real.
+- Essa mudanca nao afrouxa filtros e nao libera execucao. Ela melhora rastreabilidade para explicar por que o Nexus nao entrou.
+
+Links:
+- [[varredura_automatica]]
+- [[execution_watcher]]
+- [[entrada_stop_tp]]

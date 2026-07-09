@@ -194,7 +194,7 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
                   setUnlocking(false);
                 }
               }}
-              className="mt-4 bg-[#D6B66C] hover:bg-[#E4C87C] text-black font-black text-[10px] uppercase tracking-wider h-9 px-6 rounded-lg shadow-andros-sm"
+              className="mt-4 bg-[#D6B66C] hover:bg-[#E4C87C] text-black font-black text-xs uppercase tracking-wider h-11 sm:h-9 px-6 rounded-xl shadow-andros-sm transition-all duration-75 active:scale-95"
             >
               {unlocking ? (
                 <Loader2 size={13} className="animate-spin mr-1.5" />
@@ -291,7 +291,7 @@ function AutoSignalCard({ signal, isAdmin, watching = false, onAnalyzeAsset, onU
           <button
             type="button"
             onClick={() => onAnalyzeAsset(signal.symbol)}
-            className="shrink-0 text-[9px] font-black uppercase tracking-widest text-primary transition hover:text-primary/75"
+            className="shrink-0 text-xs font-black uppercase tracking-widest text-primary transition hover:text-primary/75 px-3.5 py-2 bg-white/5 border border-white/10 rounded-lg active:scale-95 duration-75"
           >
             Analisar gráfico
           </button>

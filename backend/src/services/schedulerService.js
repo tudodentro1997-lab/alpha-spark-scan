@@ -43,6 +43,7 @@ class SchedulerService {
     this.androsIntelligentBootTimer = null;
     this.patternHunterTimer = null;
     this.patternHunterBootTimer = null;
+    this.dailyArchivalTimer = null;
     this.nextRunTime = null;
     this.intervalMinutes = 15;
     this.publicSpotScanIntervalMinutes = 15;
@@ -103,6 +104,7 @@ class SchedulerService {
     if (this.androsIntelligentBootTimer) { clearTimeout(this.androsIntelligentBootTimer); this.androsIntelligentBootTimer = null; }
     if (this.patternHunterTimer) { clearInterval(this.patternHunterTimer); this.patternHunterTimer = null; }
     if (this.patternHunterBootTimer) { clearTimeout(this.patternHunterBootTimer); this.patternHunterBootTimer = null; }
+    if (this.dailyArchivalTimer) { clearInterval(this.dailyArchivalTimer); this.dailyArchivalTimer = null; }
   }
 
   start() {
@@ -477,6 +479,7 @@ class SchedulerService {
 
     void this.refreshAndrosIntelligentScheduler();
     this.startPatternHunterScheduler();
+    this.startDailyArchivalScheduler();
   }
 
   async refreshAndrosIntelligentScheduler() {
@@ -555,6 +558,28 @@ class SchedulerService {
     }
   }
 
+  startDailyArchivalScheduler() {
+    if (this.dailyArchivalTimer) return;
+    let lastRunDate = null;
+    const checkAndRun = async () => {
+      const now = new Date();
+      const currentDayString = now.toDateString();
+      if (now.getHours() === 1 && lastRunDate !== currentDayString) {
+        lastRunDate = currentDayString;
+        try {
+          logger.info('⏰ [SCHEDULER] Iniciando ciclo diário programado de arquivamento de dados frios...');
+          const { runArchivalCycle } = await import('./dbArchiveService.js');
+          await runArchivalCycle();
+        } catch (e) {
+          logger.error(`[SCHEDULER] Erro ao rodar arquivamento programado: ${e.message}`);
+        }
+      }
+    };
+    // Check every 10 minutes
+    this.dailyArchivalTimer = setInterval(checkAndRun, 10 * 60 * 1000);
+    logger.info('📦 [SCHEDULER] Agendador diário do arquivador de dados iniciado (checa às 01:00 AM).');
+  }
+
   async setAndrosIntelligentEnabled(enabled) {
     const { setAndrosIntelligentEnabledSetting } = await import('./androsIntelligent/androsIntelligentConfig.js');
     await setAndrosIntelligentEnabledSetting(enabled);
@@ -626,7 +651,8 @@ class SchedulerService {
         traditionalMarkets: Boolean(this.traditionalMarketsTimer),
         simulatedAuditMonitor: Boolean(this.simulatedAuditMonitorTimer),
         simulatedAuditDaily: Boolean(this.simulatedAuditDailyTimer),
-        androsIntelligent: Boolean(this.androsIntelligentTimer)
+        androsIntelligent: Boolean(this.androsIntelligentTimer),
+        dailyArchival: Boolean(this.dailyArchivalTimer)
       },
       hybridScanner: {
         macroIntervalMinutes: this.intervalMinutes,

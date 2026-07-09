@@ -118,34 +118,34 @@ export function ICODetailView({ ico, onBack }: ICODetailViewProps) {
       {/* Main Tabs Navigation */}
       <Tabs defaultValue="overview" value={activeSubTab} onValueChange={setActiveSubTab} className="w-full space-y-6">
         <div className="p-[1px] rounded-2xl bg-gradient-to-r from-[#4F46E5]/30 via-[#00D1FF]/20 to-transparent">
-          <TabsList className="bg-[#0a0a1a]/80 border-0 p-1 rounded-2xl h-auto w-full grid grid-cols-2 md:grid-cols-5 gap-1">
+          <TabsList className="bg-[#0a0a1a]/80 border-0 p-1.5 rounded-2xl h-auto w-full flex overflow-x-auto no-scrollbar md:grid md:grid-cols-5 gap-1.5">
             <TabsTrigger 
               value="overview" 
-              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white"
+              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white shrink-0 whitespace-nowrap"
             >
               <Info size={14} /> Visão Geral
             </TabsTrigger>
             <TabsTrigger 
               value="security" 
-              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white"
+              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white shrink-0 whitespace-nowrap"
             >
               <Lock size={14} /> Contrato & Auditoria
             </TabsTrigger>
             <TabsTrigger 
               value="tokenomics" 
-              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white"
+              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white shrink-0 whitespace-nowrap"
             >
               <PieChart size={14} /> Tokenomics
             </TabsTrigger>
             <TabsTrigger 
               value="hype" 
-              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white"
+              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white shrink-0 whitespace-nowrap"
             >
               <Flame size={14} /> Hype & Sentimento
             </TabsTrigger>
             <TabsTrigger 
               value="links" 
-              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white md:col-span-1 col-span-2"
+              className="py-3 px-4 rounded-xl text-[10px] md:text-[11px] font-black uppercase tracking-widest gap-2 data-[state=active]:bg-[#4F46E5] data-[state=active]:text-white transition-all text-[#9CA3D4] hover:text-white shrink-0 whitespace-nowrap"
             >
               <Files size={14} /> Documentação
             </TabsTrigger>

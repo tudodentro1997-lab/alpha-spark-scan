@@ -605,7 +605,7 @@ export const ManualAnalysisModal: React.FC<ManualAnalysisModalProps> = ({ isOpen
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onComplete()}>
       <DialogContent
-        className="max-w-md p-0 overflow-hidden rounded-2xl border-0 bg-transparent shadow-none"
+        className="w-[calc(100%-24px)] sm:w-full max-w-md p-0 overflow-hidden rounded-2xl border-0 bg-transparent shadow-none"
       >
         <DialogTitle className="sr-only">Análise Profunda Institucional</DialogTitle>
         <DialogDescription className="sr-only">

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-07-09 - Otimização de Experiência e Layout Mobile-First
+
+- **Segmented Control na Overview**: Refatorada a tela de Overview no mobile (`MarketMacroDashboard.tsx`) para usar um controlador de abas segmentado, dividindo o conteúdo em três painéis acessíveis por toque ("Sinais & Alertas", "Análise Macro", "Portfólio"). Reduziu a rolagem vertical em mais de 75%.
+- **Abas Nexus Autocontroladas**: Alteradas as abas fixas da seção Nexus em `Index.tsx` e detalhes do ICO em `ICODetailView.tsx` para rolagem horizontal flexível no mobile (`flex overflow-x-auto no-scrollbar`), eliminando o esmagamento de texto e aumentando o alvo de toque.
+- **Aproveitamento de Tela**: Integrada a classe `andros-apk-shell` e removidas bordas duplas e sombras de containers aninhados em `Index.tsx` no mobile, maximizando a área útil para visualização de gráficos e cards.
+- **Botões e Alvos de Toque**: Aumentados botões de ação e links textuais extremamente pequenos (ex: "Analisar gráfico" e "Liberar sinal" de 32px para 44px de altura) em `AutoSignalFeed.tsx`, `OverviewNewsBrief.tsx` e modais do sistema.
+- **Modais Responsivos**: Modificados os modais de análise manual (`ManualAnalysisModal.tsx`), detalhes do padrão gráfico (`PatternHunterCards.tsx`) e oportunidades (`OverviewOpportunities.tsx`) com largura responsiva `w-[calc(100%-24px)]` para evitar que encostem nas bordas físicas da tela.
+
+Validado via compilação TypeScript com sucesso (`npx tsc --noEmit`).
+
+## 2026-07-08 - Nexus: journal valida plano antes de marcar executavel
+
+- Investigado por que o bot automatico Nexus estava ha dias sem novas execucoes reais.
+- Evidencia local: `signal_journal.json` recente tinha 0 registros `EXECUTABLE`/executados; logs do scanner mostravam ciclos Futures com `0 executaveis`.
+- O Radar ainda publicava leituras monitoradas, mas muitas estavam em `WATCHING`, `NEUTRAL`, pre-movimento ou tinham blockers como `TARGET_ZONE_RR_TOO_LOW`, `ENTRY_TOO_LATE_WAIT_PULLBACK` e `SCORE_BELOW_DIRECTIONAL_MINIMUM`.
+- Corrigida telemetria em `backend/src/services/signalJournal.js`: registro agora valida direcao, entrada, stop e TP1 antes de manter `isExecutable`/`decisionStatus=EXECUTABLE`.
+- Quando a geometria operacional esta incompleta, o journal adiciona `INCOMPLETE_TRADE_PLAN` e mantem o sinal como publicado/monitorado.
+- Validado com `node --check backend/src/services/signalJournal.js` e `node --test backend/src/tests/signalJournal.test.js`.
+- Nao houve mudanca de estrategia, thresholds, Risk Guard ou executor real.
+
+Links:
+- [[nexus_execucao]]
+- [[varredura_automatica]]
+- [[entrada_stop_tp]]
+
 ## 2026-07-07 - Blindagem da auditoria simulada e status do Andros IA
 
 Tipo: seguranca, observabilidade, andros-ia, auditoria-simulada

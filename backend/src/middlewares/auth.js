@@ -16,8 +16,9 @@ export function extractAuthToken(req) {
     return authHeader.split('Bearer ')[1]?.trim() || null;
   }
 
-  const queryToken = req?.query?.token || req?.query?.access_token;
-  return typeof queryToken === 'string' && queryToken.trim() ? queryToken.trim() : null;
+  // SECURITY: Token via query string removido intencionalmente.
+  // Tokens em URL vazam em logs de proxy, referer headers e histórico do navegador.
+  return null;
 }
 
 export function isAdminEmail(email) {

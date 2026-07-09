@@ -79,65 +79,161 @@ export const MarketMacroDashboard = React.forwardRef<HTMLDivElement, MarketMacro
       longShortRatio: data?.longShortRatio ?? 0,
     };
 
+    // Mobile responsive state & sub-tab selector
+    const [isMobile, setIsMobile] = useState(false);
+    const [activeSubTab, setActiveSubTab] = useState("radar");
+    
+    useEffect(() => {
+      const checkMobile = () => setIsMobile(window.innerWidth < 768);
+      checkMobile();
+      window.addEventListener('resize', checkMobile);
+      return () => window.removeEventListener('resize', checkMobile);
+    }, []);
+
     return (
       <>
-        <div ref={ref} className={`space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-1000 w-full max-w-none pb-12 ${className || ""}`} {...props}>
+        <div ref={ref} className={`${isMobile ? "space-y-4" : "space-y-8"} animate-in fade-in slide-in-from-bottom-6 duration-1000 w-full max-w-none pb-12 ${className || ""}`} {...props}>
 
           {/* HERO HEADER */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 px-1">
-            <div>
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp size={14} className="text-primary" />
-                <span className="text-[10px] font-black text-primary uppercase tracking-[0.3em] font-heading">{t("global_view")}</span>
+          {isMobile ? (
+            <div className="px-1 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <TrendingUp size={13} className="text-primary animate-pulse" />
+                  <span className="text-[9px] font-black text-primary uppercase tracking-[0.2em] font-heading">{t("global_view")}</span>
+                </div>
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">
+                  <div className="w-1 h-1 rounded-full bg-primary animate-pulse" />
+                  <span className="text-[8px] font-black text-primary uppercase tracking-wider">{t("real_time")}</span>
+                </div>
               </div>
-              <h1 className="text-4xl md:text-6xl font-black tracking-tightest text-white leading-none">
-                {t("market")} <span className="text-primary italic">Macro</span>
-              </h1>
-              <p className="text-[14px] text-[#8B9CAD] font-medium mt-4 tracking-wide opacity-80">
-                {t("macro_market_desc")}
-              </p>
+              <div className="flex items-baseline justify-between">
+                <h1 className="text-3xl font-black tracking-tightest text-white leading-none">
+                  {t("market")} <span className="text-primary italic">Macro</span>
+                </h1>
+                <span className="text-[11px] text-[#8B9CAD] font-bold">Att: {lastUpdate}</span>
+              </div>
             </div>
-            <div className="bg-white/5 border border-white/5 rounded-2xl p-6 backdrop-blur-3xl min-w-[240px]">
-              <div className="flex items-center justify-between gap-8">
-                <div className="text-left space-y-1">
-                  <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.1em]">{t("last_update")}</p>
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl font-black text-white">{lastUpdate}</span>
-                    <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">
-                      <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                      <span className="text-[9px] font-black text-primary uppercase tracking-tighter">{t("real_time")}</span>
+          ) : (
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 px-1">
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <TrendingUp size={14} className="text-primary" />
+                  <span className="text-[10px] font-black text-primary uppercase tracking-[0.3em] font-heading">{t("global_view")}</span>
+                </div>
+                <h1 className="text-4xl md:text-6xl font-black tracking-tightest text-white leading-none">
+                  {t("market")} <span className="text-primary italic">Macro</span>
+                </h1>
+                <p className="text-[14px] text-[#8B9CAD] font-medium mt-4 tracking-wide opacity-80">
+                  {t("macro_market_desc")}
+                </p>
+              </div>
+              <div className="bg-white/5 border border-white/5 rounded-2xl p-6 backdrop-blur-3xl min-w-[240px]">
+                <div className="flex items-center justify-between gap-8">
+                  <div className="text-left space-y-1">
+                    <p className="text-[10px] font-black text-[#8B9CAD] uppercase tracking-[0.1em]">{t("last_update")}</p>
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl font-black text-white">{lastUpdate}</span>
+                      <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20">
+                        <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                        <span className="text-[9px] font-black text-primary uppercase tracking-tighter">{t("real_time")}</span>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* ── LINHA 1: Score + Tendência Macro | Compass + Liquidez ── */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            <div className="xl:col-span-3 space-y-4">
-              <MarketScoreGaugeCard data={scoreData} loading={loading} compact />
-              <MacroTrendCard 
-                trend={data?.trend || 'neutral'} 
-                description={scoreData?.insight || t("macro_market_desc")} 
-                compact
-              />
-              <HoldPortfolioPanel onAnalyze={onAnalyze} />
-              <OverviewOpportunities />
-              <PatternHunterCards />
-              
-              {data?.importantNews && data.importantNews.length > 0 && (
-                <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />
-              )}
+          {/* ── RESPONSIVE MAIN CONTENT ── */}
+          {isMobile ? (
+            <div className="space-y-4">
+              {/* Resumo compacto de Score e Tendência no topo */}
+              <div className="grid grid-cols-2 gap-3">
+                <MarketScoreGaugeCard data={scoreData} loading={loading} compact />
+                <MacroTrendCard 
+                  trend={data?.trend || 'neutral'} 
+                  description={scoreData?.insight || t("macro_market_desc")} 
+                  compact
+                />
+              </div>
+
+              {/* Segmented control bar */}
+              <div className="relative rounded-2xl border border-white/[0.08] bg-[#050608]/92 p-1 shadow-andros-xs">
+                <div className="flex items-center gap-1">
+                  {[
+                    { id: 'radar', label: 'Sinais & Alertas' },
+                    { id: 'macro', label: 'Análise Macro' },
+                    { id: 'hold', label: 'Portfólio' }
+                  ].map((subT) => {
+                    const isActive = activeSubTab === subT.id;
+                    return (
+                      <button
+                        key={subT.id}
+                        type="button"
+                        onClick={() => setActiveSubTab(subT.id)}
+                        className={`flex-1 py-2.5 px-2 text-[10px] font-black uppercase tracking-widest text-center transition-all rounded-xl border border-transparent whitespace-nowrap min-h-[44px] ${
+                          isActive 
+                            ? "bg-white text-slate-950 shadow-andros-xs border-white" 
+                            : "text-white/48 hover:text-white/80 hover:bg-white/[0.06]"
+                        }`}
+                      >
+                        {subT.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Render segment tabs */}
+              <div className="space-y-4 mt-2">
+                {activeSubTab === 'radar' && (
+                  <div className="space-y-4 animate-in fade-in duration-300">
+                    <OverviewOpportunities />
+                    <PatternHunterCards />
+                    {data?.importantNews && data.importantNews.length > 0 && (
+                      <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />
+                    )}
+                  </div>
+                )}
+                
+                {activeSubTab === 'macro' && (
+                  <div className="space-y-4 animate-in fade-in duration-300">
+                    <BTCMacroCompass vitals={scoreData?.rawData} />
+                    <LiquidityMap defaultSymbol="BTCUSDT" compact />
+                  </div>
+                )}
+
+                {activeSubTab === 'hold' && (
+                  <div className="space-y-4 animate-in fade-in duration-300">
+                    <HoldPortfolioPanel onAnalyze={onAnalyze} />
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="xl:col-span-9 space-y-6">
-              <BTCMacroCompass vitals={scoreData?.rawData} />
-              <LiquidityMap defaultSymbol="BTCUSDT" compact />
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+              <div className="xl:col-span-3 space-y-4">
+                <MarketScoreGaugeCard data={scoreData} loading={loading} compact />
+                <MacroTrendCard 
+                  trend={data?.trend || 'neutral'} 
+                  description={scoreData?.insight || t("macro_market_desc")} 
+                  compact
+                />
+                <HoldPortfolioPanel onAnalyze={onAnalyze} />
+                <OverviewOpportunities />
+                <PatternHunterCards />
+                
+                {data?.importantNews && data.importantNews.length > 0 && (
+                  <OverviewNewsBrief items={data.importantNews} onOpenNews={onOpenNews} />
+                )}
+              </div>
+              <div className="xl:col-span-9 space-y-6">
+                <BTCMacroCompass vitals={scoreData?.rawData} />
+                <LiquidityMap defaultSymbol="BTCUSDT" compact />
+              </div>
             </div>
-          </div>
-
-
-
+          )}
 
           <SmartSummary sentiment={sentimentAdapter} />
 

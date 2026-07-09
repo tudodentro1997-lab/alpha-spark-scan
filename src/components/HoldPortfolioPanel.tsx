@@ -1,5 +1,5 @@
-﻿import { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Coins, RefreshCw, Wallet } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, Coins, RefreshCw, Wallet, ChevronDown, ChevronUp } from "lucide-react";
 import { formatUSD, listPersonalHoldAssets, PersonalHoldAsset } from "@/lib/fundamental-api";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +62,7 @@ export function HoldPortfolioPanel({ onAnalyze }: { onAnalyze?: (symbol: string)
 
   return (
     <section className="rounded-2xl border border-white/[0.075] bg-[#050609]/92 p-4 shadow-andros-sm">
-      <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left">
+      <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left min-h-[44px]">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-black/45">
@@ -73,12 +73,15 @@ export function HoldPortfolioPanel({ onAnalyze }: { onAnalyze?: (symbol: string)
               <p className="mt-0.5 truncate text-sm font-black text-white">{loading ? "Carregando..." : `${assets.length} ativos`}</p>
             </div>
           </div>
-          <span className={cn(
-            "shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-widest",
-            positive ? "border-success/25 bg-success/10 text-success" : "border-destructive/25 bg-destructive/10 text-destructive"
-          )}>
-            {formatPct(summary.avgPct)}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={cn(
+              "rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-widest",
+              positive ? "border-success/25 bg-success/10 text-success" : "border-destructive/25 bg-destructive/10 text-destructive"
+            )}>
+              {formatPct(summary.avgPct)}
+            </span>
+            {open ? <ChevronUp size={16} className="text-white/40" /> : <ChevronDown size={16} className="text-white/40" />}
+          </div>
         </div>
       </button>
 
@@ -97,7 +100,7 @@ export function HoldPortfolioPanel({ onAnalyze }: { onAnalyze?: (symbol: string)
 
       {open && !loading && (
         <div className="mt-4 space-y-2">
-          <button type="button" onClick={() => loadPortfolio(true)} disabled={refreshing} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white bg-white px-3 text-[10px] font-black uppercase tracking-widest text-black transition hover:bg-white/92 disabled:opacity-60">
+          <button type="button" onClick={() => loadPortfolio(true)} disabled={refreshing} className="inline-flex h-11 items-center gap-2 rounded-xl border border-white bg-white px-4 text-xs font-black uppercase tracking-widest text-black transition hover:bg-white/92 disabled:opacity-60 active:scale-95 duration-75">
             <RefreshCw size={12} className={refreshing ? "animate-spin" : ""} />
             Atualizar
           </button>

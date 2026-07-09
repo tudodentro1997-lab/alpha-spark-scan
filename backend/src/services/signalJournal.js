@@ -110,6 +110,37 @@ function getRecordRiskUnit(record = {}) {
   return entry > 0 && stop > 0 && risk > 0 ? risk : null;
 }
 
+function hasValidTradePlanGeometry(direction, entry, stopLoss, takeProfit1) {
+  const normalizedDirection = normalizeDirection(direction);
+  const entryPrice = Number(entry || 0);
+  const stop = Number(stopLoss || 0);
+  const target = Number(takeProfit1 || 0);
+  if (!(entryPrice > 0) || !(stop > 0) || !(target > 0)) return false;
+  return normalizedDirection === 'LONG'
+    ? stop < entryPrice && target > entryPrice
+    : normalizedDirection === 'SHORT'
+      ? stop > entryPrice && target < entryPrice
+      : false;
+}
+
+function resolveJournalExecutionReadiness({ analysis = {}, direction, entry, stopLoss, takeProfit1, meta = {} }) {
+  const hasGeometry = hasValidTradePlanGeometry(direction, entry, stopLoss, takeProfit1);
+  const hasNoBlockers = !Array.isArray(analysis?.executionBlockers) || analysis.executionBlockers.length === 0;
+  const explicitlyExecuted = String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ||
+    String(meta.decisionStatus || '').toUpperCase() === 'EXECUTED';
+  const requestedExecutable = analysis?.isExecutable === true ||
+    String(meta.decisionStatus || '').toUpperCase() === 'EXECUTABLE';
+
+  const ready = explicitlyExecuted || (requestedExecutable && hasGeometry && hasNoBlockers);
+  const reason = !requestedExecutable || ready
+    ? null
+    : !hasGeometry
+      ? 'INCOMPLETE_TRADE_PLAN'
+      : 'EXECUTION_BLOCKERS_PRESENT';
+
+  return { ready, requestedExecutable, hasGeometry, hasNoBlockers, reason };
+}
+
 function isUsefulDiagnosticReason(reason) {
   const clean = String(reason || '').trim();
   if (!clean) return false;
@@ -330,6 +361,20 @@ export function buildSignalRecord(analysis, meta = {}) {
   const takeProfit1 = positiveNumber(executionPlan.levels?.takeProfit1, analysis?.tradeStrategy?.takeProfit);
   const takeProfit2 = positiveNumber(executionPlan.levels?.takeProfit2, analysis?.tradeStrategy?.takeProfit2);
   const takeProfit3 = positiveNumber(executionPlan.levels?.takeProfit3, analysis?.tradeStrategy?.takeProfit3);
+  const executionReadiness = resolveJournalExecutionReadiness({
+    analysis,
+    direction,
+    entry,
+    stopLoss,
+    takeProfit1,
+    meta
+  });
+  const journalBlockers = [
+    ...(analysis?.executionBlockers || []),
+    ...(executionReadiness.reason && !analysis?.executionBlockers?.includes(executionReadiness.reason)
+      ? [executionReadiness.reason]
+      : [])
+  ];
   const thesisId = meta.thesisId || analysis?.thesisId || executionPlan.thesis?.id || stableJournalId('thesis', [
     marketType, symbol, direction, routeKey, setupType, planCreatedAt
   ]);
@@ -342,7 +387,7 @@ export function buildSignalRecord(analysis, meta = {}) {
   const riskUnit = entry > 0 && stopLoss > 0 ? Math.abs(entry - stopLoss) : null;
   const opportunityStage = meta.opportunityStage ||
     (String(meta.executionOutcome || '').toUpperCase() === 'EXECUTED' ? 'EXECUTED'
-      : analysis?.isExecutable === true ? 'FULL_READY'
+      : executionReadiness.ready ? 'FULL_READY'
         : analysis?.executionPlan?.scoutReady === true || analysis?.scoutPlan?.ready === true ? 'SCOUT_READY'
           : analysis?.executionPlan?.candidateReady === true || analysis?.executionPlan?.scoutCandidate?.ready === true ? 'SCOUT_CANDIDATE'
             : meta.decisionStatus === 'REJECTED' ? 'BLOCKED_OR_REJECTED'
@@ -363,12 +408,14 @@ export function buildSignalRecord(analysis, meta = {}) {
     exchangeSource: analysis?.exchangeSource || null,
     direction,
     signalStage: analysis?.signalStage || 'NEUTRAL',
-    isExecutable: analysis?.isExecutable === true,
+    rawIsExecutable: analysis?.isExecutable === true,
+    isExecutable: executionReadiness.ready,
+    executionReadiness,
     score,
     priceSeen: detectionPrice,
     stage: analysis?.signalStage || meta.opportunityStage || 'WATCHING',
     route: mapRouteToGroup(routeKey, setupType),
-    blockers: analysis?.executionBlockers || [],
+    blockers: journalBlockers,
     genericScore,
     routeScore: Number.isFinite(routeScore) ? routeScore : null,
     routeKey,
@@ -376,8 +423,10 @@ export function buildSignalRecord(analysis, meta = {}) {
     setupType,
     scoreBucket: getScoreBucket(score),
     setupQuality: analysis?.setupQuality || null,
-    decisionStatus: meta.decisionStatus || (analysis?.isExecutable === true ? 'EXECUTABLE' : 'PUBLISHED'),
-    rejectionReason: meta.rejectionReason || null,
+    decisionStatus: meta.decisionStatus === 'EXECUTABLE' && !executionReadiness.ready
+      ? 'PUBLISHED'
+      : meta.decisionStatus || (executionReadiness.ready ? 'EXECUTABLE' : 'PUBLISHED'),
+    rejectionReason: meta.rejectionReason || executionReadiness.reason || null,
     executionOutcome: meta.executionOutcome || null,
     executionReason: meta.executionReason || null,
     executionMode: meta.executionMode || analysis?.executionMode || analysis?.executionPlan?.executionMode || analysis?.riskAdjustment?.executionModeOverride || null,
@@ -401,7 +450,7 @@ export function buildSignalRecord(analysis, meta = {}) {
     riskReward: Number(analysis?.tradeStrategy?.riskReward || 0),
     tpSource: analysis?.tradeStrategy?.tpSource || null,
     blockedByGuard: !!analysis?.blockedByGuard,
-    executionBlockers: analysis?.executionBlockers || [],
+    executionBlockers: journalBlockers,
     executionWarnings: analysis?.executionWarnings || [],
     riskAdjustment: analysis?.riskAdjustment || null,
     opportunityStage,

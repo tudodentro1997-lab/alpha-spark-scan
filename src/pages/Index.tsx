@@ -806,7 +806,7 @@ const Index = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_18%_10%,rgba(255,255,255,0.055),transparent_30%),radial-gradient(circle_at_86%_8%,rgba(199,168,95,0.075),transparent_28%),linear-gradient(135deg,#020304_0%,#090B10_44%,#050608_100%)] text-white selection:bg-[#C7A85F]/25 no-select pb-20 relative overflow-x-hidden">
+    <div className={cn("min-h-screen bg-[radial-gradient(circle_at_18%_10%,rgba(255,255,255,0.055),transparent_30%),radial-gradient(circle_at_86%_8%,rgba(199,168,95,0.075),transparent_28%),linear-gradient(135deg,#020304_0%,#090B10_44%,#050608_100%)] text-white selection:bg-[#C7A85F]/25 no-select pb-20 relative overflow-x-hidden", isMobile && "andros-apk-shell")}>
       <MarketTicker />
       {/* 🌐 Futuristic World Map background — rotates per active tab */}
       <TechWorldMap
@@ -820,7 +820,7 @@ const Index = () => {
 
       <div className={cn("relative z-10 flex w-full max-w-none gap-4 px-0 py-0 md:gap-5 md:px-4 md:py-4 xl:px-6 xl:py-5", isMobile && "block px-0 py-0")}>
         <AndrosBrandRail />
-        <div className="min-w-0 flex-1 overflow-hidden border-white/[0.075] bg-[#020305]/96 shadow-[0_34px_100px_rgba(0,0,0,0.68)] backdrop-blur-2xl md:border">
+        <div className={cn("min-w-0 flex-1 overflow-hidden bg-[#020305]/96 shadow-[0_34px_100px_rgba(0,0,0,0.68)] backdrop-blur-2xl md:border border-white/[0.075]", isMobile && "bg-transparent border-0 shadow-none")}>
 
       <header className="border-b border-white/[0.075] bg-[#020305]/96 backdrop-blur-2xl sticky top-0 z-50 py-2.5 md:py-3.5 relative pt-safe">
         {/* Top gradient line */}
@@ -955,7 +955,7 @@ const Index = () => {
       </header>
 
 
-      <main className={cn("w-full max-w-none space-y-6 md:space-y-8", isMobile ? "px-4 py-6" : "px-4 md:px-6 lg:px-8 py-6")}>
+      <main className={cn("w-full max-w-none", isMobile ? "px-3 py-4 space-y-4" : "px-4 md:px-6 lg:px-8 py-6 space-y-6 md:space-y-8")}>
         {/* 🚀 Navigation Tabs - Hidden on Mobile (using BottomNav instead) */}
         {!isMobile && (
           <Tabs defaultValue="overview" className="w-full space-y-6 relative z-10" onValueChange={setActiveTab} value={activeTab}>
@@ -1259,30 +1259,30 @@ const Index = () => {
                     <Tabs defaultValue="monitor" className="w-full">
                       <div className="relative rounded-2xl border border-white/[0.075] bg-[#050609]/92 p-1.5 shadow-andros-xs overflow-hidden">
                         <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/18 to-transparent" />
-                        <TabsList className={cn("grid w-full bg-transparent p-0 h-12 gap-1", isAdmin ? "grid-cols-6" : "grid-cols-2")}>
-                          <TabsTrigger value="monitor" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                        <TabsList className={cn("bg-transparent p-0 gap-1.5 w-full", isMobile ? "flex overflow-x-auto no-scrollbar py-0.5" : cn("grid h-12", isAdmin ? "grid-cols-6" : "grid-cols-2"))}>
+                          <TabsTrigger value="monitor" className={cn("relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all", isMobile ? "flex-shrink-0 px-4 py-2.5 h-11 whitespace-nowrap" : "w-full h-full")}>
                             <ShieldCheck size={14} /> {isAdmin ? "Controle" : "Em breve"}
                           </TabsTrigger>
-                          <TabsTrigger value="radar" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                          <TabsTrigger value="radar" className={cn("relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all", isMobile ? "flex-shrink-0 px-4 py-2.5 h-11 whitespace-nowrap" : "w-full h-full")}>
                             <Radar size={14} /> Nexus Radar
                           </TabsTrigger>
                           {isAdmin && (
-                            <TabsTrigger value="audit" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="audit" className={cn("relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all", isMobile ? "flex-shrink-0 px-4 py-2.5 h-11 whitespace-nowrap" : "w-full h-full")}>
                               <BarChart3 size={14} /> Auditoria
                             </TabsTrigger>
                           )}
                           {isAdmin && (
-                            <TabsTrigger value="auto-audit" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="auto-audit" className={cn("relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all", isMobile ? "flex-shrink-0 px-4 py-2.5 h-11 whitespace-nowrap" : "w-full h-full")}>
                               <BarChart3 size={14} /> Auditoria Auto
                             </TabsTrigger>
                           )}
                           {isAdmin && (
-                            <TabsTrigger value="history" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="history" className={cn("relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all", isMobile ? "flex-shrink-0 px-4 py-2.5 h-11 whitespace-nowrap" : "w-full h-full")}>
                               <History size={14} /> Histórico
                             </TabsTrigger>
                           )}
                           {isAdmin && (
-                            <TabsTrigger value="andros-ai" className="relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all">
+                            <TabsTrigger value="andros-ai" className={cn("relative rounded-xl data-[state=active]:bg-white data-[state=active]:text-slate-950 data-[state=active]:border data-[state=active]:border-white data-[state=active]:shadow-[0_8px_24px_rgba(255,255,255,0.15)] text-white/70 hover:bg-white/[0.12] hover:text-white font-black uppercase text-[10px] tracking-widest gap-2 transition-all", isMobile ? "flex-shrink-0 px-4 py-2.5 h-11 whitespace-nowrap" : "w-full h-full")}>
                               <Brain size={14} /> Andros IA
                             </TabsTrigger>
                           )}

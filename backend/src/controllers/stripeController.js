@@ -67,7 +67,7 @@ export const verifySession = async (req, res) => {
       return sendError(res, new Error('session_id is required'), 400);
     }
     
-    const result = await stripeService.verifySessionAndFulfill(session_id);
+    const result = await stripeService.verifySessionAndFulfill(session_id, req.user);
     sendSuccess(res, result);
   } catch (err) {
     sendError(res, err, 400);

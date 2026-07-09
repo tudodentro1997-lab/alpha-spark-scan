@@ -14,4 +14,9 @@ creditTransactionSchema.index(
   { unique: true, partialFilterExpression: { type: 'purchase', referenceId: { $exists: true, $type: 'string' } } }
 );
 
+creditTransactionSchema.index(
+  { userId: 1, type: 1, referenceId: 1 },
+  { unique: true, partialFilterExpression: { type: 'daily_grant' } }
+);
+
 export const CreditTransaction = mongoose.model('CreditTransaction', creditTransactionSchema);

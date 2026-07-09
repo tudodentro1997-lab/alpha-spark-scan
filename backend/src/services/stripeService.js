@@ -90,11 +90,18 @@ class StripeService {
     return { received: true };
   }
 
-  async verifySessionAndFulfill(sessionId) {
+  async verifySessionAndFulfill(sessionId, currentUser) {
     if (!this.isConfigured()) throw new Error('Stripe não está configurado.');
 
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     if (!session) throw new Error('Sessão não encontrada no Stripe.');
+
+    // SECURITY: Valida que a sessão de pagamento pertence ao usuário autenticado
+    const sessionUserId = session.client_reference_id;
+    if (!currentUser || (currentUser.uid !== sessionUserId && currentUser._id?.toString() !== sessionUserId)) {
+      logger.warn(`[STRIPE] Tentativa de verificação não autorizada da sessão ${sessionId} pelo usuário ${currentUser?.email}`);
+      throw new Error('Acesso negado: a sessão de pagamento pertence a outro usuário.');
+    }
 
     if (session.payment_status === 'paid') {
       await this.fulfillOrder(session);
@@ -135,17 +142,6 @@ class StripeService {
     }
 
     const stripeSessionId = String(session.id || '').trim();
-    if (stripeSessionId) {
-      const alreadyProcessed = await CreditTransaction.exists({
-        type: 'purchase',
-        referenceId: stripeSessionId
-      });
-      if (alreadyProcessed) {
-        logger.info(`[STRIPE] Sessao ${stripeSessionId} ja processada. Ignorando repeticao.`);
-        return;
-      }
-    }
-
     const user = await User.findOne({
       $or: [
         { uid: userId },
@@ -205,34 +201,24 @@ class StripeService {
     let featureUsed = 'stripe_checkout';
 
     if (isPlus) {
-      user.plano = 'plus';
-      await this.updatePlanCredits(user._id, 'PLUS', bonus);
       grantedAmount = bonus;
       featureUsed = 'plano_plus';
     } else if (isPro) {
-      user.plano = 'pro';
-      await this.updatePlanCredits(user._id, 'PRO', bonus);
       grantedAmount = bonus;
       featureUsed = 'plano_pro';
     } else if (isUltra) {
-      user.plano = 'ultra';
-      await this.updatePlanCredits(user._id, 'ULTRA', bonus);
       grantedAmount = bonus;
       featureUsed = 'plano_ultra';
     } else if (priceId === config.stripePrices.credits100) {
-      await this.addCredits(user._id, 100);
       grantedAmount = 100;
       featureUsed = 'creditos_100';
     } else if (priceId === config.stripePrices.credits300) {
-      await this.addCredits(user._id, 300);
       grantedAmount = 300;
       featureUsed = 'creditos_300';
     } else if (priceId === config.stripePrices.credits500) {
-      await this.addCredits(user._id, 500);
       grantedAmount = 500;
       featureUsed = 'creditos_500';
     } else if (priceId === config.stripePrices.credits1500) {
-      await this.addCredits(user._id, 1500);
       grantedAmount = 1500;
       featureUsed = 'creditos_1500';
     } else {
@@ -240,21 +226,11 @@ class StripeService {
       return;
     }
 
-    if (session.subscription) {
-      user.subscriptionId = session.subscription;
-      user.planStatus = 'active';
-      try {
-        const sub = await stripe.subscriptions.retrieve(session.subscription);
-        user.subscriptionRenewsAt = new Date(sub.current_period_end * 1000);
-      } catch (err) {
-        logger.warn(`[STRIPE] Falha ao buscar data de renovação da assinatura ${session.subscription}: ${err.message}`);
-      }
-    }
-
-    await user.save();
+    // 1. Tentar criar o marcador de compra no Ledger primeiro para garantir a idempotência
+    let ledgerTx;
     if (stripeSessionId) {
       try {
-        await CreditTransaction.create({
+        ledgerTx = await CreditTransaction.create({
           userId: user._id,
           type: 'purchase',
           amount: grantedAmount,
@@ -262,11 +238,55 @@ class StripeService {
           referenceId: stripeSessionId
         });
       } catch (err) {
-        if (err?.code !== 11000) throw err;
-        logger.info(`[STRIPE] Marcador da sessao ${stripeSessionId} ja existia.`);
+        if (err.code === 11000) {
+          logger.info(`[STRIPE] Sessao ${stripeSessionId} ja processada (E11000). Ignorando.`);
+          return;
+        }
+        throw err;
       }
     }
-    logger.info(`Benefícios aplicados com sucesso para ${user.email}.`);
+
+    // 2. Aplicar os benefícios
+    try {
+      if (isPlus) {
+        user.plano = 'plus';
+        await this.updatePlanCredits(user._id, 'PLUS', bonus);
+      } else if (isPro) {
+        user.plano = 'pro';
+        await this.updatePlanCredits(user._id, 'PRO', bonus);
+      } else if (isUltra) {
+        user.plano = 'ultra';
+        await this.updatePlanCredits(user._id, 'ULTRA', bonus);
+      } else if (priceId === config.stripePrices.credits100) {
+        await this.addCredits(user._id, 100);
+      } else if (priceId === config.stripePrices.credits300) {
+        await this.addCredits(user._id, 300);
+      } else if (priceId === config.stripePrices.credits500) {
+        await this.addCredits(user._id, 500);
+      } else if (priceId === config.stripePrices.credits1500) {
+        await this.addCredits(user._id, 1500);
+      }
+
+      if (session.subscription) {
+        user.subscriptionId = session.subscription;
+        user.planStatus = 'active';
+        try {
+          const sub = await stripe.subscriptions.retrieve(session.subscription);
+          user.subscriptionRenewsAt = new Date(sub.current_period_end * 1000);
+        } catch (err) {
+          logger.warn(`[STRIPE] Falha ao buscar data de renovação da assinatura ${session.subscription}: ${err.message}`);
+        }
+      }
+
+      await user.save();
+      logger.info(`Benefícios aplicados com sucesso para ${user.email}.`);
+    } catch (err) {
+      logger.error(`[STRIPE] Falha ao salvar beneficios para ${user.email}. Removendo marcador do ledger.`);
+      if (ledgerTx) {
+        await CreditTransaction.deleteOne({ _id: ledgerTx._id });
+      }
+      throw err;
+    }
   }
 
   async updatePlanCredits(userId, planName, bonusCredits = 0) {
@@ -299,6 +319,10 @@ class StripeService {
       wallet.purchasedCredits += amount;
       await wallet.save();
     }
+  }
+
+  getStripeInstance() {
+    return stripe;
   }
 }
 

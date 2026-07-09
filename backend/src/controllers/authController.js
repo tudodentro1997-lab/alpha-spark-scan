@@ -74,13 +74,14 @@ export const googleLogin = async (req, res) => {
 
 export const logout = async (req, res) => {
   try {
-    const { email } = req.body;
+    // SECURITY: Ignora e-mail vindo do body para evitar limpar sessões de terceiros
+    const email = req.user?.email;
     if (email) {
       await authService.logout(email);
     }
     sendSuccess(res, { message: 'Logout realizado com sucesso.' });
   } catch (error) {
-    sendError(res, error, 400);
+    sendError(res, error, 401);
   }
 };
 

@@ -17,40 +17,68 @@ class SaasManager {
     if (!wallet) return wallet;
 
     const now = new Date();
-    const lastReset = wallet.lastDailyReset ? new Date(wallet.lastDailyReset) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    // Checa se já virou o dia (comparando a data, não a hora)
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const lastResetDay = new Date(lastReset.getFullYear(), lastReset.getMonth(), lastReset.getDate());
-
-    if (today > lastResetDay) {
-      // Quantos dias passaram (para caso o usuário ficou offline vários dias)
-      const daysPassed = Math.floor((today - lastResetDay) / (1000 * 60 * 60 * 24));
-
-      // Busca o plano do usuário para saber quantos créditos diários ganha
+    // Se o lastDailyReset for menor que hojeStart, tentamos aplicar de forma atômica!
+    if (!wallet.lastDailyReset || new Date(wallet.lastDailyReset) < todayStart) {
+      // 1. Busca o plano do usuário para saber quantos créditos diários ganha
       const user = await User.findById(userId);
       const userPlan = (user?.plano || 'free').toUpperCase();
       const planLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS['FREE'];
       const dailyGrant = planLimits.dailyCredits || 5;
 
-      const totalGrant = dailyGrant * daysPassed;
-      wallet.monthlyCredits += totalGrant;
-      wallet.lastDailyReset = now;
-      await wallet.save();
+      const lastReset = wallet.lastDailyReset ? new Date(wallet.lastDailyReset) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const lastResetDay = new Date(lastReset.getFullYear(), lastReset.getMonth(), lastReset.getDate());
+      const daysPassed = Math.floor((todayStart - lastResetDay) / (1000 * 60 * 60 * 24));
+      
+      const totalGrant = dailyGrant * (daysPassed > 0 ? daysPassed : 1);
+      const refId = `daily-${todayStart.toISOString().slice(0, 10)}`;
 
+      // 2. Tentar criar a transação de ledger primeiro para garantir a idempotência
+      let ledgerTx;
       try {
-        await CreditTransaction.create({
+        ledgerTx = await CreditTransaction.create({
           userId,
           type: 'daily_grant',
           amount: totalGrant,
           featureUsed: 'daily_credit_grant',
-          referenceId: `daily-${today.toISOString().slice(0, 10)}`
+          referenceId: refId
         });
-      } catch (ledgerError) {
-        logger.warn(`[SAAS] Saldo diario concedido, mas ledger falhou para ${userId}: ${ledgerError.message}`);
+      } catch (err) {
+        if (err.code === 11000) {
+          logger.info(`[SAAS] Concessão diária já realizada para o usuário ${userId} hoje.`);
+          return await UserCredit.findOne({ userId });
+        }
+        throw err;
       }
 
-      logger.info(`[SAAS] +${totalGrant} créditos diários concedidos a ${userId} (${daysPassed} dia(s) x ${dailyGrant}/dia). Saldo: ${wallet.monthlyCredits + wallet.purchasedCredits}`);
+      // 3. Incrementa a carteira de forma atômica no banco
+      const updatedWallet = await UserCredit.findOneAndUpdate(
+        { 
+          userId,
+          $or: [
+            { lastDailyReset: { $lt: todayStart } },
+            { lastDailyReset: { $exists: false } },
+            { lastDailyReset: null }
+          ]
+        },
+        {
+          $inc: { monthlyCredits: totalGrant },
+          $set: { lastDailyReset: now }
+        },
+        { new: true }
+      );
+
+      if (updatedWallet) {
+        logger.info(`[SAAS] +${totalGrant} créditos diários concedidos a ${userId} (ledgTx: ${refId}).`);
+        return updatedWallet;
+      } else {
+        // Se falhou ao atualizar a carteira de forma atômica (outra req passou na frente),
+        // removemos a transação do ledger para não ficar inconsistente.
+        logger.warn(`[SAAS] Carteira já atualizada concorrentemente para ${userId}. Revertendo transação do ledger.`);
+        await CreditTransaction.deleteOne({ _id: ledgerTx._id });
+        return await UserCredit.findOne({ userId });
+      }
     }
 
     return wallet;

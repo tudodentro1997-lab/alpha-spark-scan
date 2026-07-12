@@ -20,17 +20,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Probe dukascopy-node package
+      - name: Inspect XAU and timeframe options
         shell: bash
         run: |
           set -o pipefail
-          npm view dukascopy-node version description repository dist-tags --json | tee xau-probe.log
-          npm pack dukascopy-node --silent | tee -a xau-probe.log
+          npm pack dukascopy-node --silent | tee xau-probe.log
           TARBALL=$(tail -n 1 xau-probe.log)
           mkdir package-src
           tar -xzf "$TARBALL" -C package-src
-          find package-src/package -maxdepth 2 -type f | sort | tee -a xau-probe.log
-          sed -n '1,340p' package-src/package/README.md | tee -a xau-probe.log
+          echo '--- XAU INSTRUMENTS ---' | tee -a xau-probe.log
+          grep -niE 'xau|gold spot|gold vs' package-src/package/README.md | head -80 | tee -a xau-probe.log || true
+          echo '--- TYPES ---' | tee -a xau-probe.log
+          sed -n '1,280p' package-src/package/dist/index.d.ts | tee -a xau-probe.log
+          echo '--- CLI HELP ---' | tee -a xau-probe.log
+          npm install dukascopy-node --no-save --silent
+          npx dukascopy-node --help 2>&1 | tee -a xau-probe.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

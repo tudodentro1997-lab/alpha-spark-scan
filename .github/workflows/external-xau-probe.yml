@@ -1,0 +1,37 @@
+name: External XAU Data Probe
+
+on:
+  push:
+    branches:
+      - agent/andros-research-lab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Probe dukascopy-node package
+        shell: bash
+        run: |
+          set -o pipefail
+          npm view dukascopy-node version description repository dist-tags --json | tee xau-probe.log
+          npm pack dukascopy-node --silent | tee -a xau-probe.log
+          TARBALL=$(tail -n 1 xau-probe.log)
+          mkdir package-src
+          tar -xzf "$TARBALL" -C package-src
+          find package-src/package -maxdepth 2 -type f | sort | tee -a xau-probe.log
+          sed -n '1,260p' package-src/package/README.md | tee -a xau-probe.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: external-xau-data-probe
+          path: xau-probe.log
+          retention-days: 3

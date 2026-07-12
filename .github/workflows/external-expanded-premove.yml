@@ -1,0 +1,147 @@
+name: Expanded External Pre-Movement Research
+
+on:
+  push:
+    branches:
+      - agent/andros-research-lab
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  btc:
+    name: BTC 2019-2026
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            external_research_pkg
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install analysis dependencies
+        run: pip install --disable-pip-version-check pandas numpy requests
+      - name: Validate external researcher
+        run: python -m py_compile external_research_pkg/*.py
+      - name: Analyze BTC
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m external_research_pkg.run \
+            --asset BTCUSDT \
+            --output results/BTCUSDT \
+            --cache market-cache 2>&1 | tee btc-expanded.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-premove-btc-2019-2026
+          path: |
+            results/BTCUSDT
+            btc-expanded.log
+          retention-days: 14
+
+  eth:
+    name: ETH 2019-2026
+    needs: btc
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            external_research_pkg
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install analysis dependencies
+        run: pip install --disable-pip-version-check pandas numpy requests
+      - uses: actions/download-artifact@v4
+        with:
+          name: expanded-premove-btc-2019-2026
+          path: btc-artifact
+      - name: Analyze ETH with BTC context
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m external_research_pkg.run \
+            --asset ETHUSDT \
+            --output results/ETHUSDT \
+            --cache market-cache \
+            --btc-context btc-artifact/results/BTCUSDT/btc_context.csv 2>&1 | tee eth-expanded.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-premove-eth-2019-2026
+          path: |
+            results/ETHUSDT
+            eth-expanded.log
+          retention-days: 14
+
+  xau:
+    name: XAUUSD 2019-2026
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            external_research_pkg
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install analysis dependencies
+        run: |
+          pip install --disable-pip-version-check pandas numpy requests
+          npm install dukascopy-node@1.46.4 --no-save --silent
+      - name: Download XAUUSD 5-minute bid candles
+        shell: bash
+        run: |
+          set -o pipefail
+          npx dukascopy-node \
+            -i xauusd \
+            -from 2019-01-01 \
+            -to 2026-07-01 \
+            -t m5 \
+            -p bid \
+            -v \
+            -f csv \
+            -dir xau-data \
+            -fn XAUUSD_5m.csv \
+            -bs 50 \
+            -bp 100 \
+            -r 3 \
+            -rp 500 \
+            -re \
+            -fr 2>&1 | tee xau-download.log
+      - name: Analyze XAUUSD
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m external_research_pkg.run \
+            --asset XAUUSD \
+            --input xau-data \
+            --output results/XAUUSD 2>&1 | tee xau-expanded.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-premove-xau-2019-2026
+          path: |
+            results/XAUUSD
+            xau-expanded.log
+            xau-download.log
+          retention-days: 14

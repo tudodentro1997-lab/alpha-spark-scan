@@ -1,12 +1,6 @@
 name: Expanded External Pre-Movement Research
 
 on:
-  push:
-    branches:
-      - agent/andros-research-lab
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

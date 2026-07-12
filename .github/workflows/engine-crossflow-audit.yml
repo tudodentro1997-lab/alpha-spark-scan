@@ -1,0 +1,108 @@
+name: Engine Crossflow Audit
+
+on:
+  push:
+    branches:
+      - audit/engine-crossflow-2026-07-12
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Manual Auto Radar invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install frozen dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run cross-flow invariant audit
+        id: invariants
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          node audit/engineCrossflowAudit.mjs 2>&1 | tee audit/invariant-run.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Run targeted engine tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test \
+            backend/src/tests/smartMoney.test.js \
+            backend/src/tests/hybridRadar.test.js \
+            backend/src/tests/entryTriggerEngine.test.js \
+            backend/src/tests/regimeExecutionPlanBuilder.test.js \
+            backend/src/tests/executionWatcher.test.js \
+            backend/src/tests/marketRegimeEngine.test.js \
+            backend/src/tests/movementLifecycleEngine.test.js \
+            backend/src/tests/opportunityQualityRanker.test.js \
+            backend/src/tests/scannerQualityPolicy.test.js \
+            backend/src/tests/manualAnalysisPipeline.test.js \
+            backend/src/tests/autoSignalFeedService.test.js \
+            backend/src/tests/riskGuard.test.js \
+            backend/src/tests/binanceExecutor.test.js \
+            2>&1 | tee audit/targeted-tests.log
+
+      - name: Build application
+        id: build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee audit/build.log
+
+      - name: Write workflow summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '# Engine Crossflow Audit'
+            echo
+            echo "- Invariant audit: ${{ steps.invariants.outcome }}"
+            echo "- Targeted tests: ${{ steps.tests.outcome }}"
+            echo "- Build: ${{ steps.build.outcome }}"
+            echo
+            if [ -f audit/output/ENGINE_CROSSFLOW_AUDIT.md ]; then
+              cat audit/output/ENGINE_CROSSFLOW_AUDIT.md
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-crossflow-audit
+          path: |
+            audit/output
+            audit/invariant-run.log
+            audit/targeted-tests.log
+            audit/build.log
+          retention-days: 14
+
+      - name: Enforce technical test health
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+            echo 'Targeted tests failed.'
+            exit 1
+          fi
+          if [ "${{ steps.build.outcome }}" != "success" ]; then
+            echo 'Build failed.'
+            exit 1
+          fi
+          echo 'Technical tests and build passed. P0 findings remain audit findings, not workflow infrastructure failures.'

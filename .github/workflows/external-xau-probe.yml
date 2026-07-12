@@ -1,3 +1,4 @@
+# External-only calculation workflow. Never merge into production.
 name: External XAU Five-Year Research
 
 on:

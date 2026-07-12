@@ -1,12 +1,6 @@
 name: Andros Backtest Audit
 
 on:
-  push:
-    branches:
-      - audit/backtest-2026-07-11
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

@@ -1,4 +1,4 @@
-name: External XAU Research Fast
+name: External XAU Research Parallel
 
 on:
   push:
@@ -13,8 +13,77 @@ permissions:
   contents: read
 
 jobs:
-  xau:
-    name: XAUUSD 2019-2026 optimized
+  download:
+    name: XAUUSD ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - name: '2019'
+            from: '2019-01-01'
+            to: '2020-01-01'
+          - name: '2020'
+            from: '2020-01-01'
+            to: '2021-01-01'
+          - name: '2021'
+            from: '2021-01-01'
+            to: '2022-01-01'
+          - name: '2022'
+            from: '2022-01-01'
+            to: '2023-01-01'
+          - name: '2023'
+            from: '2023-01-01'
+            to: '2024-01-01'
+          - name: '2024'
+            from: '2024-01-01'
+            to: '2025-01-01'
+          - name: '2025'
+            from: '2025-01-01'
+            to: '2026-01-01'
+          - name: '2026H1'
+            from: '2026-01-01'
+            to: '2026-07-01'
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Dukascopy downloader
+        run: npm install dukascopy-node@1.46.4 --no-save --silent
+      - name: Download annual XAUUSD 5-minute bid candles
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p xau-data
+          npx dukascopy-node \
+            -i xauusd \
+            -from ${{ matrix.from }} \
+            -to ${{ matrix.to }} \
+            -t m5 \
+            -p bid \
+            -v \
+            -f csv \
+            -dir xau-data \
+            -fn XAUUSD_${{ matrix.name }} \
+            -bs 200 \
+            -bp 0 \
+            -r 2 \
+            -rp 200 \
+            -fr 2>&1 | tee xau-${{ matrix.name }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xau-year-${{ matrix.name }}
+          path: |
+            xau-data
+            xau-${{ matrix.name }}.log
+          retention-days: 3
+
+  analyze:
+    name: Analyze combined XAUUSD 2019-2026
+    needs: download
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -26,46 +95,48 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Install analysis dependencies
-        run: |
-          pip install --disable-pip-version-check pandas numpy requests
-          npm install dukascopy-node@1.46.4 --no-save --silent
-      - name: Download XAUUSD 5-minute bid candles
+        run: pip install --disable-pip-version-check pandas numpy requests
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xau-year-*
+          path: xau-years
+          merge-multiple: true
+      - name: Combine annual XAU files
         shell: bash
         run: |
-          set -o pipefail
-          npx dukascopy-node \
-            -i xauusd \
-            -from 2019-01-01 \
-            -to 2026-07-01 \
-            -t m5 \
-            -p bid \
-            -v \
-            -f csv \
-            -dir xau-data \
-            -fn XAUUSD_5m.csv \
-            -bs 200 \
-            -bp 0 \
-            -r 2 \
-            -rp 200 \
-            -fr 2>&1 | tee xau-download.log
+          python - <<'PY'
+          from pathlib import Path
+          import pandas as pd
+
+          files = sorted(Path('xau-years').rglob('*.csv'))
+          print('Annual files:', [str(path) for path in files])
+          if len(files) < 8:
+              raise RuntimeError(f'Expected 8 annual XAU files, found {len(files)}')
+          frames = []
+          for path in files:
+              frame = pd.read_csv(path)
+              print(path, len(frame), list(frame.columns))
+              frames.append(frame)
+          combined = pd.concat(frames, ignore_index=True)
+          combined = combined.drop_duplicates().reset_index(drop=True)
+          Path('xau-combined').mkdir(exist_ok=True)
+          combined.to_csv('xau-combined/XAUUSD_5m.csv', index=False)
+          print('Combined rows:', len(combined))
+          PY
       - name: Analyze XAUUSD
         shell: bash
         run: |
           set -o pipefail
           python -m external_research_pkg.run \
             --asset XAUUSD \
-            --input xau-data \
+            --input xau-combined/XAUUSD_5m.csv \
             --output results/XAUUSD 2>&1 | tee xau-expanded.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: expanded-premove-xau-optimized-2019-2026
+          name: expanded-premove-xau-parallel-2019-2026
           path: |
             results/XAUUSD
             xau-expanded.log
-            xau-download.log
           retention-days: 14

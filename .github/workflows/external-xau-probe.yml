@@ -1,4 +1,4 @@
-name: External XAU Data Probe
+name: External XAU Research Fast
 
 on:
   push:
@@ -13,31 +13,59 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  xau:
+    name: XAUUSD 2019-2026 optimized
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            external_research_pkg
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Inspect XAU and timeframe options
+      - name: Install analysis dependencies
+        run: |
+          pip install --disable-pip-version-check pandas numpy requests
+          npm install dukascopy-node@1.46.4 --no-save --silent
+      - name: Download XAUUSD 5-minute bid candles
         shell: bash
         run: |
           set -o pipefail
-          npm pack dukascopy-node --silent | tee xau-probe.log
-          TARBALL=$(tail -n 1 xau-probe.log)
-          mkdir package-src
-          tar -xzf "$TARBALL" -C package-src
-          echo '--- XAU INSTRUMENTS ---' | tee -a xau-probe.log
-          grep -niE 'xau|gold spot|gold vs' package-src/package/README.md | head -80 | tee -a xau-probe.log || true
-          echo '--- TYPES ---' | tee -a xau-probe.log
-          sed -n '1,280p' package-src/package/dist/index.d.ts | tee -a xau-probe.log
-          echo '--- CLI HELP ---' | tee -a xau-probe.log
-          npm install dukascopy-node --no-save --silent
-          npx dukascopy-node --help 2>&1 | tee -a xau-probe.log || true
+          npx dukascopy-node \
+            -i xauusd \
+            -from 2019-01-01 \
+            -to 2026-07-01 \
+            -t m5 \
+            -p bid \
+            -v \
+            -f csv \
+            -dir xau-data \
+            -fn XAUUSD_5m.csv \
+            -bs 200 \
+            -bp 0 \
+            -r 2 \
+            -rp 200 \
+            -fr 2>&1 | tee xau-download.log
+      - name: Analyze XAUUSD
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m external_research_pkg.run \
+            --asset XAUUSD \
+            --input xau-data \
+            --output results/XAUUSD 2>&1 | tee xau-expanded.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: external-xau-data-probe
-          path: xau-probe.log
-          retention-days: 3
+          name: expanded-premove-xau-optimized-2019-2026
+          path: |
+            results/XAUUSD
+            xau-expanded.log
+            xau-download.log
+          retention-days: 14

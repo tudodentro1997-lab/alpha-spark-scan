@@ -6,13 +6,16 @@ on:
       - research/rigorous-premove-v3
     paths-ignore:
       - 'research_v3/output/**'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: rigorous-premove-v3-${{ github.ref }}
+  group: rigorous-premove-v3-single-run
   cancel-in-progress: true
 
 jobs:
@@ -76,7 +79,7 @@ jobs:
           PY
 
       - name: Publish text results to isolated branch
-        if: success()
+        if: success() && github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail

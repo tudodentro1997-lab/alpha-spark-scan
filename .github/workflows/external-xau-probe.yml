@@ -15,9 +15,8 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -31,7 +30,7 @@ jobs:
           mkdir package-src
           tar -xzf "$TARBALL" -C package-src
           find package-src/package -maxdepth 2 -type f | sort | tee -a xau-probe.log
-          sed -n '1,300p' package-src/package/README.md | tee -a xau-probe.log
+          sed -n '1,340p' package-src/package/README.md | tee -a xau-probe.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

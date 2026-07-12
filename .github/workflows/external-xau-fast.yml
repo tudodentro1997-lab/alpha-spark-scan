@@ -1,0 +1,68 @@
+name: Fast External XAU Pre-Movement Research
+
+on:
+  push:
+    branches:
+      - agent/andros-research-lab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  xau:
+    name: XAUUSD 2019-2026 fast
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            external_research_pkg
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install analysis dependencies
+        run: |
+          pip install --disable-pip-version-check pandas numpy requests
+          npm install dukascopy-node@1.46.4 --no-save --silent
+      - name: Download XAUUSD 5-minute bid candles
+        shell: bash
+        run: |
+          set -o pipefail
+          npx dukascopy-node \
+            -i xauusd \
+            -from 2019-01-01 \
+            -to 2026-07-01 \
+            -t m5 \
+            -p bid \
+            -v \
+            -f csv \
+            -dir xau-data \
+            -fn XAUUSD_5m.csv \
+            -bs 200 \
+            -bp 0 \
+            -r 2 \
+            -rp 200 \
+            -fr 2>&1 | tee xau-download.log
+      - name: Analyze XAUUSD
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m external_research_pkg.run \
+            --asset XAUUSD \
+            --input xau-data \
+            --output results/XAUUSD 2>&1 | tee xau-expanded.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-premove-xau-fast-2019-2026
+          path: |
+            results/XAUUSD
+            xau-expanded.log
+            xau-download.log
+          retention-days: 14

@@ -1,9 +1,6 @@
 name: Fast External XAU Pre-Movement Research
 
 on:
-  push:
-    branches:
-      - agent/andros-research-lab
   workflow_dispatch:
 
 permissions:

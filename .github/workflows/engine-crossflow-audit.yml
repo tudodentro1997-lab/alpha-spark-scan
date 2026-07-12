@@ -16,7 +16,7 @@ jobs:
   audit:
     name: Manual Auto Radar invariants
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -30,21 +30,19 @@ jobs:
 
       - name: Run cross-flow invariant audit
         id: invariants
-        continue-on-error: true
         shell: bash
         run: |
           set +e
           node audit/engineCrossflowAudit.mjs 2>&1 | tee audit/invariant-run.log
           code=${PIPESTATUS[0]}
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          exit $code
+          exit 0
 
       - name: Run targeted engine tests
-        id: tests
-        continue-on-error: true
+        id: targeted
         shell: bash
         run: |
-          set -o pipefail
+          set +e
           node --test \
             backend/src/tests/smartMoney.test.js \
             backend/src/tests/hybridRadar.test.js \
@@ -60,14 +58,29 @@ jobs:
             backend/src/tests/riskGuard.test.js \
             backend/src/tests/binanceExecutor.test.js \
             2>&1 | tee audit/targeted-tests.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Run full repository test suite
+        id: fulltests
+        shell: bash
+        run: |
+          set +e
+          npm test 2>&1 | tee audit/full-tests.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
 
       - name: Build application
         id: build
-        continue-on-error: true
         shell: bash
         run: |
-          set -o pipefail
+          set +e
           npm run build 2>&1 | tee audit/build.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
 
       - name: Write workflow summary
         if: always()
@@ -76,9 +89,10 @@ jobs:
           {
             echo '# Engine Crossflow Audit'
             echo
-            echo "- Invariant audit: ${{ steps.invariants.outcome }}"
-            echo "- Targeted tests: ${{ steps.tests.outcome }}"
-            echo "- Build: ${{ steps.build.outcome }}"
+            echo "- Invariant code: ${{ steps.invariants.outputs.exit_code }}"
+            echo "- Targeted tests code: ${{ steps.targeted.outputs.exit_code }}"
+            echo "- Full test suite code: ${{ steps.fulltests.outputs.exit_code }}"
+            echo "- Build code: ${{ steps.build.outputs.exit_code }}"
             echo
             if [ -f audit/output/ENGINE_CROSSFLOW_AUDIT.md ]; then
               cat audit/output/ENGINE_CROSSFLOW_AUDIT.md
@@ -93,6 +107,7 @@ jobs:
             audit/output
             audit/invariant-run.log
             audit/targeted-tests.log
+            audit/full-tests.log
             audit/build.log
           retention-days: 14
 
@@ -100,12 +115,17 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [ "${{ steps.tests.outcome }}" != "success" ]; then
+          failed=0
+          if [ "${{ steps.targeted.outputs.exit_code }}" != "0" ]; then
             echo 'Targeted tests failed.'
-            exit 1
+            failed=1
           fi
-          if [ "${{ steps.build.outcome }}" != "success" ]; then
+          if [ "${{ steps.fulltests.outputs.exit_code }}" != "0" ]; then
+            echo 'Full test suite failed.'
+            failed=1
+          fi
+          if [ "${{ steps.build.outputs.exit_code }}" != "0" ]; then
             echo 'Build failed.'
-            exit 1
+            failed=1
           fi
-          echo 'Technical tests and build passed. P0 findings remain audit findings, not workflow infrastructure failures.'
+          exit $failed

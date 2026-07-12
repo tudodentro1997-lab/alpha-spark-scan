@@ -5,10 +5,12 @@ on:
   push:
     branches:
       - agent/andros-research-lab
+    paths-ignore:
+      - 'external_results_xau/**'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: external-xau-research-${{ github.ref }}
@@ -61,6 +63,20 @@ jobs:
           python -m external_research_pkg.run_xau_dynamic \
             --input xau-source/data/XAUUSD_5m_5Yea.csv \
             --output results/XAUUSD 2>&1 | tee xau-expanded.log
+
+      - name: Publish results to isolated research branch
+        shell: bash
+        run: |
+          set -e
+          rm -rf external_results_xau
+          mkdir -p external_results_xau
+          cp -R results/XAUUSD/. external_results_xau/
+          cp xau-expanded.log external_results_xau/
+          git config user.name 'andros-research-bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -f external_results_xau
+          git commit -m 'Store external XAU pre-movement results' || exit 0
+          git push origin HEAD:agent/andros-research-lab
 
       - uses: actions/upload-artifact@v4
         if: always()

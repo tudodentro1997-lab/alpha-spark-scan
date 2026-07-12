@@ -30,7 +30,7 @@ jobs:
         run: |
           pip install --disable-pip-version-check pandas numpy requests
           npm install dukascopy-node@1.46.4 --no-save --silent
-      - name: Download XAUUSD 5-minute bid candles
+      - name: Download XAUUSD 5-minute bid candles quickly
         shell: bash
         run: |
           set -o pipefail

@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - agent/andros-research-lab
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -28,7 +31,7 @@ jobs:
           mkdir package-src
           tar -xzf "$TARBALL" -C package-src
           find package-src/package -maxdepth 2 -type f | sort | tee -a xau-probe.log
-          sed -n '1,260p' package-src/package/README.md | tee -a xau-probe.log
+          sed -n '1,300p' package-src/package/README.md | tee -a xau-probe.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

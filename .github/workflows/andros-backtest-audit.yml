@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          node --max-old-space-size=6144 backend/scripts/liveReplayBinance90d10symbols.mjs \
+          node --max-old-space-size=6144 backend/scripts/liveReplayWithBybitData.mjs \
             --days=180 \
             --warmup-days=30 \
             --decision-timeframe=${{ matrix.timeframe }} \

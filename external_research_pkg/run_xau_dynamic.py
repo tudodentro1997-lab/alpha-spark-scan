@@ -3,10 +3,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from . import config, compat, mining
+from . import config, compat, data_features, mining
 from . import run as run_module
 
 
@@ -45,15 +44,20 @@ def discover_timestamp_range(path: Path):
     return start, end, len(timestamps), str(timestamp_column)
 
 
-def patch_chronological_cuts(start: pd.Timestamp, end: pd.Timestamp):
+def patch_chronology(start: pd.Timestamp, end: pd.Timestamp):
+    effective_start = start.floor('D')
+    effective_end = (end + pd.Timedelta(minutes=5)).ceil('D')
     span = end - start
     train_cut = (start + span * 0.60).floor('D')
     validation_cut = (start + span * 0.80).floor('D')
-    for module in [config, compat, mining, run_module]:
+
+    for module in [config, compat, data_features, mining, run_module]:
+        module.START = effective_start
+        module.END = effective_end
         module.CUT_TRAIN = train_cut
         module.CUT_VALID = validation_cut
     compat.apply_runtime_patches()
-    return train_cut, validation_cut
+    return effective_start, effective_end, train_cut, validation_cut
 
 
 def main():
@@ -65,13 +69,15 @@ def main():
 
     source = Path(arguments.input)
     start, end, rows, timestamp_column = discover_timestamp_range(source)
-    train_cut, validation_cut = patch_chronological_cuts(start, end)
+    effective_start, effective_end, train_cut, validation_cut = patch_chronology(start, end)
     print({
         'source': str(source),
         'timestamp_column': timestamp_column,
         'rows': rows,
         'start': str(start),
         'end': str(end),
+        'effective_start': str(effective_start),
+        'effective_end': str(effective_end),
         'train_end': str(train_cut),
         'validation_end': str(validation_cut),
         'test_start': str(validation_cut),

@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/run-btc-direction-audit-2025.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/src/backtest/btc_direction_audit_2025.mjs'
+      - '.github/workflows/btc-direction-audit-2025.yml'
   workflow_dispatch:
 
 permissions:

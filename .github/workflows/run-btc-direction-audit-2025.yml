@@ -1,0 +1,71 @@
+name: Run BTC Direction Audit 2025
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/run-btc-direction-audit-2025.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  btc-direction-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+
+    steps:
+      - name: Checkout audit branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/radar-decision-trace
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run BTC 2025 direction audit
+        env:
+          AUDIT_FETCH_START: '2024-05-01T00:00:00.000Z'
+          AUDIT_TEST_START: '2025-01-01T00:00:00.000Z'
+          AUDIT_TEST_END: '2026-01-01T00:00:00.000Z'
+          AUDIT_STEP_MINUTES: '60'
+          AUDIT_EVENT_COOLDOWN_HOURS: '12'
+          AUDIT_MAX_CANDLES_PER_TF: '600'
+        run: node --max-old-space-size=4096 backend/src/backtest/btc_direction_audit_2025.mjs
+
+      - name: Publish report in workflow summary
+        if: always()
+        run: |
+          if [ -f audit_results/btc_direction_2025/btc_direction_audit_2025.md ]; then
+            cat audit_results/btc_direction_2025/btc_direction_audit_2025.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'BTC audit report was not generated.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit audit results to audit branch
+        if: success()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f audit_results/btc_direction_2025/btc_direction_audit_2025.md
+          git add -f audit_results/btc_direction_2025/btc_direction_audit_2025.json
+          git add -f audit_results/btc_direction_2025/btc_direction_events_2025.json
+          git commit -m 'test: save BTC 2025 direction audit results' || exit 0
+          git push origin HEAD:codex/radar-decision-trace
+
+      - name: Upload BTC audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-direction-audit-2025
+          path: audit_results/btc_direction_2025/
+          if-no-files-found: warn
+          retention-days: 14

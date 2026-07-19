@@ -1,0 +1,55 @@
+name: BTC Direction Audit 2025
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/src/backtest/btc_direction_audit_2025.mjs'
+      - '.github/workflows/btc-direction-audit-2025.yml'
+
+jobs:
+  btc-direction-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run BTC 2025 direction audit
+        env:
+          AUDIT_FETCH_START: '2024-05-01T00:00:00.000Z'
+          AUDIT_TEST_START: '2025-01-01T00:00:00.000Z'
+          AUDIT_TEST_END: '2026-01-01T00:00:00.000Z'
+          AUDIT_STEP_MINUTES: '60'
+          AUDIT_EVENT_COOLDOWN_HOURS: '12'
+          AUDIT_MAX_CANDLES_PER_TF: '600'
+        run: node --max-old-space-size=4096 backend/src/backtest/btc_direction_audit_2025.mjs
+
+      - name: Publish report in workflow summary
+        if: always()
+        run: |
+          if [ -f audit_results/btc_direction_2025/btc_direction_audit_2025.md ]; then
+            cat audit_results/btc_direction_2025/btc_direction_audit_2025.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'BTC audit report was not generated.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload BTC audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-direction-audit-2025
+          path: audit_results/btc_direction_2025/
+          if-no-files-found: warn
+          retention-days: 14

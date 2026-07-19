@@ -1,5 +1,6 @@
 name: BTC Direction Audit 2025
 
+# Triggered after the workflow was added to the default branch.
 on:
   workflow_dispatch:
   pull_request:

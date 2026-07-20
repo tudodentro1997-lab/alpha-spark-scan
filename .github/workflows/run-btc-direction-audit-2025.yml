@@ -1,24 +1,37 @@
-name: Run BTC Direction Audit 2025
+name: BTC Live Replay Audit 2025
 
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/run-btc-direction-audit-2025.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'backend/src/backtest/btc_direction_audit_2025.mjs'
-      - '.github/workflows/btc-direction-audit-2025.yml'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  btc-direction-audit:
+  btc-live-replay:
+    name: BTC replay ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - part: q1
+            end_time: '2025-04-01T00:00:00.000Z'
+            days: '90'
+          - part: q2
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '91'
+          - part: q3
+            end_time: '2025-10-01T00:00:00.000Z'
+            days: '92'
+          - part: q4
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
 
     steps:
       - name: Checkout audit branch
@@ -30,47 +43,216 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22.22.0'
+          node-version: '22'
           cache: npm
 
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        run: |
+          npm ci --ignore-scripts
+          npm install yahoo-finance2 --no-save --ignore-scripts
 
-      - name: Run BTC 2025 direction audit
+      - name: Download official BTC futures history
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc5m
+          python3 - <<'PY' > /tmp/months.txt
+          year, month = 2024, 5
+          while (year, month) <= (2025, 12):
+              print(f"{year:04d}-{month:02d}")
+              month += 1
+              if month == 13:
+                  month = 1
+                  year += 1
+          PY
+          while read -r month; do
+            file="BTCUSDT-5m-${month}.zip"
+            curl --retry 4 --retry-delay 2 -fsSL \
+              "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/${file}" \
+              -o "/tmp/btc5m/${file}"
+          done < /tmp/months.txt
+
+      - name: Build production-format candle cache
         env:
-          AUDIT_FETCH_START: '2024-05-01T00:00:00.000Z'
-          AUDIT_TEST_START: '2025-01-01T00:00:00.000Z'
-          AUDIT_TEST_END: '2026-01-01T00:00:00.000Z'
-          AUDIT_STEP_MINUTES: '60'
-          AUDIT_EVENT_COOLDOWN_HOURS: '12'
-          AUDIT_MAX_CANDLES_PER_TF: '600'
-        run: node --max-old-space-size=4096 backend/src/backtest/btc_direction_audit_2025.mjs
-
-      - name: Publish report in workflow summary
-        if: always()
+          PART: ${{ matrix.part }}
+          END_TIME: ${{ matrix.end_time }}
+          DAYS: ${{ matrix.days }}
+          WARMUP_DAYS: '245'
+        shell: bash
         run: |
-          if [ -f audit_results/btc_direction_2025/btc_direction_audit_2025.md ]; then
-            cat audit_results/btc_direction_2025/btc_direction_audit_2025.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'BTC audit report was not generated.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          set -euo pipefail
+          OUTPUT_DIR="audit_results/live_replay_btc_2025/${PART}"
+          mkdir -p "${OUTPUT_DIR}/cache"
+          python3 - <<'PY'
+          import csv, datetime as dt, json, os, pathlib, zipfile
 
-      - name: Commit audit results to audit branch
-        if: success()
+          DAY_MS = 86_400_000
+          TF_MS = {'5m':300_000, '15m':900_000, '1h':3_600_000, '4h':14_400_000, '1d':86_400_000}
+          part = os.environ['PART']
+          end_dt = dt.datetime.fromisoformat(os.environ['END_TIME'].replace('Z', '+00:00'))
+          end_ms = int(end_dt.timestamp() * 1000)
+          days = int(os.environ['DAYS'])
+          warmup_days = int(os.environ['WARMUP_DAYS'])
+          end_decision = (end_ms // TF_MS['1h']) * TF_MS['1h']
+          test_start = end_decision - days * DAY_MS
+          fetch_start = test_start - warmup_days * DAY_MS
+          fetch_end = end_decision - TF_MS['5m']
+
+          candles = []
+          for archive in sorted(pathlib.Path('/tmp/btc5m').glob('*.zip')):
+              with zipfile.ZipFile(archive) as zf:
+                  name = zf.namelist()[0]
+                  with zf.open(name) as raw:
+                      rows = csv.reader(line.decode('utf-8') for line in raw)
+                      for row in rows:
+                          if not row or not row[0].isdigit():
+                              continue
+                          ts = int(row[0])
+                          if ts > 10**15:
+                              ts //= 1000
+                          if ts < fetch_start or ts > fetch_end:
+                              continue
+                          close_time = int(row[6])
+                          if close_time > 10**15:
+                              close_time //= 1000
+                          candles.append({
+                              'openTime': ts,
+                              'time': ts,
+                              'timestamp': ts,
+                              'open': float(row[1]),
+                              'high': float(row[2]),
+                              'low': float(row[3]),
+                              'close': float(row[4]),
+                              'volume': float(row[5]),
+                              'closeTime': close_time,
+                              'quoteVolume': float(row[7]) if len(row) > 7 else float(row[5]) * float(row[4]),
+                              'trades': int(row[8]) if len(row) > 8 and row[8].isdigit() else 0,
+                              'takerBuyBaseVolume': float(row[9]) if len(row) > 9 else 0,
+                              'takerBuyQuoteVolume': float(row[10]) if len(row) > 10 else 0,
+                          })
+
+          candles = sorted({c['openTime']: c for c in candles}.values(), key=lambda c: c['openTime'])
+          if len(candles) < 70_000:
+              raise RuntimeError(f'Historical cache incomplete: {len(candles)} candles')
+
+          def aggregate(source, timeframe_ms):
+              output = []
+              current = None
+              for candle in source:
+                  bucket = (candle['openTime'] // timeframe_ms) * timeframe_ms
+                  if current is None or current['openTime'] != bucket:
+                      if current is not None:
+                          output.append(current)
+                      current = {
+                          'openTime': bucket, 'time': bucket, 'timestamp': bucket,
+                          'open': candle['open'], 'high': candle['high'], 'low': candle['low'],
+                          'close': candle['close'], 'volume': candle['volume'],
+                          'closeTime': bucket + timeframe_ms - 1,
+                          'quoteVolume': candle['quoteVolume'], 'trades': candle['trades'],
+                          'takerBuyBaseVolume': candle['takerBuyBaseVolume'],
+                          'takerBuyQuoteVolume': candle['takerBuyQuoteVolume'],
+                      }
+                  else:
+                      current['high'] = max(current['high'], candle['high'])
+                      current['low'] = min(current['low'], candle['low'])
+                      current['close'] = candle['close']
+                      current['volume'] += candle['volume']
+                      current['quoteVolume'] += candle['quoteVolume']
+                      current['trades'] += candle['trades']
+                      current['takerBuyBaseVolume'] += candle['takerBuyBaseVolume']
+                      current['takerBuyQuoteVolume'] += candle['takerBuyQuoteVolume']
+              if current is not None:
+                  output.append(current)
+              return output
+
+          by_tf = {'5m': candles}
+          for tf in ['15m', '1h', '4h', '1d']:
+              by_tf[tf] = aggregate(candles, TF_MS[tf])
+
+          cache_dir = pathlib.Path(f'audit_results/live_replay_btc_2025/{part}/cache')
+          for tf, values in by_tf.items():
+              filename = f'futures_BTCUSDT_{tf}_{fetch_start}_{fetch_end}.json'
+              (cache_dir / filename).write_text(json.dumps(values, separators=(',', ':')), encoding='utf-8')
+              print(tf, len(values), filename)
+          PY
+
+      - name: Patch replay to preserve watcher state and disable derivative proxy
+        shell: bash
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f audit_results/btc_direction_2025/btc_direction_audit_2025.md
-          git add -f audit_results/btc_direction_2025/btc_direction_audit_2025.json
-          git add -f audit_results/btc_direction_2025/btc_direction_events_2025.json
-          git commit -m 'test: save BTC 2025 direction audit results' || exit 0
-          git push origin HEAD:codex/radar-decision-trace
+          python3 - <<'PY'
+          from pathlib import Path
+          file = Path('backend/src/backtest/liveReplayEngine.js')
+          text = file.read_text(encoding='utf-8')
+          old_derivatives = '  const derivatives = buildDerivativeProxy(closed5m);'
+          new_derivatives = "  const derivatives = { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], orderFlow: { available: false }, replayProxy: false };"
+          if old_derivatives not in text:
+              raise RuntimeError('Derivative proxy patch target not found')
+          text = text.replace(old_derivatives, new_derivatives, 1)
 
-      - name: Upload BTC audit artifact
+          old_maps = "    const firstDetectionTime = new Map();\n    const lastSeenTime = new Map();"
+          new_maps = "    const firstDetectionTime = new Map();\n    const lastSeenTime = new Map();\n    const previousPlans = new Map();"
+          if old_maps not in text:
+              raise RuntimeError('Watcher map patch target not found')
+          text = text.replace(old_maps, new_maps, 1)
+
+          old_plan = '        const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);'
+          new_plan = "        const planKey = `${mode.key}:${displaySymbol}`;\n        const previousPlan = previousPlans.get(planKey) || null;\n        const plan = buildExecutionWatcherDecision(analysis, previousPlan, mode.watcherOptions);\n        if (plan.state === 'INVALIDATED') previousPlans.delete(planKey);\n        else previousPlans.set(planKey, plan);"
+          if old_plan not in text:
+              raise RuntimeError('Watcher state patch target not found')
+          text = text.replace(old_plan, new_plan, 1)
+          file.write_text(text, encoding='utf-8')
+          PY
+
+      - name: Run official live replay
+        env:
+          PART: ${{ matrix.part }}
+          END_TIME: ${{ matrix.end_time }}
+          DAYS: ${{ matrix.days }}
+        shell: bash
+        run: |
+          node --max-old-space-size=6144 --input-type=module <<'NODE'
+          import path from 'path';
+          import { runLiveReplayBinance30d } from './backend/src/backtest/liveReplayEngine.js';
+
+          const outputDir = path.resolve(`audit_results/live_replay_btc_2025/${process.env.PART}`);
+          const response = await runLiveReplayBinance30d({
+            root: process.cwd(),
+            outputDir,
+            endTime: Date.parse(process.env.END_TIME),
+            days: Number(process.env.DAYS),
+            warmupDays: 245,
+            symbols: [{ display: 'BTC/USDT', alternatives: ['BTCUSDT'] }],
+            marketType: 'futures',
+            decisionTimeframe: '1h',
+            decisionSampleStep: 4,
+            modes: ['conservative', 'hunter'],
+            opportunityAudit: true,
+            targetAuditHorizonCandles: 576,
+            compactOutput: false,
+            auditCompare: false,
+            lifecycleCompare: false,
+            captureHorizonCandles: 288,
+            captureMinMovePct: 0.8,
+            riskPct: 0.01,
+            maxSimultaneous: 2,
+            maxTradesPerDay: 5,
+            feeRate: 0.0005,
+            defaultSlippage: 0.0003,
+            highSlippageMin: 0.001,
+            highSlippageMax: 0.0025,
+            partialModel: 'principal',
+            progress: true,
+            refresh: false,
+          });
+          console.log(JSON.stringify({ jsonPath: response.jsonPath, mdPath: response.mdPath, verdict: response.result?.verdict }, null, 2));
+          process.exit(0);
+          NODE
+
+      - name: Upload quarterly report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: btc-direction-audit-2025
-          path: audit_results/btc_direction_2025/
-          if-no-files-found: warn
+          name: btc-live-replay-2025-${{ matrix.part }}
+          path: audit_results/live_replay_btc_2025/${{ matrix.part }}/
+          if-no-files-found: error
           retention-days: 14

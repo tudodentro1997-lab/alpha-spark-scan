@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/run-btc-direction-audit-2025.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/brain/05_historico_auditorias/btc-live-replay-trigger.md'
   workflow_dispatch:
 
 permissions:

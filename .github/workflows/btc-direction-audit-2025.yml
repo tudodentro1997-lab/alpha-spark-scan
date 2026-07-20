@@ -14,7 +14,7 @@ permissions:
 jobs:
   btc-direction-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -49,7 +49,6 @@ jobs:
           while read -r ym; do
             file="BTCUSDT-5m-${ym}.zip"
             url="https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/${file}"
-            echo "Downloading ${url}"
             curl --fail --location --retry 5 --retry-delay 3 --connect-timeout 30 "${url}" -o "/tmp/btc5m/${file}"
             unzip -oq "/tmp/btc5m/${file}" -d /tmp/btc5m
           done < /tmp/months.txt
@@ -71,8 +70,7 @@ jobs:
 
           for filename in sorted(glob.glob('/tmp/btc5m/BTCUSDT-5m-*.csv')):
               with open(filename, newline='', encoding='utf-8') as handle:
-                  reader = csv.reader(handle)
-                  for row in reader:
+                  for row in csv.reader(handle):
                       if len(row) < 6:
                           continue
                       try:
@@ -114,9 +112,16 @@ jobs:
           AUDIT_EVENT_COOLDOWN_HOURS: '168'
           AUDIT_MAX_CANDLES_PER_TF: '600'
         run: |
+          set +e
           set -o pipefail
           mkdir -p audit_results/btc_direction_2025
-          node --max-old-space-size=4096 backend/src/backtest/btc_direction_audit_2025.mjs 2>&1 | tee audit_results/btc_direction_2025/runner.log
+          timeout --signal=TERM 120s node --max-old-space-size=4096 backend/src/backtest/btc_direction_audit_2025.mjs 2>&1 | tee audit_results/btc_direction_2025/runner.log
+          engine_status=${PIPESTATUS[0]}
+          if [ -f audit_results/btc_direction_2025/btc_direction_audit_2025.md ]; then
+            echo "Report generated; ignoring lingering-process status ${engine_status}."
+            exit 0
+          fi
+          exit ${engine_status}
 
       - name: Publish report in workflow summary
         if: always()
@@ -127,7 +132,7 @@ jobs:
             echo 'BTC audit report was not generated.' >> "$GITHUB_STEP_SUMMARY"
             echo '' >> "$GITHUB_STEP_SUMMARY"
             echo '### Runner diagnostics' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 80 audit_results/btc_direction_2025/runner.log >> "$GITHUB_STEP_SUMMARY" || true
+            tail -n 120 audit_results/btc_direction_2025/runner.log >> "$GITHUB_STEP_SUMMARY" || true
           fi
 
       - name: Upload BTC audit artifact

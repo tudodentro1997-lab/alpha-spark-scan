@@ -1,6 +1,5 @@
 name: BTC Direction Audit 2025
 
-# Triggered after the workflow was added to the default branch.
 on:
   workflow_dispatch:
   pull_request:
@@ -8,6 +7,9 @@ on:
     paths:
       - 'backend/src/backtest/btc_direction_audit_2025.mjs'
       - '.github/workflows/btc-direction-audit-2025.yml'
+
+permissions:
+  contents: read
 
 jobs:
   btc-direction-audit:
@@ -21,18 +23,92 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22.22.0'
+          node-version: '22'
           cache: npm
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
+
+      - name: Download official BTC futures history from Binance Vision
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/btc5m
+          python3 - <<'PY' > /tmp/months.txt
+          year, month = 2024, 5
+          while (year, month) <= (2025, 12):
+              print(f"{year:04d}-{month:02d}")
+              month += 1
+              if month == 13:
+                  month = 1
+                  year += 1
+          PY
+
+          while read -r ym; do
+            file="BTCUSDT-5m-${ym}.zip"
+            url="https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/${file}"
+            echo "Downloading ${url}"
+            curl --fail --location --retry 5 --retry-delay 3 --connect-timeout 30 "${url}" -o "/tmp/btc5m/${file}"
+            unzip -oq "/tmp/btc5m/${file}" -d /tmp/btc5m
+          done < /tmp/months.txt
+
+      - name: Build closed-candle audit cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit_results/btc_direction_2025/cache
+          python3 - <<'PY'
+          import csv
+          import glob
+          import gzip
+          import json
+
+          start = 1714521600000
+          end = 1767225600000
+          rows = {}
+
+          for filename in sorted(glob.glob('/tmp/btc5m/BTCUSDT-5m-*.csv')):
+              print('Reading', filename)
+              with open(filename, newline='', encoding='utf-8') as handle:
+                  reader = csv.reader(handle)
+                  for row in reader:
+                      if len(row) < 6:
+                          continue
+                      try:
+                          open_time = int(row[0])
+                      except ValueError:
+                          continue
+                      if open_time > 10**15:
+                          open_time //= 1000
+                      if open_time < start or open_time >= end:
+                          continue
+                      rows[open_time] = {
+                          'time': open_time,
+                          'openTime': open_time,
+                          'closeTime': open_time + 300000,
+                          'open': float(row[1]),
+                          'high': float(row[2]),
+                          'low': float(row[3]),
+                          'close': float(row[4]),
+                          'volume': float(row[5]),
+                      }
+
+          candles = [rows[key] for key in sorted(rows)]
+          if len(candles) < 100000:
+              raise SystemExit(f'HISTORICAL_DATA_INCOMPLETE: {len(candles)} candles')
+
+          output = 'audit_results/btc_direction_2025/cache/BTCUSDT_5m_2024-05-01_2026-01-01.json.gz'
+          with gzip.open(output, 'wt', encoding='utf-8') as handle:
+              json.dump(candles, handle, separators=(',', ':'))
+          print(f'Cache saved: {output} | candles={len(candles)}')
+          PY
 
       - name: Run BTC 2025 direction audit
         env:
           AUDIT_FETCH_START: '2024-05-01T00:00:00.000Z'
           AUDIT_TEST_START: '2025-01-01T00:00:00.000Z'
           AUDIT_TEST_END: '2026-01-01T00:00:00.000Z'
-          AUDIT_STEP_MINUTES: '60'
+          AUDIT_STEP_MINUTES: '240'
           AUDIT_EVENT_COOLDOWN_HOURS: '12'
           AUDIT_MAX_CANDLES_PER_TF: '600'
         run: node --max-old-space-size=4096 backend/src/backtest/btc_direction_audit_2025.mjs

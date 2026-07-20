@@ -44,11 +44,10 @@ jobs:
           ref: codex/radar-decision-trace
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
+      - name: Verify Node runtime
+        run: |
+          node --version
+          npm --version
 
       - name: Install dependencies
         run: |

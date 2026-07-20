@@ -44,15 +44,15 @@ jobs:
           ref: codex/radar-decision-trace
           fetch-depth: 0
 
-      - name: Verify Node runtime
-        run: |
-          node --version
-          npm --version
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.22.0'
 
       - name: Install dependencies
         run: |
-          npm ci --ignore-scripts
-          npm install yahoo-finance2 --no-save --ignore-scripts
+          npm install --ignore-scripts --legacy-peer-deps
+          npm install yahoo-finance2 --no-save --ignore-scripts --legacy-peer-deps
 
       - name: Download official BTC futures history
         shell: bash

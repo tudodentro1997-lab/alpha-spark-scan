@@ -111,8 +111,8 @@ jobs:
           AUDIT_FETCH_START: '2024-05-01T00:00:00.000Z'
           AUDIT_TEST_START: '2025-01-01T00:00:00.000Z'
           AUDIT_TEST_END: '2026-01-01T00:00:00.000Z'
-          AUDIT_STEP_MINUTES: '240'
-          AUDIT_EVENT_COOLDOWN_HOURS: '12'
+          AUDIT_STEP_MINUTES: '1440'
+          AUDIT_EVENT_COOLDOWN_HOURS: '24'
           AUDIT_MAX_CANDLES_PER_TF: '600'
         run: |
           set -o pipefail

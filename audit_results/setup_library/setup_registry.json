@@ -14,15 +14,15 @@
       "status": "STRONG_CANDIDATE",
       "version": "PULLBACK_SHORT_CORE_V1",
       "source": "existing V2/V3 frozen research",
-      "notes": "Already frozen separately; not retested as target in round 03."
+      "notes": "Already frozen separately; not retested as target in round 04."
     },
     {
       "setup": "PULLBACK_LONG",
-      "status": "PROVISIONAL_CANDIDATE",
+      "status": "PROVISIONAL_CANDIDATE_CROSS_MODE_CONFIRMED",
       "version": "PULLBACK_LONG_PROVISIONAL_V1",
-      "source": "round 03 specialist recovery",
-      "previousStatus": "REJECTED_CURRENT_RULES",
-      "notes": "Recovered with a new structural proxy: reject late entries and require falling ADX on 1h. Nine trades; forward validation required."
+      "source": "round 03 recovery plus round 04 cross-mode validation",
+      "previousStatus": "PROVISIONAL_CANDIDATE",
+      "notes": "Frozen rule remained positive in conservative and hunter modes and in 18 nearby cross-mode robust configurations. Nine trades per mode; forward validation is still required."
     },
     {
       "setup": "BULLISH_CONTINUATION",
@@ -33,39 +33,43 @@
     },
     {
       "setup": "BEARISH_CONTINUATION",
-      "status": "EXPERIMENTAL_CANDIDATE",
+      "status": "FRAGILE_EXPERIMENTAL_CANDIDATE",
       "version": "BEARISH_CONTINUATION_EXPERIMENTAL_V1",
-      "source": "round 03 specialist recovery",
-      "previousStatus": "REJECTED_CURRENT_RULES",
-      "notes": "Recovered with a 5m EMA21 retest and non-climactic volume corridor. Ten trades; bootstrap still includes zero, so status remains experimental."
+      "source": "round 03 recovery plus round 04 falsification",
+      "previousStatus": "EXPERIMENTAL_CANDIDATE",
+      "notes": "Conservative replay remained positive, but hunter holdout was negative and none of 580 calibration-qualified nearby rules passed full cross-mode robustness. Keep only as a saved hypothesis."
     },
     {
       "setup": "BREAKOUT",
-      "status": "INSUFFICIENT_SAMPLE",
+      "status": "BLOCKED_PENDING_FULL_REJECTED_REPLAY",
       "version": "NONE",
-      "source": "registry",
-      "notes": "Current executed-trade replay sample too small."
+      "source": "round 04 replay readiness audit",
+      "previousStatus": "INSUFFICIENT_SAMPLE",
+      "notes": "The current artifact stores only a truncated top/latest sample and zero complete rejected-decision rows."
     },
     {
       "setup": "BREAKDOWN",
-      "status": "INSUFFICIENT_SAMPLE",
+      "status": "BLOCKED_PENDING_FULL_REJECTED_REPLAY",
       "version": "NONE",
-      "source": "registry",
-      "notes": "Current executed-trade replay sample too small."
+      "source": "round 04 replay readiness audit",
+      "previousStatus": "INSUFFICIENT_SAMPLE",
+      "notes": "The current artifact stores only a truncated top/latest sample and zero complete rejected-decision rows."
     },
     {
       "setup": "BULLISH_REVERSAL",
-      "status": "NOT_AVAILABLE_IN_REPLAY",
+      "status": "BLOCKED_PENDING_SPECIALIST_RELABEL_REPLAY",
       "version": "NONE",
-      "source": "registry",
-      "notes": "Current exact replay does not emit this specialist label; requires opportunity relabeling."
+      "source": "round 04 replay readiness audit",
+      "previousStatus": "NOT_AVAILABLE_IN_REPLAY",
+      "notes": "Requires full decision export and specialist relabeling with divergence, liquidity sweep, exhaustion and CHOCH features."
     },
     {
       "setup": "BEARISH_REVERSAL",
-      "status": "NOT_AVAILABLE_IN_REPLAY",
+      "status": "BLOCKED_PENDING_SPECIALIST_RELABEL_REPLAY",
       "version": "NONE",
-      "source": "registry",
-      "notes": "Current exact replay does not emit this specialist label; requires opportunity relabeling."
+      "source": "round 04 replay readiness audit",
+      "previousStatus": "NOT_AVAILABLE_IN_REPLAY",
+      "notes": "Requires full decision export and specialist relabeling with divergence, liquidity sweep, exhaustion and CHOCH features."
     }
   ]
 }

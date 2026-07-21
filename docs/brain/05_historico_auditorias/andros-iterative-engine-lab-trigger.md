@@ -4,4 +4,4 @@ Branch de pesquisa isolada para executar baseline, correções simuladas de inte
 
 Não mesclar na `main` sem revisão dos artefatos e aprovação explícita.
 
-Sincronização do laboratório: execução 2 após configurar a branch-base isolada de Actions.
+Sincronização do laboratório: execução 3 com workflow simplificado e PR direcionado à main.

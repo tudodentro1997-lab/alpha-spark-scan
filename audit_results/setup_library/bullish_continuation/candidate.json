@@ -1,0 +1,55 @@
+{
+  "setup": "BULLISH_CONTINUATION",
+  "version": "BULLISH_CONTINUATION_EXP_V1",
+  "status": "EXPERIMENTAL_FROZEN_CANDIDATE",
+  "candidateFrozen": true,
+  "productionAuthorized": false,
+  "source": {
+    "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+    "artifact15mId": 8255004319,
+    "artifact1hId": 8254904462,
+    "window": "2026-01-02 through 2026-07-01",
+    "lookaheadFailures": 0,
+    "simulationOnly": true,
+    "productionFilesChanged": false
+  },
+  "rules": {
+    "mode": "conservative",
+    "requireHunterConsensus": true,
+    "minimumScore": 68,
+    "compression": {
+      "logic": "OR",
+      "atr5mPctMax": 0.24,
+      "bollingerBandwidth5mMax": 1.2
+    },
+    "momentum": {
+      "minimumConfirmations": 2,
+      "conditions": [
+        "ADX_15M >= 20",
+        "RSI_1H >= 50",
+        "MACD_HISTOGRAM_1H >= 0"
+      ]
+    },
+    "portfolio": {
+      "maxOpenPositions": 3,
+      "maxPerSymbol": 1,
+      "maxTradesPerDay": 5
+    }
+  },
+  "metrics": {
+    "trades": 10,
+    "wins": 10,
+    "losses": 0,
+    "winRatePct": 100.0,
+    "avgR": 1.000530259123283,
+    "sumR": 10.00530259123283,
+    "localNeighborhoodConfigurations": 960,
+    "localPreHoldoutPass": 781,
+    "juneCandidateTrades": 0
+  },
+  "promotionBlockers": [
+    "no June holdout sample",
+    "small total sample",
+    "future win rate cannot be represented as 100%"
+  ]
+}

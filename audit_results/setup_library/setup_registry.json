@@ -1,0 +1,55 @@
+{
+  "metadata": {
+    "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+    "artifact15mId": 8255004319,
+    "artifact1hId": 8254904462,
+    "window": "2026-01-02 through 2026-07-01",
+    "lookaheadFailures": 0,
+    "simulationOnly": true,
+    "productionFilesChanged": false
+  },
+  "setups": [
+    {
+      "setup": "PULLBACK_SHORT",
+      "status": "STRONG_CANDIDATE",
+      "version": "PULLBACK_SHORT_CORE_V1",
+      "source": "existing V2/V3 frozen research",
+      "notes": "Already frozen separately; not retested as target in round 01."
+    },
+    {
+      "setup": "PULLBACK_LONG",
+      "status": "REJECTED_CURRENT_RULES",
+      "version": "NONE",
+      "source": "round 01 specialist search",
+      "notes": "No strict candidate survived temporal generalization and asset robustness."
+    },
+    {
+      "setup": "BULLISH_CONTINUATION",
+      "status": "EXPERIMENTAL_FROZEN_CANDIDATE",
+      "version": "BULLISH_CONTINUATION_EXP_V1",
+      "source": "round 01 specialist validation",
+      "notes": "Strong Jan-May and stable local neighborhood, but zero candidate trades in June holdout."
+    },
+    {
+      "setup": "BEARISH_CONTINUATION",
+      "status": "NEXT_TO_TEST",
+      "version": "NONE",
+      "source": "registry",
+      "notes": "Baseline negative; specialist search pending."
+    },
+    {
+      "setup": "BREAKOUT",
+      "status": "INSUFFICIENT_SAMPLE",
+      "version": "NONE",
+      "source": "registry",
+      "notes": "Current executed-trade replay sample too small."
+    },
+    {
+      "setup": "BREAKDOWN",
+      "status": "INSUFFICIENT_SAMPLE",
+      "version": "NONE",
+      "source": "registry",
+      "notes": "Current executed-trade replay sample too small."
+    }
+  ]
+}

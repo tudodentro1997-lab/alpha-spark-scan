@@ -1,0 +1,25 @@
+{
+  "setup": "PULLBACK_LONG",
+  "version": "PULLBACK_LONG_PROVISIONAL_V1",
+  "status": "PROVISIONAL_CANDIDATE",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "rules": {
+    "rejectEntryTimingPhase": [
+      "SLIGHTLY_LATE_REDUCED_SIZE"
+    ],
+    "adx1hMustBeFalling": "ADX_1H <= PREVIOUS_ADX_1H"
+  },
+  "portfolio": {
+    "maxOpenPositions": 3,
+    "maxOpenPositionsPerSymbol": 1,
+    "maxTradesPerDay": 5,
+    "riskPerTradePct": 1
+  },
+  "limitations": [
+    "post-hoc discovery on existing six-month replay",
+    "only 9 portfolio trades",
+    "LINK negative",
+    "forward data required"
+  ]
+}

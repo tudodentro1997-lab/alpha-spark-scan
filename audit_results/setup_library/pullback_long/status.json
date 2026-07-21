@@ -1,0 +1,40 @@
+{
+  "setup": "PULLBACK_LONG",
+  "status": "REJECTED_CURRENT_RULES",
+  "candidateFrozen": false,
+  "source": {
+    "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+    "artifact15mId": 8255004319,
+    "artifact1hId": 8254904462,
+    "window": "2026-01-02 through 2026-07-01",
+    "lookaheadFailures": 0,
+    "simulationOnly": true,
+    "productionFilesChanged": false
+  },
+  "search": {
+    "generatedRuleCombinations": 180000,
+    "uniqueEvaluatedMasks": 13533,
+    "strictCandidates": 0,
+    "topCalibrationRulesChecked": 250,
+    "topCalibrationRulesPositiveInValidation": 0
+  },
+  "bestExploratoryRule": {
+    "status": "NOT_APPROVED",
+    "rules": [
+      "ADX_1H <= 30",
+      "EMA21_DISTANCE_5M <= 0.25%",
+      "VOLUME_RATIO_1H <= 1.25"
+    ],
+    "trades": 17,
+    "winRatePct": 70.5882352941,
+    "profitFactor": 1.7493720698,
+    "avgR": 0.2401892579,
+    "reasonRejected": [
+      "post-hoc selection",
+      "only two positive assets",
+      "LINK negative",
+      "no ETH sample",
+      "strict neighborhood pass rate 0%"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+metric,value
+generated_rule_combinations,180000
+unique_evaluated_masks,13533
+weak_posthoc_candidates,2
+strict_candidates,0
+nearby_configurations_tested,150
+nearby_weak_pass,19
+nearby_strict_pass,0
+top_250_calibration_positive_in_validation,0

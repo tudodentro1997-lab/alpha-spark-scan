@@ -1,0 +1,5 @@
+decision_tf,mode,decisionsCount,decisionsStored,rejectedStored,opportunityAuditRowsStored,movementEpisodesStored,topMissedStored,latestEntriesStored,tradesStored,lookaheadFailures
+15m,conservative,172800,0,0,0,0,20,20,191,0
+15m,hunter,172800,0,0,0,0,20,20,200,0
+1h,conservative,43200,0,0,0,0,20,20,59,0
+1h,hunter,43200,0,0,0,0,20,20,59,0

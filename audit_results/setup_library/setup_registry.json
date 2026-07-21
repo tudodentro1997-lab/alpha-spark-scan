@@ -14,14 +14,15 @@
       "status": "STRONG_CANDIDATE",
       "version": "PULLBACK_SHORT_CORE_V1",
       "source": "existing V2/V3 frozen research",
-      "notes": "Already frozen separately; not retested as target in round 01."
+      "notes": "Already frozen separately; not retested as target in round 03."
     },
     {
       "setup": "PULLBACK_LONG",
-      "status": "REJECTED_CURRENT_RULES",
-      "version": "NONE",
-      "source": "round 01 specialist search",
-      "notes": "No strict candidate survived temporal generalization and asset robustness."
+      "status": "PROVISIONAL_CANDIDATE",
+      "version": "PULLBACK_LONG_PROVISIONAL_V1",
+      "source": "round 03 specialist recovery",
+      "previousStatus": "REJECTED_CURRENT_RULES",
+      "notes": "Recovered with a new structural proxy: reject late entries and require falling ADX on 1h. Nine trades; forward validation required."
     },
     {
       "setup": "BULLISH_CONTINUATION",
@@ -32,10 +33,11 @@
     },
     {
       "setup": "BEARISH_CONTINUATION",
-      "status": "REJECTED_CURRENT_RULES",
-      "version": "NONE",
-      "source": "round 02 specialist search",
-      "notes": "No candidate was positive in calibration, validation and June holdout simultaneously."
+      "status": "EXPERIMENTAL_CANDIDATE",
+      "version": "BEARISH_CONTINUATION_EXPERIMENTAL_V1",
+      "source": "round 03 specialist recovery",
+      "previousStatus": "REJECTED_CURRENT_RULES",
+      "notes": "Recovered with a 5m EMA21 retest and non-climactic volume corridor. Ten trades; bootstrap still includes zero, so status remains experimental."
     },
     {
       "setup": "BREAKOUT",

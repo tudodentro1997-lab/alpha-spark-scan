@@ -1,0 +1,39 @@
+{
+  "name": "ANDROS_SIM_IDEAL_V2_MOMENTUM",
+  "simulationOnly": true,
+  "productionFilesChanged": false,
+  "baseSetupRules": {
+    "PULLBACK_SHORT": {
+      "minimumScore": 62,
+      "compression": {
+        "atr5mPctMax": 0.3,
+        "bollingerBandwidth5mMax": 0.6,
+        "logic": "OR"
+      }
+    },
+    "BULLISH_CONTINUATION": {
+      "minimumScore": 68,
+      "compression": {
+        "atr5mPctMax": 0.24,
+        "bollingerBandwidth5mMax": 1.2,
+        "logic": "OR"
+      }
+    }
+  },
+  "additionalAnalysis": {
+    "name": "MOMENTUM_2_OF_3",
+    "minimumConfirmations": 2,
+    "confirmations": [
+      "ADX_15M_GTE_20",
+      "RSI_1H_ALIGNED_WITH_DIRECTION",
+      "MACD_HISTOGRAM_1H_ALIGNED_WITH_DIRECTION"
+    ]
+  },
+  "portfolio": {
+    "riskPerTradePct": 1,
+    "maxOpenPositions": 3,
+    "maxOpenPositionsPerSymbol": 1,
+    "maxTradesPerDay": 5
+  },
+  "status": "SHADOW_RESEARCH_ONLY"
+}

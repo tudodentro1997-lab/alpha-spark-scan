@@ -1,0 +1,33 @@
+{
+  "setup": "BEARISH_CONTINUATION",
+  "status": "REJECTED_CURRENT_RULES",
+  "candidateFrozen": false,
+  "source": {
+    "sourceCommit": "4e9bc9877fde2b676c836f71ed27c09118fba50c",
+    "artifact15mId": 8255004319,
+    "artifact1hId": 8254904462,
+    "window": "2026-01-02 through 2026-07-01",
+    "lookaheadFailures": 0,
+    "simulationOnly": true,
+    "productionFilesChanged": false
+  },
+  "search": {
+    "generatedRuleCombinations": 180000,
+    "uniqueEvaluatedMasks": 9835,
+    "strongCandidates": 0,
+    "positiveCalibrationValidationHoldout": 0,
+    "top250PositiveValidation": 12,
+    "top250PositiveHoldout": 1,
+    "top250PositiveBoth": 0
+  },
+  "baseline": {
+    "n": 36,
+    "wins": 12,
+    "losses": 24,
+    "wr": 33.33333333333333,
+    "pf": 0.3961408159384654,
+    "avgR": -0.4644679586856666,
+    "sumR": -16.720846512684,
+    "maxDD": 17.00674669148176
+  }
+}

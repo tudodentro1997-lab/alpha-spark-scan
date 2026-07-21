@@ -1,0 +1,741 @@
+name: Andros Iterative Engine Lab
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/andros-iterative-engine-lab.yml'
+      - 'backend/src/backtest/andros_iterative_engine_lab.mjs'
+      - 'docs/brain/05_historico_auditorias/andros-iterative-engine-lab-trigger.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    name: ${{ matrix.asset }} ${{ matrix.split }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - asset: btc
+            symbol: BTCUSDT
+            display: BTC/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: btc
+            symbol: BTCUSDT
+            display: BTC/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+          - asset: eth
+            symbol: ETHUSDT
+            display: ETH/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: eth
+            symbol: ETHUSDT
+            display: ETH/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+          - asset: sol
+            symbol: SOLUSDT
+            display: SOL/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: sol
+            symbol: SOLUSDT
+            display: SOL/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+          - asset: link
+            symbol: LINKUSDT
+            display: LINK/USDT
+            split: calibration
+            end_time: '2025-07-01T00:00:00.000Z'
+            days: '90'
+          - asset: link
+            symbol: LINKUSDT
+            display: LINK/USDT
+            split: validation
+            end_time: '2026-01-01T00:00:00.000Z'
+            days: '92'
+
+    env:
+      LAB_SYMBOL: ${{ matrix.symbol }}
+      LAB_DISPLAY: ${{ matrix.display }}
+      LAB_SPLIT: ${{ matrix.split }}
+      LAB_END_TIME: ${{ matrix.end_time }}
+      LAB_DAYS: ${{ matrix.days }}
+      LAB_WARMUP_DAYS: '245'
+      LAB_OUTPUT_DIR: audit_results/andros_iterative_engine_lab/${{ matrix.asset }}_${{ matrix.split }}
+
+    steps:
+      - name: Checkout exact research head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.22.0'
+
+      - name: Install dependencies
+        run: |
+          npm install --ignore-scripts --legacy-peer-deps
+          npm install yahoo-finance2 --no-save --ignore-scripts --legacy-peer-deps
+
+      - name: Run focused replay and analysis tests
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          mkdir -p "${LAB_OUTPUT_DIR}"
+          node --test \
+            backend/src/tests/tradeSimulator.test.js \
+            backend/src/tests/rejectedTradesAnalyzer.test.js \
+            backend/src/tests/executionWatcher.test.js \
+            backend/src/tests/marketRegimeEngine.test.js \
+            backend/src/tests/movementLifecycleEngine.test.js \
+            backend/src/tests/entryTriggerEngine.test.js \
+            backend/src/tests/setupAwarePlanBuilder.test.js \
+            2>&1 | tee "${LAB_OUTPUT_DIR}/focused_tests.log"
+          echo "${PIPESTATUS[0]}" > "${LAB_OUTPUT_DIR}/focused_tests.status"
+          exit 0
+
+      - name: Build official closed-candle caches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import csv
+          import datetime as dt
+          import json
+          import os
+          import pathlib
+          import time
+          import urllib.request
+          import zipfile
+
+          DAY_MS = 86_400_000
+          TF_MS = {
+              '5m': 300_000,
+              '15m': 900_000,
+              '1h': 3_600_000,
+              '4h': 14_400_000,
+              '1d': 86_400_000,
+          }
+
+          symbol = os.environ['LAB_SYMBOL']
+          end_dt = dt.datetime.fromisoformat(os.environ['LAB_END_TIME'].replace('Z', '+00:00'))
+          end_ms = int(end_dt.timestamp() * 1000)
+          days = int(os.environ['LAB_DAYS'])
+          warmup_days = int(os.environ['LAB_WARMUP_DAYS'])
+          output_root = pathlib.Path(os.environ['LAB_OUTPUT_DIR'])
+
+          end_decision = (end_ms // TF_MS['1h']) * TF_MS['1h']
+          test_start = end_decision - days * DAY_MS
+          fetch_start = test_start - warmup_days * DAY_MS
+          fetch_end = end_decision - TF_MS['5m']
+
+          first_month = dt.datetime.fromtimestamp(fetch_start / 1000, tz=dt.timezone.utc).replace(day=1)
+          last_month = dt.datetime.fromtimestamp(fetch_end / 1000, tz=dt.timezone.utc).replace(day=1)
+          months = []
+          cursor = first_month
+          while cursor <= last_month:
+              months.append(cursor.strftime('%Y-%m'))
+              if cursor.month == 12:
+                  cursor = cursor.replace(year=cursor.year + 1, month=1)
+              else:
+                  cursor = cursor.replace(month=cursor.month + 1)
+
+          download_dir = pathlib.Path('/tmp/andros_lab') / symbol
+          download_dir.mkdir(parents=True, exist_ok=True)
+
+          for month in months:
+              filename = f'{symbol}-5m-{month}.zip'
+              target = download_dir / filename
+              if target.exists() and target.stat().st_size > 0:
+                  continue
+              url = f'https://data.binance.vision/data/futures/um/monthly/klines/{symbol}/5m/{filename}'
+              last_error = None
+              for attempt in range(1, 6):
+                  try:
+                      print(f'Downloading {url} attempt={attempt}')
+                      with urllib.request.urlopen(url, timeout=60) as response, target.open('wb') as handle:
+                          handle.write(response.read())
+                      last_error = None
+                      break
+                  except Exception as error:
+                      last_error = error
+                      time.sleep(attempt * 2)
+              if last_error:
+                  raise RuntimeError(f'Falha ao baixar {url}: {last_error}')
+
+          candles = {}
+          for archive in sorted(download_dir.glob('*.zip')):
+              with zipfile.ZipFile(archive) as zf:
+                  names = [name for name in zf.namelist() if name.endswith('.csv')]
+                  if not names:
+                      continue
+                  with zf.open(names[0]) as raw:
+                      rows = csv.reader(line.decode('utf-8') for line in raw)
+                      for row in rows:
+                          if not row or not str(row[0]).isdigit():
+                              continue
+                          open_time = int(row[0])
+                          if open_time > 10**15:
+                              open_time //= 1000
+                          if open_time < fetch_start or open_time > fetch_end:
+                              continue
+                          close_time = int(row[6])
+                          if close_time > 10**15:
+                              close_time //= 1000
+                          candles[open_time] = {
+                              'openTime': open_time,
+                              'time': open_time,
+                              'timestamp': open_time,
+                              'open': float(row[1]),
+                              'high': float(row[2]),
+                              'low': float(row[3]),
+                              'close': float(row[4]),
+                              'volume': float(row[5]),
+                              'closeTime': close_time,
+                              'quoteVolume': float(row[7]) if len(row) > 7 else float(row[5]) * float(row[4]),
+                              'trades': int(row[8]) if len(row) > 8 and str(row[8]).isdigit() else 0,
+                              'takerBuyBaseVolume': float(row[9]) if len(row) > 9 else 0,
+                              'takerBuyQuoteVolume': float(row[10]) if len(row) > 10 else 0,
+                          }
+
+          base = [candles[key] for key in sorted(candles)]
+          if len(base) < 80_000:
+              raise RuntimeError(f'Historico 5m incompleto para {symbol}: {len(base)} candles')
+
+          def aggregate(source, timeframe_ms):
+              output = []
+              current = None
+              for candle in source:
+                  bucket = (candle['openTime'] // timeframe_ms) * timeframe_ms
+                  if current is None or current['openTime'] != bucket:
+                      if current is not None:
+                          output.append(current)
+                      current = {
+                          'openTime': bucket,
+                          'time': bucket,
+                          'timestamp': bucket,
+                          'open': candle['open'],
+                          'high': candle['high'],
+                          'low': candle['low'],
+                          'close': candle['close'],
+                          'volume': candle['volume'],
+                          'closeTime': bucket + timeframe_ms - 1,
+                          'quoteVolume': candle['quoteVolume'],
+                          'trades': candle['trades'],
+                          'takerBuyBaseVolume': candle['takerBuyBaseVolume'],
+                          'takerBuyQuoteVolume': candle['takerBuyQuoteVolume'],
+                      }
+                  else:
+                      current['high'] = max(current['high'], candle['high'])
+                      current['low'] = min(current['low'], candle['low'])
+                      current['close'] = candle['close']
+                      current['volume'] += candle['volume']
+                      current['quoteVolume'] += candle['quoteVolume']
+                      current['trades'] += candle['trades']
+                      current['takerBuyBaseVolume'] += candle['takerBuyBaseVolume']
+                      current['takerBuyQuoteVolume'] += candle['takerBuyQuoteVolume']
+              if current is not None:
+                  output.append(current)
+              return output
+
+          by_tf = {'5m': base}
+          for timeframe in ['15m', '1h', '4h', '1d']:
+              by_tf[timeframe] = aggregate(base, TF_MS[timeframe])
+
+          for phase in ['baseline', 'fixed_shadow_on', 'candidate']:
+              cache_dir = output_root / phase / 'cache'
+              cache_dir.mkdir(parents=True, exist_ok=True)
+              for timeframe, values in by_tf.items():
+                  filename = f'futures_{symbol}_{timeframe}_{fetch_start}_{fetch_end}.json'
+                  (cache_dir / filename).write_text(json.dumps(values, separators=(',', ':')), encoding='utf-8')
+
+          metadata = {
+              'symbol': symbol,
+              'fetchStart': fetch_start,
+              'fetchEnd': fetch_end,
+              'testStart': test_start,
+              'endDecision': end_decision,
+              'counts': {timeframe: len(values) for timeframe, values in by_tf.items()},
+              'months': months,
+          }
+          (output_root / 'cache_metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
+          print(json.dumps(metadata, indent=2))
+          PY
+
+      - name: Run production-code baseline
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          node --max-old-space-size=6144 backend/src/backtest/andros_iterative_engine_lab.mjs baseline \
+            2>&1 | tee "${LAB_OUTPUT_DIR}/baseline_runner.log"
+          echo "${PIPESTATUS[0]}" > "${LAB_OUTPUT_DIR}/baseline_runner.status"
+          exit 0
+
+      - name: Apply integrity corrections only inside research runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          indicators = Path('backend/src/services/analysis/indicators.js')
+          text = indicators.read_text(encoding='utf-8')
+
+          old_rsi = "  const getRSIValue = (g, l) => (l === 0 ? 100 : 100 - 100 / (1 + g / l));"
+          new_rsi = """  const getRSIValue = (g, l) => {
+    if (g === 0 && l === 0) return 50;
+    if (l === 0) return 100;
+    if (g === 0) return 0;
+    return 100 - 100 / (1 + g / l);
+  };"""
+          if old_rsi not in text:
+              raise RuntimeError('RSI patch target not found')
+          text = text.replace(old_rsi, new_rsi, 1)
+
+          old_adx = """  const dxValues = [];
+  for (let i = period; i < tr.length; i++) {
+    if (i > period) {
+      atr14 = atr14 - (atr14 / period) + tr[i];
+      pDM14 = pDM14 - (pDM14 / period) + pDMs[i];
+      nDM14 = nDM14 - (nDM14 / period) + nDMs[i];
+    }
+    const pDI = atr14 > 0 ? (pDM14 / atr14) * 100 : 0;
+    const nDI = atr14 > 0 ? (nDM14 / atr14) * 100 : 0;
+    const diSum = pDI + nDI;
+    dxValues.push(diSum > 0 ? (Math.abs(pDI - nDI) / diSum) * 100 : 0);
+  }"""
+          new_adx = """  const dxValues = [];
+  const pushDx = () => {
+    const pDI = atr14 > 0 ? (pDM14 / atr14) * 100 : 0;
+    const nDI = atr14 > 0 ? (nDM14 / atr14) * 100 : 0;
+    const diSum = pDI + nDI;
+    dxValues.push(diSum > 0 ? (Math.abs(pDI - nDI) / diSum) * 100 : 0);
+  };
+  pushDx();
+  for (let i = period; i < tr.length; i++) {
+    atr14 = atr14 - (atr14 / period) + tr[i];
+    pDM14 = pDM14 - (pDM14 / period) + pDMs[i];
+    nDM14 = nDM14 - (nDM14 / period) + nDMs[i];
+    pushDx();
+  }"""
+          if old_adx not in text:
+              raise RuntimeError('ADX patch target not found')
+          text = text.replace(old_adx, new_adx, 1)
+          indicators.write_text(text, encoding='utf-8')
+
+          replay = Path('backend/src/backtest/liveReplayEngine.js')
+          replay_text = replay.read_text(encoding='utf-8')
+
+          replacements = [
+              (
+                  '  const derivatives = buildDerivativeProxy(closed5m);',
+                  "  const derivatives = { available: false, fundingRate: null, openInterest: null, openInterestUsd: null, oiHistory: [], orderFlow: { available: false }, replayProxy: false };"
+              ),
+              (
+                  "      klines1w: rawByTimeframe['1d'],",
+                  "      klines1w: [],"
+              ),
+              (
+                  "    const firstDetectionTime = new Map();\n    const lastSeenTime = new Map();",
+                  "    const firstDetectionTime = new Map();\n    const lastSeenTime = new Map();\n    const previousPlans = new Map();"
+              ),
+              (
+                  '        const plan = buildExecutionWatcherDecision(analysis, null, mode.watcherOptions);',
+                  "        const planKey = `${mode.key}:${displaySymbol}`;\n        const previousPlan = previousPlans.get(planKey) || null;\n        const plan = buildExecutionWatcherDecision(analysis, previousPlan, mode.watcherOptions);\n        if (plan.state === 'INVALIDATED') previousPlans.delete(planKey);\n        else previousPlans.set(planKey, plan);"
+              ),
+          ]
+
+          for old, new in replacements:
+              if old not in replay_text:
+                  raise RuntimeError(f'Replay patch target not found: {old[:80]}')
+              replay_text = replay_text.replace(old, new, 1)
+
+          replay.write_text(replay_text, encoding='utf-8')
+          PY
+
+          git diff -- backend/src/services/analysis/indicators.js backend/src/backtest/liveReplayEngine.js > "${LAB_OUTPUT_DIR}/research_integrity_patch.diff"
+          node --check backend/src/services/analysis/indicators.js
+          node --check backend/src/backtest/liveReplayEngine.js
+
+      - name: Validate corrected indicator invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE' | tee "${LAB_OUTPUT_DIR}/indicator_invariants.log"
+          import { calcRSI, calcADX } from './backend/src/services/analysis/indicators.js';
+
+          const flatRsi = calcRSI(Array(80).fill(100), 14, false);
+          if (flatRsi !== 50) throw new Error(`FLAT_RSI_EXPECTED_50_GOT_${flatRsi}`);
+
+          const candles = [];
+          let price = 100;
+          for (let i = 0; i < 120; i += 1) {
+            const drift = i % 9 < 6 ? 0.8 : -0.35;
+            const open = price;
+            const close = price + drift;
+            candles.push({ open, high: Math.max(open, close) + 0.4, low: Math.min(open, close) - 0.3, close, volume: 1000 + i });
+            price = close;
+          }
+          const adx = calcADX(candles, 14);
+          if (!adx || !Number.isFinite(adx.value) || adx.value < 0 || adx.value > 100) {
+            throw new Error(`ADX_INVALID_${JSON.stringify(adx)}`);
+          }
+          console.log(JSON.stringify({ flatRsi, adx }, null, 2));
+          NODE
+
+      - name: Run fixed integrity with current shadow agents
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          unset NEXUS_AGENTS_SHADOW_DISABLED
+          node --max-old-space-size=6144 backend/src/backtest/andros_iterative_engine_lab.mjs fixed_shadow_on \
+            2>&1 | tee "${LAB_OUTPUT_DIR}/fixed_shadow_on_runner.log"
+          echo "${PIPESTATUS[0]}" > "${LAB_OUTPUT_DIR}/fixed_shadow_on_runner.status"
+          exit 0
+
+      - name: Run candidate matrix with shadow agents isolated
+        continue-on-error: true
+        shell: bash
+        env:
+          NEXUS_AGENTS_SHADOW_DISABLED: 'true'
+        run: |
+          set +e
+          set -o pipefail
+          node --max-old-space-size=6144 backend/src/backtest/andros_iterative_engine_lab.mjs candidate \
+            2>&1 | tee "${LAB_OUTPUT_DIR}/candidate_runner.log"
+          echo "${PIPESTATUS[0]}" > "${LAB_OUTPUT_DIR}/candidate_runner.status"
+          exit 0
+
+      - name: Save job metadata
+        if: always()
+        shell: bash
+        run: |
+          cat > "${LAB_OUTPUT_DIR}/job_metadata.json" <<EOF
+          {
+            "asset": "${{ matrix.asset }}",
+            "symbol": "${{ matrix.symbol }}",
+            "display": "${{ matrix.display }}",
+            "split": "${{ matrix.split }}",
+            "endTime": "${{ matrix.end_time }}",
+            "days": ${{ matrix.days }},
+            "headSha": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+          EOF
+
+      - name: Upload research artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: andros-lab-${{ matrix.asset }}-${{ matrix.split }}
+          path: ${{ env.LAB_OUTPUT_DIR }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  aggregate:
+    name: Aggregate robust candidate report
+    needs: research
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download all research artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: andros-lab-*
+          path: collected
+          merge-multiple: false
+
+      - name: Build cross-asset calibration and validation report
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p aggregate
+          python3 - <<'PY'
+          import collections
+          import json
+          import math
+          import pathlib
+
+          root = pathlib.Path('collected')
+          files = sorted(root.rglob('lab_summary_*.json'))
+          records = []
+          for file in files:
+              try:
+                  data = json.loads(file.read_text(encoding='utf-8'))
+              except Exception:
+                  continue
+              for mode in data.get('modes', []):
+                  records.append({
+                      'file': str(file),
+                      'phase': data.get('phase'),
+                      'split': data.get('split'),
+                      'symbol': data.get('display') or data.get('symbol'),
+                      'lookaheadFailures': data.get('lookaheadFailures', 0),
+                      'mode': mode.get('key'),
+                      'label': mode.get('label'),
+                      'summary': mode.get('summary') or {},
+                      'bySetup': mode.get('bySetup') or [],
+                      'bySide': mode.get('bySide') or [],
+                      'rejectedSummary': mode.get('rejectedSummary') or {},
+                      'movementCapture': mode.get('movementCapture') or {},
+                  })
+
+          def n(value, fallback=0.0):
+              try:
+                  value = float(value)
+                  return value if math.isfinite(value) else fallback
+              except Exception:
+                  return fallback
+
+          def combine(rows):
+              trades = sum(int(n(row['summary'].get('trades'))) for row in rows)
+              wins = sum(int(n(row['summary'].get('wins'))) for row in rows)
+              losses = sum(int(n(row['summary'].get('losses'))) for row in rows)
+              gross_profit = sum(n(row['summary'].get('avgWin')) * int(n(row['summary'].get('wins'))) for row in rows)
+              gross_loss = sum(n(row['summary'].get('avgLoss')) * int(n(row['summary'].get('losses'))) for row in rows)
+              net_pnl = sum(n(row['summary'].get('netPnl')) for row in rows)
+              windows = len(rows)
+              positive = sum(1 for row in rows if n(row['summary'].get('netPnl')) > 0)
+              return {
+                  'windows': windows,
+                  'trades': trades,
+                  'wins': wins,
+                  'losses': losses,
+                  'winRate': (wins / trades * 100) if trades else 0,
+                  'profitFactor': (gross_profit / gross_loss) if gross_loss > 0 else (999 if gross_profit > 0 else 0),
+                  'netPnl': net_pnl,
+                  'expectancy': (net_pnl / trades) if trades else 0,
+                  'avgReturnPct': sum(n(row['summary'].get('returnPct')) for row in rows) / windows if windows else 0,
+                  'maxDrawdownPct': max([n(row['summary'].get('maxDrawdownPct')) for row in rows] or [0]),
+                  'positiveWindows': positive,
+                  'positiveWindowPct': (positive / windows * 100) if windows else 0,
+                  'lookaheadFailures': sum(int(n(row.get('lookaheadFailures'))) for row in rows),
+              }
+
+          grouped = collections.defaultdict(list)
+          for record in records:
+              grouped[(record['phase'], record['mode'], record['label'])].append(record)
+
+          rankings = []
+          for (phase, mode, label), rows in grouped.items():
+              all_stats = combine(rows)
+              calibration = combine([row for row in rows if row['split'] == 'calibration'])
+              validation = combine([row for row in rows if row['split'] == 'validation'])
+              eligible = (
+                  phase == 'candidate'
+                  and validation['windows'] >= 3
+                  and validation['trades'] >= 20
+                  and validation['profitFactor'] > 1.0
+                  and validation['expectancy'] > 0
+                  and validation['positiveWindowPct'] >= 50
+                  and validation['maxDrawdownPct'] < 15
+                  and validation['lookaheadFailures'] == 0
+                  and all_stats['profitFactor'] > 1.0
+              )
+              robust_score = (
+                  min(validation['profitFactor'], 3) * 3
+                  + min(all_stats['profitFactor'], 3) * 1.5
+                  + validation['positiveWindowPct'] / 25
+                  + max(-2, min(2, validation['expectancy'] * 100))
+                  - validation['maxDrawdownPct'] * 0.08
+                  + min(validation['trades'], 100) / 100
+              ) if phase == 'candidate' else -999
+              rankings.append({
+                  'phase': phase,
+                  'mode': mode,
+                  'label': label,
+                  'all': all_stats,
+                  'calibration': calibration,
+                  'validation': validation,
+                  'eligible': eligible,
+                  'robustScore': robust_score,
+              })
+
+          candidate_rankings = sorted(
+              [row for row in rankings if row['phase'] == 'candidate'],
+              key=lambda row: (row['eligible'], row['robustScore']),
+              reverse=True,
+          )
+          eligible = [row for row in candidate_rankings if row['eligible']]
+          best = eligible[0] if eligible else (candidate_rankings[0] if candidate_rankings else None)
+          verdict = 'CANDIDATO_ROBUSTO_ENCONTRADO' if eligible else 'NO_IDEAL_SETUP_FOUND'
+
+          setup_groups = collections.defaultdict(list)
+          for record in records:
+              if record['phase'] != 'candidate':
+                  continue
+              for setup in record['bySetup']:
+                  setup_groups[(record['mode'], setup.get('key', 'UNKNOWN'))].append({
+                      'split': record['split'],
+                      'symbol': record['symbol'],
+                      'trades': int(n(setup.get('trades'))),
+                      'wins': int(round(n(setup.get('trades')) * n(setup.get('winRate')) / 100)),
+                      'pnl': n(setup.get('pnl')),
+                  })
+
+          setup_rows = []
+          for (mode, setup), rows in setup_groups.items():
+              trades = sum(row['trades'] for row in rows)
+              wins = sum(row['wins'] for row in rows)
+              validation_rows = [row for row in rows if row['split'] == 'validation']
+              validation_trades = sum(row['trades'] for row in validation_rows)
+              validation_pnl = sum(row['pnl'] for row in validation_rows)
+              positive_windows = sum(1 for row in validation_rows if row['pnl'] > 0)
+              setup_rows.append({
+                  'mode': mode,
+                  'setup': setup,
+                  'trades': trades,
+                  'winRate': wins / trades * 100 if trades else 0,
+                  'pnl': sum(row['pnl'] for row in rows),
+                  'validationTrades': validation_trades,
+                  'validationPnl': validation_pnl,
+                  'validationPositiveWindows': positive_windows,
+                  'validationWindows': len(validation_rows),
+              })
+          setup_rows.sort(key=lambda row: (row['validationPnl'], row['validationTrades']), reverse=True)
+
+          rejection_counts = collections.Counter()
+          for record in records:
+              if record['phase'] != 'candidate':
+                  continue
+              for item in record['rejectedSummary'].get('topReasons', []):
+                  rejection_counts[item.get('reason', 'UNKNOWN')] += int(n(item.get('count')))
+
+          payload = {
+              'schemaVersion': 'andros-iterative-engine-lab-aggregate-v1',
+              'verdict': verdict,
+              'filesFound': len(files),
+              'records': len(records),
+              'bestCandidate': best,
+              'rankings': rankings,
+              'candidateRankings': candidate_rankings,
+              'setupRanking': setup_rows,
+              'topRejections': rejection_counts.most_common(20),
+              'integrityCorrectionsTested': [
+                  'RSI flat neutralizado em 50',
+                  'ADX Wilder corrigido sem pular a primeira atualizacao apos o seed',
+                  'derivativos sinteticos desativados no replay candidato',
+                  '1D deixou de ser reutilizado como falso 1W',
+                  'estado anterior do Execution Watcher preservado entre ciclos',
+                  'Nexus Agents Shadow isolados no candidato final',
+              ],
+              'selectionRules': {
+                  'minimumValidationWindows': 3,
+                  'minimumValidationTrades': 20,
+                  'minimumValidationProfitFactor': 1.0,
+                  'minimumPositiveValidationWindowsPct': 50,
+                  'maximumValidationDrawdownPct': 15,
+                  'lookaheadFailures': 0,
+              },
+          }
+          pathlib.Path('aggregate/andros_iterative_engine_lab.json').write_text(json.dumps(payload, indent=2), encoding='utf-8')
+
+          lines = []
+          lines.append('# Andros — laboratório iterativo do motor de análise')
+          lines.append('')
+          lines.append(f'**Veredito:** `{verdict}`')
+          lines.append('')
+          lines.append(f'Arquivos de resultado encontrados: {len(files)}. Registros modo/janela: {len(records)}.')
+          lines.append('')
+          lines.append('## Correções de integridade simuladas')
+          lines.append('')
+          for item in payload['integrityCorrectionsTested']:
+              lines.append(f'- {item}')
+          lines.append('')
+          lines.append('## Ranking dos candidatos')
+          lines.append('')
+          lines.append('| Modo | Elegível | Trades validação | WR validação | PF validação | Expectativa | Janelas positivas | DD máximo | PF total |')
+          lines.append('|---|---:|---:|---:|---:|---:|---:|---:|---:|')
+          for row in candidate_rankings:
+              v = row['validation']
+              a = row['all']
+              lines.append(f"| {row['label']} | {'SIM' if row['eligible'] else 'NÃO'} | {v['trades']} | {v['winRate']:.2f}% | {v['profitFactor']:.2f} | {v['expectancy']:.4f} | {v['positiveWindows']}/{v['windows']} | {v['maxDrawdownPct']:.2f}% | {a['profitFactor']:.2f} |")
+          if not candidate_rankings:
+              lines.append('| Nenhum resultado candidato foi produzido | NÃO | 0 | 0% | 0 | 0 | 0/0 | 0% | 0 |')
+          lines.append('')
+
+          if best:
+              lines.append('## Melhor candidato observado')
+              lines.append('')
+              lines.append(f"- Modo: **{best['label']}**")
+              lines.append(f"- Elegível pelos critérios de robustez: **{'sim' if best['eligible'] else 'não'}**")
+              lines.append(f"- Validação: {best['validation']['trades']} trades, WR {best['validation']['winRate']:.2f}%, PF {best['validation']['profitFactor']:.2f}, expectativa {best['validation']['expectancy']:.4f}, DD {best['validation']['maxDrawdownPct']:.2f}%.")
+              lines.append(f"- Resultado total: PF {best['all']['profitFactor']:.2f}, PnL agregado {best['all']['netPnl']:.4f}, janelas positivas {best['all']['positiveWindows']}/{best['all']['windows']}.")
+              if not best['eligible']:
+                  lines.append('- Este é apenas o menos ruim da amostra; não deve ser chamado de setup ideal nem levado à produção.')
+              lines.append('')
+
+          lines.append('## Setups com melhor resultado no período de validação')
+          lines.append('')
+          lines.append('| Modo | Setup | Trades validação | PnL validação | Janelas positivas | Trades totais | WR total |')
+          lines.append('|---|---|---:|---:|---:|---:|---:|')
+          for row in setup_rows[:20]:
+              lines.append(f"| {row['mode']} | {row['setup']} | {row['validationTrades']} | {row['validationPnl']:.4f} | {row['validationPositiveWindows']}/{row['validationWindows']} | {row['trades']} | {row['winRate']:.2f}% |")
+          if not setup_rows:
+              lines.append('| - | Nenhum trade | 0 | 0 | 0/0 | 0 | 0% |')
+          lines.append('')
+
+          lines.append('## Principais bloqueios')
+          lines.append('')
+          for reason, count in rejection_counts.most_common(15):
+              lines.append(f'- {reason}: {count}')
+          if not rejection_counts:
+              lines.append('- Sem dados de rejeição.')
+          lines.append('')
+
+          lines.append('## Interpretação obrigatória')
+          lines.append('')
+          if verdict == 'CANDIDATO_ROBUSTO_ENCONTRADO':
+              lines.append('Existe um candidato que passou aos critérios mínimos desta pesquisa, mas ainda precisa de confirmação em período final intocado e com dados reais de OI/funding/order flow antes de qualquer alteração de produção.')
+          else:
+              lines.append('Nenhum modo passou aos critérios mínimos de robustez fora da amostra. A pesquisa não encontrou um setup ideal. Alterar a produção para forçar maioria de acertos seria overfitting.')
+          lines.append('')
+          lines.append('O objetivo não é maximizar win rate isolado. Um modo só é aceitável quando mantém expectativa positiva, Profit Factor acima de 1, drawdown controlado, resultados distribuídos entre ativos e zero lookahead.')
+          lines.append('')
+
+          pathlib.Path('aggregate/andros_iterative_engine_lab.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('\n'.join(lines))
+          PY
+
+      - name: Publish aggregate report in workflow summary
+        if: always()
+        run: |
+          if [ -f aggregate/andros_iterative_engine_lab.md ]; then
+            cat aggregate/andros_iterative_engine_lab.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Aggregate report was not generated.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload aggregate artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: andros-iterative-engine-lab-aggregate
+          path: aggregate/
+          if-no-files-found: error
+          retention-days: 14
